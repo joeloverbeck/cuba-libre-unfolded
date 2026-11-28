@@ -2998,6 +2998,24 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
     assert_eq!(app.save_bytes(), checkpoint);
     assert_eq!(exchange["table"]["force_travel"], json!([]));
     app.capture("rally-exchange-preview");
+    let frame = image::open(app.root.join("rally-exchange-preview.png"))
+        .unwrap()
+        .to_rgb8();
+    let x = left.round() as u32 + 64;
+    let top = top.round() as u32;
+    // The exchange study places a one-unit divider at y=133, above the shaded row.
+    let divider_at = |y| {
+        frame
+            .get_pixel(x, top + y)
+            .0
+            .iter()
+            .zip([211, 219, 215])
+            .all(|(drawn, authored)| drawn.abs_diff(authored) <= 5)
+    };
+    assert!(
+        (264..=268).any(|y| divider_at(y) && divider_at(y + 1)),
+        "the exchange preview must draw the divider two display pixels tall near y=266"
+    );
 
     app.request(
         json!({"op":"activate","revision":revision,"component":"popover:commit"}),
