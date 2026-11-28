@@ -111,7 +111,7 @@ pub(super) fn entry_available(
 ) -> bool {
     !ui.composer.is_open()
         && writing_window(view, ui, roll, flying)
-        && Stands::among(&view.choices) == Stands::Open
+        && Stands::among(&view.choices).permits_proclamation(view.current_card)
 }
 
 /// Opens the writing sheet after the input path has checked `entry_available`.

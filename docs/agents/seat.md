@@ -196,15 +196,15 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:paid-rally:<space>:place:<n>` | Pay 1 Resource and use the space, placing the offered number of Directorio Guerrillas Underground. Open `space:<space>`, choose `popover:quantity:<n>` when several quantities are offered, then activate `popover:commit`. A held Directorio player submits the same revision-bound choice. |
 | `<revision>:paid-rally:<space>:base:<n>` | Pay 1 Resource, return `<n>` Underground and `2 − <n>` Active Directorio Guerrillas, and place a Directorio Base from Available Forces. |
 | `<revision>:paid-rally:<space>:flip:<n>` | Pay 1 Resource and use the space. All `<n>` Active Directorio Guerrillas there turn Underground. Zero applies when no Guerrillas change face. |
-| `<revision>:paid-rally:finish` | Pin `option:paid-rally:finish` and confirm **Finish Rally**. The result adjusts Eligibility for card 20 and retains card 19 as current. The faction client reports `decision.stands: card-complete` and a null `decision.faction` because the result has no decision. |
-| `<revision>:pass`, `<revision>:terror` | 26July's supported action choices. |
+| `<revision>:paid-rally:finish` | Pin `option:paid-rally:finish` and confirm **Finish Rally**. The result adjusts Eligibility for card 20 and offers the human **Advance to The Twelve**. The faction client reports `decision.stands: card`. |
+| `<revision>:pass`, `<revision>:terror` | 26July's supported action choices on card 17. On card 20 these are inspection choices. |
 | `<revision>:event:shaded` | Listed for inspection at 26July's opening decision. Directorio can choose Alberto Bayo's shaded text after Kidnap. Pin its option to preview the flips. |
 | `<revision>:resolve-shaded` | Resolves the shaded Event after Directorio has chosen that text. |
 | `<revision>:event:unshaded` | Listed for inspection at 26July's opening decision and at Directorio's handoff after Kidnap. |
 | `<revision>:directorio:pass`, `<revision>:directorio:limited-operation` | Directorio's other legal options after Kidnap. Read their briefings for what they do and the build limits. |
 | `<revision>:rally:beneficiary:26july`, `<revision>:rally:beneficiary:directorio` | Directorio chooses the beneficiary of Alberto Bayo’s unshaded Rally. |
 | `<revision>:rally:sierra-maestra:place:0`, `<revision>:rally:sierra-maestra:place:1`, `<revision>:rally:sierra-maestra:place:2`, `<revision>:rally:sierra-maestra:place:3`, `<revision>:rally:sierra-maestra:place:4` | 26July chooses how many Guerrillas to place Underground in Sierra Maestra when its Base qualifies. The offered quantities range from 0 to the ceiling the board and Available Forces allow. |
-| `<revision>:advance-card` | Saves the transition from a completed card 17 or 18 result to the preview card. |
+| `<revision>:advance-card` | The human saves the transition from a completed card 17, 18 or 19 to the preview card. On card 20, inspect both Event texts and 26July's other choices through their `option:` components or through the held faction view. |
 | `<revision>:government:pass` | Pin `option:government:pass` to preview the income, then commit using the offered choice. |
 | `<revision>:government:event` | Government's Pact of Caracas briefing. |
 | `<revision>:government:train`, `<revision>:government:garrison`, `<revision>:government:sweep` | Government's opening Operation briefings. |

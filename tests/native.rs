@@ -2108,6 +2108,7 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
         "card-18.png",
         "card-19.png",
         "card-20.png",
+        "card-21.png",
         "cuba-libre-card-back.png",
     ] {
         std::fs::copy(app.cards.join(name), changed_cards.path().join(name)).unwrap();

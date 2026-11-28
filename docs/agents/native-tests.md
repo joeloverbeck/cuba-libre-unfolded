@@ -118,6 +118,12 @@ The paid Rally regression continues from a played Manifesto through pointer and 
 scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_paid_rally_previews_and_pays_for_camaguey_on_both_routes
 ```
 
+For the advance from card 19, also run:
+
+```sh
+scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat
+```
+
 ## Software Vulkan
 
 At normal shutdown, the detached-session harness keeps the session log and fails on any warning or error recorded there. For a software Vulkan run, set `CUBA_NATIVE_SOFTWARE_VULKAN=1` to permit Bevy's exact software-renderer warning. Every other warning and error still fails the check. The retained session logs include the original warning. Keep the command and renderer settings with the result.
@@ -192,6 +198,7 @@ The [seat reference](seat.md) has the seat's requests, its component ids, what t
 - `native_paid_rally_exchanges_and_recovers_in_camaguey` (#283) compares the fixed Pay control while previewing recruitment, exchange and recovery after a played Manifesto at 3840×2160. It checks both directions of exchange travel, the settled Available Forces, exchange and zero-flip recovery with a held Directorio client, and restart after each payment.
 - `native_paid_rally_resumes_funding_and_refreshes_after_base_removal` (#284) plays an unaffordable Rally, sets a request aside and withdraws, then reconnects to a new request after restarting. It checks giver ownership, a public proclamation, single application of the authorized effect, ordinary Base removal, stale recruitment refusal and a newly affordable held-seat payment at 3840×2160.
 - `native_paid_rally_recruits_in_both_orders_and_finishes_card_19` (#285) plays Camagüey City and Province in both orders at 3840×2160 through pointer, keyboard and held Directorio controls. It restarts between payments and inspects the held faction's completion edition before dismissal. It compares the completed observation and drawn action history, Manifesto and Eligibility after reopening. A funded route checks the last paid space's map reason before Finish.
+- `native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat` (#299) checks the played Havana tie through the card turn, board and Eligibility comparison, both Event briefings, held faction view, and replay. It also probes missing and changed Fangio faces and repeated and stale choices.
 - `native_prepared_paid_rally_recovery_turns_an_active_guerrilla` (#283) checks the preview and committed transition on a prepared copy of the played Camagüey position. It passes the confirmed flip to the native renderer and checks the moving Active face, turn and settled Underground count at 3840×2160. The ordinary save contains the played zero-flip recovery and is unchanged by the renderer fixture.
 - `native_manifesto_records_alternating_outcomes_in_printed_order` (#252) alternates declines with Directorio Bases and Government cubes in Havana. It checks the four record lines and their bounds above Directorio’s options at 3840×2160. The seat observation names 26July as executor and shows two placements and the expected declining factions.
 - `native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs` (#216) uses the Pass control by keyboard after Government Pass. It uses the real faction client after Government closes Havana's Casino with Assault. It checks the preview, report and edition, adjusted Eligibility, same-build restart, and stale and repeat refusal. Evidence goes to `local/verification/issue-216/` when run directly.

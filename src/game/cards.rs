@@ -2,7 +2,7 @@
 //! printed on each face, and where its Event stands in the current play. The card tag
 //! and the development seat only read these.
 //!
-//! The faces admitted in this build are cards 17 through 20. Their titles, faction
+//! The faces admitted in this build are cards 17 through 21. Their titles, faction
 //! orders, Event layouts and lasting-effect boxes are transcribed from the supplied
 //! faces, and what their Events do is stated in this repository's own words. The titles of
 //! all 52 cards are in `titles`.
@@ -12,6 +12,16 @@ use super::{
 };
 
 pub(super) const MANIFESTO: &str = "Each faction in turn, in the card's faction order, may add 2 pieces other than Casinos to a space that already has a piece of its own. The executing faction stays Eligible.";
+pub(super) const CARD_20_ORDER: [Faction; 4] = [
+    Faction::M26,
+    Faction::Directorio,
+    Faction::Syndicate,
+    Faction::Government,
+];
+pub(super) const THE_TWELVE_UNSHADED: &str =
+    "A faction Marches for free, then Rallies for free in one of its March destinations.";
+pub(super) const THE_TWELVE_SHADED: &str =
+    "From the space with the most Guerrillas, remove half its Guerrillas, rounded up.";
 use serde::Serialize;
 
 /// What the Event's text offers its executing faction.
@@ -253,13 +263,25 @@ impl EventStatement {
             20 => &[
                 (
                     Some(Unshaded),
-                    "A faction Marches for free, then Rallies for free in one of its March destinations.",
+                    THE_TWELVE_UNSHADED,
                     "Card 20; R 3.3.1, 3.3.2, 5.2, 5.5",
                 ),
                 (
                     Some(Shaded),
-                    "From the space with the most Guerrillas, remove half its Guerrillas, rounded up.",
+                    THE_TWELVE_SHADED,
                     "Card 20; R 1.4.1, 5.1, 5.2",
+                ),
+            ],
+            21 => &[
+                (
+                    Some(Unshaded),
+                    "Shift one City one level toward Active Opposition, or two levels if it contains a 26July piece.",
+                    "Card 21; R 1.6, 5.2",
+                ),
+                (
+                    Some(Shaded),
+                    "In each of two spaces with Casinos, open a closed Casino or place one Cash marker with a Guerrilla or cube.",
+                    "Card 21; R 4.5.2, 5.2",
                 ),
             ],
             _ => unreachable!("card {card} is not among the admitted faces"),
@@ -373,7 +395,12 @@ fn printed(number: u8) -> Printed {
             capability: false,
         },
         20 => Printed {
-            order: [M26, Directorio, Syndicate, Government],
+            order: CARD_20_ORDER,
+            kind: EventKind::DualUse,
+            capability: false,
+        },
+        21 => Printed {
+            order: [M26, Syndicate, Government, Directorio],
             kind: EventKind::DualUse,
             capability: false,
         },
@@ -424,6 +451,12 @@ impl Game {
     fn current_event(&self) -> EventStatus {
         let eligibility = self.eligibility();
         let second = eligibility.second;
+        if self.current_card() == 20 {
+            return EventStatus::Open {
+                faction: eligibility.first,
+                role: Role::First,
+            };
+        }
         if self.current_card() == 19 {
             let faction = eligibility.first;
             return match &self.manifesto {
