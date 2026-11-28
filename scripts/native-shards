@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Run the three serial native shards in a detached user service.
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+write_status() {
+  printf '%s\n' "$2" > "$1/exit.tmp"
+  mv -- "$1/exit.tmp" "$1/exit"
+}
+
+if [[ ${1:-} == --run && $# == 4 ]]; then
+  run=$2 revision=$3 inputs=$4
+  exec > "$run/run.log" 2>&1
+  trap 'write_status "$run" "$?"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  printf 'revision: %s\n%s\n' "$revision" "$inputs"
+
+  check_checkout() {
+    if [[ $(git rev-parse --verify HEAD) != "$revision" || $(scripts/native --inputs) != "$inputs" ]]; then
+      printf 'native shards: checkout or suite inputs changed\n' >&2
+      return 1
+    fi
+  }
+
+  for shard in 1 2 3; do
+    check_checkout
+    evidence="$run/shard-$shard"
+    mkdir -- "$evidence"
+    log="$evidence/run.log"
+    printf 'Shard %s/3 log %s\n' "$shard" "$log"
+    CUBA_NATIVE_EVIDENCE="$evidence" scripts/heavy scripts/native --test-threads=1 \
+      --shard "$shard/3" > "$log" 2>&1 &
+    status=0
+    wait "$!" || status=$?
+    if ((status == 0)) && ! {
+      check_checkout && grep -Fxq -- "$inputs" "$log" &&
+        grep -Eq "^revision: $revision( \(working tree modified\))?; shard: $shard/3; app threads: 1;" "$log" &&
+        grep -Eq "^native regressions: shard $shard/3 passed \([1-9][0-9]* tests?\)$" "$log"
+    }; then
+      printf 'native shards: shard %s lacks a matching passing record\n' "$shard" >&2
+      status=1
+    fi
+    write_status "$evidence" "$status"
+    if ((status != 0)); then
+      printf 'native shards: shard %s failed with exit %s\n' "$shard" "$status" >&2
+      exit "$status"
+    fi
+    grep -E "^native regressions: shard $shard/3 passed " "$log"
+  done
+  printf 'All three native shards passed.\n%s\n' "$inputs"
+  exit
+fi
+
+if [[ $# == 1 && $1 == --help ]]; then
+  printf '%s\n' 'Usage: CUBA_TEST_CARDS=DIRECTORY scripts/native-shards'
+  exit
+fi
+if (($# != 0)); then
+  printf '%s\n' 'Usage: CUBA_TEST_CARDS=DIRECTORY scripts/native-shards' >&2
+  exit 2
+fi
+
+: "${CUBA_TEST_CARDS:?set CUBA_TEST_CARDS to the selected card directory}"
+if [[ ! -d $CUBA_TEST_CARDS ]]; then
+  printf 'native shards: card directory does not exist: %s\n' "$CUBA_TEST_CARDS" >&2
+  exit 2
+fi
+revision=$(git rev-parse --verify HEAD)
+inputs=$(scripts/native --inputs)
+main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+root=${CUBA_NATIVE_EVIDENCE:-$main/local/verification/native-shards}
+mkdir -p -- "$root"
+run=$(mktemp -d -- "$(realpath -- "$root")/native-shards.XXXXXX")
+unit=${run##*/}
+
+environment=("--setenv=PATH=$PATH" "--setenv=CUBA_TEST_CARDS=$(realpath -- "$CUBA_TEST_CARDS")")
+for name in CARGO_TARGET_DIR CARGO_HOME RUSTUP_HOME WGPU_BACKEND VK_DRIVER_FILES \
+  VK_ICD_FILENAMES CUBA_NATIVE_SOFTWARE_VULKAN; do
+  if [[ -v $name ]]; then environment+=("--setenv=$name=${!name}"); fi
+done
+printf 'Service %s.service\nEvidence %s\n' "$unit" "$run"
+systemd-run --user --collect --property=Type=exec --expand-environment=no --unit="$unit" \
+  --working-directory="$PWD" "${environment[@]}" \
+  "$PWD/scripts/native-shards" --run "$run" "$revision" "$inputs"

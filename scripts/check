@@ -291,3 +291,67 @@ check_native_caller_log 'invalid option' 1 "Unrecognized option: 'bogus'" script
 check_native_caller_log 'combined help' 0 'Usage:' scripts/native -qh
 echo 'native caller logs: compiler failure, invalid options and help preserve previous bytes'
 timings+=", native caller logs $((SECONDS - began)) s"
+
+began=$SECONDS
+check_native_shards() (
+  local fixture case_name expected actual run revision
+  fixture=$(mktemp -d)
+  trap 'rm -rf -- "$fixture"' EXIT
+  git init --quiet --template= "$fixture"
+  git -C "$fixture" -c user.name=Check -c user.email=check@example.invalid \
+    commit --quiet --allow-empty -m fixture
+  revision=$(git -C "$fixture" rev-parse HEAD)
+  mkdir -- "$fixture/scripts"
+  cp -- scripts/native-shards "$fixture/scripts/"
+  cat > "$fixture/scripts/heavy" <<'BASH'
+#!/usr/bin/env bash
+exec "$@"
+BASH
+  cat > "$fixture/scripts/native" <<'BASH'
+#!/usr/bin/env bash
+set -euo pipefail
+inputs='suite inputs: known'
+if [[ $1 == --inputs ]]; then
+  printf '%s\n' "$inputs"
+  exit
+fi
+[[ $# == 3 && $1 == --test-threads=1 && $2 == --shard ]]
+if [[ $3 == 2/3 ]]; then
+  case $CUBA_SHARD_FIXTURE_MODE in
+    failed) exit 7 ;;
+    changed) inputs='suite inputs: changed' ;;
+    incomplete) exit 0 ;;
+  esac
+fi
+printf 'revision: %s; shard: %s; app threads: 1; library threads: skipped\n' "$(git rev-parse HEAD)" "$3"
+printf '%s\nnative regressions: shard %s passed (1 test)\n' "$inputs" "$3"
+BASH
+  chmod +x -- "$fixture/scripts/heavy" "$fixture/scripts/native"
+
+  for case_name in passed failed changed incomplete; do
+    run="$fixture/$case_name"
+    mkdir -- "$run"
+    case $case_name in
+      passed) expected=0 ;;
+      failed) expected=7 ;;
+      changed|incomplete) expected=1 ;;
+    esac
+    actual=0
+    CUBA_SHARD_FIXTURE_MODE="$case_name" "$fixture/scripts/native-shards" \
+      --run "$run" "$revision" 'suite inputs: known' || actual=$?
+    if [[ $actual != "$expected" || $(cat "$run/exit") != "$expected" ||
+      $(cat "$run/shard-1/exit") != 0 || $(cat "$run/shard-2/exit") != "$expected" ]]; then
+      cat "$run/run.log" >&2
+      printf 'native shards (%s): expected exit %s, got %s\n' "$case_name" "$expected" "$actual" >&2
+      return 1
+    fi
+    if ((expected == 0)); then
+      [[ $(cat "$run/shard-3/exit") == 0 ]]
+    else
+      [[ ! -e $run/shard-3 ]]
+    fi
+  done
+)
+check_native_shards
+echo 'native shards: stop on failure or missing matching evidence'
+timings+=", native shards $((SECONDS - began)) s"
