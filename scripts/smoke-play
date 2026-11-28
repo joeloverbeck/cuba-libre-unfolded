@@ -46,7 +46,7 @@ desktop() {
   read -r width height < <(sed -nE 's/.*Geometry: ([0-9]+)x([0-9]+).*/\1 \2/p' "$evidence/$label.window")
   save_state "$save" >"$evidence/$label.state"
   sleep 2
-  ffmpeg -hide_banner -loglevel error -f x11grab -window_id "$window" -i "$DISPLAY" \
+  timeout 20s ffmpeg -hide_banner -loglevel error -f x11grab -window_id "$window" -i "$DISPLAY" \
     -frames:v 1 -threads 1 "$evidence/$label.png"
   read -r quit_x quit_y < <(
     jq -er --argjson w "$width" --argjson h "$height" '
@@ -71,8 +71,16 @@ save_state() {
 }
 
 cleanup() {
+  local attempt
   if [[ -n $running ]]; then
-    kill -TERM "$running" 2>/dev/null || true
+    if jobs -pr | rg -Fxq -- "$running"; then
+      kill -TERM "$running" 2>/dev/null || true
+      for ((attempt=0; attempt<20; attempt++)); do
+        jobs -pr | rg -Fxq -- "$running" || break
+        sleep 0.25
+      done
+      if jobs -pr | rg -Fxq -- "$running"; then kill -KILL "$running" 2>/dev/null || true; fi
+    fi
     wait "$running" 2>/dev/null || true
   fi
   if [[ -n $socket_dir ]]; then
@@ -114,10 +122,17 @@ play_one_choice() {
 }
 
 run_smoke() {
-  local source=$1 evidence=$2 bin=$3 previous=$4 face=$5
-  local running='' socket_dir='' socket=''
-  local clean_save install save original case_name
+  local source=$1 previous=$4 face=$5
+  local clean_save install save original case_name diagnostic status
+  # An implicit failure unwinds this function's locals before the EXIT trap.
+  evidence=$2
+  bin=$3
+  running=''
+  socket_dir=''
+  socket=''
   trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   desktop clean-first "$evidence/clean" --card-source "$source"
   clean_save="$evidence/clean/cuba-libre-unfolded/saves/task.json"
@@ -151,15 +166,19 @@ run_smoke() {
     mv -- "$install/cards/$face" "$evidence/face-reference.png"
     mv -- "$install/card-source" "$evidence/remembered-source"
     for case_name in missing changed; do
-      local diagnostic='Missing private cards:'
+      diagnostic='Missing private cards:'
       if [[ $case_name == changed ]]; then
         cp -- "$evidence/face-reference.png" "$install/cards/$face"
         printf '\0' >>"$install/cards/$face"
         diagnostic=' is incompatible.'
       fi
-      if XDG_DATA_HOME="$evidence/existing" scripts/play >"$evidence/$case_name-face.log" 2>&1; then
-        fail "Launcher accepted the $case_name face"
-      fi
+      status=0
+      XDG_DATA_HOME="$evidence/existing" timeout --kill-after=5s 30s scripts/play \
+        >"$evidence/$case_name-face.log" 2>&1 || status=$?
+      case $status in
+        0) fail "Launcher accepted the $case_name face" ;;
+        124|137) fail "Launcher hung on the $case_name face. Read $evidence/$case_name-face.log" ;;
+      esac
       rg -F -- "$diagnostic" "$evidence/$case_name-face.log" | rg -Fq -- "$face" ||
         fail "Wrong refusal. Read $evidence/$case_name-face.log"
       cmp -- "$evidence/played-reference.json" "$save"
@@ -192,7 +211,7 @@ if (($# == 4)); then
   [[ ! -e $install/cards/$face && ! -L $install/cards/$face ]] ||
     fail 'PREVIOUS_PROFILE already contains NEW_FACE'
 fi
-for command in cargo dbus-run-session xvfb-run xdotool xprop jq ffmpeg rg; do
+for command in cargo dbus-run-session xvfb-run xdotool xprop jq ffmpeg rg timeout; do
   command -v "$command" >/dev/null || fail "Missing command $command"
 done
 
@@ -209,5 +228,5 @@ exec env -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
   XDG_RUNTIME_DIR="$evidence/runtime" XDG_CONFIG_HOME="$evidence/config" \
   XDG_CACHE_HOME="$evidence/cache" XDG_STATE_HOME="$evidence/state" \
   dbus-run-session -- xvfb-run -a -s '-screen 0 3840x2160x24 -nolisten tcp' \
-  bash -c "$(declare -f fail desktop save_state cleanup play_one_choice run_smoke)"$'\n''run_smoke "$@"' \
+  bash -euo pipefail -c "$(declare -f fail desktop save_state cleanup play_one_choice run_smoke)"$'\n''run_smoke "$@"' \
   smoke-play "$source" "$evidence" "$bin" "$previous" "$face"

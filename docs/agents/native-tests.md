@@ -12,7 +12,7 @@ Run affected integration selectors when changing a report article, choice family
 
 When changing how a report receives committed facts, cover the whole action, a continuation starting after a relevant request or reply, and a cancelled attempt when the rules allow one. For a behavior-preserving change, run those assertions against the starting revision before changing the handoff.
 
-When a briefing infers several choices from board state, play a qualifying position and a near miss that shares the premise but fails another required condition. Assert each choice's explanation and support status through the checked decision before Vulkan. Underground Guerrillas in Oriente qualify it for Terror while the space lacks an enemy piece for Ambush and the location required by Kidnap ([#299 regression](../../tests/integration/persistence.rs)).
+When a briefing infers several choices from board state, play a qualifying position and a near miss that shares the premise but fails another required condition. Check each choice's explanation and support status in the match observation before Vulkan. The [#299 wording regression](../../tests/integration/persistence.rs) checks the explanations when Underground Guerrillas in Oriente qualify it for Terror while the space lacks an enemy piece for Ambush and the location required by Kidnap.
 
 ## Evidence for exact review
 
@@ -30,7 +30,7 @@ When extending a playable endpoint, check both the open action and the completed
 
 Use a fresh checkout of the exact candidate in the ordinary Ubuntu desktop session. Record the revision, selected save path, observed window and result, and log paths. Keep the private inputs and the source path out of Git and the PR.
 
-For a newly required face, run the clean and prior-installation smoke in private X11 on the reviewed delivery SHA. Supply an isolated preceding `XDG_DATA_HOME` containing the installed cards, remembered source and a replayable `task.json` with Pass or Advance offered. The helper checks acquisition, camera movement, one checked choice and restart, and both face refusals. Inspect its captured windows.
+For a newly required face, run the clean and prior-installation smoke in private X11 on the reviewed delivery SHA. Supply an isolated preceding `XDG_DATA_HOME` containing the installed cards, remembered source and a `task.json` that the candidate can replay with Pass or Advance offered. A save prepared by the candidate can seed this copy. The helper checks acquisition, camera movement, one checked choice and restart, and both face refusals. Inspect its captured windows.
 
 ```sh
 scripts/heavy scripts/smoke-play "$CUBA_PRIVATE_CARD_SOURCE" \
