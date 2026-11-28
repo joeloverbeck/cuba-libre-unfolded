@@ -222,9 +222,10 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:syndicate:profit`, `<revision>:syndicate:muscle`, `<revision>:syndicate:bribe` | Inspect Syndicate's Special Activities and which Operations they may accompany. |
 | `<revision>:rally`, `<revision>:march`, `<revision>:attack`, `<revision>:rally:infiltrate`, `<revision>:march:infiltrate`, `<revision>:attack:ambush`, `<revision>:terror:kidnap` | Listed so 26July's option set is complete; unsupported, with the reason in `explanation`. |
 | `<revision>:end-terror`, `<revision>:terror:<space>`, `<revision>:kidnap` | Execution steps during Terror. |
-| `<revision>:transfer` | Opens a Resource transfer during Terror, Directorio's Event choices, the free Rally, Government's Assault, Syndicate's Construct or the Manifesto. |
-| `<revision>:remove` | Opens voluntary removal during Terror, Directorio's Event choices, the free Rally, Government's Assault or the Manifesto. During Construct, it opens **Manage own pieces**. |
-| `<revision>:back-to-choice` | Goes back to the action choice from Terror or Limited Construct until the first effect. During a pending Limited Construct request, the human requester can activate the choice from **Syndicate withdraws · back to action choice** once the pending tab is showing. Unavailable in removal mode or while Kidnap is open. |
+| `<revision>:transfer` | Opens a Resource transfer during Terror, Directorio's Event choices, either Rally, Government's Assault, Syndicate's Construct or the Manifesto. |
+| `<revision>:remove` | Opens voluntary removal during Terror, Directorio's Event choices, either Rally, Government's Assault or the Manifesto. During Construct, it opens **Manage own pieces**. |
+| `<revision>:back-to-choice` | Goes back to the action choice from Terror, Limited Construct or paid Rally until the first effect. During a pending Limited Construct or paid Rally request, the human requester can use the offered withdrawal when the pending tab is showing. Unavailable in removal mode or while Kidnap is open. |
+| `<revision>:paid-rally:withdraw` | Withdraws Directorio's pending request after a Rally effect has committed and returns to Rally. The requester owns the choice. Use **Withdraw request · continue Rally** when the pending tab is showing. |
 | `<revision>:kidnap:roll`, `<revision>:kidnap:cancel` | Kidnap's Roll and Cancel. |
 | `<revision>:remove:<space>:<group>:<n>` | In removal mode, removes `n` pieces of a stack. |
 | `<revision>:close-casino:<space>:open-casino:<n>` | In Construct's piece management, closes `n` open Casinos in place. Use `open-casino` or `closed-casino` for the groups in a return choice. |

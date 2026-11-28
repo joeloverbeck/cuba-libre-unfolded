@@ -25,7 +25,7 @@ use crate::game::manifesto::ManifestoOutcome;
 use crate::{
     ActionChoice, AssaultResolution, Choice, ConstructFunding, ConstructFundingReply,
     ConstructPlan, ConstructResolution, Eligibility, EventOutcome, EventProgress, Faction, Flip,
-    Game, Group, Kidnap, Kind, Manifesto, ManifestoPlacement, Next, Observation, Rally,
+    Game, Group, Kidnap, Kind, Manifesto, ManifestoPlacement, Next, Observation, PaidRally, Rally,
     RallyAction, Removal, Resolved, SequenceBox, Space, Standing, State, Transfer, title,
 };
 use serde::Serialize;
@@ -41,6 +41,7 @@ pub enum Action {
     EventUnshaded,
     EventShaded,
     Manifesto,
+    PaidRally,
     Assault,
     Construct,
 }
@@ -68,7 +69,7 @@ pub struct Report {
     pub spaces: Vec<String>,
     pub headline: String,
     pub summary: Option<String>,
-    /// What happened, in order.
+    /// What happened. Repeated transfers and voluntary removals may be grouped.
     pub articles: Vec<Article>,
     /// Every faction's Resources and victory standing, changed or not.
     pub standings: Vec<Row>,
@@ -122,6 +123,18 @@ impl Reports {
         self.moments.push(Moment::of(seen, reply));
     }
 
+    /// Records the accepted decision when two choices can lead to the same position.
+    pub fn record_decision(
+        &mut self,
+        seen: &Observation,
+        reply: Option<ConstructFundingReply>,
+        action: &str,
+    ) {
+        let mut moment = Moment::of(seen, reply);
+        moment.withdrawn_rally_request = action == crate::game::WITHDRAW_RALLY_REQUEST;
+        self.moments.push(moment);
+    }
+
     /// The reports of a match replayed from its opening by `decisions`, each a choice's
     /// action without the revision.
     pub(crate) fn replayed(mut game: Game, decisions: &[String]) -> Self {
@@ -130,7 +143,7 @@ impl Reports {
             let reply = game
                 .apply(decision)
                 .expect("An admitted save's decisions replay");
-            reports.record(&game.observe(), reply);
+            reports.record_decision(&game.observe(), reply, decision);
         }
         reports
     }
@@ -181,6 +194,7 @@ struct Moment {
     action: ActionChoice,
     event: Option<EventProgress>,
     manifesto: Option<Manifesto>,
+    paid_rally: Option<PaidRally>,
     eligibility: Eligibility,
     next: Option<Next>,
     passed: [bool; 4],
@@ -190,6 +204,7 @@ struct Moment {
     markers_available: u8,
     standings: Vec<Standing>,
     transfer: Option<Transfer>,
+    withdrawn_rally_request: bool,
     removal: Option<Removal>,
     /// Where Kidnap could be rolled.
     kidnap_space: Option<String>,
@@ -222,6 +237,7 @@ impl Moment {
             action: seen.action,
             event: seen.event.clone(),
             manifesto: seen.manifesto.clone(),
+            paid_rally: seen.paid_rally.clone(),
             eligibility: seen.eligibility.clone(),
             next: seen.next.clone(),
             passed: seen.passed,
@@ -231,6 +247,7 @@ impl Moment {
             markers_available: seen.marker_supply.available,
             standings: seen.standings.clone(),
             transfer: seen.transfer.clone(),
+            withdrawn_rally_request: false,
             removal: seen.removal.clone(),
             kidnap_space: seen.kidnap_stakes.as_ref().map(|s| s.space.clone()),
             kidnap: seen.kidnap.clone(),
@@ -259,6 +276,7 @@ impl Moment {
                 ActionChoice::Pass => Action::Pass,
                 ActionChoice::Terror => Action::Terror,
             },
+            Faction::Directorio if self.paid_rally.is_some() => Action::PaidRally,
             Faction::Directorio => match &self.event {
                 None => Action::Undecided,
                 Some(
@@ -400,6 +418,7 @@ enum Item {
         faction: Faction,
         space: String,
         action: RallyAction,
+        payment: Option<Balance>,
     },
     NoRally(Faction),
 }
@@ -541,7 +560,8 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
     let left_construct = before.executing == Some(Faction::Syndicate)
         && after.executing.is_none()
         && after.actor == Some(Faction::Syndicate);
-    if left_terror || left_construct {
+    let left_rally = before.paid_rally.is_some() && after.paid_rally.is_none();
+    if left_terror || left_construct || left_rally {
         // Nothing had an effect, so only what an earlier report told is undone.
         items.clear();
         if continues {
@@ -662,8 +682,24 @@ fn lost(was: &Space, is: &Space) -> Vec<Group> {
         .collect()
 }
 
-/// What the free Rally of the Event's unshaded text did.
+/// What the free Rally of the Event's unshaded text or Directorio's paid Rally did.
 fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
+    if let Some(rally) = &after.paid_rally {
+        let faction = Faction::Directorio;
+        let done = before
+            .paid_rally
+            .as_ref()
+            .map_or(0, |r| r.resolutions.len());
+        for step in rally.resolutions.iter().skip(done) {
+            items.push(Item::Rally {
+                faction,
+                space: after.space(&step.space).name.clone(),
+                action: step.action,
+                payment: Some(balance(before, after, faction)),
+            });
+        }
+        return;
+    }
     let Some(rally) = after.rally() else {
         return;
     };
@@ -680,6 +716,7 @@ fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
             faction,
             space: after.space(&step.space).name.clone(),
             action: step.action,
+            payment: None,
         });
     }
     if after.event_ended() && !before.event_ended() && rally.resolutions.is_empty() {
@@ -740,8 +777,7 @@ fn transferred(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
         (Some((giver, recipient, _)), None) => {
             let told = between(items, giver, recipient, true);
             told.pending = None;
-            // 26July may end Terror while the giver still decides (local policy, #61).
-            if after.executing.is_none() {
+            if after.executing.is_none() || after.withdrawn_rally_request {
                 told.withdrawn += 1;
             } else if before.resources == after.resources {
                 told.unmet += 1;

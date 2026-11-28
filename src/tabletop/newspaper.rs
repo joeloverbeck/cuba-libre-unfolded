@@ -278,6 +278,7 @@ fn action(report: &Report) -> Option<&'static str> {
         Did::Undecided => None,
         Did::Pass => Some("Pass"),
         Did::Terror => Some("Terror"),
+        Did::PaidRally => Some("Rally"),
         Did::EventUnshaded | Did::EventShaded | Did::Manifesto => Some("Event"),
         Did::Assault => Some("Assault"),
         Did::Construct => Some(crate::game::construct_name(report.role == "1st Eligible")),

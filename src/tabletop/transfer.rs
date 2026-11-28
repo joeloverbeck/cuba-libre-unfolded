@@ -1131,6 +1131,7 @@ fn modal(
     // Header band, in the deciding faction's colour.
     let executor = view.executing.unwrap_or(view.owner);
     let activity = match (view.current_card, &view.event) {
+        (19, _) if view.paid_rally.is_some() => "Rally",
         (19, _) => "the Manifesto",
         (18, _) if executor == Faction::Syndicate => "Construct",
         (18, _) => "Assault",

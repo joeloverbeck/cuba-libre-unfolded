@@ -26,6 +26,7 @@ pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 #[cfg(all(test, feature = "tabletop"))]
 pub(crate) use paid_rally::CAMAGUEY_RALLY_ACTIONS;
 pub use paid_rally::PaidRally;
+pub(crate) use paid_rally::WITHDRAW as WITHDRAW_RALLY_REQUEST;
 pub use pile_facts::{
     DeckFacts, DeckWords, NextPropaganda, PlayedCard, PlayedPile, PlayedWords, next_propaganda,
     next_propaganda_words,
@@ -1465,7 +1466,7 @@ impl Game {
             effected: if self.construct_is_open() {
                 self.construct_committed()
             } else if let Some(rally) = &self.paid_rally {
-                !rally.resolutions.is_empty()
+                rally.committed()
             } else {
                 !manifest && self.effect
             },
@@ -2352,6 +2353,8 @@ impl Game {
     pub(crate) fn owner(&self) -> Faction {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
+        } else if self.paid_rally.is_some() {
+            Faction::Directorio
         } else if self.current_card == 19 {
             if self.removal.is_some() || self.transfer.is_some() {
                 return Faction::M26;
@@ -2529,6 +2532,12 @@ impl Game {
     pub(crate) fn choices(&self) -> Vec<Choice> {
         if self.current_card == 19 {
             if let Some(rally) = &self.paid_rally {
+                if self.removal.is_some() {
+                    return self.removal_menu();
+                }
+                if let Some(choices) = self.transfer_choices() {
+                    return choices;
+                }
                 return self.paid_rally_choices(rally);
             }
             if let Some(manifesto) = &self.manifesto {
@@ -2991,6 +3000,9 @@ impl Game {
                     back.label = "Syndicate withdraws · back to action choice".into();
                     choices.push(back);
                 }
+                if let Some(rally) = &self.paid_rally {
+                    choices.push(self.paid_rally_withdrawal(rally));
+                }
                 Some(choices)
             }
             None => None,
@@ -3362,6 +3374,11 @@ impl Game {
             _ if self.construct_is_open() => return self.apply_construct(action, next_revision),
             _ if self.current_card == 18 => return self.apply_assault(action, next_revision),
             "terror" if self.action == ActionChoice::Open => self.action = ActionChoice::Terror,
+            "back-to-choice" if self.paid_rally.is_some() => {
+                self.paid_rally = None;
+                self.transfer = None;
+            }
+            WITHDRAW_RALLY_REQUEST => self.transfer = None,
             // Local policy (#58): withdraws a pending request; nothing has moved.
             "back-to-choice" => {
                 self.action = ActionChoice::Open;
@@ -3412,6 +3429,9 @@ impl Game {
                 let selection = action.strip_prefix("remove:").ok_or("Unknown choice.")?;
                 self.return_own_pieces(executor, selection)?;
                 self.effect |= self.current_card == 17;
+                if let Some(rally) = &mut self.paid_rally {
+                    rally.committed_side_effect = true;
+                }
             }
             return Ok(None);
         }
@@ -3533,6 +3553,11 @@ impl Game {
         self.effect |= amount > 0 && self.current_card == 17;
         if amount > 0 && self.construct_is_open() {
             self.mark_construct_side_effect();
+        }
+        if amount > 0
+            && let Some(rally) = &mut self.paid_rally
+        {
+            rally.committed_side_effect = true;
         }
     }
     /// The terms of the transfers the executing faction may make now (R 1.5.1, 1.8 and the accepted

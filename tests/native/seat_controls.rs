@@ -667,33 +667,40 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
         "Directorio: Thinking"
     );
     app.decide(&directorio, "directorio:rally", "applied");
-    // Exhaust the current build's paid choices. The separate Rally finish is
-    // still outside this slice, so the held seat shows the build-end state here.
+    // Spend Directorio's five Resources on paid spaces. At zero Resources, the
+    // held seat can still transfer Resources or remove its own pieces.
     for _ in 0..5 {
         let view = app.observe();
         let choices = view["observation"]["choices"].as_array().unwrap();
         let choice = choices
             .iter()
-            .find(|choice| choice["supported"] == true)
+            .find(|choice| {
+                choice["supported"] == true
+                    && choice["id"].as_str().unwrap().contains(":paid-rally:")
+            })
             .unwrap();
         let id = choice["id"].as_str().unwrap();
         let (_, action) = id.split_once(':').unwrap();
         app.decide(&directorio, action, "applied");
     }
     let view = app.settle();
-    assert_eq!(seat(&view, "Directorio")["state"], "build-ends");
-    assert_eq!(state_words(&view, "directorio"), "Build ends here");
+    assert_eq!(view["observation"]["resources"][2], 0);
+    let supported: Vec<_> = view["observation"]["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|choice| choice["supported"] == true)
+        .map(|choice| choice["id"].as_str().unwrap().split_once(':').unwrap().1)
+        .collect();
+    assert_eq!(supported, ["transfer", "remove"]);
+    assert_eq!(seat(&view, "Directorio")["state"], "thinking");
+    assert_eq!(state_words(&view, "directorio"), "Thinking");
     assert_eq!(
         says(&view, "seat-strip-title").unwrap(),
-        "Directorio: Build ends here"
+        "Directorio: Thinking"
     );
-    assert_eq!(
-        says(&view, "seat-strip-note").unwrap(),
-        "No option here is in this build."
-    );
-    assert_eq!(controls(&view, "seat-strip:"), [""; 0]);
     app.offers_nothing();
-    app.capture("build-ends-here");
+    app.capture("rally-stays-open-at-zero-resources");
 
     // Save · quit ends the session that waits, and after a relaunch every faction is the
     // human's again.

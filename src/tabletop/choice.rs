@@ -367,17 +367,20 @@ fn panel_options(view: &Observation) -> impl Iterator<Item = &Choice> {
     })
 }
 
-/// Once the giver's modal is set aside, the human requester can withdraw a Limited Construct.
+/// Once the giver's modal is set aside, the human requester can use an offered withdrawal.
 fn pending_withdrawal<'a>(view: &'a Observation, ui: &Interface) -> Option<&'a Choice> {
     if !matches!(view.transfer, Some(Transfer::Authorizing { .. }))
-        || view.executing != Some(Faction::Syndicate)
+        || !matches!(
+            view.executing,
+            Some(Faction::Syndicate | Faction::Directorio)
+        )
         || super::transfer::shown(view.transfer.as_ref(), view.owner, ui)
     {
         return None;
     }
-    view.choices
-        .iter()
-        .find(|choice| choice.action() == "back-to-choice" && ui.can_confirm(choice))
+    view.choices.iter().find(|choice| {
+        choice.owner != view.owner && Some(choice.owner) == view.executing && ui.can_confirm(choice)
+    })
 }
 
 /// Event execution and the card 18 decisions use rows without section headings.
@@ -459,11 +462,14 @@ fn assault_lines(view: &Observation) -> Vec<PanelLine> {
 /// Construct and the Manifesto reuse Assault's record column above the action rows.
 fn panel_lines(view: &Observation) -> Vec<PanelLine> {
     if let Some(rally) = &view.paid_rally {
-        let mut lines = vec![PanelLine {
-            name: "rally-map-line".into(),
-            words: "Choose a space on the map.".into(),
-            top: fig::ASSAULT_MAP_LINE[0],
-        }];
+        let mut lines = vec![];
+        if view.transfer.is_none() && view.removal.is_none() {
+            lines.push(PanelLine {
+                name: "rally-map-line".into(),
+                words: "Choose a space on the map.".into(),
+                top: fig::ASSAULT_MAP_LINE[0],
+            });
+        }
         let mut top = fig::ASSAULT_RECORD[0];
         for step in &rally.resolutions {
             let space = view
@@ -590,6 +596,12 @@ fn rows_after_record(lines: usize) -> f32 {
 /// works the rows, which an `agent`'s panel says above its strip instead.
 fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent: bool) -> String {
     if view.paid_rally.is_some() {
+        if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
+            return format!("{} decides the Resource transfer", giver.name());
+        }
+        if view.removal.is_some() {
+            return "Choose a Directorio piece to remove.".into();
+        }
         return format!(
             "Without a Special Activity · {} left",
             resources(view.resources[Faction::Directorio.index()])
@@ -750,7 +762,7 @@ pub(super) fn panel(
     let event_pending = view.event.as_ref().is_some_and(EventProgress::pending);
     let card_18 = view.current_card == 18;
     let executor = view.executing.unwrap_or(view.owner);
-    let emblem_faction = if view.manifesto.is_some() {
+    let emblem_faction = if view.manifesto.is_some() && view.paid_rally.is_none() {
         view.owner
     } else {
         executor
@@ -904,7 +916,8 @@ pub(super) fn panel(
         part(commands, words, &line.name);
     }
     let withdrawal = pending_withdrawal(view, ui);
-    for (choice, top) in panel_rows(view).chain(withdrawal.map(|c| (c, fig::ROWS[0]))) {
+    let withdrawal_top = record_rows_top(view).unwrap_or(fig::ROWS[0]);
+    for (choice, top) in panel_rows(view).chain(withdrawal.map(|c| (c, withdrawal_top))) {
         let act = choice.action();
         let name = format!("option:{act}");
         let (label, pill) = if act == "government:pass" {

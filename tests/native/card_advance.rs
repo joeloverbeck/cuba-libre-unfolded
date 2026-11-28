@@ -3210,3 +3210,305 @@ fn assert_rally_payment(view: &Value, here: u8, available: u8, placed: u8) {
             .any(|choice| choice["supported"] == true && choice["site"]["space"].is_string())
     );
 }
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan for Rally side decisions at the native table"]
+fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
+    use super::construct::choose_row;
+    use super::construct_transfers::published;
+    use super::faction_seats::{DIRECTORIO, GOVERNMENT};
+
+    const SPACE: &str = "camaguey-province";
+    const TWO: &str = "paid-rally:camaguey-province:place:2";
+    const ONE: &str = "paid-rally:camaguey-province:place:1";
+
+    let mut app = available_forces::unlaunched("rally-side-decisions-", "issue-284");
+    drop(Session::create_seeded(&app.save, Session::KIDNAP_ROLLS_1).unwrap());
+    reach_manifesto_after_two_passes(&app.save);
+    app.launch_size("3840x2160");
+    choose_row(&mut app, "m26:event");
+    choose_row(&mut app, "transfer");
+    app.choose("ask:2:5");
+    app.choose("authorize:5");
+    choose_row(&mut app, "manifesto:decline");
+    app.pick(SPACE, "manifesto:place:camaguey-province:guerrilla-base");
+    choose_row(&mut app, "manifesto:decline");
+    choose_row(&mut app, "manifesto:decline");
+    choose_row(&mut app, "directorio:rally");
+
+    let unfunded = app.observe()["observation"].clone();
+    assert_eq!(unfunded["resources"], json!([8, 5, 0, 16]));
+    super::space_reason::hover(
+        &mut app,
+        SPACE,
+        "unpayable",
+        Some("Needs 1 Directorio Resource."),
+        "rally-unaffordable-space",
+    );
+    let revision = app.revision();
+    app.activate(&format!("space:{SPACE}"), revision);
+    let popover = app.observe()["table"]["popover"]["card"].clone();
+    assert_eq!(popover["rows"][0]["mark"], "unavailable");
+    assert!(popover["rows"][0]["button"].is_null());
+    app.capture("rally-unaffordable-recruitment");
+    app.key("Escape");
+
+    app.activate("option:back-to-choice", revision);
+    app.capture("rally-uncommitted-back-to-choice");
+    choose_row(&mut app, "transfer");
+    let transfer = app.observe()["table"]["transfer"].clone();
+    let header = transfer["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["part"] == "header-note")
+        .unwrap();
+    assert!(
+        header["text"]
+            .as_str()
+            .unwrap()
+            .contains("Directorio executes Rally")
+    );
+    app.capture("rally-transfer-composer");
+    app.choose("ask:0:1");
+    app.choose("wait");
+    let waiting = app.observe();
+    assert_eq!(waiting["table"]["transfer"]["state"]["pending"], true);
+    assert_eq!(waiting["observation"]["resources"], unfunded["resources"]);
+    app.capture("rally-uncommitted-pending-withdrawal");
+    app.choose("back-to-choice");
+    assert!(app.observe()["observation"]["paid_rally"].is_null());
+    choose_row(&mut app, "directorio:rally");
+
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let mut waiting = app.player(&government, &["wait", &government]);
+    app.until_waiting("Government");
+    choose_row(&mut app, "transfer");
+    app.choose("ask:0:1");
+    let (status, wake) = app.answered(&mut waiting);
+    assert_eq!((status, &wake["status"]), (0, &json!("decision")), "{wake}");
+    assert_eq!(wake["view"]["decision"]["faction"], "Government");
+    let pending = app.observe()["observation"].clone();
+    assert_eq!(pending["owner"], "Government");
+    assert_eq!(pending["resources"], unfunded["resources"]);
+    assert_eq!(pending["transfer"]["Authorizing"]["amount"], 1);
+    let revision = pending["revision"].as_u64().unwrap();
+    published(
+        &mut app,
+        &government,
+        revision,
+        19,
+        "Government may send two Resources to Directorio.",
+    );
+    let public = app.observe();
+    assert_eq!(public["observation"], pending);
+    assert_eq!(
+        public["table"]["proclamations"]["documents"][0]["author"],
+        "Government"
+    );
+    app.capture("rally-held-giver-with-public-proclamation");
+    app.key("Escape");
+    app.quit();
+
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], pending);
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let directorio = app.seat_agent(DIRECTORIO, "directorio");
+    let (status, reply) = app.ask(&["observe", &government]);
+    assert_eq!(status, 0, "{reply}");
+    let giver = &reply["view"];
+    assert_eq!(giver["decision"]["yours"], true);
+    assert_eq!(giver["state"]["resources"], unfunded["resources"]);
+    assert_eq!(
+        giver["proclamations"]["published"][0]["author"],
+        "Government"
+    );
+    assert!(
+        giver["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|choice| choice["id"] == format!("{revision}:authorize:2"))
+    );
+
+    app.decide(&directorio, "authorize:2", "refused");
+    assert_eq!(app.observe()["observation"], pending);
+    app.decide(&government, "authorize:2", "applied");
+    let funded = app.observe();
+    assert_eq!(funded["observation"]["resources"], json!([6, 5, 2, 16]));
+    let (status, stale) = app.ask(&[
+        "choose",
+        &government,
+        &revision.to_string(),
+        &format!("{revision}:authorize:2"),
+    ]);
+    assert_eq!(
+        (status, &stale["status"]),
+        (1, &json!("refused")),
+        "{stale}"
+    );
+    assert_eq!(app.observe()["observation"], funded["observation"]);
+    app.key("F3");
+    let funded_at = app.revision();
+    app.activate(&format!("space:{SPACE}"), funded_at);
+    app.activate("popover:quantity:2", funded_at);
+    let opened = app.observe();
+    assert_eq!(
+        opened["table"]["popover"]["card"]["rally"]["preview"]["resources"],
+        json!([2, 1])
+    );
+    app.capture("rally-funded-two-guerrilla-preview");
+    app.key("Escape");
+
+    choose_row(&mut app, "transfer");
+    let at = app.revision();
+    let selecting = app.observe()["observation"].clone();
+    let before = app.save_bytes();
+    app.activate("transfer:tab:government", at);
+    app.activate("transfer:direction:give", at);
+    app.type_amount("3");
+    let overspend = app.observe();
+    assert!(
+        overspend["table"]["transfer"]["state"]["refusal"]
+            .as_str()
+            .unwrap()
+            .contains("Directorio has 2 Resources")
+    );
+    assert_eq!(overspend["observation"], selecting);
+    assert_eq!(app.save_bytes(), before);
+    app.capture("rally-outgoing-overspend-refused");
+    app.choose("give:0:1");
+
+    let after_give = app.observe()["observation"].clone();
+    choose_row(&mut app, "transfer");
+    app.choose("ask:0:1");
+    let pending = app.observe();
+    assert_eq!(pending["observation"]["owner"], "Government");
+    assert_eq!(pending["observation"]["effected"], true);
+    assert_eq!(pending["table"]["transfer"]["state"]["pending"], true);
+    assert_eq!(pending["observation"]["resources"], after_give["resources"]);
+    let old_revision = app.revision();
+    app.capture("rally-committed-pending-withdrawal");
+    app.choose("paid-rally:withdraw");
+    let after_withdrawal = app.observe()["observation"].clone();
+    assert_eq!(after_withdrawal["resources"], json!([7, 5, 1, 16]));
+    assert_eq!(after_withdrawal["paid_rally"], after_give["paid_rally"]);
+    assert!(after_withdrawal["transfer"].is_null());
+    let (status, stale) = app.ask(&[
+        "choose",
+        &government,
+        &old_revision.to_string(),
+        &format!("{old_revision}:authorize:1"),
+    ]);
+    assert_eq!(
+        (status, &stale["status"]),
+        (1, &json!("refused")),
+        "{stale}"
+    );
+    assert!(stale["error"].as_str().unwrap().contains("Stale"));
+    assert_eq!(app.observe()["observation"], after_withdrawal);
+
+    choose_row(&mut app, "remove");
+    assert_removal_map_agrees(&app.observe());
+    let at = app.revision();
+    app.activate(
+        &format!("piece:{SPACE} Directorio Guerrilla Underground"),
+        at,
+    );
+    app.activate("popover:quantity:plus", at);
+    app.activate("popover:commit", at);
+    let at = app.revision();
+    app.activate(&format!("piece:{SPACE} Directorio Base Ordinary"), at);
+    let preview = app.observe();
+    assert!(popover_text(&preview).contains("Control of Camagüey Province: Directorio → none."));
+    app.capture("rally-removal-loses-control");
+    app.activate("popover:commit", at);
+    choose_row(&mut app, "done-removal");
+    let returned = app.observe();
+    assert_eq!(returned["observation"]["resources"], json!([7, 5, 1, 16]));
+    assert_eq!(
+        super::available_forces::drawn_count(&returned, "directorio-base"),
+        "4"
+    );
+    let directorio = app.seat_agent(DIRECTORIO, "directorio");
+    let (status, refused) = app.ask(&[
+        "choose",
+        &directorio,
+        &funded_at.to_string(),
+        &format!("{funded_at}:{TWO}"),
+    ]);
+    assert_eq!(
+        (status, &refused["status"]),
+        (1, &json!("refused")),
+        "{refused}"
+    );
+    assert_eq!(app.observe()["observation"], returned["observation"]);
+
+    let (status, reply) = app.ask(&["observe", &directorio]);
+    assert_eq!(status, 0, "{reply}");
+    let province = reply["view"]["state"]["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|space| space["id"] == SPACE)
+        .unwrap();
+    assert!(province["control"].is_null());
+    assert_eq!(province["pieces"], json!([]));
+    let choices = reply["view"]["choices"].as_array().unwrap();
+    let revision = app.revision();
+    assert!(
+        choices
+            .iter()
+            .any(|choice| choice["id"] == format!("{revision}:{ONE}"))
+    );
+    assert!(
+        choices
+            .iter()
+            .all(|choice| choice["id"] != format!("{revision}:{TWO}"))
+    );
+    app.capture("rally-recomputed-after-base-removal");
+    app.decide(&directorio, ONE, "applied");
+    let recruited = app.observe()["observation"].clone();
+    assert_eq!(recruited["resources"], json!([7, 5, 0, 16]));
+    assert_eq!(
+        recruited["paid_rally"]["resolutions"],
+        json!([
+            {"space": SPACE, "action": {"Place": 1}}
+        ])
+    );
+    app.capture("rally-recruited-after-transfer-and-removal");
+
+    // The held Directorio seat asks the now-human giver to decide. The edition
+    // tells the preceding paid recruitment at that handoff.
+    app.key(GOVERNMENT);
+    app.decide(&directorio, "transfer", "applied");
+    app.decide(&directorio, "ask:0:1", "applied");
+    let handoff = app.observe();
+    let edition = &handoff["table"]["newspaper"]["open"]["report"];
+    assert_eq!(edition["faction"], "Directorio");
+    assert_eq!(edition["action"], "paid-rally");
+    assert!(
+        edition["articles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|article| {
+                article["title"] == "Directorio Rallies in Camagüey Province"
+                    && article["lines"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!("Directorio pays 1 Resource, 1 → 0."))
+            }),
+        "{edition}"
+    );
+    app.capture("rally-payment-and-request-edition");
+    app.key("Escape");
+    app.choose("decline");
+    let after_decline = app.observe()["observation"].clone();
+    assert_eq!(after_decline["resources"], recruited["resources"]);
+    assert_eq!(after_decline["paid_rally"], recruited["paid_rally"]);
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], after_decline);
+    app.quit();
+}

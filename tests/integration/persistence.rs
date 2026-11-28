@@ -752,7 +752,7 @@ fn new_sessions_seed_once_from_entropy_while_resume_preserves_the_exact_seed() {
 /// of only the format and the accepted rules source. A restart keeps the consumed
 /// randomness, and the match revision equals the number of decisions.
 #[test]
-fn a_save_holds_its_seed_decisions_and_position_under_format_14() {
+fn a_save_holds_its_seed_decisions_and_position_under_format_15() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("seeded.json");
     // Seed 5 rolls 3 (kidnap.rs's shared RNG cases).
@@ -769,7 +769,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_format_14() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "14", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "15", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -818,7 +818,7 @@ fn saves_this_build_cannot_continue_are_refused_with_every_file_unchanged() {
     cases.push(("another build", reseal(&format_1)));
     // A record under the previous format number.
     let mut other_format = valid.clone();
-    other_format["identity"]["format"] = "3".into();
+    other_format["identity"]["format"] = "14".into();
     cases.push(("another build", reseal(&other_format)));
     // The position does not follow from its decisions.
     let mut moved = valid.clone();
@@ -3022,4 +3022,231 @@ fn directorio_can_recruit_one_in_camaguey_after_declining_the_manifesto() {
     );
     assert_eq!(after.resources[Directorio.index()], 4);
     assert_eq!(after.manifesto, before.manifesto);
+}
+
+#[test]
+fn an_unaffordable_paid_rally_can_resume_the_givers_request_and_recruit() {
+    use Faction::{Directorio, Government};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rally-funding.json");
+    let mut session = open_manifesto(&path);
+    for action in [
+        "transfer",
+        "ask:2:5",
+        "authorize:5",
+        "manifesto:decline",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:decline",
+        "manifesto:decline",
+        "directorio:rally",
+    ] {
+        act(&mut session, action);
+    }
+
+    let payment = "paid-rally:camaguey-province:place:2";
+    let before = session.observe();
+    assert_eq!(before.resources, [8, 5, 0, 16]);
+    assert!(
+        before
+            .choices
+            .iter()
+            .any(|c| c.action() == payment && !c.supported)
+    );
+    assert_eq!(act(&mut session, "transfer").owner, Directorio);
+    act(&mut session, "ask:0:1");
+    let pending = session.observe();
+    assert_eq!(pending.resources, before.resources);
+    assert_eq!(pending.owner, Government);
+    assert_eq!(pending.executing, Some(Directorio));
+    let reply = format!("{}:authorize:2", pending.revision);
+    assert!(
+        session
+            .submit(Directorio, pending.revision, &reply)
+            .is_err()
+    );
+    assert_eq!(session.observe(), pending);
+
+    drop(session);
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), pending);
+    act(&mut session, "authorize:2");
+    let funded = session.observe();
+    assert_eq!(funded.owner, Directorio);
+    assert_eq!(funded.resources, [6, 5, 2, 16]);
+    assert!(funded.effected);
+    assert!(
+        funded
+            .choices
+            .iter()
+            .any(|c| c.action() == payment && c.supported)
+    );
+    assert!(
+        session
+            .submit(Government, pending.revision, &reply)
+            .is_err()
+    );
+    assert_eq!(session.observe(), funded);
+
+    act(&mut session, payment);
+    let recruited = session.observe();
+    assert_eq!(recruited.resources, [6, 5, 1, 16]);
+    let province = recruited
+        .spaces
+        .iter()
+        .find(|s| s.id == "camaguey-province")
+        .unwrap();
+    assert!(
+        province
+            .pieces
+            .iter()
+            .any(|piece| piece.faction == Directorio
+                && piece.kind == Kind::Guerrilla
+                && piece.state == State::Underground
+                && piece.count == 4)
+    );
+    drop(session);
+    assert_eq!(Session::open(&path, None).unwrap().observe(), recruited);
+}
+
+#[test]
+fn paid_rally_withdrawal_keeps_committed_transfers_and_removal_refreshes_the_plan() {
+    use Faction::{Directorio, Government};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rally-side-decisions.json");
+    let mut session = open_manifesto(&path);
+    for action in [
+        "manifesto:decline",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:decline",
+        "manifesto:decline",
+        "directorio:rally",
+        "transfer",
+        "ask:0:1",
+        "wait",
+        "reopen",
+    ] {
+        act(&mut session, action);
+    }
+    let pending = session.observe();
+    assert_eq!(pending.resources, [8, 0, 5, 16]);
+    assert_eq!(pending.owner, Government);
+    assert_eq!(act(&mut session, "back-to-choice").owner, Directorio);
+    let before = session.observe();
+    assert!(before.paid_rally.is_none() && before.transfer.is_none());
+    assert_eq!(before.resources, pending.resources);
+    assert_eq!(before.spaces, pending.spaces);
+    assert_eq!(before.manifesto, pending.manifesto);
+
+    for action in [
+        "directorio:rally",
+        "transfer",
+        "give:0:0",
+        "transfer",
+        "ask:0:1",
+        "decline",
+    ] {
+        act(&mut session, action);
+    }
+    let after_decline = session.observe();
+    assert!(
+        after_decline
+            .choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice")
+    );
+    assert_eq!(after_decline.resources, before.resources);
+    act(&mut session, "transfer");
+    let selecting = session.observe();
+    let error = session
+        .submit(
+            Directorio,
+            selecting.revision,
+            &format!("{}:give:0:6", selecting.revision),
+        )
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("Directorio has 5 Resources"),
+        "{error}"
+    );
+    assert_eq!(session.observe(), selecting);
+    act(&mut session, "give:0:1");
+    assert_eq!(session.observe().resources, [9, 0, 4, 16]);
+    assert!(session.observe().effected);
+    act(&mut session, "transfer");
+    act(&mut session, "ask:0:2");
+    assert!(
+        session
+            .observe()
+            .choices
+            .iter()
+            .all(|c| c.action() != "back-to-choice")
+    );
+    assert_eq!(act(&mut session, "paid-rally:withdraw").owner, Directorio);
+    let before_removal = session.observe();
+    assert!(before_removal.transfer.is_none());
+    assert_eq!(before_removal.resources, [9, 0, 4, 16]);
+    let payment = before_removal
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:camaguey-province:place:2")
+        .unwrap();
+    assert!(payment.supported);
+    assert_eq!(act(&mut session, "remove").owner, Directorio);
+    act(&mut session, "remove:camaguey-province:base:1");
+    act(&mut session, "done-removal");
+
+    let after = session.observe();
+    let province = after
+        .spaces
+        .iter()
+        .find(|s| s.id == "camaguey-province")
+        .unwrap();
+    assert_eq!(province.control(), Some(Directorio));
+    assert_eq!(
+        after
+            .available
+            .iter()
+            .find(|p| p.faction == Directorio && p.kind == Kind::Base)
+            .unwrap()
+            .count,
+        4
+    );
+    let choices = after
+        .choices
+        .iter()
+        .filter(|c| c.space() == Some("camaguey-province"))
+        .map(|c| c.action())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        choices,
+        [
+            "paid-rally:camaguey-province:place:1",
+            "paid-rally:camaguey-province:base:2",
+        ]
+    );
+    assert!(
+        session
+            .submit(Directorio, before_removal.revision, &payment.id)
+            .unwrap_err()
+            .to_string()
+            .contains("Stale")
+    );
+    assert_eq!(session.observe(), after);
+    let report = session.reports().pop().unwrap();
+    assert!(report.headline.contains("Rally"), "{report:?}");
+    let articles = serde_json::to_string(&report.articles).unwrap();
+    assert!(
+        articles.contains("Directorio withdraws 1 request"),
+        "{articles}"
+    );
+    assert!(
+        articles.contains("Directorio removes its own pieces"),
+        "{articles}"
+    );
+    drop(session);
+    let reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.observe(), after);
+    assert_eq!(reopened.reports().last(), Some(&report));
 }
