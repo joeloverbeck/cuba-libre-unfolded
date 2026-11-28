@@ -436,13 +436,13 @@ pub(super) fn draw(
         (16., false, QUIET),
     );
 
-    // The FigCraft variants give the selected procedure the extra row height.
-    // Its heading and controls move together, while the preview and Pay stay fixed.
+    // Give each FigCraft separator its own band so a selected row cannot cover it.
+    const SEPARATOR_HEIGHT: f32 = 1.;
     let selected = Procedure::of(rally.selected);
     let mut top = 84.;
-    for (procedure, collapsed) in Procedure::ALL.into_iter().zip([50., 50., 61.]) {
+    for (procedure, collapsed) in Procedure::ALL.into_iter().zip([49., 49., 60.]) {
         let height = if procedure == selected {
-            collapsed + 54.
+            collapsed + 55.
         } else {
             collapsed
         };
@@ -455,7 +455,8 @@ pub(super) fn draw(
             procedure,
         );
         top += height;
-        layout.solid(body, [20., top, 390., 1.], "", RULE);
+        layout.solid(body, [20., top, 390., SEPARATOR_HEIGHT], "", RULE);
+        top += SEPARATOR_HEIGHT;
     }
 
     let effect = layout.node(body, [20., 310., 390., 155.], "rally-payment-preview");
