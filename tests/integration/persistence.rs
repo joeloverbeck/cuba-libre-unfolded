@@ -752,7 +752,7 @@ fn new_sessions_seed_once_from_entropy_while_resume_preserves_the_exact_seed() {
 /// of only the format and the accepted rules source. A restart keeps the consumed
 /// randomness, and the match revision equals the number of decisions.
 #[test]
-fn a_save_holds_its_seed_decisions_and_position_under_format_15() {
+fn a_save_holds_its_seed_decisions_and_position_under_format_16() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("seeded.json");
     // Seed 5 rolls 3 (kidnap.rs's shared RNG cases).
@@ -769,7 +769,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_format_15() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "15", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "16", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -818,7 +818,7 @@ fn saves_this_build_cannot_continue_are_refused_with_every_file_unchanged() {
     cases.push(("another build", reseal(&format_1)));
     // A record under the previous format number.
     let mut other_format = valid.clone();
-    other_format["identity"]["format"] = "14".into();
+    other_format["identity"]["format"] = "15".into();
     cases.push(("another build", reseal(&other_format)));
     // The position does not follow from its decisions.
     let mut moved = valid.clone();
@@ -3047,12 +3047,20 @@ fn an_unaffordable_paid_rally_can_resume_the_givers_request_and_recruit() {
     let payment = "paid-rally:camaguey-province:place:2";
     let before = session.observe();
     assert_eq!(before.resources, [8, 5, 0, 16]);
+    let unaffordable = before
+        .choices
+        .iter()
+        .find(|c| c.action() == payment)
+        .unwrap();
+    assert!(!unaffordable.supported);
+    let saved = std::fs::read(&path).unwrap();
     assert!(
-        before
-            .choices
-            .iter()
-            .any(|c| c.action() == payment && !c.supported)
+        session
+            .submit(Directorio, before.revision, &unaffordable.id)
+            .is_err()
     );
+    assert_eq!(session.observe(), before);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
     assert_eq!(act(&mut session, "transfer").owner, Directorio);
     act(&mut session, "ask:0:1");
     let pending = session.observe();
@@ -3087,6 +3095,23 @@ fn an_unaffordable_paid_rally_can_resume_the_givers_request_and_recruit() {
             .is_err()
     );
     assert_eq!(session.observe(), funded);
+
+    // Deliberately finishing after a transfer applies the zero-space policy
+    // without losing the committed transfer or charging for a space.
+    let zero_space = dir.path().join("funded-zero-space.json");
+    std::fs::copy(&path, &zero_space).unwrap();
+    let mut departed = Session::open(&zero_space, None).unwrap();
+    assert!(
+        !funded
+            .choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice")
+    );
+    act(&mut departed, "paid-rally:finish");
+    let result = departed.observe();
+    assert_eq!(result.resources, funded.resources);
+    assert!(result.paid_rally.as_ref().unwrap().resolutions.is_empty());
+    assert!(!result.eligibility.eligible[Directorio.index()]);
 
     act(&mut session, payment);
     let recruited = session.observe();
@@ -3249,4 +3274,181 @@ fn paid_rally_withdrawal_keeps_committed_transfers_and_removal_refreshes_the_pla
     let reopened = Session::open(&path, None).unwrap();
     assert_eq!(reopened.observe(), after);
     assert_eq!(reopened.reports().last(), Some(&report));
+}
+
+#[test]
+fn directorio_finishes_card_19_without_paying_for_a_space() {
+    use Faction::{Directorio, Government, M26, Syndicate};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("zero-space-rally.json");
+    let mut session = open_manifesto(&path);
+    for action in [
+        "manifesto:decline",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:decline",
+        "manifesto:decline",
+        "directorio:rally",
+    ] {
+        act(&mut session, action);
+    }
+    let before = session.observe();
+    act(&mut session, "paid-rally:finish");
+    let result = session.observe();
+    assert_eq!(result.manifesto, before.manifesto);
+    assert_eq!(result.resources, before.resources);
+    assert_eq!(result.spaces, before.spaces);
+    assert_eq!(result.available, before.available);
+    assert!(result.paid_rally.as_ref().unwrap().resolutions.is_empty());
+    assert_eq!((result.current_card, result.preview_card), (19, 20));
+    assert_eq!(result.executing, None);
+    assert!(result.choices.iter().all(|choice| !choice.supported));
+    let adjusted = result.eligibility.next_card.unwrap();
+    for (faction, eligible) in [
+        (Government, true),
+        (M26, true),
+        (Directorio, false),
+        (Syndicate, true),
+    ] {
+        assert_eq!(adjusted[faction.index()].faction, faction);
+        assert_eq!(adjusted[faction.index()].eligible, eligible);
+    }
+    let reports = session.reports();
+    let report = reports.last().unwrap();
+    assert_eq!(report.faction, Directorio);
+    assert!(report.complete);
+    assert!(
+        report
+            .notes
+            .iter()
+            .flat_map(|note| &note.lines)
+            .any(|note| note.contains("Directorio Ineligible"))
+    );
+    drop(session);
+    let resumed = Session::open(&path, None).unwrap();
+    assert_eq!(resumed.observe(), result);
+    assert_eq!(resumed.reports(), reports);
+}
+
+#[test]
+fn directorio_rallies_in_two_spaces_in_either_order_and_replays_the_result() {
+    use Faction::Directorio;
+
+    const PROVINCE: &str = "camaguey-province";
+    const CITY: &str = "camaguey-city";
+    let dir = tempfile::tempdir().unwrap();
+    for order in [[PROVINCE, CITY], [CITY, PROVINCE]] {
+        let path = dir.path().join(format!("rally-first-{}.json", order[0]));
+        let mut session = open_manifesto(&path);
+        for action in [
+            "manifesto:decline",
+            "manifesto:place:camaguey-province:guerrilla-base",
+            "manifesto:decline",
+            "manifesto:decline",
+        ] {
+            act(&mut session, action);
+        }
+        let menu = session.observe();
+        for action in ["directorio:pass", "directorio:operation"] {
+            let choice = menu
+                .choices
+                .iter()
+                .find(|choice| choice.action() == action)
+                .unwrap();
+            assert!(!choice.supported && choice.explanation.contains("outside this continuation"));
+        }
+        act(&mut session, "directorio:rally");
+        let opening = session.observe();
+        let reason = |view: &cuba_libre_unfolded::Observation, space: &str| {
+            view.space_reasons
+                .iter()
+                .find(|entry| entry.space == space)
+                .unwrap()
+                .reason
+                .clone()
+        };
+        for (space, explanation) in [
+            ("havana", "Active Support blocks Rally."),
+            ("sierra-maestra", "Active Opposition blocks Rally."),
+            ("ec-las-villas-camaguey", "No Rally in economic centers."),
+        ] {
+            let refused = format!("{}:paid-rally:{space}:place:1", opening.revision);
+            assert_eq!(reason(&opening, space), explanation);
+            assert!(
+                session
+                    .submit(Directorio, opening.revision, &refused)
+                    .is_err()
+            );
+            assert_eq!(session.observe(), opening);
+        }
+        for (space, support) in [(PROVINCE, -1), (CITY, 1), ("las-villas", 0)] {
+            assert_eq!(
+                opening
+                    .spaces
+                    .iter()
+                    .find(|entry| entry.id == space)
+                    .unwrap()
+                    .support,
+                support
+            );
+            assert!(
+                opening
+                    .choices
+                    .iter()
+                    .any(|choice| choice.space() == Some(space) && choice.supported)
+            );
+        }
+        let pay = |space| format!("paid-rally:{space}:place:1");
+        act(&mut session, &pay(order[0]));
+        let middle = session.observe();
+        assert_eq!(middle.resources[Directorio.index()], 4);
+        assert_eq!(reason(&middle, order[0]), "Rally paid here (R 3.1).");
+        drop(session);
+        let mut session = Session::open(&path, None).unwrap();
+        assert_eq!(session.observe(), middle);
+        let bytes = std::fs::read(&path).unwrap();
+        let duplicate = format!("{}:{}", middle.revision, pay(order[0]));
+        assert!(
+            session
+                .submit(Directorio, middle.revision, &duplicate)
+                .is_err()
+        );
+        assert_eq!(session.observe(), middle);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        act(&mut session, &pay(order[1]));
+        let paid = session.observe();
+        assert_eq!(paid.resources[Directorio.index()], 3);
+        assert_eq!(
+            paid.paid_rally
+                .as_ref()
+                .unwrap()
+                .resolutions
+                .iter()
+                .map(|step| step.space.as_str())
+                .collect::<Vec<_>>(),
+            order,
+        );
+        act(&mut session, "paid-rally:finish");
+        let final_view = session.observe();
+        assert_eq!(final_view.resources, paid.resources);
+        assert_eq!(final_view.spaces, paid.spaces);
+        assert_eq!(final_view.manifesto, menu.manifesto);
+        assert_eq!(final_view.eligibility.eligible, [true, true, false, true]);
+        let reports = session.reports();
+        let report = reports.last().unwrap();
+        assert!(report.complete);
+        let articles = serde_json::to_string(&report.articles).unwrap();
+        let names = order.map(|id| {
+            if id == PROVINCE {
+                "Camagüey Province"
+            } else {
+                "Camagüey City"
+            }
+        });
+        assert!(articles.find(names[0]).unwrap() < articles.find(names[1]).unwrap());
+        drop(session);
+        let resumed = Session::open(&path, None).unwrap();
+        assert_eq!(resumed.observe(), final_view);
+        assert_eq!(resumed.reports(), reports);
+    }
 }

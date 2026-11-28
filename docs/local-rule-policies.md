@@ -41,6 +41,12 @@ Syndicate becomes 2nd Eligible and may Pass or choose a Limited Operation under 
 
 **Policy:** After Government Passes, Syndicate may finish Construct with zero payments. It records Operation Only, earns no Pass income, and keeps any side effects already committed. Syndicate becomes Ineligible and Government stays Eligible for card 19 (R 2.3.7). [Spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215)
 
+### Zero-space Directorio Rally on card 19
+
+**Rules.** R 3.1 and 3.3.1 charge 1 Resource per selected space and specify no minimum for this Rally. R 2.3.7 makes Directorio Ineligible once it executes the Operation.
+
+**Policy.** The owner approved an extension of the zero-space precedent to Directorio's ordinary Rally without a Special Activity on card 19. Finish can commit with no paid spaces, costs zero Resources, earns no Pass income, and preserves earlier committed side effects. Paying to recruit zero still costs 1 Resource and uses the selected space. [Owner approval recorded on #285](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/285#issuecomment-7241674058)
+
 ### Leaving Limited Construct on card 18
 
 **Rules:** R 2.3.5 requires a Limited Operation to take place in one space. R 3.3.5 requires full payment in every selected space, and R 2.3.7 makes Syndicate Ineligible after it executes Construct.

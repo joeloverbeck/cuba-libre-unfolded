@@ -1619,6 +1619,7 @@ mod reader {
                         done.rallies
                             .push((seen.executing.unwrap(), name(parts[1]), None));
                     }
+                    ("paid-rally", _) if parts[1] == "finish" => {}
                     ("paid-rally", _) => {
                         let faction = Faction::Directorio;
                         let space = name(parts[1]);
@@ -1755,6 +1756,7 @@ mod reader {
                 | "end-assault"
                 | "syndicate:pass"
                 | "end-construct"
+                | "paid-rally:finish"
         ) || (executor == Faction::Directorio && ended(after))
             || manifesto_complete;
         let kidnapped = all().any(|a| a == "kidnap:roll");
@@ -2610,6 +2612,9 @@ mod reader {
             (_, Faction::M26, _) => {
                 say("26July is Ineligible for the next card.");
                 say("Next: Directorio, 2nd Eligible.");
+            }
+            (_, Faction::Directorio, _) if before.current_card == 19 => {
+                say("Card 20: Government, 26July and Syndicate Eligible, Directorio Ineligible.");
             }
             (_, Faction::Directorio, _) => {
                 say(

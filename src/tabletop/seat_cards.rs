@@ -111,8 +111,10 @@ const STRIP_TAKE_BACK: &str = "seat-strip:take-back";
 /// faction decides, and while only the card is to be turned, which is the human's.
 pub(super) fn deciding(view: &Observation, ui: &Interface) -> Option<(Faction, SeatState)> {
     let state = ui.seats[view.owner.index()];
-    (state != SeatState::Human && !view.choices.iter().any(Choice::turns_the_card))
-        .then_some((view.owner, state))
+    (state != SeatState::Human
+        && !view.card_19_complete()
+        && !view.choices.iter().any(Choice::turns_the_card))
+    .then_some((view.owner, state))
 }
 
 /// The same, while the strip is shown for it: a choice of the human's own that they
@@ -378,7 +380,10 @@ pub(super) fn draw(
     };
     let turning = view.choices.iter().any(Choice::turns_the_card);
     for faction in Faction::ALL {
-        let forward = faction == view.owner && !turning && !view.card_18_complete();
+        let forward = faction == view.owner
+            && !turning
+            && !view.card_18_complete()
+            && !view.card_19_complete();
         let by = Vec2::new(
             faction.index() as f32 * fig::PITCH,
             if forward { 0. } else { fig::FORWARD },

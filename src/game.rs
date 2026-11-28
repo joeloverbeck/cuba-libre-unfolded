@@ -357,6 +357,8 @@ pub enum EligibilityReason {
     ExecutedEvent,
     ExecutedAssault,
     ExecutedConstruct,
+    ExecutedRally,
+    EventRetainsEligibility,
 }
 impl EligibilityReason {
     pub fn text(self) -> &'static str {
@@ -367,6 +369,8 @@ impl EligibilityReason {
             Self::ExecutedEvent => "executed the Event",
             Self::ExecutedAssault => "executed Assault",
             Self::ExecutedConstruct => "executed Construct",
+            Self::ExecutedRally => "executed Rally",
+            Self::EventRetainsEligibility => "the Manifesto keeps its executor Eligible",
         }
     }
 }
@@ -790,6 +794,10 @@ pub struct Observation {
 impl Observation {
     pub(crate) fn card_18_complete(&self) -> bool {
         self.current_card == 18 && self.eligibility.next_card.is_some()
+    }
+
+    pub(crate) fn card_19_complete(&self) -> bool {
+        self.current_card == 19 && self.eligibility.next_card.is_some()
     }
 }
 /// The rules authority's reason for one space's state in the open decision (#170).
@@ -1403,6 +1411,7 @@ impl Game {
             choices,
             next: self.next(),
             operation: match self.action {
+                _ if self.card_19_complete() => "Card 19 ended: Eligibility adjusted",
                 _ if self.paid_rally.is_some() => "Directorio executes Rally",
                 _ if manifesto_ended => "Directorio is 2nd Eligible on card 19",
                 _ if manifesto.is_some() => "26July executes Sierra Maestra Manifesto",
@@ -1711,6 +1720,7 @@ impl Game {
                 || action == "end-assault"
                 || Self::is_construct_action(action)
                 || paid_rally::payment(action).is_some()
+                || action == paid_rally::FINISH
                 || manifesto::is_placement(action)
                 || choice.removal().is_some()
                 || choice.casino_closure().is_some() =>
@@ -1846,6 +1856,8 @@ impl Game {
             let eligibility = after.eligibility();
             preview.records = eligibility.syndicate_box;
             preview.next_card = eligibility.next_card;
+        } else if action == paid_rally::FINISH {
+            preview.next_card = after.eligibility().next_card;
         } else if after.m26_action_ended && !action.starts_with("remove:") {
             if matches!(
                 action,
@@ -2071,8 +2083,8 @@ impl Game {
     }
     pub(crate) fn executing(&self) -> Option<Faction> {
         if self.current_card == 19 {
-            if self.paid_rally.is_some() {
-                return Some(Faction::Directorio);
+            if let Some(rally) = &self.paid_rally {
+                return (!rally.finished).then_some(Faction::Directorio);
             }
             return self
                 .manifesto
@@ -2125,6 +2137,10 @@ impl Game {
         })
     }
 
+    fn card_19_complete(&self) -> bool {
+        self.current_card == 19 && self.paid_rally.as_ref().is_some_and(|rally| rally.finished)
+    }
+
     pub(crate) fn eligibility(&self) -> Eligibility {
         if self.current_card == 19 {
             let eligible = self
@@ -2133,16 +2149,27 @@ impl Game {
                 .map(|r| r.eligible);
             let mut in_order = CARD_19_ORDER.into_iter().filter(|f| eligible[f.index()]);
             let complete = self.manifesto.as_ref().is_some_and(Manifesto::complete);
+            let next_card = self.card_19_complete().then(|| {
+                Faction::ALL.map(|faction| CardEndEligibility {
+                    faction,
+                    eligible: faction != Faction::Directorio,
+                    reason: match faction {
+                        Faction::M26 => EligibilityReason::EventRetainsEligibility,
+                        Faction::Directorio => EligibilityReason::ExecutedRally,
+                        _ => EligibilityReason::NoOperationOrEvent,
+                    },
+                })
+            });
             return Eligibility {
                 order: CARD_19_ORDER,
-                eligible,
+                eligible: next_card.map_or(eligible, |results| results.map(|r| r.eligible)),
                 first: in_order.next().expect("26July remains Eligible"),
                 second: in_order.next(),
                 m26_box: complete.then_some(SequenceBox::Event),
                 m26_next_card: complete.then_some(true),
                 government_box: None,
                 syndicate_box: None,
-                next_card: None,
+                next_card,
                 event_restriction: None,
                 event_started: self.manifesto.is_some(),
             };
@@ -2532,6 +2559,9 @@ impl Game {
     pub(crate) fn choices(&self) -> Vec<Choice> {
         if self.current_card == 19 {
             if let Some(rally) = &self.paid_rally {
+                if rally.finished {
+                    return vec![];
+                }
                 if self.removal.is_some() {
                     return self.removal_menu();
                 }
@@ -3359,6 +3389,12 @@ impl Game {
             }
             MANIFESTO_EVENT => self.manifesto = Some(Manifesto::default()),
             paid_rally::START => self.paid_rally = Some(PaidRally::default()),
+            paid_rally::FINISH => {
+                self.paid_rally
+                    .as_mut()
+                    .expect("Paid Rally is open")
+                    .finished = true;
+            }
             MANIFESTO_DECLINE => self
                 .manifesto
                 .as_mut()

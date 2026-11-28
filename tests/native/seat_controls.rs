@@ -668,16 +668,13 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     );
     app.decide(&directorio, "directorio:rally", "applied");
     // Spend Directorio's five Resources on paid spaces. At zero Resources, the
-    // held seat can still transfer Resources or remove its own pieces.
+    // held seat can still transfer Resources, remove its own pieces or finish.
     for _ in 0..5 {
         let view = app.observe();
         let choices = view["observation"]["choices"].as_array().unwrap();
         let choice = choices
             .iter()
-            .find(|choice| {
-                choice["supported"] == true
-                    && choice["id"].as_str().unwrap().contains(":paid-rally:")
-            })
+            .find(|choice| choice["supported"] == true && choice["site"]["space"].is_string())
             .unwrap();
         let id = choice["id"].as_str().unwrap();
         let (_, action) = id.split_once(':').unwrap();
@@ -692,7 +689,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
         .filter(|choice| choice["supported"] == true)
         .map(|choice| choice["id"].as_str().unwrap().split_once(':').unwrap().1)
         .collect();
-    assert_eq!(supported, ["transfer", "remove"]);
+    assert_eq!(supported, ["transfer", "remove", "paid-rally:finish"]);
     assert_eq!(seat(&view, "Directorio")["state"], "thinking");
     assert_eq!(state_words(&view, "directorio"), "Thinking");
     assert_eq!(

@@ -257,6 +257,9 @@ impl Decision {
             Some(Transfer::Authorizing { waited: true, .. })
         );
         let mut note = match stands {
+            Stands::BuildEnds if seen.card_19_complete() => {
+                "Card 19 is complete. Eligibility is adjusted for The Twelve, which stays in preview. No faction has a decision.".into()
+            }
             Stands::BuildEnds => format!(
                 "The build stops here: {decider} would decide next, and this build plays none of its options. No faction can act, and nothing more will come."
             ),

@@ -2,6 +2,7 @@
 use super::*;
 
 pub(super) const START: &str = "directorio:rally";
+pub(super) const FINISH: &str = "paid-rally:finish";
 pub(crate) const WITHDRAW: &str = "paid-rally:withdraw";
 const PAYMENT: &str = "paid-rally:";
 const COST: u8 = 1;
@@ -12,6 +13,7 @@ const FACTION: Faction = Faction::Directorio;
 pub struct PaidRally {
     pub resolutions: Vec<RallyResolution>,
     pub(super) committed_side_effect: bool,
+    pub(super) finished: bool,
 }
 
 impl PaidRally {
@@ -166,12 +168,12 @@ impl Game {
                 "Reconsider the action before Rally commits an effect (local policy, #284).",
             ));
         }
-        choices.push(self.offer(
-            "paid-rally:finish",
-            "Finish Rally",
-            false,
-            "Finishing Rally and adjusting Eligibility are outside this continuation.",
-        ));
+        let explanation = if rally.resolutions.is_empty() {
+            "Finish without paying for a space. Committed side effects stand. Directorio becomes Ineligible (local policy, #285; R 2.3.7)."
+        } else {
+            "Finish Rally and adjust Eligibility. Directorio becomes Ineligible (R 2.3.7)."
+        };
+        choices.push(self.offer(FINISH, "Finish Rally", true, explanation));
         choices
     }
 

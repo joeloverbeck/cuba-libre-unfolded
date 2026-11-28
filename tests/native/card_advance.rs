@@ -3512,3 +3512,151 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     assert_eq!(app.observe()["observation"], after_decline);
     app.quit();
 }
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan for card 19 completion at the native table"]
+fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
+    use super::construct::choose_row;
+    use super::map_keys::{press, tab_to};
+
+    const PROVINCE: &str = "camaguey-province";
+    const CITY: &str = "camaguey-city";
+    let mut app = available_forces::unlaunched("rally-finish-", "issue-285");
+    reach_manifesto_after_two_passes(&app.save);
+    app.launch_size("3840x2160");
+    choose_row(&mut app, "m26:event");
+    choose_row(&mut app, "manifesto:decline");
+    app.pick(PROVINCE, "manifesto:place:camaguey-province:guerrilla-base");
+    choose_row(&mut app, "manifesto:decline");
+    choose_row(&mut app, "manifesto:decline");
+    choose_row(&mut app, "directorio:rally");
+    let opening = app.observe()["observation"].clone();
+    let checkpoint = app.save_bytes();
+
+    for (first, second, held) in [(PROVINCE, CITY, false), (CITY, PROVINCE, true)] {
+        if held {
+            app.save = app.root.join("city-first.json");
+            fs::write(&app.save, &checkpoint).unwrap();
+            app.launch_size("3840x2160");
+            assert_eq!(app.observe()["observation"], opening);
+        }
+        let at = app.revision();
+        app.activate(&format!("space:{first}"), at);
+        if first == PROVINCE {
+            app.activate("popover:quantity:1", at);
+        }
+        app.activate("popover:commit", at);
+        let middle = app.observe()["observation"].clone();
+        assert_eq!(middle["revision"], at + 1);
+        assert_eq!(middle["resources"][2], 4);
+        assert_eq!(middle["paid_rally"]["resolutions"][0]["space"], first);
+        app.quit();
+        app.launch_size("3840x2160");
+        assert_eq!(app.observe()["observation"], middle);
+
+        let player = if held {
+            let directorio = app.seat_agent("F3", "directorio");
+            app.offers_nothing();
+            let (status, seen) = app.ask(&["observe", &directorio]);
+            assert_eq!(status, 0);
+            assert_eq!(seen["view"]["state"]["paid_rally"], middle["paid_rally"]);
+            assert_eq!(seen["view"]["decision"]["yours"], true);
+            let refused = format!("paid-rally:{first}:place:1");
+            let saved = app.save_bytes();
+            app.decide(&directorio, &refused, "refused");
+            assert_eq!(app.save_bytes(), saved);
+            app.decide(
+                &directorio,
+                "paid-rally:camaguey-province:place:1",
+                "applied",
+            );
+            Some(directorio)
+        } else {
+            let target = format!("space:{second}");
+            tab_to(&mut app, &target);
+            press(&mut app, "Enter", &target);
+            tab_to(&mut app, "popover:commit");
+            press(&mut app, "Enter", "popover:commit");
+            None
+        };
+        let two_paid = app.observe();
+        let paid = &two_paid["observation"];
+        assert_eq!(paid["resources"][2], 3);
+        assert_eq!(
+            paid["paid_rally"]["resolutions"],
+            json!([
+                {"space":first, "action":{"Place":1}},
+                {"space":second, "action":{"Place":1}}
+            ])
+        );
+        for id in [first, second] {
+            let part = choice_part(&two_paid, &format!("rally-record:{id}"));
+            assert!(part["text"].as_str().unwrap().contains("Paid 1"));
+        }
+        if let Some(ref player) = player {
+            let (status, seen) = app.ask(&["observe", player]);
+            assert_eq!(status, 0);
+            assert_eq!(seen["view"]["state"]["paid_rally"], paid["paid_rally"]);
+            assert_eq!(seen["view"]["state"]["resources"][2], 3);
+            app.decide(player, "paid-rally:finish", "applied");
+            let finished = app.observe();
+            let edition = &finished["table"]["newspaper"]["open"]["report"];
+            assert_eq!(edition["faction"], "Directorio");
+            assert_eq!(edition["complete"], true);
+            assert!(
+                edition["articles"]
+                    .to_string()
+                    .contains("Camagüey Province"),
+                "{edition}"
+            );
+            app.capture("rally-finish-edition");
+            app.key("Escape");
+            let (status, seen) = app.ask(&["observe", player]);
+            assert_eq!(status, 0);
+            assert_eq!(seen["view"]["decision"]["yours"], false);
+            assert_eq!(seen["view"]["choices"], json!([]));
+            assert_eq!(
+                seen["view"]["state"]["eligibility"]["eligible"],
+                json!([true, true, false, true])
+            );
+        } else {
+            app.capture("rally-two-spaces-paid");
+            choose_row(&mut app, "paid-rally:finish");
+        }
+        let finished = app.observe();
+        let outcome = &finished["observation"];
+        assert_eq!(outcome["manifesto"], opening["manifesto"]);
+        assert_eq!(outcome["resources"], paid["resources"]);
+        assert_eq!(outcome["current_card"], 19);
+        assert_eq!(outcome["preview_card"], 20);
+        assert_eq!(outcome["eligible"], json!([true, true, false, true]));
+        assert_eq!(outcome["choices"], json!([]));
+        assert!(
+            !finished["table"]["seat_cards"]["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|part| part["part"] == "seat-strip-title")
+        );
+        let manifesto = choice_part(&finished, "ended-value:SIERRA MAESTRA MANIFESTO");
+        let text = manifesto["text"].as_str().unwrap();
+        let positions = ["26July", "Directorio", "Syndicate", "Government"]
+            .map(|faction| text.find(faction).unwrap());
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "{text}");
+        let eligibility = choice_part(&finished, "ended-value:ELIGIBILITY FOR CARD 20 · R 2.3.7");
+        let text = eligibility["text"].as_str().unwrap();
+        for line in [
+            "26July · Eligible",
+            "Directorio · Ineligible",
+            "Syndicate · Eligible",
+            "Government · Eligible",
+        ] {
+            assert!(text.contains(line), "{text}");
+        }
+        app.capture(&format!("rally-finished-first-{first}"));
+        app.quit();
+        app.launch_size("3840x2160");
+        assert_eq!(app.observe()["observation"], *outcome);
+        app.quit();
+    }
+}
