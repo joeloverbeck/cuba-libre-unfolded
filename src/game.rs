@@ -2598,22 +2598,37 @@ impl Game {
     }
     fn the_twelve_choices(&self) -> Vec<Choice> {
         const INSPECT: &str = "This build offers inspection only.";
+        let has_underground = self.spaces.iter().any(|space| {
+            space.pieces.iter().any(|piece| {
+                piece.faction == Faction::M26
+                    && piece.kind == Kind::Guerrilla
+                    && piece.state == State::Underground
+                    && piece.count > 0
+            })
+        });
         [
             ("pass", "Pass", "R 2.3.3: 26July gains 1 Resource, up to the limit, and stays Eligible.", None),
             ("event:unshaded", "Event · unshaded", THE_TWELVE_UNSHADED, None),
             ("event:shaded", "Event · shaded", THE_TWELVE_SHADED, None),
-            ("rally", "Rally", "R 3.3.1: place 26July Guerrillas or a Base, or turn its Guerrillas Underground where it has a Base.", None),
-            ("rally:infiltrate", "Infiltrate · with Rally", "R 4.3.1: Infiltrate accompanies Rally or March.", Some("rally")),
-            ("march", "March", "R 3.3.2: move 26July Guerrillas to adjacent spaces.", None),
-            ("march:infiltrate", "Infiltrate · with March", "R 4.3.1: Infiltrate accompanies Rally or March.", Some("march")),
-            ("attack", "Attack", "R 3.3.3: 26July Guerrillas roll to remove enemy pieces.", None),
-            ("attack:ambush", "Ambush · with Attack", "R 4.3.2: an Underground Guerrilla can Ambush in an Attack space.", Some("attack")),
-            ("terror", "Terror · Operation", "R 3.3.4: Terror shifts a City or Province toward Active Opposition or Sabotages an Economic Center.", None),
-            ("terror:kidnap", "Kidnap · with Terror", "R 4.3.3: Kidnap may accompany Terror where its conditions are met.", Some("terror")),
+            ("rally", "Rally", "R 3.3.1: pay 1 Resource per Neutral or Opposition City or Province to place 26July forces or turn its Guerrillas Underground where it has a Base.", None),
+            ("rally:infiltrate", "Infiltrate · with Rally", "R 4.1, 4.3.1: Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla. Rally can place or turn a Guerrilla Underground before Infiltrate.", Some("rally")),
+            ("march", "March", "R 3.3.2: move 26July Guerrillas to adjacent spaces. Pay 1 Resource per destination City or Province, or 0 for an Economic Center.", None),
+            ("march:infiltrate", "Infiltrate · with March", "R 4.3.1: Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla.", Some("march")),
+            ("attack", "Attack", "R 3.3.3: pay 1 Resource per space with a 26July Guerrilla and an enemy piece to roll for removals.", None),
+            ("attack:ambush", "Ambush · with Attack", "R 4.3.2: Ambush needs an Underground 26July Guerrilla in an Attack space before the Attack there resolves.", Some("attack")),
+            ("terror", "Terror · Operation", "R 3.3.4: select spaces with an Underground 26July Guerrilla. Terror shifts a City or Province toward Active Opposition or Sabotages an Economic Center.", None),
+            ("terror:kidnap", "Kidnap · with Terror", "R 4.3.3: select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.", Some("terror")),
         ]
         .into_iter()
         .map(|(id, label, explanation, operation)| {
-            let mut choice = self.offer(id, label, false, format!("{explanation} {INSPECT}"));
+            let no_target = !has_underground
+                && matches!(id, "march:infiltrate" | "attack:ambush" | "terror" | "terror:kidnap");
+            let status = if no_target {
+                "No space has an Underground 26July Guerrilla. "
+            } else {
+                ""
+            };
+            let mut choice = self.offer(id, label, false, format!("{explanation} {status}{INSPECT}"));
             choice.accompanies = operation.map(|operation| format!("{}:{operation}", self.revision));
             choice
         })

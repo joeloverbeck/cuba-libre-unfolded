@@ -2441,6 +2441,7 @@ fn native_manifesto_records_four_placements_and_restores_the_result() {
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; play the Havana tie and advance to The Twelve"]
 fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     use super::construct::choose_row;
+    use super::construct_transfers::published;
 
     let mut app = available_forces::unlaunched("the-twelve-", "issue-299");
     reach_manifesto_after_two_passes(&app.save);
@@ -2458,8 +2459,18 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     app.activate("space:camaguey-province", revision);
     app.activate("popover:quantity:2", revision);
     app.activate("popover:commit", revision);
-    choose_row(&mut app, "paid-rally:finish");
     let player = app.seat_agent("F2", "26july");
+    let syndicate = app.seat_agent("F4", "syndicate");
+    let directorio = app.seat_agent("F3", "directorio");
+    let paid = app.revision();
+    published(&mut app, &player, paid, 19, "We await the next card.");
+    app.activate("proclamation:return", paid);
+    app.decide(&directorio, "paid-rally:finish", "applied");
+    assert_eq!(
+        app.observe()["table"]["newspaper"]["open"]["report"]["faction"],
+        "Directorio"
+    );
+    app.key("Escape");
     let (_, waiting) = app.ask(&["observe", &player]);
     let waiting = &waiting["view"];
     assert_eq!(waiting["decision"]["stands"], "card");
@@ -2477,6 +2488,7 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     commit_advance(&mut app, revision);
     let landed = app.settle();
     card_piles::assert_piles(&landed, 21, 31, 20, 21);
+    assert!(landed["table"]["newspaper"]["open"].is_null());
     let hint = landed["table"]["seat_cards"]["parts"]
         .as_array()
         .unwrap()
@@ -2532,8 +2544,30 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     assert_eq!(held["state"]["preview_card"]["title"], "Fangio");
     assert!(held["state"].get("draw_deck").is_none());
     let offers = held["choices"].as_array().unwrap();
-    assert_eq!(offers.len(), 11);
     assert!(offers.iter().all(|offer| offer["supported"] == false));
+    let reason = |action: &str| {
+        offers
+            .iter()
+            .find(|choice| choice["id"] == format!("{}:{action}", revision + 1))
+            .unwrap()["explanation"]
+            .as_str()
+            .unwrap()
+    };
+    for action in [
+        "terror",
+        "terror:kidnap",
+        "attack:ambush",
+        "march:infiltrate",
+    ] {
+        assert!(reason(action).contains("No space has an Underground 26July Guerrilla."));
+    }
+    assert!(reason("rally:infiltrate").contains("Rally can place or turn a Guerrilla Underground"));
+    let (_, witness) = app.ask(&["observe", &syndicate]);
+    assert_eq!(witness["view"]["choices"], json!([]));
+    assert_eq!(
+        witness["view"]["decision"]["note"],
+        "26July is 1st Eligible. This build stops at that faction's decision."
+    );
     let advanced = app.save_bytes();
     app.decide(&player, "event:shaded", "refused");
     for at in [revision, revision + 1] {
@@ -2544,6 +2578,17 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     }
     assert_eq!(app.save_bytes(), advanced);
     assert_eq!(fs::read(previous_path(&app.save)).unwrap(), saved);
+    let after_speech = published(&mut app, &player, revision + 1, 20, "We see The Twelve.");
+    let documents = &after_speech["view"]["proclamations"];
+    assert_eq!(documents["can_publish"], false);
+    assert_eq!(
+        documents["published"],
+        json!([
+            {"card":19,"author":"M26","text":"We await the next card."},
+            {"card":20,"author":"M26","text":"We see The Twelve."},
+        ])
+    );
+    app.activate("proclamation:return", revision + 1);
     app.quit();
     app.launch_size("3840x2160");
     assert_eq!(app.observe()["observation"], *after);

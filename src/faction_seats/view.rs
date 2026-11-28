@@ -262,9 +262,13 @@ impl Decision {
             Some(Transfer::Authorizing { waited: true, .. })
         );
         let mut note = match stands {
-            Stands::BuildEnds if seen.current_card == 20 => format!(
-                "{decider} is 1st Eligible. Inspect the action options. This build stops at this decision."
-            ),
+            Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
+                "You are 1st Eligible. Inspect the action options. This build stops at your decision."
+                    .to_owned()
+            }
+            Stands::BuildEnds if seen.current_card == 20 => {
+                format!("{decider} is 1st Eligible. This build stops at that faction's decision.")
+            }
             Stands::BuildEnds => format!(
                 "The build stops here: {decider} would decide next, and this build plays none of its options. No faction can act, and nothing more will come."
             ),
