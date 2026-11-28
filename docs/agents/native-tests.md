@@ -16,6 +16,10 @@ When changing how a report receives committed facts, cover the whole action, a c
 
 Before exact review, link an executed run in the ticket handoff for each procedure and player route the ticket requires. For a route that commits a decision, show the submission and the resulting player observation. Include reopening when the ticket requires it. Identify which positions come from play and which were prepared for a rule case.
 
+For an authored layout comparison, link the measured bounds and the native capture. Check each required fixed detail using the rendered pixels when the seat reports no bounds for it. The [paid Rally exchange regression](../../tests/native/card_advance.rs) checks the divider above the selected row this way.
+
+When the ticket promises an owner package, link the [complete packaged rehearsal](seat.md#native-owner-handoff) before review. Show the promised previews, a committed result and reopening of its isolated run copy when the route includes those steps. Verify that reopening preserves the package seed.
+
 When extending a playable endpoint, check both the open action and the completed result. If the action can remain open after its last legal map choice, reach that state before completing it. Verify that no legal map choices remain and inspect the paid and excluded spaces, as applicable. At completion, check decision ownership in the held client, the map state and the recorded actions on the Sequence of Play. When the ticket requires reopening, compare the same observations after reopen.
 
 ## Desktop launch smoke
