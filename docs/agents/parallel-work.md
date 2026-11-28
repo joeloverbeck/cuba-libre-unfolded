@@ -45,7 +45,8 @@ From the candidate worktree, set `CUBA_TEST_CARDS` as in the [native test guide]
 shard=1
 mkdir -p local/verification &&
 run=$(mktemp -d "$PWD/local/verification/native-shard-$shard.XXXXXX") &&
-systemd-run --user --collect --unit="${run##*/}" --working-directory="$PWD" \
+systemd-run --user --collect --property=Type=exec --unit="${run##*/}" \
+  --working-directory="$PWD" \
   --setenv="PATH=$PATH" --setenv="CUBA_TEST_CARDS=${CUBA_TEST_CARDS:?set the card directory}" \
   /bin/bash -c '
     status=0
@@ -55,7 +56,7 @@ systemd-run --user --collect --unit="${run##*/}" --working-directory="$PWD" \
   ' bash "$shard" "$run"
 ```
 
-The user service keeps running after the launching shell exits. The launcher reports whether the service started. Read `$run/exit` for the shard's exit status and `$run/run.log` for the result and suite fingerprint. If the unit has ended without an exit file, check `journalctl --user -u "${run##*/}.service"` for the interruption. Retain the logs with the run evidence before removing the worktree.
+The user service keeps running after the launching shell exits. The launcher reports whether the service started. Read `$run/exit` for the shard's exit status and `$run/run.log` for the result. A passing shard with unchanged inputs also logs its `suite inputs:` record. If the unit has ended without an exit file, check `journalctl --user -u "${run##*/}.service"` for the interruption. Retain the logs with the run evidence before removing the worktree.
 
 ## Art editors and Blender
 
