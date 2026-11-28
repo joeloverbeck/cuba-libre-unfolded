@@ -2598,14 +2598,44 @@ impl Game {
     }
     fn the_twelve_choices(&self) -> Vec<Choice> {
         const INSPECT: &str = "This build offers inspection only.";
-        let has_underground = self.spaces.iter().any(|space| {
+        let underground = |space: &Space| {
             space.pieces.iter().any(|piece| {
                 piece.faction == Faction::M26
                     && piece.kind == Kind::Guerrilla
                     && piece.state == State::Underground
                     && piece.count > 0
             })
+        };
+        let has_underground = self.spaces.iter().any(underground);
+        let ambush_space = self.spaces.iter().any(|space| {
+            underground(space)
+                && space
+                    .pieces
+                    .iter()
+                    .any(|piece| piece.faction != Faction::M26 && piece.count > 0)
         });
+        let kidnap_space = self
+            .spaces
+            .iter()
+            .filter(|space| underground(space))
+            .any(|space| {
+                let city_or_center =
+                    matches!(space.terrain, Terrain::City | Terrain::EconomicCenter);
+                let has_open_casino = space.pieces.iter().any(|piece| {
+                    piece.kind == Kind::Casino && piece.state == State::Open && piece.count > 0
+                });
+                let count = |faction, kind| {
+                    space
+                        .pieces
+                        .iter()
+                        .filter(|piece| piece.faction == faction && piece.kind == kind)
+                        .map(|piece| u16::from(piece.count))
+                        .sum::<u16>()
+                };
+                (city_or_center || has_open_casino)
+                    && count(Faction::M26, Kind::Guerrilla)
+                        > count(Faction::Government, Kind::Police)
+            });
         [
             ("pass", "Pass", "R 2.3.3: 26July gains 1 Resource, up to the limit, and stays Eligible.", None),
             ("event:unshaded", "Event · unshaded", THE_TWELVE_UNSHADED, None),
@@ -2621,12 +2651,12 @@ impl Game {
         ]
         .into_iter()
         .map(|(id, label, explanation, operation)| {
-            let no_target = !has_underground
-                && matches!(id, "march:infiltrate" | "attack:ambush" | "terror" | "terror:kidnap");
-            let status = if no_target {
-                "No space has an Underground 26July Guerrilla. "
-            } else {
-                ""
+            let status = match id {
+                "march:infiltrate" if !has_underground => "Unavailable here. March cannot turn Active Guerrillas Underground, and none are Underground. ",
+                "attack:ambush" if !ambush_space => "Unavailable here. No Attack space has an Underground 26July Guerrilla. ",
+                "terror:kidnap" if !kidnap_space => "Unavailable here. No Terror space meets all Kidnap conditions. ",
+                "terror" if !has_underground => "No Terror space qualifies. Operation Only can finish with zero spaces under the local Terror policy. ",
+                _ => "",
             };
             let mut choice = self.offer(id, label, false, format!("{explanation} {status}{INSPECT}"));
             choice.accompanies = operation.map(|operation| format!("{}:{operation}", self.revision));

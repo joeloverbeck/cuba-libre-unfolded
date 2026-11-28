@@ -27,7 +27,7 @@ Alberto Bayo’s unshaded text reuses the option rows for Directorio’s benefic
 
 The Sierra Maestra Manifesto uses the same compact rows, pin and commit. During the Event the header shows the card title and the deciding faction’s emblem. The subtitle names the placement faction and identifies the current decision during a removal or Resource transfer. The completed Event uses Directorio’s emblem and the 2nd Eligible heading. Under 26July’s retained Eligibility, the existing record column gives each faction’s committed mix and space or decline in printed decision order. The Pass and Operation inspection rows follow the record.
 
-The Twelve uses the opening panel’s Pass, Event and Operation rows under **26July · The Twelve**. The rows carry the ordinary-width **INSPECT** pill, with labels ending before the pill. Hover or focus a row to read its briefing, and click to pin it. A held 26July seat leaves the same rows open for inspection and shows the briefing hint above the seat strip.
+The Twelve uses the opening panel’s Pass, Event and Operation rows under **26July · The Twelve**. The rows carry the ordinary-width **INSPECT** pill, with **CONDITIONAL** for Special Activities. Labels end before the pill. Hover or focus a row to read its briefing, and click to pin it. A held 26July seat leaves the same rows open for inspection and shows the briefing hint above the seat strip.
 
 ## Government's Assault
 

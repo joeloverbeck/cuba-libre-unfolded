@@ -940,10 +940,12 @@ pub(super) fn panel(
             };
             (choice.label.as_str(), (!choice.supported).then_some(pill))
         } else if view.current_card == 20 {
-            (
-                choice.label.as_str(),
-                (!choice.supported).then_some("INSPECT"),
-            )
+            let status = if choice.accompanies.is_some() {
+                "CONDITIONAL"
+            } else {
+                "INSPECT"
+            };
+            (choice.label.as_str(), (!choice.supported).then_some(status))
         } else if view.current_card == 19 {
             let (label, _) = listing(act);
             let label = if label.is_empty() {

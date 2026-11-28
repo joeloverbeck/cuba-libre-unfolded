@@ -2553,14 +2553,10 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
             .as_str()
             .unwrap()
     };
-    for action in [
-        "terror",
-        "terror:kidnap",
-        "attack:ambush",
-        "march:infiltrate",
-    ] {
-        assert!(reason(action).contains("No space has an Underground 26July Guerrilla."));
+    for action in ["terror:kidnap", "attack:ambush", "march:infiltrate"] {
+        assert!(reason(action).contains("Unavailable here."));
     }
+    assert!(reason("terror").contains("Operation Only can finish with zero spaces"));
     assert!(reason("rally:infiltrate").contains("Rally can place or turn a Guerrilla Underground"));
     let (_, witness) = app.ask(&["observe", &syndicate]);
     assert_eq!(witness["view"]["choices"], json!([]));

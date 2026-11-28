@@ -3551,3 +3551,54 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         assert_eq!(resumed.proclamations().len(), 2);
     }
 }
+
+#[test]
+fn the_twelve_distinguishes_an_oriente_terror_space_from_ambush_and_kidnap() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = open_manifesto(&dir.path().join("the-twelve-oriente.json"));
+    for action in [
+        "manifesto:place:oriente:guerrilla-guerrilla",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:place:havana:guerrilla-guerrilla",
+        "manifesto:decline",
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "advance-card",
+    ] {
+        act(&mut session, action);
+    }
+    let opening = session.observe();
+    let oriente = opening
+        .spaces
+        .iter()
+        .find(|space| space.id == "oriente")
+        .unwrap();
+    assert_eq!(oriente.terrain, cuba_libre_unfolded::Terrain::Forest);
+    assert!(
+        oriente
+            .pieces
+            .iter()
+            .all(|piece| piece.faction == Faction::M26)
+    );
+    assert!(
+        oriente
+            .pieces
+            .iter()
+            .any(|piece| piece.state == State::Underground)
+    );
+    let explanation = |action: &str| {
+        &opening
+            .choices
+            .iter()
+            .find(|choice| choice.action() == action)
+            .unwrap()
+            .explanation
+    };
+    assert!(!explanation("terror").contains("No Terror space qualifies"));
+    assert!(
+        explanation("attack:ambush")
+            .contains("No Attack space has an Underground 26July Guerrilla.")
+    );
+    assert!(explanation("terror:kidnap").contains("No Terror space meets all Kidnap conditions."));
+}
