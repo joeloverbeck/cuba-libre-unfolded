@@ -785,7 +785,7 @@ pub(super) fn panel(
     o: Vec2,
 ) {
     picture(commands, art, "atlas-panel.png", PANEL, s, o, 2);
-    if view.card_18_complete() {
+    if view.card_18_complete() || view.card_19_complete() {
         return ended(commands, art, view, ui, s, o);
     }
     if view.current_card == 18
@@ -1135,6 +1135,33 @@ fn event_heading(faction: Faction) -> String {
 /// resolved and what it paid. `None` until the action is recorded.
 pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)> {
     let e = &view.eligibility;
+    if view.card_19_complete() {
+        let paid = view.paid_rally.as_ref()?.resolutions.len();
+        let space = if paid == 1 { "space" } else { "spaces" };
+        let manifesto = view
+            .manifesto
+            .as_ref()?
+            .outcomes()
+            .iter()
+            .map(|outcome| choice::manifesto_record_words(view, outcome))
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Some((
+            "Directorio · Rally finished".into(),
+            "Card 19 complete · Eligibility adjusted\nThe Twelve remains in preview".into(),
+            vec![
+                entry(
+                    "RALLY WITHOUT A SPECIAL ACTIVITY",
+                    format!(
+                        "{paid} {space} paid · {} left",
+                        resources(view.resources[Faction::Directorio.index()])
+                    ),
+                ),
+                entry("SIERRA MAESTRA MANIFESTO", manifesto),
+                super::eligibility::result_entry(view.preview_card, e.next_card?),
+            ],
+        ));
+    }
     if view.card_18_complete() {
         if let Some(
             recorded @ (crate::SequenceBox::OperationOnly | crate::SequenceBox::LimitedOperation),

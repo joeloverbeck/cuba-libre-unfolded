@@ -393,6 +393,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
             "manifesto:decline" => "Card 19 · R 5.1",
             "directorio:pass" => "R 2.3.3",
             "directorio:rally" => "R 3.3.1",
+            "paid-rally:finish" => "R 2.3.7, 3.1, 3.3.1",
             _ if choice.event_text().is_some() => "Card 19 · R 2.3.4, 5.1",
             _ => "R 2.3.4",
         };
@@ -401,6 +402,17 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
             .strip_prefix(rule)
             .and_then(|rest| rest.strip_prefix(". "))
             .unwrap_or(&choice.explanation);
+        let mut entries = vec![entry("OPTION", explanation)];
+        if let Some(adjusted) = choice
+            .preview
+            .as_ref()
+            .and_then(|preview| preview.next_card)
+        {
+            entries.push(super::eligibility::result_entry(
+                view.preview_card,
+                adjusted,
+            ));
+        }
         return Some(Briefing {
             option: option.into(),
             title: if option == "directorio:operation" {
@@ -409,7 +421,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
                 choice.label.clone()
             },
             rule,
-            entries: vec![entry("OPTION", explanation)],
+            entries,
             rules: String::new(),
         });
     }

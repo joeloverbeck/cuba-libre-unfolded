@@ -459,6 +459,26 @@ fn assault_lines(view: &Observation) -> Vec<PanelLine> {
     lines
 }
 
+pub(super) fn manifesto_record_words(view: &Observation, outcome: &ManifestoOutcome) -> String {
+    let faction = outcome.faction();
+    match outcome {
+        ManifestoOutcome::Placed(placement) => {
+            let space = view
+                .spaces
+                .iter()
+                .find(|space| space.id == placement.space)
+                .expect("A committed placement has a space");
+            format!(
+                "{} · {} · {}",
+                faction.name(),
+                placement.piece_description(),
+                space.name
+            )
+        }
+        ManifestoOutcome::Declined(_) => format!("{} · declined placement", faction.name()),
+    }
+}
+
 /// Construct and the Manifesto reuse Assault's record column above the action rows.
 fn panel_lines(view: &Observation) -> Vec<PanelLine> {
     if let Some(rally) = &view.paid_rally {
@@ -466,7 +486,15 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
         if view.transfer.is_none() && view.removal.is_none() {
             lines.push(PanelLine {
                 name: "rally-map-line".into(),
-                words: "Choose a space on the map.".into(),
+                words: if view
+                    .choices
+                    .iter()
+                    .any(|choice| choice.site.is_some() && choice.supported)
+                {
+                    "Choose a space on the map or finish Rally.".into()
+                } else {
+                    "No spaces can be paid for now.".into()
+                },
                 top: fig::ASSAULT_MAP_LINE[0],
             });
         }
@@ -489,28 +517,9 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
         let mut lines = vec![];
         let mut top = fig::ASSAULT_RECORD[0];
         for outcome in event.outcomes() {
-            let faction = outcome.faction();
-            let words = match outcome {
-                ManifestoOutcome::Placed(placement) => {
-                    let space = view
-                        .spaces
-                        .iter()
-                        .find(|space| space.id == placement.space)
-                        .expect("A committed placement has a space");
-                    format!(
-                        "{} · {} · {}",
-                        faction.name(),
-                        placement.piece_description(),
-                        space.name
-                    )
-                }
-                ManifestoOutcome::Declined(_) => {
-                    format!("{} · declined placement", faction.name())
-                }
-            };
             lines.push(record_line(
-                format!("manifesto-record:{}", slug(faction)),
-                &words,
+                format!("manifesto-record:{}", slug(outcome.faction())),
+                &manifesto_record_words(view, outcome),
                 &mut top,
             ));
         }

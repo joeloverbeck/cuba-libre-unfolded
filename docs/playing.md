@@ -166,7 +166,9 @@ Choose **Exchange 2 Guerrillas for 1 Base** when Directorio can return two Guerr
 
 During Rally, pin **Resource transfer** or **Remove own pieces** and select its confirmation. A request leaves balances as they were until the giver authorizes an amount. The giver can select **Wait** to set the request aside. When the pending tab is showing, Directorio can select **Directorio withdraws · back to action choice** before its first committed effect or **Withdraw request · continue Rally** after it. Committed effects stand. Leaving removal mode refreshes the map and the Rally procedures.
 
-Select **Pay 1** to resolve the chosen procedure and use the space. Recruiting zero or Rallying where all Guerrillas are already Underground still costs 1 Resource and uses the space. Restarting restores the paid spaces, changed forces and remaining choices. The decision panel shows the scope notice for finishing Rally.
+Select **Pay 1** to resolve the chosen procedure and use the space. Recruiting zero or Rallying where all Guerrillas are already Underground still costs 1 Resource and uses the space. The panel records each payment in order. Restarting restores the paid spaces, changed forces and remaining choices.
+
+Pin **Finish Rally**, then select **Finish Rally** to confirm. Finishing with zero spaces paid follows the [local rule policy](local-rule-policies.md#zero-space-directorio-rally-on-card-19). The result retains the Manifesto's placements and declines and shows Eligibility for *The Twelve*. Card 19 stays current and *The Twelve* stays in preview.
 
 ## Handing a faction to an agent
 

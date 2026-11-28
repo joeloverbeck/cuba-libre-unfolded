@@ -223,7 +223,10 @@ impl Moment {
             seen.event_executor
         } else if seen.executing.is_some() {
             seen.executing
-        } else if seen.card_18_complete() || seen.choices.iter().any(Choice::turns_the_card) {
+        } else if seen.card_18_complete()
+            || seen.card_19_complete()
+            || seen.choices.iter().any(Choice::turns_the_card)
+        {
             None
         } else {
             Some(seen.owner)
