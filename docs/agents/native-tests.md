@@ -16,6 +16,8 @@ When changing how a report receives committed facts, cover the whole action, a c
 
 Before exact review, link an executed run in the ticket handoff for each procedure and player route the ticket requires. For a route that commits a decision, show the submission and the resulting player observation. Include reopening when the ticket requires it. Identify which positions come from play and which were prepared for a rule case.
 
+When extending a playable endpoint, check both the last open decision and the completed result. If the last legal map choice leaves the action open, inspect the map's paid and excluded spaces, as applicable. At completion, check decision ownership in the held client, the map state and the recorded actions on the Sequence of Play. On reopen, compare the same observations.
+
 ## Desktop launch smoke
 
 Use a fresh checkout of the exact candidate in the ordinary Ubuntu desktop session. Record the revision, selected save path, observed window and result, and log paths. Keep the private inputs and the source path out of Git and the PR.
