@@ -74,12 +74,14 @@ pub enum Stands {
     Card,
     /// The deciding faction has no choice this build plays: the match stops here.
     BuildEnds,
+    /// Card 19 is complete. The next card stays in preview.
+    CardComplete,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Decision {
-    /// The deciding faction.
-    pub faction: Faction,
+    /// The faction in the decision context, if one remains.
+    pub faction: Option<Faction>,
     pub stands: Stands,
     /// Whether this view's faction decides now.
     pub yours: bool,
@@ -185,7 +187,11 @@ pub struct Offer {
 impl Stands {
     /// Where `game` stands, whoever plays the deciding faction.
     pub fn of(game: &Game) -> Self {
-        Self::among(&game.choices())
+        if game.card_19_complete() {
+            Self::CardComplete
+        } else {
+            Self::among(&game.choices())
+        }
     }
 
     pub(crate) fn among(choices: &[Choice]) -> Self {
@@ -249,7 +255,11 @@ impl View {
 
 impl Decision {
     fn of(seen: &Observation, faction: Faction, choices: &[Offer]) -> Self {
-        let stands = Stands::among(&seen.choices);
+        let stands = if seen.card_19_complete() {
+            Stands::CardComplete
+        } else {
+            Stands::among(&seen.choices)
+        };
         let decider = seen.owner.name();
         let yours = stands == Stands::Open && seen.owner == faction;
         let waited = matches!(
@@ -257,7 +267,7 @@ impl Decision {
             Some(Transfer::Authorizing { waited: true, .. })
         );
         let mut note = match stands {
-            Stands::BuildEnds if seen.card_19_complete() => {
+            Stands::CardComplete => {
                 "Card 19 is complete. Eligibility is adjusted for The Twelve, which stays in preview. No faction has a decision.".into()
             }
             Stands::BuildEnds => format!(
@@ -295,7 +305,7 @@ impl Decision {
             ));
         }
         Self {
-            faction: seen.owner,
+            faction: (stands != Stands::CardComplete).then_some(seen.owner),
             stands,
             yours,
             note,

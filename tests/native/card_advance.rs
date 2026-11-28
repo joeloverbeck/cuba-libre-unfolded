@@ -3517,7 +3517,9 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan for card 19 completion at the native table"]
 fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
     use super::construct::choose_row;
+    use super::faction_seats::seat;
     use super::map_keys::{press, tab_to};
+    use super::space_reason::hover;
 
     const PROVINCE: &str = "camaguey-province";
     const CITY: &str = "camaguey-city";
@@ -3614,17 +3616,35 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             let (status, seen) = app.ask(&["observe", player]);
             assert_eq!(status, 0);
             assert_eq!(seen["view"]["decision"]["yours"], false);
+            assert_eq!(seen["view"]["decision"]["stands"], "card-complete");
+            assert_eq!(seen["view"]["decision"]["faction"], Value::Null);
             assert_eq!(seen["view"]["choices"], json!([]));
             assert_eq!(
                 seen["view"]["state"]["eligibility"]["eligible"],
                 json!([true, true, false, true])
             );
+            assert_eq!(seat(&app.observe(), "Directorio")["state"], "at-table");
         } else {
             app.capture("rally-two-spaces-paid");
             choose_row(&mut app, "paid-rally:finish");
         }
         let finished = app.observe();
         let outcome = &finished["observation"];
+        let recorded_actions = |view: &Value| {
+            view["table"]["eligibility"]["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|part| {
+                    part["part"]
+                        .as_str()
+                        .is_some_and(|name| name.starts_with("eligibility-card-19:"))
+                })
+                .map(|part| part["text"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let recorded = recorded_actions(&finished);
+        assert_eq!(recorded, ["26JULY · MANIFESTO EVENT", "DIRECTORIO · RALLY"]);
         assert_eq!(outcome["manifesto"], opening["manifesto"]);
         assert_eq!(outcome["resources"], paid["resources"]);
         assert_eq!(outcome["current_card"], 19);
@@ -3656,7 +3676,70 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
         app.capture(&format!("rally-finished-first-{first}"));
         app.quit();
         app.launch_size("3840x2160");
-        assert_eq!(app.observe()["observation"], *outcome);
+        let reopened = app.observe();
+        assert_eq!(reopened["observation"], *outcome);
+        assert_eq!(recorded_actions(&reopened), recorded);
+        assert_eq!(
+            choice_part(&reopened, "ended-value:SIERRA MAESTRA MANIFESTO")["text"],
+            manifesto["text"]
+        );
+        assert_eq!(
+            choice_part(&reopened, "ended-value:ELIGIBILITY FOR CARD 20 · R 2.3.7")["text"],
+            eligibility["text"]
+        );
         app.quit();
     }
+
+    // A 2-Resource gift funds all seven qualifying spaces from the played position.
+    app.save = app.root.join("every-rally-space.json");
+    fs::write(&app.save, &checkpoint).unwrap();
+    app.launch_size("3840x2160");
+    choose_row(&mut app, "transfer");
+    app.choose("ask:0:2");
+    app.choose("authorize:2");
+    let directorio = app.seat_agent("F3", "directorio");
+    for space in [
+        CITY,
+        "santiago",
+        "la-habana",
+        "matanzas",
+        "las-villas",
+        "oriente",
+        PROVINCE,
+    ] {
+        app.decide(
+            &directorio,
+            &format!("paid-rally:{space}:place:1"),
+            "applied",
+        );
+    }
+    let exhausted = app.observe();
+    let view = &exhausted["observation"];
+    assert_eq!(view["resources"][2], 0);
+    assert_eq!(
+        view["paid_rally"]["resolutions"].as_array().unwrap().len(),
+        7
+    );
+    assert!(
+        view["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|choice| choice["site"].is_null())
+    );
+    hover(
+        &mut app,
+        PROVINCE,
+        "not-involved",
+        Some("Rally paid here (R 3.1)."),
+        "last-rally-payment-reason",
+    );
+    hover(
+        &mut app,
+        "havana",
+        "not-involved",
+        Some("Active Support blocks Rally."),
+        "rally-excluded-after-last-payment",
+    );
+    app.quit();
 }

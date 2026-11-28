@@ -668,10 +668,13 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         );
     }
     let [x, y] = fig::RECORDED_LABEL;
+    let card_19_complete = view.card_19_complete();
     let recorded = label(
         commands,
         art,
-        &if track.adjusted {
+        &if card_19_complete {
+            "CARD 19 · RECORDED ACTIONS".into()
+        } else if track.adjusted {
             format!("CARD {} · RECORDED ACTION", view.current_card)
         } else {
             "1ST ELIGIBLE · ACTION RECORDED".to_owned()
@@ -685,7 +688,33 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         o,
     );
     part(commands, recorded, "eligibility-label:recorded".into());
-    for slot in Slot::ALL {
+    if card_19_complete {
+        // Use the existing record rows, which become a read-only action history.
+        for ((name, words), top) in [
+            ("event", "26JULY · MANIFESTO EVENT"),
+            ("rally", "DIRECTORIO · RALLY"),
+        ]
+        .into_iter()
+        .zip(fig::BOX_TOPS)
+        {
+            let x = fig::BOX_LABEL_X;
+            let (_, size, label_top) = Slot::Pass.label();
+            let caps = label(
+                commands,
+                art,
+                words,
+                [fig::BOX_X + x, top + shift + label_top, fig::BOX_W - x],
+                size,
+                fig::BOX_LABEL_SPACING,
+                INK,
+                true,
+                s,
+                o,
+            );
+            part(commands, caps, format!("eligibility-card-19:{name}"));
+        }
+    }
+    for slot in Slot::ALL.into_iter().filter(|_| !card_19_complete) {
         let top = fig::BOX_TOPS[slot.index()] + shift;
         let area = rect(fig::BOX_X, top, fig::BOX_W, fig::BOX_H);
         let occupied = track.occupied == Some(slot);

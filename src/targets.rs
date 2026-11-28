@@ -86,17 +86,16 @@ pub struct SpaceTarget {
     pub choices: Vec<String>,
 }
 
-/// Every space's targeting state, in the observation's space order, or `None` when
-/// no choice acts on a space: at the action choice, after either ending, and while
-/// Kidnap is open, a Resource transfer is under way or removal mode is open. Region
-/// clicks take effect only while this is `Some`.
+/// Every space's targeting state, in the observation's space order, while choices
+/// or their reasons apply to the map. After the last Rally payment, the paid-space
+/// reasons stay available for inspection until Finish.
 pub fn space_targets(view: &Observation) -> Option<Vec<SpaceTarget>> {
     let targeted: Vec<&Choice> = view
         .choices
         .iter()
         .filter(|c| c.space().is_some())
         .collect();
-    if targeted.is_empty() {
+    if targeted.is_empty() && view.space_reasons.is_empty() {
         return None;
     }
     Some(

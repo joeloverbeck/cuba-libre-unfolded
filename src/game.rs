@@ -696,6 +696,8 @@ impl TransferTerms {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Observation {
     pub revision: u64,
+    /// The faction for the current decision context. At card 19 completion
+    /// Directorio remains the context and the card offers no decision.
     pub owner: Faction,
     /// 26July's action choice: open, Pass or Terror.
     pub action: ActionChoice,
@@ -787,8 +789,8 @@ pub struct Observation {
     /// While a decision offers choices that act on map spaces, why each space that
     /// needs one is in its state, in the map's space order (#170): what a paid or
     /// resolved space paid, an owed Terror, what would open a blocked space, or why
-    /// nothing acts there. A space where a supported choice acts has none, and outside
-    /// such a decision the list is empty. The space tag draws these words as they are.
+    /// nothing acts there. During Rally this also explains the map after the last
+    /// space is paid. The space tag draws these words as they are.
     pub space_reasons: Vec<SpaceReason>,
 }
 impl Observation {
@@ -1494,9 +1496,14 @@ impl Game {
         }
     }
     /// Why each space is in its map state while `choices`, the open decision's, act on
-    /// map spaces (#170); empty when none does. Each Operation states its own reasons.
+    /// map spaces (#170). In Rally, the map still explains which spaces are paid
+    /// or excluded when no procedure remains.
     fn space_reasons(&self, choices: &[Choice]) -> Vec<SpaceReason> {
-        if choices.iter().all(|c| c.site.is_none()) {
+        let rally = self
+            .paid_rally
+            .as_ref()
+            .filter(|rally| !rally.finished && self.transfer.is_none() && self.removal.is_none());
+        if rally.is_none() && choices.iter().all(|c| c.site.is_none()) {
             return vec![];
         }
         self.spaces
@@ -1506,7 +1513,7 @@ impl Game {
                     .iter()
                     .filter(|c| c.space() == Some(space.id.as_str()))
                     .collect();
-                let reason = if let Some(rally) = &self.paid_rally {
+                let reason = if let Some(rally) = rally {
                     Some(self.paid_rally_space_reason(rally, space, &here))
                 } else if self.current_card == 19 {
                     Some(self.manifesto_space_reason(space, &here))
@@ -2137,7 +2144,7 @@ impl Game {
         })
     }
 
-    fn card_19_complete(&self) -> bool {
+    pub(crate) fn card_19_complete(&self) -> bool {
         self.current_card == 19 && self.paid_rally.as_ref().is_some_and(|rally| rally.finished)
     }
 

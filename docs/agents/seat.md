@@ -196,7 +196,7 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:paid-rally:<space>:place:<n>` | Pay 1 Resource and use the space, placing the offered number of Directorio Guerrillas Underground. Open `space:<space>`, choose `popover:quantity:<n>` when several quantities are offered, then activate `popover:commit`. A held Directorio player submits the same revision-bound choice. |
 | `<revision>:paid-rally:<space>:base:<n>` | Pay 1 Resource, return `<n>` Underground and `2 − <n>` Active Directorio Guerrillas, and place a Directorio Base from Available Forces. |
 | `<revision>:paid-rally:<space>:flip:<n>` | Pay 1 Resource and use the space. All `<n>` Active Directorio Guerrillas there turn Underground. Zero applies when no Guerrillas change face. |
-| `<revision>:paid-rally:finish` | Pin `option:paid-rally:finish` and confirm **Finish Rally**. The result adjusts Eligibility for card 20 and retains card 19 as current. |
+| `<revision>:paid-rally:finish` | Pin `option:paid-rally:finish` and confirm **Finish Rally**. The result adjusts Eligibility for card 20 and retains card 19 as current. The faction client reports `decision.stands: card-complete` and a null `decision.faction` because the result has no decision. |
 | `<revision>:pass`, `<revision>:terror` | 26July's supported action choices. |
 | `<revision>:event:shaded` | Listed for inspection at 26July's opening decision. Directorio can choose Alberto Bayo's shaded text after Kidnap. Pin its option to preview the flips. |
 | `<revision>:resolve-shaded` | Resolves the shaded Event after Directorio has chosen that text. |
