@@ -1006,63 +1006,88 @@ fn native_an_open_edition_holds_every_decision_until_it_is_put_away() {
     app.quit();
 }
 
-/// The longest editions found, at the owner's display: the unshaded Event with all its
-/// side decisions, an Assault in 12 spaces and Terror, each with every transfer and
-/// removal it can have. Four sessions play every decision of `longest`.
+fn prepare_longest_start(save: &Path, setup: &[String]) -> Game {
+    let mut session = Session::create_seeded(save, SEED).unwrap();
+    for action in setup {
+        let seen = session.observe();
+        let choice = seen.choices.iter().find(|c| c.action() == *action).unwrap();
+        session
+            .submit(choice.owner, seen.revision, &choice.id)
+            .unwrap();
+    }
+    session.game().clone()
+}
+
+/// Four faction sessions play every decision in each measured report at 3840×2160.
+/// Only decisions before that report can be prepared, since reopening begins a new
+/// edition history and reports only what happens after the recovered revision.
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan"]
 fn native_the_longest_editions_are_read_at_real_size() {
-    for (name, decisions, pages) in longest()
-        .into_iter()
-        .zip([
-            ("terror", 1),
-            ("shaded", 1),
-            ("unshaded", 2),
-            ("assault", 1),
-        ])
-        .map(|(decisions, (name, pages))| (name, decisions, pages))
-        .filter(|(name, ..)| *name != "shaded")
-    {
+    let [terror, _, unshaded, assault] = longest();
+    for (name, actions, pages, play_from, report_from) in [
+        ("terror", terror, 1, "terror", "terror"),
+        // Finish the earlier Terror live to keep the Event as the card's second edition.
+        ("unshaded", unshaded, 2, "end-terror", "event:unshaded"),
+        // The previous card's editions clear at the handoff to Assault.
+        (
+            "assault",
+            assault,
+            1,
+            "government:assault",
+            "government:assault",
+        ),
+    ] {
+        let first_live = actions
+            .iter()
+            .position(|action| action == play_from)
+            .unwrap();
+        let report_start = actions
+            .iter()
+            .position(|action| action == report_from)
+            .unwrap();
+        let (setup, live) = actions.split_at(first_live);
         let mut app = unlaunched(&format!("newspaper-longest-{name}-"), "issue-208");
-        drop(Session::create_seeded(&app.save, SEED).unwrap());
+        let mut game = prepare_longest_start(&app.save, setup);
         app.launch_as_is("3840x2160");
+        let reopened = app.observe();
+        assert_eq!(reopened["observation"]["revision"], first_live, "{name}");
+        closed(&reopened);
         let mut sessions = Sessions::default();
         for (faction, ..) in SEATS {
             sessions.join(&mut app, faction);
         }
-        let mut game = Game::opening_with_seed(SEED);
         let mut ended = false;
-        for action in &decisions {
+        for action in live {
             // Each action before the last has its edition too.
             if std::mem::take(&mut ended) {
-                app.settle();
+                let lead_up = app.settle();
+                assert_eq!(paper(&lead_up)["open"]["number"], 1, "{name}");
                 closed(&app.key("Escape"));
             }
             let seen = game.observe();
             let choice = seen.choices.iter().find(|c| c.action() == *action).unwrap();
-            if action == "advance-card" {
-                app.choose(action);
-                app.settle();
-            } else {
-                let owner = serde_json::to_value(choice.owner).unwrap();
-                let player = &sessions.0[owner.as_str().unwrap()];
-                let at = seen.revision.to_string();
-                let (_, answer) = app.ask(&["choose", player, &at, &choice.id]);
-                assert_ne!(answer["status"], "refused", "{action}: {answer}");
-            }
-            ended = ["end-terror", "resolve-shaded"].contains(&action.as_str());
+            let owner = serde_json::to_value(choice.owner).unwrap();
+            let player = &sessions.0[owner.as_str().unwrap()];
+            let at = seen.revision.to_string();
+            let (_, answer) = app.ask(&["choose", player, &at, &choice.id]);
+            assert_ne!(answer["status"], "refused", "{action}: {answer}");
+            ended = action == "end-terror";
             game.submit(choice.owner, seen.revision, &choice.id)
                 .unwrap();
         }
-        let view = app.settle();
+        let mut view = app.settle();
+        assert_eq!(decisions(&app.save), actions, "{name}");
         let report = report(&view);
+        assert_eq!(report["from_revision"], report_start, "{name}");
+        assert_eq!(report["to_revision"], actions.len(), "{name}");
+        assert_eq!(report["complete"], true, "{name}");
         assert_eq!(derived(&app.save, &report), report);
         assert_eq!(paper(&view)["open"]["pages"], pages, "{name}");
         // Page by page it says everything, once, and nothing else, inside the window and
         // with no text over another.
         let mut said = BTreeMap::new();
         for page in 1..=pages {
-            let view = app.settle();
             assert_eq!(paper(&view)["open"]["page"], page);
             app.capture(&format!("{name}-page-{page}"));
             measured(&view);
@@ -1085,15 +1110,11 @@ fn native_the_longest_editions_are_read_at_real_size() {
                     );
                 }
             }
-            app.key("ArrowRight");
+            view = app.key("ArrowRight");
         }
         assert_eq!(said, expected(&report, 1 + u64::from(name == "unshaded")));
         if pages > 1 {
-            assert_eq!(
-                paper(&app.settle())["open"]["page"],
-                pages,
-                "no page follows"
-            );
+            assert_eq!(paper(&view)["open"]["page"], pages, "no page follows");
             assert_eq!(paper(&app.key("ArrowLeft"))["open"]["page"], pages - 1);
         }
         closed(&app.key("Escape"));
