@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: scripts/heavy scripts/smoke-play CARD_SOURCE EVIDENCE [PREVIOUS_PROFILE NEW_FACE]
+
+Launch scripts/play under private X11, create a save, and reopen it.
+With PREVIOUS_PROFILE (an XDG_DATA_HOME copy from the prior build), also
+verify the install and refusal of NEW_FACE, then reopen a played choice.
+The previous task.json must replay in the candidate with Pass or Advance offered.
+EVIDENCE is a fresh directory. It retains private saves, screenshots and logs.
+USAGE
+}
+
+fail() {
+  printf 'smoke-play: %s\n' "$*" >&2
+  exit 1
+}
+
+desktop() {
+  local label=$1 profile=$2
+  shift 2
+  local save="$profile/cuba-libre-unfolded/saves/task.json"
+  local window='' pid='' width height quit_x quit_y i
+  local -a args
+  XDG_DATA_HOME="$profile" scripts/play "$@" >"$evidence/$label.log" 2>&1 &
+  running=$!
+  for ((i=0; i<1200; i++)); do
+    kill -0 "$running" 2>/dev/null || fail "Launcher exited. Read $evidence/$label.log"
+    window=$(xdotool search --onlyvisible --name '^Cuba Libre Unfolded' 2>/dev/null || true)
+    [[ -n $window && -f $save ]] && break
+    sleep 0.25
+  done
+  [[ $window =~ ^[0-9]+$ && -f $save ]] || fail "Window or isolated save missing. Read $evidence/$label.log"
+  xprop -id "$window" _NET_WM_NAME _NET_WM_PID >"$evidence/$label.window"
+  [[ $(xdotool getwindowname "$window") == 'Cuba Libre Unfolded — tactical candidate' ]] ||
+    fail "Unexpected title. Read $evidence/$label.window"
+  pid=$(awk '/_NET_WM_PID/ {print $NF}' "$evidence/$label.window")
+  [[ $pid =~ ^[0-9]+$ && $(readlink -f -- "/proc/$pid/exe") == "$bin/cuba-libre" ]] ||
+    fail "Unexpected executable. Read $evidence/$label.window"
+  mapfile -d '' -t args <"/proc/$pid/cmdline"
+  [[ ${args[-2]} == --save && ${args[-1]} == "$save" ]] ||
+    fail "Window is using a different save"
+  xdotool getwindowgeometry "$window" >>"$evidence/$label.window"
+  read -r width height < <(sed -nE 's/.*Geometry: ([0-9]+)x([0-9]+).*/\1 \2/p' "$evidence/$label.window")
+  save_state "$save" >"$evidence/$label.state"
+  sleep 2
+  ffmpeg -hide_banner -loglevel error -f x11grab -window_id "$window" -i "$DISPLAY" \
+    -frames:v 1 -threads 1 "$evidence/$label.png"
+  read -r quit_x quit_y < <(
+    jq -er --argjson w "$width" --argjson h "$height" '
+      .frame as [$fw, $fh] | .areas["save-quit"] | select(.anchor == "bottom-right")
+      | .bounds as [$x, $y, $bw, $bh]
+      | ([$w / $fw, $h / $fh] | min) as $scale
+      | [$w - ($fw - $x - $bw / 2) * $scale, $h - ($fh - $y - $bh / 2) * $scale]
+      | map(round) | @tsv
+    ' art/atlas/atlas-main-view.layout.json)
+  xdotool mousemove --window "$window" "$quit_x" "$quit_y" sleep 0.2 mousedown 1 sleep 0.2 mouseup 1
+  for ((i=0; i<80; i++)); do
+    kill -0 "$running" 2>/dev/null || break
+    sleep 0.25
+  done
+  if kill -0 "$running" 2>/dev/null; then fail 'Save · quit did not close the game'; fi
+  wait "$running" || fail "Launcher exited unsuccessfully. Read $evidence/$label.log"
+  running=
+}
+
+save_state() {
+  jq -er '[.payload.position.revision,.payload.position.current_card] | @tsv' "$1"
+}
+
+cleanup() {
+  if [[ -n $running ]]; then
+    kill -TERM "$running" 2>/dev/null || true
+    wait "$running" 2>/dev/null || true
+  fi
+  if [[ -n $socket_dir ]]; then
+    if [[ -S $socket ]]; then timeout 8 "$bin/cuba-tools" seat --brief "$socket" '{"op":"quit"}' >/dev/null 2>&1 || true; fi
+    if [[ -f $socket.log ]]; then mv -- "$socket.log" "$evidence/seat.log"; fi
+    rmdir -- "$socket_dir" 2>/dev/null || true
+  fi
+}
+
+play_one_choice() {
+  local install=$1 save=$2 revision choice
+  local -a requests=()
+  socket_dir=$(mktemp -d /tmp/cuba-smoke.XXXXXX)
+  socket="$socket_dir/seat.sock"
+  "$bin/cuba-libre" --agent-seat --socket "$socket" --cards "$install/cards" --save "$save" \
+    >"$evidence/seat-launch.jsonl" 2>"$evidence/seat-launch.stderr"
+  "$bin/cuba-tools" seat "$socket" '{"op":"observe"}' >"$evidence/seat-before.jsonl"
+  revision=$(jq -er '.observation.revision' "$evidence/seat-before.jsonl")
+  choice=$(jq -er --argjson revision "$revision" '
+    [.observation.choices[] | select(.supported) | .id]
+    | ($revision | tostring) as $number
+    | if index($number + ":advance-card") then $number + ":advance-card"
+      elif index($number + ":pass") then $number + ":pass" else empty end
+  ' "$evidence/seat-before.jsonl") || fail 'The preceding save needs a supported Pass or Advance'
+  "$bin/cuba-tools" seat "$socket" \
+    "{\"op\":\"point\",\"revision\":$revision,\"component\":\"space:las-villas\"}" \
+    '{"op":"settle"}' \
+    "{\"op\":\"drag\",\"revision\":$revision,\"component\":\"space:las-villas\",\"button\":\"right\",\"x\":120,\"y\":30}" \
+    '{"op":"settle"}' '{"op":"observe"}' >"$evidence/seat-camera.jsonl"
+  jq -es --slurpfile before "$evidence/seat-before.jsonl" \
+    'last.table.camera != null and last.table.camera != $before[0].table.camera' "$evidence/seat-camera.jsonl" >/dev/null
+  if [[ $choice == *:pass ]]; then
+    requests+=("{\"op\":\"activate\",\"revision\":$revision,\"component\":\"option:pass\"}")
+  fi
+  "$bin/cuba-tools" seat --brief "$socket" "${requests[@]}" \
+    "$(jq -cn --argjson revision "$revision" --arg choice "$choice" '{op:"activate",$revision,$choice}')" \
+    '{"op":"settle"}' '{"op":"quit"}' >"$evidence/seat-choice.jsonl"
+  jq -e --argjson revision "$((revision + 1))" '.payload.position.revision == $revision' "$save" >/dev/null
+}
+
+run_smoke() {
+  local source=$1 evidence=$2 bin=$3 previous=$4 face=$5
+  local running='' socket_dir='' socket=''
+  local clean_save install save original case_name
+  trap cleanup EXIT
+
+  desktop clean-first "$evidence/clean" --card-source "$source"
+  clean_save="$evidence/clean/cuba-libre-unfolded/saves/task.json"
+  cp -- "$clean_save" "$evidence/clean-reference.json"
+  desktop clean-restart "$evidence/clean"
+  cmp -- "$clean_save" "$evidence/clean-reference.json"
+  if [[ -n $previous ]]; then
+    install="$evidence/existing/cuba-libre-unfolded"
+    save="$install/saves/task.json"
+    original="$previous/cuba-libre-unfolded"
+    mkdir -p -- "$install"/{cards,saves}
+    cp -- "$original/cards/"*.png "$install/cards/"
+    cp -- "$original/card-source" "$install/card-source"
+    cp -- "$original/saves/task.json" "$save"
+    if [[ -f $original/saves/task.json.previous ]]; then
+      cp -- "$original/saves/task.json.previous" "$save.previous"
+    fi
+    desktop existing-first "$evidence/existing"
+    cmp -- "$original/saves/task.json" "$save"
+    if [[ -f $original/saves/task.json.previous ]]; then
+      cmp -- "$original/saves/task.json.previous" "$save.previous"
+    fi
+    cmp -- "$evidence/clean/cuba-libre-unfolded/cards/$face" "$install/cards/$face"
+    sha256sum -- "$install/cards/$face" >"$evidence/installed-face.sha256"
+    play_one_choice "$install" "$save"
+    cmp -- "$original/saves/task.json" "$save.previous"
+    cp -- "$save" "$evidence/played-reference.json"
+    desktop existing-restart "$evidence/existing"
+    cmp -- "$evidence/played-reference.json" "$save"
+
+    mv -- "$install/cards/$face" "$evidence/face-reference.png"
+    mv -- "$install/card-source" "$evidence/remembered-source"
+    for case_name in missing changed; do
+      local diagnostic='Missing private cards:'
+      if [[ $case_name == changed ]]; then
+        cp -- "$evidence/face-reference.png" "$install/cards/$face"
+        printf '\0' >>"$install/cards/$face"
+        diagnostic=' is incompatible.'
+      fi
+      if XDG_DATA_HOME="$evidence/existing" scripts/play >"$evidence/$case_name-face.log" 2>&1; then
+        fail "Launcher accepted the $case_name face"
+      fi
+      rg -F -- "$diagnostic" "$evidence/$case_name-face.log" | rg -Fq -- "$face" ||
+        fail "Wrong refusal. Read $evidence/$case_name-face.log"
+      cmp -- "$evidence/played-reference.json" "$save"
+      cmp -- "$original/saves/task.json" "$save.previous"
+    done
+    mv -- "$evidence/face-reference.png" "$install/cards/$face"
+    mv -- "$evidence/remembered-source" "$install/card-source"
+  fi
+  [[ $(git rev-parse HEAD) == "$(< "$evidence/revision")" && -z $(git status --porcelain) ]] ||
+    fail 'The checkout changed during the smoke'
+  printf 'Launcher smoke passed on %s. Evidence %s\n' "$(< "$evidence/revision")" "$evidence"
+  cleanup
+  trap - EXIT
+}
+
+if [[ $# == 1 && $1 == --help ]]; then usage; exit; fi
+if (($# != 2 && $# != 4)); then usage >&2; exit 2; fi
+source=$(realpath -e -- "$1")
+evidence=$(realpath -m -- "$2")
+previous=
+face=
+[[ -d $source ]] || fail 'CARD_SOURCE must be a directory'
+if (($# == 4)); then
+  previous=$(realpath -e -- "$3")
+  face=$4
+  install="$previous/cuba-libre-unfolded"
+  [[ $face =~ ^card-[0-9]+\.png$ ]] || fail 'NEW_FACE must name a card face'
+  [[ -d $install/cards && -f $install/card-source && -f $install/saves/task.json ]] ||
+    fail 'PREVIOUS_PROFILE must contain the installed cards, remembered source and task.json'
+  [[ ! -e $install/cards/$face && ! -L $install/cards/$face ]] ||
+    fail 'PREVIOUS_PROFILE already contains NEW_FACE'
+fi
+for command in cargo dbus-run-session xvfb-run xdotool xprop jq ffmpeg rg; do
+  command -v "$command" >/dev/null || fail "Missing command $command"
+done
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+[[ -z $(git status --porcelain) ]] || fail 'Use a clean checkout of the candidate'
+bin=$(realpath -m -- "${CARGO_TARGET_DIR:-$PWD/target}/debug")
+umask 077
+mkdir -- "$evidence"
+mkdir -- "$evidence"/{runtime,config,cache,state}
+git rev-parse HEAD >"$evidence/revision"
+exec env -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
+  -u DBUS_STARTER_ADDRESS -u DBUS_STARTER_BUS_TYPE -u SESSION_MANAGER -u DESKTOP_AUTOSTART_ID -u DCONF_PROFILE \
+  XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory WINIT_X11_SCALE_FACTOR=1 \
+  XDG_RUNTIME_DIR="$evidence/runtime" XDG_CONFIG_HOME="$evidence/config" \
+  XDG_CACHE_HOME="$evidence/cache" XDG_STATE_HOME="$evidence/state" \
+  dbus-run-session -- xvfb-run -a -s '-screen 0 3840x2160x24 -nolisten tcp' \
+  bash -c "$(declare -f fail desktop save_state cleanup play_one_choice run_smoke)"$'\n''run_smoke "$@"' \
+  smoke-play "$source" "$evidence" "$bin" "$previous" "$face"

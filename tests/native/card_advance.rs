@@ -946,7 +946,6 @@ fn assert_missing_or_changed_face_is_recoverable(
     face: &str,
 ) {
     let wrong_cards = tempfile::tempdir().unwrap();
-    let probe = tempfile::tempdir().unwrap();
     for name in [
         "card-17.png",
         "card-18.png",
@@ -967,16 +966,7 @@ fn assert_missing_or_changed_face_is_recoverable(
             fs::write(wrong_cards.path().join(face), bytes).unwrap();
         }
         for (save, kind) in [(&app.save, "existing"), (&fresh, "fresh")] {
-            let output = Command::new(env!("CARGO_BIN_EXE_cuba-libre"))
-                .arg("--cards")
-                .arg(wrong_cards.path())
-                .arg("--save")
-                .arg(save)
-                .arg("--agent-seat")
-                .arg("--socket")
-                .arg(probe.path().join("seat.sock"))
-                .output()
-                .unwrap();
+            let output = probe_card_admission(wrong_cards.path(), save);
             fs::write(
                 app.root.join(format!("{problem}-{face}-{kind}.stderr")),
                 &output.stderr,
@@ -994,6 +984,30 @@ fn assert_missing_or_changed_face_is_recoverable(
         assert!(!fresh.exists());
         assert!(!previous_path(&fresh).exists());
     }
+}
+
+/// A launch probe owns a separate socket, including while the table under test serves.
+fn probe_card_admission(cards: &Path, save: &Path) -> std::process::Output {
+    let probe = tempfile::tempdir().unwrap();
+    let socket = probe.path().join("seat.sock");
+    let output = Command::new(env!("CARGO_BIN_EXE_cuba-libre"))
+        .arg("--cards")
+        .arg(cards)
+        .arg("--save")
+        .arg(save)
+        .arg("--agent-seat")
+        .arg("--socket")
+        .arg(&socket)
+        .output()
+        .unwrap();
+    if output.status.success() {
+        let _ = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
+            .arg("seat")
+            .arg(&socket)
+            .arg(r#"{"op":"quit"}"#)
+            .output();
+    }
+    output
 }
 
 /// One run of the card advance regression: its own copy of the save as it stood on
@@ -1586,29 +1600,13 @@ fn assert_missing_or_changed_back_refuses(app: &Native, saved: &[u8], prior: &[u
             fs::write(wrong_cards.path().join(BACK), bytes).unwrap();
         }
         for save in [&app.save, &fresh] {
-            let output = Command::new(env!("CARGO_BIN_EXE_cuba-libre"))
-                .arg("--cards")
-                .arg(wrong_cards.path())
-                .arg("--save")
-                .arg(save)
-                .arg("--agent-seat")
-                .arg("--socket")
-                .arg(&app.socket)
-                .output()
-                .unwrap();
+            let output = probe_card_admission(wrong_cards.path(), save);
             fs::write(
                 app.root.join(format!("{problem}-back.stderr")),
                 &output.stderr,
             )
             .unwrap();
             let reason = String::from_utf8_lossy(&output.stderr);
-            if output.status.success() {
-                let _ = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
-                    .arg("seat")
-                    .arg(&app.socket)
-                    .arg(r#"{"op":"quit"}"#)
-                    .output();
-            }
             assert!(
                 !output.status.success(),
                 "a {problem} card back was accepted"
