@@ -299,6 +299,7 @@ check_native_shards() (
   trap 'rm -rf -- "$fixture"' EXIT
   git init --quiet --template= "$fixture"
   git -C "$fixture" -c user.name=Check -c user.email=check@example.invalid \
+    -c commit.gpgSign=false -c core.hooksPath=/dev/null \
     commit --quiet --allow-empty -m fixture
   revision=$(git -C "$fixture" rev-parse HEAD)
   mkdir -- "$fixture/scripts"

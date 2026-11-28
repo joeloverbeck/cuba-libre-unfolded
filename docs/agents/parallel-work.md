@@ -49,7 +49,7 @@ scripts/native-shards
 
 The launcher prints the service name and evidence directory. The service runs one `scripts/heavy` scope per shard and stops at the first failure or changed revision or suite inputs. Each shard gets a `run.log` when it starts and an `exit` when it finishes. The top-level `run.log` names the pinned revision and fingerprint, and the top-level `exit` records the sequence's result, including cancellation during a shard. If the service ends without a top-level `exit`, inspect `journalctl --user -u SERVICE`.
 
-Evidence stays under the main checkout's `local/verification/native-shards/`. Set `CUBA_NATIVE_EVIDENCE` to choose another parent for the new run directory. The launcher forwards `CARGO_TARGET_DIR`, `CARGO_HOME`, `RUSTUP_HOME`, `WGPU_BACKEND`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` and `CUBA_NATIVE_SOFTWARE_VULKAN` when set.
+Evidence stays under the main checkout's `local/verification/native-shards/`. Set `CUBA_NATIVE_EVIDENCE` to choose another parent for the new run directory. The launcher preserves the shell's settings for `CARGO_TARGET_DIR`, `CARGO_HOME`, `RUSTUP_HOME`, `WGPU_BACKEND`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` and `CUBA_NATIVE_SOFTWARE_VULKAN`, including unset values.
 
 To cancel, stop the printed service with `systemctl --user stop SERVICE` and retain the interrupted shard's log. On a checkout dedicated to this run, use `scripts/heavy --stop` to end the remaining scope. It stops every heavy command in that checkout. On a shared checkout, identify the shard's scope and stop it with `systemctl --user stop SCOPE`.
 

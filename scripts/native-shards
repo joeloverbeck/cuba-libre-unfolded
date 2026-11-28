@@ -76,10 +76,18 @@ run=$(mktemp -d -- "$(realpath -- "$root")/native-shards.XXXXXX")
 unit=${run##*/}
 
 environment=("--setenv=PATH=$PATH" "--setenv=CUBA_TEST_CARDS=$(realpath -- "$CUBA_TEST_CARDS")")
+unset_overrides=()
 for name in CARGO_TARGET_DIR CARGO_HOME RUSTUP_HOME WGPU_BACKEND VK_DRIVER_FILES \
   VK_ICD_FILENAMES CUBA_NATIVE_SOFTWARE_VULKAN; do
-  if [[ -v $name ]]; then environment+=("--setenv=$name=${!name}"); fi
+  if [[ -v $name ]]; then
+    environment+=("--setenv=$name=${!name}")
+  else
+    unset_overrides+=("$name")
+  fi
 done
+if ((${#unset_overrides[@]})); then
+  environment+=("--property=UnsetEnvironment=${unset_overrides[*]}")
+fi
 printf 'Service %s.service\nEvidence %s\n' "$unit" "$run"
 systemd-run --user --collect --property=Type=exec --expand-environment=no --unit="$unit" \
   --working-directory="$PWD" "${environment[@]}" \
