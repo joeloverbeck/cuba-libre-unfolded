@@ -165,7 +165,7 @@ fn taken(kidnap: &Kidnap) -> String {
     )
 }
 
-/// What happened, in order. The Pass, the grant of the Rally and a pending request are in
+/// What happened. The Pass, the grant of the Rally and a pending request are in
 /// the summary alone.
 pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<Article> {
     let mut articles: Vec<Article> =

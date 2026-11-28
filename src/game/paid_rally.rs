@@ -163,7 +163,7 @@ impl Game {
                 "back-to-choice",
                 "Back to the action choice",
                 true,
-                "Reconsider the action before Rally commits an effect.",
+                "Reconsider the action before Rally commits an effect (local policy, #284).",
             ));
         }
         choices.push(self.offer(
@@ -181,14 +181,14 @@ impl Game {
                 WITHDRAW,
                 "Withdraw request · continue Rally",
                 true,
-                "The request closes without moving Resources. Earlier Rally effects stand.",
+                "The request closes without moving Resources. Earlier Rally effects stand (local policy, #284).",
             )
         } else {
             self.offer(
                 "back-to-choice",
                 "Directorio withdraws · back to action choice",
                 true,
-                "Withdraw the request and reconsider the action. Rally has committed no effects.",
+                "Withdraw the request and reconsider the action while Rally has no committed effects (local policy, #284).",
             )
         };
         choice.owner = FACTION;

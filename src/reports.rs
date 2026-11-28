@@ -69,7 +69,7 @@ pub struct Report {
     pub spaces: Vec<String>,
     pub headline: String,
     pub summary: Option<String>,
-    /// What happened, in order.
+    /// What happened. Repeated transfers and voluntary removals may be grouped.
     pub articles: Vec<Article>,
     /// Every faction's Resources and victory standing, changed or not.
     pub standings: Vec<Row>,

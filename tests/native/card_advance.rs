@@ -3253,6 +3253,8 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     app.capture("rally-unaffordable-recruitment");
     app.key("Escape");
 
+    app.activate("option:back-to-choice", revision);
+    app.capture("rally-uncommitted-back-to-choice");
     choose_row(&mut app, "transfer");
     let transfer = app.observe()["table"]["transfer"].clone();
     let header = transfer["parts"]
@@ -3267,11 +3269,13 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
             .unwrap()
             .contains("Directorio executes Rally")
     );
+    app.capture("rally-transfer-composer");
     app.choose("ask:0:1");
     app.choose("wait");
     let waiting = app.observe();
     assert_eq!(waiting["table"]["transfer"]["state"]["pending"], true);
     assert_eq!(waiting["observation"]["resources"], unfunded["resources"]);
+    app.capture("rally-uncommitted-pending-withdrawal");
     app.choose("back-to-choice");
     assert!(app.observe()["observation"]["paid_rally"].is_null());
     choose_row(&mut app, "directorio:rally");
@@ -3375,6 +3379,35 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     app.capture("rally-outgoing-overspend-refused");
     app.choose("give:0:1");
 
+    let after_give = app.observe()["observation"].clone();
+    choose_row(&mut app, "transfer");
+    app.choose("ask:0:1");
+    let pending = app.observe();
+    assert_eq!(pending["observation"]["owner"], "Government");
+    assert_eq!(pending["observation"]["effected"], true);
+    assert_eq!(pending["table"]["transfer"]["state"]["pending"], true);
+    assert_eq!(pending["observation"]["resources"], after_give["resources"]);
+    let old_revision = app.revision();
+    app.capture("rally-committed-pending-withdrawal");
+    app.choose("paid-rally:withdraw");
+    let after_withdrawal = app.observe()["observation"].clone();
+    assert_eq!(after_withdrawal["resources"], json!([7, 5, 1, 16]));
+    assert_eq!(after_withdrawal["paid_rally"], after_give["paid_rally"]);
+    assert!(after_withdrawal["transfer"].is_null());
+    let (status, stale) = app.ask(&[
+        "choose",
+        &government,
+        &old_revision.to_string(),
+        &format!("{old_revision}:authorize:1"),
+    ]);
+    assert_eq!(
+        (status, &stale["status"]),
+        (1, &json!("refused")),
+        "{stale}"
+    );
+    assert!(stale["error"].as_str().unwrap().contains("Stale"));
+    assert_eq!(app.observe()["observation"], after_withdrawal);
+
     choose_row(&mut app, "remove");
     assert_removal_map_agrees(&app.observe());
     let at = app.revision();
@@ -3444,9 +3477,38 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
         ])
     );
     app.capture("rally-recruited-after-transfer-and-removal");
-    app.quit();
 
+    // The held Directorio seat asks the now-human giver to decide. The edition
+    // tells the preceding paid recruitment at that handoff.
+    app.key(GOVERNMENT);
+    app.decide(&directorio, "transfer", "applied");
+    app.decide(&directorio, "ask:0:1", "applied");
+    let handoff = app.observe();
+    let edition = &handoff["table"]["newspaper"]["open"]["report"];
+    assert_eq!(edition["faction"], "Directorio");
+    assert_eq!(edition["action"], "paid-rally");
+    assert!(
+        edition["articles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|article| {
+                article["title"] == "Directorio Rallies in Camagüey Province"
+                    && article["lines"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!("Directorio pays 1 Resource, 1 → 0."))
+            }),
+        "{edition}"
+    );
+    app.capture("rally-payment-and-request-edition");
+    app.key("Escape");
+    app.choose("decline");
+    let after_decline = app.observe()["observation"].clone();
+    assert_eq!(after_decline["resources"], recruited["resources"]);
+    assert_eq!(after_decline["paid_rally"], recruited["paid_rally"]);
+    app.quit();
     app.launch_size("3840x2160");
-    assert_eq!(app.observe()["observation"], recruited);
+    assert_eq!(app.observe()["observation"], after_decline);
     app.quit();
 }
