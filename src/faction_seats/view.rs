@@ -281,6 +281,9 @@ impl Decision {
                 placement.name()
             ));
         }
+        if seen.paid_rally.is_some() && (seen.transfer.is_some() || seen.removal.is_some()) {
+            note.push_str(" Directorio’s Rally remains open during this decision.");
+        }
         if let Some(funding) = &seen.construct_funding {
             note.push_str(&format!(
                 " {}. {}",

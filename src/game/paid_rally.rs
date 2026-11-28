@@ -2,6 +2,7 @@
 use super::*;
 
 pub(super) const START: &str = "directorio:rally";
+pub(crate) const WITHDRAW: &str = "paid-rally:withdraw";
 const PAYMENT: &str = "paid-rally:";
 const COST: u8 = 1;
 const FACTION: Faction = Faction::Directorio;
@@ -10,11 +11,16 @@ const FACTION: Faction = Faction::Directorio;
 #[serde(deny_unknown_fields)]
 pub struct PaidRally {
     pub resolutions: Vec<RallyResolution>,
+    pub(super) committed_side_effect: bool,
 }
 
 impl PaidRally {
     fn used(&self, space: &Space) -> bool {
         self.resolutions.iter().any(|step| step.space == space.id)
+    }
+
+    pub(super) fn committed(&self) -> bool {
+        self.committed_side_effect || !self.resolutions.is_empty()
     }
 }
 
@@ -141,12 +147,52 @@ impl Game {
             }
         }
         choices.push(self.offer(
+            "transfer",
+            "Resource transfer",
+            true,
+            "Directorio may give or ask for Resources. Only their giver can authorize them (R 1.5.1).",
+        ));
+        choices.push(self.offer(
+            "remove",
+            "Remove own pieces",
+            true,
+            "Directorio may return its own pieces to Available Forces during Rally (R 1.4.1).",
+        ));
+        if !rally.committed() {
+            choices.push(self.offer(
+                "back-to-choice",
+                "Back to the action choice",
+                true,
+                "Reconsider the action before Rally commits an effect.",
+            ));
+        }
+        choices.push(self.offer(
             "paid-rally:finish",
             "Finish Rally",
             false,
             "Finishing Rally and adjusting Eligibility are outside this continuation.",
         ));
         choices
+    }
+
+    pub(super) fn paid_rally_withdrawal(&self, rally: &PaidRally) -> Choice {
+        let mut choice = if rally.committed() {
+            self.offer(
+                WITHDRAW,
+                "Withdraw request · continue Rally",
+                true,
+                "The request closes without moving Resources. Earlier Rally effects stand.",
+            )
+        } else {
+            self.offer(
+                "back-to-choice",
+                "Directorio withdraws · back to action choice",
+                true,
+                "Withdraw the request and reconsider the action. Rally has committed no effects.",
+            )
+        };
+        choice.owner = FACTION;
+        choice
     }
 
     pub(super) fn paid_rally_space_reason(
@@ -253,6 +299,26 @@ mod tests {
             .unwrap()
             .count -= group.count;
         game.spaces[space].pieces.push(group);
+    }
+
+    #[test]
+    fn returning_a_base_can_be_the_first_committed_rally_effect() {
+        let mut game = camaguey_rally();
+        for action in ["remove", "done-removal"] {
+            game.apply(action).unwrap();
+        }
+        assert!(
+            game.observe()
+                .choices
+                .iter()
+                .any(|c| c.action() == "back-to-choice")
+        );
+        for action in ["remove", "remove:camaguey-province:base:1", "done-removal"] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        assert!(view.effected);
+        assert!(view.choices.iter().all(|c| c.action() != "back-to-choice"));
     }
 
     #[test]

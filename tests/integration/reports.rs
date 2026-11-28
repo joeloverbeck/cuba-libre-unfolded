@@ -78,7 +78,7 @@ impl Match {
                 .submit(owner, revision, &format!("{revision}:{action}"))
                 .unwrap_or_else(|error| panic!("{action}: {error}"));
             let seen = self.now.observe();
-            self.reports.record(&seen, reply);
+            self.reports.record_decision(&seen, reply, action);
             self.seen.push(seen);
             self.decisions.push((owner, (*action).to_owned()));
         }
@@ -1310,9 +1310,9 @@ mod reader {
                 .entry(piece(space, faction, kind, state))
                 .or_default() += n;
         }
-        fn turn(&mut self, space: &str, from: State, to: State, n: i32) {
-            self.add(space, Faction::M26, Kind::Guerrilla, from, -n);
-            self.add(space, Faction::M26, Kind::Guerrilla, to, n);
+        fn turn(&mut self, space: &str, owner: Faction, from: State, to: State, n: i32) {
+            self.add(space, owner, Kind::Guerrilla, from, -n);
+            self.add(space, owner, Kind::Guerrilla, to, n);
         }
         fn pay(&mut self, faction: Faction, n: i32) {
             self.resources[faction.index()] -= n;
@@ -1415,7 +1415,7 @@ mod reader {
         /// Those of an Assault in which no piece changed.
         unchanged: Vec<String>,
         removers: Vec<Faction>,
-        rallies: Vec<(Faction, String)>,
+        rallies: Vec<(Faction, String, Option<i32>)>,
         manifesto_decisions: Vec<(Faction, Option<String>)>,
         kidnapped: bool,
         shaded: bool,
@@ -1545,6 +1545,11 @@ mod reader {
                             told.withdrawn += 1;
                         }
                     }
+                    ("paid-rally", _) if parts[1] == "withdraw" => {
+                        let told = done.between(request(seen).unwrap(), true);
+                        told.pending = None;
+                        told.withdrawn += 1;
+                    }
                     ("pass", _) => done.passed = Some([held(Faction::M26), holds(Faction::M26)]),
                     ("government", _) if parts[1] == "pass" => {
                         let g = Faction::Government;
@@ -1611,7 +1616,14 @@ mod reader {
                     }
                     ("rally", _) => {
                         done.at(&name(parts[1]));
-                        done.rallies.push((seen.executing.unwrap(), name(parts[1])));
+                        done.rallies
+                            .push((seen.executing.unwrap(), name(parts[1]), None));
+                    }
+                    ("paid-rally", _) => {
+                        let faction = Faction::Directorio;
+                        let space = name(parts[1]);
+                        done.at(&space);
+                        done.rallies.push((faction, space, Some(held(faction))));
                     }
                     ("manifesto", _) if action == "manifesto:decline" => {
                         done.manifesto_decisions.push((*owner, None));
@@ -1655,8 +1667,20 @@ mod reader {
         let syndicate_handoff = played.decisions[..from]
             .iter()
             .position(|(_, a)| matches!(a.as_str(), "government:pass" | "end-assault"));
-        let manifesto = card == 19;
-        let executor = if manifesto {
+        let placement_decision =
+            |action: &str| action == "manifesto:decline" || action.starts_with("manifesto:place:");
+        let manifesto_end = played
+            .decisions
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, a))| placement_decision(a))
+            .nth(3)
+            .map(|(index, _)| index + 1);
+        let paid_rally = card == 19 && manifesto_end.is_some_and(|end| from >= end);
+        let manifesto = card == 19 && !paid_rally;
+        let executor = if paid_rally {
+            Faction::Directorio
+        } else if manifesto {
             Faction::M26
         } else if card == 18 {
             if syndicate_handoff.is_some() {
@@ -1679,6 +1703,11 @@ mod reader {
                 }
                 Faction::M26 if made("pass") => Some("Pass"),
                 Faction::M26 => (seen.action == ActionChoice::Terror).then_some("Terror"),
+                Faction::Directorio if paid_rally => played.decisions[..upto]
+                    .iter()
+                    .rev()
+                    .find(|(_, a)| matches!(a.as_str(), "directorio:rally" | "back-to-choice"))
+                    .and_then(|(_, a)| (a == "directorio:rally").then_some("Rally")),
                 Faction::Directorio if made("event:shaded") => Some("the Event, shaded text"),
                 Faction::Directorio => made("event:unshaded").then_some("the Event, unshaded text"),
                 Faction::Government if made("government:pass") => Some("Pass"),
@@ -1700,6 +1729,7 @@ mod reader {
         let began = match executor {
             Faction::M26 if manifesto => 1 + all().rposition(|a| a == "advance-card").unwrap(),
             Faction::M26 => 0,
+            Faction::Directorio if paid_rally => manifesto_end.unwrap(),
             Faction::Directorio => 1 + all().position(|a| a == "end-terror").unwrap_or(0),
             Faction::Government => 1 + all().position(|a| a == "advance-card").unwrap_or(0),
             Faction::Syndicate => 1 + syndicate_handoff.unwrap(),
@@ -1714,8 +1744,6 @@ mod reader {
                 .and_then(Faction::named);
         }
         let last = decisions.last().map_or("", |(_, a)| a.as_str());
-        let placement_decision =
-            |action: &str| action == "manifesto:decline" || action.starts_with("manifesto:place:");
         let manifesto_complete = manifesto
             && placement_decision(last)
             && all().filter(|a| placement_decision(a)).count() == 4;
@@ -1774,7 +1802,8 @@ mod reader {
         same("summary", &report.summary, &summary(executor, &done, after))?;
 
         // The titles the decisions call for, and the sentences, replayed.
-        let short_refusal = manifesto || matches!(action, Some("Construct" | "Limited Construct"));
+        let short_refusal =
+            manifesto || matches!(action, Some("Construct" | "Limited Construct" | "Rally"));
         let mut due: Vec<String> = titles(executor, &done, short_refusal);
         let mut transfers = done.transfers.iter().collect::<Vec<_>>();
         let mut position = Position::of(before);
@@ -1854,7 +1883,17 @@ mod reader {
         if action == "Pass" {
             return format!("{name} Passes");
         }
-        let names: Vec<String> = done.executed.iter().map(|(s, _)| s.clone()).collect();
+        let names: Vec<String> = done
+            .executed
+            .iter()
+            .map(|(space, _)| space)
+            .chain(
+                done.rallies
+                    .iter()
+                    .filter_map(|(_, space, paid)| paid.map(|_| space)),
+            )
+            .cloned()
+            .collect();
         let named = match names.len() {
             0 => String::new(),
             1..=3 => listing(&names),
@@ -1980,7 +2019,7 @@ mod reader {
             [one] => due.push(format!("Assault in {one}")),
             many => due.push(format!("Assault in {} spaces", many.len())),
         }
-        for (faction, space) in &done.rallies {
+        for (faction, space, _) in &done.rallies {
             due.push(format!("{} Rallies in {space}", faction.name()));
         }
         due.extend(done.manifesto_decisions.iter().map(|(_, space)| {
@@ -2010,7 +2049,7 @@ mod reader {
         Ok(())
     }
 
-    fn turns(text: &str, space: &str, position: &mut Position) -> Check {
+    fn turns(text: &str, space: &str, owner: Faction, position: &mut Position) -> Check {
         let held = scan(text, "{} turn{} {} → {}").ok_or_else(|| format!("no turn: {text}"))?;
         let (n, _) = held[0].split_once(' ').ok_or("no count")?;
         let n = number(n)?;
@@ -2018,10 +2057,10 @@ mod reader {
         same("turn", &format!("{} turn{}", held[0], held[1]), &guerrillas)?;
         match (held[2], held[3]) {
             ("Underground", "Active") => {
-                position.turn(space, State::Underground, State::Active, n);
+                position.turn(space, owner, State::Underground, State::Active, n);
             }
             ("Active", "Underground") => {
-                position.turn(space, State::Active, State::Underground, n);
+                position.turn(space, owner, State::Active, State::Underground, n);
             }
             other => return Err(format!("{other:?}")),
         }
@@ -2176,10 +2215,10 @@ mod reader {
             return Ok(());
         }
         if title == "Back to the action choice" {
-            let executor = if after.current_card == 18 {
-                Faction::Syndicate
-            } else {
-                Faction::M26
+            let executor = match after.current_card {
+                18 => Faction::Syndicate,
+                19 => Faction::Directorio,
+                _ => Faction::M26,
             };
             let expected = done.back.flatten().map_or_else(
                 || format!("{} goes back to its action choice.", executor.name()),
@@ -2207,7 +2246,7 @@ mod reader {
                     continue;
                 }
                 let held = scan(line, "{} in {}.").ok_or("no turn")?;
-                turns(held[0], held[1], position)?;
+                turns(held[0], held[1], Faction::M26, position)?;
             }
             return Ok(());
         }
@@ -2242,7 +2281,7 @@ mod reader {
             };
             pays(payment, Faction::M26, balance(space)?, position)?;
             let turn = turn.strip_suffix('.').ok_or("no stop")?;
-            turns(turn, space, position)?;
+            turns(turn, space, Faction::M26, position)?;
             for line in rest {
                 if let Some(held) = scan(line, "{} → {}.") {
                     let now = position.support.get_mut(space).unwrap();
@@ -2335,8 +2374,29 @@ mod reader {
         }
         if let Some(held) = scan(title, "{} Rallies in {}") {
             let (owner, space) = (faction(held[0])?, held[1]);
-            let [line] = lines[..] else {
-                return Err("one sentence is due".into());
+            let paid = done
+                .rallies
+                .iter()
+                .find(|(faction, name, _)| *faction == owner && name == space)
+                .ok_or("no Rally here")?
+                .2;
+            let line = match (paid, lines.as_slice()) {
+                (None, [effect]) => *effect,
+                (Some(balance), [effect, payment]) => {
+                    same(
+                        "Rally cost",
+                        payment,
+                        &format!(
+                            "{} pays 1 Resource, {balance} → {}.",
+                            owner.name(),
+                            balance - 1
+                        )
+                        .as_str(),
+                    )?;
+                    position.pay(owner, 1);
+                    *effect
+                }
+                _ => return Err("the Rally's effect and any payment are due".into()),
             };
             if let Some(held) = scan(line, "{} placed from Available Forces.") {
                 let n = number(held[0].split(' ').next().unwrap())?;
@@ -2345,8 +2405,28 @@ mod reader {
                 position.add(space, owner, Kind::Guerrilla, State::Underground, n);
                 return Ok(());
             }
-            if line != "No piece moves." {
-                turns(line.strip_suffix('.').ok_or("no stop")?, space, position)?;
+            if let Some(mix) = scan(
+                line,
+                "{} Underground and {} Active Guerrillas are replaced with 1 Base.",
+            ) {
+                let (underground, active) = (number(mix[0])?, number(mix[1])?);
+                same("exchanged Guerrillas", &(underground + active), &2)?;
+                position.add(
+                    space,
+                    owner,
+                    Kind::Guerrilla,
+                    State::Underground,
+                    -underground,
+                );
+                position.add(space, owner, Kind::Guerrilla, State::Active, -active);
+                position.add(space, owner, Kind::Base, State::Ordinary, 1);
+            } else if line != "No piece moves." {
+                turns(
+                    line.strip_suffix('.').ok_or("no stop")?,
+                    space,
+                    owner,
+                    position,
+                )?;
             }
             return Ok(());
         }
@@ -2506,6 +2586,13 @@ mod reader {
         }
         let mut say = |line: &str| eligibility.push(line.to_owned());
         match (complete, executor, recorded) {
+            (false, Faction::Directorio, _)
+                if before.current_card == 19
+                    && before.executing == Some(Faction::Directorio)
+                    && after.executing.is_none() =>
+            {
+                say("Next: Directorio, 2nd Eligible.");
+            }
             (false, Faction::Syndicate, _)
                 if before.executing == Some(Faction::Syndicate) && after.executing.is_none() =>
             {

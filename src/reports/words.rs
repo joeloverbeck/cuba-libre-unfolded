@@ -64,7 +64,12 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
         .filter_map(|item| match item {
             Item::Terror { space, .. }
             | Item::Assault { space, .. }
-            | Item::Construct { space, .. } => Some(space.clone()),
+            | Item::Construct { space, .. }
+            | Item::Rally {
+                space,
+                payment: Some(_),
+                ..
+            } => Some(space.clone()),
             _ => None,
         })
         .collect()
@@ -87,6 +92,7 @@ pub(super) fn headline(
         Action::Manifesto => ("Sierra Maestra Manifesto", false),
         Action::EventShaded => ("the Event, shaded text", false),
         Action::Terror => ("Terror", true),
+        Action::PaidRally => ("Rally", true),
         Action::Assault => ("Assault", true),
         Action::Construct => (crate::game::construct_name(first_eligible), true),
     };
@@ -300,10 +306,17 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     faction,
                     space,
                     action,
-                } => Some(article(
-                    format!("{} Rallies in {space}", faction.name()),
-                    vec![rally(*action)],
-                )),
+                    payment,
+                } => {
+                    let mut lines = vec![rally(*action)];
+                    if let Some(payment) = payment {
+                        lines.push(pays(*faction, payment.from - payment.to, *payment));
+                    }
+                    Some(article(
+                        format!("{} Rallies in {space}", faction.name()),
+                        lines,
+                    ))
+                }
                 Item::NoRally(faction) => Some(article(
                     "The free Rally",
                     vec![format!("{} Rallies in no space.", faction.name())],
@@ -428,8 +441,10 @@ fn rally(action: RallyAction) -> String {
 /// What was asked and given, less a request still pending, which is in the summary.
 fn transfers(told: &Transfers, action: Action) -> Option<Article> {
     let (giver, recipient) = (told.giver.name(), told.recipient.name());
-    let no_move = matches!(action, Action::Construct | Action::Manifesto)
-        && told.given == 0
+    let no_move = matches!(
+        action,
+        Action::Construct | Action::Manifesto | Action::PaidRally
+    ) && told.given == 0
         && told.unmet > 0;
     let title = match told.given {
         0 if no_move => "No Resources moved".into(),

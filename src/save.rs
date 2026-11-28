@@ -34,7 +34,7 @@ use unfolded_record_replacement::{
 /// About 4 MiB, far above a full game; a save at the limit is refused plainly.
 const LIMIT: u64 = 4 * 1024 * 1024;
 /// The save's shape. It changes whenever what a save holds changes shape.
-const FORMAT: &str = "14";
+const FORMAT: &str = "15";
 /// Marks a refusal from exact-replay admission.
 const REPLAY: &str = "cuba-replay:";
 
@@ -433,12 +433,12 @@ impl Session {
             .submit(owner, revision, choice)
             .map_err(Submit::Refused)?;
         // Accepted, so `choice` is an offered choice's id.
-        candidate
-            .decisions
-            .push(Choice::action_of(choice).to_owned());
+        let action = Choice::action_of(choice);
+        candidate.decisions.push(action.to_owned());
         self.persist(&candidate).map_err(Submit::Save)?;
         self.payload = candidate;
-        self.reports.record(&self.observe(), reply.clone());
+        self.reports
+            .record_decision(&self.observe(), reply.clone(), action);
         Ok(reply)
     }
     /// Publishes on behalf of an author whose controller the table has checked.

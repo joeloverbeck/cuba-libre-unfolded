@@ -156,6 +156,10 @@ fn continuation_families() -> BTreeSet<String> {
     }
     explore::choose(&mut construct, "directorio:rally");
     offered.extend(families(&construct));
+    for action in ["transfer", "give:0:1", "transfer", "ask:0:1"] {
+        explore::choose(&mut construct, action);
+        offered.extend(families(&construct));
+    }
     offered
 }
 

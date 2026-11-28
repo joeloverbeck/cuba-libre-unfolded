@@ -164,6 +164,8 @@ Choose a highlighted space on the map. In Camagüey Province, placing a Base dur
 
 Choose **Exchange 2 Guerrillas for 1 Base** when Directorio can return two Guerrillas, has a Base Available and the space has a free Base slot. If there are several mixes of Active and Underground Guerrillas, choose which to return inside the exchange row. With a Directorio Base in the space, **Turn all Guerrillas Underground** shows how many Guerrillas will change face.
 
+During Rally, pin **Resource transfer** or **Remove own pieces** and select its confirmation. A request leaves balances as they were until the giver authorizes an amount. Choose **Wait** to leave a request pending. **Back to the action choice** is available until the first committed effect, including while a request is pending. After an effect, **Withdraw request · continue Rally** closes the request and keeps the effects. Leaving removal mode refreshes the map and the Rally procedures.
+
 Select **Pay 1** to resolve the chosen procedure and use the space. Recruiting zero or Rallying where all Guerrillas are already Underground still costs 1 Resource and uses the space. Restarting restores the paid spaces, changed forces and remaining choices. The decision panel shows the scope notice for finishing Rally.
 
 ## Handing a faction to an agent
