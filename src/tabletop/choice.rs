@@ -762,7 +762,7 @@ pub(super) fn panel(
     let event_pending = view.event.as_ref().is_some_and(EventProgress::pending);
     let card_18 = view.current_card == 18;
     let executor = view.executing.unwrap_or(view.owner);
-    let emblem_faction = if view.manifesto.is_some() {
+    let emblem_faction = if view.manifesto.is_some() && view.paid_rally.is_none() {
         view.owner
     } else {
         executor
