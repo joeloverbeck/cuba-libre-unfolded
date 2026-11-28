@@ -1,7 +1,7 @@
-<!-- BEGIN PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-11-23.1 -->
+<!-- BEGIN PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-11-28.1 -->
 ## Repository constitution
 
-This repository adopts `docs/principles/principles-for-repos.md`, revision **2026-11-23.1**, and the modules below as binding. `CLAUDE.md` is the real root instruction file; `AGENTS.md` is its symlink.
+This repository adopts `docs/principles/principles-for-repos.md`, revision **2026-11-28.1**, and the modules below as binding. `CLAUDE.md` is the real root instruction file; `AGENTS.md` is its symlink.
 
 Adopted modules: `fidelity.md`, `agency-simulation.md`, `integration.md`.
 
@@ -19,7 +19,7 @@ An exact quotation of a current-revision rule in a brief naming that revision sa
 - Before prerequisites, supply, substrate or a coordinated consumer iteration constrain work: read `PURP-5`, `PURP-6`, `WORK-6`.
 - Before research or relying on an origin story: read `EVID-1`, `EVID-2`.
 - Before broad exploration or a selected full sweep: read `EVID-7`.
-- Before recurrent workflow adoption or manual evaluation: read `EVID-8`.
+- Before recurrent workflow adoption or manual evaluation, or when verification cost exceeds appetite or materially delays decisions: read `EVID-8`.
 - Before narrowing accepted input or occurrence criteria: read `EVID-9`.
 - Before interpreting meaning for a consequential decision: read `SEM-1`, `SEM-2`, `AUTH-3`.
 - Before a representation, specification or structured prerequisite constrains work: read `REP-1`, `REP-2`, `REP-3`.
@@ -42,7 +42,7 @@ Human intent → constrained proposal → checks → inspectable consequences �
 Stop discretionary expansion and read the controlling rules when inputs, oracles, lifecycle evidence or no-match outcomes are missing; an essential consumer handoff remains untested; claims outrun evidence or burden exceeds appetite; presentation, scores, replay or compliance substitute for a different claim, hide failed requirements or obscure causal credit; capability, boundary, fan-out, non-convergence or terminal-decision limits arise; or authority conflicts or a human request would transfer technical investigation to the human. Use the routes above and applicable modules.
 
 If required text cannot be located or read, substantive work is unauthorized. Preserve potentially applicable safeguards while investigating. `AGENT-5` reserves only the human remainder; ordinary implementation uncertainty permits governed investigation and reversible work.
-<!-- END PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-11-23.1 -->
+<!-- END PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-11-28.1 -->
 
 ## Cuba Libre Unfolded
 
