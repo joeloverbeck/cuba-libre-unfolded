@@ -28,7 +28,7 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
   ```
 
   It opens a `systemd-run` memory scope, takes `<main checkout>/local/heavy.lock`, and sets the worktree's private target. Stderr names the checkout when it starts waiting and reports elapsed wait time on every acquisition. Run one command per call and release the lock before editing or thinking.
-- **Native suite.** `CUBA_TEST_CARDS=… scripts/heavy scripts/native` runs four apps at once. Build first because a foreground command counts lock wait and compilation toward its 10-minute cap. For serial verification, use `--test-threads=1` with `--shard 1/3`, `2/3` and `3/3`. Start each shard in its own background execution session with its own log. Start the next shard after the current one exits. If a session is interrupted, keep its log and rerun that shard in a fresh session. The 102 regressions at `52b321a` took 22m 32s of serial runner time on an NVIDIA GeForce RTX 2080 Ti (Vulkan), excluding lock waits. A passing unfiltered run or all three passing shards with the same `suite inputs: <hash>` record cover that fingerprint. Compare the record with `scripts/native --inputs` in a later checkout. The command exits unsuccessfully when changed suite files prevent a fingerprint. A changed card, renderer or environment needs a new run.
+- **Native suite.** `CUBA_TEST_CARDS=… scripts/heavy scripts/native` runs four apps at once. Before the full suite, use `df -h` on the volumes that hold the Cargo target and native evidence. Allow for build growth and captures, and use **Disk** above to reclaim inactive targets within the recorded cleanup scope if space is tight. Build first because a foreground command counts lock wait and compilation toward its 10-minute cap. For serial verification, use `--test-threads=1` with `--shard 1/3`, `2/3` and `3/3`. Start each shard in its own background execution session with its own log and exit status. Use the [detached launch recipe](#detached-native-shards) when the command session can end before a shard completes. Start the next shard after the current one exits. If a session is interrupted, keep its log and rerun that shard in a fresh session. The 102 regressions at `52b321a` took 22m 32s of serial runner time on an NVIDIA GeForce RTX 2080 Ti (Vulkan), excluding lock waits. A passing unfiltered run or all three passing shards with the same `suite inputs: <hash>` record cover that fingerprint. Compare the record with `scripts/native --inputs` in a later checkout. The command exits unsuccessfully when changed suite files prevent a fingerprint. A changed card, renderer or environment needs a new run.
 - **Capture timeout.** Retain the failed capture's seat reply and rerun the named regression at the same revision with `--test-threads=1 --exact NAME`. If it passes, use all three serial shards for full-suite evidence. Start serial on a machine that previously timed out under comparable capture conditions. [#252](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/252#issuecomment-7226100633) records the four-app timeout and serial result.
 - **Native memory.** Four apps together took up to 5.6 GiB of anonymous memory, under the scope's 6 GiB (#190), and each takes up to 1.8 GB of graphics memory (#187). Figures go here: a changed byte of any file the suite inputs hash, such as a comment of `scripts/native`, voids earlier passes.
 - **Waiting for a quiet machine.** Before a timed native run, the script that waits for other sessions' builds to end prints the load and what holds it each minute, and the agent says what it waits for.
@@ -36,6 +36,26 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
 - **A native app holds the lock.** The `cuba-libre` a native test launches inherits the heavy lock and keeps it until it quits, or until its seat ends it after 30 minutes without a request. So a test keeps its app's socket directory alive until the app is dropped, on a failing path too: build the directory before the app, and return the two from a helper as one `NativeRun` (`tests/native.rs`), which drops the app first so its `quit` still reaches the socket. In #145 a failing probe removed the socket first, and its app held the lock for half an hour.
 - **Who holds the lock.** If a heavy command waits while no build runs, run `fuser -v local/heavy.lock` in the main checkout: `flock` is a waiting command, `exe` is an app, and `readlink /proc/<pid>/cwd` gives a process's checkout.
 - **Stopping a heavy command.** `scripts/heavy --stop`, from the checkout whose command it was, ends every heavy command of that checkout, running or waiting, and any app they left, another session's included. Run it after stopping a background heavy command, whose scope may outlive it. For a checkout that is gone, `/proc/<pid>/cgroup` names the process's `run-cuba-heavy-*` scope; stop that with `systemctl --user stop`.
+
+### Detached native shards
+
+From the candidate worktree, set `CUBA_TEST_CARDS` as in the [native test guide](native-tests.md) and run the block for one shard at a time. Set `shard` to 2 and then 3 for the later launches. Pass any target, renderer or evidence overrides your native run uses with additional `--setenv=NAME=VALUE` flags.
+
+```bash
+shard=1
+mkdir -p local/verification &&
+run=$(mktemp -d "$PWD/local/verification/native-shard-$shard.XXXXXX") &&
+systemd-run --user --collect --unit="${run##*/}" --working-directory="$PWD" \
+  --setenv="PATH=$PATH" --setenv="CUBA_TEST_CARDS=${CUBA_TEST_CARDS:?set the card directory}" \
+  /bin/bash -c '
+    status=0
+    scripts/heavy scripts/native --test-threads=1 --shard "$1/3" >"$2/run.log" 2>&1 || status=$?
+    printf "%s\n" "$status" >"$2/exit.tmp" && mv -- "$2/exit.tmp" "$2/exit" || exit 1
+    exit "$status"
+  ' bash "$shard" "$run"
+```
+
+The user service keeps running after the launching shell exits. The launcher reports whether the service started. Read `$run/exit` for the shard's exit status and `$run/run.log` for the result and suite fingerprint. If the unit has ended without an exit file, check `journalctl --user -u "${run##*/}.service"` for the interruption. Retain the logs with the run evidence before removing the worktree.
 
 ## Art editors and Blender
 
