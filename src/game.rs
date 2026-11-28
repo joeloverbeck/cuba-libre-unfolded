@@ -12,6 +12,7 @@ mod played;
 mod rally;
 mod titles;
 pub use assault::AssaultResolution;
+use cards::{CARD_20_ORDER, THE_TWELVE_SHADED, THE_TWELVE_UNSHADED};
 pub use cards::{
     CardFacts, CardWords, DECK_CARDS, EventKind, EventStatement, EventStatus, EventText,
     LastingEffect, PROPAGANDA_CARDS, Piles, Role, ShownCards, is_propaganda,
@@ -1327,9 +1328,10 @@ impl Game {
         played_cards.extend(13..=16);
         let current_card = self.current_card();
         played_cards.extend(17..current_card);
-        let manifest = current_card == 19;
+        let after_card_18 = current_card >= 19;
         let eligibility = self.eligibility();
-        let manifesto = self.manifesto.as_ref();
+        let manifesto = self.manifesto.as_ref().filter(|_| current_card == 19);
+        let paid_rally = self.paid_rally.as_ref().filter(|_| current_card == 19);
         let manifesto_ended = manifesto.is_some_and(Manifesto::complete);
         let piles = Piles::new(&played_cards, current_card, self.draw_deck.len());
         let played_pile = pile_facts::played_pile(&played_cards, current_card);
@@ -1346,24 +1348,32 @@ impl Game {
             })
             .collect();
         let space_reasons = self.space_reasons(&choices);
-        let event = if manifest { None } else { self.event.clone() };
-        let kidnap = if manifest { None } else { self.kidnap.clone() };
+        let event = if after_card_18 {
+            None
+        } else {
+            self.event.clone()
+        };
+        let kidnap = if after_card_18 {
+            None
+        } else {
+            self.kidnap.clone()
+        };
         Observation {
             revision: self.revision,
             owner: self.owner(),
-            action: if manifest {
+            action: if after_card_18 {
                 ActionChoice::Open
             } else {
                 self.action
             },
             executing: self.executing(),
-            event_executor: if self.manifesto.is_some() {
+            event_executor: if manifesto.is_some() {
                 Some(manifesto::EXECUTOR)
             } else {
                 event.as_ref().map(|_| Faction::Directorio)
             },
-            manifesto: self.manifesto.clone(),
-            paid_rally: self.paid_rally.clone(),
+            manifesto: manifesto.cloned(),
+            paid_rally: paid_rally.cloned(),
             eligible: eligibility.eligible,
             eligibility,
             event,
@@ -1387,7 +1397,7 @@ impl Game {
             played_pile,
             deck,
             passed: Faction::ALL.map(|f| {
-                !manifest
+                !after_card_18
                     && match f {
                         Faction::M26 => self.action == ActionChoice::Pass,
                         Faction::Government => self.government_pass_from.is_some(),
@@ -1409,15 +1419,16 @@ impl Game {
             ),
             capabilities,
             momentum: vec![],
-            finished: !manifest && self.m26_action_ended,
+            finished: !after_card_18 && self.m26_action_ended,
             choices,
             next: self.next(),
             operation: match self.action {
+                _ if current_card == 20 => "26July is 1st Eligible on card 20",
                 _ if self.card_19_complete() => "Card 19 ended: Eligibility adjusted",
                 _ if self.paid_rally.is_some() => "Directorio executes Rally",
                 _ if manifesto_ended => "Directorio is 2nd Eligible on card 19",
                 _ if manifesto.is_some() => "26July executes Sierra Maestra Manifesto",
-                _ if manifest => "26July is 1st Eligible on card 19",
+                _ if current_card == 19 => "26July is 1st Eligible on card 19",
                 _ if self.card_18_completion.is_some() => "Card 18 ended: Eligibility adjusted",
                 _ if self.construct_is_open() && self.government_pass_from.is_some() => {
                     "Syndicate executes Construct"
@@ -1456,42 +1467,43 @@ impl Game {
                 }
                 ActionChoice::Terror => "executing Terror",
             },
-            assault_paid: if manifest {
+            assault_paid: if after_card_18 {
                 vec![]
             } else {
                 self.assault_paid()
             },
-            construct_paid: if manifest {
+            construct_paid: if after_card_18 {
                 vec![]
             } else {
                 self.construct_paid().to_vec()
             },
             construct_funding: self.construct_funding(),
             special_activity: kidnap.as_ref().map(|_| "Kidnap".into()),
-            owed_terror: (!manifest && self.owes_santiago()).then(|| "santiago".into()),
+            owed_terror: (!after_card_18 && self.owes_santiago()).then(|| "santiago".into()),
             transfer: self.transfer.clone(),
             transfer_terms: self.transfer_terms(),
             kidnap,
-            kidnap_open: !manifest && self.kidnap_open,
+            kidnap_open: !after_card_18 && self.kidnap_open,
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
                 self.construct_committed()
-            } else if let Some(rally) = &self.paid_rally {
+            } else if let Some(rally) = paid_rally {
                 rally.committed()
             } else {
-                !manifest && self.effect
+                !after_card_18 && self.effect
             },
             recorded_resources: self.recorded_resources(),
             resolved: self
                 .terror_resolved
                 .iter()
-                .filter(|_| !manifest)
+                .filter(|_| !after_card_18)
                 .map(|space| Resolved {
                     space: space.clone(),
                     paid: TERROR_COST,
                 })
                 .collect(),
-            kidnap_stakes: (self.kidnap.is_none() && !self.m26_action_ended).then(|| self.stakes()),
+            kidnap_stakes: (!after_card_18 && self.kidnap.is_none() && !self.m26_action_ended)
+                .then(|| self.stakes()),
             space_reasons,
         }
     }
@@ -1584,7 +1596,7 @@ impl Game {
     }
     /// Balance changes from Passes recorded on the current card, in play order.
     fn recorded_resources(&self) -> Vec<ResourceChange> {
-        if self.current_card == 19 {
+        if self.current_card >= 19 {
             return vec![];
         }
         let change = |faction, from, to| ResourceChange { faction, from, to };
@@ -1619,6 +1631,9 @@ impl Game {
     /// The next faction's role and options after the acting faction records a
     /// decision (R 2.3.3–2.3.4).
     fn next(&self) -> Option<Next> {
+        if self.current_card == 20 {
+            return None;
+        }
         if self.current_card == 19 {
             if self.paid_rally.is_some() {
                 return None;
@@ -2089,6 +2104,9 @@ impl Game {
         preview
     }
     pub(crate) fn executing(&self) -> Option<Faction> {
+        if self.current_card == 20 {
+            return None;
+        }
         if self.current_card == 19 {
             if let Some(rally) = &self.paid_rally {
                 return (!rally.finished).then_some(Faction::Directorio);
@@ -2145,10 +2163,43 @@ impl Game {
     }
 
     pub(crate) fn card_19_complete(&self) -> bool {
-        self.current_card == 19 && self.paid_rally.as_ref().is_some_and(|rally| rally.finished)
+        self.current_card == 19 && self.card_19_adjustment().is_some()
+    }
+
+    fn card_19_adjustment(&self) -> Option<[CardEndEligibility; 4]> {
+        self.paid_rally.as_ref().filter(|rally| rally.finished)?;
+        Some(Faction::ALL.map(|faction| CardEndEligibility {
+            faction,
+            eligible: faction != Faction::Directorio,
+            reason: match faction {
+                Faction::M26 => EligibilityReason::EventRetainsEligibility,
+                Faction::Directorio => EligibilityReason::ExecutedRally,
+                _ => EligibilityReason::NoOperationOrEvent,
+            },
+        }))
     }
 
     pub(crate) fn eligibility(&self) -> Eligibility {
+        if self.current_card == 20 {
+            let eligible = self
+                .card_19_adjustment()
+                .expect("card 19 ended")
+                .map(|result| result.eligible);
+            let mut in_order = CARD_20_ORDER.into_iter().filter(|f| eligible[f.index()]);
+            return Eligibility {
+                order: CARD_20_ORDER,
+                eligible,
+                first: in_order.next().expect("26July remains Eligible"),
+                second: in_order.next(),
+                m26_box: None,
+                m26_next_card: None,
+                government_box: None,
+                syndicate_box: None,
+                next_card: None,
+                event_restriction: None,
+                event_started: false,
+            };
+        }
         if self.current_card == 19 {
             let eligible = self
                 .card_18_adjustment()
@@ -2156,17 +2207,7 @@ impl Game {
                 .map(|r| r.eligible);
             let mut in_order = CARD_19_ORDER.into_iter().filter(|f| eligible[f.index()]);
             let complete = self.manifesto.as_ref().is_some_and(Manifesto::complete);
-            let next_card = self.card_19_complete().then(|| {
-                Faction::ALL.map(|faction| CardEndEligibility {
-                    faction,
-                    eligible: faction != Faction::Directorio,
-                    reason: match faction {
-                        Faction::M26 => EligibilityReason::EventRetainsEligibility,
-                        Faction::Directorio => EligibilityReason::ExecutedRally,
-                        _ => EligibilityReason::NoOperationOrEvent,
-                    },
-                })
-            });
+            let next_card = self.card_19_adjustment();
             return Eligibility {
                 order: CARD_19_ORDER,
                 eligible: next_card.map_or(eligible, |results| results.map(|r| r.eligible)),
@@ -2387,6 +2428,8 @@ impl Game {
     pub(crate) fn owner(&self) -> Faction {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
+        } else if self.current_card == 20 {
+            self.eligibility().first
         } else if self.paid_rally.is_some() {
             Faction::Directorio
         } else if self.current_card == 19 {
@@ -2553,6 +2596,75 @@ impl Game {
         .map(|(id, label, explanation)| self.offer(id, label, id.starts_with("event:"), explanation))
         .collect()
     }
+    fn the_twelve_choices(&self) -> Vec<Choice> {
+        const INSPECT: &str = "This build offers inspection only.";
+        let underground = |space: &Space| {
+            space.pieces.iter().any(|piece| {
+                piece.faction == Faction::M26
+                    && piece.kind == Kind::Guerrilla
+                    && piece.state == State::Underground
+                    && piece.count > 0
+            })
+        };
+        let has_underground = self.spaces.iter().any(underground);
+        let ambush_space = self.spaces.iter().any(|space| {
+            underground(space)
+                && space
+                    .pieces
+                    .iter()
+                    .any(|piece| piece.faction != Faction::M26 && piece.count > 0)
+        });
+        let kidnap_space = self
+            .spaces
+            .iter()
+            .filter(|space| underground(space))
+            .any(|space| {
+                let city_or_center =
+                    matches!(space.terrain, Terrain::City | Terrain::EconomicCenter);
+                let has_open_casino = space.pieces.iter().any(|piece| {
+                    piece.kind == Kind::Casino && piece.state == State::Open && piece.count > 0
+                });
+                let count = |faction, kind| {
+                    space
+                        .pieces
+                        .iter()
+                        .filter(|piece| piece.faction == faction && piece.kind == kind)
+                        .map(|piece| u16::from(piece.count))
+                        .sum::<u16>()
+                };
+                (city_or_center || has_open_casino)
+                    && count(Faction::M26, Kind::Guerrilla)
+                        > count(Faction::Government, Kind::Police)
+            });
+        [
+            ("pass", "Pass", "R 2.3.3: 26July gains 1 Resource, up to the limit, and stays Eligible.", None),
+            ("event:unshaded", "Event · unshaded", THE_TWELVE_UNSHADED, None),
+            ("event:shaded", "Event · shaded", THE_TWELVE_SHADED, None),
+            ("rally", "Rally", "R 3.3.1: pay 1 Resource per Neutral or Opposition City or Province to place 26July forces or turn its Guerrillas Underground where it has a Base.", None),
+            ("rally:infiltrate", "Infiltrate · with Rally", "R 4.1, 4.3.1: Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla. Rally can place or turn a Guerrilla Underground before Infiltrate.", Some("rally")),
+            ("march", "March", "R 3.3.2: move 26July Guerrillas to adjacent spaces. Pay 1 Resource per destination City or Province, or 0 for an Economic Center.", None),
+            ("march:infiltrate", "Infiltrate · with March", "R 4.3.1: Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla.", Some("march")),
+            ("attack", "Attack", "R 3.3.3: pay 1 Resource per space with a 26July Guerrilla and an enemy piece to roll for removals.", None),
+            ("attack:ambush", "Ambush · with Attack", "R 4.3.2: Ambush needs an Underground 26July Guerrilla in an Attack space before the Attack there resolves.", Some("attack")),
+            ("terror", "Terror · Operation", "R 3.3.4: select spaces with an Underground 26July Guerrilla. Terror shifts a City or Province toward Active Opposition or Sabotages an Economic Center.", None),
+            ("terror:kidnap", "Kidnap · with Terror", "R 4.3.3: select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.", Some("terror")),
+        ]
+        .into_iter()
+        .map(|(id, label, explanation, operation)| {
+            let status = match id {
+                "march:infiltrate" if !has_underground => "Unavailable here. March cannot turn Active Guerrillas Underground, and none are Underground. ",
+                "attack:ambush" if !ambush_space => "Unavailable here. No Attack space has an Underground 26July Guerrilla. ",
+                "terror:kidnap" if !kidnap_space => "Unavailable here. No Terror space meets all Kidnap conditions. ",
+                "terror" if !has_underground => "No Terror space qualifies. Operation Only can finish with zero spaces under the local Terror policy. ",
+                _ => "",
+            };
+            let mut choice = self.offer(id, label, false, format!("{explanation} {status}{INSPECT}"));
+            choice.accompanies = operation.map(|operation| format!("{}:{operation}", self.revision));
+            choice
+        })
+        .collect()
+    }
+
     fn advance_choice(&self) -> Choice {
         let title = titles::title(self.draw_deck[0]);
         self.offer(
@@ -2564,10 +2676,13 @@ impl Game {
     }
 
     pub(crate) fn choices(&self) -> Vec<Choice> {
+        if self.current_card == 20 {
+            return self.the_twelve_choices();
+        }
         if self.current_card == 19 {
             if let Some(rally) = &self.paid_rally {
                 if rally.finished {
-                    return vec![];
+                    return vec![self.advance_choice()];
                 }
                 if self.removal.is_some() {
                     return self.removal_menu();

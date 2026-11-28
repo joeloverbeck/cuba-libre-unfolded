@@ -17,7 +17,7 @@ On first use, launch from the checkout root with the directory that holds your p
 scripts/play --card-source "$HOME/Pictures/Cuba Libre Resources"
 ```
 
-The source can be a collection with `images/cards/` and `images/card-backs/`, or a directory of individual private copies. The launcher checks the [required files and hashes](art/atlas/README.md#private-card-admission) before building the desktop app. It remembers a source that supplies the full current set and uses it to install newly required files after a pull. If an installed card is incompatible, move it aside and rerun the launcher. Supply `--card-source DIRECTORY` if you have yet to configure a source or need to select a new one.
+The source can be a collection with `images/cards/` and `images/card-backs/`, or a directory of individual private copies. It must supply the [full required set, including the preview face and card back](art/atlas/README.md#private-card-admission). The launcher checks those files before opening a save or building the desktop app. It remembers a source that supplies the full current set and uses it to install newly required files after a pull. If an installed card is incompatible, move it aside and rerun the launcher. Supply `--card-source DIRECTORY` if you have yet to configure a source or need to select a new one.
 
 For later launches, run:
 

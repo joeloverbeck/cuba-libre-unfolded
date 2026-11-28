@@ -374,6 +374,8 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
             "Eligibility for card 19 was adjusted after card 18 (R 2.3.7)."
         } else if view.card_19_complete() {
             "Eligibility for card 20 was adjusted after card 19 (R 2.3.7)."
+        } else if view.current_card == 20 {
+            "Card 20 Eligibility set after card 19 (R 2.3.7)."
         } else if view.current_card == 19 {
             "Card 19 Eligibility set after card 18 (R 2.3.7)."
         } else if e.next_card.is_some() || view.current_card == 18 {

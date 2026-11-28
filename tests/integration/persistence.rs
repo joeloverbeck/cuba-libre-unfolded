@@ -3302,7 +3302,8 @@ fn directorio_finishes_card_19_without_paying_for_a_space() {
     assert!(result.paid_rally.as_ref().unwrap().resolutions.is_empty());
     assert_eq!((result.current_card, result.preview_card), (19, 20));
     assert_eq!(result.executing, None);
-    assert!(result.choices.iter().all(|choice| !choice.supported));
+    assert_eq!(result.choices.len(), 1);
+    assert!(result.choices[0].turns_the_card() && result.choices[0].supported);
     let adjusted = result.eligibility.next_card.unwrap();
     for (faction, eligible) in [
         (Government, true),
@@ -3451,4 +3452,153 @@ fn directorio_rallies_in_two_spaces_in_either_order_and_replays_the_result() {
         assert_eq!(resumed.observe(), final_view);
         assert_eq!(resumed.reports(), reports);
     }
+}
+
+#[test]
+fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice() {
+    use Faction::{Directorio, Government, M26, Syndicate};
+
+    let dir = tempfile::tempdir().unwrap();
+    for paid in [false, true] {
+        let path = dir.path().join(format!("the-twelve-{paid}.json"));
+        let mut session = open_manifesto(&path);
+        for action in [
+            "manifesto:decline",
+            "manifesto:place:camaguey-province:guerrilla-base",
+            "manifesto:place:havana:guerrilla-guerrilla",
+            "manifesto:decline",
+            "directorio:rally",
+        ] {
+            act(&mut session, action);
+        }
+        if paid {
+            act(&mut session, "paid-rally:camaguey-province:place:2");
+        }
+        session
+            .publish_as_human(M26, session.observe().revision, 19, "From the Sierra.")
+            .unwrap();
+        act(&mut session, "paid-rally:finish");
+        let finished = session.observe();
+        let reports = session.reports();
+        assert_eq!(finished.current_card, 19);
+        let turn = finished
+            .choices
+            .iter()
+            .find(|choice| choice.turns_the_card())
+            .unwrap();
+        assert_eq!(turn.label, "Advance to The Twelve");
+        assert!(session.submit(M26, finished.revision, &turn.id).is_err());
+        assert_eq!(session.observe(), finished);
+
+        act(&mut session, "advance-card");
+        let opening = session.observe();
+        assert_eq!(opening.revision, finished.revision + 1);
+        assert_eq!((opening.current_card, opening.preview_card), (20, 21));
+        assert_eq!(
+            (opening.played_cards.len() + 1, opening.draw_count),
+            (21, 31)
+        );
+        assert_eq!(opening.cards.current.title, "The Twelve");
+        assert_eq!(opening.cards.preview.title, "Fangio");
+        assert_eq!(
+            opening.cards.preview.order,
+            [M26, Syndicate, Government, Directorio]
+        );
+        assert_eq!(opening.eligibility.eligible, [true, true, false, true]);
+        assert_eq!(opening.eligibility.first, M26);
+        assert_eq!(opening.eligibility.second, Some(Syndicate));
+        assert_eq!(opening.owner, M26);
+        assert_eq!(opening.action, ActionChoice::Open);
+        assert_eq!(opening.executing, None);
+        assert_eq!(opening.spaces, finished.spaces);
+        assert_eq!(opening.available, finished.available);
+        assert_eq!(opening.resources, finished.resources);
+        assert_eq!(opening.standings, finished.standings);
+        assert_eq!(session.reports(), reports);
+        assert_eq!(session.proclamations()[0].card, 19);
+        session
+            .publish_as_human(M26, opening.revision, 20, "From the new card.")
+            .unwrap();
+        assert!(
+            session
+                .publish_as_human(M26, opening.revision, 20, "Again.")
+                .is_err()
+        );
+        assert!(
+            serde_json::to_value(&opening)
+                .unwrap()
+                .get("draw_deck")
+                .is_none()
+        );
+        let main = std::fs::read(&path).unwrap();
+        let previous = std::fs::read(previous_path(&path)).unwrap();
+        for (revision, id) in [
+            (finished.revision, turn.id.clone()),
+            (
+                opening.revision,
+                format!("{}:advance-card", opening.revision),
+            ),
+        ] {
+            assert!(session.submit(Directorio, revision, &id).is_err());
+            assert_eq!(session.observe(), opening);
+            assert_eq!(std::fs::read(&path).unwrap(), main);
+            assert_eq!(std::fs::read(previous_path(&path)).unwrap(), previous);
+        }
+        drop(session);
+        let resumed = Session::open(&path, None).unwrap();
+        assert_eq!(resumed.observe(), opening);
+        assert_eq!(resumed.reports(), reports);
+        assert_eq!(resumed.proclamations().len(), 2);
+    }
+}
+
+#[test]
+fn the_twelve_distinguishes_an_oriente_terror_space_from_ambush_and_kidnap() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = open_manifesto(&dir.path().join("the-twelve-oriente.json"));
+    for action in [
+        "manifesto:place:oriente:guerrilla-guerrilla",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:place:havana:guerrilla-guerrilla",
+        "manifesto:decline",
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "advance-card",
+    ] {
+        act(&mut session, action);
+    }
+    let opening = session.observe();
+    let oriente = opening
+        .spaces
+        .iter()
+        .find(|space| space.id == "oriente")
+        .unwrap();
+    assert_eq!(oriente.terrain, cuba_libre_unfolded::Terrain::Forest);
+    assert!(
+        oriente
+            .pieces
+            .iter()
+            .all(|piece| piece.faction == Faction::M26)
+    );
+    assert!(
+        oriente
+            .pieces
+            .iter()
+            .any(|piece| piece.state == State::Underground)
+    );
+    let explanation = |action: &str| {
+        &opening
+            .choices
+            .iter()
+            .find(|choice| choice.action() == action)
+            .unwrap()
+            .explanation
+    };
+    assert!(!explanation("terror").contains("No Terror space qualifies"));
+    assert!(
+        explanation("attack:ambush")
+            .contains("No Attack space has an Underground 26July Guerrilla.")
+    );
+    assert!(explanation("terror:kidnap").contains("No Terror space meets all Kidnap conditions."));
 }

@@ -795,6 +795,7 @@ pub(super) fn panel(
     part(commands, emblem, "choice-heading-emblem");
     let [x, y, w] = fig::HEADING;
     let title = match &view.event {
+        _ if view.current_card == 20 => "26July · The Twelve".into(),
         _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
         _ if view.manifesto.is_some() => match &view.next {
             Some(next) => format!("{} · {}", next.faction.name(), next.role),
@@ -938,6 +939,13 @@ pub(super) fn panel(
                 "INSPECT"
             };
             (choice.label.as_str(), (!choice.supported).then_some(pill))
+        } else if view.current_card == 20 {
+            let status = if choice.accompanies.is_some() {
+                "CONDITIONAL"
+            } else {
+                "INSPECT"
+            };
+            (choice.label.as_str(), (!choice.supported).then_some(status))
         } else if view.current_card == 19 {
             let (label, _) = listing(act);
             let label = if label.is_empty() {
@@ -1013,12 +1021,13 @@ pub(super) fn panel(
                 5,
             );
         }
-        let pill_width = if act == "terror:kidnap" {
+        let wide_pill = act == "terror:kidnap" && view.current_card != 20;
+        let pill_width = if wide_pill {
             fig::PILL_WIDE
         } else {
             fig::PILL_W
         };
-        let label_right = if view.current_card == 19 && pill.is_some() {
+        let label_right = if view.current_card >= 19 && pill.is_some() {
             fig::PILL_RIGHT - pill_width - fig::PILL_TEXT[0]
         } else {
             fig::ROW_W
@@ -1045,7 +1054,7 @@ pub(super) fn panel(
             let plate = picture(
                 commands,
                 art,
-                if act == "terror:kidnap" {
+                if wide_pill {
                     "atlas-choice-pill-wide.png"
                 } else {
                     "atlas-choice-pill.png"
@@ -1109,7 +1118,9 @@ pub(super) fn panel(
     }
     if let Some(strip) = super::seat_cards::strip(view, ui) {
         let hint = panel_options(view).next().map(|_| {
-            if view.removal.is_none()
+            if view.current_card == 20 && strip.1 == crate::faction_seats::SeatState::BuildEnds {
+                "Hover or focus an option for its briefing.".to_owned()
+            } else if view.removal.is_none()
                 && let Some(faction) = view.manifesto.as_ref().and_then(crate::Manifesto::pending)
             {
                 format!(

@@ -946,11 +946,13 @@ fn assert_missing_or_changed_face_is_recoverable(
     face: &str,
 ) {
     let wrong_cards = tempfile::tempdir().unwrap();
+    let probe = tempfile::tempdir().unwrap();
     for name in [
         "card-17.png",
         "card-18.png",
         "card-19.png",
         "card-20.png",
+        "card-21.png",
         "cuba-libre-card-back.png",
     ] {
         if name != face {
@@ -972,7 +974,7 @@ fn assert_missing_or_changed_face_is_recoverable(
                 .arg(save)
                 .arg("--agent-seat")
                 .arg("--socket")
-                .arg(&app.socket)
+                .arg(probe.path().join("seat.sock"))
                 .output()
                 .unwrap();
             fs::write(
@@ -1567,7 +1569,13 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
 fn assert_missing_or_changed_back_refuses(app: &Native, saved: &[u8], prior: &[u8]) {
     const BACK: &str = "cuba-libre-card-back.png";
     let wrong_cards = tempfile::tempdir().unwrap();
-    for name in ["card-17.png", "card-18.png", "card-19.png", "card-20.png"] {
+    for name in [
+        "card-17.png",
+        "card-18.png",
+        "card-19.png",
+        "card-20.png",
+        "card-21.png",
+    ] {
         fs::copy(app.cards.join(name), wrong_cards.path().join(name)).unwrap();
     }
     let fresh = app.root.join("never-created.json");
@@ -2426,6 +2434,160 @@ fn native_manifesto_records_four_placements_and_restores_the_result() {
     assert_eq!(app.save_bytes(), saved);
     app.capture("manifesto-four-placements-restarted");
     assert_manifesto_result(&returned, expected);
+    app.quit();
+}
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; play the Havana tie and advance to The Twelve"]
+fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
+    use super::construct::choose_row;
+    use super::construct_transfers::published;
+
+    let mut app = available_forces::unlaunched("the-twelve-", "issue-299");
+    reach_manifesto_after_two_passes(&app.save);
+    app.launch_size("3840x2160");
+    choose_row(&mut app, "m26:event");
+    choose_row(&mut app, "manifesto:decline");
+    app.pick(
+        "camaguey-province",
+        "manifesto:place:camaguey-province:guerrilla-base",
+    );
+    app.pick("havana", "manifesto:place:havana:guerrilla-guerrilla");
+    choose_row(&mut app, "manifesto:decline");
+    choose_row(&mut app, "directorio:rally");
+    let revision = app.revision();
+    app.activate("space:camaguey-province", revision);
+    app.activate("popover:quantity:2", revision);
+    app.activate("popover:commit", revision);
+    let player = app.seat_agent("F2", "26july");
+    let syndicate = app.seat_agent("F4", "syndicate");
+    let directorio = app.seat_agent("F3", "directorio");
+    let paid = app.revision();
+    published(&mut app, &player, paid, 19, "We await the next card.");
+    app.activate("proclamation:return", paid);
+    app.decide(&directorio, "paid-rally:finish", "applied");
+    assert_eq!(
+        app.observe()["table"]["newspaper"]["open"]["report"]["faction"],
+        "Directorio"
+    );
+    app.key("Escape");
+    let (_, waiting) = app.ask(&["observe", &player]);
+    let waiting = &waiting["view"];
+    assert_eq!(waiting["decision"]["stands"], "card");
+    assert_eq!(waiting["choices"], json!([]));
+    assert_eq!(waiting["proclamations"]["can_publish"], false);
+
+    let finished = app.observe();
+    card_piles::assert_piles(&finished, 20, 32, 19, 20);
+    let before = &finished["observation"];
+    assert_card_advance_is_the_only_choice(before);
+    let saved = app.save_bytes();
+    let prior = fs::read(previous_path(&app.save)).unwrap();
+    assert_missing_or_changed_face_is_recoverable(&app, &saved, &prior, "card-21.png");
+    let revision = before["revision"].as_u64().unwrap();
+    commit_advance(&mut app, revision);
+    let landed = app.settle();
+    card_piles::assert_piles(&landed, 21, 31, 20, 21);
+    assert!(landed["table"]["newspaper"]["open"].is_null());
+    let hint = landed["table"]["seat_cards"]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["part"] == "seat-strip-hint")
+        .unwrap();
+    assert_eq!(hint["text"], "Hover or focus an option for its briefing.");
+    let after = &landed["observation"];
+    assert_eq!(after["revision"], revision + 1);
+    for field in ["spaces", "available", "resources", "standings"] {
+        assert_eq!(after[field], before[field], "{field}");
+    }
+    assert_eq!(after["eligible"], json!([true, true, false, true]));
+    assert_eq!(after["owner"], "M26");
+    assert_eq!(after["action"], "Open");
+    assert!(after.get("draw_deck").is_none());
+    for space in ["havana", "camaguey-province"] {
+        let pieces = after["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == space)
+            .unwrap()["pieces"]
+            .as_array()
+            .unwrap();
+        let guerrillas = pieces
+            .iter()
+            .filter(|piece| piece["kind"] == "Guerrilla")
+            .map(|piece| piece["count"].as_u64().unwrap())
+            .sum::<u64>();
+        assert_eq!(guerrillas, 4, "{space}");
+    }
+    app.capture("the-twelve-landed");
+    card_piles::assert_piles_drawn(&app, "the-twelve-landed", &landed);
+    for (action, words) in [
+        ("event:unshaded", "Marches for free"),
+        ("event:shaded", "rounded up"),
+    ] {
+        app.activate(&format!("option:{action}"), revision + 1);
+        let inspected = app.observe();
+        assert!(tag_text(&inspected["table"]["briefing"]).contains(words));
+        app.capture(action.replace(':', "-").as_str());
+    }
+
+    let (_, seen) = app.ask(&["observe", &player]);
+    let held = &seen["view"];
+    assert_eq!(held["decision"]["faction"], "M26");
+    assert_eq!(held["decision"]["stands"], "build-ends");
+    assert_eq!(held["results"], waiting["results"]);
+    assert_eq!(held["factions"], waiting["factions"]);
+    assert_eq!(held["proclamations"]["can_publish"], true);
+    assert_eq!(held["state"]["current_card"]["title"], "The Twelve");
+    assert_eq!(held["state"]["preview_card"]["title"], "Fangio");
+    assert!(held["state"].get("draw_deck").is_none());
+    let offers = held["choices"].as_array().unwrap();
+    assert!(offers.iter().all(|offer| offer["supported"] == false));
+    let reason = |action: &str| {
+        offers
+            .iter()
+            .find(|choice| choice["id"] == format!("{}:{action}", revision + 1))
+            .unwrap()["explanation"]
+            .as_str()
+            .unwrap()
+    };
+    for action in ["terror:kidnap", "attack:ambush", "march:infiltrate"] {
+        assert!(reason(action).contains("Unavailable here."));
+    }
+    assert!(reason("terror").contains("Operation Only can finish with zero spaces"));
+    assert!(reason("rally:infiltrate").contains("Rally can place or turn a Guerrilla Underground"));
+    let (_, witness) = app.ask(&["observe", &syndicate]);
+    assert_eq!(witness["view"]["choices"], json!([]));
+    assert_eq!(
+        witness["view"]["decision"]["note"],
+        "26July is 1st Eligible. This build stops at that faction's decision."
+    );
+    let advanced = app.save_bytes();
+    app.decide(&player, "event:shaded", "refused");
+    for at in [revision, revision + 1] {
+        app.request(
+            json!({"op":"activate","revision":at,"choice":format!("{at}:advance-card")}),
+            false,
+        );
+    }
+    assert_eq!(app.save_bytes(), advanced);
+    assert_eq!(fs::read(previous_path(&app.save)).unwrap(), saved);
+    let after_speech = published(&mut app, &player, revision + 1, 20, "We see The Twelve.");
+    let documents = &after_speech["view"]["proclamations"];
+    assert_eq!(documents["can_publish"], false);
+    assert_eq!(
+        documents["published"],
+        json!([
+            {"card":19,"author":"M26","text":"We await the next card."},
+            {"card":20,"author":"M26","text":"We see The Twelve."},
+        ])
+    );
+    app.activate("proclamation:return", revision + 1);
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], *after);
     app.quit();
 }
 
@@ -3634,8 +3796,8 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             let (status, seen) = app.ask(&["observe", player]);
             assert_eq!(status, 0);
             assert_eq!(seen["view"]["decision"]["yours"], false);
-            assert_eq!(seen["view"]["decision"]["stands"], "card-complete");
-            assert_eq!(seen["view"]["decision"]["faction"], Value::Null);
+            assert_eq!(seen["view"]["decision"]["stands"], "card");
+            assert_eq!(seen["view"]["decision"]["faction"], "Directorio");
             assert_eq!(seen["view"]["choices"], json!([]));
             assert_eq!(
                 seen["view"]["state"]["eligibility"]["eligible"],
@@ -3668,7 +3830,7 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
         assert_eq!(outcome["current_card"], 19);
         assert_eq!(outcome["preview_card"], 20);
         assert_eq!(outcome["eligible"], json!([true, true, false, true]));
-        assert_eq!(outcome["choices"], json!([]));
+        assert_card_advance_is_the_only_choice(outcome);
         assert!(
             !finished["table"]["seat_cards"]["parts"]
                 .as_array()

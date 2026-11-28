@@ -74,8 +74,6 @@ pub enum Stands {
     Card,
     /// The deciding faction has no choice this build plays: the match stops here.
     BuildEnds,
-    /// Card 19 is complete. The next card stays in preview.
-    CardComplete,
 }
 
 #[derive(Debug, Serialize)]
@@ -187,11 +185,12 @@ pub struct Offer {
 impl Stands {
     /// Where `game` stands, whoever plays the deciding faction.
     pub fn of(game: &Game) -> Self {
-        if game.card_19_complete() {
-            Self::CardComplete
-        } else {
-            Self::among(&game.choices())
-        }
+        Self::among(&game.choices())
+    }
+
+    /// Even at the inspection checkpoint, the new card has its own public allowance.
+    pub(crate) fn permits_proclamation(self, card: u8) -> bool {
+        self == Self::Open || (card == 20 && self == Self::BuildEnds)
     }
 
     pub(crate) fn among(choices: &[Choice]) -> Self {
@@ -226,7 +225,7 @@ impl View {
         let proclamations = PublicProclamations {
             note: "Public faction speech (R 1.5.1). Agreements are nonbinding.",
             limit: Proclamation::LIMIT,
-            can_publish: decision.stands == Stands::Open
+            can_publish: decision.stands.permits_proclamation(seen.current_card)
                 && !Proclamation::spent(published, seen.current_card, faction),
             published: published.to_vec(),
         };
@@ -255,11 +254,7 @@ impl View {
 
 impl Decision {
     fn of(seen: &Observation, faction: Faction, choices: &[Offer]) -> Self {
-        let stands = if seen.card_19_complete() {
-            Stands::CardComplete
-        } else {
-            Stands::among(&seen.choices)
-        };
+        let stands = Stands::among(&seen.choices);
         let decider = seen.owner.name();
         let yours = stands == Stands::Open && seen.owner == faction;
         let waited = matches!(
@@ -267,8 +262,12 @@ impl Decision {
             Some(Transfer::Authorizing { waited: true, .. })
         );
         let mut note = match stands {
-            Stands::CardComplete => {
-                "Card 19 is complete. Eligibility is adjusted for The Twelve, which stays in preview. No faction has a decision.".into()
+            Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
+                "You are 1st Eligible. Inspect the action options. This build stops at your decision."
+                    .to_owned()
+            }
+            Stands::BuildEnds if seen.current_card == 20 => {
+                format!("{decider} is 1st Eligible. This build stops at that faction's decision.")
             }
             Stands::BuildEnds => format!(
                 "The build stops here: {decider} would decide next, and this build plays none of its options. No faction can act, and nothing more will come."
@@ -305,7 +304,7 @@ impl Decision {
             ));
         }
         Self {
-            faction: (stands != Stands::CardComplete).then_some(seen.owner),
+            faction: Some(seen.owner),
             stands,
             yours,
             note,
