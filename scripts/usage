@@ -1,29 +1,39 @@
 #!/usr/bin/env bash
 # Prints the owner's remaining model usage for an activation batch: the Codex weekly meter,
-# from the newest Codex session log's last rate-limit record, and Claude's weekly use, where
-# the owner's status line writes it. Each reading names when it was taken.
+# from the last rate-limit record in the newest Codex session log, and Claude's weekly use,
+# where the owner's status line writes it. Each reading names when it was taken, and a
+# missing source is reported as such.
 set -euo pipefail
 
 sessions=${CODEX_HOME:-$HOME/.codex}/sessions
-log=$(find "$sessions" -name '*.jsonl' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)
-reading=
-if [[ -n $log ]]; then
-  reading=$(grep -o '"rate_limits":{"limit_id":"codex"[^}]*"primary":{[^}]*}' -- "$log" | tail -1 || true)
+log=
+if [[ -d $sessions ]]; then
+  log=$(find "$sessions" -name '*.jsonl' -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)
 fi
-if [[ -n $reading ]]; then
-  used=$(jq -r '.rate_limits.primary.used_percent' <<<"{$reading}}")
-  window=$(jq -r '.rate_limits.primary.window_minutes' <<<"{$reading}}")
-  resets=$(jq -r '.rate_limits.primary.resets_at' <<<"{$reading}}")
-  printf 'Codex: %s%% of the %s-day window used, resets %s (read %s from %s)\n' \
-    "$used" "$((window / 1440))" "$(date -u -d "@$resets" '+%F %H:%MZ')" \
-    "$(date -u -r "$log" '+%F %H:%MZ')" "$log"
+record=
+if [[ -n $log ]]; then
+  record=$(grep -F '"rate_limits"' -- "$log" | tail -1 || true)
+fi
+codex=
+if [[ -n $record ]]; then
+  codex=$(jq -r '
+    (first(.. | objects | select(.rate_limits.primary.used_percent? != null)) | .rate_limits.primary) as $p
+    | "Codex: \($p.used_percent)% of the "
+      + (if $p.window_minutes then "\($p.window_minutes / 1440)-day" else "current" end)
+      + " window used, resets "
+      + (if $p.resets_at then ($p.resets_at | todate) else "at an unrecorded time" end)
+      + " (read \(.timestamp // "at an unrecorded time"))"
+  ' <<<"$record" 2>/dev/null || true)
+fi
+if [[ -n $codex ]]; then
+  printf '%s from %s\n' "$codex" "$log"
 else
-  echo "Codex: no rate-limit record under $sessions"
+  echo "Codex: no rate-limit record in the newest session log under $sessions"
 fi
 
 claude=$HOME/.cache/claude-usage.json
-if [[ -f $claude ]]; then
-  jq -r '"Claude: \(.seven_day_used_percent)% of the 7-day window used (read \(.at))"' -- "$claude"
+if [[ -f $claude ]] && jq -e '.seven_day_used_percent != null' -- "$claude" >/dev/null 2>&1; then
+  jq -r '"Claude: \(.seven_day_used_percent)% of the 7-day window used (read \(.at // "at an unrecorded time"))"' -- "$claude"
 else
-  echo "Claude: no reading; the status line writes $claude"
+  echo "Claude: no reading in $claude, which the owner's status line writes"
 fi
