@@ -33,8 +33,12 @@ const SEATS: [(&str, &str, &str); 4] = [
 
 /// A run whose new match rolls by `seed`, in which `agents` are handed over and joined.
 fn start(prefix: &str, size: &str, seed: u64, agents: &[&str]) -> (NativeRun, Sessions) {
-    let mut app = unlaunched(prefix, "issue-208");
+    let app = unlaunched(prefix, "issue-208");
     drop(Session::create_seeded(&app.save, seed).unwrap());
+    launch_with_agents(app, size, agents)
+}
+
+fn launch_with_agents(mut app: NativeRun, size: &str, agents: &[&str]) -> (NativeRun, Sessions) {
     app.launch_as_is(size);
     let mut sessions = Sessions::default();
     for agent in agents {
@@ -708,15 +712,12 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
     assert_by_hand_of(&app.save, ROLLS_2);
     app.quit();
 
-    // A Rally by an agent's 26July, and an Assault in no space.
-    let (mut app, sessions) = start(
-        "newspaper-none-",
-        "1920x1080",
-        ROLLS_2,
-        &["M26", "Directorio", "Government"],
-    );
-    sessions.play(
-        &mut app,
+    // The previous route already checked the Terror edition. Start the Rally and
+    // no-space Assault route from the same position with no earlier edition to read.
+    let app = unlaunched("newspaper-none-", "issue-208");
+    let mut session = Session::create_seeded(&app.save, ROLLS_2).unwrap();
+    submit_setup(
+        &mut session,
         &[
             "terror",
             "kidnap",
@@ -725,7 +726,9 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
             "end-terror",
         ],
     );
-    app.key("Escape");
+    drop(session);
+    let (mut app, sessions) =
+        launch_with_agents(app, "1920x1080", &["M26", "Directorio", "Government"]);
     sessions.play(&mut app, &["event:unshaded", "rally:beneficiary:26july"]);
     // The Rally that ends the Event places pieces: the edition opens once they are drawn,
     // while their counts still settle over them, which does not delay it.

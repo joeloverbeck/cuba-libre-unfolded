@@ -976,6 +976,26 @@ impl std::ops::DerefMut for NativeRun {
     }
 }
 
+/// Prepare a native test's lead-up through the same checked save path as play.
+fn submit_setup(session: &mut cuba_libre_unfolded::save::Session, actions: &[&str]) {
+    for action in actions {
+        let view = session.observe();
+        let choice = view
+            .choices
+            .iter()
+            .find(|choice| choice.action() == *action)
+            .unwrap_or_else(|| {
+                panic!(
+                    "Setup action {action} is missing at revision {}",
+                    view.revision
+                )
+            });
+        session
+            .submit(choice.owner, view.revision, &choice.id)
+            .unwrap();
+    }
+}
+
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect retained aspect-ratio captures"]
 fn native_responsive_layout_uses_width_and_preserves_picks() {
