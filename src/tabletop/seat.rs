@@ -1194,13 +1194,13 @@ mod tests {
         let open = |size: UVec2| {
             let save = root.join(format!("{}x{}.json", size.x, size.y));
             let (mut app, mut seat) = table(&cards, &save, size);
-            ask(&mut seat, &mut app, json!({"op":"settle"}));
-            let counts = count_bounds(&ask(&mut seat, &mut app, json!({"op":"observe"})));
+            let counts = count_bounds(&ask(&mut seat, &mut app, json!({"op":"settle"})));
             (counts, app, seat)
         };
-        let mut opened: Vec<_> = sizes[1..].iter().map(|size| open(*size).0).collect();
-        let (counts, mut app, mut seat) = open(sizes[0]);
-        opened.insert(0, counts);
+        let later: Vec<_> = sizes[1..].iter().map(|size| open(*size).0).collect();
+        let (first, mut app, mut seat) = open(sizes[0]);
+        // In the order of `sizes`.
+        let opened: Vec<_> = std::iter::once(first).chain(later).collect();
         // Every two sizes put every count more than 20 px apart, so a count left where
         // another size had it cannot pass.
         for (i, one) in opened.iter().enumerate() {
