@@ -12,12 +12,13 @@ if [[ -d $sessions ]]; then
 fi
 record=
 if [[ -n $log ]]; then
-  record=$(grep -F '"rate_limits"' -- "$log" | tail -1 || true)
+  # The weekly meter is the `codex` limit; the logs also hold other limits.
+  record=$(grep -F '"limit_id":"codex",' -- "$log" | tail -1 || true)
 fi
 codex=
 if [[ -n $record ]]; then
   codex=$(jq -r '
-    (first(.. | objects | select(.rate_limits.primary.used_percent? != null)) | .rate_limits.primary) as $p
+    (first(.. | objects | select(.rate_limits.limit_id? == "codex" and .rate_limits.primary.used_percent? != null)) | .rate_limits.primary) as $p
     | "Codex: \($p.used_percent)% of the "
       + (if $p.window_minutes then "\($p.window_minutes / 1440)-day" else "current" end)
       + " window used, resets "
@@ -28,7 +29,7 @@ fi
 if [[ -n $codex ]]; then
   printf '%s from %s\n' "$codex" "$log"
 else
-  echo "Codex: no rate-limit record in the newest session log under $sessions"
+  echo "Codex: no codex rate-limit record in the newest session log ${log:-(none under $sessions)}"
 fi
 
 claude=$HOME/.cache/claude-usage.json
