@@ -44,14 +44,14 @@ read -r started _ < /proc/uptime
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 revision=$(git rev-parse --verify HEAD)
 
-# A hash of every tracked file this suite could build or read: all but documents, agent
-# settings and CI, so a file added later counts. Commits with the same hash run the same
-# suite, as far as this repository decides it: the private cards, the renderer and the
-# environment are not in it. Prints nothing while any of those files differs from HEAD.
+# A hash of tracked files the native suite could build or read. The repository check
+# and its CPU-only fixtures drive this runner from CI and are outside the hardware run.
+# New files count by default. Private cards, renderer and environment are checked
+# separately. Prints nothing while a suite input differs from HEAD.
 suite_inputs() {
   local among=(. ':(exclude)*.md' ':(exclude)docs' ':(exclude)LICENSE' ':(exclude).agents'
     ':(exclude).claude' ':(exclude).codex' ':(exclude).github' ':(exclude).githooks'
-    ':(exclude).mcp.json')
+    ':(exclude).mcp.json' ':(exclude)scripts/check' ':(exclude)scripts/check-native-fixtures')
   local dirty
   dirty=$(git status --porcelain --untracked-files=normal -- "${among[@]}") || return
   if [[ -z $dirty ]]; then git ls-files -s -- "${among[@]}" | git hash-object --stdin; fi

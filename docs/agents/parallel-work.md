@@ -31,6 +31,7 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
 - **Native suite.** `CUBA_TEST_CARDS=… scripts/heavy scripts/native` runs four apps at once. Before the full suite, use `df -h` on the volumes that hold the Cargo target and native evidence. Allow for build growth and captures, and use **Disk** above to reclaim inactive targets within the recorded cleanup scope if space is tight. Build first because a foreground command counts lock wait and compilation toward its 10-minute cap.
   For a full serial run use the [detached shard launcher](#detached-native-shards). To retry an interrupted shard, retain its log and run `scripts/heavy scripts/native --test-threads=1 --shard K/3` in a fresh session with the same inputs.
   The 102 regressions at `52b321a` took 22m 32s of serial runner time on an NVIDIA GeForce RTX 2080 Ti (Vulkan), excluding lock waits. A passing unfiltered run or all three passing shards with the same `suite inputs: <hash>` record cover that fingerprint. Compare the record with `scripts/native --inputs` in a later checkout. The command exits unsuccessfully when changed suite files prevent a fingerprint. A changed card, renderer or environment needs a new run.
+  `scripts/check` and `scripts/check-native-fixtures` sit outside the hardware fingerprint. When those checks change, run the repository and hosted checks on the reviewed head. Reuse hardware evidence only with matching fingerprints, cards, renderer and environment.
 - **Capture timeout.** Follow the [serial diagnosis and fallback](#serial-diagnosis-and-fallback).
 - **Native memory.** Four apps together took up to 5.6 GiB of anonymous memory, under the scope's 6 GiB (#190), and each takes up to 1.8 GB of graphics memory (#187). Figures go here: a changed byte of any file the suite inputs hash, such as a comment of `scripts/native`, voids earlier passes.
 - **Waiting for a quiet machine.** Before a timed native run, the script that waits for other sessions' builds to end prints the load and what holds it each minute, and the agent says what it waits for.
@@ -101,6 +102,17 @@ Identify the run by checkout and start time in `start`. With `run` set to that f
 
 From the candidate checkout, set `CUBA_TEST_CARDS` as in the [native test guide](native-tests.md) and start the detached sequence. With no option, each shard uses one app worker.
 
+If the installed set is missing a required card, use `cuba-tools prepare-play` with your private source to prepare a fresh verification copy. Set `card_source` to that source as described in the [launch guide](../../README.md#build-and-launch).
+
+```bash
+main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+mkdir -p -- "$main/local/verification"
+card_data=$(mktemp -d -- "$main/local/verification/native-cards.XXXXXX")
+scripts/heavy cargo run --locked --features tabletop --quiet --bin cuba-tools -- \
+  prepare-play "$card_data" "$card_source"
+export CUBA_TEST_CARDS="$card_data/cards"
+```
+
 ```bash
 scripts/native-shards
 ```
@@ -126,6 +138,28 @@ fi
 ```
 
 Exit 0 records a complete pass. The runner checks that each shard's selected app names appear exactly once as passing in its app log, with the same check for the library harness in shard 1. The launcher then requires matching revision, fingerprint, worker settings and a passing record from each shard. For a nonzero exit, open the top-level log and the last shard log it names. If the service has ended and the exit record is absent, inspect `journalctl --user -u SERVICE` and treat the run as unverified.
+
+To receive shard transitions as they happen, run this observer as a background command in a client that reports command completion. Set `run` to the evidence directory printed at launch. The service owns the run, so the observer can attach after launch or read back a completed result.
+
+```bash
+(
+  set -euo pipefail
+  service="${run##*/}.service"
+  if pid=$(systemctl --user show "$service" --property=MainPID --value 2>/dev/null) &&
+    [[ $pid =~ ^[1-9][0-9]*$ ]]; then
+    tail --lines=+1 --follow=name --retry --pid="$pid" "$run/run.log"
+  elif [[ -f $run/run.log ]]; then
+    cat -- "$run/run.log"
+  fi
+  if [[ ! -f $run/exit ]]; then
+    printf 'Native result unverified. Inspect journalctl --user -u %s\n' "$service" >&2
+    exit 1
+  fi
+  status=$(<"$run/exit")
+  printf 'Exit %s\n' "$status"
+  exit "$status"
+)
+```
 
 Evidence stays under the main checkout's `local/verification/native-shards/`. Set `CUBA_NATIVE_EVIDENCE` to choose another parent for the new run directory. The launcher preserves the shell's settings for `CARGO_TARGET_DIR`, `CARGO_HOME`, `RUSTUP_HOME`, `WGPU_BACKEND`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` and `CUBA_NATIVE_SOFTWARE_VULKAN`, including unset values.
 
