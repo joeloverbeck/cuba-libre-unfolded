@@ -108,7 +108,11 @@ root=${CUBA_NATIVE_EVIDENCE:-$main/local/verification/native-shards}
 mkdir -p -- "$root"
 # A complete run writes gigabytes of captures. On the owner's machine /tmp is a tmpfs with
 # a per-user quota, and #316's run there failed in shard 1 with "Disk quota exceeded".
-if [[ $(df --output=fstype -- "$root" | tail -n 1) == tmpfs ]]; then
+if ! fstype=$(df --output=fstype -- "$root" | tail -n 1) || [[ -z $fstype ]]; then
+  printf 'native shards: cannot read the filesystem of evidence parent %s\n' "$root" >&2
+  exit 2
+fi
+if [[ $fstype == tmpfs ]]; then
   printf 'native shards: evidence parent %s is on tmpfs; choose a directory under local/verification\n' \
     "$root" >&2
   exit 2

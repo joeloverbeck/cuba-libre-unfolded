@@ -5,7 +5,7 @@ set -euo pipefail
 
 usage() {
   echo "usage: scripts/native-compare [--group FILE] [--table] RUN_DIR..." >&2
-  echo "Each RUN_DIR is a native-shards, native-pair side or runner evidence directory." >&2
+  echo "Each RUN_DIR is a native-shards run, a native-pair side or a runner evidence directory." >&2
   echo "--group FILE splits the selector totals into the names listed in FILE and the rest." >&2
   echo "--table also prints one tab-separated row per selector passing in every run." >&2
   exit 2
@@ -16,8 +16,7 @@ while (($#)); do
   case $1 in
     --group) (($# >= 2)) || usage; group=$2; shift 2 ;;
     --table) table=1; shift ;;
-    -h|--help) usage ;;
-    --*) usage ;;
+    -h|--help|--*) usage ;;
     *) break ;;
   esac
 done
@@ -31,14 +30,16 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 export LC_ALL=C
 
-field() { # field LABEL FILE...: the value after "LABEL: ", or "mixed" when the files disagree
+single() { # the one distinct line on stdin, "mixed" for several, "unrecorded" for none
+  sort -u | awk '{ v[NR] = $0 } END { print (NR == 0 ? "unrecorded" : NR == 1 ? v[1] : "mixed") }'
+}
+labelled() { # labelled LABEL FILE...: the values after "LABEL: "
   local label=$1
   shift
-  awk -v label="$label: " 'index($0, label) == 1 { print substr($0, length(label) + 1) }' "$@" |
-    sort -u | awk '{ v[NR] = $0 } END { print (NR == 0 ? "unrecorded" : NR == 1 ? v[1] : "mixed") }'
+  awk -v label="$label: " 'index($0, label) == 1 { print substr($0, length(label) + 1) }' "$@"
 }
 
-printf 'run\trevision\tsuite inputs\tapp threads\trenderer settings\tapp adapter\tevidence filesystem\tload at launch\tsummaries\tlock wait s\tcargo s\trunner s\tpassed\tselector s\n'
+printf 'run\trevision\tsuite inputs\tapp threads\trenderer settings\tapp adapter\tevidence filesystem\tload at launch\tlock wait s\tcargo s\trunner s per summary\trunner s\tpassed\tselector s\n'
 index=0
 for run in "$@"; do
   run=${run%/}
@@ -51,75 +52,87 @@ for run in "$@"; do
     echo "native-compare: $run holds no timing summary" >&2
     exit 2
   fi
-  # Launch conditions come from the top-level record when the launcher wrote one.
-  launch=()
-  for record in "$run/run.log" "$run/launch.log"; do
-    if [[ -f $record ]]; then launch+=("$record"); fi
-  done
-  revision=$(awk 'match($0, /^revision: [0-9a-f]+/) { print substr($0, 11, RLENGTH - 10) }' "${summaries[@]}" |
-    sort -u | awk '{ v[NR] = $0 } END { print (NR == 1 ? v[1] : "mixed") }')
-  threads=$(awk 'match($0, /app threads: [0-9]+/) { print substr($0, RSTART + 13, RLENGTH - 13) }' "${summaries[@]}" |
-    sort -u | awk '{ v[NR] = $0 } END { print (NR == 1 ? v[1] : "mixed") }')
-  inputs=$(field 'observed suite inputs at start' "${summaries[@]}")
-  renderer=$(field 'renderer settings' "${summaries[@]}")
-  adapter=$(field 'observed app adapter' "${summaries[@]}")
+  revision=$(sed -n 's/^revision: \([0-9a-f]*\( (working tree modified)\)\{0,1\}\);.*/\1/p' "${summaries[@]}" | single)
+  threads=$(sed -n 's/.*; app threads: \([0-9]*\);.*/\1/p' "${summaries[@]}" | single)
+  inputs=$(labelled 'observed suite inputs at start' "${summaries[@]}" | single)
+  renderer=$(labelled 'renderer settings' "${summaries[@]}" | single)
+  adapter=$(labelled 'observed app adapter' "${summaries[@]}" | single)
+  # Launch conditions come from the launcher's top-level record: native-shards' run.log or
+  # native-pair's launch.log. Older native-pair records hold only the raw load average.
   filesystem=unrecorded load=unrecorded
-  if ((${#launch[@]})); then
-    filesystem=$(field 'evidence filesystem' "${launch[@]}")
-    load=$(field 'load at launch' "${launch[@]}")
-  fi
+  for record in "$run/run.log" "$run/launch.log"; do
+    [[ -f $record ]] || continue
+    value=$(labelled 'evidence filesystem' "$record" | single)
+    if [[ $value != unrecorded ]]; then filesystem=$value; fi
+    value=$(labelled 'load at launch' "$record" | single)
+    if [[ $value == unrecorded ]]; then
+      value=$(awk '/^[0-9.]+ [0-9.]+ [0-9.]+ [0-9]+\/[0-9]+ / { print $1, $2, $3 }' "$record" | single)
+    fi
+    if [[ $value != unrecorded ]]; then load=$value; fi
+  done
+  # Lock waits and Cargo builds appear in the logs the runs wrote; a runner evidence
+  # directory may have none.
   mapfile -t logs < <(find "$run" -type f -name run.log | sort)
-  lock=$(cat -- "${logs[@]}" | awk 'match($0, /shared build lock after [0-9]+ s/) { s += substr($0, RSTART + 24, RLENGTH - 26) } END { print s + 0 }')
-  cargo=$(cat -- "${logs[@]}" | awk 'match($0, /Finished `[^`]*` profile [^ ]+ target\(s\) in [0-9.]+s/) { t = substr($0, RSTART, RLENGTH); sub(/.* in /, "", t); s += t; n++ } END { printf "%.2f/%d", s, n }')
+  lock=0 cargo=0.00/0
+  if ((${#logs[@]})); then
+    lock=$(awk 'match($0, /shared build lock after [0-9]+ s/) { s += substr($0, RSTART + 24, RLENGTH - 26) } END { print s + 0 }' "${logs[@]}")
+    # Cargo prints "in 0.14s" or, past a minute, "in 1m 05s".
+    cargo=$(awk 'match($0, /^ *Finished .* in ([0-9]+m )?[0-9.]+s$/) {
+        t = $0; sub(/.* in /, "", t); m = 0
+        if (t ~ /m /) { m = t; sub(/m .*/, "", m); sub(/.*m /, "", t) }
+        s += 60 * m + t; n++
+      } END { printf "%.2f/%d", s, n }' "${logs[@]}")
+  fi
+  per_summary=$(awk -F': ' '$1 == "runner wall time" { printf "%s%.2f", sep, $2; sep = " · " }' "${summaries[@]}")
   runner=$(awk -F': ' '$1 == "runner wall time" { s += $2 } END { printf "%.2f", s }' "${summaries[@]}")
   # Selector rows follow the "seconds  result  test" heading.
   awk 'f && $2 == "ok" { print $3 "\t" $1 } /^seconds/ { f = 1; next } /^$/ { f = 0 }' "${summaries[@]}" |
     sort > "$scratch/$index.tsv"
-  duplicates=$(cut -f 1 "$scratch/$index.tsv" | uniq -d | head -n 1)
-  if [[ -n $duplicates ]]; then
-    echo "native-compare: $run records $duplicates passing more than once" >&2
+  duplicate=$(cut -f 1 "$scratch/$index.tsv" | uniq -d | head -n 1)
+  if [[ -n $duplicate ]]; then
+    echo "native-compare: $run records $duplicate passing more than once" >&2
     exit 1
   fi
   passed=$(wc -l < "$scratch/$index.tsv")
   selectors=$(awk -F'\t' '{ s += $2 } END { printf "%.2f", s }' "$scratch/$index.tsv")
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${run##*/}" "$revision" "$inputs" \
-    "$threads" "$renderer" "$adapter" "$filesystem" "$load" "${#summaries[@]}" "$lock" "$cargo" \
+    "$threads" "$renderer" "$adapter" "$filesystem" "$load" "$lock" "$cargo" "$per_summary" \
     "$runner" "$passed" "$selectors" | tee -a "$scratch/runs.tsv"
   index=$((index + 1))
 done
 
 if ((index > 1)); then
-  # Conditions a comparison must hold or disclose; revision and inputs usually differ on purpose.
+  # The conditions a comparison must hold or disclose. Revision and inputs usually differ on
+  # purpose; launch load differs on every run and is shown, not compared.
   awk -F'\t' '
-    NR == 1 { for (i = 2; i <= 8; i++) first[i] = $i; next }
-    { for (i = 2; i <= 8; i++) if ($i != first[i]) differs[i] = 1 }
-    END {
-      split("run,revision,suite inputs,app threads,renderer settings,app adapter,evidence filesystem,load at launch", names, ",")
-      for (i = 2; i <= 8; i++) if (differs[i] && i != 8) printf "differs: %s\n", names[i]
-    }' "$scratch/runs.tsv"
-  if [[ -n $group ]]; then sort -u -- "$group" > "$scratch/group"; else : > "$scratch/group"; fi
+    BEGIN { split("run,revision,suite inputs,app threads,renderer settings,app adapter,evidence filesystem", names, ",") }
+    NR == 1 { for (i = 2; i <= 7; i++) first[i] = $i; next }
+    { for (i = 2; i <= 7; i++) if ($i != first[i]) differs[i] = 1 }
+    END { for (i = 2; i <= 7; i++) if (differs[i]) printf "differs: %s\n", names[i] }' "$scratch/runs.tsv"
+  : > "$scratch/group"
+  if [[ -n $group ]]; then sort -u -- "$group" > "$scratch/group"; fi
   printf 'run\tagainst\tcommon\tfirst s\tthis s\tchange s\tmean |change| %%\tmax |change| %%\tmax selector\tslower >5%%\tfaster >5%%'
   if [[ -n $group ]]; then printf '\tgroup first s\tgroup this s\trest first s\trest this s'; fi
   printf '\n'
   base=$(head -n 1 "$scratch/runs.tsv" | cut -f 1)
   for ((i = 1; i < index; i++)); do
     name=$(sed -n "$((i + 1))p" "$scratch/runs.tsv" | cut -f 1)
-    join -t $'\t' "$scratch/0.tsv" "$scratch/$i.tsv" |
-      awk -F'\t' -v run="$name" -v base="$base" -v grouped="${group:+1}" '
-        NR == FNR { g[$1] = 1; next }
-        {
-          n++; a += $2; b += $3
-          d = ($3 - $2) / $2; ad = d < 0 ? -d : d; sum += ad
-          if (ad > max) { max = ad; who = $1 }
-          if (d > 0.05) up++; else if (d < -0.05) down++
-          if ($1 in g) { ga += $2; gb += $3 } else { ra += $2; rb += $3 }
-        }
-        END {
-          printf "%s\t%s\t%d\t%.2f\t%.2f\t%+.2f\t%.1f\t%.1f\t%s\t%d\t%d", run, base, n, a, b, b - a,
-            n ? 100 * sum / n : 0, 100 * max, who, up, down
-          if (grouped) printf "\t%.2f\t%.2f\t%.2f\t%.2f", ga, gb, ra, rb
-          printf "\n"
-        }' "$scratch/group" -
+    join -t $'\t' "$scratch/0.tsv" "$scratch/$i.tsv" > "$scratch/pair"
+    awk -F'\t' -v run="$name" -v base="$base" -v grouped="${group:+1}" '
+      FILENAME == ARGV[1] { g[$1] = 1; next }
+      {
+        n++; a += $2; b += $3
+        d = ($3 - $2) / $2; ad = d < 0 ? -d : d; sum += ad
+        if (ad > max) { max = ad; who = $1 }
+        if (d > 0.05) up++; else if (d < -0.05) down++
+        if ($1 in g) { ga += $2; gb += $3 } else { ra += $2; rb += $3 }
+      }
+      END {
+        printf "%s\t%s\t%d\t%.2f\t%.2f\t%+.2f\t%.1f\t%.1f\t%s\t%d\t%d", run, base, n, a, b, b - a,
+          n ? 100 * sum / n : 0, 100 * max, who, up, down
+        if (grouped) printf "\t%.2f\t%.2f\t%.2f\t%.2f", ga, gb, ra, rb
+        printf "\n"
+      }' "$scratch/group" "$scratch/pair"
   done
 fi
 
