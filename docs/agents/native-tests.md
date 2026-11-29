@@ -14,7 +14,7 @@ Hosted Rust checks run on every PR, including an internal ticket PR. Keep the pr
 
 Use the [native suite reuse conditions](parallel-work.md#builds) for matching fingerprints, cards, renderer and environment, and the [narrow wording-follow-up procedure](../../.claude/skills/implement-spec/SKILL.md#small-follow-up) where it applies. Recompare evidence when the candidate changes. Keep a failed delivery pending, reproduce the failed selector, isolate the change, review the fix and verify the replacement head.
 
-A complete warm run above 20 minutes on the owner's RTX 2080 Ti triggers inspection of ranked durations and gate frequency under `EVID-8`. The run still counts as correctness evidence when it passes. Material decision delay can trigger inspection earlier. For comparisons such as [#316](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/316), keep the hardware, cards, renderer, worker settings, target warmth and evidence filesystem comparable. Record the filesystem with `df -T` and host load at launch. Distinguish lock or queue wait, build time, runner time, focused-test time and observed decision delay. Use the [paired timing script](#paired-focused-timings) for selected cases.
+A complete warm run above 20 minutes on the owner's RTX 2080 Ti triggers inspection of ranked durations and gate frequency under `EVID-8`. The run still counts as correctness evidence when it passes. Material decision delay can trigger inspection earlier. For comparisons such as [#316](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/316), keep the hardware, cards, renderer, worker settings and target warmth comparable, and [compare complete runs](#comparing-complete-runs) from their records. Distinguish lock or queue wait, build time, runner time, focused-test time and observed decision delay. Use the [paired timing script](#paired-focused-timings) for selected cases.
 
 ## Before Vulkan
 
@@ -172,6 +172,14 @@ Run `scripts/native-pair SELECTOR...` from the clean candidate with its own warm
 `scripts/native-composition EVIDENCE_DIR...` prints that table for any native evidence: one row per test root with its launches and seat requests by operation. Use it to see what a slow regression spends its time on before deciding what to shorten.
 
 For each side the script then prints the revision, load at launch, observed adapters and each selector's duration from the harness logs, and fails if a side recorded none. Quote those figures. Use the two launch records and runner logs together. Check that both runs are warm and account for every selected name. Compare the observed adapter, driver, filesystem and launch load. If a runner summary reports the adapter as `unreported`, read the app's `*-launch.stdout` records in that side's evidence directory. Use selector durations for the paired cost. Report Cargo time, lock wait and runner wall time from their own records. The card digests and raw logs stay in private evidence.
+
+## Comparing complete runs
+
+`scripts/native-compare [--group FILE] [--table] RUN_DIR...` reads each run's timing summaries and launch record. For each run it prints the revision, fingerprint, workers, renderer settings, adapter, evidence filesystem, launch load, lock wait, Cargo time, runner time and passing selectors. Then come the conditions that differ between runs, and each later run's per-selector change against the first. Quote its rows instead of recomputing them, and disclose every `differs:` line. Runs launched before the launcher recorded its conditions show `unrecorded`.
+
+On the owner's desktop, two serial runs of one head differed by 1m 22s, about 7.5% per selector on average and up to 54% for one case (#316). One complete-suite pair therefore resolves no suite difference below about a minute and a half. Run each side twice, or use [paired focused timings](#paired-focused-timings) for a setup claim.
+
+Group selectors for a timing claim by what the diff changed: their own test functions and the helpers they call. An audit's disposition is not that group. In #316, nine selectors that #311 had kept still had shared Tab and Event-handoff helpers rewritten. Pass the group to `--group`.
 
 ## Measuring the parallel tail
 
