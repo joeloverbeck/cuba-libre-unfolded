@@ -35,7 +35,7 @@ Before requesting a human playtest, perform the feasible agent-seat checks, insp
 
 ## Native verification scope
 
-Under `EVID-3` and `EVID-8`, verify through the least expensive interface that exposes the failure. Internal ticket handoffs follow their affected paths. The reviewed native-changing delivery to main carries the complete hardware check. The [native delivery guide](../agents/native-tests.md#tickets-and-deliveries) defines both handoffs and the evidence each consumes. This specialization follows [#308](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/308).
+The owner selected the verification policy from [#308](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/308) in the #309 retrospective. Under `EVID-3` and `EVID-8`, verify through the least expensive interface that exposes the failure. Internal ticket handoffs follow their affected paths. The reviewed native-changing delivery to main carries the complete hardware check. The [native delivery guide](../agents/native-tests.md#tickets-and-deliveries) defines both handoffs and the evidence each consumes.
 
 ## Accepted EVID-6 waiver
 

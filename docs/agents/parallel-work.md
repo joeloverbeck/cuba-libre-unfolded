@@ -61,7 +61,7 @@ else
 fi
 ```
 
-Exit 0 records a complete pass. For a nonzero exit, open the top-level log and the last shard log it names. If the service has ended and the exit record is absent, inspect `journalctl --user -u SERVICE`.
+Exit 0 records a complete pass. For a nonzero exit, open the top-level log. If it names a shard log, open the last one it names. If the service has ended and the exit record is absent, inspect `journalctl --user -u SERVICE`.
 
 Evidence stays under the main checkout's `local/verification/native-shards/`. Set `CUBA_NATIVE_EVIDENCE` to choose another parent for the new run directory. The launcher preserves the shell's settings for `CARGO_TARGET_DIR`, `CARGO_HOME`, `RUSTUP_HOME`, `WGPU_BACKEND`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` and `CUBA_NATIVE_SOFTWARE_VULKAN`, including unset values.
 

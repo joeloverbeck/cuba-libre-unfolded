@@ -2,7 +2,7 @@
 
 ## Tickets and deliveries
 
-Choose the cheapest interface that can expose the failure. A permanent native regression names the failure in the running game that it protects against. Keep a representative player route for each distinct interaction. Prepare additional positions through legal same-build decisions when the lead-up only supplies setup. Retain live input, clocks, restarts, client handoffs and captures wherever the claim depends on them.
+Choose the cheapest interface that can expose the failure. A permanent native regression names the failure in the running game that it protects against. Keep a representative player route for each distinct interaction. Start additional cases from the nearest valid same-build position when the lead-up only supplies setup. Retain live input, clocks, restarts, client handoffs and captures wherever the claim depends on them.
 
 | Handoff | Checks and record |
 |---|---|
@@ -18,7 +18,7 @@ A complete warm run above 20 minutes on the owner's RTX 2080 Ti triggers inspect
 
 ## Before Vulkan
 
-Run affected integration selectors when changing a report article, choice family, or faction-view field. Use `scripts/heavy cargo test --locked --test integration <selector>` with one selector per command. Keep the full `scripts/check` in the ticket's final checks.
+Run affected integration selectors when changing a report article, choice family, or faction-view field. Use `scripts/heavy cargo test --locked --test integration <selector>` with one selector per command. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
 
 | Change | Selectors |
 |---|---|
