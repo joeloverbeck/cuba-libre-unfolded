@@ -2774,11 +2774,10 @@ fn native_hover_status_is_transient_without_region_inspection() {
     app.capture("standing-keeps-calculation");
     let final_state = app.observe()["observation"].clone();
     app.quit();
-    app.launch();
-    assert_eq!(app.observe()["observation"], final_state);
-    app.quit();
-    // Every tag at the owner's display, with its terrain row (#138).
+    // The restart resumes the same match. Every tag at the owner's display, with its
+    // terrain row (#138).
     app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], final_state);
     for (id, terrain) in [
         ("havana", "City"),
         ("camaguey-city", "City"),
