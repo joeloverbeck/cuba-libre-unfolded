@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Time the same native selectors on a clean base checkout and on this clean candidate,
+# one app worker each, and keep each side's launch record, runner log, card digests and
+# per-root composition (docs/agents/native-tests.md, "Paired focused timings").
+set -euo pipefail
+if (($# == 0)) || [[ $1 == -h || $1 == --help ]]; then
+  echo "usage: scripts/native-pair SELECTOR..." >&2
+  echo "Set CUBA_TIMING_BASE_CHECKOUT, CUBA_TIMING_BASE_TARGET, CUBA_TIMING_CANDIDATE_TARGET and CUBA_TEST_CARDS." >&2
+  exit 2
+fi
+selectors=("$@")
+candidate=$(git rev-parse --show-toplevel)
+base=$(realpath -- "${CUBA_TIMING_BASE_CHECKOUT:?set the base checkout}")
+base_target=$(realpath -m -- "${CUBA_TIMING_BASE_TARGET:?set the base target}")
+candidate_target=$(realpath -m -- "${CUBA_TIMING_CANDIDATE_TARGET:?set the candidate target}")
+cards=$(realpath -- "${CUBA_TEST_CARDS:?set the verified card directory}")
+export CUBA_TEST_CARDS=$cards WGPU_BACKEND=vulkan
+if [[ ! -d $cards || $base == "$candidate" || $base_target == "$candidate_target" ]]; then
+  echo "native-pair: need a card directory, a base checkout other than this one and two targets" >&2
+  exit 2
+fi
+for checkout in "$base" "$candidate"; do
+  if [[ -n $(git -C "$checkout" status --porcelain --untracked-files=normal) ]]; then
+    echo "native-pair: $checkout differs from its revision; commit or clean it first" >&2
+    exit 2
+  fi
+done
+main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+mkdir -p -- "$main/local/verification"
+pair=$(mktemp -d -- "$main/local/verification/native-pair.XXXXXX")
+printf 'Timing evidence %s\n' "$pair"
+
+measure() (
+  cd -- "$1"
+  export CARGO_TARGET_DIR=$2 CUBA_NATIVE_EVIDENCE=$3
+  shift 3
+  changes=$(git status --porcelain --untracked-files=normal)
+  [[ -z $changes ]]
+  revision=$(git rev-parse --verify HEAD)
+  mkdir -p -- "$CUBA_NATIVE_EVIDENCE"
+  scripts/heavy scripts/native --list --exact "$@" > "$CUBA_NATIVE_EVIDENCE/warm.log" 2>&1
+  scripts/heavy bash -euo pipefail -c '
+    revision=$1
+    shift
+    changes=$(git status --porcelain --untracked-files=normal)
+    [[ $(git rev-parse HEAD) == "$revision" && -z $changes ]]
+    {
+      printf "revision: %s\n" "$revision"
+      printf "selector: %s\n" "$@"
+      scripts/native --inputs
+      date -Iseconds
+      cat /proc/loadavg
+      df -T "$CARGO_TARGET_DIR" "$CUBA_NATIVE_EVIDENCE"
+      nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
+    } > "$CUBA_NATIVE_EVIDENCE/launch.log"
+    (cd -- "$CUBA_TEST_CARDS"
+     find -L . -maxdepth 1 -type f -print0 | sort -z | xargs -0r sha256sum) \
+      > "$CUBA_NATIVE_EVIDENCE/cards.sha256"
+    test -s "$CUBA_NATIVE_EVIDENCE/cards.sha256"
+    scripts/native --test-threads=1 --exact "$@"
+    changes=$(git status --porcelain --untracked-files=normal)
+    [[ $(git rev-parse HEAD) == "$revision" && -z $changes ]]
+  ' bash "$revision" "$@" > "$CUBA_NATIVE_EVIDENCE/run.log" 2>&1
+)
+
+measure "$base" "$base_target" "$pair/base" "${selectors[@]}"
+measure "$candidate" "$candidate_target" "$pair/candidate" "${selectors[@]}"
+test -s "$pair/base/launch.log"
+test -s "$pair/candidate/launch.log"
+cmp "$pair/base/cards.sha256" "$pair/candidate/cards.sha256"
+for side in base candidate; do
+  "$candidate/scripts/native-composition" "$pair/$side" > "$pair/$side/composition.tsv"
+  printf '== %s\n' "$side"
+  grep -E '^test .* <[0-9.]+s>$' "$pair/$side/run.log" | sed 's/^test //'
+done
+printf 'Compositions %s/{base,candidate}/composition.tsv\n' "$pair"
