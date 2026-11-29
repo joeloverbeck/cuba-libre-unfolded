@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the three serial native shards in a detached user service.
+# Run three sequential native shards in a detached user service.
 set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
@@ -9,13 +9,21 @@ write_status() {
   mv -- "$1/exit.tmp" "$1/exit"
 }
 
-if [[ ${1:-} == --run && $# == 4 ]]; then
-  run=$2 revision=$3 inputs=$4
+if [[ ${1:-} == --run && $# == 5 && $5 =~ ^[12]$ ]]; then
+  run=$2 revision=$3 inputs=$4 apps=$5
   exec > "$run/run.log" 2>&1
-  trap 'write_status "$run" "$?"' EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  printf 'revision: %s\n%s\n' "$revision" "$inputs"
+  evidence=
+  finish() {
+    local status=$?
+    if [[ -n $evidence && -d $evidence && ! -e $evidence/exit ]]; then
+      write_status "$evidence" "$status"
+    fi
+    write_status "$run" "$status"
+  }
+  trap finish EXIT
+  trap 'echo "native shards: interrupted (SIGINT)" >&2; exit 130' INT
+  trap 'echo "native shards: interrupted (SIGTERM)" >&2; exit 143' TERM
+  printf 'revision: %s\n%s\nrequested app threads: %s\n' "$revision" "$inputs" "$apps"
 
   check_checkout() {
     if [[ $(git rev-parse --verify HEAD) != "$revision" || $(scripts/native --inputs) != "$inputs" ]]; then
@@ -35,13 +43,15 @@ if [[ ${1:-} == --run && $# == 4 ]]; then
     mkdir -- "$evidence"
     log="$evidence/run.log"
     printf 'Shard %s/3 log %s\n' "$shard" "$log"
-    CUBA_NATIVE_EVIDENCE="$evidence" scripts/heavy scripts/native --test-threads=1 \
+    library=skipped
+    if ((shard == 1)); then library=1; fi
+    CUBA_NATIVE_EVIDENCE="$evidence" scripts/heavy scripts/native "--test-threads=$apps" \
       --shard "$shard/3" > "$log" 2>&1 &
     status=0
     wait "$!" || status=$?
     if ((status == 0)) && ! {
       check_checkout && grep -Fxq -- "$inputs" "$log" &&
-        grep -Eq "^revision: $revision( \(working tree modified\))?; shard: $shard/3; app threads: 1;" "$log" &&
+        grep -Eq "^revision: $revision( \(working tree modified\))?; shard: $shard/3; app threads: $apps; library threads: $library$" "$log" &&
         grep -Eq "^native regressions: shard $shard/3 passed \([1-9][0-9]* tests?\)$" "$log"
     }; then
       printf 'native shards: shard %s lacks a matching passing record\n' "$shard" >&2
@@ -58,12 +68,18 @@ if [[ ${1:-} == --run && $# == 4 ]]; then
   exit
 fi
 
+usage='Usage: CUBA_TEST_CARDS=DIRECTORY scripts/native-shards [--test-threads=1|--test-threads=2]'
+apps=1
 if [[ $# == 1 && $1 == --help ]]; then
-  printf '%s\n' 'Usage: CUBA_TEST_CARDS=DIRECTORY scripts/native-shards'
+  printf '%s\n' "$usage"
   exit
 fi
+if [[ $# == 1 && $1 =~ ^--test-threads=([12])$ ]]; then
+  apps=${BASH_REMATCH[1]}
+  shift
+fi
 if (($# != 0)); then
-  printf '%s\n' 'Usage: CUBA_TEST_CARDS=DIRECTORY scripts/native-shards' >&2
+  printf '%s\n' "$usage" >&2
   exit 2
 fi
 
@@ -96,4 +112,4 @@ fi
 printf 'Service %s.service\nEvidence %s\n' "$unit" "$run"
 systemd-run --user --collect --property=Type=exec --expand-environment=no --unit="$unit" \
   --working-directory="$PWD" "${environment[@]}" \
-  "$PWD/scripts/native-shards" --run "$run" "$revision" "$inputs"
+  "$PWD/scripts/native-shards" --run "$run" "$revision" "$inputs" "$apps"

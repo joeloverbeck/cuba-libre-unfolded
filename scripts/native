@@ -221,6 +221,10 @@ if [[ -n $shard ]]; then
   if ((${#names[@]} == 0)); then echo "shard $shard holds no test" >&2; exit 2; fi
   args=(--exact "${names[@]}")
   echo "shard $shard: ${#names[@]} tests"
+  if ((part == 1)); then
+    listing=$("${cargo_test[@]}" --lib -- "${harness[@]}" --list)
+    mapfile -t library_names < <(sed -n 's/: test$//p' <<<"$listing")
+  fi
 fi
 
 : "${CUBA_TEST_CARDS:?set CUBA_TEST_CARDS to the selected card directory (README, Where files live)}"
@@ -297,6 +301,29 @@ elif ((part == 1)); then
   run_timed library
 fi
 
+check_shard_selectors() {
+  local label=$1 passed_names
+  shift
+  local log="$timing/$label.log"
+  if [[ ! -f $log ]] ||
+    ! passed_names=$(awk '$1 == "ok" { print $2; next } { unexpected=1 } END { exit unexpected }' "$log" | LC_ALL=C sort); then
+    echo "shard $shard: $label has no complete passing record at $log" >&2
+    return 1
+  fi
+  if ! diff -u --label expected --label passed \
+    <(printf '%s\n' "$@" | LC_ALL=C sort) - <<<"$passed_names"; then
+    echo "shard $shard: $label passing selectors differ from the expected names" >&2
+    return 1
+  fi
+}
+
+if [[ -n $shard ]] && ((${#failed[@]} == 0)); then
+  if ! check_shard_selectors app "${names[@]}"; then failed+=('app selector check'); fi
+  if ((part == 1)) && ! check_shard_selectors library "${library_names[@]}"; then
+    failed+=('library selector check')
+  fi
+fi
+
 read -r ended _ < /proc/uptime
 {
   echo "revision: $revision${changes:+ (working tree modified)}; shard: ${shard:-unsharded}; app threads: $apps; library threads: $library_threads"
@@ -316,7 +343,7 @@ read -r ended _ < /proc/uptime
   LC_ALL=C awk -v start="$started" -v end="$ended" 'BEGIN { printf "runner wall time: %.2fs\n", end-start }'
   if ((${#failed[@]})); then
     printf 'failed in: %s\n' "${failed[*]}"
-    printf 'exit statuses (%s)\n' "${statuses[@]}"
+    if ((${#statuses[@]})); then printf 'exit statuses (%s)\n' "${statuses[@]}"; fi
   else
     echo "result: passed"
   fi

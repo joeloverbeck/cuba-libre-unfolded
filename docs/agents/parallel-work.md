@@ -99,19 +99,25 @@ Identify the run by checkout and start time in `start`. With `run` set to that f
 
 ### Detached native shards
 
-From the candidate checkout, set `CUBA_TEST_CARDS` as in the [native test guide](native-tests.md) and start the detached sequence.
+From the candidate checkout, set `CUBA_TEST_CARDS` as in the [native test guide](native-tests.md) and start the detached sequence. With no option, each shard uses one app worker.
 
 ```bash
 scripts/native-shards
 ```
 
-The launcher prints the service name and evidence directory. Before any shard starts, the service uses the app's read-only asset admission on the selected cards and Atlas assets. An admission refusal names the failed input in the top-level `run.log` and ends the run. The service runs one `scripts/heavy` scope per shard and stops at the first failure or changed revision or suite inputs. Each shard gets a `run.log` when it starts and an `exit` when it finishes. The top-level `run.log` names the pinned revision and fingerprint, and the top-level `exit` records the sequence's result, including cancellation during a shard.
+Select two app workers explicitly. Keep this mode opt-in until it is confirmed under ordinary load on a different delivery. Both modes run the shards in sequence and the library harness serially in shard 1.
+
+```bash
+scripts/native-shards --test-threads=2
+```
+
+The launcher prints the service name and evidence directory. Before any shard starts, the service uses the app's read-only asset admission on the selected cards and Atlas assets. An admission refusal names the failed input in the top-level `run.log` and ends the run. The service runs one `scripts/heavy` scope per shard and stops at the first failure or changed revision or suite inputs. Each shard gets a `run.log` when it starts and an `exit` when it finishes or is interrupted. The top-level `run.log` gives the pinned revision, fingerprint and requested worker count. Each shard log records its actual app and library settings and the path to its harness logs.
 
 Check a detached run from a new shell using the evidence directory printed at launch.
 
 ```bash
 run=/path/to/native-shards.XXXXXX
-sed -n '1,2p; /^native regressions: shard /p' "$run/run.log"
+sed -n '1,3p; /^native regressions: shard /p' "$run/run.log"
 if [[ -f $run/exit ]]; then
   printf 'Exit %s\n' "$(<"$run/exit")"
 else
@@ -119,7 +125,9 @@ else
 fi
 ```
 
-Exit 0 records a complete pass. For a nonzero exit, open the top-level log. If it names a shard log, open the last one it names. If the service has ended and the exit record is absent, inspect `journalctl --user -u SERVICE`.
+Exit 0 records a complete pass. The runner checks that each shard's selected app names appear exactly once as passing in its app log, with the same check for the library harness in shard 1. The launcher then requires matching revision, fingerprint, worker settings and a passing record from each shard. For a nonzero exit, open the top-level log and the last shard log it names. If the service has ended and the exit record is absent, inspect `journalctl --user -u SERVICE` and treat the run as unverified.
+
+On a capture timeout or missing selector, keep the failed run, including the harness logs and any retained seat replies. Confirm the exact name with `scripts/heavy scripts/native --list` on the same revision. Rerun it with `scripts/heavy scripts/native --test-threads=1 --exact NAME`. For complete fallback evidence, start a fresh one-worker sequence with the same revision, cards and renderer. Report its result separately from the two-worker attempt.
 
 Evidence stays under the main checkout's `local/verification/native-shards/`. Set `CUBA_NATIVE_EVIDENCE` to choose another parent for the new run directory. The launcher preserves the shell's settings for `CARGO_TARGET_DIR`, `CARGO_HOME`, `RUSTUP_HOME`, `WGPU_BACKEND`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` and `CUBA_NATIVE_SOFTWARE_VULKAN`, including unset values.
 

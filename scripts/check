@@ -186,7 +186,7 @@ timings+=", native filters $((SECONDS - began)) s"
 
 began=$SECONDS
 check_native_inputs() (
-  local scratch fixture hash
+  local scratch fixture hash record
   scratch=$(mktemp -d)
   trap 'rm -rf -- "$scratch"' EXIT
   fixture=$scratch/checkout
@@ -238,6 +238,11 @@ if "$list"; then printf '%s: test\n' "${tests[@]}"; exit; fi
 : > "$log"
 for name in "${tests[@]}"; do
   if ! "$exact" || [[ " ${selected[*]} " == *" $name "* ]]; then
+    case ${CUBA_FIXTURE_RECORD:-passed}:$name in
+      missing:alpha|missing-library:gamma) continue ;;
+      duplicate:alpha) printf 'ok %s <0.001s>\n' "$name" >> "$log" ;;
+      wrong:alpha) name=unexpected ;;
+    esac
     printf 'ok %s <0.001s>\n' "$name" >> "$log"
   fi
 done
@@ -257,6 +262,17 @@ CARGO
   check_coverage 'full suite passed (3 tests)'
   check_coverage 'full suite passed (3 tests)' --nocapture
   check_coverage 'shard 2/2 passed (1 test)' --shard 2/2
+  check_coverage 'shard 1/2 passed (2 tests)' --shard 1/2
+  for record in missing duplicate wrong missing-library; do
+    if PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch/cards" CUBA_NATIVE_EVIDENCE="$scratch/runs" \
+      CUBA_FIXTURE_RECORD="$record" "$fixture/scripts/native" --shard 1/2 > "$scratch/output" 2>&1 ||
+      ! grep -Fq 'passing selectors differ from the expected names' "$scratch/output" ||
+      grep -Eq '^suite inputs:|^native regressions: shard 1/2 passed' "$scratch/output"; then
+      cat "$scratch/output" >&2
+      echo "native inputs check: shard accepted $record results" >&2
+      return 1
+    fi
+  done
 
   touch -- "$fixture/table.asset"
   if "$fixture/scripts/native" --inputs > "$scratch/stdout" 2> "$scratch/stderr" ||
@@ -303,16 +319,26 @@ timings+=", native caller logs $((SECONDS - began)) s"
 
 began=$SECONDS
 check_native_shards() (
-  local fixture case_name expected actual run revision
+  local fixture case_name expected actual run threads
+  local args
   fixture=$(mktemp -d)
   trap 'rm -rf -- "$fixture"' EXIT
   git init --quiet --template= "$fixture"
   git -C "$fixture" -c user.name=Check -c user.email=check@example.invalid \
     -c commit.gpgSign=false -c core.hooksPath=/dev/null \
     commit --quiet --allow-empty -m fixture
-  revision=$(git -C "$fixture" rev-parse HEAD)
-  mkdir -- "$fixture/scripts"
+  mkdir -- "$fixture/scripts" "$fixture/bin"
   cp -- scripts/native-shards "$fixture/scripts/"
+  cat > "$fixture/bin/systemd-run" <<'BASH'
+#!/usr/bin/env bash
+set -euo pipefail
+while [[ $1 == --* ]]; do
+  if [[ $1 == --setenv=* ]]; then export "${1#--setenv=}"; fi
+  if [[ $1 == --working-directory=* ]]; then cd -- "${1#--working-directory=}"; fi
+  shift
+done
+exec "$@"
+BASH
   cat > "$fixture/scripts/heavy" <<'BASH'
 #!/usr/bin/env bash
 if [[ $1 == cargo ]]; then
@@ -333,54 +359,64 @@ if [[ $1 == --inputs ]]; then
   printf '%s\n' "$inputs"
   exit
 fi
-[[ $# == 3 && $1 == --test-threads=1 && $2 == --shard ]]
+[[ $# == 3 && $1 == "--test-threads=$CUBA_SHARD_FIXTURE_THREADS" && $2 == --shard ]]
+threads=${1#*=}
+library=skipped
+if [[ $3 == 1/3 ]]; then library=1; fi
 if [[ $3 == 2/3 ]]; then
   case $CUBA_SHARD_FIXTURE_MODE in
     failed) exit 7 ;;
-    changed) inputs='suite inputs: changed' ;;
+    changed) git -c user.name=Check -c user.email=check@example.invalid -c commit.gpgSign=false \
+      -c core.hooksPath=/dev/null commit --quiet --allow-empty -m changed ;;
+    changed-inputs) inputs='suite inputs: changed' ;;
     incomplete) exit 0 ;;
+    wrong-workers) threads=1 ;;
+    interrupted) echo 'shard was running when interrupted'; kill -TERM "$PPID"; exit 143 ;;
   esac
 fi
-printf 'revision: %s; shard: %s; app threads: 1; library threads: skipped\n' "$(git rev-parse HEAD)" "$3"
+printf 'revision: %s; shard: %s; app threads: %s; library threads: %s\n' \
+  "$(git rev-parse HEAD)" "$3" "$threads" "$library"
 printf '%s\nnative regressions: shard %s passed (1 test)\n' "$inputs" "$3"
 BASH
-  chmod +x -- "$fixture/scripts/heavy" "$fixture/scripts/native"
+  chmod +x -- "$fixture/scripts/heavy" "$fixture/scripts/native" "$fixture/bin/systemd-run"
 
-  for case_name in passed failed changed incomplete; do
-    run="$fixture/$case_name"
-    mkdir -- "$run"
+  for case_name in serial parallel failed changed changed-inputs incomplete wrong-workers interrupted invalid-cards; do
+    threads=2
+    args=(--test-threads=2)
+    if [[ $case_name == serial ]]; then threads=1; args=(); fi
     case $case_name in
-      passed) expected=0 ;;
+      serial|parallel) expected=0 ;;
       failed) expected=7 ;;
-      changed|incomplete) expected=1 ;;
+      changed|changed-inputs|incomplete|wrong-workers) expected=1 ;;
+      interrupted) expected=143 ;;
+      invalid-cards) expected=8 ;;
     esac
     actual=0
-    CUBA_TEST_CARDS="$fixture" CUBA_SHARD_FIXTURE_MODE="$case_name" "$fixture/scripts/native-shards" \
-      --run "$run" "$revision" 'suite inputs: known' || actual=$?
-    if [[ $actual != "$expected" || $(cat "$run/exit") != "$expected" ||
-      $(cat "$run/shard-1/exit") != 0 || $(cat "$run/shard-2/exit") != "$expected" ]]; then
-      cat "$run/run.log" >&2
+    PATH="$fixture/bin:$PATH" CUBA_TEST_CARDS="$fixture" CUBA_NATIVE_EVIDENCE="$fixture/$case_name" \
+      CUBA_SHARD_FIXTURE_MODE="$case_name" CUBA_SHARD_FIXTURE_THREADS="$threads" \
+      "$fixture/scripts/native-shards" "${args[@]}" > "$fixture/launch" 2>&1 || actual=$?
+    run=$(sed -n 's/^Evidence //p' "$fixture/launch")
+    if [[ $actual != "$expected" || -z $run || ! -f $run/exit || $(<"$run/exit") != "$expected" ]]; then
+      cat "$fixture/launch" >&2
+      if [[ -f $run/run.log ]]; then cat "$run/run.log" >&2; fi
       printf 'native shards (%s): expected exit %s, got %s\n' "$case_name" "$expected" "$actual" >&2
       return 1
     fi
-    if ((expected == 0)); then
-      [[ $(cat "$run/shard-3/exit") == 0 ]]
+    if [[ $case_name == invalid-cards ]]; then
+      [[ ! -e $run/shard-1 ]]
+      grep -Fq 'Required private card missing or incompatible' "$run/run.log"
     else
-      [[ ! -e $run/shard-3 ]]
+      [[ $(<"$run/shard-1/exit") == 0 && $(<"$run/shard-2/exit") == "$expected" && -f $run/shard-2/run.log ]]
+      if ((expected == 0)); then
+        [[ $(<"$run/shard-3/exit") == 0 ]]
+        grep -Fxq 'All three native shards passed.' "$run/run.log"
+      else
+        [[ ! -e $run/shard-3 ]]
+        ! grep -Fxq 'All three native shards passed.' "$run/run.log"
+      fi
     fi
   done
-  run="$fixture/invalid-cards"
-  mkdir -- "$run"
-  actual=0
-  CUBA_TEST_CARDS="$fixture" CUBA_SHARD_FIXTURE_MODE=invalid-cards "$fixture/scripts/native-shards" \
-    --run "$run" "$revision" 'suite inputs: known' || actual=$?
-  if [[ $actual != 8 || $(cat "$run/exit") != 8 || -e $run/shard-1 ]] ||
-    ! grep -Fq 'Required private card missing or incompatible' "$run/run.log"; then
-    cat "$run/run.log" >&2
-    echo 'native shards: incompatible card input must fail before the first shard' >&2
-    return 1
-  fi
 )
 check_native_shards
-echo 'native shards: stop on incompatible cards, failure or missing matching evidence'
+echo 'native shards: worker selection and retained evidence for completion, refusal, failure and interruption'
 timings+=", native shards $((SECONDS - began)) s"
