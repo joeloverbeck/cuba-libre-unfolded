@@ -16,8 +16,8 @@ Main checkout: `<absolute path>` (stays on `main`; edit tracked files and switch
 
 ## Branches and worktrees
 
-- Integration branch: `integration/spec-<SPEC>`, worktree `local/worktrees/integration/spec-<SPEC>`. Tickets reach it only by a merge.
-- Implementer for ticket N: from the main checkout, `git worktree add -b ticket/<N>-<slug> local/worktrees/ticket/<N>-<slug> integration/spec-<SPEC>`.
+- Integration branch: <from the parent activation or resumption record>. Worktree: <local checkout for that branch>. Tickets reach it only by a merge.
+- Implementer for ticket N: verify the recorded integration branch's current tip, then from the main checkout run `git worktree add -b ticket/<N>-<slug> local/worktrees/ticket/<N>-<slug> <integration branch>`.
 - Commit on your own branch with `For #<N>` in the message, ending with `<attribution line>`. Pushing, pull requests and closing issues are the orchestrator's.
 - Build target: <each worktree's own, or the spec's one target as parallel-work.md, "One target for tickets in turn", describes, with the exact `CARGO_TARGET_DIR=…` prefix; for a ticket handed a warm target, its exact branch name>.
 - Keep the worktree and target available for the merger's handoff. After that handoff, the cleanup scope in the activation record controls removal under [parallel-work.md, "Disk"](../../../docs/agents/parallel-work.md#builds).
@@ -27,7 +27,7 @@ Main checkout: `<absolute path>` (stays on `main`; edit tracked files and switch
 - For changes to reports, choice families or faction-view fields, name the applicable [integration selectors](../../../docs/agents/native-tests.md#before-vulkan) in the ticket brief and run them before Vulkan. For new or moved persistent table controls, run the [main-view regression](../../../docs/agents/native-tests.md#persistent-table-controls) before integration. For changed table text, include the [pre-review captures](../../../docs/agents/seat.md#native-owner-handoff) in the handoff.
 - For play beyond the previous build end, separate decision and choice owners, or a changed Event result, name the applicable [native checks](../../../docs/agents/native-tests.md#card-advances-and-event-decisions) in the ticket brief and run them before integration.
 
-- Native inputs: <exact read-only `CUBA_TEST_CARDS` directory when needed>. Verify the directory against the [admitted hashes](../../../art/atlas/README.md#private-card-admission). Use it with `scripts/heavy scripts/native <filter>` and the [full-suite procedure](../../../docs/agents/parallel-work.md#builds).
+- Native inputs: <exact read-only `CUBA_TEST_CARDS` directory verified against the [admitted hashes](../../../art/atlas/README.md#private-card-admission), or pending admission>. Use the verified directory with `scripts/heavy scripts/native <filter>` and the [full-suite procedure](../../../docs/agents/parallel-work.md#builds). While admission is pending, run the input-independent checks.
 - Execution contexts: <where a GitHub read, the systemd user bus and the chosen Vulkan renderer were verified, as applicable>. If the sandbox blocks a required command, use the known working host route within that command's approval.
 - The owner's saves in `~/.local/share/cuba-libre-unfolded/saves/` are read-only: copy one into your run directory and use the copy.
 - Evidence goes in a fresh run directory under `local/verification/issue-<N>/<run>/` in the main checkout, except native captures, which `scripts/native` places itself. Existing evidence stays as it is.
