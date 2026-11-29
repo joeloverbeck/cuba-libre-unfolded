@@ -8,7 +8,7 @@ You have been provided a spec. This spec should have tickets associated with it,
 
 The issue tracker should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
 
-The goal is the entire spec implemented on a single **integration branch**, with every ticket resolved the way the issue tracker closes work.
+Grouped delivery uses a single **integration branch** for the spec, with every ticket resolved the way the issue tracker closes work.
 
 The tickets are not a list of steps. They are a **task graph** with blocking relationships between them. This means there is always a **frontier** of tickets which are ready to be grabbed.
 
@@ -18,7 +18,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 At activation, present one **role table** for the owner’s model and effort choices: an implementer for each ticket, the merger, both reviewers, the review-fix implementer, the explorer, and an extraction ticket’s reviewers and sibling merger. By [the owner’s standing choice of 2026-11-23](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/137#issuecomment-7101635096), a repair runs on its implementer’s settings and a re-review or resumed reviewer on its reviewer’s: say so when you launch one. Ask again only for a role the table lacks. A launch on Fable, or at `xhigh` or `max`, prompts the owner and holds the whole session until they answer: launch it last, in its own message, once every other ready agent and merge is under way, and send a push notification first (`PushNotification`). Run ready implementers in the background where possible. Start their merger when its dependencies are ready. While an agent runs, do independent work and let its completion notification resume the dependent step. A notice that an agent is waiting on its own background work needs no action and no message to the owner.
 
-Ask the activation's other questions in the same round as the role table. Record the allowance, publication, sibling merges, and the scope of authorized cleanup for clean merged worktrees, branches and targets. For a spec with extractions, ask whether an extraction may merge when a native window is the only path left unexercised.
+Ask the activation's other questions in the same round as the role table. For related native tickets, agree on the delivery route at parent activation. Use steps 3–5 and [Resuming](#resuming) for grouped work. Record any authorized standalone ticket in the parent and use [implement's standalone route to main](../implement/SKILL.md) for its activation, execution and resumption. The [delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries) defines the hardware gate for each route. Record the allowance, publication, sibling merges, and the scope of authorized cleanup for clean merged worktrees, branches and targets. For a spec with extractions, ask whether an extraction may merge when a native window is the only path left unexercised.
 
 Bring the owner's remaining usage with them: the Codex meter and, where the owner's status line writes it, Claude's weekly usage in `~/.cache/claude-usage.json`, beside what the remaining tickets need. Read both again before each batch of agents. A decision that blocks every ready ticket goes to the owner through `AskUserQuestion`; one that blocks nothing goes in a message. A recommendation to accept an exception to a binding rule follows `CODING_STANDARDS.md`, "Exceptions".
 
@@ -59,7 +59,7 @@ Bring the owner's remaining usage with them: the Codex meter and, where the owne
 
 ## Resuming
 
-A spec already under way has an activation comment, an integration branch and, after a pause, a state record and a resumption note in the spec. Read them and continue from the state record's next step, on the existing integration branch and its worktree. Record the resumption time on the spec, for the ledger (`docs/agents/parallel-work.md`, "Ledgers"). The role table and the owner's rulings stand; ask only for what they lack. Before a pause, update the same issue handoff linked from the draft PR with the pause start and current state: what is done and closed, what remains in order, the branch, worktree and warm target, and what awaits the owner.
+A grouped spec already under way has an activation comment, an integration branch and, after a pause, a state record and a resumption note in the spec. Read them and continue from the state record's next step, on the existing integration branch and its worktree. Record the resumption time on the spec, for the ledger (`docs/agents/parallel-work.md`, "Ledgers"). The role table and the owner's rulings stand; ask only for what they lack. Before a pause, update the same issue handoff linked from the draft PR with the pause start and current state: what is done and closed, what remains in order, the branch, worktree and warm target, and what awaits the owner.
 
 ## Small follow-up
 

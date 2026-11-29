@@ -4,6 +4,8 @@ Issues and specs live in `joeloverbeck/cuba-libre-unfolded`. GitHub Issues and P
 
 Use `gh` from this clone. Before creating an issue, verify the target with `gh repo view --json nameWithOwner`. Use `--repo joeloverbeck/cuba-libre-unfolded` when the target could be ambiguous.
 
+For GitHub connector discovery, filter by the tool names needed for the current operation before printing schemas. For a ticket, fetch the issue first. Fetch its comments when checking activation or other recorded decisions.
+
 If a sandboxed GitHub read or fetch fails at DNS or API connectivity, retry the same lookup through the approved host execution route. This applies to the first tracker lookup, sibling fetches for foundation 3, and the PR reads that precede CI verification.
 
 For an authorized write, use `gh` through the approved host execution route when the connector lacks the needed write capability or sandboxed GitHub connectivity has failed. If the outcome of an earlier write is unclear, look up its intended effect on the issue or PR. For a create without a returned number, search the repository by the intended title or head branch. Retry only when readback confirms the effect is absent. Leave the write pending if the readback remains inconclusive.
