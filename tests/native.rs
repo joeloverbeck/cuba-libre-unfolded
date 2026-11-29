@@ -1852,19 +1852,19 @@ fn native_resource_transfers_enable_both_orders_without_or_with_late_kidnap() {
         .keep()
         .canonicalize()
         .unwrap();
-    let socket_dir = tempfile::tempdir().unwrap();
     eprintln!(
         "Terror after Resource transfers, native evidence: {}",
         root.display()
     );
+    // The integration matrix crosses both orders with all four Kidnap timings.
+    // Keep both live donor-funded finishes and exercise each map order once here.
     for (name, order, kidnap) in [
         ("no-santiago-first", ["santiago", "oriente"], false),
-        ("no-oriente-first", ["oriente", "santiago"], false),
-        ("late-santiago-first", ["santiago", "oriente"], true),
         ("late-oriente-first", ["oriente", "santiago"], true),
     ] {
         let directory = root.join(name);
         std::fs::create_dir_all(&directory).unwrap();
+        let socket_dir = tempfile::tempdir().unwrap();
         let mut app = Native {
             cards: cards.clone(),
             socket: socket_dir.path().join("seat.sock"),
@@ -1876,6 +1876,18 @@ fn native_resource_transfers_enable_both_orders_without_or_with_late_kidnap() {
         app.choose("terror");
         app.choose("transfer");
         app.choose("ask:2:2");
+        let pending = app.observe();
+        assert_eq!(pending["observation"]["owner"], "Directorio");
+        assert_eq!(pending["observation"]["resources"], json!([6, 0, 5, 15]));
+        let transfer = &pending["table"]["transfer"];
+        assert_eq!(transfer["state"]["label"], "Directorio authorizes 2");
+        assert!(
+            transfer["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|part| { part["part"] == "title" && part["text"] == "DIRECTORIO DECIDES" })
+        );
         app.capture("donor-authorization");
         app.choose("authorize:2");
         assert_eq!(
@@ -1916,13 +1928,11 @@ fn native_resource_transfers_enable_both_orders_without_or_with_late_kidnap() {
                 .contains(&json!("Event")),
             kidnap
         );
-        assert!(
-            finished["table"]["standings"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|s| s["visible"] == true)
-        );
+        let standings = finished["table"]["standings"].as_array().unwrap();
+        assert_eq!(standings.len(), 4);
+        assert!(standings.iter().all(|s| s["visible"] == true));
+        assert_eq!(standings[1]["faction"], "M26");
+        assert_eq!(standings[1]["text"], "-5");
         app.capture("finished");
         app.quit();
     }

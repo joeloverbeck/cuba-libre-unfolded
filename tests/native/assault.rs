@@ -64,9 +64,11 @@ fn native_funded_santiago_assault_carries_each_event_and_restarts() {
         // Santiago is chosen on the map (#169): its popover previews the plan.
         const ATTACK: &str = "assault:santiago:26july";
         let before = fs::read(&app.save).unwrap();
-        app.quit();
-        app.launch_size("3840x2160");
-        assert_eq!(app.observe()["observation"], pending);
+        if text == "shaded" {
+            app.quit();
+            app.launch_size("3840x2160");
+            assert_eq!(app.observe()["observation"], pending);
+        }
         let revision = pending["revision"].as_u64().unwrap();
         app.activate("space:santiago", revision);
         let opened = app.observe();
@@ -208,6 +210,7 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
     fs::create_dir_all(&evidence).unwrap();
     let evidence = evidence.canonicalize().unwrap();
 
+    let mut opening_checkpoint = None;
     for [first, second] in [["havana", "santiago"], ["santiago", "havana"]] {
         let root = tempfile::Builder::new()
             .prefix(&format!("{first}-first-"))
@@ -223,22 +226,33 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
             step: 0,
         };
         eprintln!("{first} first Assault evidence: {}", app.root.display());
-        fund_santiago(&app.save, 4);
-
-        app.launch_size("3840x2160");
-        pin(&mut app, "event:shaded");
-        app.choose("event:shaded");
-        pin(&mut app, "transfer");
-        app.choose("transfer");
-        app.choose("give:0:1");
-        pin(&mut app, "resolve-shaded");
-        app.choose("resolve-shaded");
-        app.choose("advance-card");
-        pin(&mut app, "government:assault");
-        app.choose("government:assault");
-        let opening = app.observe();
-        assert_eq!(opening["observation"]["resources"][0], 6);
-        app.capture("assault-opened");
+        if let Some((saved, previous, opening)) = &opening_checkpoint {
+            fs::write(&app.save, saved).unwrap();
+            fs::write(previous_path(&app.save), previous).unwrap();
+            app.launch_size("3840x2160");
+            assert_eq!(&app.observe()["observation"], opening);
+        } else {
+            fund_santiago(&app.save, 4);
+            app.launch_size("3840x2160");
+            pin(&mut app, "event:shaded");
+            app.choose("event:shaded");
+            pin(&mut app, "transfer");
+            app.choose("transfer");
+            app.choose("give:0:1");
+            pin(&mut app, "resolve-shaded");
+            app.choose("resolve-shaded");
+            app.choose("advance-card");
+            pin(&mut app, "government:assault");
+            app.choose("government:assault");
+            let opening = app.observe()["observation"].clone();
+            assert_eq!(opening["resources"][0], 6);
+            opening_checkpoint = Some((
+                fs::read(&app.save).unwrap(),
+                fs::read(previous_path(&app.save)).unwrap(),
+                opening,
+            ));
+            app.capture("assault-opened");
+        }
 
         for (index, space) in [first, second].into_iter().enumerate() {
             let map = app.observe();

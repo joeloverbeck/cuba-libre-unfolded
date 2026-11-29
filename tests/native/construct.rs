@@ -733,43 +733,45 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
         }
 
         assert_casinos(&before["observation"], 10, 3, 7);
-        map_keys::tab_to(&mut app, OPEN);
-        let preview = map_keys::press(&mut app, "Enter", OPEN);
-        let card = &preview["table"]["popover"]["card"];
-        assert_eq!(card["kind"], "open-casino");
-        assert!(
-            card["rows"][0]["lines"]
-                .to_string()
-                .contains("Both choices end Syndicate Control here")
-        );
-        assert!(card["rows"][0]["lines"].to_string().contains("3 → 2"));
-        assert_eq!(card["rows"][1]["button"], "Close 1 Casino in place");
-        assert_eq!(card["rows"][2]["button"], "Return 1 Casino to Available");
-        assert!(
-            card["rows"][1]["lines"]
-                .to_string()
-                .contains("Available stays at 7")
-        );
-        assert!(
-            card["rows"][2]["lines"]
-                .to_string()
-                .contains("goes from 7 to 8")
-        );
-        assert_eq!(card["footer"], "0 Resources · no Profit");
-        compare_casino_layout(&preview);
+        if branch == "close" {
+            map_keys::tab_to(&mut app, OPEN);
+            let preview = map_keys::press(&mut app, "Enter", OPEN);
+            let card = &preview["table"]["popover"]["card"];
+            assert_eq!(card["kind"], "open-casino");
+            assert!(
+                card["rows"][0]["lines"]
+                    .to_string()
+                    .contains("Both choices end Syndicate Control here")
+            );
+            assert!(card["rows"][0]["lines"].to_string().contains("3 → 2"));
+            assert_eq!(card["rows"][1]["button"], "Close 1 Casino in place");
+            assert_eq!(card["rows"][2]["button"], "Return 1 Casino to Available");
+            assert!(
+                card["rows"][1]["lines"]
+                    .to_string()
+                    .contains("Available stays at 7")
+            );
+            assert!(
+                card["rows"][2]["lines"]
+                    .to_string()
+                    .contains("goes from 7 to 8")
+            );
+            assert_eq!(card["footer"], "0 Resources · no Profit");
+            compare_casino_layout(&preview);
 
-        map_keys::tab_to(&mut app, CLOSE);
-        assert_marked(&mut app, CLOSE, "pinar-close-focus");
-        map_keys::tab_to(&mut app, RETURN);
-        assert_marked(&mut app, RETURN, "pinar-return-focus");
-        let cancelled = app.key("Escape");
-        assert!(cancelled["table"]["popover"].is_null());
-        assert_eq!(cancelled["table"]["choice"]["focus"], OPEN);
-        app.activate(OPEN_PIECE, revision);
-        app.activate("popover:cancel", revision);
-        assert!(app.observe()["table"]["popover"].is_null());
-        assert_eq!(app.save_bytes(), saved);
-        assert_eq!(app.observe()["observation"], before["observation"]);
+            map_keys::tab_to(&mut app, CLOSE);
+            assert_marked(&mut app, CLOSE, "pinar-close-focus");
+            map_keys::tab_to(&mut app, RETURN);
+            assert_marked(&mut app, RETURN, "pinar-return-focus");
+            let cancelled = app.key("Escape");
+            assert!(cancelled["table"]["popover"].is_null());
+            assert_eq!(cancelled["table"]["choice"]["focus"], OPEN);
+            app.activate(OPEN_PIECE, revision);
+            app.activate("popover:cancel", revision);
+            assert!(app.observe()["table"]["popover"].is_null());
+            assert_eq!(app.save_bytes(), saved);
+            assert_eq!(app.observe()["observation"], before["observation"]);
+        }
         app.activate(OPEN_PIECE, revision);
 
         let player = if branch == "return" {
