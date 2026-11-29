@@ -26,6 +26,10 @@ Prefer native sub-issues and blocking dependencies when supported by the install
 
 GitHub issues and PRs share a number space. Resolve a bare number before acting, using `gh pr view` and then `gh issue view` if it is not a PR.
 
+## Workflow change walkthroughs
+
+Before freezing a workflow change for exact review, work through each affected path from its normal entry point. Record the commands, their order, where the reviewer finds the result, and what invalidates it in the ticket or PR draft. Exercise an interrupted or failing path when the change concerns recovery.
+
 ## Final base check
 
 Run `scripts/check-pr-base` from the checkout being verified. It reads the live `origin/main` revision, fetches that exact commit when needed, and checks whether the checkout's HEAD contains it. If it reports a missing base, merge the reported revision, review the resulting delta, and run the final checks on the updated head. Resolve a Git error before relying on the result.
@@ -36,7 +40,38 @@ Before merging a change to the README launch command, its implementation, or the
 
 Use the [native delivery guide](native-tests.md#tickets-and-deliveries) to distinguish internal ticket evidence from the checks on a delivery to main.
 
-With publication authority covering a draft, once exact review, the live base check and local `scripts/check` pass, push the reviewed head to the draft PR. Start `scripts/wait-ci` for that head alongside required native verification. State the pending checks in the draft. Once all required evidence passes on the delivery SHA, update the PR body and mark it ready. If the head changes, review and verify the replacement head before marking it ready.
+With publication authority covering a draft, once exact review, the live base check and the [local repository check](parallel-work.md#detached-local-checks) pass, push the reviewed head to the draft PR. Start the detached CI watcher alongside required native verification. State the pending checks in the draft. Once all required evidence passes on the delivery SHA, update the PR body and mark it ready. If the head changes, review and verify the replacement head before marking it ready.
+
+From the PR checkout, set `pr` to its number. Keep the checkout fixed while the watcher runs. The user service needs an active user systemd manager and GitHub API access through `gh`. The watcher uses the checkout's head and saves its result outside the terminal.
+
+```bash
+(
+  set -euo pipefail
+  pr=320
+  checkout=$(git rev-parse --show-toplevel)
+  main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+  revision=$(git rev-parse --verify HEAD)
+  mkdir -p -- "$main/local/verification"
+  run=$(mktemp -d -- "$main/local/verification/ci-$pr.XXXXXX")
+  unit=cuba-${run##*/}
+  printf 'revision: %s\nstarted: %s\n' "$revision" "$(date -Iseconds)" > "$run/start"
+  printf 'Service %s.service\nLog %s/run.log\n' "$unit" "$run"
+  systemd-run --user --collect --property=Type=exec --expand-environment=no \
+    --unit="$unit" --working-directory="$checkout" --setenv="PATH=$PATH" \
+    --property="StandardOutput=append:$run/run.log" --property=StandardError=inherit \
+    "$checkout/scripts/wait-ci" "$pr"
+)
+```
+
+After reconnecting to the repository, find the run by PR number and read `start` to identify the revision and launch time.
+
+```bash
+pr=320
+main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+find "$main/local/verification" -maxdepth 1 -type d -name "ci-$pr.*"
+```
+
+With `run` set to that directory, read `run.log` for the result and GitHub link. If it has no result, check `systemctl --user is-active "cuba-${run##*/}.service"` and inspect its user journal if it ended. Before marking the PR ready, use `gh pr view "$pr" --json headRefOid,statusCheckRollup` to match the full launch revision to the current head and the passing Rust check URL to the one in the log.
 
 ## Closing issues
 
