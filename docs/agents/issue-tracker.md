@@ -36,7 +36,28 @@ Before merging a change to the README launch command, its implementation, or the
 
 Use the [native delivery guide](native-tests.md#tickets-and-deliveries) to distinguish internal ticket evidence from the checks on a delivery to main.
 
-With publication authority covering a draft, once exact review, the live base check and local `scripts/check` pass, push the reviewed head to the draft PR. Start `scripts/wait-ci` for that head alongside required native verification. State the pending checks in the draft. Once all required evidence passes on the delivery SHA, update the PR body and mark it ready. If the head changes, review and verify the replacement head before marking it ready.
+With publication authority covering a draft, once exact review, the live base check and local `scripts/check` pass, push the reviewed head to the draft PR. Start the detached CI watcher alongside required native verification. State the pending checks in the draft. Once all required evidence passes on the delivery SHA, update the PR body and mark it ready. If the head changes, review and verify the replacement head before marking it ready.
+
+From the PR checkout, set `pr` to its number. The user service needs GitHub API access through `gh`. The watcher uses the checkout's head and saves its result outside the terminal.
+
+```bash
+(
+  set -euo pipefail
+  pr=320
+  checkout=$(git rev-parse --show-toplevel)
+  main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+  mkdir -p -- "$main/local/verification"
+  run=$(mktemp -d -- "$main/local/verification/ci-$pr.XXXXXX")
+  unit=cuba-${run##*/}
+  printf 'Service %s.service\nLog %s/run.log\n' "$unit" "$run"
+  systemd-run --user --collect --property=Type=exec --expand-environment=no \
+    --unit="$unit" --working-directory="$checkout" --setenv="PATH=$PATH" \
+    --property="StandardOutput=append:$run/run.log" --property=StandardError=inherit \
+    "$checkout/scripts/wait-ci" "$pr"
+)
+```
+
+After reconnecting, read the printed log for the checked revision, result and GitHub link. If it has no result, check `systemctl --user is-active SERVICE` and inspect `journalctl --user -u SERVICE` if it ended. Confirm the passing result still matches the PR head before marking it ready.
 
 ## Closing issues
 

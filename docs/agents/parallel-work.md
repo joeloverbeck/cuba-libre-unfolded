@@ -39,6 +39,56 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
 - **Who holds the lock.** If a heavy command waits while no build runs, run `fuser -v local/heavy.lock` in the main checkout: `flock` is a waiting command, `exe` is an app, and `readlink /proc/<pid>/cwd` gives a process's checkout.
 - **Stopping a heavy command.** `scripts/heavy --stop`, from the checkout whose command it was, ends every heavy command of that checkout, running or waiting, and any app they left, another session's included. Run it after stopping a background heavy command, whose scope may outlive it. For a checkout that is gone, `/proc/<pid>/cgroup` names the process's `run-cuba-heavy-*` scope; stop that with `systemctl --user stop`.
 
+### Detached local checks
+
+For a long delivery check that must survive a terminal disconnect, start this from the clean candidate checkout. It uses the existing heavy lock and memory scope. The private run directory holds the launch revision, host memory snapshot, log and exit status. Pass any Cargo or Rustup environment overrides from the work brief with `--setenv=NAME=VALUE`.
+
+```bash
+(
+  set -euo pipefail
+  checkout=$(git rev-parse --show-toplevel)
+  main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+  revision=$(git rev-parse --verify HEAD)
+  mkdir -p -- "$main/local/verification"
+  run=$(mktemp -d -- "$main/local/verification/check.XXXXXX")
+  unit=cuba-${run##*/}
+  {
+    printf 'revision: %s\nstarted: %s\n' "$revision" "$(date -Iseconds)"
+    awk '/^(MemAvailable|SwapFree):/ { print }' /proc/meminfo
+    cat /proc/pressure/memory
+  } > "$run/start"
+  printf 'Service %s.service\nEvidence %s\n' "$unit" "$run"
+  systemd-run --user --collect --property=Type=exec --expand-environment=no \
+    --unit="$unit" --working-directory="$checkout" --setenv="PATH=$PATH" \
+    --property="StandardOutput=append:$run/run.log" --property=StandardError=inherit \
+    bash -c '
+      set -euo pipefail
+      run=$1 revision=$2
+      shift 2
+      finish() {
+        status=$?
+        printf "%s\n" "$status" > "$run/exit.tmp"
+        mv -- "$run/exit.tmp" "$run/exit"
+      }
+      check_candidate() {
+        head=$(git rev-parse --verify HEAD)
+        changes=$(git status --porcelain)
+        if [[ $head != "$revision" || -n $changes ]]; then
+          echo "local checks: checkout changed or has uncommitted files" >&2
+          exit 2
+        fi
+      }
+      trap finish EXIT
+      trap "exit 143" TERM
+      check_candidate
+      scripts/heavy "$@"
+      check_candidate
+    ' bash "$run" "$revision" scripts/check
+)
+```
+
+After reconnecting, read `start` and `exit` in the printed evidence directory. Exit `0` is a pass for the recorded revision. For a nonzero exit, read `run.log`. In the absence of `exit`, check `systemctl --user is-active SERVICE`. If the service ended before recording an exit, inspect `journalctl --user -u SERVICE` and treat the result as unverified. After a host OOM, compare the launch time with the kernel journal to distinguish the killed process from the check's outcome.
+
 ### Detached native shards
 
 From the candidate checkout, set `CUBA_TEST_CARDS` as in the [native test guide](native-tests.md) and start the detached sequence.
