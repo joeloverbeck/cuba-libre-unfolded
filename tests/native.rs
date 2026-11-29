@@ -2774,11 +2774,10 @@ fn native_hover_status_is_transient_without_region_inspection() {
     app.capture("standing-keeps-calculation");
     let final_state = app.observe()["observation"].clone();
     app.quit();
-    app.launch();
-    assert_eq!(app.observe()["observation"], final_state);
-    app.quit();
-    // Every tag at the owner's display, with its terrain row (#138).
+    // The restart resumes the same match. Every tag at the owner's display, with its
+    // terrain row (#138).
     app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], final_state);
     for (id, terrain) in [
         ("havana", "City"),
         ("camaguey-city", "City"),
@@ -4052,13 +4051,15 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
         (2, 5),
         (1, 6),
     ] {
-        // A new save with this seed, created through the save session's seeded entry.
+        // A new save with this seed, created through the save session's seeded entry and
+        // prepared to the opened Kidnap the same way: the roll is what each face plays.
         app.save = app.root.join(format!("face-{die}.json"));
-        drop(Session::create_seeded(&app.save, seed).unwrap());
+        let mut session = Session::create_seeded(&app.save, seed).unwrap();
+        submit_setup(&mut session, &["terror", "kidnap"]);
+        drop(session);
         app.launch_size(size);
-        app.choose("terror");
-        app.choose("kidnap");
         let opened = app.observe();
+        assert_eq!(opened["observation"]["action"], "Terror");
         assert_eq!(ledger(&opened), ["6", "0", "5", "15"]);
         let revision = opened["observation"]["revision"].as_u64().unwrap();
         app.request(

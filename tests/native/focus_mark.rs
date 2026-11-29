@@ -65,8 +65,7 @@ fn assert_line(app: &Native, view: &Value, capture: &str) {
 
 /// Only `control` carries the mark, and the capture shows it there.
 pub(super) fn assert_marked(app: &mut Native, control: &str, capture: &str) -> Value {
-    app.request(json!({"op":"settle"}), true);
-    let view = app.observe();
+    let view = app.request(json!({"op":"settle"}), true);
     assert_eq!(
         marks(&view),
         [(control.to_owned(), "full".to_owned())],
@@ -101,19 +100,17 @@ fn focus_of(view: &Value) -> String {
     focus.as_str().unwrap_or_default().to_owned()
 }
 
-/// Presses Tab and returns the table after it.
-fn tab(app: &mut Native) -> Value {
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
-    app.request(json!({"op":"key","revision":revision,"key":"Tab"}), true);
-    app.request(json!({"op":"settle"}), true);
-    app.observe()
+/// The current match revision.
+fn revision(app: &mut Native) -> u64 {
+    app.observe()["observation"]["revision"].as_u64().unwrap()
 }
 
 /// Presses Tab round every stop, and compares the mark with each.
 fn assert_round(app: &mut Native, when: &str) -> Vec<String> {
     let mut passed: Vec<String> = vec![];
+    let revision = revision(app);
     for _ in 0..60 {
-        let view = tab(app);
+        let view = map_keys::tab_at(app, revision);
         let focus = focus_of(&view);
         if passed.first() == Some(&focus) {
             return passed;
@@ -131,11 +128,13 @@ fn assert_round(app: &mut Native, when: &str) -> Vec<String> {
     panic!("{when}: Tab never came round: {passed:?}");
 }
 
-/// Moves the modal's focus to `stop` with Tab.
-fn modal_to(app: &mut Native, stop: &str) {
+/// Moves the modal's focus to `stop` with Tab, and returns the table there.
+fn modal_to(app: &mut Native, stop: &str) -> Value {
+    let revision = revision(app);
     for _ in 0..20 {
-        if focus_of(&tab(app)) == stop {
-            return;
+        let view = map_keys::tab_at(app, revision);
+        if focus_of(&view) == stop {
+            return view;
         }
     }
     panic!("Tab never reached {stop} in the modal");
@@ -293,8 +292,7 @@ fn native_focus_mark_is_on_what_enter_presses() {
         assert_marked(app, &stop, capture);
     }
     // The amount field: the light form on it, and the mark on the primary.
-    modal_to(app, "transfer:field");
-    let field = app.observe();
+    let field = modal_to(app, "transfer:field");
     let mut both = marks(&field);
     both.sort();
     assert_eq!(
@@ -324,9 +322,17 @@ fn native_focus_mark_is_on_what_enter_presses() {
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and a working Vulkan renderer; inspect retained screenshots separately"]
 fn native_focus_mark_is_on_a_pending_request_and_the_card_advance() {
+    use cuba_libre_unfolded::save::Session;
     let mut run = rally::event_app("focus-mark-event-", "issue-179");
     let app = &mut *run;
-    rally::open_event_handoff(app);
+    // The handoff is only this case's starting point: prepare `rally::open_event_handoff`'s
+    // Terror through the same checked save path, and open it at the owner's display. The
+    // Rally regressions still play that Terror live.
+    let mut session = Session::create_seeded(&app.save, Session::KIDNAP_ROLLS_1).unwrap();
+    submit_setup(&mut session, &rally::TERROR_TO_EVENT);
+    drop(session);
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"]["owner"], "Directorio");
     assert_round(app, "Directorio handoff");
     rally::choose_rally_option(app, "event:shaded");
     assert_round(app, "Directorio's Event");
@@ -403,8 +409,7 @@ fn native_focus_mark_follows_the_window() {
             modal_to(app, stop);
             assert_marked(app, stop, &format!("{name}-{capture}"));
         }
-        modal_to(app, "transfer:field");
-        let field = app.observe();
+        let field = modal_to(app, "transfer:field");
         assert_eq!(marks(&field).len(), 2);
         app.capture(&format!("{name}-modal-field"));
         assert_line(app, &field, &format!("{name}-modal-field"));

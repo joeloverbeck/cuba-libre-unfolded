@@ -51,21 +51,31 @@ pub(super) fn choose_rally_option(app: &mut Native, action: &str) {
     app.choose(action);
 }
 
+/// 26July's funded Terror in Santiago and Oriente with Kidnap, which hands Directorio
+/// the Alberto Bayo Event.
+pub(super) const TERROR_TO_EVENT: [&str; 9] = [
+    "terror",
+    "transfer",
+    "ask:2:2",
+    "authorize:2",
+    "terror:santiago",
+    "terror:oriente",
+    "kidnap",
+    "kidnap:roll",
+    "end-terror",
+];
+
+/// Plays `TERROR_TO_EVENT` live at the owner's display, closing the landed die with
+/// its Continue as a player does.
 pub(super) fn open_event_handoff(app: &mut Native) {
     app.launch_size("3840x2160");
-    for action in [
-        "terror",
-        "transfer",
-        "ask:2:2",
-        "authorize:2",
-        "terror:santiago",
-        "terror:oriente",
-        "kidnap",
-    ] {
-        app.choose(action);
+    for action in TERROR_TO_EVENT {
+        if action == "kidnap:roll" {
+            app.roll();
+        } else {
+            app.choose(action);
+        }
     }
-    app.roll();
-    app.choose("end-terror");
 }
 
 fn has_action(position: &Value, action: &str) -> bool {
