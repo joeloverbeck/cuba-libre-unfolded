@@ -41,7 +41,7 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
 
 ### Detached local checks
 
-For a long delivery check that must survive a terminal disconnect, start this from the clean candidate checkout. It uses the existing heavy lock and memory scope. The private run directory holds the launch revision, host memory snapshot, log and exit status. Pass any Cargo or Rustup environment overrides from the work brief with `--setenv=NAME=VALUE`.
+Start a long check from its clean candidate checkout. Keep that checkout fixed until the check ends. The temporary service survives the launching shell while the user systemd manager stays active. It uses the existing heavy lock and memory scope. Replace `scripts/check` on the final line to run another `scripts/heavy` command. Pass any Cargo or Rustup environment overrides from the work brief with `--setenv=NAME=VALUE`.
 
 ```bash
 (
@@ -53,7 +53,7 @@ For a long delivery check that must survive a terminal disconnect, start this fr
   run=$(mktemp -d -- "$main/local/verification/check.XXXXXX")
   unit=cuba-${run##*/}
   {
-    printf 'revision: %s\nstarted: %s\n' "$revision" "$(date -Iseconds)"
+    printf 'revision: %s\ncheckout: %s\nstarted: %s\n' "$revision" "$checkout" "$(date -Iseconds)"
     awk '/^(MemAvailable|SwapFree):/ { print }' /proc/meminfo
     cat /proc/pressure/memory
   } > "$run/start"
@@ -87,7 +87,15 @@ For a long delivery check that must survive a terminal disconnect, start this fr
 )
 ```
 
-After reconnecting, read `start` and `exit` in the printed evidence directory. Exit `0` is a pass for the recorded revision. For a nonzero exit, read `run.log`. In the absence of `exit`, check `systemctl --user is-active SERVICE`. If the service ended before recording an exit, inspect `journalctl --user -u SERVICE` and treat the result as unverified. After a host OOM, compare the launch time with the kernel journal to distinguish the killed process from the check's outcome.
+After reconnecting to the candidate checkout, find the run even if its launch output is gone. Use the planned revision in place of `git rev-parse` if the checkout has moved.
+
+```bash
+main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+revision=$(git rev-parse --verify HEAD)
+rg -l -Fx -- "revision: $revision" "$main"/local/verification/check.*/start
+```
+
+Identify the run by checkout and start time in `start`. With `run` set to that file's directory, its service is `cuba-${run##*/}.service`. Read `exit` for the command's status. For a delivery pass, require exit `0` and check that `scripts/check` recorded a clean working tree and the same full revision in `run.log`. For nonzero exit, read `run.log`. While `exit` is absent, check `systemctl --user is-active SERVICE`. If the service ended before recording an exit, inspect `journalctl --user -u SERVICE` and treat the result as unverified. After a host OOM, compare the launch time with the kernel journal to distinguish the killed process from the check's outcome.
 
 ### Detached native shards
 

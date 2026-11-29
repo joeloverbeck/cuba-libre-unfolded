@@ -14,7 +14,7 @@ Offer the owner a separate, optional choice in that batch for one follow-up revi
 
 Call the Skill tool with "tdd" where possible, at pre-agreed seams.
 
-Before freezing a workflow change for exact review, work through each affected path from its normal entry point. Record the commands, their order, where the reviewer finds the result, and what invalidates that result in the ticket or PR draft. Exercise an interrupted or failing path when the change concerns recovery.
+Before exact review of a workflow change, follow the [workflow walkthrough](../../../docs/agents/issue-tracker.md#workflow-change-walkthroughs).
 
 Run typechecking and single test files regularly. As soon as a shared signature changes, typecheck all targets that use it with the affected features enabled. For a signature used by the tabletop, run `scripts/heavy cargo check --locked --all-targets --features tabletop`.
 
