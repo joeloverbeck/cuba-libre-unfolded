@@ -30,6 +30,8 @@ GitHub issues and PRs share a number space. Resolve a bare number before acting,
 
 Before freezing a workflow change for exact review, work through each affected path from its normal entry point. Record the commands, their order, where the reviewer finds the result, and what invalidates it in the ticket or PR draft. Exercise an interrupted or failing path when the change concerns recovery.
 
+For native runner or launcher changes, start with `scripts/check-native-fixtures`. It exercises fingerprint changes, selector accounting, worker selection, cancellation and false-pass rejection without Cargo, private cards or Vulkan. CI runs the same command through `scripts/check`. Use the real detached launcher for evidence about managed scopes, admission and hardware.
+
 ## Final base check
 
 Run `scripts/check-pr-base` from the checkout being verified. It reads the live `origin/main` revision, fetches that exact commit when needed, and checks whether the checkout's HEAD contains it. If it reports a missing base, merge the reported revision, review the resulting delta, and run the final checks on the updated head. Resolve a Git error before relying on the result.
