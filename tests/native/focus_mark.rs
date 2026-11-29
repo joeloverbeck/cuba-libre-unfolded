@@ -100,7 +100,7 @@ fn focus_of(view: &Value) -> String {
     focus.as_str().unwrap_or_default().to_owned()
 }
 
-/// The match revision a run of Tabs is pressed at.
+/// The current match revision.
 fn revision(app: &mut Native) -> u64 {
     app.observe()["observation"]["revision"].as_u64().unwrap()
 }
@@ -329,20 +329,7 @@ fn native_focus_mark_is_on_a_pending_request_and_the_card_advance() {
     // Terror through the same checked save path, and open it at the owner's display. The
     // Rally regressions still play that Terror live.
     let mut session = Session::create_seeded(&app.save, Session::KIDNAP_ROLLS_1).unwrap();
-    submit_setup(
-        &mut session,
-        &[
-            "terror",
-            "transfer",
-            "ask:2:2",
-            "authorize:2",
-            "terror:santiago",
-            "terror:oriente",
-            "kidnap",
-            "kidnap:roll",
-            "end-terror",
-        ],
-    );
+    submit_setup(&mut session, &rally::TERROR_TO_EVENT);
     drop(session);
     app.launch_size("3840x2160");
     assert_eq!(app.observe()["observation"]["owner"], "Directorio");

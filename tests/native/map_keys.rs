@@ -7,7 +7,7 @@ use super::*;
 
 /// Presses Tab at `revision` and returns the table once settled. The settle reply is the
 /// settled table's observation, so a second observe would read the same state; a Tab
-/// moves focus only, so one revision serves a whole run of Tabs.
+/// keeps the match revision, so one revision serves a whole run of Tabs.
 pub(super) fn tab_at(app: &mut Native, revision: u64) -> Value {
     app.request(json!({"op":"key","revision":revision,"key":"Tab"}), true);
     app.request(json!({"op":"settle"}), true)

@@ -4051,13 +4051,15 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
         (2, 5),
         (1, 6),
     ] {
-        // A new save with this seed, created through the save session's seeded entry.
+        // A new save with this seed, created through the save session's seeded entry and
+        // prepared to the opened Kidnap the same way: the roll is what each face plays.
         app.save = app.root.join(format!("face-{die}.json"));
-        drop(Session::create_seeded(&app.save, seed).unwrap());
+        let mut session = Session::create_seeded(&app.save, seed).unwrap();
+        submit_setup(&mut session, &["terror", "kidnap"]);
+        drop(session);
         app.launch_size(size);
-        app.choose("terror");
-        app.choose("kidnap");
         let opened = app.observe();
+        assert_eq!(opened["observation"]["action"], "Terror");
         assert_eq!(ledger(&opened), ["6", "0", "5", "15"]);
         let revision = opened["observation"]["revision"].as_u64().unwrap();
         app.request(
