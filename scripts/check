@@ -248,11 +248,11 @@ for name in "${tests[@]}"; do
 done
 CARGO
   chmod +x "$scratch/bin/cargo"
+  export PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch/cards" CUBA_NATIVE_EVIDENCE="$scratch/runs"
   check_coverage() {
     local expected=$1
     shift
-    PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch/cards" CUBA_NATIVE_EVIDENCE="$scratch/runs" \
-      "$fixture/scripts/native" "$@" > "$scratch/output" || return
+    "$fixture/scripts/native" "$@" > "$scratch/output" || return
     local summary
     summary=$(sed -n 's/^timings: //p' "$scratch/output")/summary.txt
     [[ $(tail -1 "$scratch/output") == "native regressions: $expected" &&
@@ -264,8 +264,7 @@ CARGO
   check_coverage 'shard 2/2 passed (1 test)' --shard 2/2
   check_coverage 'shard 1/2 passed (2 tests)' --shard 1/2
   for record in missing duplicate wrong missing-library; do
-    if PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch/cards" CUBA_NATIVE_EVIDENCE="$scratch/runs" \
-      CUBA_FIXTURE_RECORD="$record" "$fixture/scripts/native" --shard 1/2 > "$scratch/output" 2>&1 ||
+    if CUBA_FIXTURE_RECORD="$record" "$fixture/scripts/native" --shard 1/2 > "$scratch/output" 2>&1 ||
       ! grep -Fq 'passing selectors differ from the expected names' "$scratch/output" ||
       grep -Eq '^suite inputs:|^native regressions: shard 1/2 passed' "$scratch/output"; then
       cat "$scratch/output" >&2
@@ -319,7 +318,7 @@ timings+=", native caller logs $((SECONDS - began)) s"
 
 began=$SECONDS
 check_native_shards() (
-  local fixture case_name expected actual run threads
+  local fixture case_name expected actual run threads admission_gate
   local args
   fixture=$(mktemp -d)
   trap 'rm -rf -- "$fixture"' EXIT
@@ -343,10 +342,16 @@ BASH
 #!/usr/bin/env bash
 if [[ $1 == cargo ]]; then
   [[ $* == "cargo run --locked --features tabletop --quiet --bin cuba-tools -- check-native-assets $CUBA_TEST_CARDS" ]] || exit 1
-  if [[ $CUBA_SHARD_FIXTURE_MODE == invalid-cards ]]; then
-    echo 'Required private card missing or incompatible' >&2
-    exit 8
-  fi
+  case $CUBA_SHARD_FIXTURE_MODE in
+    invalid-cards) echo 'Required private card missing or incompatible' >&2; exit 8 ;;
+    interrupted-admission)
+      echo 'Asset admission waiting for fixture gate.'
+      kill -TERM "$PPID"
+      if ! read -r -t 5 < "$CUBA_TEST_CARDS/admission-gate"; then
+        touch -- "$CUBA_TEST_CARDS/admission-gate-timed-out"
+      fi
+      ;;
+  esac
   exit 0
 fi
 exec "$@"
@@ -380,7 +385,7 @@ printf '%s\nnative regressions: shard %s passed (1 test)\n' "$inputs" "$3"
 BASH
   chmod +x -- "$fixture/scripts/heavy" "$fixture/scripts/native" "$fixture/bin/systemd-run"
 
-  for case_name in serial parallel failed changed changed-inputs incomplete wrong-workers interrupted invalid-cards; do
+  for case_name in serial parallel failed changed changed-inputs incomplete wrong-workers interrupted interrupted-admission invalid-cards; do
     threads=2
     args=(--test-threads=2)
     if [[ $case_name == serial ]]; then threads=1; args=(); fi
@@ -388,33 +393,54 @@ BASH
       serial|parallel) expected=0 ;;
       failed) expected=7 ;;
       changed|changed-inputs|incomplete|wrong-workers) expected=1 ;;
-      interrupted) expected=143 ;;
+      interrupted|interrupted-admission) expected=143 ;;
       invalid-cards) expected=8 ;;
     esac
+    if [[ $case_name == interrupted-admission ]]; then
+      mkfifo -- "$fixture/admission-gate"
+      exec {admission_gate}<>"$fixture/admission-gate"
+    fi
     actual=0
     PATH="$fixture/bin:$PATH" CUBA_TEST_CARDS="$fixture" CUBA_NATIVE_EVIDENCE="$fixture/$case_name" \
       CUBA_SHARD_FIXTURE_MODE="$case_name" CUBA_SHARD_FIXTURE_THREADS="$threads" \
       "$fixture/scripts/native-shards" "${args[@]}" > "$fixture/launch" 2>&1 || actual=$?
     run=$(sed -n 's/^Evidence //p' "$fixture/launch")
+    if [[ $case_name == interrupted-admission ]]; then
+      # Release admission after the service exits, even when the check fails.
+      printf '\n' >&"$admission_gate"
+      exec {admission_gate}>&-
+      if [[ -e $fixture/admission-gate-timed-out ]]; then
+        echo 'native shards: launcher waited for the asset admission gate after SIGTERM' >&2
+        return 1
+      fi
+    fi
     if [[ $actual != "$expected" || -z $run || ! -f $run/exit || $(<"$run/exit") != "$expected" ]]; then
       cat "$fixture/launch" >&2
       if [[ -f $run/run.log ]]; then cat "$run/run.log" >&2; fi
       printf 'native shards (%s): expected exit %s, got %s\n' "$case_name" "$expected" "$actual" >&2
       return 1
     fi
-    if [[ $case_name == invalid-cards ]]; then
-      [[ ! -e $run/shard-1 ]]
-      grep -Fq 'Required private card missing or incompatible' "$run/run.log"
-    else
-      [[ $(<"$run/shard-1/exit") == 0 && $(<"$run/shard-2/exit") == "$expected" && -f $run/shard-2/run.log ]]
-      if ((expected == 0)); then
-        [[ $(<"$run/shard-3/exit") == 0 ]]
-        grep -Fxq 'All three native shards passed.' "$run/run.log"
-      else
-        [[ ! -e $run/shard-3 ]]
+    case $case_name in
+      invalid-cards)
+        [[ ! -e $run/shard-1 ]]
+        grep -Fq 'Required private card missing or incompatible' "$run/run.log"
+        ;;
+      interrupted-admission)
+        [[ ! -e $run/shard-1 ]]
+        grep -Fxq 'native shards: interrupted (SIGTERM)' "$run/run.log"
         ! grep -Fxq 'All three native shards passed.' "$run/run.log"
-      fi
-    fi
+        ;;
+      *)
+        [[ $(<"$run/shard-1/exit") == 0 && $(<"$run/shard-2/exit") == "$expected" && -f $run/shard-2/run.log ]]
+        if ((expected == 0)); then
+          [[ $(<"$run/shard-3/exit") == 0 ]]
+          grep -Fxq 'All three native shards passed.' "$run/run.log"
+        else
+          [[ ! -e $run/shard-3 ]]
+          ! grep -Fxq 'All three native shards passed.' "$run/run.log"
+        fi
+        ;;
+    esac
   done
 )
 check_native_shards

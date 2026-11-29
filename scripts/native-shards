@@ -34,7 +34,9 @@ if [[ ${1:-} == --run && $# == 5 && $5 =~ ^[12]$ ]]; then
 
   check_checkout
   scripts/heavy cargo run --locked --features tabletop --quiet --bin cuba-tools -- \
-    check-native-assets "$CUBA_TEST_CARDS"
+    check-native-assets "$CUBA_TEST_CARDS" &
+  # Waiting this way lets the service record a signal while admission holds or awaits its lock.
+  wait "$!"
   echo 'Native asset admission passed.'
 
   for shard in 1 2 3; do
