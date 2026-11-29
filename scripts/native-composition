@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tabulate what each native test's evidence root spent: app launches and seat requests by
-# operation, read from the root's numbered `*-launch.stdout` and `*-request.json` records.
+# operation, read from the root's `*-launch.stdout` and `*-request.json` records.
 set -euo pipefail
 if (($# == 0)) || [[ $1 == -h || $1 == --help ]]; then
   echo "usage: scripts/native-composition EVIDENCE_DIR..." >&2
@@ -20,14 +20,16 @@ printf '\t%s' "${ops[@]}"
 printf '\tother\n'
 for top in "$@"; do
   top=${top%/}
-  find "$top" -type f -name '*-request.json' -printf '%h\n' | LC_ALL=C sort -u |
+  # A root that failed at launch has a launch record and no request records.
+  find "$top" -type f \( -name '*-request.json' -o -name '*-launch.stdout' \) -printf '%h\n' |
+    LC_ALL=C sort -u |
     while IFS= read -r root; do
       name=.
       if [[ $root != "$top" ]]; then name=${root#"$top"/}; fi
       launches=$(find "$root" -maxdepth 1 -type f -name '*-launch.stdout' | wc -l)
       # Each request record is one JSON object whose first "op" is its operation.
       find "$root" -maxdepth 1 -type f -name '*-request.json' -print0 |
-        xargs -0 awk 'FNR == 1 && match($0, /"op":"[^"]*"/) { print substr($0, RSTART + 6, RLENGTH - 7) }' |
+        xargs -0r awk 'FNR == 1 && match($0, /"op":"[^"]*"/) { print substr($0, RSTART + 6, RLENGTH - 7) }' |
         awk -v root="$name" -v launches="$launches" -v list="${ops[*]}" '
           BEGIN { n = split(list, names, " ") }
           { count[$0]++; total++ }

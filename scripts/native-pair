@@ -71,6 +71,6 @@ cmp "$pair/base/cards.sha256" "$pair/candidate/cards.sha256"
 for side in base candidate; do
   "$candidate/scripts/native-composition" "$pair/$side" > "$pair/$side/composition.tsv"
   printf '== %s\n' "$side"
-  grep -E '^test .* <[0-9.]+s>$' "$pair/$side/run.log" | sed 's/^test //'
+  sed -nE 's/^test (.* <[0-9.]+s>)$/\1/p' "$pair/$side/run.log"
 done
 printf 'Compositions %s/{base,candidate}/composition.tsv\n' "$pair"

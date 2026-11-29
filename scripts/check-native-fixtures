@@ -282,18 +282,23 @@ check_native_composition() (
   scratch=$(mktemp -d)
   trap 'rm -rf -- "$scratch"' EXIT
   root=$scratch/evidence/focus-mark-AbCdEf
-  mkdir -p -- "$root" "$scratch/evidence/empty-XyZ"
+  mkdir -p -- "$root" "$scratch/evidence/empty-XyZ" "$scratch/evidence/refused-QrStUv"
   : > "$root/0-launch.stdout"
   : > "$root/9-launch.stdout"
-  # Records as the harness writes them: one compact object, no trailing newline.
+  : > "$scratch/evidence/refused-QrStUv/0-launch.stdout"
+  # Records as the harness writes them: one compact object with sorted keys, so `op`
+  # can follow other keys, and no trailing newline.
   printf '%s' '{"op":"observe"}' > "$root/001-request.json"
-  printf '%s' '{"op":"key","revision":2,"key":"Tab"}' > "$root/002-request.json"
+  printf '%s' '{"key":"Tab","op":"key","revision":2}' > "$root/002-request.json"
   printf '%s' '{"op":"settle"}' > "$root/003-request.json"
   printf '%s' '{"op":"settle","steps":16}' > "$root/004-request.json"
-  printf '%s' '{"op":"capture","path":"/x/{\"op\":\"key\"}.png"}' > "$root/005-request.json"
+  # Only a record's first `op` is its operation.
+  printf '%s' '{"op":"capture","path":"/x/a.png","then":{"op":"key"}}' > "$root/005-request.json"
+  printf '%s' '{"choice":"0:terror","op":"activate","revision":0}' > "$root/006-request.json"
   printf '%s' '{"op":"quit"}' > "$root/010-request.json"
   printf 'root\tlaunches\trequests\tsettle\tobserve\tkey\tpoint\tactivate\tcapture\tadvance\tother\n' > "$scratch/expected"
-  printf 'focus-mark-AbCdEf\t2\t6\t2\t1\t1\t0\t0\t1\t0\t1\n' >> "$scratch/expected"
+  printf 'focus-mark-AbCdEf\t2\t7\t2\t1\t1\t0\t1\t1\t0\t1\n' >> "$scratch/expected"
+  printf 'refused-QrStUv\t1\t0\t0\t0\t0\t0\t0\t0\t0\t0\n' >> "$scratch/expected"
   if ! scripts/native-composition "$scratch/evidence/" > "$scratch/stdout" 2> "$scratch/stderr" ||
     ! cmp -s -- "$scratch/expected" "$scratch/stdout" || [[ -s $scratch/stderr ]]; then
     echo 'native composition check: expected one row counting each record by its own operation' >&2
