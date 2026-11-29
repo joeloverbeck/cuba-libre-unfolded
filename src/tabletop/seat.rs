@@ -1188,16 +1188,19 @@ mod tests {
             UVec2::new(1440, 960),
             UVec2::new(2560, 1080),
         ];
-        // Where a table opened at each size shows its counts, with no die.
-        let opened: Vec<_> = sizes
-            .iter()
-            .map(|size| {
-                let save = root.join(format!("{}x{}.json", size.x, size.y));
-                let (mut app, mut seat) = table(&cards, &save, *size);
-                ask(&mut seat, &mut app, json!({"op":"settle"}));
-                count_bounds(&ask(&mut seat, &mut app, json!({"op":"observe"})))
-            })
-            .collect();
+        // Where a table opened at each size shows its counts, with no die. The table
+        // opened at the first size is opened last and kept: it plays on to the rolled
+        // die, since another launch at that size would only repeat its opening (#315).
+        let open = |size: UVec2| {
+            let save = root.join(format!("{}x{}.json", size.x, size.y));
+            let (mut app, mut seat) = table(&cards, &save, size);
+            let counts = count_bounds(&ask(&mut seat, &mut app, json!({"op":"settle"})));
+            (counts, app, seat)
+        };
+        let later: Vec<_> = sizes[1..].iter().map(|size| open(*size).0).collect();
+        let (first, mut app, mut seat) = open(sizes[0]);
+        // In the order of `sizes`.
+        let opened: Vec<_> = std::iter::once(first).chain(later).collect();
         // Every two sizes put every count more than 20 px apart, so a count left where
         // another size had it cannot pass.
         for (i, one) in opened.iter().enumerate() {
@@ -1208,8 +1211,7 @@ mod tests {
                 }
             }
         }
-        let save = root.join("resized.json");
-        let (mut app, mut seat) = rolled(&cards, &save, sizes[0]);
+        roll_kidnap(&mut app, &mut seat);
         let air = ask(&mut seat, &mut app, json!({"op":"settle","steps":3}));
         assert_eq!(air["status"], "unsettled", "{air}");
 
