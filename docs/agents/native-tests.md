@@ -189,14 +189,16 @@ Run this from the clean candidate with its own warmable Cargo target. Set `CUBA_
     cd -- "$1"
     export CARGO_TARGET_DIR=$2 CUBA_NATIVE_EVIDENCE=$3
     shift 3
-    [[ -z $(git status --porcelain) ]]
+    changes=$(git status --porcelain --untracked-files=normal)
+    [[ -z $changes ]]
     revision=$(git rev-parse --verify HEAD)
     mkdir -p -- "$CUBA_NATIVE_EVIDENCE"
     scripts/heavy scripts/native --list --exact "$@" > "$CUBA_NATIVE_EVIDENCE/warm.log" 2>&1
     scripts/heavy bash -euo pipefail -c '
       revision=$1
       shift
-      [[ $(git rev-parse HEAD) == "$revision" && -z $(git status --porcelain) ]]
+      changes=$(git status --porcelain --untracked-files=normal)
+      [[ $(git rev-parse HEAD) == "$revision" && -z $changes ]]
       {
         printf "revision: %s\n" "$revision"
         printf "selector: %s\n" "$@"
@@ -211,7 +213,8 @@ Run this from the clean candidate with its own warmable Cargo target. Set `CUBA_
         > "$CUBA_NATIVE_EVIDENCE/cards.sha256"
       test -s "$CUBA_NATIVE_EVIDENCE/cards.sha256"
       scripts/native --test-threads=1 --exact "$@"
-      [[ $(git rev-parse HEAD) == "$revision" && -z $(git status --porcelain) ]]
+      changes=$(git status --porcelain --untracked-files=normal)
+      [[ $(git rev-parse HEAD) == "$revision" && -z $changes ]]
     ' bash "$revision" "$@" > "$CUBA_NATIVE_EVIDENCE/run.log" 2>&1
   )
 
@@ -223,7 +226,7 @@ Run this from the clean candidate with its own warmable Cargo target. Set `CUBA_
 )
 ```
 
-Use the two launch records and runner logs together. Check that both runs are warm and account for every selected name. Compare the observed adapter, driver, filesystem and launch load. Use selector durations for the paired cost. Report Cargo time, lock wait and runner wall time from their own records. The card digests and raw logs stay in private evidence.
+Use the two launch records and runner logs together. Check that both runs are warm and account for every selected name. Compare the observed adapter, driver, filesystem and launch load. If a runner summary reports the adapter as `unreported`, read the app's `*-launch.stdout` records in that side's evidence directory. Use selector durations for the paired cost. Report Cargo time, lock wait and runner wall time from their own records. The card digests and raw logs stay in private evidence.
 
 ## Measuring the parallel tail
 
