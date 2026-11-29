@@ -14,7 +14,7 @@ Hosted Rust checks run on every PR, including an internal ticket PR. Keep the pr
 
 Use the [native suite reuse conditions](parallel-work.md#builds) for matching fingerprints, cards, renderer and environment, and the [narrow wording-follow-up procedure](../../.claude/skills/implement-spec/SKILL.md#small-follow-up) where it applies. Recompare evidence when the candidate changes. Keep a failed delivery pending, reproduce the failed selector, isolate the change, review the fix and verify the replacement head.
 
-A complete warm run above 20 minutes on the owner's RTX 2080 Ti triggers inspection of ranked durations and gate frequency under `EVID-8`. The run still counts as correctness evidence when it passes. Material decision delay can trigger inspection earlier. For comparisons such as [#316](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/316), keep the hardware, cards, renderer, worker settings, target warmth and evidence filesystem comparable. Record the filesystem with `df -T` and host load at launch. Distinguish lock or queue wait, build time, runner time, focused-test time and observed decision delay. Use the [paired timing recipe](#paired-focused-timings) for selected cases.
+A complete warm run above 20 minutes on the owner's RTX 2080 Ti triggers inspection of ranked durations and gate frequency under `EVID-8`. The run still counts as correctness evidence when it passes. Material decision delay can trigger inspection earlier. For comparisons such as [#316](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/316), keep the hardware, cards, renderer, worker settings, target warmth and evidence filesystem comparable. Record the filesystem with `df -T` and host load at launch. Distinguish lock or queue wait, build time, runner time, focused-test time and observed decision delay. Use the [paired timing script](#paired-focused-timings) for selected cases.
 
 ## Before Vulkan
 
@@ -32,7 +32,7 @@ When a briefing infers several choices from board state, play a qualifying posit
 
 ## Evidence for exact review
 
-Run a new or changed native regression alone with `scripts/heavy scripts/native --test-threads=1 --exact MODULE::TEST` before the broader focused selectors. Give each launch probe its own socket. For a new held-client assertion, inspect the field in an actual retained reply before relying on its JSON path.
+Run a new or changed native regression alone with `scripts/heavy scripts/native --test-threads=1 --exact MODULE::TEST` before the broader focused selectors. Read the table from the reply of the request that settled it: every full seat reply carries the whole observation and table, so an `observe` after a `settle` only repeats a request (#314). Give each launch probe its own socket. For a new held-client assertion, inspect the field in an actual retained reply before relying on its JSON path.
 
 Before exact review, link an executed run in the ticket handoff for each procedure and player route the ticket requires. For a route that commits a decision, show the submission and the resulting player observation. Include reopening when the ticket requires it. Identify which positions come from play and which were prepared for a rule case.
 
@@ -167,64 +167,9 @@ CUBA_NATIVE_SOFTWARE_VULKAN=1 \
 
 ## Paired focused timings
 
-Run this from the clean candidate with its own warmable Cargo target. Set `CUBA_TIMING_BASE_CHECKOUT` to a clean checkout of the fixed point, `CUBA_TIMING_BASE_TARGET` and `CUBA_TIMING_CANDIDATE_TARGET` to their separate target directories, and `CUBA_TEST_CARDS` to the verified private card directory. Replace the example selector with the exact selectors to compare. This example uses one app worker on the owner's NVIDIA Vulkan host.
+Run `scripts/native-pair SELECTOR...` from the clean candidate with its own warmable Cargo target. Set `CUBA_TIMING_BASE_CHECKOUT` to a clean checkout of the fixed point, `CUBA_TIMING_BASE_TARGET` and `CUBA_TIMING_CANDIDATE_TARGET` to their separate target directories, and `CUBA_TEST_CARDS` to the verified private card directory. It is written for the owner's NVIDIA Vulkan host: it sets `WGPU_BACKEND=vulkan` and records `nvidia-smi`. It warms each side, then runs the selectors with one app worker on the base and then the candidate, and refuses a dirty or moved checkout. Each side's directory under the printed `native-pair.*` evidence keeps `warm.log`, `launch.log`, `run.log`, `cards.sha256` and `composition.tsv`.
 
-```bash
-(
-  set -euo pipefail
-  selectors=(newspaper::native_an_edition_opens_while_a_hover_dwells)
-  candidate=$(git rev-parse --show-toplevel)
-  base=$(realpath -- "${CUBA_TIMING_BASE_CHECKOUT:?set the base checkout}")
-  base_target=$(realpath -m -- "${CUBA_TIMING_BASE_TARGET:?set the base target}")
-  candidate_target=$(realpath -m -- "${CUBA_TIMING_CANDIDATE_TARGET:?set the candidate target}")
-  cards=$(realpath -- "${CUBA_TEST_CARDS:?set the verified card directory}")
-  export CUBA_TEST_CARDS=$cards WGPU_BACKEND=vulkan
-  [[ -d $cards && $base != "$candidate" && $base_target != "$candidate_target" ]]
-  main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
-  mkdir -p -- "$main/local/verification"
-  pair=$(mktemp -d -- "$main/local/verification/native-pair.XXXXXX")
-  printf 'Timing evidence %s\n' "$pair"
-
-  measure() (
-    cd -- "$1"
-    export CARGO_TARGET_DIR=$2 CUBA_NATIVE_EVIDENCE=$3
-    shift 3
-    changes=$(git status --porcelain --untracked-files=normal)
-    [[ -z $changes ]]
-    revision=$(git rev-parse --verify HEAD)
-    mkdir -p -- "$CUBA_NATIVE_EVIDENCE"
-    scripts/heavy scripts/native --list --exact "$@" > "$CUBA_NATIVE_EVIDENCE/warm.log" 2>&1
-    scripts/heavy bash -euo pipefail -c '
-      revision=$1
-      shift
-      changes=$(git status --porcelain --untracked-files=normal)
-      [[ $(git rev-parse HEAD) == "$revision" && -z $changes ]]
-      {
-        printf "revision: %s\n" "$revision"
-        printf "selector: %s\n" "$@"
-        scripts/native --inputs
-        date -Iseconds
-        cat /proc/loadavg
-        df -T "$CARGO_TARGET_DIR" "$CUBA_NATIVE_EVIDENCE"
-        nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
-      } > "$CUBA_NATIVE_EVIDENCE/launch.log"
-      (cd -- "$CUBA_TEST_CARDS"
-       find -L . -maxdepth 1 -type f -print0 | sort -z | xargs -0r sha256sum) \
-        > "$CUBA_NATIVE_EVIDENCE/cards.sha256"
-      test -s "$CUBA_NATIVE_EVIDENCE/cards.sha256"
-      scripts/native --test-threads=1 --exact "$@"
-      changes=$(git status --porcelain --untracked-files=normal)
-      [[ $(git rev-parse HEAD) == "$revision" && -z $changes ]]
-    ' bash "$revision" "$@" > "$CUBA_NATIVE_EVIDENCE/run.log" 2>&1
-  )
-
-  measure "$base" "$base_target" "$pair/base" "${selectors[@]}"
-  measure "$candidate" "$candidate_target" "$pair/candidate" "${selectors[@]}"
-  test -s "$pair/base/launch.log"
-  test -s "$pair/candidate/launch.log"
-  cmp "$pair/base/cards.sha256" "$pair/candidate/cards.sha256"
-)
-```
+`scripts/native-composition EVIDENCE_DIR...` prints that table for any native evidence: one row per test root with its launches and seat requests by operation. Use it to see what a slow regression spends its time on before deciding what to shorten.
 
 Use the two launch records and runner logs together. Check that both runs are warm and account for every selected name. Compare the observed adapter, driver, filesystem and launch load. If a runner summary reports the adapter as `unreported`, read the app's `*-launch.stdout` records in that side's evidence directory. Use selector durations for the paired cost. Report Cargo time, lock wait and runner wall time from their own records. The card digests and raw logs stay in private evidence.
 
