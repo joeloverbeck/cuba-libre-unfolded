@@ -83,5 +83,7 @@ if [[ ! -d $target ]]; then
 fi
 printf '%s\n' "$checkout" > "$stamp"
 
+# The command and everything it starts run in this scope with the lock (`scripts/native`).
+export CUBA_HEAVY_SCOPE=1
 exec "$@"
 }
