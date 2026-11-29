@@ -420,6 +420,10 @@ BASH
       printf 'native shards (%s): expected exit %s, got %s\n' "$case_name" "$expected" "$actual" >&2
       return 1
     fi
+    if ((expected != 0)) && grep -Fxq 'All three native shards passed.' "$run/run.log"; then
+      printf 'native shards (%s): unsuccessful run reported a full pass\n' "$case_name" >&2
+      return 1
+    fi
     case $case_name in
       invalid-cards)
         [[ ! -e $run/shard-1 ]]
@@ -428,7 +432,6 @@ BASH
       interrupted-admission)
         [[ ! -e $run/shard-1 ]]
         grep -Fxq 'native shards: interrupted (SIGTERM)' "$run/run.log"
-        ! grep -Fxq 'All three native shards passed.' "$run/run.log"
         ;;
       *)
         [[ $(<"$run/shard-1/exit") == 0 && $(<"$run/shard-2/exit") == "$expected" && -f $run/shard-2/run.log ]]
@@ -437,7 +440,6 @@ BASH
           grep -Fxq 'All three native shards passed.' "$run/run.log"
         else
           [[ ! -e $run/shard-3 ]]
-          ! grep -Fxq 'All three native shards passed.' "$run/run.log"
         fi
         ;;
     esac
