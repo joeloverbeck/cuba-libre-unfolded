@@ -450,6 +450,7 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
         .unwrap_or_else(|| PathBuf::from("local/verification/issue-216"));
     fs::create_dir_all(&evidence).unwrap();
     let evidence = evidence.canonicalize().unwrap();
+    let mut assault_handoff = None;
     for (assault, agent) in [(false, false), (true, true), (true, false)] {
         let name = match (assault, agent) {
             (true, true) => "after-assault-",
@@ -470,32 +471,43 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
             step: 0,
         };
         eprintln!("Syndicate Pass evidence: {}", app.root.display());
-        if assault {
-            super::assault::fund_santiago(&app.save, 4);
-        } else {
-            finish_event(&app.save, "unshaded");
-        }
-        app.launch_size("3840x2160");
-        if assault {
-            for action in ["event:shaded", "resolve-shaded"] {
+        match (assault, agent) {
+            (false, _) => {
+                finish_event(&app.save, "unshaded");
+                app.launch_as_is("3840x2160");
+                app.choose("advance-card");
                 let revision = app.revision();
-                app.activate(&format!("option:{action}"), revision);
-                app.choose(action);
+                app.activate("option:government:pass", revision);
+                app.choose("government:pass");
             }
-        }
-        app.choose("advance-card");
-        if assault {
-            let revision = app.revision();
-            app.activate("option:government:assault", revision);
-            app.choose("government:assault");
-            app.choose("assault:havana:syndicate");
-            let revision = app.revision();
-            app.activate("option:end-assault", revision);
-            app.choose("end-assault");
-        } else {
-            let revision = app.revision();
-            app.activate("option:government:pass", revision);
-            app.choose("government:pass");
+            (true, true) => {
+                super::assault::fund_santiago(&app.save, 4);
+                app.launch_as_is("3840x2160");
+                for action in ["event:shaded", "resolve-shaded"] {
+                    let revision = app.revision();
+                    app.activate(&format!("option:{action}"), revision);
+                    app.choose(action);
+                }
+                app.choose("advance-card");
+                let revision = app.revision();
+                app.activate("option:government:assault", revision);
+                app.choose("government:assault");
+                app.choose("assault:havana:syndicate");
+                let revision = app.revision();
+                app.activate("option:end-assault", revision);
+                app.choose("end-assault");
+                assault_handoff = Some((
+                    fs::read(&app.save).unwrap(),
+                    fs::read(previous_path(&app.save)).unwrap(),
+                ));
+            }
+            (true, false) => {
+                // The real client route already played this same Government Assault.
+                let (save, prior) = assault_handoff.as_ref().expect("played Assault handoff");
+                fs::write(&app.save, save).unwrap();
+                fs::write(previous_path(&app.save), prior).unwrap();
+                app.launch_as_is("3840x2160");
+            }
         }
         let before = app.observe()["observation"].clone();
         let revision = before["revision"].as_u64().unwrap();

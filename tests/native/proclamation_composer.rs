@@ -148,11 +148,14 @@ fn native_human_composes_a_proclamation_for_the_selected_faction() {
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; checks human publication and the real faction client"]
 fn native_human_publication_preserves_the_pending_havana_request() {
-    use super::{construct::choose_row, construct_transfers::underfunded_handoff, faction_seats};
+    use super::{
+        construct::choose_row, construct_transfers::prepare_underfunded_handoff, faction_seats,
+    };
     use faction_seats::{DIRECTORIO, SYNDICATE};
 
     let mut app = super::available_forces::unlaunched("havana-compose-", "issue-230");
-    underfunded_handoff(&mut app);
+    prepare_underfunded_handoff(&app.save);
+    app.launch_as_is("3840x2160");
     let directorio = app.seat_agent(DIRECTORIO, "directorio");
     choose_row(&mut app, "syndicate:limited-operation");
     choose_row(&mut app, "transfer");

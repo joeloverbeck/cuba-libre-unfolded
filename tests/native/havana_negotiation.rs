@@ -1,6 +1,9 @@
 use super::{
     construct::choose_row,
-    construct_transfers::{havana_casino, launch_recovered, published, underfunded_handoff},
+    construct_transfers::{
+        havana_casino, launch_recovered, prepare_underfunded_handoff, published,
+        underfunded_handoff,
+    },
     faction_seats::{DIRECTORIO, GOVERNMENT, M26, SYNDICATE, holding, seat},
     proclamation_composer::type_text,
     *,
@@ -168,7 +171,8 @@ fn native_havana_numeric_request_and_public_bargain() {
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; exercises a live editor and held Havana choice"]
 fn native_havana_draft_resumes_after_consecutive_proclamations() {
     let mut app = super::available_forces::unlaunched("havana-draft-", "issue-233");
-    underfunded_handoff(&mut app);
+    prepare_underfunded_handoff(&app.save);
+    app.launch_as_is("3840x2160");
     ask_for_two(&mut app);
     let m26 = app.seat_agent(M26, "26july");
     let directorio = app.seat_agent(DIRECTORIO, "directorio");

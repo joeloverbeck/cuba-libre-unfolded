@@ -1071,6 +1071,26 @@ pub(super) fn underfunded_handoff(app: &mut Native) {
     close_havana_with_assault(app);
 }
 
+/// The same start as the live Havana negotiation, for tests of the composer.
+pub(super) fn prepare_underfunded_handoff(save: &Path) {
+    super::assault::fund_santiago(save, 0);
+    let mut session = cuba_libre_unfolded::save::Session::open(save, None).unwrap();
+    submit_setup(
+        &mut session,
+        &[
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:assault",
+            "transfer",
+            "ask:3:12",
+            "authorize:12",
+            "assault:havana:syndicate",
+            "end-assault",
+        ],
+    );
+}
+
 fn close_havana_with_assault(app: &mut Native) {
     choose_row(app, "government:assault");
     choose_row(app, "transfer");
