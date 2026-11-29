@@ -31,7 +31,7 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
 - **Native suite.** `CUBA_TEST_CARDS=… scripts/heavy scripts/native` runs four apps at once. Before the full suite, use `df -h` on the volumes that hold the Cargo target and native evidence. Allow for build growth and captures, and use **Disk** above to reclaim inactive targets within the recorded cleanup scope if space is tight. Build first because a foreground command counts lock wait and compilation toward its 10-minute cap.
   For a full serial run use the [detached shard launcher](#detached-native-shards). To retry an interrupted shard, retain its log and run `scripts/heavy scripts/native --test-threads=1 --shard K/3` in a fresh session with the same inputs.
   The 102 regressions at `52b321a` took 22m 32s of serial runner time on an NVIDIA GeForce RTX 2080 Ti (Vulkan), excluding lock waits. A passing unfiltered run or all three passing shards with the same `suite inputs: <hash>` record cover that fingerprint. Compare the record with `scripts/native --inputs` in a later checkout. The command exits unsuccessfully when changed suite files prevent a fingerprint. A changed card, renderer or environment needs a new run.
-- **Capture timeout.** Retain the failed capture's seat reply and rerun the named regression at the same revision with `--test-threads=1 --exact NAME`. If it passes, use all three serial shards for full-suite evidence. Start serial on a machine that previously timed out under comparable capture conditions. [#252](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/252#issuecomment-7226100633) records the four-app timeout and serial result.
+- **Capture timeout.** Follow the [serial diagnosis and fallback](#serial-diagnosis-and-fallback).
 - **Native memory.** Four apps together took up to 5.6 GiB of anonymous memory, under the scope's 6 GiB (#190), and each takes up to 1.8 GB of graphics memory (#187). Figures go here: a changed byte of any file the suite inputs hash, such as a comment of `scripts/native`, voids earlier passes.
 - **Waiting for a quiet machine.** Before a timed native run, the script that waits for other sessions' builds to end prints the load and what holds it each minute, and the agent says what it waits for.
 - **Native evidence.** From a worktree, `scripts/native` writes to `<main checkout>/local/verification/native/<branch>/<revision>-<time>-<suffix>/`, or `<revision>-dirty-<time>-<suffix>/` from a tree that differs from the revision, and prints that path. Anything else a worktree keeps under its own `local/` is deleted with it: move it out before `git worktree remove`.
@@ -99,19 +99,25 @@ Identify the run by checkout and start time in `start`. With `run` set to that f
 
 ### Detached native shards
 
-From the candidate checkout, set `CUBA_TEST_CARDS` as in the [native test guide](native-tests.md) and start the detached sequence.
+From the candidate checkout, set `CUBA_TEST_CARDS` as in the [native test guide](native-tests.md) and start the detached sequence. With no option, each shard uses one app worker.
 
 ```bash
 scripts/native-shards
 ```
 
-The launcher prints the service name and evidence directory. Before any shard starts, the service uses the app's read-only asset admission on the selected cards and Atlas assets. An admission refusal names the failed input in the top-level `run.log` and ends the run. The service runs one `scripts/heavy` scope per shard and stops at the first failure or changed revision or suite inputs. Each shard gets a `run.log` when it starts and an `exit` when it finishes. The top-level `run.log` names the pinned revision and fingerprint, and the top-level `exit` records the sequence's result, including cancellation during a shard.
+Select two app workers explicitly. Keep this mode opt-in until it is confirmed under ordinary load on a different delivery. Both modes run the shards in sequence and the library harness serially in shard 1.
+
+```bash
+scripts/native-shards --test-threads=2
+```
+
+The launcher prints the service name and evidence directory. Before any shard starts, the service uses the app's read-only asset admission on the selected cards and Atlas assets. An admission refusal names the failed input in the top-level `run.log` and ends the run. The service runs one `scripts/heavy` scope per shard and stops at the first failure or changed revision or suite inputs. Each shard gets a `run.log` when it starts and an `exit` when it finishes or is interrupted. The top-level `run.log` gives the pinned revision, fingerprint and requested worker count. Once the runner creates its timing directory, the shard log points to it. The runner's summary records the app and library worker settings.
 
 Check a detached run from a new shell using the evidence directory printed at launch.
 
 ```bash
 run=/path/to/native-shards.XXXXXX
-sed -n '1,2p; /^native regressions: shard /p' "$run/run.log"
+sed -n '1,3p; /^native regressions: shard /p' "$run/run.log"
 if [[ -f $run/exit ]]; then
   printf 'Exit %s\n' "$(<"$run/exit")"
 else
@@ -119,11 +125,27 @@ else
 fi
 ```
 
-Exit 0 records a complete pass. For a nonzero exit, open the top-level log. If it names a shard log, open the last one it names. If the service has ended and the exit record is absent, inspect `journalctl --user -u SERVICE`.
+Exit 0 records a complete pass. The runner checks that each shard's selected app names appear exactly once as passing in its app log, with the same check for the library harness in shard 1. The launcher then requires matching revision, fingerprint, worker settings and a passing record from each shard. For a nonzero exit, open the top-level log and the last shard log it names. If the service has ended and the exit record is absent, inspect `journalctl --user -u SERVICE` and treat the run as unverified.
 
 Evidence stays under the main checkout's `local/verification/native-shards/`. Set `CUBA_NATIVE_EVIDENCE` to choose another parent for the new run directory. The launcher preserves the shell's settings for `CARGO_TARGET_DIR`, `CARGO_HOME`, `RUSTUP_HOME`, `WGPU_BACKEND`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` and `CUBA_NATIVE_SOFTWARE_VULKAN`, including unset values.
 
-To cancel, stop the printed service with `systemctl --user stop SERVICE` and retain the interrupted shard's log. On a checkout dedicated to this run, use `scripts/heavy --stop` to end the remaining scope. It stops every heavy command in that checkout. On a shared checkout, identify the shard's scope and stop it with `systemctl --user stop SCOPE`.
+To cancel, stop the printed service with `systemctl --user stop SERVICE` and retain the top-level log and any shard logs. On a checkout dedicated to this run, use `scripts/heavy --stop` to end any remaining scope. It stops every heavy command in that checkout. On a shared checkout, identify the scope for admission or the shard and stop it with `systemctl --user stop SCOPE`.
+
+### Serial diagnosis and fallback
+
+On a capture timeout or missing selector, keep the failed run, including the harness logs and any retained seat replies. From the same candidate, confirm the exact name with `scripts/heavy scripts/native --list` and set `name` to that selector. Keep the exact rerun's console output and exit status so an early refusal leaves a record even before the harness creates logs.
+
+```bash
+main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+mkdir -p -- "$main/local/verification"
+diagnosis=$(mktemp -d -- "$main/local/verification/native-diagnosis.XXXXXX")
+status=0
+CUBA_NATIVE_EVIDENCE="$diagnosis" scripts/heavy scripts/native --test-threads=1 --exact "$name" \
+  >"$diagnosis/run.log" 2>&1 || status=$?
+printf '%s\n' "$status" >"$diagnosis/exit"
+```
+
+For complete fallback evidence, start a fresh `scripts/native-shards` sequence with the same revision, cards and renderer. Report it separately from the two-worker attempt. Start serial when the machine previously timed out under comparable capture conditions. [#252](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/252#issuecomment-7226100633)
 
 ## Art editors and Blender
 
