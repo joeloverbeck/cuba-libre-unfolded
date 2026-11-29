@@ -105,12 +105,13 @@ From the candidate checkout, set `CUBA_TEST_CARDS` as in the [native test guide]
 If the installed set is missing a required card, use `cuba-tools prepare-play` with your private source to prepare a fresh verification copy. Set `card_source` to that source as described in the [launch guide](../../README.md#build-and-launch).
 
 ```bash
-main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
-mkdir -p -- "$main/local/verification"
-card_data=$(mktemp -d -- "$main/local/verification/native-cards.XXXXXX")
-scripts/heavy cargo run --locked --features tabletop --quiet --bin cuba-tools -- \
-  prepare-play "$card_data" "$card_source"
-export CUBA_TEST_CARDS="$card_data/cards"
+git_common=$(git rev-parse --path-format=absolute --git-common-dir) &&
+  verification="$(dirname -- "$git_common")/local/verification" &&
+  mkdir -p -- "$verification" &&
+  card_data=$(mktemp -d -- "$verification/native-cards.XXXXXX") &&
+  scripts/heavy cargo run --locked --features tabletop --quiet --bin cuba-tools -- \
+    prepare-play "$card_data" "$card_source" &&
+  export CUBA_TEST_CARDS="$card_data/cards"
 ```
 
 ```bash
@@ -139,7 +140,7 @@ fi
 
 Exit 0 records a complete pass. The runner checks that each shard's selected app names appear exactly once as passing in its app log, with the same check for the library harness in shard 1. The launcher then requires matching revision, fingerprint, worker settings and a passing record from each shard. For a nonzero exit, open the top-level log and the last shard log it names. If the service has ended and the exit record is absent, inspect `journalctl --user -u SERVICE` and treat the run as unverified.
 
-To receive shard transitions as they happen, run this observer as a background command in a client that reports command completion. Set `run` to the evidence directory printed at launch. The service owns the run, so the observer can attach after launch or read back a completed result.
+To receive shard transitions as they happen, run this observer as a long-lived background command in a client that reports command completion. Set `run` to the evidence directory printed at launch. The service owns the run, so the observer can attach after launch or read back a completed result.
 
 ```bash
 (
@@ -147,7 +148,9 @@ To receive shard transitions as they happen, run this observer as a background c
   service="${run##*/}.service"
   if pid=$(systemctl --user show "$service" --property=MainPID --value 2>/dev/null) &&
     [[ $pid =~ ^[1-9][0-9]*$ ]]; then
-    tail --lines=+1 --follow=name --retry --pid="$pid" "$run/run.log"
+    if ! tail --lines=+1 --follow=name --retry --pid="$pid" "$run/run.log"; then
+      printf 'Log observation ended early. Checking the retained result.\n' >&2
+    fi
   elif [[ -f $run/run.log ]]; then
     cat -- "$run/run.log"
   fi
