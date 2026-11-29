@@ -24,6 +24,11 @@ if [[ ${1:-} == --run && $# == 4 ]]; then
     fi
   }
 
+  check_checkout
+  scripts/heavy cargo run --locked --features tabletop --quiet --bin cuba-tools -- \
+    check-native-assets "$CUBA_TEST_CARDS"
+  echo 'Native asset admission passed.'
+
   for shard in 1 2 3; do
     check_checkout
     evidence="$run/shard-$shard"

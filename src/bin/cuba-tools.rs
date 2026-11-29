@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, anyhow, bail};
 use cuba_libre_unfolded::{
-    assets::prepare_play_cards,
+    assets::{inspect, prepare_play_cards},
     player_folders::{CLIENT, Places},
     seat_brief::BriefWriter,
     seat_wait,
@@ -19,6 +19,7 @@ const USAGE: &str = "Usage: cuba-tools seat [--brief] SOCKET [JSON_REQUEST ...]
        cuba-tools seat-wait SOCKET [--timeout SECONDS]
        cuba-tools player-folders
        cuba-tools prepare-play DATA_DIRECTORY [CARD_SOURCE]
+       cuba-tools check-native-assets CARD_DIRECTORY
        cuba-tools play-save SAVE_DIRECTORY [EXPLICIT_SAVE]
        cuba-tools session-costs FILE
 
@@ -30,6 +31,8 @@ seat-wait: keeps a held seat's windowless table running, so that agent sessions 
 player-folders: writes the folders an agent player's sessions run in, one for Claude Code and one for Codex, and installs their client, the cuba-player beside this program. Refuses, and names, any file it did not write.
 
 prepare-play: checks the installed private cards and installs missing verified copies from the configured source. Supplying CARD_SOURCE records that directory after successful preparation.
+
+check-native-assets: checks the selected cards and Atlas assets using the app's admission checks. Run from the checkout root.
 
 play-save: prints the default save path this build can use. With EXPLICIT_SAVE, checks that path and prints nothing on success. Creates no files.
 
@@ -204,6 +207,10 @@ fn run() -> Result<u8> {
         "player-folders" if args.is_empty() => player_folders(),
         "prepare-play" if (1..=2).contains(&args.len()) => {
             prepare_play_cards(Path::new(&args[0]), args.get(1).map(Path::new))?;
+            Ok(0)
+        }
+        "check-native-assets" if args.len() == 1 => {
+            inspect(Path::new("art/atlas"), Path::new(&args[0]))?;
             Ok(0)
         }
         "play-save" if (1..=2).contains(&args.len()) => {

@@ -152,6 +152,15 @@ timed "tests" cargo test --locked --features tabletop
 began=$SECONDS
 # Exercise focused native discovery in CI with the real libtest binaries.
 # Listing needs neither the private card faces nor a renderer.
+default_catalogue=$(awk -F '`' '/^- `native_[a-z0-9_]+`/ && !/ \(requires `occupancy-review`\)/ {print $2}' \
+  docs/agents/native-tests.md | sort)
+registered=$(scripts/native --list | sed -n 's/: test$//p' | sed 's/.*:://' | sort)
+if [[ $default_catalogue != "$registered" ]]; then
+  echo 'default native catalogue differs from registered selectors (< catalogue, > harnesses):' >&2
+  diff -u <(printf '%s\n' "$default_catalogue") <(printf '%s\n' "$registered") >&2 || true
+  exit 1
+fi
+echo "default native catalogue: $(wc -l <<<"$registered") selectors match both harnesses"
 native_case=rally::native_free_rally_can_choose_zero_in_a_qualifying_base_space
 library_case=tabletop::seat::tests::native_seat_skips_the_die_by_enter_space_or_a_click_on_the_tray
 scripts/native --list --exact "$native_case" "$library_case" >/dev/null
@@ -306,6 +315,14 @@ check_native_shards() (
   cp -- scripts/native-shards "$fixture/scripts/"
   cat > "$fixture/scripts/heavy" <<'BASH'
 #!/usr/bin/env bash
+if [[ $1 == cargo ]]; then
+  [[ $* == "cargo run --locked --features tabletop --quiet --bin cuba-tools -- check-native-assets $CUBA_TEST_CARDS" ]] || exit 1
+  if [[ $CUBA_SHARD_FIXTURE_MODE == invalid-cards ]]; then
+    echo 'Required private card missing or incompatible' >&2
+    exit 8
+  fi
+  exit 0
+fi
 exec "$@"
 BASH
   cat > "$fixture/scripts/native" <<'BASH'
@@ -338,7 +355,7 @@ BASH
       changed|incomplete) expected=1 ;;
     esac
     actual=0
-    CUBA_SHARD_FIXTURE_MODE="$case_name" "$fixture/scripts/native-shards" \
+    CUBA_TEST_CARDS="$fixture" CUBA_SHARD_FIXTURE_MODE="$case_name" "$fixture/scripts/native-shards" \
       --run "$run" "$revision" 'suite inputs: known' || actual=$?
     if [[ $actual != "$expected" || $(cat "$run/exit") != "$expected" ||
       $(cat "$run/shard-1/exit") != 0 || $(cat "$run/shard-2/exit") != "$expected" ]]; then
@@ -352,7 +369,18 @@ BASH
       [[ ! -e $run/shard-3 ]]
     fi
   done
+  run="$fixture/invalid-cards"
+  mkdir -- "$run"
+  actual=0
+  CUBA_TEST_CARDS="$fixture" CUBA_SHARD_FIXTURE_MODE=invalid-cards "$fixture/scripts/native-shards" \
+    --run "$run" "$revision" 'suite inputs: known' || actual=$?
+  if [[ $actual != 8 || $(cat "$run/exit") != 8 || -e $run/shard-1 ]] ||
+    ! grep -Fq 'Required private card missing or incompatible' "$run/run.log"; then
+    cat "$run/run.log" >&2
+    echo 'native shards: incompatible card input must fail before the first shard' >&2
+    return 1
+  fi
 )
 check_native_shards
-echo 'native shards: stop on failure or missing matching evidence'
+echo 'native shards: stop on incompatible cards, failure or missing matching evidence'
 timings+=", native shards $((SECONDS - began)) s"

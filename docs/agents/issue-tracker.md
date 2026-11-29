@@ -34,6 +34,8 @@ Before merging a change to the README launch command, its implementation, or the
 
 ### Draft PR during final verification
 
+Use the [native delivery guide](native-tests.md#tickets-and-deliveries) to distinguish internal ticket evidence from the checks on a delivery to main.
+
 With publication authority covering a draft, once exact review, the live base check and local `scripts/check` pass, push the reviewed head to the draft PR. Start `scripts/wait-ci` for that head alongside required native verification. State the pending checks in the draft. Once all required evidence passes on the delivery SHA, update the PR body and mark it ready. If the head changes, review and verify the replacement head before marking it ready.
 
 ## Closing issues

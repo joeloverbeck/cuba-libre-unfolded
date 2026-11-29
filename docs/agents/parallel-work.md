@@ -47,7 +47,21 @@ From the candidate checkout, set `CUBA_TEST_CARDS` as in the [native test guide]
 scripts/native-shards
 ```
 
-The launcher prints the service name and evidence directory. The service runs one `scripts/heavy` scope per shard and stops at the first failure or changed revision or suite inputs. Each shard gets a `run.log` when it starts and an `exit` when it finishes. The top-level `run.log` names the pinned revision and fingerprint, and the top-level `exit` records the sequence's result, including cancellation during a shard. If the service ends without a top-level `exit`, inspect `journalctl --user -u SERVICE`.
+The launcher prints the service name and evidence directory. Before any shard starts, the service uses the app's read-only asset admission on the selected cards and Atlas assets. An admission refusal names the failed input in the top-level `run.log` and ends the run. The service runs one `scripts/heavy` scope per shard and stops at the first failure or changed revision or suite inputs. Each shard gets a `run.log` when it starts and an `exit` when it finishes. The top-level `run.log` names the pinned revision and fingerprint, and the top-level `exit` records the sequence's result, including cancellation during a shard.
+
+Check a detached run from a new shell using the evidence directory printed at launch.
+
+```bash
+run=/path/to/native-shards.XXXXXX
+sed -n '1,2p; /^native regressions: shard /p' "$run/run.log"
+if [[ -f $run/exit ]]; then
+  printf 'Exit %s\n' "$(<"$run/exit")"
+else
+  systemctl --user is-active "${run##*/}.service"
+fi
+```
+
+Exit 0 records a complete pass. For a nonzero exit, open the top-level log and the last shard log it names. If the service has ended and the exit record is absent, inspect `journalctl --user -u SERVICE`.
 
 Evidence stays under the main checkout's `local/verification/native-shards/`. Set `CUBA_NATIVE_EVIDENCE` to choose another parent for the new run directory. The launcher preserves the shell's settings for `CARGO_TARGET_DIR`, `CARGO_HOME`, `RUSTUP_HOME`, `WGPU_BACKEND`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` and `CUBA_NATIVE_SOFTWARE_VULKAN`, including unset values.
 

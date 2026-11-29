@@ -33,6 +33,10 @@ Development agents must be able to launch the real application through its suppo
 
 Before requesting a human playtest, perform the feasible agent-seat checks, inspect the images, and report the specific remaining human judgment and why the seat cannot establish it. Do not transfer routine functional or visual verification to the owner because it is easier than using the seat. Human attention is reserved for actual taste, enjoyment, physical-input comfort, and evidence that genuinely requires the owner. Automated screenshots and interactions still do not claim that the owner accepted the experience. If the seat cannot reach a feature, address that verification-path gap within the selected work rather than treating the owner as the default test driver.
 
+## Native verification scope
+
+Under `EVID-3` and `EVID-8`, verify through the least expensive interface that exposes the failure. Internal ticket handoffs follow their affected paths. The reviewed native-changing delivery to main carries the complete hardware check. The [native delivery guide](../agents/native-tests.md#tickets-and-deliveries) defines both handoffs and the evidence each consumes. This specialization follows [#308](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/308).
+
 ## Accepted EVID-6 waiver
 
 The existing mudsong/shared-library waiver ends when a consumer outside the three existing games arrives. It does not automatically cover Cuba Libre. On 2026-11-14 the owner explicitly accepted the following bounded extension under `ADOPT-2`:

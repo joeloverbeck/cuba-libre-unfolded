@@ -1,5 +1,21 @@
 # Native regressions
 
+## Tickets and deliveries
+
+Choose the cheapest interface that can expose the failure. A permanent native regression names the failure in the running game that it protects against. Keep a representative player route for each distinct interaction. Prepare additional positions through legal same-build decisions when the lead-up only supplies setup. Retain live input, clocks, restarts, client handoffs and captures wherever the claim depends on them.
+
+| Handoff | Checks and record |
+|---|---|
+| Reviewed child to its spec's integration branch | Run the affected Rust selectors and the focused native routes the ticket needs. Record the revision, selector, result and required observation, capture or reopen in the ticket handoff. Run earlier full verification if the ticket calls for it or a high-risk harness change requires it. |
+| Standalone native-changing PR to main | Run `scripts/heavy scripts/check`, the required hosted Rust check and a full private-card hardware suite on the reviewed delivery head. Record the native evidence in the PR. |
+| Reviewed native-changing integration branch to main | Run the same delivery checks on the reviewed integration head. The PR links the child handoffs and records the complete hardware result. |
+
+Hosted Rust checks run on every PR, including an internal ticket PR.
+
+Use the [native suite reuse conditions](parallel-work.md#builds) for matching fingerprints, cards, renderer and environment, and the implementation skill's narrow wording-follow-up procedure where it applies. Recompare evidence when the candidate changes. Keep a failed delivery pending, reproduce the failed selector, isolate the change, review the fix and verify the replacement head.
+
+A complete warm run above 20 minutes on the owner's RTX 2080 Ti triggers inspection of ranked durations and gate frequency under `EVID-8`. The run still counts as correctness evidence when it passes. Material decision delay can trigger inspection earlier. For comparisons such as [#316](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/316), keep the hardware, cards, renderer, worker settings, target warmth and evidence filesystem comparable. Record the filesystem with `df -T` and host load at launch. Distinguish lock or queue wait, build time, runner time, focused-test time and observed decision delay.
+
 ## Before Vulkan
 
 Run affected integration selectors when changing a report article, choice family, or faction-view field. Use `scripts/heavy cargo test --locked --test integration <selector>` with one selector per command. Keep the full `scripts/check` in the ticket's final checks.
@@ -176,7 +192,7 @@ Use the trace to identify the last app tests and the observed gap between their 
 
 The [seat reference](seat.md) has the seat's requests, its component ids, what the table reports and how to judge a capture on the owner's display.
 
-- `native_economic_center_review_opens_without_a_save` (#267) checks the read-only Factory EC at 3840×2160. It verifies eight force groups, Sabotage's drawn marker and supply hover, refusal of a save argument, close zoom and Home return. Use `scripts/heavy cargo test --locked --features occupancy-review --test native occupancy_review::native_economic_center_review_opens_without_a_save -- --ignored --exact` with `CUBA_TEST_CARDS`. Evidence goes to `local/verification/issue-267/` unless `CUBA_NATIVE_EVIDENCE` names another directory.
+- `native_economic_center_review_opens_without_a_save` (requires `occupancy-review`) (#267) checks the read-only Factory EC at 3840×2160. It verifies eight force groups, Sabotage's drawn marker and supply hover, refusal of a save argument, close zoom and Home return. Use `scripts/heavy cargo test --locked --features occupancy-review --test native occupancy_review::native_economic_center_review_opens_without_a_save -- --ignored --exact` with `CUBA_TEST_CARDS`. Evidence goes to `local/verification/issue-267/` unless `CUBA_NATIVE_EVIDENCE` names another directory.
 
 - `native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement` (#243) removes Oriente's only qualifying piece, compares the refreshed map and client choices, and plays Resource requests during Directorio's placement decision. It verifies the held placement hint while human 26July can choose a transfer. It covers a saved giver request, authorization, refusal and factual editions at 3840×2160. Evidence goes to `local/verification/issue-243/` when run directly.
 
@@ -237,7 +253,7 @@ The [seat reference](seat.md) has the seat's requests, its component ids, what t
   - The prepared scenario shows 20 of 20, the marker at rest; its image on four edges and its texts on left, top and right lie within 2 px of the main view's record, inside the `marker-supply` area and centred between `outside-influence` and `standings`.
   - During Terror, a Terror popover pinned on Santiago, then on Oriente, leaves the number as it is; committing each Terror shows one fewer, 19 then 18 (R 3.3.4).
 - `native_terror_leaves_the_supply_after_commit_and_reopens_settled` follows an ordinary Santiago preview and placement at 3840×2160. It checks the save, sees the bell leave the supply and arrive at Santiago, then reopens after a second placement in Oriente. [Terror marker travel](../../art/atlas/TERROR.md#travel)
-- `native_terror_travel_renders_stacked_arrivals_and_returns` uses the read-only occupancy fixture for an increase, partial return and last return. It checks the supply projection on the camera's first changed frame and reads the materials bound to the flying glTF. Launch it under `scripts/heavy` with `cargo test --locked --features occupancy-review --lib tabletop::seat::tests::native_terror_travel_renders_stacked_arrivals_and_returns -- --ignored --exact --nocapture` and `CUBA_TEST_CARDS` set. Its frames and observations go in `local/verification/issue-272/terror-renderer-*` unless `CUBA_NATIVE_EVIDENCE` sets a different directory.
+- `native_terror_travel_renders_stacked_arrivals_and_returns` (requires `occupancy-review`) uses the read-only occupancy fixture for an increase, partial return and last return. It checks the supply projection on the camera's first changed frame and reads the materials bound to the flying glTF. Launch it under `scripts/heavy` with `cargo test --locked --features occupancy-review --lib tabletop::seat::tests::native_terror_travel_renders_stacked_arrivals_and_returns -- --ignored --exact --nocapture` and `CUBA_TEST_CARDS` set. Its frames and observations go in `local/verification/issue-272/terror-renderer-*` unless `CUBA_NATIVE_EVIDENCE` sets a different directory.
 - `native_shaded_event_flips_into_empty_and_occupied_slots` (#270) checks the Shaded Event’s unchanged preview, the simultaneous turns in Santiago and Oriente, and the roundels before and after both land. Evidence goes to `local/verification/issue-270/`.
 - `native_havana_casino_closes_and_opens_with_both_faces` (#270) pays for the Havana Assault and Construct, checks both travelling faces and the settled roundels, and reopens the same-build save. Evidence goes to `local/verification/issue-270/`.
 - `native_santiago_terror_moves_the_committed_guerrilla` (#270) follows Santiago's Terror from the unchanged map preview through the travelling piece and its turn to the settled roundels and same-build reopen. Evidence goes to `local/verification/issue-270/`.
@@ -345,7 +361,7 @@ The [seat reference](seat.md) has the seat's requests, its component ids, what t
 - `native_rally_removing_the_last_base_closes_the_operation`: resumes a Rally after removing its last qualifying Base and refuses a stale placement. All three save evidence under `local/verification/issue-121/`.
 - `native_free_rally_without_a_base_finishes_the_event`: removes the Sierra Maestra Base during Terror before selecting 26July, then plays a separate Event selecting Directorio with no Base. Both runs preview and finish with an empty Rally effect, and reach card-end eligibility. Evidence goes to `local/verification/issue-120/`.
 
-The ignored native regressions need the selected card directory and a working renderer. `scripts/native` runs them all, those of `tests/native.rs` four apps at once ([parallel-work.md](parallel-work.md#builds), "Native suite") and then the in-process ones in the library serially, and passes extra arguments (a name filter, `--nocapture`) to both. `--test-threads=1` to `4` sets how many apps run at once. For a focused run, use this runner with a name filter. It checks each requested filter against the combined selection, including the effects of `--exact` and `--skip`. Use `scripts/heavy scripts/native --list` to find the fully qualified names without opening a seat.
+The ignored native regressions need the selected card directory and a working renderer. `scripts/native` runs the default `tabletop` selection, the app harness four apps at once ([parallel-work.md](parallel-work.md#builds), "Native suite") and then the library harness serially. Entries marked as requiring `occupancy-review` have separate opt-in commands above. `--test-threads=1` to `4` sets the number of app workers. For a focused run, give a name filter. The runner checks each filter against both harnesses, including `--exact` and `--skip`. Use `scripts/heavy scripts/native --list` to find the fully qualified default selectors without opening a seat.
 
 ```sh
 CUBA_TEST_CARDS="/path/to/cards" scripts/heavy scripts/native
