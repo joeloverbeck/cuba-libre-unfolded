@@ -66,6 +66,13 @@ if [[ ${1:-} == --inputs ]]; then
   printf 'suite inputs: %s\n' "$before"
   exit
 fi
+# Every other request builds the test binaries, `--help` and `--list` included, so it runs
+# in the heavy scope. `--inputs` stays above: the shard launcher reads it while a shard
+# holds the lock. CI checks run on their own machine, without a user systemd.
+if [[ -z ${CUBA_HEAVY_SCOPE:-} && -z ${CI:-} ]]; then
+  echo 'scripts/native: rerunning through scripts/heavy, the memory scope and lock for builds' >&2
+  exec scripts/heavy scripts/native "$@"
+fi
 
 echo "revision: $revision"
 changes=$(git status --porcelain --untracked-files=normal)

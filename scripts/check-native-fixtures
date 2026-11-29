@@ -90,7 +90,9 @@ for name in "${tests[@]}"; do
 done
 CARGO
   chmod +x "$scratch/bin/cargo"
-  export PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch/cards" CUBA_NATIVE_EVIDENCE="$scratch/runs"
+  # The fake Cargo stands in for a build in the heavy scope, so the runner stays in place.
+  export PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch/cards" CUBA_NATIVE_EVIDENCE="$scratch/runs" \
+    CUBA_HEAVY_SCOPE=1
   check_coverage() {
     local expected=$1
     shift
@@ -132,6 +134,53 @@ CARGO
 )
 check_native_inputs
 echo 'native inputs: check-only edits preserve the hash, real inputs invalidate it'
+
+# Outside a heavy scope the runner reruns itself through scripts/heavy before Cargo starts,
+# `--help` and `--list` included. `--inputs` answers in place.
+check_native_scope() (
+  local scratch fixture request
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  fixture=$scratch/checkout
+  git init --quiet --template= "$fixture"
+  mkdir -- "$fixture/scripts" "$scratch/bin"
+  cp -- scripts/native "$fixture/scripts/native"
+  cat > "$fixture/scripts/heavy" <<'BASH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$CUBA_FIXTURE_TRACE/heavy"
+CUBA_HEAVY_SCOPE=1 exec "$@"
+BASH
+  cat > "$scratch/bin/cargo" <<'BASH'
+#!/usr/bin/env bash
+printf '%s %s\n' "${CUBA_HEAVY_SCOPE:-unscoped}" "$*" >> "$CUBA_FIXTURE_TRACE/cargo"
+BASH
+  chmod +x -- "$fixture/scripts/native" "$fixture/scripts/heavy" "$scratch/bin/cargo"
+  git -C "$fixture" add -- scripts
+  git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
+    -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Runner'
+  for request in --help --list --inputs; do
+    rm -rf -- "$scratch/trace"
+    mkdir -- "$scratch/trace"
+    env -u CUBA_HEAVY_SCOPE -u CI PATH="$scratch/bin:$PATH" CUBA_FIXTURE_TRACE="$scratch/trace" \
+      "$fixture/scripts/native" "$request" > "$scratch/stdout" 2> "$scratch/stderr" || true
+    if [[ $request == --inputs ]]; then
+      if [[ -e $scratch/trace/heavy || -e $scratch/trace/cargo ]] ||
+        ! grep -q '^suite inputs: ' "$scratch/stdout"; then
+        echo 'native scope check: --inputs left its place or started Cargo' >&2
+        cat "$scratch/stdout" "$scratch/stderr" >&2
+        return 1
+      fi
+    elif [[ $(cat "$scratch/trace/heavy" 2>/dev/null) != "scripts/native $request" ]] ||
+      grep -qv '^1 ' "$scratch/trace/cargo" ||
+      ! grep -Fq 'rerunning through scripts/heavy' "$scratch/stderr"; then
+      echo "native scope check: $request ran Cargo outside the heavy scope" >&2
+      cat "$scratch/trace/"* "$scratch/stderr" >&2 2>/dev/null
+      return 1
+    fi
+  done
+)
+check_native_scope
+echo 'native scope: outside scripts/heavy the runner reruns itself there before Cargo starts'
 
 reject_false_pass() {
   local expected=$1 log=$2 case_name=$3
