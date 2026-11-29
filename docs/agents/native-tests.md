@@ -32,7 +32,7 @@ When a briefing infers several choices from board state, play a qualifying posit
 
 ## Evidence for exact review
 
-Run a new or changed native regression alone with `scripts/heavy scripts/native --test-threads=1 --exact MODULE::TEST` before the broader focused selectors. Read the table from the reply of the request that settled it: every full seat reply carries the whole observation and table, so an `observe` after a `settle` only repeats a request (#314). Give each launch probe its own socket. For a new held-client assertion, inspect the field in an actual retained reply before relying on its JSON path.
+Run a new or changed native regression alone with `scripts/heavy scripts/native --test-threads=1 --exact MODULE::TEST` before the broader focused selectors. Read the table from the reply of the request that settled it: every full seat reply carries the whole observation and table, so an `observe` after a `settle` only repeats a request (#314). The same holds for in-process replies in the library harness (#315). Give each launch probe its own socket. For a new held-client assertion, inspect the field in an actual retained reply before relying on its JSON path.
 
 Before exact review, link an executed run in the ticket handoff for each procedure and player route the ticket requires. For a route that commits a decision, show the submission and the resulting player observation. Include reopening when the ticket requires it. Identify which positions come from play and which were prepared for a rule case.
 
@@ -171,7 +171,7 @@ Run `scripts/native-pair SELECTOR...` from the clean candidate with its own warm
 
 `scripts/native-composition EVIDENCE_DIR...` prints that table for any native evidence: one row per test root with its launches and seat requests by operation. Use it to see what a slow regression spends its time on before deciding what to shorten.
 
-Use the two launch records and runner logs together. Check that both runs are warm and account for every selected name. Compare the observed adapter, driver, filesystem and launch load. If a runner summary reports the adapter as `unreported`, read the app's `*-launch.stdout` records in that side's evidence directory. Use selector durations for the paired cost. Report Cargo time, lock wait and runner wall time from their own records. The card digests and raw logs stay in private evidence.
+For each side the script then prints the revision, load at launch, observed adapters and each selector's duration, read from the harness logs. Quote those figures. Use the two launch records and runner logs together. Check that both runs are warm and account for every selected name. Compare the observed adapter, driver, filesystem and launch load. If a runner summary reports the adapter as `unreported`, read the app's `*-launch.stdout` records in that side's evidence directory. Use selector durations for the paired cost. Report Cargo time, lock wait and runner wall time from their own records. The card digests and raw logs stay in private evidence.
 
 ## Measuring the parallel tail
 

@@ -41,7 +41,7 @@ scripts/check
 
 It prints the checked revision and whether the working tree differs from it, then stops at the first failing check. CI runs the same command on every pull request, and `main` requires it to pass. A single focused command is only partial evidence. A commit hook runs the format check before each commit; enable it once per clone with `git config core.hooksPath .githooks`.
 
-Core tests need no private inputs or GPU. The ignored native regressions need the card directory and a working renderer. `scripts/native` runs the default selection, with up to four app tests at once, and checks that each requested name filter selects a regression. On a shared machine, run it in the memory scope that [parallel-work.md](docs/agents/parallel-work.md#builds) describes. See the [native regression catalogue](docs/agents/native-tests.md) for focused and opt-in runs.
+Core tests need no private inputs or GPU. The ignored native regressions need the card directory and a working renderer. `scripts/native` runs the default selection, with up to four app tests at once, and checks that each requested name filter selects a regression. It reruns itself in the memory scope and build lock that [parallel-work.md](docs/agents/parallel-work.md#builds) describes. See the [native regression catalogue](docs/agents/native-tests.md) for focused and opt-in runs.
 
 ```sh
 CUBA_TEST_CARDS="${XDG_DATA_HOME:-$HOME/.local/share}/cuba-libre-unfolded/cards" scripts/native

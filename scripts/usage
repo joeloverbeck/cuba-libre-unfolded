@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Prints the owner's remaining model usage for an activation batch: the Codex weekly meter,
+# from the newest Codex session log's last rate-limit record, and Claude's weekly use, where
+# the owner's status line writes it. Each reading names when it was taken.
+set -euo pipefail
+
+sessions=${CODEX_HOME:-$HOME/.codex}/sessions
+log=$(find "$sessions" -name '*.jsonl' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)
+reading=
+if [[ -n $log ]]; then
+  reading=$(grep -o '"rate_limits":{"limit_id":"codex"[^}]*"primary":{[^}]*}' -- "$log" | tail -1 || true)
+fi
+if [[ -n $reading ]]; then
+  used=$(jq -r '.rate_limits.primary.used_percent' <<<"{$reading}}")
+  window=$(jq -r '.rate_limits.primary.window_minutes' <<<"{$reading}}")
+  resets=$(jq -r '.rate_limits.primary.resets_at' <<<"{$reading}}")
+  printf 'Codex: %s%% of the %s-day window used, resets %s (read %s from %s)\n' \
+    "$used" "$((window / 1440))" "$(date -u -d "@$resets" '+%F %H:%MZ')" \
+    "$(date -u -r "$log" '+%F %H:%MZ')" "$log"
+else
+  echo "Codex: no rate-limit record under $sessions"
+fi
+
+claude=$HOME/.cache/claude-usage.json
+if [[ -f $claude ]]; then
+  jq -r '"Claude: \(.seven_day_used_percent)% of the 7-day window used (read \(.at))"' -- "$claude"
+else
+  echo "Claude: no reading; the status line writes $claude"
+fi

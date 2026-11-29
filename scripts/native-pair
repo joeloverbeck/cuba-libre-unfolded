@@ -70,7 +70,12 @@ test -s "$pair/candidate/launch.log"
 cmp "$pair/base/cards.sha256" "$pair/candidate/cards.sha256"
 for side in base candidate; do
   "$candidate/scripts/native-composition" "$pair/$side" > "$pair/$side/composition.tsv"
-  printf '== %s\n' "$side"
-  sed -nE 's/^test (.* <[0-9.]+s>)$/\1/p' "$pair/$side/run.log"
+  # The harness logs, because renderer output can split a console result line.
+  timing=$(sed -n 's/^timings: //p' "$pair/$side/run.log" | tail -1)
+  printf '== %s %s\n' "$side" "$(sed -n 's/^revision: //p' "$pair/$side/launch.log")"
+  printf 'load at launch: %s\n' \
+    "$(grep -Em1 '^[0-9.]+ [0-9.]+ [0-9.]+ [0-9]+/[0-9]+ ' "$pair/$side/launch.log" | cut -d' ' -f1-3)"
+  grep -h '^observed .* adapter: ' "$pair/$side/run.log" || true
+  cat -- "$timing"/app.log "$timing"/library.log 2>/dev/null || true
 done
 printf 'Compositions %s/{base,candidate}/composition.tsv\n' "$pair"
