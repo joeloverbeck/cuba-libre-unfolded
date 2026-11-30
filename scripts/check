@@ -96,6 +96,7 @@ elif ((rc > 1)); then
 fi
 echo "colour literals: none outside palette.rs without a reason"
 scripts/markdown-lines
+scripts/check-rule-policies
 # A URL in parentheses belongs right after its `[text]`. In #317 an edit replaced
 # text up to "[#252]" but not the "(https://…)" after it, which was left behind as
 # "… apps.(https://…)", a broken link that rendered as plain text.

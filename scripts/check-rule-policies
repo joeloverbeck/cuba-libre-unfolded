@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Checks the form of docs/local-rule-policies.md, whose header states it. Every `###` entry
+# gives its **Policy**. An entry that narrows a rule gives **Narrowing and scope** naming the
+# tests or runs that recheck it (EVID-9) in backticks, and **Decided**. An entry in the
+# section for agents' own adoptions gives **Decided**. In #343 five review passes found
+# policy entries without these. Whether the fields are accurate stays review's judgement.
+set -euo pipefail
+cd -- "$(git rev-parse --show-toplevel)"
+file=${1:-docs/local-rule-policies.md}
+
+awk '
+  function finish() {
+    if (entry == "") return
+    if (!policy) fail("gives no **Policy**")
+    if (narrowing && !decided) fail("narrows a rule but gives no **Decided:**")
+    if (narrowing && !named) fail("narrows a rule but names no recheck test or run in backticks before **Decided:**")
+    if (adopted && !decided) fail("is an agent adoption but gives no **Decided:**")
+  }
+  function fail(why) {
+    printf "%s:%d: \"%s\" %s\n", FILENAME, line, entry, why > "/dev/stderr"
+    bad = 1
+  }
+  /^## / { finish(); entry = ""; adopted = ($0 ~ /^## Adopted by an implementing agent/); next }
+  /^### / {
+    finish()
+    entry = substr($0, 5); line = NR
+    policy = narrowing = decided = named = 0
+    next
+  }
+  entry == "" { next }
+  /^\*\*Policy[:.]\*\*/ { policy = 1 }
+  /^\*\*Narrowing and scope/ { narrowing = 1 }
+  /^\*\*Decided:\*\*/ { decided = 1 }
+  narrowing && !decided {
+    text = $0
+    sub(/^\*\*[^*]+\*\*/, "", text)
+    gsub(/`[A-Z]+-[0-9]+`/, "", text)
+    if (text ~ /`[^`]+`/) named = 1
+  }
+  END { finish(); exit bad }
+' "$file"
+echo "rule policies: every entry gives its Policy; narrowings name their recheck and who decided"
