@@ -3973,9 +3973,10 @@ fn twelve_card(view: &Value) -> &Value {
 }
 
 /// Map A's callouts (#303): each tied target carries "<space>   ·   <count>", the one
-/// whose popover is open in the selected style. Each is 37 units high and as wide as
-/// the export draws it (Havana 132 units, Camagüey Province 236), two display pixels
-/// per unit at 3840 × 2160, ±2.
+/// whose popover is open in the selected style, 37 units high, two display pixels per
+/// unit at 3840 × 2160, ±2. Havana's is the export's 132 units. The export sizes each
+/// box by hand, so Camagüey Province's takes its words' width in the export (397
+/// pixels of ink) with Havana's insets (64 pixels around its 200), 461 pixels.
 fn assert_twelve_callouts(view: &Value, selected: Option<&str>) {
     let callouts = view["table"]["twelve_callouts"]
         .as_array()
@@ -3983,7 +3984,7 @@ fn assert_twelve_callouts(view: &Value, selected: Option<&str>) {
     assert_eq!(callouts.len(), 2, "{callouts:?}");
     for (space, text, width) in [
         ("havana", "Havana   ·   4", 264.),
-        ("camaguey-province", "Camagüey Province   ·   4", 472.),
+        ("camaguey-province", "Camagüey Province   ·   4", 461.),
     ] {
         let callout = callouts
             .iter()
@@ -3999,9 +4000,10 @@ fn assert_twelve_callouts(view: &Value, selected: Option<&str>) {
     }
 }
 
-/// The callouts as drawn (#303): the selected one ink with paper words, the other paper
-/// inside a one-unit ink rule with ink words.
-fn assert_twelve_callouts_drawn(app: &Native, capture: &str, view: &Value) {
+/// The callouts of `spaces` as drawn (#303): the selected one ink with paper words, the
+/// other paper inside a one-unit ink rule with ink words. An open popover may cover a
+/// callout: the table keeps its usual popover place, Map A's being placement context.
+fn assert_twelve_callouts_drawn(app: &Native, capture: &str, view: &Value, spaces: &[&str]) {
     let frame = image::open(app.root.join(format!("{capture}.png")))
         .unwrap()
         .to_rgb8();
@@ -4015,7 +4017,11 @@ fn assert_twelve_callouts_drawn(app: &Native, capture: &str, view: &Value) {
     };
     const INK: [u8; 3] = [33, 50, 57];
     const PAPER: [u8; 3] = [248, 244, 232];
-    for callout in view["table"]["twelve_callouts"].as_array().unwrap() {
+    let callouts = view["table"]["twelve_callouts"].as_array().unwrap();
+    for callout in callouts
+        .iter()
+        .filter(|c| spaces.iter().any(|s| c["space"] == *s))
+    {
         let [left, top, _, bottom] = rect_of(&callout["bounds"]);
         let middle = (top + bottom) / 2.;
         let fill = if callout["selected"] == true {
@@ -4023,8 +4029,12 @@ fn assert_twelve_callouts_drawn(app: &Native, capture: &str, view: &Value) {
         } else {
             PAPER
         };
-        assert!(near(left + 0.5, middle, INK), "{callout}: no ink rule");
-        assert!(near(left + 6., middle, fill), "{callout}: fill");
+        // UI layout snaps the rule to whole pixels, up to two from the reported edge.
+        assert!(
+            (0..4).any(|dx| near(left + f64::from(dx), middle, INK)),
+            "{callout}: no ink rule"
+        );
+        assert!(near(left + 8., middle, fill), "{callout}: fill");
     }
 }
 
@@ -4161,6 +4171,13 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     assert_eq!(open["observation"]["owner"], "M26");
     assert_eq!(open["observation"]["executing"], "M26");
     assert_twelve_callouts(&open, None);
+    app.capture("the-twelve-callouts");
+    assert_twelve_callouts_drawn(
+        &app,
+        "the-twelve-callouts",
+        &open,
+        &["havana", "camaguey-province"],
+    );
     assert_eq!(
         choice_part(&open, "twelve-map-line")["text"],
         "Havana and Camagüey Province are tied at 4 Guerrillas. Choose one on the map."
@@ -4251,7 +4268,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     }
     assert_twelve_callouts(&split, Some("havana"));
     app.capture("the-twelve-havana-split");
-    assert_twelve_callouts_drawn(&app, "the-twelve-havana-split", &split);
+    assert_twelve_callouts_drawn(&app, "the-twelve-havana-split", &split, &["havana"]);
     assert_twelve_frame_drawn(&app, "the-twelve-havana-split", [left, top, right, bottom]);
     // The quota is full: no group can rise.
     app.activate(DIRECTORIO_PLUS, at);

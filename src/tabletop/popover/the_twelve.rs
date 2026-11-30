@@ -73,10 +73,10 @@ pub(super) fn fit(card: &Card, s: f32, room: f32) -> f32 {
     s.min(room / height(card))
 }
 
-/// The sentences that can outrun a line, broken before the frame's width ends, and
-/// the height each break adds: the count with its tie, what returns and what stays.
-/// The breaks are made here, under the characters each face was seen to hold, so the
-/// drawn lines are these and nothing below them is covered.
+/// The sentences that can outrun a line, broken where their measured width would pass
+/// the frame's text width, and the height each break adds: the count with its tie,
+/// what returns and what stays. The breaks are made here, so the drawn lines are these
+/// and nothing below them is covered.
 struct Wraps {
     count: f32,
     leaves: f32,
@@ -85,13 +85,13 @@ struct Wraps {
 
 impl Wraps {
     fn of(quantities: &Quantities) -> Self {
-        let added = |words: Option<&str>, budget: usize, line: f32| {
-            words.map_or(0., |w| line * (lines(w, budget).len() as f32 - 1.))
+        let added = |words: Option<&str>, face: Face, line: f32| {
+            words.map_or(0., |w| line * (lines(w, face).len() as f32 - 1.))
         };
         Self {
-            count: added(Some(&count_words(quantities)), COUNT_CHARS, 22.),
-            leaves: added(quantities.leaves.as_deref(), LEAVES_CHARS, 22.),
-            stays: added(quantities.stays.as_deref(), STAYS_CHARS, 20.),
+            count: added(Some(&count_words(quantities)), COUNT, 22.),
+            leaves: added(quantities.leaves.as_deref(), LEAVES, 22.),
+            stays: added(quantities.stays.as_deref(), STAYS, 20.),
         }
     }
 
@@ -100,24 +100,60 @@ impl Wraps {
     }
 }
 
-/// Characters per line within 440 units, below what each face was seen to hold at
-/// 4K: Lato 17 held 51, Lato Bold 18 held 47 and Lato 16 held 49 (#301's captures).
-const COUNT_CHARS: usize = 50;
-const LEAVES_CHARS: usize = 46;
-const STAYS_CHARS: usize = 48;
+/// A Lato face of the frame's text: its size in frame units, and whether it is bold.
+#[derive(Clone, Copy)]
+struct Face {
+    size: f32,
+    bold: bool,
+}
+const COUNT: Face = Face {
+    size: 17.,
+    bold: false,
+};
+const LEAVES: Face = Face {
+    size: 18.,
+    bold: true,
+};
+const STAYS: Face = Face {
+    size: 16.,
+    bold: false,
+};
+/// The frame's text boxes are 440 units wide.
+const TEXT_WIDTH: f32 = 440.;
 
-/// `words` in lines of at most `budget` characters, broken at the last space that
+/// The admitted Lato files the table draws with (art/atlas, checked at launch).
+const LATO: &[u8] = include_bytes!("../../../art/atlas/Lato-Regular.ttf");
+const LATO_BOLD: &[u8] = include_bytes!("../../../art/atlas/Lato-Bold.ttf");
+
+/// `words`' width in frame units: the sum of its glyphs' advances. Kerning is left
+/// out; the unit tests hold the measure to the widths drawn at 4K.
+fn width(words: &str, face: Face) -> f32 {
+    use skrifa::{
+        FontRef, MetadataProvider,
+        instance::{LocationRef, Size},
+    };
+    let font = FontRef::new(if face.bold { LATO_BOLD } else { LATO }).expect("an admitted Lato");
+    let charmap = font.charmap();
+    let metrics = font.glyph_metrics(Size::new(face.size), LocationRef::default());
+    words
+        .chars()
+        .filter_map(|c| charmap.map(c))
+        .filter_map(|glyph| metrics.advance_width(glyph))
+        .sum()
+}
+
+/// `words` in lines no wider than the frame's text, each broken at the last space that
 /// fits, with at least two words on a broken sentence's last line; the spacing within
 /// a line is kept.
-fn lines(words: &str, budget: usize) -> Vec<String> {
+fn lines(words: &str, face: Face) -> Vec<String> {
     let mut lines = vec![];
     let mut rest = words.trim();
-    while rest.chars().count() > budget {
+    while width(rest, face) > TEXT_WIDTH {
         let Some(cut) = rest
             .char_indices()
-            .take(budget + 1)
             .filter(|(_, c)| *c == ' ')
             .map(|(i, _)| i)
+            .take_while(|&i| width(rest[..i].trim_end(), face) <= TEXT_WIDTH)
             .last()
         else {
             break;
@@ -571,7 +607,7 @@ pub(super) fn draw(
     l.text(
         body,
         [22., 109., 440., 22. + wraps.count],
-        lines(&count_words(quantities), COUNT_CHARS).join("\n"),
+        lines(&count_words(quantities), COUNT).join("\n"),
         (17., &regular, INK),
         "twelve-count",
     );
@@ -594,9 +630,13 @@ pub(super) fn draw(
     } else {
         format!("{} ÷ 2 → {}", quantities.guerrillas, quantities.quota)
     };
+    // Measured text keeps the export's insets (#303): the sum ends 18.5 units inside
+    // the field, as "4 ÷ 2 = 2" does there. The steppers' marks, the value and the two
+    // buttons' words are centred in boxes narrowed so that they fall a few units left
+    // of centre, where the export sets them.
     let sum = l.text(
         field,
-        [250., 9., 178., 26.],
+        [242.5, 10., 178., 26.],
         arithmetic,
         (20., &bold, PRIMARY),
         "twelve-quota-value",
@@ -643,7 +683,7 @@ pub(super) fn draw(
             l.control(cell, name, step_action(row, to, quantities, more));
             let mark = l.text(
                 cell,
-                [0., 5., 36., 22.],
+                [0., 5., 30., 22.],
                 glyph,
                 (17., &bold, if enabled { INK } else { QUIET }),
                 "",
@@ -654,7 +694,7 @@ pub(super) fn draw(
         }
         let value = l.text(
             plate,
-            [309., 15., 48., 25.],
+            [309., 15., 40., 25.],
             row.chosen.to_string(),
             (20., &bold, INK),
             &format!("{}:value", row.control),
@@ -685,14 +725,14 @@ pub(super) fn draw(
             l.text(
                 body,
                 [21., below, 440., 22. + wraps.leaves],
-                lines(leaves, LEAVES_CHARS).join("\n"),
+                lines(leaves, LEAVES).join("\n"),
                 (18., &bold, INK),
                 "twelve-leaves",
             );
             l.text(
                 body,
                 [21., below + 28. + wraps.leaves, 440., 20. + wraps.stays],
-                lines(stays, STAYS_CHARS).join("\n"),
+                lines(stays, STAYS).join("\n"),
                 (16., &regular, INK),
                 "twelve-stays",
             );
@@ -714,7 +754,7 @@ pub(super) fn draw(
     let foot = 515. + extra + wraps.count + wraps.result();
     let back = l.boxed(body, [20., foot, 94., 36.], "popover-back", PAPER);
     l.control(back, "popover:back", Action::Dismiss);
-    let words = l.text(back, [0., 7., 94., 22.], "Back", (17., &bold, INK), "");
+    let words = l.text(back, [0., 7., 90., 22.], "Back", (17., &bold, INK), "");
     l.commands
         .entity(words)
         .insert(TextLayout::justify(Justify::Center));
@@ -731,7 +771,7 @@ pub(super) fn draw(
             l.control(button, "popover:commit", action);
             let words = l.text(
                 button,
-                [0., 7., 334., 22.],
+                [0., 7., 327., 22.],
                 label,
                 (17., &bold, if complete { PAPER } else { QUIET }),
                 "",
@@ -844,46 +884,79 @@ mod tests {
         );
     }
 
-    /// Design A's own sentences keep one line each; a three-way tie's count and a
-    /// Control change in what stays break once, at a space (#302's played tie).
+    /// The measure holds to the table's own drawing (#303): design A's sentences as the
+    /// 4K capture of Havana's split draws them, in frame units (display pixels ÷ 2) from
+    /// the first glyph's ink to the last's. Advances add the two outer side bearings
+    /// (up to five units for Lato Bold's "1" and "."), so the measure never undercuts
+    /// what is drawn.
     #[test]
-    fn long_sentences_break_before_the_frame_s_width() {
-        for (words, budget) in [
+    fn measured_widths_hold_to_the_drawn_lines() {
+        for (words, face, drawn) in [
             (
                 "4 Guerrillas here  ·  Tied with Camagüey Province",
-                COUNT_CHARS,
+                COUNT,
+                364.,
             ),
             (
                 "1 Directorio and 1 Syndicate go to Available.",
-                LEAVES_CHARS,
+                LEAVES,
+                351.,
             ),
             (
                 "1 of each stays here. Government keeps Control.",
-                STAYS_CHARS,
+                STAYS,
+                338.,
             ),
         ] {
-            assert_eq!(lines(words, budget), [words]);
+            let measured = width(words, face);
+            assert!(
+                (drawn..=drawn + 6.).contains(&measured),
+                "{words}: measured {measured}, drawn {drawn}"
+            );
         }
-        assert_eq!(
-            lines(
+    }
+
+    /// A sentence breaks only where its measured width passes the frame's text width,
+    /// and every line it breaks into fits: design A's own sentences keep one line each.
+    #[test]
+    fn sentences_break_only_where_they_pass_the_frame_s_width() {
+        for (words, face) in [
+            ("4 Guerrillas here  ·  Tied with Camagüey Province", COUNT),
+            ("1 Directorio and 1 Syndicate go to Available.", LEAVES),
+            ("1 of each stays here. Government keeps Control.", STAYS),
+        ] {
+            assert_eq!(lines(words, face), [words]);
+        }
+        for (words, face) in [
+            (
                 "4 Guerrillas here  ·  Tied with Havana and Camagüey Province",
-                COUNT_CHARS
+                COUNT,
             ),
-            [
-                "4 Guerrillas here  ·  Tied with Havana and",
-                "Camagüey Province"
-            ]
-        );
-        assert_eq!(
-            lines(
+            (
                 "2 26July Underground stay here. Control: 26July → Government.",
-                STAYS_CHARS
+                STAYS,
             ),
-            [
-                "2 26July Underground stay here. Control: 26July",
-                "→ Government."
-            ]
-        );
+            (
+                "1 26July Active, 1 Directorio Underground and 1 Syndicate Active go to Available.",
+                LEAVES,
+            ),
+        ] {
+            let broken = lines(words, face);
+            assert_eq!(
+                broken.len() > 1,
+                width(words, face) > TEXT_WIDTH,
+                "{broken:?}"
+            );
+            assert!(
+                broken.iter().all(|line| width(line, face) <= TEXT_WIDTH),
+                "{broken:?}"
+            );
+            let kept = broken.join(" ");
+            assert!(
+                kept.split_whitespace().eq(words.split_whitespace()),
+                "{broken:?}"
+            );
+        }
     }
 
     /// Havana's two-Syndicate result (#303) is narrower than the frame, so it is not
@@ -892,10 +965,7 @@ mod tests {
     #[test]
     fn havana_s_results_stay_on_one_line() {
         assert_eq!(
-            lines(
-                "2 Directorio stay here. Government keeps Control.",
-                STAYS_CHARS
-            ),
+            lines("2 Directorio stay here. Government keeps Control.", STAYS),
             ["2 Directorio stay here. Government keeps Control."]
         );
     }
