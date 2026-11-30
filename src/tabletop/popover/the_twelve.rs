@@ -963,15 +963,15 @@ mod tests {
     #[test]
     fn a_broken_sentence_keeps_two_words_on_its_last_line_where_they_fit() {
         let by_hand = |line: &str| 10. * line.chars().count() as f32;
-        let nine = vec!["abcd"; 9].join(" ");
+        let nine = ["abcd"; 9].join(" ");
         assert_eq!(
             keep_two_last(broken(&nine, |_| TEXT_WIDTH, by_hand), by_hand),
-            [nine.clone()]
+            std::slice::from_ref(&nine)
         );
-        let ten = vec!["abcd"; 10].join(" ");
+        let ten = ["abcd"; 10].join(" ");
         assert_eq!(
             keep_two_last(broken(&ten, |_| TEXT_WIDTH, by_hand), by_hand),
-            [vec!["abcd"; 8].join(" "), "abcd abcd".to_owned()]
+            [["abcd"; 8].join(" "), "abcd abcd".to_owned()]
         );
         // "abcd " and a 40-character word are 45 characters: the word stays alone.
         let long = "x".repeat(40);
