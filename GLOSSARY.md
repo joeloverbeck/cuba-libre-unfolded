@@ -76,6 +76,10 @@ _Avoid_: Partial Operation, cheap Operation
 The record that the 1st Eligible faction executed an Operation without a Special Activity, which limits the 2nd Eligible faction to Pass or a Limited Operation.
 _Avoid_: Plain Operation
 
+**Operation + Special Activity**:
+The Sequence of Play box, and the record in it, for a 1st Eligible faction's Operation with a Special Activity, the rules' "Op & Special Activity" (R 2.3.4). It also allows the 2nd Eligible faction the Event. This build also records there a 2nd Eligible Operation that follows the 1st Eligible faction's Event, with or without a Special Activity.
+_Avoid_: Operation and Special Activity box, Operation with Special Activity (as the box's name)
+
 **Eligible faction**:
 A faction that started the current card in the Eligible box. In the card's faction order the leftmost is the 1st Eligible and the next is the 2nd Eligible; when one Passes, the next Eligible faction takes its place.
 _Avoid_: Active faction, current player
