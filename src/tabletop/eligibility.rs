@@ -197,8 +197,8 @@ fn recorded(view: &Observation) -> Option<(Faction, Slot)> {
                 .map(|slot| (Faction::M26, slot))
         })
         // Card 20: 26July's Event is in the result panel; Syndicate's 2nd Eligible
-        // Pass (R 2.3.3) or its Construct, recorded in the Operation and Special
-        // Activity box with or without Profit (R 2.3.4), takes its box, and stays
+        // Pass (R 2.3.3) or its Construct, recorded in the Operation + Special
+        // Activity box with or without Profit (local policy), takes its box, and stays
         // there once the card's Eligibility is adjusted.
         .or_else(|| {
             (view.current_card == 20)

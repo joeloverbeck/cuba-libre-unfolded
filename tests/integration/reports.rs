@@ -1597,10 +1597,23 @@ mod reader {
                             };
                             let holder = placement
                                 .holder
-                                .map_or(String::new(), |n| format!(" (holder {n})"));
+                                .map_or(String::new(), |_| " holding Cash".to_owned());
+                            let nth = match placement.holder {
+                                Some(n @ 2..) => format!(
+                                    "{n}{} ",
+                                    if n == 2 {
+                                        "nd"
+                                    } else if n == 3 {
+                                        "rd"
+                                    } else {
+                                        "th"
+                                    }
+                                ),
+                                _ => String::new(),
+                            };
                             let owner = placement.faction.name();
                             lines.push(format!(
-                                "{here}: 1 Cash under {owner}'s {kind}{holder}, {owner} owns it."
+                                "{here}: 1 Cash under {owner}'s {nth}{kind}{holder}, {owner} owns it."
                             ));
                         }
                         // R 4.5.1: each Casino closed and Syndicate Cash removed is +3,
@@ -2796,7 +2809,17 @@ mod reader {
         } else if let Some(recorded) = recorded
             && (executor != Faction::Syndicate || before.current_card == 20)
         {
-            eligibility.push(format!("{} is in the {recorded} box.", executor.name()));
+            eligibility.push(
+                if before.current_card == 20 && recorded == "Operation with Special Activity" {
+                    // Card 20's box is local policy; the glossary names it.
+                    format!(
+                        "{} is in the Operation + Special Activity box (local policy).",
+                        executor.name()
+                    )
+                } else {
+                    format!("{} is in the {recorded} box.", executor.name())
+                },
+            );
         }
         let mut say = |line: &str| eligibility.push(line.to_owned());
         match (complete, executor, recorded) {

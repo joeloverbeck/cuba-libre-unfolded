@@ -133,7 +133,7 @@ A marker carried by a cube or Guerrilla, with specific transfer and use rules. P
 _Avoid_: Resources, spendable balance, supply (for Cash Available)
 
 **Cash holder**:
-The cube or Guerrilla holding a Cash marker. Holders of one faction, kind and face in a space are told apart by their order, as "holder 1", "holder 2" in seat ids, and a player-facing text names a later one by its ordinal ("the 2nd Underground holder"). Returning a holder moves its Cash to another Guerrilla or cube in the space, or to Available (R 4.5.2).
+The cube or Guerrilla holding a Cash marker. Holders of one faction, kind and face in a space are told apart by their order: "holder 1", "holder 2" in seat ids, while player-facing text names the first plainly and a later one by its ordinal ("the 2nd Guerrilla holding Cash", "the 2nd Underground holder's Cash"). Returning a holder moves its Cash to another Guerrilla or cube in the space, or to Available (R 4.5.2).
 _Avoid_: carrier, Cash piece
 
 **Profit mode**:
