@@ -203,12 +203,12 @@ mod tests {
                 brief["cash"]["held"],
                 serde_json::to_value([&expected]).unwrap()
             );
-            assert!(
-                brief["cash"]["rule"]
-                    .as_str()
-                    .unwrap()
-                    .contains("(R 1.4, 4.5.2)")
-            );
+            let rule = brief["cash"]["rule"].as_str().unwrap();
+            assert!(rule.contains("(R 1.4, 4.5.2)"));
+            // The pinned R 4.5.2: the owner transfers removed Cash or removes it.
+            assert!(rule.contains(
+                "transfer the Cash to another Guerrilla or cube in the same space, of any faction, or remove it (R 4.5.2)."
+            ));
         }
     }
 

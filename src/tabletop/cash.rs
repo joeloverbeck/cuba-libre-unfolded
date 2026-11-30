@@ -261,8 +261,8 @@ impl gltf_loop::Looped for Wad {
     fn phase(&self) -> f64 {
         self.phase
     }
-    fn player(&self) -> WadPlayer {
-        WadPlayer(self.key.clone())
+    fn player(&self, _: Option<&status::SpaceTarget>) -> Option<WadPlayer> {
+        Some(WadPlayer(self.key.clone()))
     }
 }
 
