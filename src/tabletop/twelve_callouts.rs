@@ -118,9 +118,17 @@ pub(super) fn draw(
         ) else {
             continue;
         };
-        // The middle of the label's far edge, on the space's top.
-        let [x, z, w, _] = map::label_bounds(label);
-        let at = map::at(x + w / 2., z, map::top(space.terrain) + 0.004);
+        // The middle of the label's far edge, on the space's top; a Profit reason
+        // stands below the label's near edge instead, as frame "B+ Profit mode
+        // merged" draws it, clear of the space above.
+        let [x, z, w, h] = map::label_bounds(label);
+        let edge = if callout.profit { z + h } else { z };
+        let at = map::at(x + w / 2., edge, map::top(space.terrain) + 0.004);
+        let (lift, gap) = if callout.profit {
+            (percent(0.), GAP)
+        } else {
+            (percent(-100.), -GAP)
+        };
         let (fill, words) = if callout.selected {
             (INK, PAPER)
         } else {
@@ -141,13 +149,13 @@ pub(super) fn draw(
                         top: px((DOWN - RULE) * s),
                         bottom: px(0.),
                     },
-                    margin: UiRect::top(px(-GAP * s)),
+                    margin: UiRect::top(px(gap * s)),
                     ..default()
                 },
                 BorderColor::all(INK),
                 BackgroundColor(fill),
-                // The callout stands above its anchor.
-                UiTransform::from_xy(px(0.), percent(-100.)),
+                // The Twelve's callout stands above its anchor, Profit's below.
+                UiTransform::from_xy(px(0.), lift),
                 GlobalZIndex(-1),
                 Pickable::IGNORE,
             ))

@@ -496,7 +496,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     );
     assert_eq!(
         choice_part(&mode, "profit-map-line")["text"],
-        "Profit mode · choose on the map: Place Cash · 1 space. Construct resumes when Profit is done."
+        "Profit mode · choose on the map · Place Cash · 1 space"
     );
     app.capture("profit-mode");
 

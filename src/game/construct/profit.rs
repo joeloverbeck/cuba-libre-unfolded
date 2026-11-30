@@ -334,7 +334,8 @@ impl Game {
             let name = &self.space_named_construct(&placement.space).name;
             choices.push(self.offer(
                 &format!("{UNSELECT}{}", placement.space),
-                format!("{name} · {}", placement.under()),
+                // The selection, removable (×), as frame "B+ Profit mode merged" lists it.
+                format!("{name} · {} ×", placement.under()),
                 true,
                 format!(
                     "Remove {name} from Profit's selection. Nothing is placed until the commit."

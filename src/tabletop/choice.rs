@@ -659,7 +659,7 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
         let mut lines = vec![PanelLine {
             name: "profit-map-line".into(),
             words: format!(
-                "Profit mode · choose on the map: Place Cash · {reach} {}. Construct resumes when Profit is done.",
+                "Profit mode · choose on the map · Place Cash · {reach} {}",
                 if reach == 1 { "space" } else { "spaces" }
             ),
             top: fig::ASSAULT_MAP_LINE[0],
