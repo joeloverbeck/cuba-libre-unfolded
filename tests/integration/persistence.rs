@@ -2030,14 +2030,14 @@ fn pending_giver_choice_and_accepted_transfer_resume_without_duplicate_or_failed
 }
 
 /// A submitted decision, as the session received it.
-struct Submitted {
-    owner: Faction,
-    revision: u64,
-    id: String,
+pub(super) struct Submitted {
+    pub(super) owner: Faction,
+    pub(super) revision: u64,
+    pub(super) id: String,
 }
 
 /// Submits the offered choice as the faction that owns it.
-fn act(session: &mut Session, action: &str) -> Submitted {
+pub(super) fn act(session: &mut Session, action: &str) -> Submitted {
     let view = session.observe();
     let id = format!("{}:{action}", view.revision);
     let owner = view
@@ -2433,7 +2433,7 @@ fn manifesto_own_removal_recalculates_placement_and_control() {
     );
 }
 
-fn open_manifesto(path: &Path) -> Session {
+pub(super) fn open_manifesto(path: &Path) -> Session {
     let mut session = Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap();
     for action in [
         "terror",
@@ -3606,7 +3606,7 @@ fn the_twelve_distinguishes_an_oriente_terror_space_from_ambush_and_kidnap() {
 /// The played Havana tie (#300): Directorio's Manifesto Base and Guerrilla and its paid
 /// Rally of two make four Underground Directorio Guerrillas in Camagüey Province, and
 /// Syndicate's two Manifesto Guerrillas join Directorio's two in Havana.
-fn havana_tie(path: &Path) -> Session {
+pub(super) fn havana_tie(path: &Path) -> Session {
     let mut session = open_manifesto(path);
     for action in [
         "manifesto:decline",
@@ -3623,10 +3623,11 @@ fn havana_tie(path: &Path) -> Session {
     session
 }
 
-const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
-const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
+pub(super) const SPLIT: &str =
+    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
+pub(super) const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
 
-fn guerrillas_of(
+pub(super) fn guerrillas_of(
     view: &cuba_libre_unfolded::Observation,
     space: &str,
 ) -> Vec<(Faction, State, u8)> {
@@ -3641,7 +3642,10 @@ fn guerrillas_of(
         .collect()
 }
 
-fn available_guerrillas(view: &cuba_libre_unfolded::Observation, faction: Faction) -> u8 {
+pub(super) fn available_guerrillas(
+    view: &cuba_libre_unfolded::Observation,
+    faction: Faction,
+) -> u8 {
     view.available
         .iter()
         .filter(|g| g.faction == faction && g.kind == Kind::Guerrilla)
@@ -3715,6 +3719,9 @@ fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
             SPLIT,
             "the-twelve:remove:havana:syndicate-underground-2",
             "the-twelve:remove:camaguey-province:directorio-underground-2",
+            // 26July's side decisions while it executes the Event (#302).
+            "transfer",
+            "remove",
         ]
     );
     assert!(open.choices.iter().all(|c| c.supported && c.owner == M26));

@@ -4161,6 +4161,9 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
             SPLIT,
             "the-twelve:remove:havana:syndicate-underground-2",
             "the-twelve:remove:camaguey-province:directorio-underground-2",
+            // 26July's side decisions while it executes the Event (#302).
+            "transfer",
+            "remove",
         ]
     );
     app.decide(&syndicate, SPLIT, "refused");
@@ -4276,4 +4279,283 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], *after);
     app.quit();
+}
+
+/// The played board where 26July's Manifesto placement makes Santiago a third space
+/// with 4 Guerrillas, prepared through checked decisions of seed 19 (#302).
+fn reach_the_twelve_three_way(path: &Path) {
+    drop(Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap());
+    reach_manifesto_after_two_passes(path);
+    let mut session = Session::open(path, None).unwrap();
+    for action in [
+        "m26:event",
+        "manifesto:place:santiago:guerrilla-guerrilla",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:place:havana:guerrilla-guerrilla",
+        "manifesto:decline",
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "advance-card",
+    ] {
+        let seen = session.observe();
+        let id = format!("{}:{action}", seen.revision);
+        let owner = seen
+            .choices
+            .iter()
+            .find(|c| c.id == id)
+            .map_or(seen.owner, |c| c.owner);
+        session.submit(owner, seen.revision, &id).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; The Twelve's side decisions at 4K with held seats"]
+fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
+    use super::construct::choose_row;
+    use super::space_reason::hover;
+
+    const OBSOLETE: &str = "the-twelve:remove:santiago:26july-active-2";
+    const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
+
+    let mut app = available_forces::unlaunched("the-twelve-side-", "issue-302");
+    reach_the_twelve_three_way(&app.save);
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"]["current_card"], 20);
+    choose_row(&mut app, "event:shaded");
+    let open = app.settle();
+    let at = open["observation"]["revision"].as_u64().unwrap();
+    let targets: Vec<&str> = open["observation"]["the_twelve"]["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["space"].as_str().unwrap())
+        .collect();
+    assert_eq!(targets, ["havana", "santiago", "camaguey-province"]);
+    assert_side_rows_below_the_map_line(&open);
+    hover(
+        &mut app,
+        "santiago",
+        "selectable",
+        Some("Tied for most: 4 · remove 2"),
+        "twelve-side-santiago-tied",
+    );
+    // A selection in Santiago, set aside before the side decision.
+    app.activate("space:santiago", at);
+    app.activate("popover:group:26july-active:plus", at);
+    app.activate("popover:group:26july-active:plus", at);
+    let chosen = app.observe();
+    assert_eq!(
+        twelve_card(&chosen)["rows"][0]["choice"],
+        format!("{at}:{OBSOLETE}")
+    );
+    app.capture("the-twelve-side-santiago-selection");
+    app.key("Escape");
+
+    // 26July returns one of its own Santiago Guerrillas (R 1.4.1).
+    choose_row(&mut app, "remove");
+    let mode = app.observe();
+    // Removal mode holds the panel: no map line, and no map choice to commit.
+    let parts = mode["table"]["choice_parts"].as_array().unwrap();
+    assert!(!parts.iter().any(|p| p["part"] == "twelve-map-line"));
+    assert_ne!(
+        choice_part(&mode, "choice-commit-label")["text"],
+        "Choose a space on the map"
+    );
+    let revision = app.revision();
+    app.activate(&format!("piece:{}", piece("santiago:active")), revision);
+    let preview = app.observe();
+    let text = popover_text(&preview);
+    for fact in [
+        "This is not the Event's return, which is still owed.",
+        "The Event then acts on Havana and Camagüey Province, 4 Guerrillas each: remove 2.",
+    ] {
+        assert!(text.contains(fact), "{fact}: {text}");
+    }
+    app.capture("the-twelve-side-removal-preview");
+    app.activate("popover:commit", revision);
+    choose_row(&mut app, "done-removal");
+    let refreshed = app.settle();
+    let now = refreshed["observation"]["revision"].as_u64().unwrap();
+    assert_eq!(refreshed["observation"]["owner"], "M26");
+    assert_eq!(refreshed["observation"]["executing"], "M26");
+    assert_eq!(
+        choice_part(&refreshed, "twelve-map-line")["text"],
+        "Havana and Camagüey Province are tied at 4 Guerrillas. Choose one on the map."
+    );
+    let santiago = refreshed["table"]["map_targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|target| target["space"] == "santiago")
+        .unwrap();
+    assert_eq!(santiago["state"], "not-involved");
+    hover(
+        &mut app,
+        "santiago",
+        "not-involved",
+        Some("3 Guerrillas · fewer than 4"),
+        "twelve-side-santiago-dropped",
+    );
+    assert_side_rows_below_the_map_line(&refreshed);
+    app.capture("the-twelve-side-refreshed-tie");
+    // The obsolete selection is refused at the table and through the held seat.
+    let refreshed_bytes = app.save_bytes();
+    app.request(
+        json!({"op":"activate","revision":at,"choice":format!("{at}:{OBSOLETE}")}),
+        false,
+    );
+    let player = app.seat_agent("F2", "26july");
+    let government = app.seat_agent("F1", "government");
+    let (_, seen) = app.ask(&["observe", &player]);
+    assert_eq!(seen["view"]["decision"]["yours"], true);
+    let offered: Vec<&str> = seen["view"]["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
+        .collect();
+    assert_eq!(
+        offered,
+        [
+            "the-twelve:remove:havana:directorio-underground-2",
+            SPLIT,
+            "the-twelve:remove:havana:syndicate-underground-2",
+            "the-twelve:remove:camaguey-province:directorio-underground-2",
+            "transfer",
+            "remove",
+        ]
+    );
+    app.decide(
+        &player,
+        "the-twelve:remove:santiago:26july-active-1",
+        "refused",
+    );
+    assert_eq!(app.save_bytes(), refreshed_bytes);
+    assert_eq!(app.revision(), now);
+
+    // A request goes to its giver; only the giver answers, at the current revision.
+    app.decide(&player, "transfer", "applied");
+    app.decide(&player, "ask:0:2", "applied");
+    let asked = app.observe();
+    assert_eq!(asked["observation"]["owner"], "Government");
+    let (_, giver) = app.ask(&["observe", &government]);
+    assert_eq!(giver["view"]["decision"]["yours"], true);
+    let (_, waiting) = app.ask(&["observe", &player]);
+    assert_eq!(waiting["view"]["decision"]["yours"], false);
+    assert_eq!(waiting["view"]["decision"]["faction"], "Government");
+    app.decide(&player, "authorize:2", "refused");
+    let stale = (app.revision() - 1).to_string();
+    let (code, refused) = app.ask(&["choose", &government, &stale, &format!("{stale}:decline")]);
+    assert_eq!(
+        (code, &refused["status"]),
+        (1, &json!("refused")),
+        "{refused}"
+    );
+    app.decide(&government, "decline", "applied");
+    let declined = app.observe();
+    assert_eq!(declined["observation"]["owner"], "M26");
+    assert_eq!(
+        declined["observation"]["resources"],
+        refreshed["observation"]["resources"]
+    );
+
+    // A request pending across a restart returns to its giver, answered once.
+    app.decide(&player, "transfer", "applied");
+    app.decide(&player, "ask:3:2", "applied");
+    let pending = app.observe();
+    assert_eq!(pending["observation"]["owner"], "Syndicate");
+    app.capture("the-twelve-side-syndicate-giver");
+    let saved = app.save_bytes();
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], pending["observation"]);
+    assert_eq!(app.save_bytes(), saved);
+    let asked_at = app.revision();
+    app.choose("authorize:2");
+    let funded = app.observe();
+    assert_eq!(funded["observation"]["owner"], "M26");
+    let before = &refreshed["observation"]["resources"];
+    let after = &funded["observation"]["resources"];
+    assert_eq!(after[3].as_u64().unwrap() + 2, before[3].as_u64().unwrap());
+    assert_eq!(after[1].as_u64().unwrap(), before[1].as_u64().unwrap() + 2);
+    let funded_bytes = app.save_bytes();
+    app.request(
+        json!({"op":"activate","revision":asked_at,"choice":format!("{asked_at}:authorize:2")}),
+        false,
+    );
+    assert_eq!(app.save_bytes(), funded_bytes);
+
+    // The human 26July's transfer modal names the Event it executes; Cancel moves nothing.
+    choose_row(&mut app, "transfer");
+    let selecting = app.observe();
+    let note = selecting["table"]["transfer"]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["part"] == "header-note")
+        .unwrap()["text"]
+        .clone();
+    assert_eq!(note, "Open while 26July executes The Twelve  ·  R 1.5.1");
+    app.capture("the-twelve-side-transfer-modal");
+    app.choose("back");
+    assert_eq!(
+        app.observe()["observation"]["resources"],
+        funded["observation"]["resources"]
+    );
+
+    // 26July completes the Event from a newly valid space with the full quota.
+    let at = app.revision();
+    app.activate("space:havana", at);
+    app.activate("popover:group:directorio-underground:plus", at);
+    app.activate("popover:group:syndicate-underground:plus", at);
+    assert_eq!(
+        twelve_card(&app.observe())["rows"][0]["choice"],
+        format!("{at}:{SPLIT}")
+    );
+    app.activate("popover:commit", at);
+    let mut done = app.settle();
+    if !done["table"]["newspaper"]["open"].is_null() {
+        done = app.key("Escape");
+    }
+    let after = &done["observation"];
+    assert_eq!(after["owner"], "Syndicate");
+    assert_eq!(after["resources"], funded["observation"]["resources"]);
+    assert_eq!(after["transfer"], Value::Null);
+    app.capture("the-twelve-side-completed");
+    let reports = Session::open(&app.save, None).unwrap().reports();
+    let report = reports.last().unwrap();
+    assert!(report.complete);
+    let articles = serde_json::to_value(&report.articles).unwrap();
+    let titles: Vec<&str> = articles
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles.len(), 4, "{articles}");
+    assert_eq!(titles[1], "Government gives 26July nothing", "{articles}");
+    assert_eq!(
+        titles[2], "Syndicate gives 26July 2 Resources",
+        "{articles}"
+    );
+    assert_eq!(titles[3], "The Twelve in Havana", "{articles}");
+    assert_eq!(
+        articles[0].to_string().matches("Santiago").count(),
+        1,
+        "{articles}"
+    );
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], *after);
+    app.quit();
+}
+
+/// 26July's side decision rows start below The Twelve's tie line, however it wraps.
+fn assert_side_rows_below_the_map_line(view: &Value) {
+    let line = rect_of(&choice_part(view, "twelve-map-line")["bounds"]);
+    let transfer = rect_of(&choice_part(view, "option:transfer")["bounds"]);
+    let remove = rect_of(&choice_part(view, "option:remove")["bounds"]);
+    assert!(line[3] <= transfer[1], "{line:?} {transfer:?}");
+    assert!(transfer[3] <= remove[1], "{transfer:?} {remove:?}");
 }

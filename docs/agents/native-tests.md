@@ -159,6 +159,12 @@ For The Twelve's shaded Event, also run:
 scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate
 ```
 
+For 26July's side decisions during that Event, also run:
+
+```sh
+scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event
+```
+
 For its crowded lists and its zero result, which no supported card reaches, run the rule fixtures:
 
 ```sh
@@ -259,6 +265,7 @@ The [seat reference](seat.md) has the seat's requests, its component ids, what t
 - `native_paid_rally_recruits_in_both_orders_and_finishes_card_19` (#285) plays Camagüey City and Province in both orders at 3840×2160 through pointer, keyboard and held Directorio controls. It restarts between payments and inspects the held faction's completion edition before dismissal. It compares the completed observation and drawn action history, Manifesto and Eligibility after reopening. A funded route checks the last paid space's map reason before Finish.
 - `native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat` (#299) checks the played Havana tie through the card turn, board and Eligibility comparison, both Event briefings, held faction view, and replay. It also probes missing and changed Fangio faces and repeated and stale choices.
 - `native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate` (#300) opens The Twelve's shaded Event on the same Havana tie, prepared by the checked decisions the table makes. It checks the tied spaces' map states and reasons, a restart with the Event open, the design A popover's empty, split and two-Directorio selections with their previews and Remove geometry, Back, the held faction choices and refusals, keyboard commit, Syndicate's 2nd Eligible endpoint and replay.
+- `native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event` (#302) plays to a three-way tie at 4 Guerrillas in Havana, Santiago de Cuba and Camagüey Province, with 26July's Manifesto placement in Santiago, prepared by checked decisions. It sets a Santiago selection aside and removes one of 26July's own Santiago Guerrillas, checking the removal's preview, the refreshed map line, targets and reasons, and refusal of the obsolete mix at the table and through held 26July. Held 26July then asks Government, which declines through its held seat with owner and revision guards, and asks Syndicate. After a restart with that request pending, the human Syndicate authorizes once. The Event completes in Havana with the full quota, and the report keeps removal, transfers and the Event's return apart, also after replay.
 - `native_prepared_crowded_twelve_keeps_remove_reachable` (#301) is a rule fixture: the played Havana tie with every Guerrilla returned and one of each faction and face put in Matanzas, prepared in memory and never saved. At 3840×2160 it checks that the six-group card is scaled evenly inside the map's clear area, an incomplete Remove's refusal and its slip going at the next step, pointer and keyboard steps to the full quota, the full quota's refusal and preview, and one commit. Evidence goes to `local/verification/issue-301/` when run directly.
 - `native_prepared_twelve_with_no_guerrilla_resolves_without_a_space` (#301) is the same rule fixture with no Guerrilla on the map. It checks that the Event opens with no target, the map line's R 5.1.3 explanation, **Remove no Guerrillas** as the one panel row, the committed return with no space, the record line, Syndicate's decision and the unchanged played save.
 - `native_prepared_paid_rally_recovery_turns_an_active_guerrilla` (#283) checks the preview and committed transition on a prepared copy of the played Camagüey position. It passes the confirmed flip to the native renderer and checks the moving Active face, turn and settled Underground count at 3840×2160. The ordinary save contains the played zero-flip recovery and is unchanged by the renderer fixture.

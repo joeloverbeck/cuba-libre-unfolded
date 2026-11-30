@@ -330,16 +330,22 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             }
         }
         // With no Guerrilla on the map the Event's one choice is a row (R 5.1.3).
-        None if twelve_open(view) && !twelve_targets(view) => Commit {
-            label: "Click an option to choose it".into(),
-            action: Action::Unsupported(
-                "Pin Remove no Guerrillas: click it, or focus it with Tab and press Enter. This button then resolves the Event."
-                    .into(),
-            ),
-            name: "choice-commit".into(),
-            enabled: false,
-        },
-        None if twelve_open(view) => Commit {
+        None if twelve_open(view)
+            && !twelve_targets(view)
+            && view.removal.is_none()
+            && view.transfer.is_none() =>
+        {
+            Commit {
+                label: "Click an option to choose it".into(),
+                action: Action::Unsupported(
+                    "Pin Remove no Guerrillas: click it, or focus it with Tab and press Enter. This button then resolves the Event."
+                        .into(),
+                ),
+                name: "choice-commit".into(),
+                enabled: false,
+            }
+        }
+        None if twelve_open(view) && view.removal.is_none() && view.transfer.is_none() => Commit {
             label: "Choose a space on the map".into(),
             action: Action::Unsupported(
                 "Open a highlighted space, set the Guerrillas to return and use its Remove button."
@@ -550,6 +556,10 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
         return vec![record_line("twelve-record".into(), &record, &mut top)];
     }
     if let Some(event) = view.the_twelve.as_ref().filter(|_| twelve_open(view)) {
+        // 26July's removal mode and transfer hold the panel: no space is chosen then.
+        if view.removal.is_some() || view.transfer.is_some() {
+            return vec![];
+        }
         let names: Vec<&str> = event
             .targets
             .iter()
@@ -682,7 +692,17 @@ fn record_rows_top(view: &Observation) -> Option<f32> {
         .filter(|line| !line.name.ends_with("-map-line"))
         .map(|line| line.words.lines().count())
         .sum();
-    (!lines.is_empty()).then(|| rows_after_record(record))
+    // The Twelve's tie line can wrap; its side decision rows start below it (#302).
+    let wrapped = lines
+        .iter()
+        .filter(|line| line.name == "twelve-map-line")
+        .map(|line| {
+            briefing::wrap(&line.words, fig::ASSAULT_RECORD_CHARS)
+                .len()
+                .saturating_sub(1)
+        })
+        .sum::<usize>();
+    (!lines.is_empty()).then(|| rows_after_record(record + wrapped))
 }
 
 /// The first row's top under a record of `lines` lines.

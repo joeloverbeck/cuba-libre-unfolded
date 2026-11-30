@@ -226,8 +226,8 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:syndicate:profit`, `<revision>:syndicate:muscle`, `<revision>:syndicate:bribe` | Inspect Syndicate's Special Activities and which Operations they may accompany. |
 | `<revision>:rally`, `<revision>:march`, `<revision>:attack`, `<revision>:rally:infiltrate`, `<revision>:march:infiltrate`, `<revision>:attack:ambush`, `<revision>:terror:kidnap` | Listed so 26July's option set is complete; unsupported, with the reason in `explanation`. |
 | `<revision>:end-terror`, `<revision>:terror:<space>`, `<revision>:kidnap` | Execution steps during Terror. |
-| `<revision>:transfer` | Opens a Resource transfer during Terror, Directorio's Event choices, either Rally, Government's Assault, Syndicate's Construct or the Manifesto. |
-| `<revision>:remove` | Opens voluntary removal during Terror, Directorio's Event choices, either Rally, Government's Assault or the Manifesto. During Construct, it opens **Manage own pieces**. |
+| `<revision>:transfer` | Opens a Resource transfer during Terror, Directorio's Event choices, either Rally, Government's Assault, Syndicate's Construct, the Manifesto or The Twelve's shaded Event. |
+| `<revision>:remove` | Opens voluntary removal during Terror, Directorio's Event choices, either Rally, Government's Assault, the Manifesto or The Twelve's shaded Event. During Construct, it opens **Manage own pieces**. |
 | `<revision>:back-to-choice` | Goes back to the action choice from Terror, Limited Construct or paid Rally until the first effect. During a pending Limited Construct or paid Rally request, the human requester can use the offered withdrawal when the pending tab is showing. Unavailable in removal mode or while Kidnap is open. |
 | `<revision>:paid-rally:withdraw` | Withdraws Directorio's pending request after a Rally effect has committed and returns to Rally. The requester owns the choice. Use **Withdraw request · continue Rally** when the pending tab is showing. |
 | `<revision>:kidnap:roll`, `<revision>:kidnap:cancel` | Kidnap's Roll and Cancel. |
@@ -248,6 +248,8 @@ free Rally, those are Directorio, 26July and 26July until a Resource request pas
 decision to its giver.
 
 During the Manifesto, `transfer` and `remove` belong to 26July even during another faction’s placement turn. Pin `option:transfer` or `option:remove` to reach its confirmation. The placement choices return to the pending faction when the side decision closes.
+
+While The Twelve's shaded Event is open, 26July has the same `transfer` and `remove` beside the `the-twelve:remove:` mixes. A removal's `preview.notes` says whether it changes the Event's targets. When removal mode or the transfer closes, `observation.the_twelve.targets` and the mixes are derived again from the board, and a mix that is no longer offered is refused. A request moves the decision to its giver; the mixes return to 26July after the giver authorizes or declines.
 
 `observation.finished` records the end of 26July's first action on card 17. Inspect `observation.eligibility.next_card` for the completed Event's card-end adjustment.
 
