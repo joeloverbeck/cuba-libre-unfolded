@@ -3972,6 +3972,57 @@ fn twelve_card(view: &Value) -> &Value {
     &view["table"]["popover"]["card"]
 }
 
+/// Design A's drawn frame (#303): frame "Havana A" has a one-unit ink outer rule
+/// (`#213239`), two display pixels at 3840 × 2160, inside its edges below the heading
+/// band, and the title's glyphs between y = 139 and 189 (the export's pixels, ±2).
+fn assert_twelve_frame_drawn(app: &Native, capture: &str, [left, top, right, bottom]: [f64; 4]) {
+    let frame = image::open(app.root.join(format!("{capture}.png")))
+        .unwrap()
+        .to_rgb8();
+    let (left, top) = (left.round() as u32, top.round() as u32);
+    let (right, bottom) = (right.round() as u32, bottom.round() as u32);
+    let ink = |x: u32, y: u32| {
+        frame
+            .get_pixel(x, y)
+            .0
+            .iter()
+            .zip([33, 50, 57])
+            .all(|(drawn, authored)| drawn.abs_diff(authored) <= 12)
+    };
+    let middle = top + 600;
+    let mut missing = vec![];
+    for (edge, x, y) in [
+        ("left", left, middle),
+        ("left", left + 1, middle),
+        ("right", right - 1, middle),
+        ("right", right - 2, middle),
+        ("bottom", left + 400, bottom - 1),
+        ("bottom", left + 400, bottom - 2),
+    ] {
+        if !ink(x, y) {
+            missing.push(format!("the {edge} outer rule at ({x}, {y})"));
+        }
+    }
+    // The title's glyph rows: those differing from the paper beside them.
+    let paper = frame.get_pixel(left + 30, top + 100).0;
+    let rows: Vec<u32> = (top + 100..top + 200)
+        .filter(|&y| {
+            (left + 30..left + 630).any(|x| {
+                let drawn = frame.get_pixel(x, y).0;
+                let gray = |p: [u8; 3]| (u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])) / 3;
+                gray(drawn).abs_diff(gray(paper)) > 40
+            })
+        })
+        .collect();
+    let (first, last) = (rows[0] - top, rows[rows.len() - 1] + 1 - top);
+    if first.abs_diff(139) > 2 || last.abs_diff(189) > 2 {
+        missing.push(format!(
+            "the title's glyphs at y = {first}..{last}, not 139..189"
+        ));
+    }
+    assert!(missing.is_empty(), "design A's frame differs: {missing:?}");
+}
+
 fn havana_guerrillas(view: &Value) -> Vec<(String, String, u64)> {
     view["observation"]["spaces"]
         .as_array()
@@ -4123,6 +4174,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         assert!((actual - expected).abs() <= 2., "{actual} {expected}");
     }
     app.capture("the-twelve-havana-split");
+    assert_twelve_frame_drawn(&app, "the-twelve-havana-split", [left, top, right, bottom]);
     // The quota is full: no group can rise.
     app.activate(DIRECTORIO_PLUS, at);
     let full = app.observe();
