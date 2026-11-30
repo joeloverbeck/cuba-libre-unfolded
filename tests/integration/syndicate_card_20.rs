@@ -614,7 +614,10 @@ fn construct_with_profit_places_cash_in_havana_and_restarts_exactly() {
     );
     assert_eq!(ended.cash_available, 3);
     let report = session.reports().into_iter().last().unwrap();
-    assert_eq!(report.recorded, Some("Operation with Special Activity"));
+    assert_eq!(
+        report.recorded,
+        Some("Operation + Special Activity (local policy)")
+    );
     drop(session);
     let resumed = Session::open(&path, None).unwrap();
     assert_eq!(resumed.observe(), ended);

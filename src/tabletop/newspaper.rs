@@ -1650,6 +1650,41 @@ mod tests {
         assert_eq!(foot(1, 2).unwrap(), "Page 2 of 2 · Left and Right turn it");
     }
 
+    /// Card 20's 2nd Eligible Construct names its box by the glossary with its
+    /// local-policy label (the rules name none); card 17's record above keeps its name.
+    #[test]
+    fn card_20_s_masthead_names_the_box_by_local_policy() {
+        let mut decisions: Vec<String> = crate::game::the_twelve::HAVANA_TIE_ACTIONS
+            .iter()
+            .map(|a| (*a).to_owned())
+            .collect();
+        decisions.extend(
+            [
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                "syndicate:construct-profit",
+                "construct:las-villas:place",
+                "profit",
+                "profit:place:havana:syndicate:underground",
+                "profit:commit",
+                "end-construct",
+            ]
+            .map(String::from),
+        );
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        let mut reports = crate::reports::Reports::new(&game.observe());
+        for decision in &decisions {
+            let reply = game.apply(decision).unwrap();
+            reports.record(&game.observe(), reply);
+        }
+        let construct = reports.all().pop().unwrap();
+        assert!(construct.complete);
+        assert_eq!(
+            about(&construct),
+            "Syndicate · 2nd Eligible · Operation + Special Activity (local policy)"
+        );
+    }
+
     /// A card's many editions have rows of tabs that say their numbers, each within the
     /// page, and the rest moves down by the rows.
     #[test]

@@ -230,7 +230,9 @@ impl Game {
         }
         for (k, &index) in held.iter().enumerate() {
             let lead = format!("{plain}{HOLDER}{}", k + 1);
-            let holder = if held.len() == 1 {
+            // The first holder is named plainly and a later one by its ordinal, as
+            // Profit's rows name them (GLOSSARY.md, "Cash holder").
+            let holder = if k == 0 {
                 "the Guerrilla holding Cash".to_owned()
             } else {
                 format!("the {} Guerrilla holding Cash", ordinal(k as u8 + 1))
@@ -788,6 +790,12 @@ mod tests {
             choice(&game, second)
                 .label
                 .contains("the 2nd Guerrilla holding Cash")
+        );
+        // The first is named plainly (GLOSSARY.md, "Cash holder"), never "1st".
+        let first = choice(&game, "remove:havana:underground:1:holder:1").label;
+        assert!(
+            first.contains("Return the Guerrilla holding Cash") && !first.contains("1st"),
+            "{first}"
         );
         let before = game.cash_available();
         ok(&mut game, &format!("{second}:cash:available"));

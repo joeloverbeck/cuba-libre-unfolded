@@ -1921,7 +1921,7 @@ mod reader {
             "end-terror" | "end-assault" => Some("Operation Only"),
             // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
             // with a Special Activity if desired.
-            "end-construct" if card == 20 => Some("Operation with Special Activity"),
+            "end-construct" if card == 20 => Some("Operation + Special Activity (local policy)"),
             "end-construct" if all().any(|a| a == "government:pass") => Some("Operation Only"),
             "end-construct" => Some("Limited Operation"),
             _ if manifesto_complete => Some("Event"),
@@ -2810,7 +2810,7 @@ mod reader {
             && (executor != Faction::Syndicate || before.current_card == 20)
         {
             eligibility.push(
-                if before.current_card == 20 && recorded == "Operation with Special Activity" {
+                if recorded == "Operation + Special Activity (local policy)" {
                     // Card 20's box is local policy; the glossary names it.
                     format!(
                         "{} is in the Operation + Special Activity box (local policy).",
