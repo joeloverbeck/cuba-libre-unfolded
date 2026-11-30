@@ -1,5 +1,5 @@
-//! Cash wads on the rendered table (#345). No decision this build plays places Cash
-//! (#346 will), so each case is a rule fixture: the played Havana tie at card 20 with
+//! Cash wads on the rendered table (#345). No decision this build plays places Cash,
+//! so each case is a rule fixture: the played Havana tie at card 20 with
 //! holders prepared in memory by `Session::prepare_rule_fixture`, never saved. A
 //! prepared position is first shown as a reopened one is, with every wad at rest. The
 //! arrival and departure are the presentation of a committed change, given to the

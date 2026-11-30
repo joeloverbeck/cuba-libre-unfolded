@@ -7,14 +7,15 @@
 //! Guerrilla does. The wad then fades in from 0.06 above and settles. A wad whose
 //! holder no longer holds Cash rises 0.06 while it fades out. A reopened position
 //! shows every wad at rest.
+use super::piece_flips::{LIFT, RISE, TRAVEL};
 use super::*;
-use crate::{CashHolder, Group, HeldCash};
+use crate::{Group, HeldCash};
 use bevy::{
     camera::primitives::Aabb, light::NotShadowCaster, world_serialization::WorldInstanceReady,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use unfolded_tabletop::card_motion::{CardMove, Lift};
+use unfolded_tabletop::card_motion::CardMove;
 
 /// Between a group and its first holder, and between holders, along the map's x, in
 /// world units: a piece and its count roundel with a gap (the storyboard's panel 4).
@@ -23,13 +24,10 @@ pub(super) const HOLDER_PITCH: f32 = 0.36;
 /// the wad (scaled with the pieces), while fading.
 const FADE_HEIGHT: f32 = 0.06;
 const FADE: f32 = 0.5;
-/// The holder's split, with the split Guerrilla's rise and travel times
-/// (`piece_flips`), then a landing.
-const RISE: f32 = 0.18;
-const TRAVEL: f32 = 0.35;
+/// The holder's split takes the split Guerrilla's rise and travel (`piece_flips`), then
+/// lands for this long.
 const LAND: f32 = 0.2;
 const SPLIT: f32 = RISE + TRAVEL + LAND;
-const LIFT: f32 = 0.24;
 
 /// How one entry of a group stands at its slot: the pieces holding no Cash, or one
 /// holder, `offset` pitches along x.
@@ -45,9 +43,9 @@ impl Shown {
         Vec3::X * HOLDER_PITCH * self.offset as f32
     }
 
-    pub(super) fn suffix(&self) -> String {
-        self.holder
-            .map_or(String::new(), |(n, _)| format!(" holder {n}"))
+    /// The name of its body in `space`, as a piece of `group`.
+    pub(super) fn name(&self, space: &str, group: &Group) -> String {
+        body_name(space, group.piece(), self.holder.map(|(n, _)| n))
     }
 }
 
@@ -86,12 +84,15 @@ pub(super) fn shown(space: &crate::Space, group: &Group, count: u8, moving: bool
     out
 }
 
-/// The body name `sync_pieces` gives a group, and so its holders.
-fn group_name(space: &str, group: &CashHolder) -> String {
-    format!(
-        "{} {:?} {:?} {:?}",
-        space, group.faction, group.kind, group.state
-    )
+/// The name of a drawn group's body in `space`: the group's pieces holding no Cash, or
+/// its `holder`th holder. It is also the key of a holder's wad.
+fn body_name(
+    space: &str,
+    (faction, kind, state): (Faction, Kind, State),
+    holder: Option<u8>,
+) -> String {
+    let holder = holder.map_or(String::new(), |n| format!(" holder {n}"));
+    format!("{space} {faction:?} {kind:?} {state:?}{holder}")
 }
 
 /// A holder's place: its group's slot, where the split starts, and where the wad's
@@ -101,12 +102,15 @@ struct Place {
     top: Vec3,
 }
 
-fn place(space: &crate::Space, held: &CashHolder, n: u8) -> Option<Place> {
-    let group = space.pieces.iter().find(|group| held.of(group))?;
+fn place(space: &crate::Space, held: &HeldCash) -> Option<Place> {
+    let group = space
+        .pieces
+        .iter()
+        .find(|group| group.piece() == held.piece())?;
     let shown = shown(space, group, group.count, false);
     let entry = shown
         .iter()
-        .find(|s| s.holder.is_some_and(|(k, _)| k == n))?;
+        .find(|s| s.holder.is_some_and(|(k, _)| k == held.holder))?;
     let terrain_top = map::top(space.terrain);
     let [x, z] = map::slot_for(space, group);
     let slot = map::at(x, z, terrain_top);
@@ -123,16 +127,10 @@ fn holders(game: &crate::Game) -> Vec<(String, HeldCash, Place)> {
     let mut out = vec![];
     for held in HeldCash::on(&game.spaces) {
         let space = game.spaces.iter().find(|s| s.id == held.space).unwrap();
-        let holder = CashHolder {
-            faction: held.owner,
-            kind: held.kind,
-            state: held.state,
-            cash: held.cash,
-        };
-        let Some(at) = place(space, &holder, held.holder) else {
+        let Some(at) = place(space, &held) else {
             continue;
         };
-        let key = format!("{} holder {}", group_name(&space.id, &holder), held.holder);
+        let key = body_name(&space.id, held.piece(), Some(held.holder));
         out.push((key, held, at));
     }
     out
@@ -164,9 +162,7 @@ pub(super) fn line_of(game: &crate::Game, key: &str) -> Option<(String, String)>
     let (_, held, _) = all.iter().find(|(name, _, _)| name == key)?;
     let group = all
         .iter()
-        .filter(|(_, h, _)| {
-            (&h.space, h.owner, h.kind, h.state) == (&held.space, held.owner, held.kind, held.state)
-        })
+        .filter(|(_, h, _)| (&h.space, h.piece()) == (&held.space, held.piece()))
         .count();
     Some((held.space.clone(), line(held, group)))
 }
@@ -234,7 +230,7 @@ impl Split {
         lifted.translation = above_source;
         let rise = CardMove::new(from, lifted, RISE);
         lifted.translation = above_rest;
-        let travel = CardMove::new(above_source, lifted, TRAVEL).lifted(Lift::arc(0.07));
+        let travel = CardMove::new(above_source, lifted, TRAVEL).lifted(piece_flips::travel_arc());
         let land = CardMove::new(above_rest, rest, LAND);
         Self {
             start,
@@ -255,17 +251,20 @@ impl Split {
     }
 }
 
-/// The authored Cash wad loop, played as one graph node by every wad.
-#[derive(Resource)]
-pub(super) struct CashLoop {
-    pub(super) clip: Handle<AnimationClip>,
-    pub(super) graph: Handle<AnimationGraph>,
-    pub(super) node: AnimationNodeIndex,
-}
-
 /// Marks a wad's glTF animation player once it plays the loop.
 #[derive(Component)]
 pub(super) struct WadPlayer(String);
+
+/// Each wad plays the authored loop at its holder's phase, as the Terror bell does.
+impl gltf_loop::Looped for Wad {
+    type Player = WadPlayer;
+    fn phase(&self) -> f64 {
+        self.phase
+    }
+    fn player(&self) -> WadPlayer {
+        WadPlayer(self.key.clone())
+    }
+}
 
 /// A stable place in the loop for each holder, so a wad keeps its phase whatever
 /// other holders come and go.
@@ -338,11 +337,7 @@ pub(super) fn sync(
                 .spaces
                 .iter()
                 .find(|s| s.id == held.space)
-                .and_then(|space| {
-                    space.pieces.iter().find(|g| {
-                        (g.faction, g.kind, g.state) == (held.owner, held.kind, held.state)
-                    })
-                })
+                .and_then(|space| space.pieces.iter().find(|g| g.piece() == held.piece()))
                 .is_some_and(|group| group.count as usize > 1);
         if split
             && let Some((body, _, rest)) = bodies.iter().find(|(_, name, _)| name.as_str() == key)
@@ -571,42 +566,6 @@ pub(super) fn animate(
     }
 }
 
-/// Binds each spawned wad's glTF player to the loop and poses it from the shared clock,
-/// as the Terror bell's is: a respawned wad keeps its place in the loop.
-pub(super) fn play_loop(
-    mut commands: Commands,
-    time: Res<Time>,
-    cash: Res<CashLoop>,
-    clips: Res<Assets<AnimationClip>>,
-    wads: Query<&Wad>,
-    parents: Query<&ChildOf>,
-    mut players: Query<(Entity, &mut AnimationPlayer, Has<WadPlayer>)>,
-) {
-    let Some(length) = clips.get(&cash.clip).map(AnimationClip::duration) else {
-        return;
-    };
-    for (entity, mut player, bound) in &mut players {
-        let Some(wad) = parents
-            .iter_ancestors(entity)
-            .find_map(|ancestor| wads.get(ancestor).ok())
-        else {
-            continue;
-        };
-        if !bound {
-            commands.entity(entity).insert((
-                AnimationGraphHandle(cash.graph.clone()),
-                WadPlayer(wad.key.clone()),
-            ));
-            player.play(cash.node).pause();
-        }
-        let seek =
-            (time.elapsed_secs_f64() + wad.phase * f64::from(length)).rem_euclid(f64::from(length));
-        if let Some(active) = player.animation_mut(cash.node) {
-            active.set_seek_time(seek as f32);
-        }
-    }
-}
-
 /// What holds the table unsettled: a change not yet taken up, a wad or split in
 /// motion, or a wad whose scene has not spawned and played. The loop never does.
 pub(super) fn unsettled(world: &mut World) -> Option<String> {
@@ -632,7 +591,7 @@ pub(super) fn unsettled(world: &mut World) -> Option<String> {
 /// Each wad as the development seat reports it: whose and where, the bricks it shows,
 /// its root's place, opacity, motion and loop time.
 pub(super) fn observe(world: &mut World) -> Vec<Value> {
-    let node = world.resource::<CashLoop>().node;
+    let node = world.resource::<gltf_loop::GltfLoop<Wad>>().node;
     let camera = world
         .query_filtered::<(&Camera, &GlobalTransform), With<TableCamera>>()
         .single(world)
@@ -748,7 +707,14 @@ mod tests {
         // A moving group is drawn whole; a group of holders only starts at the slot.
         assert_eq!(shown_counts(space, troops, 6, true), [(6, 0)]);
         assert_eq!(shown_counts(space, troops, 2, false), [(1, 0), (1, 1)]);
-        assert_eq!(shown[1].suffix(), " holder 1");
+        assert_eq!(
+            shown[0].name("havana", troops),
+            "havana Government Troops Ordinary"
+        );
+        assert_eq!(
+            shown[1].name("havana", troops),
+            "havana Government Troops Ordinary holder 1"
+        );
     }
 
     fn shown_counts(
