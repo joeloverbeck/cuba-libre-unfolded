@@ -59,7 +59,7 @@ Current setup verification results are recorded in [founding evidence](../resear
 
 Run this preflight before reporting an MCP editor unavailable or switching authoring route. Each step separates one cause; report the first that fails, with its output. Every step only reads, so a running editor and its open documents stay as they are.
 
-1. **Missing tooling.** `command -v vectorcraft-cli effectcraft-cli photocraft-cli figcraft-cli` prints each registered command. For Blender, take its executable and add-on location from the session's MCP configuration (`[mcp_servers.blender]` in the user-level Codex configuration, running the `mcp-for-blender` package; this repository's `.mcp.json` does not register it). On this machine that is the portable `~/.local/opt/blender-5.3.0-linux-x64/blender`. Reinstall an absent Craft tool as "Installed tools and recovery" describes. Report an absent Blender: installing an editor is its own selected work.
+1. **Missing tooling.** `command -v vectorcraft-cli effectcraft-cli photocraft-cli figcraft-cli` prints each registered command. For Blender, take its executable and add-on location from the session's MCP configuration. Both clients run the `mcp-for-blender` package: Claude Code through this repository's `.mcp.json` entry `blender`, and Codex through `[mcp_servers.blender]` in the user-level Codex configuration, which also names the add-on directory. On this machine Blender is the portable `~/.local/opt/blender-5.3.0-linux-x64/blender`, with the add-on in its `portable/scripts/addons`. Reinstall an absent Craft tool as "Installed tools and recovery" describes. Report an absent Blender: installing an editor is its own selected work.
 2. **Stopped application.** The four Craft servers are stdio processes the client starts; a stopped one returns after reconnecting the MCP server or restarting the session. Blender's MCP server only relays to a running Blender: `pgrep -x blender`. If it is not running, start the configured Blender normally (not with `-b`); its add-on starts the listener once the startup file loads.
 3. **Inactive listener.** `ss -ltn 'sport = :9876'` shows the add-on's loopback listener. With Blender running but no listener, start the server from the add-on's sidebar panel.
 4. **Handshake failure.** The listener answers a read with `"status": "success"`: `(printf '{"type":"get_scene_info","params":{}}'; sleep 5) | nc 127.0.0.1 9876`. Keep the input open, as here: the add-on drops a connection whose input ends before it replies. For a Craft server, a handshake failure is an MCP initialization error in the session; quote it.
@@ -68,7 +68,14 @@ If you started Blender for the check, quit it afterwards.
 
 ## Blender from Claude Code
 
-Claude Code has no Blender MCP (preflight step 1), so it drives the portable Blender headless:
+`.mcp.json` registers the Blender MCP as `blender`, pinned to `mcp-for-blender` 2.3.1 as in baseball-highlights-unfolded. Its server only relays to a running Blender, and a session connects to it only at startup:
+1. Start the portable Blender normally, not with `-b`.
+2. Confirm the listener (preflight steps 2–3).
+3. Start or resume the Claude Code session.
+
+Its code-execution tool runs Python inside that Blender, which suits building and inspecting a model interactively.
+
+For a batch render, or when no Blender is running, drive the portable Blender headless instead:
 
 ```sh
 ~/.local/opt/blender-5.3.0-linux-x64/blender -b --factory-startup --python <script> -- <args>
@@ -83,10 +90,10 @@ flock <main checkout>/local/blender.lock systemd-run --user --scope --collect -q
   -p MemoryHigh=4G -p MemoryMax=5G -p MemorySwapMax=0 -- <blender command>
 ```
 
-In #66, two concurrent jobs, a 6144×3456 composite and a crop, took 6 GB and froze the owner's terminal. Never use Blender just to crop a PNG; crop with PhotoCraft. If a render cannot fit in 4 GB, stop and report it.
+In #66, two concurrent jobs, a 6144×3456 composite and a crop, took 6 GB and froze the owner's terminal. Never use Blender just to crop a PNG; crop with PhotoCraft. If a render cannot fit in 4 GB, stop and report it. A Blender the MCP drives counts as that one job: start it through the same `flock` and scope, and run no headless job beside it.
 
 **Rust-only boundary.** The script operates Blender through its own Python API, as the Blender MCP's code execution does and as the Atlas map was built. It is editor operation, not a project tool or test oracle. So:
-- Keep the script out of Git, saved with its log under `local/verification/<issue>/` so the evidence can be re-run.
+- Keep the script, or the code sent through the MCP, out of Git, saved with its log under `local/verification/<issue>/` so the evidence can be re-run.
 - Commit the `.blend` source and its exports, with a prose record of the construction (as `art/atlas/TERROR.md` does).
 - Committed checks of a shipped asset are Rust tests.
 
