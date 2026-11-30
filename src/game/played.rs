@@ -31,6 +31,11 @@ static MENUS: LazyLock<[(u8, Vec<Choice>); 4]> = LazyLock::new(|| {
     })
 });
 
+/// Syndicate's options as 2nd Eligible on card 20, after 26July's Event: Construct
+/// with Profit plays there (#346).
+static CARD_20_SYNDICATE: LazyLock<Vec<Choice>> =
+    LazyLock::new(|| Game::opening().syndicate_options(false));
+
 impl Played {
     /// Where this build plays `name`, an Operation or Special Activity of `faction`: an
     /// option that can be chosen, or that another of the menu opens, as Terror opens Kidnap.
@@ -43,6 +48,13 @@ impl Played {
             name_matches && (option.supported || !option.remedies.is_empty())
         }) {
             Self::OnCard(*card)
+        } else if faction == Faction::Syndicate
+            && action == "profit"
+            && CARD_20_SYNDICATE
+                .iter()
+                .any(|option| option.action() == construct::CONSTRUCT_PROFIT && option.supported)
+        {
+            Self::OnCard(20)
         } else if action == "rally" && rally::BENEFICIARIES.contains(&faction) {
             Self::FreeRally(17)
         } else {

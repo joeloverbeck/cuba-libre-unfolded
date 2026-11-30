@@ -68,7 +68,8 @@ impl Game {
     }
 
     fn management_refusal(&self, action: &str) -> Option<String> {
-        if !self.construct_payment_owed() {
+        let profit = self.profit_owes_space();
+        if !self.construct_payment_owed() && !profit {
             return None;
         }
         let mut after = self.clone();
@@ -82,6 +83,9 @@ impl Game {
         } else {
             "Syndicate needs an affordable legal space. Fund and pay for Construct first to allow this action."
         };
+        if profit {
+            return Some(format!("{OWED_POLICY} {remedy}"));
+        }
         Some(format!(
             "Unpaid Limited Construct must retain an affordable legal space (local policy). {remedy}"
         ))

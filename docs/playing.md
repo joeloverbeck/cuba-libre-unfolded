@@ -184,11 +184,20 @@ The panel then records the return and shows Syndicate as 2nd Eligible. Restartin
 
 ### Syndicate's Pass or Construct on card 20
 
-Syndicate may Pass or Construct without a Special Activity. Rally, March, Terror, Profit, Muscle and Bribe have inspection briefings only.
+Syndicate may Pass, Construct without a Special Activity, or Construct with Profit. As 2nd Eligible after 26July's Event, its Construct is recorded in the Operation + Special Activity box either way (R 2.3.4). Rally, March, Terror, Muscle and Bribe have inspection briefings only.
 
 Pin **Pass** to see the gain, 1 Resource up to 49, then select its confirmation. Syndicate stays Eligible, its cylinder goes to the Pass box, and Government becomes 2nd Eligible with its options for inspection. This build ends at Government's decision.
 
-Pin **Construct · Operation Only** and select its confirmation to open Construct. It works as card 18's Operation Only Construct: the map highlights every City and Province that Government or Syndicate controls, each space's popover offers placing a closed Casino or opening one at Pay 5, and the preview says that a closed Casino counts for neither Control nor Syndicate's open Casinos. Each space is paid once, and **Resource transfer** and **Manage own pieces** stay available. Choose **Finish Construct** when done, [including with zero payments](local-rule-policies.md#zero-space-syndicate-construct-on-cards-18-and-20).
+Pin **Construct · without a Special Activity** and select its confirmation to open Construct. It works as card 18's Operation Only Construct: the map highlights every City and Province that Government or Syndicate controls, each space's popover offers placing a closed Casino or opening one at Pay 5, and the preview says that a closed Casino counts for neither Control nor Syndicate's open Casinos. Each space is paid once, and **Resource transfer** and **Manage own pieces** stay available. Choose **Finish Construct** when done, [including with zero payments](local-rule-policies.md#zero-space-syndicate-construct-on-cards-18-and-20).
+
+Pin **Construct · with Profit** instead to Construct with Profit. The panel then also offers **Use Profit**, before the first paid space, between spaces or after the last (R 4.1). It opens Profit mode and pauses Construct:
+
+- The map highlights each space with an open Casino where Profit can place Cash, and tags each other open-Casino space with its reason, such as "Pinar del Río: no Guerrilla or cube".
+- A highlighted space's popover lists one row per Guerrilla or cube group there, naming the faction that would own the Cash. Its button selects that piece for Profit. Choosing another piece in the same space replaces the selection.
+- The panel lists each selected space, which its row removes, and the outcome: who would hold each Cash and Cash Available before and after. Select one or two spaces, then commit **Profit · Place N Cash**: the Cash is placed at one moment, and Profit is used for this action. **Leave Profit mode · nothing placed** returns to Construct with Profit still unused.
+- The keyboard reaches the same spaces, rows and controls with Tab and Enter.
+
+Profit needs Construct in at least one space (R 4.1): after Profit commits, **Finish Construct** waits for a paid space, and Syndicate must keep a legal space and 5 Resources for it ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)). Closing Casinos for Resources is not offered in this build.
 
 Finishing ends card 20. The panel shows the result and Eligibility for card 21: 26July and Syndicate are Ineligible, Directorio and Government Eligible. *Fangio* stays in preview, and this build offers no card turn. Restarting during Construct or after it resumes the same position.
 

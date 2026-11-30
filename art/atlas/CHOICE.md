@@ -42,6 +42,18 @@ On card 18 the same panel, header, rows, tag and commit serve Government. While 
 
 During a Resource transfer and in removal mode the panel shows those steps instead, and the map line and the record wait. The briefing tag opens for the three rows only; a space's plans are previewed in its popover.
 
+## Syndicate's Construct with Profit
+
+On card 20 the owner selected **B+ · Profit mode** ([design](../proposals/construct-profit/README.md), frame "B+ Profit mode merged"). #346 builds its Place Cash side in this panel and the established space popover:
+
+- **The menu:** **Construct · with Profit** sits under **Construct · without a Special Activity** with the Special Activity connector. Once chosen, the subtitle reads "2nd Eligible · Operation with a Special Activity (R 2.3.4)", and **Use Profit** heads the rows until Profit is used.
+- **Profit mode:** the map line reads "Profit mode · choose on the map · Place Cash · N space(s)". Under it stand the paid Construct spaces, then the outcome in ink ("Syndicate holds 1 Cash in Havana. Cash Available 4 → 3."). The rows are each selected space ("Havana · under Syndicate's Guerrilla ×", which removes it), **Profit · Place N Cash** and **Leave Profit mode · nothing placed**; the commit at the foot commits the pinned row. Construct's rows wait.
+- **The map:** Highlights mark each space where Profit can place Cash ([HIGHLIGHTS.md](HIGHLIGHTS.md)). Each other space with an open Casino carries a callout below its region, "Pinar del Río: no Guerrilla or cube", in The Twelve's callout style at 14/18 of its size (`src/tabletop/twelve_callouts.rs`).
+- **The popover:** "Profit · who holds the Cash" over one row per Guerrilla or cube group there, each naming the faction that would own the Cash ("Government owns it"). The chosen row's button selects that piece; the footer says to commit in the panel.
+- **After the commit:** the record adds "Profit · Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it", and the card's result repeats it.
+
+The frame's mode band, the Place/Close switch, the "SELECTED · 1 OR 2 SPACES" caption and the close-mode inset are not drawn; closing for Resources is not offered in this build.
+
 ## Files
 
 - **Layout source:** `atlas-action-choice.figcraft`, copied from the #64 proposal's AC-B frames. It keeps the `Atlas` colour variables and the `Choice/*`, `Briefing/*` and `Tag/*` text styles, and has three frames:

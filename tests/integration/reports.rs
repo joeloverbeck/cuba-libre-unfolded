@@ -1429,6 +1429,10 @@ mod reader {
         /// 26July went back, withdrawing its request to this giver if it had one.
         back: Option<Option<Faction>>,
         passed: Option<[i32; 2]>,
+        /// Profit's committed Cash (R 4.5.1): the sentences each placement calls for,
+        /// from the selection seen before the commit, and Cash Available before and
+        /// after.
+        profit: Option<(Vec<String>, [u8; 2])>,
     }
 
     fn request(seen: &Observation) -> Option<(Faction, Faction)> {
@@ -1579,6 +1583,36 @@ mod reader {
                         if parts[2] == "none" {
                             done.unchanged.push(here);
                         }
+                    }
+                    ("profit", _) if parts.get(1) == Some(&"commit") => {
+                        let selection = &seen.profit.as_ref().unwrap().placements;
+                        let mut lines = vec![];
+                        for placement in selection {
+                            let here = name(&placement.space);
+                            done.at(&here);
+                            // R 4.5.2: the holder's faction owns the Cash.
+                            let kind = match placement.kind {
+                                Kind::Troops => "Troop",
+                                Kind::Police => "Police",
+                                _ => "Guerrilla",
+                            };
+                            let holder = placement
+                                .holder
+                                .map_or(String::new(), |n| format!(" (holder {n})"));
+                            let owner = placement.faction.name();
+                            lines.push(format!(
+                                "{here}: 1 Cash placed under {owner}'s {kind}{holder}. {owner} owns it."
+                            ));
+                        }
+                        lines.push(format!(
+                            "Cash Available {} → {}.",
+                            seen.cash_available, next.cash_available
+                        ));
+                        assert_eq!(
+                            usize::from(seen.cash_available - next.cash_available),
+                            selection.len()
+                        );
+                        done.profit = Some((lines, [seen.cash_available, next.cash_available]));
                     }
                     ("construct", _) => {
                         let here = name(parts[1]);
@@ -1829,9 +1863,10 @@ mod reader {
             "pass" | "government:pass" | "syndicate:pass" => Some("Pass"),
             "end-terror" if kidnapped => Some("Operation with Special Activity"),
             "end-terror" | "end-assault" => Some("Operation Only"),
-            "end-construct" if card == 20 || all().any(|a| a == "government:pass") => {
-                Some("Operation Only")
-            }
+            // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
+            // with a Special Activity if desired.
+            "end-construct" if card == 20 => Some("Operation with Special Activity"),
+            "end-construct" if all().any(|a| a == "government:pass") => Some("Operation Only"),
             "end-construct" => Some("Limited Operation"),
             _ if manifesto_complete => Some("Event"),
             _ if twelve && complete => Some("Event"),
@@ -2112,6 +2147,9 @@ mod reader {
         if done.no_rally.is_some() {
             due.push("The free Rally".into());
         }
+        if done.profit.is_some() {
+            due.push("Profit".into());
+        }
         due
     }
 
@@ -2373,6 +2411,10 @@ mod reader {
                 }
             }
             return Ok(());
+        }
+        if title == "Profit" {
+            let (lines, _) = done.profit.as_ref().ok_or("no committed Profit")?;
+            return same("sentences", &article.lines, lines);
         }
         if let Some(held) = scan(title, "Construct in {}") {
             let space = held[0];

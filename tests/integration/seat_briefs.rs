@@ -433,7 +433,12 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
             ("Construct", "R 3.3.5", "on card 18"),
         ],
         [
-            ("Profit", "R 4.5.1", "Rally, March or Construct", NOT),
+            (
+                "Profit",
+                "R 4.5.1",
+                "Rally, March or Construct",
+                "on card 20",
+            ),
             ("Muscle", "R 4.5.3", "Rally, March or Construct", NOT),
             ("Bribe", "R 4.5.4", "any Operation (R 4.1.1)", NOT),
         ],
@@ -532,6 +537,11 @@ fn taken(choice: &Choice) -> Option<(Faction, &'static str)> {
     match choice.action() {
         "government:assault" => Some((choice.owner, "Assault")),
         "syndicate:limited-operation" | "syndicate:construct" => Some((choice.owner, "Construct")),
+        // Construct with Profit, Use Profit and Profit mode's decisions take Profit.
+        "syndicate:construct-profit" => Some((choice.owner, "Profit")),
+        profit if profit == "profit" || profit.starts_with("profit:") => {
+            Some((choice.owner, "Profit"))
+        }
         "government:pass" | "syndicate:pass" | "kidnap:cancel" => None,
         beneficiary if beneficiary.starts_with("rally:beneficiary:") => None,
         action => match action.split(':').next().unwrap() {
@@ -551,8 +561,8 @@ fn taken(choice: &Choice) -> Option<(Faction, &'static str)> {
 }
 
 /// A brief's marks are what the rules authority offers in play. An Operation or Special
-/// Activity is marked "on card N" exactly when some reachable position of that card offers a
-/// choice that takes it and can be chosen. The free Rally's mark has two conditions, and is
+/// Activity is marked "on card N" exactly when N is the first card some reachable position of
+/// which offers a choice that takes it and can be chosen. The free Rally's mark has two conditions, and is
 /// on exactly the factions that Directorio may select in some position. Of them 26July meets
 /// the second, a Base, so its Rally is offered; Directorio has none in any position, and its
 /// Rally never is.
@@ -566,7 +576,24 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
     let mut with_base = BTreeSet::new();
     // Where Resources may be transferred or own pieces removed: by whom, on which card.
     let mut dealings: BTreeMap<&str, BTreeSet<(usize, u8)>> = BTreeMap::new();
-    for game in explored.map(|node| &node.game).chain(later) {
+    // Syndicate's 2nd Eligible decision on card 20, and its Construct with Profit (#346).
+    let mut card_20 = Game::opening_with_seed(cuba_libre_unfolded::save::Session::KIDNAP_ROLLS_1);
+    for action in crate::persistence::HAVANA_TIE_DECISIONS
+        .iter()
+        .chain(&["event:shaded", crate::persistence::SPLIT])
+    {
+        explore::choose(&mut card_20, action);
+    }
+    let mut card_20s = vec![card_20.clone()];
+    for action in ["syndicate:construct-profit", "profit"] {
+        explore::choose(&mut card_20, action);
+        card_20s.push(card_20.clone());
+    }
+    for (card_20, game) in explored
+        .map(|node| (false, &node.game))
+        .chain(later.map(|game| (false, game)))
+        .chain(card_20s.iter().map(|game| (true, game)))
+    {
         let seen = game.observe();
         for choice in seen.choices.iter().filter(|choice| choice.supported) {
             if let Some((faction, name)) = taken(choice) {
@@ -594,7 +621,13 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
                 _ => {}
             }
         }
-        for group in seen.spaces.iter().flat_map(|space| &space.pieces) {
+        // The free Rally's Bases are those of card 17's positions.
+        for group in seen
+            .spaces
+            .iter()
+            .flat_map(|space| &space.pieces)
+            .filter(|_| !card_20)
+        {
             if group.kind == Kind::Base && group.count > 0 {
                 with_base.insert(group.faction.index());
             }
@@ -616,7 +649,11 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
     }
     let rally = found.remove(&(M26.index(), "Rally"));
     assert_eq!(rally, Some([17].into()));
-    assert_eq!(marked, found);
+    let first: BTreeMap<_, BTreeSet<u8>> = found
+        .into_iter()
+        .map(|(action, cards)| (action, [*cards.first().unwrap()].into()))
+        .collect();
+    assert_eq!(marked, first);
     assert_eq!(free, selected);
     assert!(with_base.contains(&M26.index()));
     assert!(!with_base.contains(&Directorio.index()));
@@ -626,6 +663,8 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
         .map(|(faction, card)| (faction.index(), card))
         .into();
     places.insert((Syndicate.index(), 18));
+    // Card 20's Construct with Profit offers both too (#346).
+    places.insert((Syndicate.index(), 20));
     assert_eq!(dealings["transfer"], places);
     assert_eq!(dealings["remove"], places);
 }

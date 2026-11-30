@@ -427,6 +427,13 @@ fn twelve_open(view: &Observation) -> bool {
         .is_some_and(|event| event.removal.is_none())
 }
 
+/// Whether Profit mode is open (#346): a space's popover lists who can hold the Cash.
+fn profit_mode(view: &Observation) -> bool {
+    view.profit.as_ref().is_some_and(|profit| profit.mode)
+}
+
+const PROFIT_FOOTER: &str = "Chosen here; commit Profit in the panel.";
+
 /// Whether Syndicate executes Construct, on card 18 or card 20: the one Operation this
 /// build plays for it.
 fn construct(view: &Observation) -> bool {
@@ -666,10 +673,18 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         .or_else(|| here.iter().find(|c| c.supported))
         .map(|c| c.id.clone());
     let assault = assault(view);
-    let construct = construct(view);
+    let profit = profit_mode(view);
+    let construct = construct(view) && !profit;
     let manifesto = view.manifesto.as_ref().and_then(|event| event.pending());
     let head = |choice: &Choice| -> (String, String) {
-        if assault {
+        if profit {
+            // A holder row names the piece and who would own the Cash (B+, from A).
+            let owner = Faction::ALL
+                .into_iter()
+                .find(|f| choice.label.starts_with(f.name()))
+                .map_or(String::new(), |f| format!("{} owns it", f.name()));
+            (choice.label.clone(), owner)
+        } else if assault {
             // The plan's own label: the factions targeted and a short capacity's
             // split, or "Removes nothing".
             (choice.label.clone(), "Assault".into())
@@ -712,7 +727,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             remedies: vec![],
             no_remedy: None,
             button: is_chosen.then(|| {
-                if assault {
+                if profit {
+                    format!("Choose · {}", choice.label)
+                } else if assault {
                     pay(choice)
                 } else if construct {
                     format!("Pay {} · {}", crate::CONSTRUCT_COST, choice.label)
@@ -766,16 +783,26 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         .filter(|c| c.remedies.is_empty())
     {
         let (head, _) = head(choice);
-        // A Terror already resolved here is history, not a missing requirement.
-        let done = choice.action().starts_with("terror:")
-            && view.resolved.iter().any(|r| r.space == space);
+        // A Terror already resolved here is history, not a missing requirement; so is
+        // the piece already chosen for Profit.
+        let selected = profit && choice.explanation.starts_with("Selected for Profit");
+        let done = selected
+            || (choice.action().starts_with("terror:")
+                && view.resolved.iter().any(|r| r.space == space));
         rows.push(Row {
             choice: Some(choice.id.clone()),
             owner: choice.owner,
             mark: if done { Mark::Done } else { Mark::Unavailable },
             chosen: false,
             head: head.replace(" · from Government", ""),
-            kind: if done { "done" } else { "unavailable" }.into(),
+            kind: if selected {
+                "selected"
+            } else if done {
+                "done"
+            } else {
+                "unavailable"
+            }
+            .into(),
             lines: vec![(Tone::Plain, reason(&choice.explanation))],
             remedies: vec![],
             no_remedy: (!done).then(|| NO_REMEDY.into()),
@@ -813,7 +840,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     }
     let terrain = super::status::kind(place.terrain);
     let m26 = view.resources[Faction::M26.index()];
-    let mut subtitle = if assault {
+    let mut subtitle = if profit {
+        "Profit · who holds the Cash".to_owned()
+    } else if assault {
         format!(
             "{terrain} · Government executing Assault · Government has {}",
             plural(view.resources[Faction::Government.index()], "Resource")
@@ -846,7 +875,11 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         rows,
         stepper: None,
         cancel: false,
-        footer: FOOTER.into(),
+        footer: if profit {
+            PROFIT_FOOTER.into()
+        } else {
+            FOOTER.into()
+        },
         rally: None,
         twelve: None,
     })

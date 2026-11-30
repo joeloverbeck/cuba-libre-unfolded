@@ -59,6 +59,10 @@ pub struct Report {
     pub role: &'static str,
     /// The Sequence of Play box the action is recorded in, once it is.
     pub recorded: Option<&'static str>,
+    /// Construct's name on this card, from the rules state: "Limited Construct" after
+    /// Government's Operation Only on card 18, otherwise "Construct" (R 2.3.4–5).
+    #[serde(skip)]
+    pub construct: &'static str,
     /// The revision it starts after, where the previous report ended.
     pub from_revision: u64,
     pub to_revision: u64,
@@ -216,6 +220,9 @@ struct Moment {
     construct_paid: Vec<ConstructResolution>,
     construct_funding: Option<ConstructFunding>,
     construct_reply: Option<ConstructFundingReply>,
+    /// The Cash this action's committed Profit placed (R 4.5.1).
+    profit_placed: Vec<crate::CashPlacement>,
+    cash_available: u8,
 }
 
 impl Moment {
@@ -263,6 +270,12 @@ impl Moment {
             construct_paid: seen.construct_paid.clone(),
             construct_funding: seen.construct_funding.clone(),
             construct_reply,
+            profit_placed: seen
+                .profit
+                .as_ref()
+                .filter(|profit| profit.committed)
+                .map_or(vec![], |profit| profit.placements.clone()),
+            cash_available: seen.cash_available,
         }
     }
 
@@ -303,7 +316,11 @@ impl Moment {
                 if self.executing == Some(faction)
                     || matches!(
                         self.eligibility.syndicate_box,
-                        Some(SequenceBox::OperationOnly | SequenceBox::LimitedOperation)
+                        Some(
+                            SequenceBox::OperationOnly
+                                | SequenceBox::LimitedOperation
+                                | SequenceBox::OperationWithSpecialActivity
+                        )
                     ) =>
             {
                 Action::Construct
@@ -412,6 +429,12 @@ enum Item {
         plan: ConstructPlan,
         effects: CasinoEffects,
     },
+    /// Profit's committed Cash: each space, the piece under which it went and its
+    /// owner, and the Cash Available before and after (R 4.5.1–4.5.2).
+    Profit {
+        placed: Vec<(String, String, Faction)>,
+        available: (u8, u8),
+    },
     Shaded {
         /// A space and the Guerrillas Activated there.
         flips: Vec<(String, u8)>,
@@ -519,6 +542,7 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
             "2nd Eligible"
         },
         recorded: recorded(last, faction),
+        construct: first.eligibility.construct_name(),
         from_revision: first.revision,
         to_revision: last.revision,
         continues,
@@ -644,6 +668,16 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             balance: balance(before, after, Faction::Syndicate),
             plan: paid.plan,
             effects: CasinoEffects::between(before, after, was, is),
+        });
+    }
+    if before.profit_placed.is_empty() && !after.profit_placed.is_empty() {
+        items.push(Item::Profit {
+            placed: after
+                .profit_placed
+                .iter()
+                .map(|p| (name(&p.space), p.under(), p.faction))
+                .collect(),
+            available: (before.cash_available, after.cash_available),
         });
     }
     if let (None, Some(flips)) = (before.flips(), after.flips()) {
@@ -940,6 +974,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             Item::TwelveReturn { space, .. } => space.iter().collect(),
             Item::Removed { groups, .. } => groups.iter().map(|(space, _)| space).collect(),
             Item::Shaded { flips } => flips.iter().map(|(space, _)| space).collect(),
+            Item::Profit { placed, .. } => placed.iter().map(|(space, ..)| space).collect(),
             Item::WentBack { .. }
             | Item::Pass(_)
             | Item::DeclinedPlacement(_)

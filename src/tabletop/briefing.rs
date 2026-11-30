@@ -400,7 +400,9 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     Some(Briefing {
         option: option.into(),
         title: choice.label.clone(),
-        rule: if view.eligibility.construct_limited() {
+        rule: if option == "profit" || option.starts_with("profit:") {
+            "R 4.1, 4.5.1"
+        } else if view.eligibility.construct_limited() {
             "R 2.3.5, 3.3.5"
         } else {
             "R 2.3.4, 3.3.5"

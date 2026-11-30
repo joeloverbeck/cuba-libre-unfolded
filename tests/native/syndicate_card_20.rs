@@ -27,6 +27,18 @@ fn reach_syndicate_decision(path: &std::path::Path) {
     submit_setup(&mut session, &["event:shaded", SPLIT]);
 }
 
+/// The drawn text of the Sequence of Play's part `name`.
+pub(super) fn eligibility_text(view: &Value, name: &str) -> String {
+    view["table"]["eligibility"]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["part"] == name)
+        .and_then(|part| part["text"].as_str())
+        .unwrap_or_else(|| panic!("no {name}"))
+        .to_owned()
+}
+
 fn strip_title(view: &Value) -> Option<String> {
     view["table"]["seat_cards"]["parts"]
         .as_array()
@@ -89,15 +101,22 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
         .filter(|c| c["supported"] == true)
         .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
         .collect();
-    assert_eq!(supported, ["syndicate:pass", "syndicate:construct"]);
-    // Profit is pinned for inspection and cannot commit.
-    app.activate("option:syndicate:profit", at);
-    let profit = app.observe();
     assert_eq!(
-        choice_part(&profit, "choice-commit-label")["text"],
+        supported,
+        [
+            "syndicate:pass",
+            "syndicate:construct",
+            "syndicate:construct-profit"
+        ]
+    );
+    // Muscle is pinned for inspection and cannot commit.
+    app.activate("option:syndicate:muscle", at);
+    let muscle = app.observe();
+    assert_eq!(
+        choice_part(&muscle, "choice-commit-label")["text"],
         "Inspection only"
     );
-    assert_eq!(profit["observation"], decision["observation"]);
+    assert_eq!(muscle["observation"], decision["observation"]);
     app.capture("syndicate-decision");
 
     // Construct, by pointer: the six spaces are highlighted and the others explained.
@@ -110,7 +129,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     );
     assert_eq!(
         choice_part(&open, "choice-subtitle")["text"],
-        "2nd Eligible · Operation Only (R 2.3.4)\n16 Resources · Construct costs 5 per space (R 3.3.5)"
+        "2nd Eligible · Operation without a Special Activity (R 2.3.4)\n16 Resources · Construct costs 5 per space (R 3.3.5)"
     );
     let mut highlighted = selectable(&open);
     highlighted.sort();
@@ -217,11 +236,23 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert_eq!(after["preview_card"], 21);
     assert_eq!(after["cards"]["preview"]["title"], "Fangio");
     assert_eq!(after["eligible"], json!([true, false, true, false]));
-    assert_eq!(after["eligibility"]["syndicate_box"], "OperationOnly");
+    assert_eq!(
+        after["eligibility"]["syndicate_box"],
+        "OperationWithSpecialActivity"
+    );
     assert_eq!(after["choices"], json!([]));
     assert_eq!(after["resources"][3], 6);
     assert_eq!(casinos(&ended, "havana"), (1, 1));
-    assert_eq!(ended["table"]["eligibility"]["track"]["adjusted"], true);
+    // Review C1: the Sequence of Play draws Syndicate's Construct in the Operation +
+    // Special Activity box, where R 2.3.4 records the 2nd Eligible's Operation.
+    let track = &ended["table"]["eligibility"]["track"];
+    assert_eq!(track["adjusted"], true);
+    assert_eq!(track["occupied"], "eligibility:operation-special-activity");
+    assert_eq!(track["occupant"], "Syndicate");
+    assert_eq!(
+        eligibility_text(&ended, "eligibility-label:recorded"),
+        "CARD 20 · RECORDED ACTION"
+    );
     assert_eq!(
         choice_part(&ended, "execution-heading")["text"],
         "Syndicate · Construct"
@@ -242,7 +273,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     }
     let (_, told) = app.ask(&["observe", &syndicate]);
     let report = told["view"]["results"].as_array().unwrap().last().unwrap();
-    assert_eq!(report["recorded"], "Operation Only");
+    assert_eq!(report["recorded"], "Operation with Special Activity");
     assert_eq!(report["role"], "2nd Eligible");
     assert_eq!(report["complete"], true);
     let seats = ended["table"]["seat_cards"].to_string();
@@ -320,6 +351,10 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert_eq!(track["adjusted"], false);
     assert_eq!(track["occupied"], "eligibility:pass");
     assert_eq!(track["occupant"], "Syndicate");
+    assert_eq!(
+        eligibility_text(&passed, "eligibility-label:recorded"),
+        "2ND ELIGIBLE · ACTION RECORDED"
+    );
     let roles: Vec<(&str, Option<&str>)> = track["rows"]
         .as_array()
         .unwrap()
@@ -371,4 +406,283 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], *view);
     app.quit();
+}
+
+fn popover_rows(view: &Value) -> Vec<(String, String, bool)> {
+    view["table"]["popover"]["card"]["rows"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no popover: {}", view["table"]["popover"]))
+        .iter()
+        .map(|row| {
+            (
+                row["head"].as_str().unwrap().to_owned(),
+                row["kind"].as_str().unwrap().to_owned(),
+                row["chosen"] == true,
+            )
+        })
+        .collect()
+}
+
+fn wads(view: &Value) -> Vec<(String, String, String, u64, f64, String)> {
+    view["table"]["wads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| {
+            (
+                w["space"].as_str().unwrap().to_owned(),
+                w["owner"].as_str().unwrap().to_owned(),
+                w["kind"].as_str().unwrap().to_owned(),
+                w["cash"].as_u64().unwrap(),
+                w["opacity"].as_f64().unwrap(),
+                w["motion"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// Construct with Profit (#346), from Syndicate's played card 20 decision: Las Villas
+/// is paid (16 → 11), then B+ Profit mode places Syndicate's Cash under its Guerrilla
+/// in Havana, the only space where it can. Pointer and keyboard reach the same space,
+/// rows and controls. A held Syndicate client sees the same choices and refusals.
+/// Restarts in Profit mode and after the commit resume exactly, the reopened wad at
+/// rest (review A1), and the card ends with the Construct's Eligibility.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; Profit mode, its popover and Cash at 4K"]
+fn native_construct_with_profit_places_cash_in_havana() {
+    let mut app = super::available_forces::unlaunched("construct-profit-", "issue-346");
+    reach_syndicate_decision(&app.save);
+    app.launch_size("3840x2160");
+    let decision = app.settle();
+    assert_eq!(decision["observation"]["resources"][3], 16);
+    choose_row(&mut app, "syndicate:construct-profit");
+    let open = app.settle();
+    assert_eq!(
+        choice_part(&open, "choice-subtitle")["text"],
+        "2nd Eligible · Operation with a Special Activity (R 2.3.4)\n16 Resources · Construct costs 5 per space (R 3.3.5)"
+    );
+    let at = app.revision();
+    app.activate("space:las-villas", at);
+    app.activate("popover:commit", at);
+    let paid = app.settle();
+    assert_eq!(paid["observation"]["resources"][3], 11);
+
+    // "Use Profit" opens Profit mode: Construct pauses, the map marks Havana and tags
+    // the open-Casino spaces that cannot hold Cash with the reason.
+    choose_row(&mut app, "profit");
+    let mode = app.settle();
+    assert_eq!(mode["observation"]["profit"]["mode"], true);
+    assert_eq!(selectable(&mode), ["havana"]);
+    let callouts: Vec<&str> = mode["table"]["profit_callouts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["visible"] == true)
+        .map(|c| c["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        callouts,
+        [
+            "La Habana: no Guerrilla or cube",
+            "Pinar del Río: no Guerrilla or cube"
+        ]
+    );
+    assert!(
+        mode["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["id"].as_str().unwrap().contains(":profit:"))
+    );
+    assert_eq!(
+        choice_part(&mode, "profit-map-line")["text"],
+        "Profit mode · choose on the map · Place Cash · 1 space"
+    );
+    app.capture("profit-mode");
+
+    // Havana's popover: one row per group, naming who would own the Cash.
+    let at = app.revision();
+    app.activate("space:havana", at);
+    let havana = app.settle();
+    let mut rows = popover_rows(&havana);
+    rows.sort();
+    assert_eq!(
+        rows.iter()
+            .map(|(head, kind, _)| (head.as_str(), kind.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("Directorio Guerrilla · Underground", "Directorio owns it"),
+            ("Government Police", "Government owns it"),
+            ("Government Troops", "Government owns it"),
+            ("Syndicate Guerrilla · Underground", "Syndicate owns it"),
+        ]
+    );
+    assert_eq!(
+        havana["table"]["popover"]["card"]["subtitle"],
+        "Profit · who holds the Cash"
+    );
+    let syndicate_row = "profit:place:havana:syndicate:underground";
+    app.activate(&format!("popover:row:{syndicate_row}"), at);
+    let chosen = app.settle();
+    let row = chosen["table"]["popover"]["card"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["choice"] == format!("{at}:{syndicate_row}").as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(row["chosen"], true);
+    assert_eq!(row["button"], "Choose · Syndicate Guerrilla · Underground");
+    app.capture("profit-havana-popover");
+    app.activate("popover:commit", at);
+    let selected = app.settle();
+    assert_eq!(
+        selected["observation"]["profit"]["placements"][0]["faction"],
+        "Syndicate"
+    );
+    assert_eq!(
+        choice_part(&selected, "profit-outcome")["text"],
+        "Syndicate holds 1 Cash in Havana. Cash Available 4 → 3."
+    );
+    assert_eq!(selected["observation"]["cash_available"], 4);
+    app.capture("profit-selected");
+
+    // A same-build restart in Profit mode resumes the selection exactly.
+    let selected_bytes = app.save_bytes();
+    app.quit();
+    app.launch_size("3840x2160");
+    let resumed = app.settle();
+    assert_eq!(resumed["observation"], selected["observation"]);
+    assert_eq!(app.save_bytes(), selected_bytes);
+
+    // Leaving by keyboard places nothing and returns to Construct; the same space,
+    // row and commit are then reached by keyboard.
+    app.press_by_keyboard("option:profit:leave");
+    let at = app.revision();
+    app.press_by_keyboard(&format!("{at}:profit:leave"));
+    let left = app.settle();
+    assert!(left["observation"]["profit"]["mode"] == false);
+    assert_eq!(left["observation"]["cash_available"], 4);
+    app.press_by_keyboard("option:profit");
+    let at = app.revision();
+    app.press_by_keyboard(&format!("{at}:profit"));
+    let at = app.revision();
+    app.press_by_keyboard("space:havana");
+    app.press_by_keyboard(&format!("popover:row:{syndicate_row}"));
+    app.press_by_keyboard("popover:commit");
+    let keyed = app.settle();
+    assert_eq!(keyed["observation"]["revision"], at + 1);
+    assert_eq!(
+        keyed["observation"]["profit"]["placements"],
+        selected["observation"]["profit"]["placements"]
+    );
+
+    // Held clients: a wrong seat, a stale identity and an absent piece change nothing;
+    // the held Syndicate commits Profit by its revision-bound choice.
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let before = app.save_bytes();
+    let wrong = app.decide(&government, "profit:commit", "refused");
+    assert!(
+        wrong.to_string().contains("current decision owner"),
+        "{wrong}"
+    );
+    let absent = app.decide(
+        &syndicate,
+        "profit:place:havana:26july:underground",
+        "refused",
+    );
+    assert!(absent.to_string().contains("Stale or unknown"), "{absent}");
+    let at = app.revision();
+    let stale = (at - 1).to_string();
+    let (code, refused) = app.ask(&[
+        "choose",
+        &syndicate,
+        &stale,
+        &format!("{stale}:profit:commit"),
+    ]);
+    assert_eq!(code, 1, "{refused}");
+    assert_eq!(app.save_bytes(), before);
+    let (_, told) = app.ask(&["observe", &syndicate]);
+    let offered: Vec<&str> = told["view"]["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
+        .collect();
+    assert!(offered.contains(&"profit:commit"), "{offered:?}");
+    app.decide(&syndicate, "profit:commit", "applied");
+    let mut placed = app.settle();
+    if !placed["table"]["newspaper"]["open"].is_null() {
+        // The edition states the committed Cash and its owner.
+        let edition = placed["table"]["newspaper"]["open"].to_string();
+        assert!(
+            edition
+                .contains("Havana: 1 Cash placed under Syndicate's Guerrilla. Syndicate owns it."),
+            "{edition}"
+        );
+        app.capture("profit-edition");
+        placed = app.key("Escape");
+    }
+    assert_eq!(placed["observation"]["cash_available"], 3);
+    assert_eq!(
+        wads(&placed)
+            .into_iter()
+            .map(|(space, owner, kind, cash, ..)| (space, owner, kind, cash))
+            .collect::<Vec<_>>(),
+        [(
+            "havana".to_owned(),
+            "Syndicate".to_owned(),
+            "Guerrilla".to_owned(),
+            1
+        )]
+    );
+    let (_, told) = app.ask(&["observe", &syndicate]);
+    assert_eq!(told["view"]["state"]["cash_available"], 3);
+    assert_eq!(told["view"]["state"]["cash"][0]["owner"], "Syndicate");
+    assert_eq!(told["view"]["state"]["cash"][0]["space"], "havana");
+    let report = told["view"]["results"].as_array().unwrap().last().unwrap();
+    assert!(
+        report
+            .to_string()
+            .contains("Havana: 1 Cash placed under Syndicate's Guerrilla. Syndicate owns it."),
+        "{report}"
+    );
+    assert_eq!(
+        choice_part(&placed, "profit-record")["text"],
+        "Profit · Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it"
+    );
+    app.capture("profit-placed");
+
+    // A restart after the commit shows the wad at rest above its holder (review A1).
+    let placed_bytes = app.save_bytes();
+    app.quit();
+    app.launch_size("3840x2160");
+    let reopened = app.settle();
+    assert_eq!(reopened["observation"], placed["observation"]);
+    assert_eq!(app.save_bytes(), placed_bytes);
+    assert_eq!(
+        wads(&reopened)
+            .into_iter()
+            .map(|(.., opacity, motion)| (opacity, motion))
+            .collect::<Vec<_>>(),
+        [(1.0, "resting".to_owned())]
+    );
+    app.capture("profit-reopened");
+
+    // Finish ends card 20 with Construct's Eligibility; Syndicate's action is drawn in
+    // the Operation + Special Activity box.
+    choose_row(&mut app, "end-construct");
+    let mut ended = app.settle();
+    if !ended["table"]["newspaper"]["open"].is_null() {
+        ended = app.key("Escape");
+    }
+    let after = &ended["observation"];
+    assert_eq!(after["eligible"], json!([true, false, true, false]));
+    assert_eq!(after["choices"], json!([]));
+    assert_eq!(after["special_activity"], "Profit");
+    let track = &ended["table"]["eligibility"]["track"];
+    assert_eq!(track["occupied"], "eligibility:operation-special-activity");
+    assert_eq!(track["occupant"], "Syndicate");
+    app.capture("profit-card-20-complete");
 }

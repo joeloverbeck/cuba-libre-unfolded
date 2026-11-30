@@ -21,8 +21,8 @@ pub use cards::{
 };
 pub(crate) use construct::construct_name;
 pub use construct::{
-    CONSTRUCT_COST, ConstructAuthorization, ConstructFunding, ConstructFundingReply, ConstructPlan,
-    ConstructResolution,
+    CONSTRUCT_COST, CashPlacement, ConstructAuthorization, ConstructFunding, ConstructFundingReply,
+    ConstructPlan, ConstructResolution, Profit, ProfitView,
 };
 use manifesto::CARD_19_ORDER;
 pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
@@ -409,8 +409,9 @@ pub struct Eligibility {
     event_started: bool,
 }
 impl Eligibility {
-    /// Syndicate's Construct on this card: Limited after Government's Operation Only
-    /// on card 18, full after its Pass or on card 20 (R 2.3.4–5).
+    /// Syndicate's Construct on this card: a Limited Operation after Government's
+    /// Operation Only on card 18; otherwise an Operation, after Government's Pass or
+    /// as 2nd Eligible on card 20 (R 2.3.4–5).
     pub(crate) fn construct_name(&self) -> &'static str {
         construct_name(self.construct_limited())
     }
@@ -713,6 +714,8 @@ pub enum Bound {
     Reserve,
     /// The Resources Syndicate keeps for its required Limited Construct payment.
     ConstructPayment,
+    /// A committed Profit waits for Construct's first paid space (local policy).
+    ProfitConstruct,
     /// A giver's existing conditional authorization for Limited Construct.
     ConstructAuthorization,
 }
@@ -773,6 +776,13 @@ impl TransferTerms {
                 return Some(format!(
                     "{amount} is more than {}. Limited Construct needs a legal space and 5 Resources. Pay first to give more (local policy, #215).",
                     self.limit
+                ));
+            }
+            Bound::ProfitConstruct => {
+                return Some(format!(
+                    "{amount} is more than {}. {} Pay first to give more.",
+                    self.limit,
+                    construct::OWED_POLICY
                 ));
             }
             Bound::ConstructAuthorization => format!(
@@ -887,6 +897,10 @@ pub struct Observation {
     /// nothing acts there. During Rally this also explains the map after the last
     /// space is paid. The space tag draws these words as they are.
     pub space_reasons: Vec<SpaceReason>,
+    /// Profit while Syndicate executes Construct with Profit (R 4.5.1): Profit mode and
+    /// its selection, or what it committed, and where it can or cannot place Cash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profit: Option<ProfitView>,
 }
 impl Observation {
     pub(crate) fn card_18_complete(&self) -> bool {
@@ -1598,7 +1612,12 @@ impl Game {
                 self.construct_paid().to_vec()
             },
             construct_funding: self.construct_funding(),
-            special_activity: kidnap.as_ref().map(|_| "Kidnap".into()),
+            special_activity: if self.profit_committed() {
+                Some("Profit".into())
+            } else {
+                kidnap.as_ref().map(|_| "Kidnap".into())
+            },
+            profit: self.profit_view(),
             owed_terror: (!after_card_18 && self.owes_santiago()).then(|| "santiago".into()),
             transfer: self.transfer.clone(),
             transfer_terms: self.transfer_terms(),
@@ -1651,6 +1670,8 @@ impl Game {
                     Some(self.the_twelve_space_reason(space, &here))
                 } else if self.current_card == 19 {
                     Some(self.manifesto_space_reason(space, &here))
+                } else if self.profit_mode() {
+                    Some(self.profit_reason(space))
                 } else if self.construct_is_open() {
                     Some(self.construct_reason(space, &here))
                 } else if self.assault.is_some() {
@@ -2121,6 +2142,7 @@ impl Game {
                 notes.push(ends);
                 notes
             }
+            _ if action == construct::PROFIT_COMMIT => self.profit_notes(after),
             _ if Self::is_construct_action(action) => {
                 self.construct_payment_notes(after, action).unwrap_or_default()
             }
@@ -3258,11 +3280,17 @@ impl Game {
                 ),
             ),
             self.operation_only_construct_choice(),
-            offer(
-                "profit",
-                "Profit · Special Activity",
-                "With Rally, March or Construct, stash Cash at open Casinos or gain Resources by closing Casinos or removing Syndicate Cash (R 4.5.1).",
-            ),
+            if first_eligible {
+                offer(
+                    "profit",
+                    "Profit · Special Activity",
+                    "With Rally, March or Construct, stash Cash at open Casinos or gain Resources by closing Casinos or removing Syndicate Cash (R 4.5.1).",
+                )
+            } else {
+                // Card 20, 2nd Eligible after 26July's Event: Profit accompanies
+                // Construct (R 2.3.4, 4.1).
+                self.construct_profit_choice()
+            },
             offer(
                 "muscle",
                 "Muscle · Special Activity",
@@ -3823,7 +3851,7 @@ impl Game {
             _ if let Some((space, rally_action)) = paid_rally::payment(action) => {
                 self.apply_paid_rally(space, rally_action)?
             }
-            construct::OPERATION_ONLY | construct::LIMITED => {
+            construct::OPERATION_ONLY | construct::LIMITED | construct::CONSTRUCT_PROFIT => {
                 return self.apply_construct(action, next_revision);
             }
             _ if self.construct_is_open() => return self.apply_construct(action, next_revision),
@@ -4057,22 +4085,28 @@ impl Game {
             0
         };
         let room = RESOURCE_CAP.saturating_sub(held + committed_room);
-        let (reserve, reserve_bound) =
-            if giver == Faction::Syndicate && self.construct_payment_owed() {
-                let minimum = if self.can_afford_construct_payment(CONSTRUCT_COST) {
-                    CONSTRUCT_COST
-                } else {
-                    balance
-                };
-                (minimum, Bound::ConstructPayment)
-            } else if conditional > 0 {
-                (conditional, Bound::ConstructAuthorization)
+        let (reserve, reserve_bound) = if giver == Faction::Syndicate && self.profit_owes_space() {
+            let minimum = if self.can_afford_construct_payment(CONSTRUCT_COST) {
+                CONSTRUCT_COST
             } else {
-                (
-                    u8::from(giver == Faction::M26 && self.owes_santiago()),
-                    Bound::Reserve,
-                )
+                balance
             };
+            (minimum, Bound::ProfitConstruct)
+        } else if giver == Faction::Syndicate && self.construct_payment_owed() {
+            let minimum = if self.can_afford_construct_payment(CONSTRUCT_COST) {
+                CONSTRUCT_COST
+            } else {
+                balance
+            };
+            (minimum, Bound::ConstructPayment)
+        } else if conditional > 0 {
+            (conditional, Bound::ConstructAuthorization)
+        } else {
+            (
+                u8::from(giver == Faction::M26 && self.owes_santiago()),
+                Bound::Reserve,
+            )
+        };
         let reserved = reserve.min(balance);
         let spendable = balance.saturating_sub(reserved);
         let bound = if spendable > room {

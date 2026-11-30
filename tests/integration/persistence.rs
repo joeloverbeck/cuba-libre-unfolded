@@ -3623,17 +3623,42 @@ pub(super) fn havana_tie(path: &Path) -> Session {
     session
 }
 
+/// The decisions [`havana_tie`] plays, for a test that plays them on a `Game`.
+pub(super) const HAVANA_TIE_DECISIONS: [&str; 20] = [
+    "terror",
+    "kidnap",
+    "kidnap:roll",
+    "terror:santiago",
+    "end-terror",
+    "event:shaded",
+    "resolve-shaded",
+    "advance-card",
+    "government:pass",
+    "syndicate:pass",
+    "advance-card",
+    "m26:event",
+    "manifesto:decline",
+    "manifesto:place:camaguey-province:guerrilla-base",
+    "manifesto:place:havana:guerrilla-guerrilla",
+    "manifesto:decline",
+    "directorio:rally",
+    "paid-rally:camaguey-province:place:2",
+    "paid-rally:finish",
+    "advance-card",
+];
+
 pub(super) const SPLIT: &str =
     "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
 pub(super) const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
-/// Syndicate's options as 2nd Eligible after The Twelve (#344).
+/// Syndicate's options as 2nd Eligible after The Twelve (#344), with Construct with
+/// Profit in Profit's place (#346).
 pub(super) const SYNDICATE_CARD_20: [&str; 8] = [
     "syndicate:pass",
     "syndicate:rally",
     "syndicate:march",
     "syndicate:terror",
     "syndicate:construct",
-    "syndicate:profit",
+    "syndicate:construct-profit",
     "syndicate:muscle",
     "syndicate:bribe",
 ];
@@ -3860,7 +3885,11 @@ fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
         SYNDICATE_CARD_20
     );
     assert!(after.choices.iter().all(|c| c.owner == Syndicate
-        && c.supported == matches!(c.action(), "syndicate:pass" | "syndicate:construct")));
+        && c.supported
+            == matches!(
+                c.action(),
+                "syndicate:pass" | "syndicate:construct" | "syndicate:construct-profit"
+            )));
     assert_eq!(Stands::of(session.game()), Stands::Open);
     let report = session.reports().into_iter().last().unwrap();
     assert_eq!((report.faction, report.action), (M26, Action::EventShaded));

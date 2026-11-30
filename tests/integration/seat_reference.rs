@@ -79,6 +79,16 @@ fn family(choice: &Choice) -> String {
     {
         return "the-twelve:remove:<space>:<mix>".into();
     }
+    if action
+        .strip_prefix("profit:place:")
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(space, _)| choice.space() == Some(space))
+    {
+        return "profit:place:<space>:<faction>:<group>[:<n>]".into();
+    }
+    if action.starts_with("profit:unselect:") {
+        return "profit:unselect:<space>".into();
+    }
     action.into()
 }
 
@@ -185,6 +195,22 @@ fn continuation_families() -> BTreeSet<String> {
     let mut passed = construct.clone();
     explore::choose(&mut passed, "syndicate:pass");
     offered.extend(families(&passed));
+    // Construct with Profit, and Profit mode with a selection (#346).
+    let mut profit = construct.clone();
+    for action in ["syndicate:construct-profit", "profit"] {
+        explore::choose(&mut profit, action);
+        offered.extend(families(&profit));
+    }
+    let place = profit
+        .observe()
+        .choices
+        .iter()
+        .find(|c| c.action().starts_with("profit:place:"))
+        .unwrap()
+        .action()
+        .to_owned();
+    explore::choose(&mut profit, &place);
+    offered.extend(families(&profit));
     offered
 }
 

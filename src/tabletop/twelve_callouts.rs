@@ -4,6 +4,9 @@
 //! frame "Map A" draws them (`art/atlas/the-twelve/`). The shared `LabelAnchor` keeps
 //! each over its space as the camera moves. Where on the screen they fall follows the
 //! table's camera: Map A's map crop is placement context only.
+//!
+//! Profit mode (B+, #346) uses the same callout to name, beside each open-Casino
+//! space, why Profit cannot place Cash there ("Pinar del Río: no Guerrilla or cube").
 use super::palette::{INK, PAPER};
 use super::*;
 use highlights::Targeting;
@@ -20,6 +23,8 @@ const DOWN: f32 = 6.;
 const FONT: f32 = 18.;
 /// The gap between a callout and its space's label.
 const GAP: f32 = 6.;
+/// A Profit reason callout's size against The Twelve's.
+const PROFIT_SCALE: f32 = 14. / 18.;
 
 /// A drawn callout, as the seat reports it (`table.twelve_callouts`).
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -28,6 +33,9 @@ pub(super) struct Shown {
     pub text: String,
     /// Whether its space's popover is open.
     pub selected: bool,
+    /// A Profit mode reason, rather than a tie of The Twelve.
+    #[serde(skip)]
+    pub profit: bool,
 }
 
 #[derive(Component)]
@@ -42,6 +50,26 @@ fn wanted(targeting: &Targeting, pinned: Option<&str>) -> Vec<Shown> {
     if targeting.targets.is_none() || targeting.removal.is_some() {
         return vec![];
     }
+    if let Some(profit) = view.profit.as_ref().filter(|profit| profit.mode) {
+        return profit
+            .refused
+            .iter()
+            .filter_map(|refused| {
+                let space = view.spaces.iter().find(|s| s.id == refused.space)?;
+                let mut reason = refused.reason.clone();
+                if let Some(first) = reason.get(..1) {
+                    let lower = first.to_lowercase();
+                    reason.replace_range(..1, &lower);
+                }
+                Some(Shown {
+                    space: refused.space.clone(),
+                    text: format!("{}: {reason}", space.name),
+                    selected: false,
+                    profit: true,
+                })
+            })
+            .collect();
+    }
     let Some(event) = &view.the_twelve else {
         return vec![];
     };
@@ -54,6 +82,7 @@ fn wanted(targeting: &Targeting, pinned: Option<&str>) -> Vec<Shown> {
                 space: target.space.clone(),
                 text: format!("{}   ·   {}", space.name, target.guerrillas),
                 selected: pinned == Some(target.space.as_str()),
+                profit: false,
             })
         })
         .collect()
@@ -84,16 +113,33 @@ pub(super) fn draw(
         *previous = Some((shown, s));
         return;
     };
+    let frame = s;
     for callout in &shown {
+        // Frame "B+ Profit mode merged" sets its reasons smaller than Map A's
+        // callouts: about 28 px type at 4K against 36.
+        let s = if callout.profit { s * PROFIT_SCALE } else { s };
         let (Some(label), Some(space)) = (
             art.labels.iter().find(|l| l.space == callout.space),
             view.spaces.iter().find(|s| s.id == callout.space),
         ) else {
             continue;
         };
-        // The middle of the label's far edge, on the space's top.
+        // The middle of the label's far edge, on the space's top; a Profit reason
+        // stands below the space's near edge instead, under its label, as frame
+        // "B+ Profit mode merged" draws it, clear of the space and its neighbours'
+        // labels.
         let [x, z, w, _] = map::label_bounds(label);
-        let at = map::at(x + w / 2., z, map::top(space.terrain) + 0.004);
+        let edge = if callout.profit {
+            highlights::near_edge(&art, &callout.space).unwrap_or(z)
+        } else {
+            z
+        };
+        let at = map::at(x + w / 2., edge, map::top(space.terrain) + 0.004);
+        let (lift, gap) = if callout.profit {
+            (percent(0.), GAP)
+        } else {
+            (percent(-100.), -GAP)
+        };
         let (fill, words) = if callout.selected {
             (INK, PAPER)
         } else {
@@ -114,13 +160,13 @@ pub(super) fn draw(
                         top: px((DOWN - RULE) * s),
                         bottom: px(0.),
                     },
-                    margin: UiRect::top(px(-GAP * s)),
+                    margin: UiRect::top(px(gap * s)),
                     ..default()
                 },
                 BorderColor::all(INK),
                 BackgroundColor(fill),
-                // The callout stands above its anchor.
-                UiTransform::from_xy(px(0.), percent(-100.)),
+                // The Twelve's callout stands above its anchor, Profit's below.
+                UiTransform::from_xy(px(0.), lift),
                 GlobalZIndex(-1),
                 Pickable::IGNORE,
             ))
@@ -138,14 +184,16 @@ pub(super) fn draw(
                 ));
             });
     }
-    *previous = Some((shown, s));
+    *previous = Some((shown, frame));
 }
 
-/// The drawn callouts and their bounds, in logical window pixels, for the seat.
-pub(super) fn observe(world: &mut World) -> serde_json::Value {
+/// The drawn callouts of The Twelve, or of Profit mode when `profit`, and their
+/// bounds in logical window pixels, for the seat.
+pub(super) fn observe(world: &mut World, profit: bool) -> serde_json::Value {
     let mut callouts = world
         .query::<(&Callout, &ComputedNode, &UiGlobalTransform, &Visibility)>()
         .iter(world)
+        .filter(|(callout, ..)| callout.0.profit == profit)
         .map(|(callout, node, at, visibility)| {
             serde_json::json!({
                 "space": callout.0.space,

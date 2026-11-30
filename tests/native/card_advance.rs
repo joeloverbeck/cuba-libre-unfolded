@@ -3994,14 +3994,15 @@ pub(super) fn reach_the_twelve(path: &Path) {
     }
 }
 
-/// Syndicate's options as 2nd Eligible after The Twelve (#344).
+/// Syndicate's options as 2nd Eligible after The Twelve (#344), with Construct with
+/// Profit in Profit's place (#346).
 const SYNDICATE_CARD_20: [&str; 8] = [
     "syndicate:pass",
     "syndicate:rally",
     "syndicate:march",
     "syndicate:terror",
     "syndicate:construct",
-    "syndicate:profit",
+    "syndicate:construct-profit",
     "syndicate:muscle",
     "syndicate:bribe",
 ];
@@ -4475,12 +4476,16 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
         .collect();
     assert_eq!(ids, SYNDICATE_CARD_20);
-    // Pass and Construct without a Special Activity play (#344).
+    // Pass and Construct without a Special Activity play (#344), and Construct with
+    // Profit (#346).
     for c in after["choices"].as_array().unwrap() {
         let id = c["id"].as_str().unwrap().split_once(':').unwrap().1;
         assert_eq!(
             c["supported"],
-            matches!(id, "syndicate:pass" | "syndicate:construct"),
+            matches!(
+                id,
+                "syndicate:pass" | "syndicate:construct" | "syndicate:construct-profit"
+            ),
             "{id}"
         );
     }

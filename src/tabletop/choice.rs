@@ -312,6 +312,10 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
         Some(c) => {
             let label = if c.action() == "end-construct" {
                 "Pay for one space first".into()
+            } else if c.action() == "profit:commit" {
+                "Choose a holder on the map first".into()
+            } else if c.action() == "profit" {
+                "Profit is unavailable now".into()
             } else if view.current_card >= 18 {
                 "Inspection only".into()
             } else if view.eligibility.directorio_handoff() {
@@ -647,6 +651,50 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
     {
         return assault_lines(view);
     }
+    let profit = view.profit.as_ref();
+    if let Some(profit) = profit.filter(|profit| profit.mode) {
+        // Profit mode (B+): Construct is paused; the panel holds the selection, its
+        // outcome and one commit (#346).
+        let reach = profit.reach.len().min(2);
+        let mut lines = vec![PanelLine {
+            name: "profit-map-line".into(),
+            words: format!(
+                "Profit mode · choose on the map · Place Cash · {reach} {}",
+                if reach == 1 { "space" } else { "spaces" }
+            ),
+            top: fig::ASSAULT_MAP_LINE[0],
+        }];
+        let mut top = fig::ASSAULT_RECORD[0];
+        for paid in &view.construct_paid {
+            let space = view.spaces.iter().find(|s| s.id == paid.space).unwrap();
+            lines.push(record_line(
+                format!("construct-record:{}", paid.space),
+                &paid.summary(&space.name),
+                &mut top,
+            ));
+        }
+        // The outcome of the selection: who would own each Cash, and the supply.
+        let held: Vec<String> = profit
+            .placements
+            .iter()
+            .map(|p| {
+                let space = view.spaces.iter().find(|s| s.id == p.space).unwrap();
+                format!("{} holds 1 Cash in {}", p.faction.name(), space.name)
+            })
+            .collect();
+        let outcome = if held.is_empty() {
+            "Selected · 1 or 2 spaces: none yet. One piece per space (R 4.5.1).".to_owned()
+        } else {
+            format!(
+                "{}. Cash Available {} → {}.",
+                held.join("; "),
+                view.cash_available,
+                view.cash_available.saturating_sub(held.len() as u8)
+            )
+        };
+        lines.push(record_line("profit-outcome".into(), &outcome, &mut top));
+        return lines;
+    }
     let mut lines = vec![PanelLine {
         name: "construct-map-line".into(),
         words: if let Some(funding) = &view.construct_funding {
@@ -661,7 +709,17 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
             {
                 "Choose another space or finish Construct.".into()
             } else {
-                "Finish to record Operation Only.".into()
+                // The finish choice states the box the authority records.
+                view.choices
+                    .iter()
+                    .find(|c| c.action() == "end-construct")
+                    .and_then(|c| c.explanation.split_once(" after paying"))
+                    .map_or_else(
+                        || "Finish to record the Operation.".to_owned(),
+                        |(record, _)| {
+                            format!("Finish to {}.", record.replacen("Record", "record", 1))
+                        },
+                    )
             }
         } else {
             "One space paid. Finish to record the Limited Operation.".into()
@@ -681,7 +739,30 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
             &mut top,
         ));
     }
+    if let Some(record) = profit_record(view) {
+        lines.push(record_line("profit-record".into(), &record, &mut top));
+    }
     lines
+}
+
+/// What the committed Profit placed, as the panel records it: each Cash, the piece
+/// under which it went and its owner (R 4.5.1–4.5.2).
+pub(super) fn profit_record(view: &Observation) -> Option<String> {
+    let profit = view.profit.as_ref().filter(|profit| profit.committed)?;
+    let placed: Vec<String> = profit
+        .placements
+        .iter()
+        .map(|p| {
+            let space = view.spaces.iter().find(|s| s.id == p.space).unwrap();
+            format!(
+                "{}: 1 Cash {}, {} owns it",
+                space.name,
+                p.under(),
+                p.faction.name()
+            )
+        })
+        .collect();
+    Some(format!("Profit · {}", placed.join("; ")))
 }
 
 /// The rows follow the record and its gap, or start in its place if it is empty.
@@ -734,8 +815,14 @@ fn twelve_second_subtitle(view: &Observation) -> String {
             return "Select a Syndicate piece on the map.\nChoose Done to return to Construct."
                 .into();
         }
+        let operation = if view.profit.is_some() {
+            "Operation with a Special Activity"
+        } else {
+            // Recorded in the Operation and Special Activity box either way (R 2.3.4).
+            "Operation without a Special Activity"
+        };
         return format!(
-            "2nd Eligible · Operation Only (R 2.3.4)\n{syndicate} · Construct costs {} per space (R 3.3.5)",
+            "2nd Eligible · {operation} (R 2.3.4)\n{syndicate} · Construct costs {} per space (R 3.3.5)",
             crate::CONSTRUCT_COST
         );
     }
@@ -1116,10 +1203,12 @@ pub(super) fn panel(
             };
             (choice.label.as_str(), (!choice.supported).then_some(pill))
         } else if view.current_card == 20 {
-            let status = if choice.accompanies.is_some() {
-                "CONDITIONAL"
-            } else {
-                "INSPECT"
+            let status = match act {
+                "end-construct" => "PAY FIRST",
+                "profit:commit" => "CHOOSE FIRST",
+                "profit" => "UNAVAILABLE",
+                _ if choice.accompanies.is_some() => "CONDITIONAL",
+                _ => "INSPECT",
             };
             (choice.label.as_str(), (!choice.supported).then_some(status))
         } else if view.current_card == 19 {
