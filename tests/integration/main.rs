@@ -58,6 +58,7 @@ mod seat_brief;
 mod seat_briefs;
 mod seat_reference;
 mod session_costs;
+mod syndicate_card_20;
 mod terror;
 mod terror_token;
 mod the_twelve_side;

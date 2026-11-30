@@ -227,6 +227,7 @@ impl Moment {
             seen.executing
         } else if seen.card_18_complete()
             || seen.card_19_complete()
+            || seen.card_20_complete()
             || seen.choices.iter().any(Choice::turns_the_card)
         {
             None
@@ -523,7 +524,14 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
         continues,
         complete,
         spaces: spaces(&items),
-        headline: words::headline(faction, action, first_eligible, again, complete, &items),
+        headline: words::headline(
+            faction,
+            action,
+            first.eligibility.construct_name(),
+            again,
+            complete,
+            &items,
+        ),
         summary,
         articles: words::articles(faction, action, &items),
         standings: standings(first, last),

@@ -3626,6 +3626,17 @@ pub(super) fn havana_tie(path: &Path) -> Session {
 pub(super) const SPLIT: &str =
     "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
 pub(super) const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
+/// Syndicate's options as 2nd Eligible after The Twelve (#344).
+pub(super) const SYNDICATE_CARD_20: [&str; 8] = [
+    "syndicate:pass",
+    "syndicate:rally",
+    "syndicate:march",
+    "syndicate:terror",
+    "syndicate:construct",
+    "syndicate:profit",
+    "syndicate:muscle",
+    "syndicate:bribe",
+];
 
 pub(super) fn guerrillas_of(
     view: &cuba_libre_unfolded::Observation,
@@ -3833,8 +3844,8 @@ fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
             .as_deref(),
         Some("havana")
     );
-    // Syndicate's 2nd Eligible decision, for inspection; card 20 Eligibility waits
-    // for its adjustment.
+    // Syndicate's 2nd Eligible decision (#344); card 20 Eligibility waits for its
+    // adjustment.
     assert_eq!(after.owner, Syndicate);
     assert_eq!(after.executing, None);
     assert_eq!(after.eligibility.eligible, opening.eligibility.eligible);
@@ -3846,19 +3857,11 @@ fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
     assert_eq!(after.next.as_ref().unwrap().faction, Syndicate);
     assert_eq!(
         after.choices.iter().map(|c| c.action()).collect::<Vec<_>>(),
-        [
-            "syndicate:pass",
-            "syndicate:operation",
-            "syndicate:operation-special"
-        ]
+        SYNDICATE_CARD_20
     );
-    assert!(
-        after
-            .choices
-            .iter()
-            .all(|c| !c.supported && c.owner == Syndicate)
-    );
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
+    assert!(after.choices.iter().all(|c| c.owner == Syndicate
+        && c.supported == matches!(c.action(), "syndicate:pass" | "syndicate:construct")));
+    assert_eq!(Stands::of(session.game()), Stands::Open);
     let report = session.reports().into_iter().last().unwrap();
     assert_eq!((report.faction, report.action), (M26, Action::EventShaded));
     assert!(report.complete);
@@ -4451,11 +4454,7 @@ fn the_twelve_resolves_at_zero_after_26july_returns_the_last_guerrillas() {
     assert_eq!(after.next.as_ref().unwrap().faction, Syndicate);
     assert_eq!(
         after.choices.iter().map(|c| c.action()).collect::<Vec<_>>(),
-        [
-            "syndicate:pass",
-            "syndicate:operation",
-            "syndicate:operation-special"
-        ]
+        SYNDICATE_CARD_20
     );
     let report = session.reports().into_iter().last().unwrap();
     assert_eq!((report.faction, report.action), (M26, Action::EventShaded));

@@ -268,12 +268,16 @@ impl Decision {
             Some(Transfer::Authorizing { waited: true, .. })
         );
         let mut note = match stands {
+            Stands::BuildEnds if seen.card_20_complete() => format!(
+                "Card 20 has ended: Eligibility is adjusted for card 21 and {} is in preview. This build stops before the card turn, and no faction can act.",
+                seen.cards.preview.title
+            ),
             Stands::BuildEnds if seen.the_twelve.is_some() && seen.owner == faction => {
-                "You are 2nd Eligible after 26July's Event. Inspect the action options. This build stops at your decision."
+                "You are 2nd Eligible after Syndicate's Pass. Inspect the action options. This build stops at your decision."
                     .to_owned()
             }
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
-                "{decider} is 2nd Eligible after 26July's Event. This build stops at that faction's decision."
+                "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
             ),
             Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
                 "You are 1st Eligible. Inspect the action options. This build stops at your decision."

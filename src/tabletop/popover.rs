@@ -419,8 +419,18 @@ fn assault(view: &Observation) -> bool {
     view.current_card == 18 && view.executing == Some(Faction::Government)
 }
 
+/// Whether The Twelve's shaded Event is open; after it, card 20's Construct uses the
+/// established space popover.
+fn twelve_open(view: &Observation) -> bool {
+    view.the_twelve
+        .as_ref()
+        .is_some_and(|event| event.removal.is_none())
+}
+
+/// Whether Syndicate executes Construct, on card 18 or card 20: the one Operation this
+/// build plays for it.
 fn construct(view: &Observation) -> bool {
-    view.current_card == 18 && view.executing == Some(Faction::Syndicate)
+    view.executing == Some(Faction::Syndicate)
 }
 
 /// An Assault plan's preview (#169), from the authority: the capacity arithmetic,
@@ -648,7 +658,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     if view.paid_rally.is_some() {
         return paid_rally::content(view, place, &here, selected);
     }
-    if view.the_twelve.is_some() {
+    if twelve_open(view) {
         return the_twelve::content(view, place, &here, selected);
     }
     let chosen = selected
@@ -2174,7 +2184,7 @@ pub(super) fn draw(
         popover.pinned = None;
         popover.selected = None;
     }
-    let s = if view.paid_rally.is_some() || view.the_twelve.is_some() {
+    let s = if view.paid_rally.is_some() || twelve_open(view) {
         (window.width() / 1920.).min(window.height() / 1080.)
     } else {
         reference_pixel(&window)

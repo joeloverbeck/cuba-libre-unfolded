@@ -383,7 +383,8 @@ pub(super) fn draw(
         let forward = faction == view.owner
             && !turning
             && !view.card_18_complete()
-            && !view.card_19_complete();
+            && !view.card_19_complete()
+            && !view.card_20_complete();
         let by = Vec2::new(
             faction.index() as f32 * fig::PITCH,
             if forward { 0. } else { fig::FORWARD },

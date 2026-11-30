@@ -1687,9 +1687,19 @@ mod reader {
         let (before, after) = (&played.seen[from], &played.seen[to]);
         let decisions = &played.decisions[from..to];
         let card = before.current_card;
-        let syndicate_handoff = played.decisions[..from]
-            .iter()
-            .position(|(_, a)| matches!(a.as_str(), "government:pass" | "end-assault"));
+        // Card 20: Syndicate is 2nd Eligible once 26July's Event has returned its mix.
+        let twelve_resolved = (card == 20)
+            .then(|| {
+                played.decisions[..from]
+                    .iter()
+                    .position(|(_, a)| a.starts_with("the-twelve:remove"))
+            })
+            .flatten();
+        let syndicate_handoff = twelve_resolved.or_else(|| {
+            played.decisions[..from]
+                .iter()
+                .position(|(_, a)| matches!(a.as_str(), "government:pass" | "end-assault"))
+        });
         let placement_decision =
             |action: &str| action == "manifesto:decline" || action.starts_with("manifesto:place:");
         let manifesto_end = played
@@ -1702,8 +1712,10 @@ mod reader {
         let paid_rally = card == 19 && manifesto_end.is_some_and(|end| from >= end);
         let manifesto = card == 19 && !paid_rally;
         // Card 20: 26July is 1st Eligible and only its shaded Event is played.
-        let twelve = card == 20;
-        let executor = if twelve {
+        let twelve = card == 20 && twelve_resolved.is_none();
+        let executor = if twelve_resolved.is_some() {
+            Faction::Syndicate
+        } else if twelve {
             Faction::M26
         } else if paid_rally {
             Faction::Directorio
@@ -1723,7 +1735,20 @@ mod reader {
         let all = || played.decisions[..to].iter().map(|(_, a)| a.as_str());
         let chosen = |upto: usize| -> Option<&str> {
             let seen = &played.seen[upto];
-            let made = |action: &str| played.decisions[..upto].iter().any(|(_, a)| a == action);
+            // Card 20's Syndicate decisions follow card 18's, so look on this card only.
+            let since = if card == 20 {
+                1 + played.decisions[..upto]
+                    .iter()
+                    .rposition(|(_, a)| a == "advance-card")
+                    .unwrap()
+            } else {
+                0
+            };
+            let made = |action: &str| {
+                played.decisions[since..upto]
+                    .iter()
+                    .any(|(_, a)| a == action)
+            };
             match executor {
                 Faction::M26 if twelve => {
                     let card_20 = 1 + played.decisions[..upto]
@@ -1753,7 +1778,7 @@ mod reader {
                 Faction::Syndicate
                     if seen.executing == Some(Faction::Syndicate) || made("end-construct") =>
                 {
-                    Some(if made("government:pass") {
+                    Some(if card == 20 || made("government:pass") {
                         "Construct"
                     } else {
                         "Limited Construct"
@@ -1804,7 +1829,9 @@ mod reader {
             "pass" | "government:pass" | "syndicate:pass" => Some("Pass"),
             "end-terror" if kidnapped => Some("Operation with Special Activity"),
             "end-terror" | "end-assault" => Some("Operation Only"),
-            "end-construct" if all().any(|a| a == "government:pass") => Some("Operation Only"),
+            "end-construct" if card == 20 || all().any(|a| a == "government:pass") => {
+                Some("Operation Only")
+            }
             "end-construct" => Some("Limited Operation"),
             _ if manifesto_complete => Some("Event"),
             _ if twelve && complete => Some("Event"),
@@ -1823,9 +1850,10 @@ mod reader {
         let role = if !manifesto
             && !twelve
             && (executor == Faction::Directorio
-                || syndicate_handoff
-                    .is_some_and(|index| played.decisions[index].1 == "end-assault"))
-        {
+                || syndicate_handoff.is_some_and(|index| {
+                    played.decisions[index].1 == "end-assault"
+                        || played.decisions[index].1.starts_with("the-twelve:remove")
+                })) {
             "2nd Eligible"
         } else {
             "1st Eligible"
@@ -2675,7 +2703,7 @@ mod reader {
         if recorded == Some("Event") {
             eligibility.push("26July recorded the Event.".into());
         } else if let Some(recorded) = recorded
-            && executor != Faction::Syndicate
+            && (executor != Faction::Syndicate || before.current_card == 20)
         {
             eligibility.push(format!("{} is in the {recorded} box.", executor.name()));
         }
@@ -2725,6 +2753,15 @@ mod reader {
                 ) {
                     say("The Event keeps 26July Ineligible through card 18.");
                 }
+            }
+            // R 2.3.3: Syndicate's Pass hands the 2nd Eligible role to Government.
+            (_, Faction::Syndicate, Some("Pass")) if before.current_card == 20 => {
+                say("Next: Government, 2nd Eligible.");
+            }
+            (_, Faction::Syndicate, _) if before.current_card == 20 => {
+                say(
+                    "Card 21: Government and Directorio Eligible, 26July and Syndicate Ineligible.",
+                );
             }
             (_, Faction::Syndicate, Some("Limited Operation")) => {
                 say(

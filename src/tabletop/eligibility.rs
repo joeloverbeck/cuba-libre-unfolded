@@ -196,6 +196,12 @@ fn recorded(view: &Observation) -> Option<(Faction, Slot)> {
                 .and_then(Slot::of)
                 .map(|slot| (Faction::M26, slot))
         })
+        // Card 20: the Pass box takes Syndicate's cylinder as 2nd Eligible (R 2.3.3).
+        // Its Construct ends the card, and the track then shows the adjustment.
+        .or_else(|| {
+            (eligibility.syndicate_box == Some(SequenceBox::Pass))
+                .then_some((Faction::Syndicate, Slot::Pass))
+        })
 }
 
 pub(super) fn track(view: &Observation) -> Track {
@@ -374,6 +380,8 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
             "Eligibility for card 19 was adjusted after card 18 (R 2.3.7)."
         } else if view.card_19_complete() {
             "Eligibility for card 20 was adjusted after card 19 (R 2.3.7)."
+        } else if view.card_20_complete() {
+            "Eligibility for card 21 was adjusted after card 20 (R 2.3.7)."
         } else if view.current_card == 20 {
             "Card 20 Eligibility set after card 19 (R 2.3.7)."
         } else if view.current_card == 19 {

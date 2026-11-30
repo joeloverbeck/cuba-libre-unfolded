@@ -181,6 +181,10 @@ fn continuation_families() -> BTreeSet<String> {
     let mix = construct.observe().choices[0].action().to_owned();
     explore::choose(&mut construct, &mix);
     offered.extend(families(&construct));
+    // Syndicate's Pass hands the 2nd Eligible role to Government (#344).
+    let mut passed = construct.clone();
+    explore::choose(&mut passed, "syndicate:pass");
+    offered.extend(families(&passed));
     offered
 }
 

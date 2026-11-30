@@ -382,15 +382,50 @@ pub(super) fn activation_lines(view: &Observation, flips: &[Flip]) -> String {
         .join("\n")
 }
 
+/// A Construct step's briefing, on card 18 or card 20: what it does, and for Finish the
+/// Eligibility for the next card.
+fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
+    let choice = listed(view, option)?;
+    let mut entries = vec![entry("RESULT", &choice.explanation)];
+    if let Some(adjusted) = choice
+        .preview
+        .as_ref()
+        .and_then(|preview| preview.next_card)
+    {
+        entries.push(super::eligibility::result_entry(
+            view.preview_card,
+            adjusted,
+        ));
+    }
+    Some(Briefing {
+        option: option.into(),
+        title: choice.label.clone(),
+        rule: if view.eligibility.construct_limited() {
+            "R 2.3.5, 3.3.5"
+        } else {
+            "R 2.3.4, 3.3.5"
+        },
+        entries,
+        rules: String::new(),
+    })
+}
+
 /// The briefing for one option at the action choice, or for the Terror and Kidnap
 /// tabs during execution. `option` is the choice id without its revision.
 pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
+    if view.executing == Some(Faction::Syndicate) {
+        return construct_content(view, option);
+    }
     if view.current_card == 20 {
         let choice = listed(view, option)?;
         return Some(Briefing {
             option: option.into(),
             title: choice.label.clone(),
-            rule: "Card 20 · R 2.3.4",
+            rule: if option == "syndicate:pass" {
+                "Card 20 · R 1.8, 2.3.3"
+            } else {
+                "Card 20 · R 2.3.4"
+            },
             entries: vec![entry("OPTION", &choice.explanation)],
             rules: String::new(),
         });
@@ -447,30 +482,6 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
                     entry("RESULT", &choice.explanation),
                     super::eligibility::result_entry(view.preview_card, preview.next_card?),
                 ],
-                rules: String::new(),
-            });
-        }
-        if view.executing == Some(Faction::Syndicate) {
-            let mut entries = vec![entry("RESULT", &choice.explanation)];
-            if let Some(adjusted) = choice
-                .preview
-                .as_ref()
-                .and_then(|preview| preview.next_card)
-            {
-                entries.push(super::eligibility::result_entry(
-                    view.preview_card,
-                    adjusted,
-                ));
-            }
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: if view.passed[Faction::Government.index()] {
-                    "R 2.3.4, 3.3.5"
-                } else {
-                    "R 2.3.5, 3.3.5"
-                },
-                entries,
                 rules: String::new(),
             });
         }

@@ -383,7 +383,7 @@ pub struct Eligibility {
     /// The box Government's cylinder occupies on card 18.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub government_box: Option<SequenceBox>,
-    /// The box that records Syndicate's completed action on card 18.
+    /// The box that records Syndicate's completed action on card 18 or card 20.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub syndicate_box: Option<SequenceBox>,
     /// Whether 26July is Eligible for the next card, once its action is recorded:
@@ -398,9 +398,16 @@ pub struct Eligibility {
     event_started: bool,
 }
 impl Eligibility {
-    #[cfg(feature = "tabletop")]
+    /// Syndicate's Construct on this card: Limited after Government's Operation Only
+    /// on card 18, full after its Pass or on card 20 (R 2.3.4–5).
     pub(crate) fn construct_name(&self) -> &'static str {
-        construct_name(self.government_box == Some(SequenceBox::Pass))
+        construct_name(self.construct_limited())
+    }
+
+    /// Whether Syndicate's Construct follows Government's Operation Only as a Limited
+    /// Operation of one space (R 2.3.5).
+    pub(crate) fn construct_limited(&self) -> bool {
+        self.government_box == Some(SequenceBox::OperationOnly)
     }
 
     /// The card 17 continuation opens only after 26July records Terror with Kidnap.
@@ -524,7 +531,9 @@ pub enum EventOutcome {
 pub(crate) const MANIFESTO_EVENT: &str = "m26:event";
 pub(crate) const MANIFESTO_DECLINE: &str = "manifesto:decline";
 
-/// The Syndicate decision that brings card 18 to the Eligibility adjustment.
+/// The Syndicate decision that ends its action on card 18, and again on card 20 as
+/// 2nd Eligible (#344). Turning to card 20 clears card 18's, so the save keeps its
+/// shape (format 17).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Card18Completion {
@@ -549,6 +558,8 @@ pub struct Game {
     /// its Resources shows.
     #[serde(deserialize_with = "Option::deserialize")]
     government_pass_from: Option<u8>,
+    /// Syndicate's completed action on card 18, then on card 20: card 19 still reads
+    /// card 18's for its Eligibility, and the turn to card 20 clears it.
     #[serde(deserialize_with = "Option::deserialize")]
     card_18_completion: Option<Card18Completion>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -573,6 +584,7 @@ pub struct Game {
     pub(crate) event: Option<EventProgress>,
     #[serde(deserialize_with = "Option::deserialize")]
     assault: Option<assault::Assault>,
+    /// Syndicate's Construct on card 18, then on card 20 (cleared at the turn to it).
     #[serde(deserialize_with = "Option::deserialize")]
     construct: Option<construct::Construct>,
     /// The shaded Event of The Twelve on card 20, once 26July selects it.
@@ -872,6 +884,11 @@ impl Observation {
 
     pub(crate) fn card_19_complete(&self) -> bool {
         self.current_card == 19 && self.eligibility.next_card.is_some()
+    }
+
+    /// Card 20 ends at Syndicate's Construct; this build stops before the card turn.
+    pub(crate) fn card_20_complete(&self) -> bool {
+        self.current_card == 20 && self.eligibility.next_card.is_some()
     }
 }
 /// The rules authority's reason for one space's state in the open decision (#170).
@@ -1473,6 +1490,11 @@ impl Game {
             played_pile,
             deck,
             passed: Faction::ALL.map(|f| {
+                if current_card == 20 {
+                    // Only Syndicate can Pass on card 20 in this build (R 2.3.3).
+                    return f == Faction::Syndicate
+                        && matches!(self.card_18_completion, Some(Card18Completion::Pass { .. }));
+                }
                 !after_card_18
                     && match f {
                         Faction::M26 => self.action == ActionChoice::Pass,
@@ -1499,6 +1521,13 @@ impl Game {
             choices,
             next: self.next(),
             operation: match self.action {
+                _ if self.card_20_complete() => "Card 20 ended: Eligibility adjusted",
+                _ if current_card == 20 && self.construct_is_open() => {
+                    "Syndicate executes Construct"
+                }
+                _ if self.the_twelve_resolved() && self.card_18_completion.is_some() => {
+                    "Syndicate Passed: Government is 2nd Eligible on card 20"
+                }
                 _ if self.the_twelve_resolved() => {
                     "26July executed The Twelve: Syndicate is 2nd Eligible on card 20"
                 }
@@ -1552,7 +1581,7 @@ impl Game {
             } else {
                 self.assault_paid()
             },
-            construct_paid: if after_card_18 {
+            construct_paid: if current_card == 19 {
                 vec![]
             } else {
                 self.construct_paid().to_vec()
@@ -1678,10 +1707,20 @@ impl Game {
     }
     /// Balance changes from Passes recorded on the current card, in play order.
     fn recorded_resources(&self) -> Vec<ResourceChange> {
+        let change = |faction, from, to| ResourceChange { faction, from, to };
+        if self.current_card == 20 {
+            return match self.card_18_completion {
+                Some(Card18Completion::Pass { from }) => vec![change(
+                    Faction::Syndicate,
+                    from,
+                    Self::syndicate_pass_balance(from),
+                )],
+                _ => vec![],
+            };
+        }
         if self.current_card >= 19 {
             return vec![];
         }
-        let change = |faction, from, to| ResourceChange { faction, from, to };
         if self.current_card == 18 {
             let mut changes = vec![];
             if let Some(from) = self.government_pass_from {
@@ -1716,11 +1755,16 @@ impl Game {
         if self.current_card == 20 {
             // After the 1st Eligible's Event, the 2nd may execute an Operation, with
             // or without a Special Activity, or Pass (R 2.3.4).
+            // Syndicate's Pass hands that role to Government (R 2.3.3); Construct
+            // ends the card.
+            if self.construct.is_some() {
+                return None;
+            }
             return self.the_twelve_resolved().then(|| Next {
                 faction: self
                     .eligibility()
                     .second
-                    .expect("Syndicate is 2nd Eligible"),
+                    .expect("Syndicate or Government is 2nd Eligible"),
                 role: "2nd Eligible".into(),
                 options: vec![
                     "Pass".into(),
@@ -1980,6 +2024,8 @@ impl Game {
             let eligibility = after.eligibility();
             preview.records = eligibility.syndicate_box;
             preview.next_card = eligibility.next_card;
+            // Card 20's Pass hands the 2nd Eligible role to Government (R 2.3.3).
+            preview.next = after.next();
         } else if action == paid_rally::FINISH {
             preview.next_card = after.eligibility().next_card;
         } else if after.m26_action_ended && !action.starts_with("remove:") {
@@ -2035,6 +2081,47 @@ impl Game {
         preview.notes = self.notes(after, action);
         preview
     }
+    /// The notes of Syndicate's Pass and Construct on card 18 or card 20.
+    fn syndicate_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
+        if !matches!(self.current_card, 18 | 20) {
+            return None;
+        }
+        let card = self.current_card;
+        let ends = if card == 20 {
+            format!(
+                "Card 20 ends after Eligibility is adjusted. {} stays in preview, and this build stops before the card turn (R 2.3.7).",
+                titles::title(self.draw_deck[0])
+            )
+        } else {
+            "Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.7).".into()
+        };
+        Some(match action {
+            "syndicate:pass" if card == 20 => vec![
+                "Syndicate stays Eligible. Government becomes 2nd Eligible, and this build stops at its decision (R 2.3.3).".into(),
+            ],
+            "syndicate:pass" => vec![
+                "Syndicate stays Eligible. Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.3, 2.3.7).".into(),
+            ],
+            construct::FINISH => {
+                let mut notes = vec![];
+                if self.construct_paid().is_empty() {
+                    notes.push(construct::EMPTY_FINISH_POLICY.into());
+                }
+                notes.push(ends);
+                notes
+            }
+            _ if Self::is_construct_action(action) => {
+                self.construct_payment_notes(after, action).unwrap_or_default()
+            }
+            _ if self.construct_is_open()
+                && (action.starts_with("remove:") || action.starts_with("close-casino:")) =>
+            {
+                vec!["0 Resources · no Profit.".into()]
+            }
+            _ => return None,
+        })
+    }
+
     /// How a preview names a choice it would leave unavailable. An Assault plan's
     /// label names only whom it targets, so its space is added.
     fn unavailable_label(&self, choice: &Choice) -> String {
@@ -2101,25 +2188,14 @@ impl Game {
             notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).".into());
         } else if action.starts_with("terror:") {
             notes.push(format!("R 3.3.4: pay 1 Resource, {TERROR_EFFECTS}."));
+        } else if let Some(syndicate) = self.syndicate_notes(after, action) {
+            notes.extend(syndicate);
         } else if self.current_card == 20 {
             notes.extend(self.twelve_notes(after, action));
         } else if self.current_card == 18 {
             match action {
                 "government:pass" => notes.push("Government stays Eligible for the next card. Syndicate now decides as 1st Eligible (R 2.3.3).".into()),
-                "syndicate:pass" => notes.push("Syndicate stays Eligible. Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.3, 2.3.7).".into()),
-                construct::FINISH => {
-                    if self.construct_paid().is_empty() {
-                        notes.push(construct::EMPTY_FINISH_POLICY.into());
-                    }
-                    notes.push("Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.7).".into());
-                }
-                _ if Self::is_construct_action(action) => {
-                    notes.extend(self.construct_payment_notes(after, action).unwrap_or_default());
-                }
                 "end-assault" => notes.push("Records Operation Only. Syndicate may Pass or choose a Limited Operation as 2nd Eligible (R 2.3.4–5).".into()),
-                _ if self.construct_is_open() && (action.starts_with("remove:") || action.starts_with("close-casino:")) => {
-                    notes.push("0 Resources · no Profit.".into());
-                }
                 _ if action.starts_with("remove:") => notes.push("R 1.4.1: after Done, Assault uses the remaining cubes.".into()),
                 _ if Self::assault_payment_space(action).is_some() => {
                     notes.extend(Self::assault_preview_notes(after));
@@ -2209,6 +2285,9 @@ impl Game {
     }
     pub(crate) fn executing(&self) -> Option<Faction> {
         if self.current_card == 20 {
+            if self.construct_is_open() {
+                return Some(Faction::Syndicate);
+            }
             return self.the_twelve_open().then_some(the_twelve::EXECUTOR);
         }
         if self.current_card == 19 {
@@ -2283,6 +2362,31 @@ impl Game {
         }))
     }
 
+    /// Card 20 ends when Syndicate, 2nd Eligible after 26July's Event, finishes
+    /// Construct: both executors become Ineligible, and Directorio, Ineligible on card
+    /// 20, and Government, which did not act, become Eligible (R 2.3.7).
+    fn card_20_adjustment(&self) -> Option<[CardEndEligibility; 4]> {
+        (self.current_card == 20 && self.card_18_completion == Some(Card18Completion::Construct))
+            .then(|| {
+                Faction::ALL.map(|faction| {
+                    let reason = match faction {
+                        Faction::M26 => EligibilityReason::ExecutedEvent,
+                        Faction::Syndicate => EligibilityReason::ExecutedConstruct,
+                        _ => EligibilityReason::NoOperationOrEvent,
+                    };
+                    CardEndEligibility {
+                        faction,
+                        eligible: reason == EligibilityReason::NoOperationOrEvent,
+                        reason,
+                    }
+                })
+            })
+    }
+
+    pub(crate) fn card_20_complete(&self) -> bool {
+        self.card_20_adjustment().is_some()
+    }
+
     pub(crate) fn eligibility(&self) -> Eligibility {
         if self.current_card == 20 {
             let eligible = self
@@ -2294,16 +2398,26 @@ impl Game {
             // Ineligible at the card's adjustment (R 2.3.7), which waits for the 2nd
             // Eligible's decision.
             let resolved = self.the_twelve_resolved();
+            let first = in_order.next().expect("26July remains Eligible");
+            let mut second = in_order.next();
+            // A Pass hands the 2nd Eligible role to the next Eligible faction (R 2.3.3).
+            if matches!(self.card_18_completion, Some(Card18Completion::Pass { .. })) {
+                second = in_order.next();
+            }
+            let next_card = self.card_20_adjustment();
             return Eligibility {
                 order: CARD_20_ORDER,
-                eligible,
-                first: in_order.next().expect("26July remains Eligible"),
-                second: in_order.next(),
+                eligible: next_card.map_or(eligible, |results| results.map(|r| r.eligible)),
+                first,
+                second,
                 m26_box: resolved.then_some(SequenceBox::Event),
                 m26_next_card: resolved.then_some(false),
                 government_box: None,
-                syndicate_box: None,
-                next_card: None,
+                syndicate_box: self.card_18_completion.map(|completion| match completion {
+                    Card18Completion::Pass { .. } => SequenceBox::Pass,
+                    Card18Completion::Construct => self.construct_box(),
+                }),
+                next_card,
                 event_restriction: None,
                 event_started: false,
             };
@@ -2539,7 +2653,7 @@ impl Game {
         } else if self.the_twelve_resolved() {
             self.eligibility()
                 .second
-                .expect("Syndicate is 2nd Eligible")
+                .expect("Syndicate or Government is 2nd Eligible")
         } else if self.current_card == 20 {
             self.eligibility().first
         } else if self.paid_rally.is_some() {
@@ -2816,7 +2930,13 @@ impl Game {
     pub(crate) fn choices(&self) -> Vec<Choice> {
         if self.current_card == 20 {
             if self.the_twelve_resolved() {
-                return self.twelve_syndicate_choices();
+                return match self.card_18_completion {
+                    // Card 20 has ended; this build stops before the card turn.
+                    Some(Card18Completion::Construct) => vec![],
+                    Some(Card18Completion::Pass { .. }) => self.twelve_government_choices(),
+                    None if self.construct_is_open() => self.construct_choices(),
+                    None => self.twelve_syndicate_choices(),
+                };
             }
             if self.the_twelve_open() {
                 // 26July executes the Event: its own removal and transfers are open
@@ -3054,12 +3174,17 @@ impl Game {
     fn syndicate_pass_choice(&self) -> Choice {
         let balance = self.resources[Faction::Syndicate.index()];
         let after_pass = Self::syndicate_pass_balance(balance);
+        let then = if self.current_card == 20 {
+            "Government becomes 2nd Eligible (R 1.8, 2.3.3)."
+        } else {
+            "Finish card 18 and adjust Eligibility for card 19 (R 1.8, 2.3.3, 2.3.7)."
+        };
         self.offer(
             "syndicate:pass",
             "Pass",
             true,
             format!(
-                "Syndicate gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. Finish card 18 and adjust Eligibility for card 19 (R 1.8, 2.3.3, 2.3.7)."
+                "Syndicate gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. {then}"
             ),
         )
     }
@@ -3070,6 +3195,12 @@ impl Game {
 
     /// Syndicate's 1st Eligible options after Government's Pass (R 2.3.3–4).
     fn syndicate_choices(&self) -> Vec<Choice> {
+        self.syndicate_options(true)
+    }
+
+    /// Syndicate's Pass, Operations and Special Activities; the 1st Eligible may also
+    /// execute the Event (R 2.3.4). Pass and Construct without a Special Activity play.
+    pub(super) fn syndicate_options(&self, first_eligible: bool) -> Vec<Choice> {
         let terror_refusal = if self.spaces.iter().any(|space| {
             space.pieces.iter().any(|piece| {
                 piece.faction == Faction::Syndicate
@@ -3089,13 +3220,15 @@ impl Game {
                 format!("{rule} This build offers inspection only."),
             )
         };
-        vec![
-            self.syndicate_pass_choice(),
-            offer(
+        let mut choices = vec![self.syndicate_pass_choice()];
+        if first_eligible {
+            choices.push(offer(
                 "event",
                 "Event · Pact of Caracas",
                 "Syndicate may execute the Event as 1st Eligible (R 2.3.4). Its Capability is inactive until the Event executes (R 5.3).",
-            ),
+            ));
+        }
+        choices.extend([
             offer(
                 "rally",
                 "Rally · Operation",
@@ -3129,7 +3262,8 @@ impl Game {
                 "Bribe · Special Activity",
                 "Pay 3 Resources in one space to remove cubes, remove or flip Guerrillas, or remove an enemy Base (R 4.5.4).",
             ),
-        ]
+        ]);
+        choices
     }
 
     fn end_terror_choice(&self) -> Choice {
@@ -3649,6 +3783,12 @@ impl Game {
                 }
                 self.draw_deck.remove(0);
                 self.current_card = next;
+                if next == 20 {
+                    // Card 19's Eligibility was the last reader of card 18's Syndicate
+                    // record: card 20 records its own 2nd Eligible action there.
+                    self.card_18_completion = None;
+                    self.construct = None;
+                }
             }
             // Card 17's shaded Event shares this action; card 20's opens The Twelve.
             "event:shaded" if self.current_card == 20 => {
