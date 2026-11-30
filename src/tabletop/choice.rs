@@ -1584,8 +1584,10 @@ fn map_focusable(
     {
         return super::popover::pieces_focusable(view, ui, removal, popover);
     }
+    // Profit's +3 tags are stops of their own, whatever the spaces offer (#347).
+    let tags = super::profit_tags::focusable(view);
     let Some(targets) = targeting.targets.as_deref() else {
-        return vec![];
+        return tags;
     };
     let open = popover.space(view.revision);
     let mut stops = vec![];
@@ -1597,8 +1599,7 @@ fn map_focusable(
             stops.extend(super::popover::focusable(view, ui, space, selected));
         }
     }
-    // Profit's +3 tags follow the spaces (#347).
-    stops.extend(super::profit_tags::focusable(view));
+    stops.extend(tags);
     stops
 }
 

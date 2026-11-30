@@ -563,6 +563,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     app.capture("profit-selected");
 
     // Review P2: the selection's × row removes it, by pointer and by keyboard.
+    app.settle();
     choose_row(&mut app, "profit:unselect:havana");
     let removed = app.settle();
     assert_eq!(removed["observation"]["profit"]["placements"], json!([]));
