@@ -337,8 +337,9 @@ pub struct Session {
     payload: Payload,
     /// What the decisions did (#207). In no save: an opened one's follow from its own.
     reports: Reports,
-    /// A source-derived rule fixture: a position no supported card reaches, edited in
-    /// memory from a played one. It is never written, so no save holds it.
+    /// A source-derived rule fixture: a position for a rule case the played routes do
+    /// not set up, edited in memory from a played one. It is never written, so no save
+    /// holds it.
     #[cfg(test)]
     fixture: bool,
 }
