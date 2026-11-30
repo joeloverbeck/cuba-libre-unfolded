@@ -159,6 +159,14 @@ For The Twelve's shaded Event, also run:
 scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate
 ```
 
+For its crowded lists and its zero result, which no supported card reaches, run the rule fixtures:
+
+```sh
+scripts/heavy scripts/native --test-threads=1 --exact \
+  tabletop::seat::tests::the_twelve::native_prepared_crowded_twelve_keeps_remove_reachable \
+  tabletop::seat::tests::the_twelve::native_prepared_twelve_with_no_guerrilla_resolves_without_a_space
+```
+
 ## Software Vulkan
 
 At normal shutdown, the detached-session harness keeps the session log and fails on any warning or error recorded there. For a software Vulkan run, set `CUBA_NATIVE_SOFTWARE_VULKAN=1` to permit Bevy's exact software-renderer warning. Every other warning and error still fails the check. The retained session logs include the original warning. Keep the command and renderer settings with the result.
@@ -251,6 +259,8 @@ The [seat reference](seat.md) has the seat's requests, its component ids, what t
 - `native_paid_rally_recruits_in_both_orders_and_finishes_card_19` (#285) plays Camagüey City and Province in both orders at 3840×2160 through pointer, keyboard and held Directorio controls. It restarts between payments and inspects the held faction's completion edition before dismissal. It compares the completed observation and drawn action history, Manifesto and Eligibility after reopening. A funded route checks the last paid space's map reason before Finish.
 - `native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat` (#299) checks the played Havana tie through the card turn, board and Eligibility comparison, both Event briefings, held faction view, and replay. It also probes missing and changed Fangio faces and repeated and stale choices.
 - `native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate` (#300) opens The Twelve's shaded Event on the same Havana tie, prepared by the checked decisions the table makes. It checks the tied spaces' map states and reasons, a restart with the Event open, the design A popover's empty, split and two-Directorio selections with their previews and Remove geometry, Back, the held faction choices and refusals, keyboard commit, Syndicate's 2nd Eligible endpoint and replay.
+- `native_prepared_crowded_twelve_keeps_remove_reachable` (#301) is a rule fixture: the played Havana tie with every Guerrilla returned and one of each faction and face put in Matanzas, prepared in memory and never saved. At 3840×2160 it checks that the six-group card is scaled evenly inside the map's clear area, an incomplete Remove's refusal and its slip going at the next step, pointer and keyboard steps to the full quota, the full quota's refusal and preview, and one commit. Evidence goes to `local/verification/issue-301/` when run directly.
+- `native_prepared_twelve_with_no_guerrilla_resolves_without_a_space` (#301) is the same rule fixture with no Guerrilla on the map. It checks that the Event opens with no target, the map line's R 5.1.3 explanation, **Remove no Guerrillas** as the one panel row, the committed return with no space, the record line, Syndicate's decision and the unchanged played save.
 - `native_prepared_paid_rally_recovery_turns_an_active_guerrilla` (#283) checks the preview and committed transition on a prepared copy of the played Camagüey position. It passes the confirmed flip to the native renderer and checks the moving Active face, turn and settled Underground count at 3840×2160. The ordinary save contains the played zero-flip recovery and is unchanged by the renderer fixture.
 - `native_manifesto_records_alternating_outcomes_in_printed_order` (#252) alternates declines with Directorio Bases and Government cubes in Havana. It checks the four record lines and their bounds above Directorio’s options at 3840×2160. The seat observation names 26July as executor and shows two placements and the expected declining factions.
 - `native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs` (#216) uses the Pass control by keyboard after Government Pass. It uses the real faction client after Government closes Havana's Casino with Assault. It checks the preview, report and edition, adjusted Eligibility, same-build restart, and stale and repeat refusal. The keyboard Pass after Assault opens a copy of the handoff and its previous record from the live branch. Evidence goes to `local/verification/issue-216/` when run directly.

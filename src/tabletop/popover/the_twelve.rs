@@ -51,6 +51,14 @@ pub(super) fn height(card: &Card) -> f32 {
     HEIGHT + ROW_PITCH * (groups as f32 - 2.)
 }
 
+/// The card's scale: the 1920 × 1080 frame's `s`, or less when a crowded list would
+/// not fit the `room`, in window pixels, that the map's clear area leaves. Three
+/// groups fit at 16:9; four to six, three Guerrilla factions with both faces, shrink
+/// the whole card evenly, so its layout and its Remove stay as drawn and in view.
+pub(super) fn fit(card: &Card, s: f32, room: f32) -> f32 {
+    s.min(room / height(card))
+}
+
 fn slug(faction: Faction) -> &'static str {
     match faction {
         Faction::Government => "government",
@@ -215,7 +223,12 @@ fn consequences(
         .filter(|r| r.space == place.id)
         .map(|r| named(r.faction, r.state, r.count))
         .collect();
-    let leaves = format!("{} go to Available.", join(&returned));
+    let one = chosen.iter().sum::<u8>() == 1;
+    let leaves = format!(
+        "{} {} to Available.",
+        join(&returned),
+        if one { "goes" } else { "go" }
+    );
     let left: Vec<(&Group, u8)> = groups
         .iter()
         .zip(chosen)
@@ -638,5 +651,95 @@ pub(super) fn draw(
                 .entity(words)
                 .insert(TextLayout::justify(Justify::Center));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::the_twelve::HAVANA_TIE_ACTIONS;
+    use crate::game::the_twelve::fixture::{clear_guerrillas, deploy};
+    use crate::{Game, Kind};
+
+    fn stops(card: &Card) -> Vec<(String, Action)> {
+        focusable(card, card.twelve.as_ref().unwrap())
+    }
+
+    /// A crowded list, a rule fixture: one Guerrilla of each faction and face in
+    /// Matanzas, six groups and a quota of three. The card stays within the map's
+    /// clear area, every stepper and Remove are keyboard stops, and the incomplete
+    /// and full states say what is selected and what the button does.
+    #[test]
+    fn a_crowded_list_keeps_remove_reachable_and_both_states_legible() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in HAVANA_TIE_ACTIONS {
+            game.apply(action).unwrap();
+        }
+        clear_guerrillas(&mut game);
+        for faction in [Faction::M26, Faction::Directorio, Faction::Syndicate] {
+            for state in [State::Underground, State::Active] {
+                deploy(&mut game, "matanzas", faction, Kind::Guerrilla, state, 1);
+            }
+        }
+        game.apply("event:shaded").unwrap();
+        let view = game.observe();
+        let mut card = super::super::content(&view, "matanzas", None).unwrap();
+        // At 16:9 the clear area holds 1398 of 2160 pixels less two 13.5-pixel
+        // margins: 1371 of the 1668 that six rows would take at the frame's scale, 2.
+        assert_eq!(height(&card), 834.);
+        assert!((fit(&card, 2., 1371.) - 1371. / 834.).abs() < 1e-6);
+        assert_eq!(fit(&card, 1., 1371.), 1.);
+        let names: Vec<String> = stops(&card).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names.len(), 6 * 2 + 2);
+        assert_eq!(names[0], "popover:group:26july-underground:minus");
+        assert_eq!(names[11], "popover:group:syndicate-active:plus");
+        assert_eq!(names[12..], ["popover:back", "popover:commit"]);
+        let commit_of = |card: &Card| stops(card).pop().unwrap().1;
+        assert!(matches!(
+            commit_of(&card),
+            Action::Unsupported(words) if words == "Select 3 Guerrillas to return: 0 of 3 selected."
+        ));
+        for control in [
+            "popover:group:26july-underground:plus",
+            "popover:group:26july-active:plus",
+            "popover:group:directorio-underground:plus",
+        ] {
+            let Some((_, Action::Row(key))) = stops(&card).into_iter().find(|(n, _)| n == control)
+            else {
+                panic!("{control} cannot step");
+            };
+            card = super::super::content(&view, "matanzas", Some(&key)).unwrap();
+        }
+        let full = card.twelve.as_ref().unwrap();
+        assert_eq!(full.selected, 3);
+        for (name, action) in stops(&card) {
+            if name.ends_with(":plus") {
+                assert!(
+                    matches!(
+                        action,
+                        Action::Unsupported(words) if words == "3 of 3 already selected. Lower another group first."
+                    ),
+                    "{name}"
+                );
+            }
+        }
+        let expected = format!(
+            "{}:the-twelve:remove:matanzas:26july-underground-1,26july-active-1,directorio-underground-1",
+            view.revision
+        );
+        assert!(matches!(
+            commit_of(&card),
+            Action::Submit(Faction::M26, revision, id) if revision == view.revision && id == expected
+        ));
+        assert_eq!(
+            full.leaves.as_deref(),
+            Some(
+                "1 26July Underground, 1 26July Active and 1 Directorio Underground go to Available."
+            )
+        );
+        assert_eq!(
+            full.stays.as_deref(),
+            Some("1 of each stays here. Control: No faction → Syndicate.")
+        );
     }
 }

@@ -1764,7 +1764,7 @@ impl Game {
             "kidnap" | "kidnap:roll" => return Some(self.kidnap_stakes(action)),
             // Opening The Twelve's Event changes nothing: its mixes preview each return.
             "event:shaded" if self.current_card == 20 => return None,
-            _ if the_twelve::mix(action).is_some() => &[action],
+            _ if the_twelve::resolves(action) => &[action],
             "event:shaded" => &[action, "resolve-shaded"],
             "pass" | "government:pass" | "syndicate:pass" | "end-terror" | "resolve-shaded" => {
                 &[action]
@@ -1903,7 +1903,7 @@ impl Game {
         if manifesto::is_placement(action) {
             preview.placement_available_forces = self.manifesto_available_forces_preview(after);
             preview.next = after.next();
-        } else if the_twelve::mix(action).is_some() {
+        } else if the_twelve::resolves(action) {
             let e = after.eligibility();
             preview.records = e.m26_box;
             preview.m26_next_card = e.m26_next_card;
@@ -3569,7 +3569,7 @@ impl Game {
             "event:shaded" if self.current_card == 20 => {
                 self.the_twelve = Some(TheTwelve::default());
             }
-            _ if the_twelve::mix(action).is_some() => self.apply_twelve_removal(action)?,
+            _ if the_twelve::resolves(action) => self.apply_twelve_removal(action)?,
             MANIFESTO_EVENT => self.manifesto = Some(Manifesto::default()),
             paid_rally::START => self.paid_rally = Some(PaidRally::default()),
             paid_rally::FINISH => {

@@ -11,7 +11,7 @@ The 1920 × 1080 map frame stands for the owner’s 3840 × 2160 display at 2×.
 
 ## Implementation
 
-`src/tabletop/popover/the_twelve.rs` implements frame “Havana A” in its 1920 × 1080 units, scaled to the window as the paid Rally popover is. Each further group adds one 67-unit row and moves everything below it down by the same amount. The fills and text use the nearest `Atlas` palette variables (`ink`, `ink-secondary`, `paper`, `desk`, `rule`, `action/primary`); the layout’s literal colours differ from them by a few levels. The title uses Noto Serif Display Bold and the rest Lato.
+`src/tabletop/popover/the_twelve.rs` implements frame “Havana A” in its 1920 × 1080 units, scaled to the window as the paid Rally popover is. Each further group adds one 67-unit row and moves everything below it down by the same amount. A card that would not fit the map's clear area (four to six groups at 16:9, where up to three Guerrilla factions are present with both faces) is scaled down evenly until it does, so its layout is unchanged and **Remove** stays in view. The fills and text use the nearest `Atlas` palette variables (`ink`, `ink-secondary`, `paper`, `desk`, `rule`, `action/primary`); the layout’s literal colours differ from them by a few levels. The title uses Noto Serif Display Bold and the rest Lato.
 
 ## Reproduce the figures
 

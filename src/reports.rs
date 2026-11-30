@@ -420,9 +420,10 @@ enum Item {
         space: String,
         placement: ManifestoPlacement,
     },
-    /// The shaded Event of The Twelve: the groups it returned from one space.
+    /// The shaded Event of The Twelve: the groups it returned from one space, or no
+    /// space and no group when no Guerrilla was on the map.
     TwelveReturn {
-        space: String,
+        space: Option<String>,
         groups: Vec<Group>,
     },
     Granted(Faction),
@@ -669,7 +670,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             .is_none_or(|event| event.removal.is_none())
     {
         items.push(Item::TwelveReturn {
-            space: name(&removal.space),
+            space: removal.space.as_deref().map(name),
             groups: removal.pieces.clone(),
         });
     }
@@ -927,8 +928,8 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::Construct { space, .. }
             | Item::ManagedCasinos { space, .. }
             | Item::PlacedManifesto { space, .. }
-            | Item::TwelveReturn { space, .. }
             | Item::Rally { space, .. } => vec![space],
+            Item::TwelveReturn { space, .. } => space.iter().collect(),
             Item::Removed { groups, .. } => groups.iter().map(|(space, _)| space).collect(),
             Item::Shaded { flips } => flips.iter().map(|(space, _)| space).collect(),
             Item::WentBack { .. }

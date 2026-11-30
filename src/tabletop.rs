@@ -1392,6 +1392,8 @@ fn click(
         }
         Action::Row(action) => {
             popover.choose_row(action);
+            ui.notice.superseded();
+            ui.dirty = true;
             return;
         }
         Action::Piece(key) => {

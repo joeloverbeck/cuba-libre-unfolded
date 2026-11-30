@@ -4074,6 +4074,13 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     app.activate(DIRECTORIO_PLUS, at);
     app.activate(SYNDICATE_PLUS, at);
     let split = app.observe();
+    // The refusal described the empty selection: a step puts its slip away, so the
+    // complete selection is not shown beside "0 of 2 selected" (#301).
+    assert_eq!(split["table"]["slip"]["shown"], false);
+    assert_eq!(
+        split["table"]["notice"],
+        "Select 2 Guerrillas to return: 0 of 2 selected."
+    );
     let card = twelve_card(&split);
     assert_eq!(card["rows"][0]["choice"], format!("{at}:{SPLIT}"));
     assert_eq!(

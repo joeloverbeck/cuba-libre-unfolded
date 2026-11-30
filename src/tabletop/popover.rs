@@ -2143,6 +2143,7 @@ pub(super) fn draw(
     camera: Single<(&Camera, &GlobalTransform), With<TableCamera>>,
     anchors: Anchors,
     roots: Query<Entity, With<Root>>,
+    main_view: Res<super::areas::Layout>,
     mut previous: Local<Option<(Card, bool, f32)>>,
 ) {
     let Some(view) = &targeting.view else {
@@ -2197,9 +2198,18 @@ pub(super) fn draw(
                 .map(|card| (card.read_by(&ui), kept.is_some(), s))
         })
     } else {
+        // The room `place` keeps the card in: the clear area less its two margins.
+        let room =
+            main_view.clear(&window).height() - 2. * frame::MARGIN * reference_pixel(&window);
         space.and_then(|space| {
-            content(view, &space, popover.selected.as_deref())
-                .map(|card| (card.read_by(&ui), pinned.is_some(), s))
+            content(view, &space, popover.selected.as_deref()).map(|card| {
+                let s = if card.twelve.is_some() {
+                    the_twelve::fit(&card, s, room)
+                } else {
+                    s
+                };
+                (card.read_by(&ui), pinned.is_some(), s)
+            })
         })
     };
     let bold_ready = fonts

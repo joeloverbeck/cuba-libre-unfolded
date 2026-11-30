@@ -3822,8 +3822,9 @@ fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
             .removal
             .as_ref()
             .unwrap()
-            .space,
-        "havana"
+            .space
+            .as_deref(),
+        Some("havana")
     );
     // Syndicate's 2nd Eligible decision, for inspection; card 20 Eligibility waits
     // for its adjustment.
@@ -3915,4 +3916,257 @@ fn the_twelve_returning_two_directorio_keeps_both_syndicate_guerrillas_and_survi
     assert_eq!(havana.control(), Some(Faction::Government));
     drop(session);
     assert_eq!(Session::open(&path, None).unwrap().observe(), after);
+}
+
+/// Reaches card 20 from the ordinary opening through the given Manifesto placements
+/// (26July, Directorio, Syndicate, Government) and a Directorio Rally that pays for no
+/// space: positions reached by play (#301).
+fn played_twelve(path: &Path, placements: [&str; 4]) -> Session {
+    let mut session = open_manifesto(path);
+    for action in
+        placements
+            .into_iter()
+            .chain(["directorio:rally", "paid-rally:finish", "advance-card"])
+    {
+        act(&mut session, action);
+    }
+    assert_eq!(session.observe().current_card, 20);
+    session
+}
+
+fn offered(view: &cuba_libre_unfolded::Observation) -> Vec<&str> {
+    view.choices.iter().map(|c| c.action()).collect()
+}
+
+fn control_of(view: &cuba_libre_unfolded::Observation, space: &str) -> Option<Faction> {
+    view.spaces
+        .iter()
+        .find(|s| s.id == space)
+        .unwrap()
+        .control()
+}
+
+/// Played: 26July's Manifesto puts two Underground Guerrillas beside its two Active
+/// ones in Santiago de Cuba, and Syndicate's two join Directorio's two in Havana: a
+/// tie at four, quota two. In Santiago 26July's four outnumber Government's three
+/// cubes (8 > 7), so returning any two of its own leaves 2 against 3 and Government
+/// takes Control (6 > 5). Every Havana mix keeps Government Control (20 > 13), and
+/// no standing moves: Government's counts Support, 26July's Opposition and Bases.
+#[test]
+fn the_twelve_tie_changes_control_only_in_the_space_chosen() {
+    use Faction::{Government, M26};
+    use cuba_libre_unfolded::reports::Action;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("the-twelve-santiago.json");
+    let mut session = played_twelve(
+        &path,
+        [
+            "manifesto:place:santiago:guerrilla-guerrilla",
+            "manifesto:decline",
+            "manifesto:place:havana:guerrilla-guerrilla",
+            "manifesto:decline",
+        ],
+    );
+    let opening = session.observe();
+    assert_eq!(
+        guerrillas_of(&opening, "santiago"),
+        [(M26, State::Active, 2), (M26, State::Underground, 2)]
+    );
+    assert_eq!(control_of(&opening, "santiago"), Some(M26));
+    act(&mut session, "event:shaded");
+    let open = session.observe();
+    let targets: Vec<_> = open
+        .the_twelve
+        .as_ref()
+        .unwrap()
+        .targets
+        .iter()
+        .map(|t| (t.space.as_str(), t.guerrillas, t.quota))
+        .collect();
+    assert_eq!(targets, [("havana", 4, 2), ("santiago", 4, 2)]);
+    // Independently: Havana's 2 + 2 Underground give 2/0, 1/1, 0/2; Santiago's
+    // 2 Underground and 2 Active give the same three, 26July's own.
+    assert_eq!(
+        offered(&open),
+        [
+            "the-twelve:remove:havana:directorio-underground-2",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "the-twelve:remove:havana:syndicate-underground-2",
+            "the-twelve:remove:santiago:26july-underground-2",
+            "the-twelve:remove:santiago:26july-underground-1,26july-active-1",
+            "the-twelve:remove:santiago:26july-active-2",
+        ]
+    );
+    for choice in &open.choices {
+        let preview = choice.preview.as_ref().unwrap();
+        assert!(preview.standings.is_empty(), "{}", choice.id);
+        let flips: Vec<_> = preview
+            .control
+            .iter()
+            .map(|c| (c.space.as_str(), c.from, c.to))
+            .collect();
+        if choice.action().contains(":santiago:") {
+            assert_eq!(flips, [("santiago", Some(M26), Some(Government))]);
+        } else {
+            assert_eq!(flips, []);
+        }
+    }
+    let available = available_guerrillas(&open, M26);
+    act(&mut session, "the-twelve:remove:santiago:26july-active-2");
+    let after = session.observe();
+    assert_eq!(
+        guerrillas_of(&after, "santiago"),
+        [(M26, State::Underground, 2)]
+    );
+    assert_eq!(
+        guerrillas_of(&after, "havana"),
+        guerrillas_of(&open, "havana")
+    );
+    assert_eq!(available_guerrillas(&after, M26), available + 2);
+    assert_eq!(control_of(&after, "santiago"), Some(Government));
+    assert_eq!(control_of(&after, "havana"), Some(Government));
+    assert_eq!(after.standings, open.standings);
+    let report = session.reports().into_iter().last().unwrap();
+    assert_eq!((report.faction, report.action), (M26, Action::EventShaded));
+    let article = report
+        .articles
+        .iter()
+        .find(|a| a.title == "The Twelve in Santiago de Cuba")
+        .unwrap();
+    assert_eq!(
+        article.lines,
+        ["26July: 2 Active Guerrillas return to Available Forces."]
+    );
+    drop(session);
+    assert_eq!(Session::open(&path, None).unwrap().observe(), after);
+}
+
+/// Played: 26July's Manifesto adds two Underground Guerrillas to its Active one in
+/// Oriente and Directorio's adds two to its one in Camagüey Province: a tie at three,
+/// an odd total, so each returns two. Oriente's 1 Active and 2 Underground give two
+/// mixes, 26July's own; the province gives one.
+#[test]
+fn the_twelve_odd_tie_returns_two_of_three() {
+    use Faction::{Directorio, M26};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("the-twelve-oriente.json");
+    let mut session = played_twelve(
+        &path,
+        [
+            "manifesto:place:oriente:guerrilla-guerrilla",
+            "manifesto:place:camaguey-province:guerrilla-guerrilla",
+            "manifesto:decline",
+            "manifesto:decline",
+        ],
+    );
+    let opening = session.observe();
+    let selection = opening
+        .choices
+        .iter()
+        .find(|c| c.action() == "event:shaded")
+        .unwrap();
+    assert!(selection.explanation.contains(
+        "Camagüey Province and Oriente are tied for the most Guerrillas, 3 each, so the Event removes 2."
+    ));
+    act(&mut session, "event:shaded");
+    let open = session.observe();
+    assert_eq!(
+        offered(&open),
+        [
+            "the-twelve:remove:camaguey-province:directorio-underground-2",
+            "the-twelve:remove:oriente:26july-underground-2",
+            "the-twelve:remove:oriente:26july-underground-1,26july-active-1",
+        ]
+    );
+    let (m26, directorio) = (
+        available_guerrillas(&open, M26),
+        available_guerrillas(&open, Directorio),
+    );
+    act(
+        &mut session,
+        "the-twelve:remove:oriente:26july-underground-1,26july-active-1",
+    );
+    let after = session.observe();
+    assert_eq!(
+        guerrillas_of(&after, "oriente"),
+        [(M26, State::Underground, 1)]
+    );
+    assert_eq!(
+        guerrillas_of(&after, "camaguey-province"),
+        [(Directorio, State::Underground, 3)]
+    );
+    assert_eq!(available_guerrillas(&after, M26), m26 + 2);
+    assert_eq!(available_guerrillas(&after, Directorio), directorio);
+    assert_eq!(control_of(&after, "oriente"), Some(M26));
+    assert_eq!(after.standings, open.standings);
+}
+
+/// Played: only 26July places, in Santiago de Cuba, so its four Guerrillas are the
+/// sole maximum: "has the most", quota two, and the other spaces are not targets.
+#[test]
+fn the_twelve_sole_maximum_is_the_only_target() {
+    use Faction::M26;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("the-twelve-sole.json");
+    let mut session = played_twelve(
+        &path,
+        [
+            "manifesto:place:santiago:guerrilla-guerrilla",
+            "manifesto:decline",
+            "manifesto:decline",
+            "manifesto:decline",
+        ],
+    );
+    let opening = session.observe();
+    let selection = opening
+        .choices
+        .iter()
+        .find(|c| c.action() == "event:shaded")
+        .unwrap();
+    assert!(
+        selection
+            .explanation
+            .contains("Santiago de Cuba has the most Guerrillas, 4, so the Event removes 2.")
+    );
+    act(&mut session, "event:shaded");
+    let open = session.observe();
+    assert!(
+        open.choices
+            .iter()
+            .all(|c| c.site.as_ref().is_some_and(|s| s.space == "santiago"))
+    );
+    assert_eq!(open.choices.len(), 3);
+    let reason = |id: &str| {
+        open.space_reasons
+            .iter()
+            .find(|s| s.space == id)
+            .map(|s| s.reason.clone())
+    };
+    assert_eq!(
+        reason("santiago").as_deref(),
+        Some("Most Guerrillas: 4 · remove 2")
+    );
+    assert_eq!(
+        reason("havana").as_deref(),
+        Some("2 Guerrillas · fewer than 4")
+    );
+    let refused = format!(
+        "{}:the-twelve:remove:havana:directorio-underground-2",
+        open.revision
+    );
+    assert!(session.submit(M26, open.revision, &refused).is_err());
+    assert_eq!(session.observe(), open);
+    act(
+        &mut session,
+        "the-twelve:remove:santiago:26july-underground-1,26july-active-1",
+    );
+    let after = session.observe();
+    assert_eq!(
+        guerrillas_of(&after, "santiago"),
+        [(M26, State::Active, 1), (M26, State::Underground, 1)]
+    );
+    assert_eq!(control_of(&after, "santiago"), Some(Faction::Government));
 }

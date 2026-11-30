@@ -185,7 +185,14 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                         placement.piece_description()
                     )],
                 )),
-                Item::TwelveReturn { space, groups } => Some(article(
+                Item::TwelveReturn { space: None, .. } => Some(article(
+                    "The Twelve",
+                    vec!["No Guerrilla was on the map, so none returned (R 5.1.3).".into()],
+                )),
+                Item::TwelveReturn {
+                    space: Some(space),
+                    groups,
+                } => Some(article(
                     format!("The Twelve in {space}"),
                     groups
                         .iter()

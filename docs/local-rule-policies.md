@@ -92,3 +92,9 @@ These three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-u
 ### Leaving Directorio’s paid Rally on card 19
 
 **Policy:** Before the first paid space, nonzero transfer or voluntary removal, Directorio may go back to the action choice. This also withdraws its pending request. After a committed effect, Directorio can withdraw a later request and continue Rally. The effect stands. [Rally side decisions (#284)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/284)
+
+### The Twelve with no Guerrilla on the map
+
+**Rules:** R 5.1.3 implements what an Event's text can do. With no Guerrilla on the map, no space has the most, and half of none is none.
+
+**Policy:** 26July may still select the shaded Event of *The Twelve* (card 20). It opens as 26July's Event like any other, so the executing faction's side decisions keep their timing, and it resolves through one decision, **Remove no Guerrillas**, that names no space and returns nothing. Syndicate is then 2nd Eligible. [#301](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/301)
