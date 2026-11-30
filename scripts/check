@@ -132,15 +132,19 @@ if ! long_lines; then
   exit 1
 fi
 echo "Markdown line length: no prose line over 1,000 characters in README, docs/ or art/"
-# A link target in parentheses follows its `]`. An edit that ends at `[#252]` leaves
-# "text.(https://…)" behind (#317).
-status=0
-git grep --untracked -n -E '[^](]\(https?://' -- '*.md' ':(exclude)docs/principles/' >&2 || status=$?
-case $status in
-  0) echo "Markdown links: join each URL above to its [text]" >&2; exit 1 ;;
-  1) echo "Markdown links: every URL in parentheses follows its [text]" ;;
-  *) echo "Markdown links: git grep failed" >&2; exit 1 ;;
-esac
+# A URL in parentheses belongs right after its `[text]`. In #317 an edit replaced
+# text up to "[#252]" but not the "(https://…)" after it, which was left behind as
+# "… apps.(https://…)", a broken link that rendered as plain text.
+rc=0
+git grep --untracked -n -E '(^|[^]])\(https?://' -- '*.md' ':(exclude)docs/principles/' >&2 || rc=$?
+if ((rc == 0)); then
+  echo "Markdown links: put each URL above right after its [text], or drop its parentheses" >&2
+  exit 1
+elif ((rc > 1)); then
+  echo "Markdown link search failed: git grep exited $rc" >&2
+  exit 1
+fi
+echo "Markdown links: no URL in parentheses outside a [text](URL) link"
 # A step that grows slower shows in the timings (#187), also when a later one fails.
 timings=
 trap 'echo "timings: ${timings:-none}; everything $SECONDS s"' EXIT
