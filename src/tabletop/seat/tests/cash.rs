@@ -206,6 +206,30 @@ fn native_prepared_cash_wads_split_stack_loop_and_hover() {
             status["cash"], "Government owns 2 Cash · Troop",
             "{name}: {status}"
         );
+        // The row draws its one line inside the tag, on its own row below the others.
+        let row: Vec<f64> = serde_json::from_value(status["cash_bounds"].clone()).unwrap();
+        let tag: Vec<f64> = serde_json::from_value(status["bounds"].clone()).unwrap();
+        assert!(
+            row[3] <= tag[3] + 0.5 && row[1] >= tag[1],
+            "{row:?} in {tag:?}"
+        );
+        let scale = (row[3] - row[1]) / 36.;
+        let drawn = hovered["table"]["status_text"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["text"] == "Government owns 2 Cash · Troop")
+            .unwrap_or_else(|| panic!("{}", hovered["table"]["status_text"]))
+            .clone();
+        let text: Vec<f64> = serde_json::from_value(drawn["bounds"].clone()).unwrap();
+        assert!(
+            text[0] >= row[0] && text[2] <= row[2] && text[1] >= row[1] && text[3] <= row[3],
+            "{text:?} in {row:?}"
+        );
+        assert!(
+            text[3] - text[1] <= 17. * 1.2 * scale + 1.,
+            "one line: {text:?}"
+        );
     }
     capture(&mut seat, &mut app, &root, "hover-wad");
     ask(
