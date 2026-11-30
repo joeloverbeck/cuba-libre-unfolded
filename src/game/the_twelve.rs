@@ -409,16 +409,17 @@ impl Game {
     pub(super) fn the_twelve_space_reason(&self, space: &Space, here: &[&Choice]) -> String {
         let count = guerrillas(space);
         let most = self.spaces.iter().map(guerrillas).max().unwrap_or(0);
-        if !here.is_empty() {
-            format!(
-                "{count} Guerrillas, tied for the most: remove {}",
-                quota(count)
-            )
+        // One line of the map's space tag.
+        let tied = targets(&self.spaces).len() > 1;
+        if !here.is_empty() && tied {
+            format!("Tied for most: {count} · remove {}", quota(count))
+        } else if !here.is_empty() {
+            format!("Most Guerrillas: {count} · remove {}", quota(count))
         } else if count == 0 {
             "No Guerrillas here".into()
         } else {
             format!(
-                "{count} Guerrilla{} here, fewer than the most ({most})",
+                "{count} Guerrilla{} · fewer than {most}",
                 if count == 1 { "" } else { "s" }
             )
         }

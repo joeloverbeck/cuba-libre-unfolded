@@ -171,6 +171,7 @@ pub(super) fn content(
         stepper: None,
         cancel: false,
         footer: String::new(),
+        twelve: None,
         rally: Some(Procedures {
             options: choices
                 .iter()

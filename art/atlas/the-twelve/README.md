@@ -1,0 +1,31 @@
+# The Twelve’s shaded Event
+
+The owner selected **A · Quantities by group** for 26July’s shaded Event on *The Twelve* (card 20), in [#298](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/298). Choose a space tied for the most Guerrillas on the map. Its popover names the space, its count, the tie and the quota, then gives one quantity control per faction and face present. **If you remove** previews what returns, what stays and who controls the space. **Back** discards the selection. Only **Remove N Guerrillas** commits, and only once the quantities make a complete legal mix. The [editable FigCraft layout](the-twelve.figcraft) owns the popover design.
+
+| Figure | What to look for |
+|---|---|
+| [Havana detail](havana.png) | Havana’s 4 Guerrillas tie with Camagüey Province. Half rounded up is 2. One Directorio and one Syndicate Underground Guerrilla are selected: one of each goes to Available, one of each stays, and Government keeps Control. |
+| [4K map study](map.png) | The two tied spaces carry their counts on the map, and the popover sits beside Havana. |
+
+The 1920 × 1080 map frame stands for the owner’s 3840 × 2160 display at 2×. Its background is the paid Rally design’s map crop, used as placement context. The two Guerrilla images are artboards 5 and 7 (zero-based) of the [Available Forces VectorCraft master](../atlas-available-forces.vectorcraft). Rules derive from R 1.4.1, 5.1 and 5.2 and the third-printing playbook p. 33 in the [pinned baseline](../../../docs/research/rules-baseline-and-candidates.md).
+
+## Implementation
+
+`src/tabletop/popover/the_twelve.rs` implements frame “Havana A” in its 1920 × 1080 units, scaled to the window as the paid Rally popover is. Each further group adds one 67-unit row and moves everything below it down by the same amount. The fills and text use the nearest `Atlas` palette variables (`ink`, `ink-secondary`, `paper`, `desk`, `rule`, `action/primary`); the layout’s literal colours differ from them by a few levels. The title uses Noto Serif Display Bold and the rest Lato.
+
+## Reproduce the figures
+
+[`design.jsonl`](design.jsonl) holds the FigCraft commands of the selected frames, as #298 records them. From a scratch directory, with `repo` set to the checkout:
+
+```sh
+cp "$repo/art/atlas/the-twelve/design.jsonl" .
+git -C "$repo" archive 2c840a46468044b30c22de864033f0b85b210b72 art/atlas/atlas-available-forces.vectorcraft art/atlas/paid-rally/rally.figcraft | tar xf -
+unzip -p art/atlas/paid-rally/rally.figcraft images/9067206c0e715ee12f34e0f2a5fcc06d607e7961293e53a88563c841dd5bf51d > map-reference.png
+vectorcraft-cli convert art/atlas/atlas-available-forces.vectorcraft directorio.png --artboard 5 --scale 1
+vectorcraft-cli convert art/atlas/atlas-available-forces.vectorcraft syndicate.png --artboard 7 --scale 1
+figcraft-cli run design.jsonl --out the-twelve.figcraft
+figcraft-cli export the-twelve.figcraft --node 'Havana A' --scale 1.5 -o havana.png
+figcraft-cli export the-twelve.figcraft --node 'Map A' --scale 2 -o map.png
+```
+
+The exports’ SHA-256 are `8a9ac8c7330ed2e4205dc48e96b62e799ba4f320687060d41d6b3dbc4820f235` (`havana.png`) and `28592a1ffd21b6c15edbed43775d376ec665c9a86bd1d4f4310fd20340ff0ac7` (`map.png`), as #298 verified. The committed files were produced this way on 2026-11-30.

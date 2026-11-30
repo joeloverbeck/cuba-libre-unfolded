@@ -170,7 +170,13 @@ Select **Pay 1** to resolve the chosen procedure and use the space. Recruiting z
 
 Pin **Finish Rally**, then select **Finish Rally** to confirm. Finishing with zero spaces paid follows the [local rule policy](local-rule-policies.md#zero-space-directorio-rally-on-card-19). The result retains the Manifesto's placements and declines and shows Eligibility for *The Twelve*.
 
-Select **Advance to The Twelve** to continue from that result. *The Twelve* crosses to the played pile and *Fangio* turns face up on the draw deck. 26July is 1st Eligible. Pin either Event text or another action to inspect it. This build ends at that choice. Restarting resumes the same position and action options.
+Select **Advance to The Twelve** to continue from that result. *The Twelve* crosses to the played pile and *Fangio* turns face up on the draw deck. 26July is 1st Eligible. Pin either Event text or another action to inspect it. This build plays the shaded Event; the other options are for inspection.
+
+### The Twelve's shaded Event
+
+Pin **Event · shaded** and select **Choose shaded Event**. The map highlights every space tied for the most Guerrillas, counting every faction's Guerrillas, Active and Underground. The panel names them and the number to remove: half, rounded up. Open a highlighted space. Its popover has one row per faction and face present there. Set how many of each return with **−** and **+**; each stops at what is there and at the required total. Once the selection is complete, **If you remove** shows what goes to Available Forces, what stays and who controls the space. **Back** discards the selection. **Remove N Guerrillas** commits it, and the pieces return to their owners' Available Forces. Tab reaches each space, each **−** and **+**, **Back** and **Remove**; Enter activates them.
+
+The panel then records the return and shows Syndicate as 2nd Eligible, with Pass and an Operation with or without a Special Activity for inspection. This build ends at that decision. Restarting during the Event or after it resumes the same position.
 
 ## Handing a faction to an agent
 

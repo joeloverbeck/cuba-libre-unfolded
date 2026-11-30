@@ -1,0 +1,44 @@
+{"command":"frame.create","params":{"name":"Map A","x":0,"y":0,"width":1920,"height":1080,"props":{"fill":"#d4e5e0","clip":true}},"as":"mapA"}
+{"command":"image.place","params":{"parent":{"$ref":"mapA"},"name":"Atlas map placement reference","path":"map-reference.png","x":0,"y":0,"width":1920,"height":1080,"mode":"fit"}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"mapA"},"name":"Havana   ·   4","x":462,"y":189,"width":132,"height":37,"props":{"fill":"#213239","stroke":"#213239","strokeWeight":1}}}
+{"command":"text.create","params":{"parent":{"$ref":"mapA"},"text":"Havana   ·   4","x":472,"y":195,"props":{"fontFamily":"Lato","fontSize":18,"fontWeight":700,"fill":"#ffffff"}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"mapA"},"name":"Camagüey Province   ·   4","x":1060,"y":483,"width":236,"height":37,"props":{"fill":"#f7f2e4","stroke":"#213239","strokeWeight":1}}}
+{"command":"text.create","params":{"parent":{"$ref":"mapA"},"text":"Camagüey Province   ·   4","x":1070,"y":489,"props":{"fontFamily":"Lato","fontSize":18,"fontWeight":700,"fill":"#213239"}}}
+{"command":"frame.create","params":{"name":"Havana A","x":304,"y":390,"width":478,"height":566,"parent":{"$ref":"mapA"},"props":{"fill":"#f7f2e4","clip":true}},"as":"panelA"}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"Outer rule","x":0,"y":0,"width":478,"height":566,"props":{"fill":"#f7f2e4","stroke":"#213239","strokeWeight":1}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"Event heading","x":0,"y":0,"width":478,"height":47,"props":{"fill":"#213239"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"26JULY    /    THE TWELVE","x":21,"y":13,"props":{"fontFamily":"Lato","fontSize":15,"fontWeight":700,"fill":"#f7f2e4"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"SHADED EVENT","x":341,"y":13,"props":{"fontFamily":"Lato","fontSize":14,"fontWeight":700,"fill":"#d6d1bd"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"Havana","x":21,"y":58,"props":{"fontFamily":"Noto Serif Display","fontSize":34,"fontWeight":700,"fill":"#213239"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"4 Guerrillas here  ·  Tied with Camagüey Province","x":22,"y":109,"props":{"fontFamily":"Lato","fontSize":17,"fontWeight":400,"fill":"#213239"}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"Quota field","x":20,"y":145,"width":438,"height":44,"props":{"fill":"#ece4cf"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"Remove half, rounded up","x":31,"y":157,"props":{"fontFamily":"Lato","fontSize":16,"fontWeight":700,"fill":"#213239"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"4 ÷ 2 = 2","x":363,"y":155,"props":{"fontFamily":"Lato","fontSize":20,"fontWeight":700,"fill":"#953a34"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"Set the number to return","x":21,"y":204,"props":{"fontFamily":"Lato","fontSize":21,"fontWeight":700,"fill":"#213239"}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"Faction quantity","x":20,"y":247,"width":438,"height":59,"props":{"fill":"#fffcf3","stroke":"#c3bdab","strokeWeight":1}}}
+{"command":"image.place","params":{"parent":{"$ref":"panelA"},"name":"directorio","path":"directorio.png","x":30,"y":255,"width":26.628,"height":42,"mode":"fit"}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"Directorio","x":69,"y":253,"props":{"fontFamily":"Lato","fontSize":18,"fontWeight":700,"fill":"#213239"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"2 Underground here","x":69,"y":278,"props":{"fontFamily":"Lato","fontSize":15,"fontWeight":400,"fill":"#4d615e"}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"−","x":293,"y":259,"width":36,"height":34,"props":{"fill":"#fffcf3","stroke":"#c3bdab","strokeWeight":1}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"−","x":303,"y":264,"props":{"fontFamily":"Lato","fontSize":17,"fontWeight":700,"fill":"#213239"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"1","x":343,"y":262,"props":{"fontFamily":"Lato","fontSize":20,"fontWeight":700,"fill":"#213239"}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"+","x":377,"y":259,"width":36,"height":34,"props":{"fill":"#ece9e0","stroke":"#c3bdab","strokeWeight":1}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"+","x":387,"y":264,"props":{"fontFamily":"Lato","fontSize":17,"fontWeight":700,"fill":"#828781"}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"Faction quantity","x":20,"y":314,"width":438,"height":59,"props":{"fill":"#fffcf3","stroke":"#c3bdab","strokeWeight":1}}}
+{"command":"image.place","params":{"parent":{"$ref":"panelA"},"name":"syndicate","path":"syndicate.png","x":30,"y":322,"width":26.628,"height":42,"mode":"fit"}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"Syndicate","x":69,"y":320,"props":{"fontFamily":"Lato","fontSize":18,"fontWeight":700,"fill":"#213239"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"2 Underground here","x":69,"y":345,"props":{"fontFamily":"Lato","fontSize":15,"fontWeight":400,"fill":"#4d615e"}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"−","x":293,"y":326,"width":36,"height":34,"props":{"fill":"#fffcf3","stroke":"#c3bdab","strokeWeight":1}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"−","x":303,"y":331,"props":{"fontFamily":"Lato","fontSize":17,"fontWeight":700,"fill":"#213239"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"1","x":343,"y":329,"props":{"fontFamily":"Lato","fontSize":20,"fontWeight":700,"fill":"#213239"}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"+","x":377,"y":326,"width":36,"height":34,"props":{"fill":"#ece9e0","stroke":"#c3bdab","strokeWeight":1}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"+","x":387,"y":331,"props":{"fontFamily":"Lato","fontSize":17,"fontWeight":700,"fill":"#828781"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"2 of 2 selected","x":23,"y":389,"props":{"fontFamily":"Lato","fontSize":16,"fontWeight":700,"fill":"#953a34"}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"Result divider","x":20,"y":419,"width":438,"height":1,"props":{"fill":"#c3bdab"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"IF YOU REMOVE","x":21,"y":431,"props":{"fontFamily":"Lato","fontSize":13,"fontWeight":700,"fill":"#4d615e"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"1 Directorio and 1 Syndicate go to Available.","x":21,"y":454,"props":{"fontFamily":"Lato","fontSize":18,"fontWeight":700,"fill":"#213239"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"1 of each stays here. Government keeps Control.","x":21,"y":482,"props":{"fontFamily":"Lato","fontSize":16,"fontWeight":400,"fill":"#213239"}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"Dismiss","x":20,"y":515,"width":94,"height":36,"props":{"fill":"#f7f2e4","stroke":"#c3bdab","strokeWeight":1}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"Back","x":47,"y":522,"props":{"fontFamily":"Lato","fontSize":17,"fontWeight":700,"fill":"#213239"}}}
+{"command":"shape.rectangle","params":{"parent":{"$ref":"panelA"},"name":"Confirm chosen mix","x":124,"y":515,"width":334,"height":36,"props":{"fill":"#213239"}}}
+{"command":"text.create","params":{"parent":{"$ref":"panelA"},"text":"Remove 2 Guerrillas","x":212,"y":522,"props":{"fontFamily":"Lato","fontSize":17,"fontWeight":700,"fill":"#ffffff"}}}

@@ -3726,14 +3726,8 @@ fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
             .reason
             .clone()
     };
-    assert_eq!(
-        reason("havana"),
-        "4 Guerrillas, tied for the most: remove 2"
-    );
-    assert_eq!(
-        reason("santiago"),
-        "2 Guerrillas here, fewer than the most (4)"
-    );
+    assert_eq!(reason("havana"), "Tied for most: 4 · remove 2");
+    assert_eq!(reason("santiago"), "2 Guerrillas · fewer than 4");
 
     // The two Havana outcomes, as the authority previews them.
     let preview = |action: &str| {

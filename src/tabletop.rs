@@ -1408,7 +1408,12 @@ fn click(
             return;
         }
         Action::Dismiss => {
-            popover.close();
+            // A piece popover's Cancel, or Back in The Twelve's space popover.
+            if popover.piece(view.revision).is_some() {
+                popover.close();
+            } else {
+                popover.close_all();
+            }
             return;
         }
         Action::Submit(..) | Action::Seat(_) => return,
