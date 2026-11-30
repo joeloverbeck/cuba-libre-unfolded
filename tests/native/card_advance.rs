@@ -4349,6 +4349,28 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
         twelve_card(&chosen)["rows"][0]["choice"],
         format!("{at}:{OBSOLETE}")
     );
+    // Design A keeps a three-way tie legible (#301): the count wraps above the quota,
+    // and what stays wraps above Back and Remove, each block below the last.
+    let card = twelve_card(&chosen);
+    assert_eq!(
+        card["twelve"]["tied_with"],
+        json!(["Havana", "Camagüey Province"])
+    );
+    let order = [
+        "twelve-title",
+        "twelve-count",
+        "twelve-quota",
+        "twelve-selected",
+        "twelve-leaves",
+        "twelve-stays",
+        "popover-commit",
+    ]
+    .map(|part| rally_popover_part(&chosen, part));
+    for pair in order.windows(2) {
+        assert!(pair[0][3] <= pair[1][1] + 1., "{order:?}");
+    }
+    let [_, top, _, bottom] = rect_of(&chosen["table"]["popover"]["bounds"]);
+    assert!(order[6][3] <= bottom && order[0][1] >= top, "{order:?}");
     app.capture("the-twelve-side-santiago-selection");
     app.key("Escape");
 

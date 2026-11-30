@@ -19,6 +19,8 @@ const HEIGHT: f32 = 566.;
 const ROW_TOP: f32 = 247.;
 const ROW_PITCH: f32 = 67.;
 const KEY: &str = "twelve:";
+/// The top of the quota field, where the card's middle block starts.
+const MIDDLE: f32 = 145.;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(super) struct Quantities {
@@ -534,14 +536,21 @@ pub(super) fn draw(
         [] => "The most on the map".to_owned(),
         names => format!("Tied with {}", join(names)),
     };
-    l.text(
+    // From the count down the card flows: a count or tie that wraps, such as a
+    // three-way tie, moves the quota and everything below it down rather than under
+    // it. With one line it sits where the frame draws it.
+    l.flow(body, 0., 0., 109.);
+    l.flow_text(
         body,
-        [22., 109., 440., 22.],
+        [22., 440., 22.],
         format!("{} Guerrillas here  ·  {tie}", quantities.guerrillas),
         (17., &regular, INK),
         "twelve-count",
     );
-    let field = l.solid(body, [20., 145., 438., 44.], "twelve-quota", DESK);
+    l.flow(body, 0., 0., 14.);
+    // The quota, the rows and the selection, at the frame's places less `MIDDLE`.
+    let middle = l.flow(body, 0., WIDTH, 454. - MIDDLE + extra);
+    let field = l.solid(middle, [20., 0., 438., 44.], "twelve-quota", DESK);
     l.text(
         field,
         [11., 12., 250., 20.],
@@ -565,15 +574,15 @@ pub(super) fn draw(
         .entity(sum)
         .insert(TextLayout::justify(Justify::Right));
     l.text(
-        body,
-        [21., 204., 440., 27.],
+        middle,
+        [21., 204. - MIDDLE, 440., 27.],
         "Set the number to return",
         (21., &bold, INK),
         "",
     );
     for (i, row) in quantities.groups.iter().enumerate() {
-        let top = ROW_TOP + ROW_PITCH * i as f32;
-        let plate = l.boxed(body, [20., top, 438., 59.], &row.control, PAPER);
+        let top = ROW_TOP - MIDDLE + ROW_PITCH * i as f32;
+        let plate = l.boxed(middle, [20., top, 438., 59.], &row.control, PAPER);
         let image = format!("atlas-available-{}-guerrilla.png", slug(row.faction));
         l.image(plate, [10., 8., 26.628, 42.], &image);
         l.text(
@@ -624,23 +633,21 @@ pub(super) fn draw(
             .insert(TextLayout::justify(Justify::Center));
     }
     l.text(
-        body,
-        [23., 389. + extra, 300., 20.],
+        middle,
+        [23., 389. - MIDDLE + extra, 300., 20.],
         format!("{} of {} selected", quantities.selected, quantities.quota),
         (16., &bold, PRIMARY),
         "twelve-selected",
     );
-    l.solid(body, [20., 419. + extra, 438., 1.], "", RULE);
+    l.solid(middle, [20., 419. - MIDDLE + extra, 438., 1.], "", RULE);
     l.text(
-        body,
-        [21., 431. + extra, 300., 16.],
+        middle,
+        [21., 431. - MIDDLE + extra, 300., 16.],
         "IF YOU REMOVE",
         (13., &bold, QUIET),
         "",
     );
-    // The foot flows: the result sentences wrap within their width, and Back and
-    // Remove follow them. With one line each they sit where the frame draws them.
-    l.flow(body, 0., 0., 454. + extra);
+    // The result sentences wrap within their width, and Back and Remove follow them.
     match (&quantities.leaves, &quantities.stays) {
         (Some(leaves), Some(stays)) => {
             l.flow_text(

@@ -616,11 +616,13 @@ mod tests {
         game
     }
 
+    /// The Event's own choices, without 26July's side decisions (#302).
     fn ids(game: &Game) -> Vec<String> {
         game.observe()
             .choices
             .iter()
             .map(|c| c.action().to_owned())
+            .filter(|action| action.starts_with("the-twelve:"))
             .collect()
     }
 
@@ -758,6 +760,9 @@ mod tests {
         );
         assert_eq!(open.the_twelve.as_ref().unwrap().targets, vec![]);
         assert_eq!(ids(&game), [REMOVE_NONE]);
+        // 26July's side decisions keep their timing while the Event is open (#302).
+        let all: Vec<String> = open.choices.iter().map(|c| c.action().to_owned()).collect();
+        assert_eq!(all, [REMOVE_NONE, "transfer", "remove"]);
         let none = choice(&game, REMOVE_NONE);
         assert!(none.supported && none.site.is_none() && none.owner == Faction::M26);
         // A mix names a space, and no space qualifies.

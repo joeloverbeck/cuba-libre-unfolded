@@ -274,8 +274,13 @@ fn native_prepared_twelve_with_no_guerrilla_resolves_without_a_space() {
     let at = open["observation"]["revision"].as_u64().unwrap();
     assert_eq!(open["observation"]["the_twelve"]["targets"], json!([]));
     let choices = open["observation"]["choices"].as_array().unwrap();
-    assert_eq!(choices.len(), 1);
-    assert!(choices[0]["site"].is_null());
+    // Remove no Guerrillas, then 26July's side decisions (#302); none names a space.
+    let actions: Vec<&str> = choices
+        .iter()
+        .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
+        .collect();
+    assert_eq!(actions, ["the-twelve:remove-none", "transfer", "remove"]);
+    assert!(choices.iter().all(|c| c["site"].is_null()));
     let lines = open["table"]["choice_parts"].as_array().unwrap();
     let text = |name: &str| {
         lines

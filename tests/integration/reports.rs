@@ -1418,7 +1418,9 @@ mod reader {
         rallies: Vec<(Faction, String, Option<i32>)>,
         manifesto_decisions: Vec<(Faction, Option<String>)>,
         /// The Twelve's shaded Event: the space and the mix its id names.
-        twelve: Option<(String, Vec<String>)>,
+        /// The Event's return: its space and group ids, or no space and none when no
+        /// Guerrilla was on the map (R 5.1.3).
+        twelve: Option<(Option<String>, Vec<String>)>,
         kidnapped: bool,
         shaded: bool,
         granted: Option<Faction>,
@@ -1636,12 +1638,23 @@ mod reader {
                         done.at(&space);
                         done.manifesto_decisions.push((*owner, Some(space)));
                     }
+                    ("the-twelve", _) if action == "the-twelve:remove-none" => {
+                        // Offered only with no Guerrilla on the map.
+                        assert!(
+                            seen.spaces
+                                .iter()
+                                .flat_map(|s| &s.pieces)
+                                .all(|p| p.kind != Kind::Guerrilla),
+                            "remove-none with a Guerrilla on the map"
+                        );
+                        done.twelve = Some((None, vec![]));
+                    }
                     ("the-twelve", _) => {
                         // `the-twelve:remove:<space>:<faction>-<face>-<n>,...`
                         let space = name(parts[2]);
                         done.at(&space);
                         let groups = parts[3].split(',').map(str::to_owned).collect();
-                        done.twelve = Some((space, groups));
+                        done.twelve = Some((Some(space), groups));
                     }
                     ("resolve-shaded", _) => {
                         done.shaded = true;
@@ -1784,7 +1797,7 @@ mod reader {
                 | "paid-rally:finish"
         ) || (executor == Faction::Directorio && ended(after))
             || manifesto_complete
-            || (twelve && last.starts_with("the-twelve:remove:"));
+            || (twelve && last.starts_with("the-twelve:remove"));
         let kidnapped = all().any(|a| a == "kidnap:roll");
         // R 2.3.4: the box of a recorded action. Directorio's Event has none in this build.
         let recorded = match last {
@@ -2063,8 +2076,10 @@ mod reader {
         if done.shaded {
             due.push("26July's Guerrillas".into());
         }
-        if let Some((space, _)) = &done.twelve {
-            due.push(format!("The Twelve in {space}"));
+        match &done.twelve {
+            Some((Some(space), _)) => due.push(format!("The Twelve in {space}")),
+            Some((None, _)) => due.push("The Twelve".into()),
+            None => {}
         }
         if done.no_rally.is_some() {
             due.push("The free Rally".into());
@@ -2395,10 +2410,21 @@ mod reader {
             }
             return Ok(());
         }
+        if title == "The Twelve" {
+            let (known, mix) = done.twelve.as_ref().ok_or("no Event return")?;
+            same("Event space", &known.as_deref(), &None)?;
+            same("returned groups", &mix.len(), &0)?;
+            same(
+                "zero result",
+                &lines,
+                &vec!["No Guerrilla was on the map, so none returned (R 5.1.3)."],
+            )?;
+            return Ok(());
+        }
         if let Some(held) = scan(title, "The Twelve in {}") {
             let space = held[0];
             let (known, mix) = done.twelve.as_ref().ok_or("no Event return")?;
-            same("Event space", &space, &known.as_str())?;
+            same("Event space", &Some(space), &known.as_deref())?;
             same("returned groups", &lines.len(), &mix.len())?;
             for (line, group_id) in lines.iter().zip(mix) {
                 let held =

@@ -3941,8 +3941,13 @@ fn played_twelve(path: &Path, placements: [&str; 4]) -> Session {
     session
 }
 
+/// The Event's own choices, without 26July's side decisions (#302).
 fn offered(view: &cuba_libre_unfolded::Observation) -> Vec<&str> {
-    view.choices.iter().map(|c| c.action()).collect()
+    view.choices
+        .iter()
+        .map(|c| c.action())
+        .filter(|action| action.starts_with("the-twelve:"))
+        .collect()
 }
 
 fn control_of(view: &cuba_libre_unfolded::Observation, space: &str) -> Option<Faction> {
@@ -4005,7 +4010,11 @@ fn the_twelve_tie_changes_control_only_in_the_space_chosen() {
             "the-twelve:remove:santiago:26july-active-2",
         ]
     );
-    for choice in &open.choices {
+    for choice in open
+        .choices
+        .iter()
+        .filter(|c| c.action().starts_with("the-twelve:"))
+    {
         let preview = choice.preview.as_ref().unwrap();
         assert!(preview.standings.is_empty(), "{}", choice.id);
         let flips: Vec<_> = preview
@@ -4140,12 +4149,17 @@ fn the_twelve_sole_maximum_is_the_only_target() {
     );
     act(&mut session, "event:shaded");
     let open = session.observe();
+    let mixes: Vec<_> = open
+        .choices
+        .iter()
+        .filter(|c| c.action().starts_with("the-twelve:"))
+        .collect();
     assert!(
-        open.choices
+        mixes
             .iter()
             .all(|c| c.site.as_ref().is_some_and(|s| s.space == "santiago"))
     );
-    assert_eq!(open.choices.len(), 3);
+    assert_eq!(mixes.len(), 3);
     let reason = |id: &str| {
         open.space_reasons
             .iter()
