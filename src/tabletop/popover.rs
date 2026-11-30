@@ -1439,7 +1439,9 @@ fn spawn(
                 width: px(width * s),
                 height: match card.kind {
                     CardKind::PaidRally => px(paid_rally::HEIGHT * s),
-                    CardKind::TheTwelve => px(the_twelve::height(card) * s),
+                    CardKind::TheTwelve => {
+                        px(the_twelve::height(card, the_twelve::Faces::of(art)) * s)
+                    }
                     _ if casino => px(casino::height(card) * s),
                     _ => Val::Auto,
                 },
@@ -2209,7 +2211,7 @@ pub(super) fn draw(
         space.and_then(|space| {
             content(view, &space, popover.selected.as_deref()).map(|card| {
                 let s = if card.twelve.is_some() {
-                    the_twelve::fit(&card, s, room)
+                    the_twelve::fit(&card, the_twelve::Faces::of(&art), s, room)
                 } else {
                     s
                 };
