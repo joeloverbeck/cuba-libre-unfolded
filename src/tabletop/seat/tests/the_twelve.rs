@@ -202,15 +202,18 @@ fn native_prepared_crowded_twelve_keeps_remove_reachable() {
         quantities["stays"],
         "1 of each stays here. It stays Uncontrolled."
     );
+    // A pointer on another group's + at the full quota is refused, and says why.
     let refused = act(
         &mut seat,
         &mut app,
-        key("popover:group:directorio-active:plus"),
+        activate("popover:group:directorio-active:plus"),
     );
     assert_eq!(
         refused["table"]["notice"],
         "3 of 3 already selected. Lower another group first."
     );
+    assert_eq!(refused["table"]["slip"]["shown"], true);
+    assert_eq!(refused["table"]["popover"]["card"]["twelve"]["selected"], 3);
     ask(
         &mut seat,
         &mut app,
@@ -263,7 +266,7 @@ fn native_prepared_twelve_with_no_guerrilla_resolves_without_a_space() {
     let text = |name: &str| {
         lines
             .iter()
-            .find(|p| p["name"] == name)
+            .find(|p| p["part"] == name)
             .unwrap_or_else(|| panic!("{name} missing"))["text"]
             .clone()
     };
@@ -296,7 +299,7 @@ fn native_prepared_twelve_with_no_guerrilla_resolves_without_a_space() {
     assert_eq!(after["spaces"], open["observation"]["spaces"]);
     assert_eq!(after["owner"], "Syndicate");
     let lines = done["table"]["choice_parts"].as_array().unwrap();
-    assert!(lines.iter().any(|p| p["name"] == "twelve-record"
+    assert!(lines.iter().any(|p| p["part"] == "twelve-record"
         && p["text"] == "26July · The Twelve · no Guerrilla on the map · none returned"));
     ask(
         &mut seat,
