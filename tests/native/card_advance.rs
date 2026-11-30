@@ -4479,6 +4479,24 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     );
     assert_eq!(app.save_bytes(), funded_bytes);
 
+    // The human 26July's transfer modal names the Event it executes; Cancel moves nothing.
+    choose_row(&mut app, "transfer");
+    let selecting = app.observe();
+    let note = selecting["table"]["transfer"]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["part"] == "header-note")
+        .unwrap()["text"]
+        .clone();
+    assert_eq!(note, "Open while 26July executes The Twelve  ·  R 1.5.1");
+    app.capture("the-twelve-side-transfer-modal");
+    app.choose("back");
+    assert_eq!(
+        app.observe()["observation"]["resources"],
+        funded["observation"]["resources"]
+    );
+
     // 26July completes the Event from a newly valid space with the full quota.
     let at = app.revision();
     app.activate("space:havana", at);
