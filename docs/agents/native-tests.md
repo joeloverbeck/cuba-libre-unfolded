@@ -165,6 +165,12 @@ For 26July's side decisions during that Event, also run:
 scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event
 ```
 
+For Syndicate's 2nd Eligible action after that Event, the endpoint's own regression plays Construct in Las Villas by pointer, Havana through a held Syndicate client, and Finish, which ends card 20; it checks wrong-seat, duplicate and stale refusals, a restart mid-Construct and after the card ends, and every client's seat state there. From the same decision it Passes by keyboard and checks Government's held seat as 2nd Eligible. Evidence goes to `local/verification/issue-344/` when run directly.
+
+```sh
+scripts/heavy scripts/native --test-threads=1 --exact syndicate_card_20::native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow
+```
+
 For its crowded lists of more than four groups, which do not occur in play because only 26July's Guerrillas turn Active in this build (whether four groups occur is unchecked), and its zero result, which `persistence::` plays at the selection and after 26July's own removals, run the rule fixtures:
 
 ```sh

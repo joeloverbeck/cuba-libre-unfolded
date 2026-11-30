@@ -444,3 +444,45 @@ fn construct_may_finish_with_no_space_under_the_zero_space_policy() {
     assert_eq!(ended.eligible, [true, false, true, false]);
     assert_eq!(ended.passed, [false; 4]);
 }
+
+#[test]
+fn a_resource_transfer_funds_a_fourth_space_and_the_giver_decides() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("funded.json");
+    let mut session = syndicate_decision(&path);
+    for action in [
+        "syndicate:construct",
+        "construct:las-villas:place",
+        "construct:havana:place",
+        "construct:santiago:place",
+        "transfer",
+        "ask:0:4",
+    ] {
+        act(&mut session, action);
+    }
+    // Government, the giver, decides the amount (R 1.5.1); Syndicate cannot answer.
+    let asked = session.observe();
+    assert_eq!(asked.owner, Government);
+    assert_eq!(asked.executing, Some(Syndicate));
+    let at = asked.revision;
+    refused(
+        &mut session,
+        &path,
+        Syndicate,
+        at,
+        &format!("{at}:authorize:4"),
+    );
+    let government = asked.resources[Government.index()];
+    act(&mut session, "authorize:4");
+    let funded = session.observe();
+    assert_eq!(funded.resources[Syndicate.index()], 5);
+    assert_eq!(funded.resources[Government.index()], government - 4);
+    assert_eq!(funded.owner, Syndicate);
+    assert!(choice(&funded, "construct:pinar-del-rio:place").supported);
+    act(&mut session, "construct:pinar-del-rio:place");
+    act(&mut session, "end-construct");
+    let ended = session.observe();
+    assert_eq!(ended.resources[Syndicate.index()], 0);
+    assert_eq!(ended.construct_paid.len(), 4);
+    assert_eq!(ended.eligible, [true, false, true, false]);
+}

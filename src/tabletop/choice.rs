@@ -1106,7 +1106,8 @@ pub(super) fn panel(
         let act = choice.action();
         let name = format!("option:{act}");
         let (label, pill) = if act == "government:pass" {
-            ("Pass", None)
+            // Card 20 offers Government's Pass for inspection only (#344).
+            ("Pass", (!choice.supported).then_some("INSPECT"))
         } else if card_18 {
             let pill = if act == "end-construct" {
                 "PAY FIRST"
