@@ -184,7 +184,7 @@ The panel then records the return and shows Syndicate as 2nd Eligible. Restartin
 
 ### Syndicate's Pass or Construct on card 20
 
-Syndicate may Pass, Construct without a Special Activity, or Construct with Profit. As 2nd Eligible after 26July's Event, its Construct is recorded in the Operation + Special Activity box either way (R 2.3.4). Rally, March, Terror, Muscle and Bribe have inspection briefings only.
+Syndicate may Pass, Construct without a Special Activity, or Construct with Profit. As 2nd Eligible after 26July's Event, its Construct is recorded in the Operation + Special Activity box either way ([local policy](local-rule-policies.md#zero-space-syndicate-construct-on-cards-18-and-20)). Rally, March, Terror, Muscle and Bribe have inspection briefings only.
 
 Pin **Pass** to see the gain, 1 Resource up to 49, then select its confirmation. Syndicate stays Eligible, its cylinder goes to the Pass box, and Government becomes 2nd Eligible with its options for inspection. This build ends at Government's decision.
 
