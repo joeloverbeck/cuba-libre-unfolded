@@ -143,8 +143,7 @@ const TEXT_WIDTH: f32 = 440.;
 /// face's kerning at this size ([`Setting::shaped_width`]), with the spacing within a
 /// line kept. A broken sentence keeps at least two words on its last line where the
 /// two fit together: a single word there reads as a fragment. The lines are drawn
-/// as broken, so the card's height counts the drawn lines; the 4K captures of the
-/// Twelve regressions show them inside the frame.
+/// as broken, so the card's height counts the drawn lines.
 fn lines(words: &str, set: Setting) -> Vec<String> {
     let width = |line: &str| set.shaped_width(line, 0.);
     keep_two_last(broken(words, |_| TEXT_WIDTH, width), width)
