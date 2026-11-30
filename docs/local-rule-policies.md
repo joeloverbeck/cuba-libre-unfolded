@@ -41,7 +41,9 @@ Syndicate becomes 2nd Eligible and may Pass or choose a Limited Operation under 
 
 **Policy:** After Government Passes, Syndicate may finish Construct with zero payments. It records Operation Only, earns no Pass income, and keeps any side effects already committed. Syndicate becomes Ineligible and Government stays Eligible for card 19 (R 2.3.7). [Spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215)
 
-The same applies to Syndicate's Construct without a Special Activity as 2nd Eligible on card 20, after 26July's Event: Finish with zero payments records the Operation in the Operation + Special Activity box (R 2.3.4), earns no Pass income and makes Syndicate Ineligible for card 21. Spec [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) applies the existing policy there; [#344](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/344) implements it.
+The same applies to Syndicate's Construct without a Special Activity as 2nd Eligible on card 20, after 26July's Event: Finish with zero payments records the Operation in the Operation + Special Activity box, earns no Pass income and makes Syndicate Ineligible for card 21. Spec [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) applies the existing policy there; [#344](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/344) implements it.
+
+The box is this build's reading, with or without Profit, and no owner ruling on it is recorded. R 2.3.4 lets the 2nd Eligible faction execute an Operation, "with a Special Activity if desired", after the 1st Eligible faction's Event. R 2.2's record steps place each faction's cylinder "into the Sequence of Play track's appropriate box", and the rules text names no box for this case. The agent implementing [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346) adopted the Operation + Special Activity box after spec #343's first review.
 
 ### Zero-space Directorio Rally on card 19
 
@@ -71,7 +73,7 @@ The same applies to Syndicate's Construct without a Special Activity as 2nd Elig
 
 ## Specified in a ticket, without a separate owner ruling
 
-The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The last three were specified in #284, #346 and #301, each cited in its entry. The app labels all six as local policy. No owner ruling on them as rules interpretations is recorded.
+The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The last three come from #284, #346 and #301, each cited in its entry. #284 and #301 specify theirs; #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says. The app labels all six as local policy. No owner ruling on them as rules interpretations is recorded.
 
 ### Going back from Terror
 
@@ -97,9 +99,27 @@ The first three were specified in [#61](https://github.com/joeloverbeck/cuba-lib
 
 ### Profit before Construct on card 20
 
-**Rules:** R 4.1 allows a Special Activity only with an Operation executed in at least 1 space, at any one time immediately before, during or immediately after it. R 4.5.1 lets Profit accompany Construct.
+**Rules:** R 4.1 allows a Special Activity only with an Operation executed in at least 1 space, at any one time immediately before, during or immediately after it. R 4.5.1 lets Profit accompany Construct, and R 3.3.5 costs Construct 5 Resources per space in a City or Province that Government or Syndicate Controls. While executing, Syndicate may transfer Resources (R 1.5.1) and remove its own pieces, Casinos included (R 1.4.1), and Control changes with that removal (R 1.7).
 
-**Policy:** Syndicate may commit Profit before its first Construct payment only while a legal space can still be paid. Until Construct pays for one, **Finish Construct** is refused, and side decisions must keep a legal space and 5 Resources to pay for it: Syndicate's outgoing transfers and its own-piece management are limited as for Limited Construct before its payment. Leaving Profit mode before committing changes nothing. This narrows when Profit may be committed so that the Operation can always reach its required space. [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346)
+**Official reading:** The pinned rules let Syndicate use Profit before Construct with no further condition. They do not say what happens when, after an early Profit, Syndicate gives away the Resources or removes the pieces that the space its Construct still needs depends on, so that the Operation can no longer reach the 1 space R 4.1 requires.
+
+**Policy:** Syndicate may commit Profit before its first Construct payment only while a legal space can still be paid; otherwise **Use Profit** and the commit are refused. Until Construct pays for a space after an early Profit:
+- **Finish Construct** is refused.
+- Syndicate's outgoing Resource transfers must leave 5 Resources, or give nothing when no legal space remains.
+- Syndicate's own-piece management (returning pieces, closing Casinos) is refused where it would leave no legal space Syndicate can afford.
+
+The last two match Limited Construct before its payment. Leaving Profit mode before committing changes nothing, and until Profit is committed **Finish Construct** follows [Zero-space Syndicate Construct on cards 18 and 20](#zero-space-syndicate-construct-on-cards-18-and-20).
+
+**Narrowing and scope:** The policy narrows three of Syndicate's decisions that the rules leave unconditioned: when Profit may be committed, its outgoing transfers and its own-piece management. It applies only to Syndicate's Construct with Profit as 2nd Eligible on card 20, between an early Profit commit and Construct's first payment.
+
+**Recheck (`EVID-9`):** Examined, by an instrumented run of the library and integration tests (reverted) and a replay of one native route:
+- **The Havana tie route,** after each of the four removals The Twelve's shaded Event offers there (three mixes in Havana, one in Camagüey Province). Syndicate holds 16 Resources and six spaces can be paid.
+- **The #302 native route:** the three-way tie in which 26July returns an Active Guerrilla from Santiago de Cuba, Government declines a request, Syndicate gives 26July 2 Resources and 26July returns the Havana split. Syndicate holds 14 Resources and five spaces can be paid. It was replayed by its decisions, not natively.
+- **Every other position at this decision that a library or integration test reaches,** including the sole-maximum, odd-tie and no-Guerrilla routes and the Havana tie after transfers. Syndicate holds 10 to 49 Resources and a space can be paid in each.
+
+On the two named routes **Use Profit** and its commit are accepted before any payment. Every examined played position survives. As a challenge set, 400 seeded random matches (`reports::every_report_of_random_matches_says_what_was_committed`) reach the decision with 1 to 21 Resources. At 4 of them (1, 1, 3 and 4 Resources) no space can be paid, so the policy refuses an early Profit that the rules allow; these positions come from random play, not a played route. Not examined: the native regressions themselves and the owner's saves.
+
+**Decided:** [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346) specifies only that a committed Profit refuses Finish until Construct has paid for a space. The agent that implemented #346 adopted the commit guard and the transfer and management limits. Spec #343's review-fix agent recorded the recheck.
 
 ### The Twelve with no Guerrilla on the map
 
