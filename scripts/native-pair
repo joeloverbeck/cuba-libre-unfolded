@@ -50,6 +50,9 @@ measure() (
       scripts/native --inputs
       date -Iseconds
       cat /proc/loadavg
+      # The same labelled conditions scripts/native-shards records, for scripts/native-compare.
+      printf 'load at launch: %s\n' "$(cut -d ' ' -f 1-3 /proc/loadavg)"
+      printf 'evidence filesystem: %s\n' "$(df --output=fstype -- "$CUBA_NATIVE_EVIDENCE" | tail -n 1)"
       df -T "$CARGO_TARGET_DIR" "$CUBA_NATIVE_EVIDENCE"
       nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
     } > "$CUBA_NATIVE_EVIDENCE/launch.log"

@@ -46,6 +46,8 @@ check_native_inputs() (
 
   printf '# Initial repository check\n' > "$fixture/scripts/check"
   printf '# Initial fixture check\n' > "$fixture/scripts/check-native-fixtures"
+  printf '# Initial run comparison\n' > "$fixture/scripts/native-compare"
+  printf '# Initial composition\n' > "$fixture/scripts/native-composition"
   git -C "$fixture" add --force -- scripts
   commit_fixture 'Native input fixture'
   printf '# Notes outside the native inputs\n' > "$fixture/notes.md"
@@ -53,8 +55,11 @@ check_native_inputs() (
   expect_fingerprint "$hash"
   printf '# Changed repository check\n' >> "$fixture/scripts/check"
   printf '# Changed fixture check\n' >> "$fixture/scripts/check-native-fixtures"
+  printf '# Changed run comparison\n' >> "$fixture/scripts/native-compare"
+  printf '# Changed composition\n' >> "$fixture/scripts/native-composition"
   expect_fingerprint "$hash"
-  git -C "$fixture" add -- scripts/check scripts/check-native-fixtures
+  git -C "$fixture" add -- scripts/check scripts/check-native-fixtures scripts/native-compare \
+    scripts/native-composition
   commit_fixture 'Checks-only change'
   expect_fingerprint "$hash"
 
@@ -256,7 +261,37 @@ printf 'revision: %s; shard: %s; app threads: %s; library threads: %s\n' \
   "$(git rev-parse HEAD)" "$3" "$threads" "$library"
 printf '%s\nnative regressions: shard %s passed (1 test)\n' "$inputs" "$3"
 BASH
-  chmod +x -- "$fixture/scripts/heavy" "$fixture/scripts/native" "$fixture/bin/systemd-run"
+  # The launcher reads the evidence filesystem with df and the GPU with nvidia-smi.
+  cat > "$fixture/bin/df" <<'BASH'
+#!/usr/bin/env bash
+[[ $1 == --output=fstype && $2 == -- ]] || exit 1
+[[ ${CUBA_SHARD_FIXTURE_DF:-} != fail ]] || exit 1
+printf 'Type\n%s\n' "${CUBA_SHARD_FIXTURE_FSTYPE:-ext4}"
+BASH
+  printf '#!/usr/bin/env bash\necho "Fixture GPU, 1.0, 0 %%, 40, 1000 MHz"\n' > "$fixture/bin/nvidia-smi"
+  chmod +x -- "$fixture/scripts/heavy" "$fixture/scripts/native" "$fixture/bin/systemd-run" \
+    "$fixture/bin/df" "$fixture/bin/nvidia-smi"
+
+  # A tmpfs evidence parent is refused before any run directory or service exists.
+  actual=0
+  PATH="$fixture/bin:$PATH" CUBA_TEST_CARDS="$fixture" CUBA_NATIVE_EVIDENCE="$fixture/tmpfs" \
+    CUBA_SHARD_FIXTURE_FSTYPE=tmpfs "$fixture/scripts/native-shards" > "$fixture/launch" 2>&1 || actual=$?
+  if [[ $actual != 2 ]] || [[ -n $(find "$fixture/tmpfs" -mindepth 1 -print -quit) ]] ||
+    ! grep -Fq 'is on tmpfs; choose a directory under local/verification' "$fixture/launch"; then
+    cat "$fixture/launch" >&2
+    printf 'native shards (tmpfs): expected a refusal before launch, got exit %s\n' "$actual" >&2
+    return 1
+  fi
+  # An unreadable filesystem is refused too, not taken for a safe one.
+  actual=0
+  PATH="$fixture/bin:$PATH" CUBA_TEST_CARDS="$fixture" CUBA_NATIVE_EVIDENCE="$fixture/unreadable" \
+    CUBA_SHARD_FIXTURE_DF=fail "$fixture/scripts/native-shards" > "$fixture/launch" 2>&1 || actual=$?
+  if [[ $actual != 2 ]] || [[ -n $(find "$fixture/unreadable" -mindepth 1 -print -quit) ]] ||
+    ! grep -Fq 'cannot read the filesystem of evidence parent' "$fixture/launch"; then
+    cat "$fixture/launch" >&2
+    printf 'native shards (unreadable filesystem): expected a refusal before launch, got exit %s\n' "$actual" >&2
+    return 1
+  fi
 
   for case_name in serial parallel failed changed changed-inputs incomplete wrong-workers interrupted interrupted-admission invalid-cards; do
     threads=2
@@ -274,9 +309,12 @@ BASH
       exec {admission_gate}<>"$fixture/admission-gate"
     fi
     actual=0
+    # An unset renderer becomes Vulkan; an explicit one is kept.
+    renderer=(env -u WGPU_BACKEND)
+    if [[ $case_name == parallel ]]; then renderer=(env WGPU_BACKEND=gl); fi
     PATH="$fixture/bin:$PATH" CUBA_TEST_CARDS="$fixture" CUBA_NATIVE_EVIDENCE="$fixture/$case_name" \
       CUBA_SHARD_FIXTURE_MODE="$case_name" CUBA_SHARD_FIXTURE_THREADS="$threads" \
-      "$fixture/scripts/native-shards" "${args[@]}" > "$fixture/launch" 2>&1 || actual=$?
+      "${renderer[@]}" "$fixture/scripts/native-shards" "${args[@]}" > "$fixture/launch" 2>&1 || actual=$?
     run=$(sed -n 's/^Evidence //p' "$fixture/launch")
     if [[ $case_name == interrupted-admission ]]; then
       # Release admission after the service exits, even when the check fails.
@@ -316,6 +354,12 @@ BASH
         if ((expected == 0)); then
           [[ $(<"$run/shard-3/exit") == 0 ]]
           grep -Fxq 'All three native shards passed.' "$run/run.log"
+          backend=vulkan
+          if [[ $case_name == parallel ]]; then backend=gl; fi
+          grep -Eq '^load at launch: [0-9.]+ [0-9.]+ [0-9.]+$' "$run/run.log"
+          grep -Fxq 'evidence filesystem: ext4' "$run/run.log"
+          grep -Fxq "renderer settings: WGPU_BACKEND=$backend VK_DRIVER_FILES=default CUBA_NATIVE_SOFTWARE_VULKAN=0" "$run/run.log"
+          grep -Fxq 'GPU at launch: Fixture GPU, 1.0, 0 %, 40, 1000 MHz' "$run/run.log"
         else
           [[ ! -e $run/shard-3 ]]
         fi
@@ -324,7 +368,7 @@ BASH
   done
 )
 check_native_shards
-echo 'native shards: worker selection, retained failure evidence and false-pass detection'
+echo 'native shards: worker selection, launch conditions, tmpfs refusal, retained failure evidence and false-pass detection'
 
 check_native_composition() (
   local scratch root
@@ -362,3 +406,84 @@ check_native_composition() (
 )
 check_native_composition
 echo 'native composition: one row per evidence root, each record counted once by its operation'
+
+check_native_compare() (
+  local scratch
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  # Run one: two shards, a lock wait and a Cargo build past a minute, no launch record, and a
+  # selector `c` only it passed. Run two: a working-tree revision, another renderer setting, a
+  # labelled launch record, and `b` slower. Run three: a native-pair side whose launch.log
+  # holds only the raw load average, and no run.log.
+  mkdir -p -- "$scratch/one/shard-1/timing-a" "$scratch/one/shard-2/timing-b" \
+    "$scratch/two/shard-1/timing-a" "$scratch/two/shard-2/timing-b" "$scratch/three/timing-c"
+  printf '%s\n' 'scripts/heavy: acquired the shared build lock after 2 s in /x' \
+    '    Finished `test` profile [optimized] target(s) in 1m 05s' > "$scratch/one/shard-1/run.log"
+  printf '%s\n' 'scripts/heavy: acquired the shared build lock after 0 s in /x' \
+    '    Finished `test` profile [optimized] target(s) in 0.50s' > "$scratch/one/shard-2/run.log"
+  printf '%s\n' 'load at launch: 1.00 2.00 3.00' 'evidence filesystem: ext4' > "$scratch/two/run.log"
+  printf '%s\n' 'revision: ccc3' '4.00 5.00 6.00 2/900 1234' > "$scratch/three/launch.log"
+  summary() { # summary FILE REVISION RENDERER WALL ROWS...
+    local file=$1 revision=$2 renderer=$3 wall=$4
+    shift 4
+    printf 'revision: %s; shard: 1/2; app threads: 1; library threads: 1\n' "$revision" > "$file"
+    printf 'observed suite inputs at start: inputs\nrenderer settings: WGPU_BACKEND=%s\n' "$renderer" >> "$file"
+    printf 'observed app adapter: GPU (Vulkan)\nrunner wall time: %ss\nresult: passed\nseconds  result  test (slowest first)\n' "$wall" >> "$file"
+    printf '%s\n' "$@" >> "$file"
+  }
+  summary "$scratch/one/shard-1/timing-a/summary.txt" aaa1 vulkan 10.00 '4.000 ok a' '2.000 ok c'
+  summary "$scratch/one/shard-2/timing-b/summary.txt" aaa1 vulkan 5.00 '5.000 ok b'
+  summary "$scratch/two/shard-1/timing-a/summary.txt" 'bbb2 (working tree modified)' default 9.00 '4.000 ok a'
+  summary "$scratch/two/shard-2/timing-b/summary.txt" 'bbb2 (working tree modified)' default 6.50 '6.000 ok b'
+  summary "$scratch/three/timing-c/summary.txt" ccc3 vulkan 8.00 '4.400 ok a' '4.500 ok b'
+  printf 'b\n' > "$scratch/group"
+  runs() {
+    printf 'run\trevision\tsuite inputs\tapp threads\trenderer settings\tapp adapter\tevidence filesystem\tload at launch\tlock wait s\tcargo s\trunner s per summary\trunner s\tpassed\tselector s\n'
+    printf 'one\taaa1\tinputs\t1\tWGPU_BACKEND=vulkan\tGPU (Vulkan)\tunrecorded\tunrecorded\t2\t65.50/2\t10.00 · 5.00\t15.00\t3\t11.00\n'
+    printf 'two\tbbb2 (working tree modified)\tinputs\t1\tWGPU_BACKEND=default\tGPU (Vulkan)\text4\t1.00 2.00 3.00\t0\t0.00/0\t9.00 · 6.50\t15.50\t2\t10.00\n'
+    printf 'three\tccc3\tinputs\t1\tWGPU_BACKEND=vulkan\tGPU (Vulkan)\tunrecorded\t4.00 5.00 6.00\t0\t0.00/0\t8.00\t8.00\t2\t8.90\n'
+    printf 'differs: revision\ndiffers: renderer settings\ndiffers: evidence filesystem\n'
+  }
+  heading='run\tagainst\tcommon\tfirst s\tthis s\tchange s\tmean |change| %%\tmax |change| %%\tmax selector\tslower >5%%\tfaster >5%%'
+  {
+    runs
+    printf "$heading"'\tgroup first s\tgroup this s\trest first s\trest this s\n'
+    printf 'two\tone\t2\t9.00\t10.00\t+1.00\t10.0\t20.0\tb\t1\t0\t5.00\t6.00\t4.00\t4.00\n'
+    printf 'three\tone\t2\t9.00\t8.90\t-0.10\t10.0\t10.0\ta\t1\t1\t5.00\t4.50\t4.00\t4.40\n'
+    printf 'selector\tone\ttwo\tthree\na\t4.000\t4.000\t4.400\nb\t5.000\t6.000\t4.500\n'
+  } > "$scratch/expected"
+  # A run without run.log must not read standard input: feed it a lock line to catch that.
+  if ! printf 'scripts/heavy: acquired the shared build lock after 99 s in /x\n' |
+    scripts/native-compare --group "$scratch/group" --table "$scratch/one" "$scratch/two" \
+      "$scratch/three" > "$scratch/stdout" 2> "$scratch/stderr" ||
+    ! cmp -s -- "$scratch/expected" "$scratch/stdout" || [[ -s $scratch/stderr ]]; then
+    echo 'native compare check: expected the runs, their differing conditions and the grouped joins' >&2
+    diff -u -- "$scratch/expected" "$scratch/stdout" >&2 || true
+    cat "$scratch/stderr" >&2
+    return 1
+  fi
+  {
+    runs
+    printf "$heading"'\n'
+    printf 'two\tone\t2\t9.00\t10.00\t+1.00\t10.0\t20.0\tb\t1\t0\n'
+    printf 'three\tone\t2\t9.00\t8.90\t-0.10\t10.0\t10.0\ta\t1\t1\n'
+  } > "$scratch/expected"
+  if ! scripts/native-compare "$scratch/one" "$scratch/two" "$scratch/three" < /dev/null \
+    > "$scratch/stdout" 2> "$scratch/stderr" || ! cmp -s -- "$scratch/expected" "$scratch/stdout"; then
+    echo 'native compare check: expected the same comparison without a group' >&2
+    diff -u -- "$scratch/expected" "$scratch/stdout" >&2 || true
+    return 1
+  fi
+  printf '1.000 ok b\n' >> "$scratch/two/shard-1/timing-a/summary.txt"
+  if scripts/native-compare "$scratch/one" "$scratch/two" < /dev/null > "$scratch/stdout" 2> "$scratch/stderr" ||
+    ! grep -Fq 'records b passing more than once' "$scratch/stderr"; then
+    echo 'native compare check: expected a selector passing twice in one run to fail' >&2
+    return 1
+  fi
+  if scripts/native-compare "$scratch/missing" < /dev/null > /dev/null 2>&1; then
+    echo 'native compare check: expected a missing directory to fail' >&2
+    return 1
+  fi
+)
+check_native_compare
+echo 'native compare: run conditions, differing settings, selector joins and duplicate passes'
