@@ -48,23 +48,86 @@ pub(super) struct GroupRow {
     pub plus: Option<String>,
 }
 
-/// The card's height with one line for each result sentence. A sentence that wraps
-/// adds its further lines, and moves Back and Remove down with it.
+/// The card's height: the frame's with two groups, one row's pitch for each further
+/// group, and one line's height for each line a wrapped sentence adds.
 pub(super) fn height(card: &Card) -> f32 {
-    let groups = card.twelve.as_ref().map_or(2, |q| q.groups.len());
-    HEIGHT + ROW_PITCH * (groups as f32 - 2.)
+    let Some(quantities) = &card.twelve else {
+        return HEIGHT;
+    };
+    let wraps = Wraps::of(quantities);
+    HEIGHT + ROW_PITCH * (quantities.groups.len() as f32 - 2.) + wraps.count + wraps.result()
 }
-
-/// Room for two wrapped result lines, such as three returned groups named with
-/// their faces, when fitting the card.
-const WRAPPED: f32 = 44.;
 
 /// The card's scale: the 1920 × 1080 frame's `s`, or less when a crowded list would
 /// not fit the `room`, in window pixels, that the map's clear area leaves. Three
 /// groups fit at 16:9; four to six, three Guerrilla factions with both faces, shrink
 /// the whole card evenly, so its layout and its Remove stay as drawn and in view.
 pub(super) fn fit(card: &Card, s: f32, room: f32) -> f32 {
-    s.min(room / (height(card) + WRAPPED))
+    s.min(room / height(card))
+}
+
+/// The sentences that can outrun a line, broken before the frame's width ends, and
+/// the height each break adds: the count with its tie, what returns and what stays.
+/// The breaks are made here, under the characters each face was seen to hold, so the
+/// drawn lines are these and nothing below them is covered.
+struct Wraps {
+    count: f32,
+    leaves: f32,
+    stays: f32,
+}
+
+impl Wraps {
+    fn of(quantities: &Quantities) -> Self {
+        let added = |words: Option<&str>, budget: usize, line: f32| {
+            words.map_or(0., |w| line * (lines(w, budget).len() as f32 - 1.))
+        };
+        Self {
+            count: added(Some(&count_words(quantities)), COUNT_CHARS, 22.),
+            leaves: added(quantities.leaves.as_deref(), LEAVES_CHARS, 22.),
+            stays: added(quantities.stays.as_deref(), STAYS_CHARS, 20.),
+        }
+    }
+
+    fn result(&self) -> f32 {
+        self.leaves + self.stays
+    }
+}
+
+/// Characters per line within 440 units, below what each face was seen to hold at
+/// 4K: Lato 17 held 51, Lato Bold 18 held 47 and Lato 16 held 49 (#301's captures).
+const COUNT_CHARS: usize = 50;
+const LEAVES_CHARS: usize = 46;
+const STAYS_CHARS: usize = 48;
+
+/// `words` in lines of at most `budget` characters, broken at the last space that
+/// fits; the spacing within a line is kept.
+fn lines(words: &str, budget: usize) -> Vec<String> {
+    let mut lines = vec![];
+    let mut rest = words.trim();
+    while rest.chars().count() > budget {
+        let Some(cut) = rest
+            .char_indices()
+            .take(budget + 1)
+            .filter(|(_, c)| *c == ' ')
+            .map(|(i, _)| i)
+            .last()
+        else {
+            break;
+        };
+        lines.push(rest[..cut].trim_end().to_owned());
+        rest = rest[cut..].trim_start();
+    }
+    lines.push(rest.to_owned());
+    lines
+}
+
+/// "4 Guerrillas here  ·  Tied with Camagüey Province", as the frame words it.
+fn count_words(quantities: &Quantities) -> String {
+    let tie = match quantities.tied_with.as_slice() {
+        [] => "The most on the map".to_owned(),
+        names => format!("Tied with {}", join(names)),
+    };
+    format!("{} Guerrillas here  ·  {tie}", quantities.guerrillas)
 }
 
 fn slug(faction: Faction) -> &'static str {
@@ -393,50 +456,6 @@ impl Layout<'_, '_, '_> {
         outline
     }
 
-    /// An in-flow block of the card's foot: `height` tall, or taller when its text
-    /// wraps, `left` in from the card's edge and `width` wide.
-    fn flow(&mut self, parent: Entity, left: f32, width: f32, height: f32) -> Entity {
-        let s = self.scale;
-        self.commands
-            .spawn((
-                Node {
-                    margin: UiRect::left(px(left * s)),
-                    width: px(width * s),
-                    min_height: px(height * s),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-                Pickable::IGNORE,
-                ChildOf(parent),
-            ))
-            .id()
-    }
-
-    /// Text in the flow, wrapping within its width.
-    fn flow_text(
-        &mut self,
-        parent: Entity,
-        [left, width, height]: [f32; 3],
-        words: impl Into<String>,
-        (size, font, color): (f32, &Handle<Font>, Color),
-        part: &str,
-    ) -> Entity {
-        let node = self.flow(parent, left, width, height);
-        let words = words.into();
-        self.commands.entity(node).insert((
-            Part(part.into()),
-            Text::new(words.clone()),
-            emblems::Plain(words),
-            TextFont {
-                font: font.clone().into(),
-                font_size: (size * self.scale).into(),
-                ..default()
-            },
-            TextColor(color),
-        ));
-        node
-    }
-
     fn image(&mut self, parent: Entity, bounds: Bounds, file: &str) {
         let node = self.node(parent, bounds, "");
         self.commands
@@ -500,16 +519,8 @@ pub(super) fn draw(
     let serif = art.headline.clone();
     let extra = ROW_PITCH * (quantities.groups.len() as f32 - 2.);
     let full = height(card);
-    // The paper fills the card, whose height follows its in-flow foot below.
-    let paper = l.solid(body, [0., 0., WIDTH, full], "twelve-paper", PAPER);
-    l.commands.entity(paper).insert(Node {
-        position_type: PositionType::Absolute,
-        left: px(0.),
-        top: px(0.),
-        width: px(WIDTH * scale),
-        height: Val::Percent(100.),
-        ..default()
-    });
+    l.solid(body, [0., 0., WIDTH, full], "twelve-paper", PAPER);
+    let wraps = Wraps::of(quantities);
     let band = l.solid(body, [0., 0., WIDTH, 47.], "twelve-heading", INK);
     l.text(
         band,
@@ -532,24 +543,20 @@ pub(super) fn draw(
         (34., &serif, INK),
         "twelve-title",
     );
-    let tie = match quantities.tied_with.as_slice() {
-        [] => "The most on the map".to_owned(),
-        names => format!("Tied with {}", join(names)),
-    };
-    // From the count down the card flows: a count or tie that wraps, such as a
-    // three-way tie, moves the quota and everything below it down rather than under
-    // it. With one line it sits where the frame draws it.
-    l.flow(body, 0., 0., 109.);
-    l.flow_text(
+    // A wrapped count moves the quota and everything below it down by its lines.
+    l.text(
         body,
-        [22., 440., 22.],
-        format!("{} Guerrillas here  ·  {tie}", quantities.guerrillas),
+        [22., 109., 440., 22. + wraps.count],
+        lines(&count_words(quantities), COUNT_CHARS).join("\n"),
         (17., &regular, INK),
         "twelve-count",
     );
-    l.flow(body, 0., 0., 14.);
     // The quota, the rows and the selection, at the frame's places less `MIDDLE`.
-    let middle = l.flow(body, 0., WIDTH, 454. - MIDDLE + extra);
+    let middle = l.node(
+        body,
+        [0., MIDDLE + wraps.count, WIDTH, 454. - MIDDLE + extra],
+        "",
+    );
     let field = l.solid(middle, [20., 0., 438., 44.], "twelve-quota", DESK);
     l.text(
         field,
@@ -647,30 +654,30 @@ pub(super) fn draw(
         (13., &bold, QUIET),
         "",
     );
-    // The result sentences wrap within their width, and Back and Remove follow them.
+    // Each wrapped result line moves what follows down by its height.
+    let below = 454. + extra + wraps.count;
     match (&quantities.leaves, &quantities.stays) {
         (Some(leaves), Some(stays)) => {
-            l.flow_text(
+            l.text(
                 body,
-                [21., 440., 22.],
-                leaves,
+                [21., below, 440., 22. + wraps.leaves],
+                lines(leaves, LEAVES_CHARS).join("\n"),
                 (18., &bold, INK),
                 "twelve-leaves",
             );
-            l.flow(body, 0., 0., 6.);
-            l.flow_text(
+            l.text(
                 body,
-                [21., 440., 20.],
-                stays,
+                [21., below + 28. + wraps.leaves, 440., 20. + wraps.stays],
+                lines(stays, STAYS_CHARS).join("\n"),
                 (16., &regular, INK),
                 "twelve-stays",
             );
         }
         _ => {
             let left = quantities.quota - quantities.selected;
-            l.flow_text(
+            l.text(
                 body,
-                [21., 440., 22.],
+                [21., below, 440., 22.],
                 format!(
                     "Select {} more to see the result.",
                     plural(left, "Guerrilla")
@@ -678,14 +685,9 @@ pub(super) fn draw(
                 (18., &bold, QUIET),
                 "twelve-leaves",
             );
-            l.flow(body, 0., 0., 26.);
         }
     }
-    l.flow(body, 0., 0., 13.);
-    let footing = l.flow(body, 0., WIDTH, 36.);
-    l.flow(body, 0., 0., 15.);
-    let foot = 0.;
-    let body = footing;
+    let foot = 515. + extra + wraps.count + wraps.result();
     let back = l.boxed(body, [20., foot, 94., 36.], "popover-back", PAPER);
     l.control(back, "popover:back", Action::Dismiss);
     let words = l.text(back, [0., 7., 94., 22.], "Back", (17., &bold, INK), "");
@@ -760,10 +762,9 @@ mod tests {
         let view = game.observe();
         let mut card = super::super::content(&view, "matanzas", None).unwrap();
         // At 16:9 the clear area holds 1398 of 2160 pixels less two 13.5-pixel
-        // margins: 1371 of the 1756 that six rows and two wrapped result lines would
-        // take at the frame's scale, 2.
+        // margins: 1371 of the 1668 that six rows would take at the frame's scale, 2.
         assert_eq!(height(&card), 834.);
-        assert!((fit(&card, 2., 1371.) - 1371. / 878.).abs() < 1e-6);
+        assert!((fit(&card, 2., 1371.) - 1371. / 834.).abs() < 1e-6);
         assert_eq!(fit(&card, 1., 1371.), 1.);
         let names: Vec<String> = stops(&card).into_iter().map(|(n, _)| n).collect();
         assert_eq!(names.len(), 6 * 2 + 2);
@@ -816,6 +817,48 @@ mod tests {
         assert_eq!(
             full.stays.as_deref(),
             Some("1 of each stays here. Control: No faction → Syndicate.")
+        );
+    }
+
+    /// Design A's own sentences keep one line each; a three-way tie's count and a
+    /// Control change in what stays break once, at a space (#302's played tie).
+    #[test]
+    fn long_sentences_break_before_the_frame_s_width() {
+        for (words, budget) in [
+            (
+                "4 Guerrillas here  ·  Tied with Camagüey Province",
+                COUNT_CHARS,
+            ),
+            (
+                "1 Directorio and 1 Syndicate go to Available.",
+                LEAVES_CHARS,
+            ),
+            (
+                "1 of each stays here. Government keeps Control.",
+                STAYS_CHARS,
+            ),
+        ] {
+            assert_eq!(lines(words, budget), [words]);
+        }
+        assert_eq!(
+            lines(
+                "4 Guerrillas here  ·  Tied with Havana and Camagüey Province",
+                COUNT_CHARS
+            ),
+            [
+                "4 Guerrillas here  ·  Tied with Havana and",
+                "Camagüey Province"
+            ]
+        );
+        assert_eq!(
+            lines(
+                "2 26July Underground stay here. Control: 26July → Government.",
+                STAYS_CHARS
+            ),
+            [
+                "2 26July Underground stay here. Control: 26July",
+                "→ Government."
+            ]
         );
     }
 }

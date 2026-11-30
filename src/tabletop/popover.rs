@@ -1434,9 +1434,7 @@ fn spawn(
                 width: px(width * s),
                 height: match card.kind {
                     CardKind::PaidRally => px(paid_rally::HEIGHT * s),
-                    // The Twelve's foot flows, so a wrapped result line moves its
-                    // buttons down rather than over them.
-                    CardKind::TheTwelve => Val::Auto,
+                    CardKind::TheTwelve => px(the_twelve::height(card) * s),
                     _ if casino => px(casino::height(card) * s),
                     _ => Val::Auto,
                 },

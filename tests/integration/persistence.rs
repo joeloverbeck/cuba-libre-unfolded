@@ -4191,3 +4191,98 @@ fn the_twelve_sole_maximum_is_the_only_target() {
     );
     assert_eq!(control_of(&after, "santiago"), Some(Faction::Government));
 }
+
+/// Played (#301, review finding C2 on #302's merge): every faction declines the
+/// Manifesto; during its Rally Directorio returns its own three Guerrillas and pays
+/// for no space; on card 20 26July selects the shaded Event and returns its own last
+/// three. No Guerrilla is left, so no space has the most: the Event resolves at zero
+/// (R 5.1.3) without a space, Syndicate is 2nd Eligible, and a reopen restores it.
+#[test]
+fn the_twelve_resolves_at_zero_after_26july_returns_the_last_guerrillas() {
+    use Faction::{M26, Syndicate};
+    use cuba_libre_unfolded::reports::Action;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("the-twelve-zero.json");
+    let mut session = open_manifesto(&path);
+    for action in [
+        "manifesto:decline",
+        "manifesto:decline",
+        "manifesto:decline",
+        "manifesto:decline",
+        "directorio:rally",
+        "remove",
+        "remove:havana:underground:2",
+        "remove:camaguey-province:underground:1",
+        "done-removal",
+        "paid-rally:finish",
+        "advance-card",
+    ] {
+        act(&mut session, action);
+    }
+    let opening = session.observe();
+    assert_eq!(opening.current_card, 20);
+    let every_guerrilla =
+        |view: &cuba_libre_unfolded::Observation| -> Vec<(String, Faction, State, u8)> {
+            view.spaces
+                .iter()
+                .flat_map(|s| s.pieces.iter().map(move |p| (s, p)))
+                .filter(|(_, p)| p.kind == Kind::Guerrilla)
+                .map(|(s, p)| (s.id.clone(), p.faction, p.state, p.count))
+                .collect()
+        };
+    assert_eq!(
+        every_guerrilla(&opening),
+        [
+            ("santiago".to_owned(), M26, State::Active, 2),
+            ("oriente".to_owned(), M26, State::Active, 1),
+        ]
+    );
+    act(&mut session, "event:shaded");
+    let open = session.observe();
+    assert_eq!(
+        offered(&open),
+        // Santiago alone has the most, 2: half, rounded up, is 1.
+        ["the-twelve:remove:santiago:26july-active-1"]
+    );
+    let available = available_guerrillas(&open, M26);
+    for action in [
+        "remove",
+        "remove:santiago:active:2",
+        "remove:oriente:active:1",
+        "done-removal",
+    ] {
+        act(&mut session, action);
+    }
+    let empty = session.observe();
+    assert!(every_guerrilla(&empty).is_empty());
+    assert_eq!((empty.owner, empty.executing), (M26, Some(M26)));
+    assert!(empty.the_twelve.as_ref().unwrap().targets.is_empty());
+    assert_eq!(offered(&empty), ["the-twelve:remove-none"]);
+    assert_eq!(available_guerrillas(&empty, M26), available + 3);
+    act(&mut session, "the-twelve:remove-none");
+    let after = session.observe();
+    assert_eq!(after.spaces, empty.spaces);
+    assert_eq!(after.available, empty.available);
+    let removal = after.the_twelve.as_ref().unwrap().removal.as_ref().unwrap();
+    assert_eq!((removal.space.as_deref(), removal.pieces.len()), (None, 0));
+    assert_eq!(after.owner, Syndicate);
+    assert_eq!(after.next.as_ref().unwrap().faction, Syndicate);
+    assert_eq!(
+        after.choices.iter().map(|c| c.action()).collect::<Vec<_>>(),
+        [
+            "syndicate:pass",
+            "syndicate:operation",
+            "syndicate:operation-special"
+        ]
+    );
+    let report = session.reports().into_iter().last().unwrap();
+    assert_eq!((report.faction, report.action), (M26, Action::EventShaded));
+    let titles: Vec<&str> = report.articles.iter().map(|a| a.title.as_str()).collect();
+    assert!(titles.contains(&"The Twelve"), "{titles:?}");
+    let reports = session.reports();
+    drop(session);
+    let resumed = Session::open(&path, None).unwrap();
+    assert_eq!(resumed.observe(), after);
+    assert_eq!(resumed.reports(), reports);
+}
