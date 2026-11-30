@@ -949,6 +949,7 @@ impl Observation {
     }
 
     /// Whether Syndicate's action ended the card: card 18 or 20.
+    #[cfg(feature = "tabletop")]
     pub(crate) fn syndicate_ended_card(&self) -> bool {
         self.card_18_complete() || self.card_20_complete()
     }
