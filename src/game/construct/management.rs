@@ -42,6 +42,17 @@ impl Game {
                     for (prefix, label, rule) in
                         actions.into_iter().skip(usize::from(!can_close_in_place))
                     {
+                        // A return that takes a piece holding Cash names where its
+                        // Cash goes (R 4.5.2).
+                        if prefix == RETURN
+                            && let Some(returns) =
+                                self.holder_return_choices(space, piece, n, &label, |action| {
+                                    self.management_refusal(action)
+                                })
+                        {
+                            choices.extend(returns);
+                            continue;
+                        }
                         let action = format!("{prefix}{selection}");
                         let refusal = self.management_refusal(&action);
                         choices.push(
@@ -106,7 +117,7 @@ impl Game {
 
     fn move_managed_piece(&mut self, action: &str) -> Result<(), &'static str> {
         if let Some(selection) = action.strip_prefix(RETURN) {
-            return self.return_own_pieces(SYNDICATE, selection);
+            return self.return_construct_pieces(selection);
         }
         let (space, group, count) = action
             .strip_prefix(CLOSE)
@@ -154,7 +165,7 @@ impl Game {
     ) -> Option<ManagementPreview> {
         let (id, _, _) = action
             .strip_prefix(CLOSE)
-            .or_else(|| action.strip_prefix(RETURN))
+            .or_else(|| split_cash(action).0.strip_prefix(RETURN))
             .and_then(piece_selection)?;
         let was_legal = |game: &Self, here: &Space| {
             ConstructPlan::ALL

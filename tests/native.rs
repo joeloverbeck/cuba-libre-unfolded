@@ -25,6 +25,8 @@ mod card_advance;
 mod card_piles;
 #[path = "native/card_tag.rs"]
 mod card_tag;
+#[path = "native/cash_transfer.rs"]
+mod cash_transfer;
 #[path = "native/construct.rs"]
 mod construct;
 #[path = "native/construct_transfers.rs"]

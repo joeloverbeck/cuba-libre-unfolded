@@ -408,7 +408,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     app.quit();
 }
 
-fn popover_rows(view: &Value) -> Vec<(String, String, bool)> {
+pub(super) fn popover_rows(view: &Value) -> Vec<(String, String, bool)> {
     view["table"]["popover"]["card"]["rows"]
         .as_array()
         .unwrap_or_else(|| panic!("no popover: {}", view["table"]["popover"]))
@@ -423,7 +423,7 @@ fn popover_rows(view: &Value) -> Vec<(String, String, bool)> {
         .collect()
 }
 
-fn wads(view: &Value) -> Vec<(String, String, String, u64, f64, String)> {
+pub(super) fn wads(view: &Value) -> Vec<(String, String, String, u64, f64, String)> {
     view["table"]["wads"]
         .as_array()
         .unwrap()
