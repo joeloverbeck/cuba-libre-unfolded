@@ -178,7 +178,9 @@ impl CashPlacement {
         (self.faction, self.kind, self.state)
     }
 
-    /// The piece, as a holder row names it: "Syndicate Guerrilla · Underground".
+    /// The piece, as a holder row names it: "Syndicate Guerrilla · Underground", or,
+    /// for a piece already holding Cash, "… · holding Cash" and from the group's 2nd
+    /// such piece "… · 2nd holding Cash".
     pub fn row_label(&self) -> String {
         let face = match (self.kind, self.state) {
             (Kind::Guerrilla, State::Active) => " · Active",
@@ -187,7 +189,7 @@ impl CashPlacement {
         };
         let held = self
             .holder
-            .map_or(String::new(), |n| format!(" · holder {n}"));
+            .map_or(String::new(), |n| format!(" · {}holding Cash", nth(n)));
         format!(
             "{} {}{face}{held}",
             self.faction.name(),
@@ -195,14 +197,16 @@ impl CashPlacement {
         )
     }
 
-    /// The piece under which the Cash goes: "under Syndicate's Guerrilla".
+    /// The piece under which the Cash goes: "under Syndicate's Guerrilla", "under
+    /// Syndicate's Guerrilla holding Cash", "under Syndicate's 2nd Guerrilla holding Cash".
     pub fn under(&self) -> String {
         let held = self
             .holder
-            .map_or(String::new(), |n| format!(" (holder {n})"));
+            .map_or(String::new(), |_| " holding Cash".to_owned());
         format!(
-            "under {}'s {}{held}",
+            "under {}'s {}{}{held}",
             self.faction.name(),
+            self.holder.map_or(String::new(), nth),
             holder_kind(self.kind)
         )
     }
@@ -452,6 +456,15 @@ fn close_candidates(items: &[CloseItem]) -> Vec<Vec<CloseItem>> {
 
 fn open_casino(space: &Space) -> bool {
     casinos(space, State::Open) > 0
+}
+
+/// A holder's ordinal word, from the 2nd: "" for the 1st, "2nd " for the 2nd.
+fn nth(holder: u8) -> String {
+    if holder > 1 {
+        format!("{} ", ordinal(holder))
+    } else {
+        String::new()
+    }
 }
 
 /// A Guerrilla's face, as Profit's rows say it.

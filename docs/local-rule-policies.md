@@ -87,7 +87,7 @@ The same applies to Syndicate's Construct without a Special Activity as 2nd Elig
 
 ## Specified in a ticket, without a separate owner ruling
 
-The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The next three come from #284, #346 and #301, each cited in its entry. #284 and #301 specify theirs; #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says. The agents implementing #346 and #347 adopted the last two, which no ticket specifies. The app labels all eight as local policy. No owner ruling on them as rules interpretations is recorded.
+The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The last three come from #284, #346 and #301, each cited in its entry. #284 and #301 specify theirs; #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says. The app labels all six as local policy. No owner ruling on them as rules interpretations is recorded.
 
 ### Going back from Terror
 
@@ -147,6 +147,10 @@ Not examined: the native regressions themselves and the owner's saves.
 
 **Policy:** 26July may still select the shaded Event of *The Twelve* (card 20). It opens as 26July's Event like any other, so the executing faction's side decisions keep their timing, and it resolves through one decision, **Remove no Guerrillas**, that names no space and returns nothing. Syndicate is then 2nd Eligible. [#301](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/301)
 
+## Adopted by an implementing agent, without a ticket or owner ruling
+
+The agents implementing #346 and #347 adopted these two while implementing spec #343; no ticket specifies them and no owner ruling on them is recorded. The app labels both as local policy.
+
 ### The Operation + Special Activity box on card 20
 
 **Rules:** R 2.3.4 lets the 2nd Eligible faction execute an Operation, "with a Special Activity if desired", after the 1st Eligible faction's Event. R 2.2's record steps place each faction's cylinder "into the Sequence of Play track's appropriate box", and the rules text names no box for this case.
@@ -161,6 +165,6 @@ Not examined: the native regressions themselves and the owner's saves.
 
 **Policy:** Profit's Close side commits only with at least one open Casino or Syndicate Cash selected. **Leave Profit mode** does nothing as well and keeps Profit unused.
 
-**Narrowing and scope (`EVID-9`):** the excluded occurrence is an empty Close commit during Syndicate's Construct with Profit on card 20. In every position it is dominated: it leaves the map and Resources as leaving Profit mode does, and also spends Profit for the action, so no instance survives in which a player gains by it.
+**Narrowing and scope (`EVID-9`):** the excluded occurrence is an empty Close commit during Syndicate's Construct with Profit on card 20. In every position it is dominated: it leaves the map and Resources as leaving Profit mode does, and also spends Profit for the action, so no instance survives in which a player gains by it. Every played Close selects at least one item and survives unchanged: La Habana's Casino closed before Construct in `syndicate_card_20::construct_with_profit_closes_la_habana_for_resources_and_restarts_exactly` and native `syndicate_card_20::native_construct_with_profit_closes_la_habana_for_resources`. No played route commits an empty Close.
 
 **Decided:** the agent implementing [#347](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/347) adopted it; spec #343's final review asked that it be recorded. No owner ruling on it is recorded.

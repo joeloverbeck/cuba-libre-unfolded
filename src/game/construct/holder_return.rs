@@ -13,6 +13,7 @@
 //! one Cash in a space (R 4.5.1), and Cash moves only within its space.
 use super::profit::cash_holders;
 use super::*;
+use crate::game::pile_facts::ordinal;
 
 const HOLDER: &str = ":holder:";
 const CASH: &str = ":cash:";
@@ -232,7 +233,7 @@ impl Game {
             let holder = if held.len() == 1 {
                 "the Guerrilla holding Cash".to_owned()
             } else {
-                format!("the Guerrilla holding Cash (holder {})", k + 1)
+                format!("the {} Guerrilla holding Cash", ordinal(k as u8 + 1))
             };
             let lead_label = match n {
                 1 => format!("Return {holder} to Available"),
@@ -783,7 +784,11 @@ mod tests {
         let two = "remove:havana:underground:2";
         assert_eq!(offered(&game, two), [(two.to_owned(), false)]);
         let second = "remove:havana:underground:1:holder:2";
-        assert!(choice(&game, second).label.contains("(holder 2)"));
+        assert!(
+            choice(&game, second)
+                .label
+                .contains("the 2nd Guerrilla holding Cash")
+        );
         let before = game.cash_available();
         ok(&mut game, &format!("{second}:cash:available"));
         assert_eq!(game.cash_available(), before + 2);
