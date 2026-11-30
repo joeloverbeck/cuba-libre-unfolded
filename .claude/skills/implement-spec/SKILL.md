@@ -37,7 +37,7 @@ Bring the owner's remaining usage with them: the Codex meter and Claude's weekly
    - for real player sessions with model-call ceilings, [report each ceiling](../../../docs/agents/seat.md#reporting-a-real-sessions-call-limits) at its first measured event, before a dependent run;
    - for source-only documents/research, reconciles the controlling sources and revisions, independently checks calculations where applicable, and checks that general rules, exceptions and worked examples agree. Cite the evidence and label interpretations or unresolved conflicts. Skip TDD and executable scaffolding for this branch. In mixed tickets, apply each verification path to the relevant changes;
    - for a ticket that removes a concept, finishes by searching every tracked file for it, whatever documents the spec lists, and records the search terms and each remaining hit in its done note;
-   - merges the integration branch tip into its own branch before reporting done
+   - merges the integration branch tip into its own branch, then runs `scripts/heavy scripts/check` on its head and reports done only when it exits 0
 
    A ticket that changes a sibling repository runs as [docs/agents/extraction.md](../../../docs/agents/extraction.md) describes: its implementer stops at open pull requests.
 
