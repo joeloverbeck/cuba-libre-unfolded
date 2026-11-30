@@ -538,4 +538,114 @@ mod tests {
             assert_eq!((space.as_str(), &parsed), ("x", mix));
         }
     }
+
+    /// A prepared rule fixture, not a position reached in play: the played three-way
+    /// tie with one more 26July Underground Guerrilla moved from Available Forces to
+    /// Santiago de Cuba, so Santiago alone holds 5 and the quota is 3. One voluntary
+    /// removal there lowers the maximum to 4, restores the three-way tie and lowers
+    /// the quota to 2; the mix of three is refused.
+    #[test]
+    fn a_voluntary_removal_lowers_the_quota_on_a_prepared_sole_maximum() {
+        let mut game = Game::opening_with_seed(19);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:pass",
+            "syndicate:pass",
+            "advance-card",
+            "m26:event",
+            "manifesto:place:santiago:guerrilla-guerrilla",
+            "manifesto:place:camaguey-province:guerrilla-base",
+            "manifesto:place:havana:guerrilla-guerrilla",
+            "manifesto:decline",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:2",
+            "paid-rally:finish",
+            "advance-card",
+        ] {
+            game.apply(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        // The fixture: one Guerrilla moves from Available to the map, so supply holds.
+        game.available
+            .iter_mut()
+            .find(|g| g.faction == Faction::M26 && g.kind == Kind::Guerrilla)
+            .unwrap()
+            .count -= 1;
+        game.spaces
+            .iter_mut()
+            .find(|s| s.id == "santiago")
+            .unwrap()
+            .pieces
+            .iter_mut()
+            .find(|p| {
+                p.faction == Faction::M26
+                    && p.kind == Kind::Guerrilla
+                    && p.state == State::Underground
+            })
+            .unwrap()
+            .count += 1;
+        game.apply("event:shaded").unwrap();
+        let sole = game.twelve_targets();
+        assert_eq!(
+            sole.iter()
+                .map(|t| (t.space.as_str(), t.guerrillas, t.quota))
+                .collect::<Vec<_>>(),
+            [("santiago", 5, 3)]
+        );
+        let three = "the-twelve:remove:santiago:26july-underground-3";
+        assert!(game.choices().iter().any(|c| c.action() == three));
+        game.apply("remove").unwrap();
+        game.apply("remove:santiago:underground:1").unwrap();
+        game.apply("done-removal").unwrap();
+        let tied = game.twelve_targets();
+        assert_eq!(
+            tied.iter()
+                .map(|t| (t.space.as_str(), t.guerrillas, t.quota))
+                .collect::<Vec<_>>(),
+            [
+                ("havana", 4, 2),
+                ("santiago", 4, 2),
+                ("camaguey-province", 4, 2)
+            ]
+        );
+        assert_eq!(
+            tied[1].groups,
+            [
+                guerrilla(Faction::M26, State::Underground, 2),
+                guerrilla(Faction::M26, State::Active, 2)
+            ]
+        );
+        assert!(game.choices().iter().all(|c| c.action() != three));
+        assert_eq!(
+            game.apply(three).unwrap_err(),
+            "Stale or unknown choice identity."
+        );
+        let mut stale = game.clone();
+        assert_eq!(
+            stale.apply_twelve_removal(three).unwrap_err(),
+            "This removal is no longer legal."
+        );
+        game.apply("the-twelve:remove:santiago:26july-underground-1,26july-active-1")
+            .unwrap();
+        assert_eq!(
+            game.the_twelve
+                .as_ref()
+                .unwrap()
+                .removal
+                .as_ref()
+                .unwrap()
+                .pieces
+                .iter()
+                .map(|g| g.count)
+                .sum::<u8>(),
+            2
+        );
+    }
 }
