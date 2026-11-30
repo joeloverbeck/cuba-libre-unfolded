@@ -3352,6 +3352,32 @@ fn rally_popover_part(view: &Value, name: &str) -> [f64; 4] {
     rect_of(&part["bounds"])
 }
 
+/// The lines a popover part draws.
+fn popover_lines(view: &Value, name: &str) -> Vec<String> {
+    let parts = view["table"]["popover"]["parts"].as_array().unwrap();
+    let part = parts
+        .iter()
+        .find(|part| part["part"] == name)
+        .unwrap_or_else(|| panic!("{name} missing in {parts:?}"));
+    let text = part["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{name} draws no text"));
+    text.split('\n').map(str::to_owned).collect()
+}
+
+/// A Twelve result or count part draws `words` whole: on one line when `one_line`,
+/// otherwise broken at spaces into several lines that read as `words` again.
+fn assert_twelve_drawn(view: &Value, name: &str, words: &str, one_line: bool) {
+    let lines = popover_lines(view, name);
+    if one_line {
+        assert_eq!(lines, [words], "{name}");
+    } else {
+        assert!(lines.len() > 1, "{name}: {lines:?}");
+        let read: Vec<&str> = lines.iter().flat_map(|l| l.split_whitespace()).collect();
+        assert_eq!(read, words.split_whitespace().collect::<Vec<_>>(), "{name}");
+    }
+}
+
 fn assert_rally_popover_geometry(view: &Value) {
     let [left, top, right, bottom] = rect_of(&view["table"]["popover"]["bounds"]);
     let [x, y, right_pay, bottom_pay] = rally_popover_part(view, "popover-commit");
@@ -4253,6 +4279,23 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         card["twelve"]["stays"],
         "1 of each stays here. Government keeps Control."
     );
+    // Design A's sentences each draw on one line (#335).
+    for (part, words) in [
+        (
+            "twelve-count",
+            "4 Guerrillas here  ·  Tied with Camagüey Province",
+        ),
+        (
+            "twelve-leaves",
+            "1 Directorio and 1 Syndicate go to Available.",
+        ),
+        (
+            "twelve-stays",
+            "1 of each stays here. Government keeps Control.",
+        ),
+    ] {
+        assert_twelve_drawn(&split, part, words, true);
+    }
     let [left, top, right, bottom] = rect_of(&split["table"]["popover"]["bounds"]);
     for (actual, expected) in [(right - left, 956.), (bottom - top, 1132.)] {
         assert!((actual - expected).abs() <= 2., "{actual} {expected}");
@@ -4310,6 +4353,14 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     assert_eq!(
         card["twelve"]["stays"],
         "2 Directorio stay here. Government keeps Control."
+    );
+    // The character budgets broke this after "Government"; it fits the text area
+    // and draws on one line (#335).
+    assert_twelve_drawn(
+        &two_syndicate,
+        "twelve-stays",
+        "2 Directorio stay here. Government keeps Control.",
+        true,
     );
     app.capture("the-twelve-havana-two-syndicate");
     // Back discards the selection and decides nothing.
@@ -4615,6 +4666,13 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     assert_eq!(
         card["twelve"]["tied_with"],
         json!(["Havana", "Camagüey Province"])
+    );
+    // The count is wider than the text area and draws on more than one line (#335).
+    assert_twelve_drawn(
+        &chosen,
+        "twelve-count",
+        "4 Guerrillas here  ·  Tied with Havana and Camagüey Province",
+        false,
     );
     let order = [
         "twelve-title",

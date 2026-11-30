@@ -2366,16 +2366,19 @@ pub(super) fn observe(world: &mut World) -> Option<serde_json::Value> {
         (Val::Px(x), Val::Px(y)) => Some([x, y]),
         _ => None,
     };
-    // The named parts, for the comparison with `atlas-popover.layout.json`.
-    let mut parts: Vec<(String, [f32; 4])> = world
-        .query::<(&Part, &ComputedNode, &UiGlobalTransform)>()
+    // The named parts, for the comparison with `atlas-popover.layout.json`, with the
+    // text a part draws, its lines as drawn.
+    let mut parts: Vec<(String, [f32; 4], Option<String>)> = world
+        .query::<(&Part, &ComputedNode, &UiGlobalTransform, Option<&Text>)>()
         .iter(world)
-        .map(|(part, node, at)| (part.0.clone(), bounds(node, at)))
+        .map(|(part, node, at, text)| (part.0.clone(), bounds(node, at), text.map(|t| t.0.clone())))
         .collect();
     parts.sort_by(|a, b| a.0.cmp(&b.0).then(a.1[1].total_cmp(&b.1[1])));
     let parts: Vec<_> = parts
         .into_iter()
-        .map(|(part, bounds)| serde_json::json!({"part": part, "bounds": bounds}))
+        .map(|(part, bounds, text)| {
+            serde_json::json!({"part": part, "bounds": bounds, "text": text})
+        })
         .collect();
     Some(serde_json::json!({
         "parts": parts,
