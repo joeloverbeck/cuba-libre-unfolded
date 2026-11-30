@@ -172,9 +172,11 @@ Name these in a request's `"component"`. Families use `<…>` for the varying pa
 | `popover:row:recruit`, `popover:quantity:<n>` | Paid Rally popover | Focuses recruitment and selects an offered quantity for the preview. These controls leave the match revision unchanged. |
 | `popover:row:exchange`, `popover:exchange:<n>` | Paid Rally popover | Previews an offered Base exchange. When several mixes are offered, `<n>` is the number of Underground Guerrillas to return. |
 | `popover:row:recover` | Paid Rally popover | Previews turning all Directorio Guerrillas there Underground. |
-| `popover:commit` | Space or piece popover | Commits. |
+| `popover:commit` | Space or piece popover | Commits. In The Twelve's popover it is **Remove N Guerrillas**, enabled only when the quantities make a complete offered mix. |
 | `popover:casino-close`, `popover:casino-return` | Casino popover during Construct | Commit closing the selected quantity in place or returning it to Available. A closed group offers return. |
 | `popover:quantity:minus`, `popover:quantity:plus` | Piece popover | Steps the quantity. |
+| `popover:group:<faction>-<face>:minus`, `popover:group:<faction>-<face>:plus` | The Twelve's popover (design A) | Steps how many of one faction/face group to return, for example `popover:group:directorio-underground:plus`. Each stops at the group's count and at the quota. The match revision stays unchanged. |
+| `popover:back` | The Twelve's popover | Discards the selected quantities and closes the popover. |
 | `popover:cancel` | Piece popover | Cancels. |
 | `own-piece:<space>:<group>` | Removal mode | Opens an executing faction's piece popover. This is the focused name in Construct's management. Pointer activation uses `piece:<space> <faction> <Kind> <State>`, for example `piece:pinar-del-rio Syndicate Casino Open`. Use `M26` for 26July and `Directorio` for Directorio. |
 
@@ -198,7 +200,8 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:paid-rally:<space>:flip:<n>` | Pay 1 Resource and use the space. All `<n>` Active Directorio Guerrillas there turn Underground. Zero applies when no Guerrillas change face. |
 | `<revision>:paid-rally:finish` | Pin `option:paid-rally:finish` and confirm **Finish Rally**. The result adjusts Eligibility for card 20 and offers the human **Advance to The Twelve**. The faction client reports `decision.stands: card`. |
 | `<revision>:pass`, `<revision>:terror` | 26July's supported action choices on card 17. On card 20 these are inspection choices. |
-| `<revision>:event:shaded` | Listed for inspection at 26July's opening decision. Directorio can choose Alberto Bayo's shaded text after Kidnap. Pin its option to preview the flips. |
+| `<revision>:event:shaded` | Listed for inspection at 26July's card 17 opening decision. Directorio can choose Alberto Bayo's shaded text after Kidnap. Pin its option to preview the flips. On card 20, 26July pins `option:event:shaded` and commits it to open The Twelve's shaded Event; the explanation names the spaces tied for the most Guerrillas and the number to remove. |
+| `<revision>:the-twelve:remove:<space>:<mix>` | While The Twelve's shaded Event is open, returns one legal mix from a space tied for the most Guerrillas. `<mix>` names each group returned as `<faction>-<face>-<n>`, joined by commas in faction order, Underground before Active: `<revision>:the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1`. Every mix of exactly the quota is offered, and `observation.the_twelve.targets` gives each tied space's count, quota and groups. At the table, open `space:<space>`, set the quantities with `popover:group:<faction>-<face>:plus` or `:minus`, then activate `popover:commit`. Its `preview` gives the returns, `control`, `standings` and the next decision. |
 | `<revision>:resolve-shaded` | Resolves the shaded Event after Directorio has chosen that text. |
 | `<revision>:event:unshaded` | Listed for inspection at 26July's opening decision and at Directorio's handoff after Kidnap. |
 | `<revision>:directorio:pass`, `<revision>:directorio:limited-operation` | Directorio's other legal options after Kidnap. Read their briefings for what they do and the build limits. |
@@ -216,7 +219,8 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:construct:<space>:open`, `<revision>:construct:<space>:place` | Pays for a Construct plan. Pick `space:<space>`, select the row and commit with `popover:commit`. |
 | `<revision>:end-construct` | Finishes Construct and adjusts Eligibility. Operation Only may finish with zero payments. Limited Construct requires one paid space. |
 | `<revision>:government:transport`, `<revision>:government:air-strike`, `<revision>:government:reprisal` | Government's Special Activity briefings, including the Operations each may accompany. |
-| `<revision>:syndicate:pass` | Pin `option:syndicate:pass` after either Government action to preview the Resource gain and the four factions’ Eligibility for card 19. Commit using the offered choice. |
+| `<revision>:syndicate:pass` | Pin `option:syndicate:pass` after either Government action to preview the Resource gain and the four factions’ Eligibility for card 19. Commit using the offered choice. On card 20, after 26July's Event, it is Syndicate's 2nd Eligible Pass, offered for inspection only. |
+| `<revision>:syndicate:operation`, `<revision>:syndicate:operation-special` | Syndicate's 2nd Eligible Operation without or with a Special Activity on card 20, after 26July's Event. Offered for inspection only. |
 | `<revision>:syndicate:event` | Inspect Pact of Caracas after Government Passes. |
 | `<revision>:syndicate:rally`, `<revision>:syndicate:march`, `<revision>:syndicate:terror` | Inspect Syndicate's other 1st Eligible Operations. |
 | `<revision>:syndicate:profit`, `<revision>:syndicate:muscle`, `<revision>:syndicate:bribe` | Inspect Syndicate's Special Activities and which Operations they may accompany. |

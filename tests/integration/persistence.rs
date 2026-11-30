@@ -769,7 +769,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_format_16() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "16", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "17", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -3601,4 +3601,324 @@ fn the_twelve_distinguishes_an_oriente_terror_space_from_ambush_and_kidnap() {
             .contains("No Attack space has an Underground 26July Guerrilla.")
     );
     assert!(explanation("terror:kidnap").contains("No Terror space meets all Kidnap conditions."));
+}
+
+/// The played Havana tie (#300): Directorio's Manifesto Base and Guerrilla and its paid
+/// Rally of two make four Underground Directorio Guerrillas in Camagüey Province, and
+/// Syndicate's two Manifesto Guerrillas join Directorio's two in Havana.
+fn havana_tie(path: &Path) -> Session {
+    let mut session = open_manifesto(path);
+    for action in [
+        "manifesto:decline",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:place:havana:guerrilla-guerrilla",
+        "manifesto:decline",
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "advance-card",
+    ] {
+        act(&mut session, action);
+    }
+    session
+}
+
+const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
+const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
+
+fn guerrillas_of(
+    view: &cuba_libre_unfolded::Observation,
+    space: &str,
+) -> Vec<(Faction, State, u8)> {
+    view.spaces
+        .iter()
+        .find(|s| s.id == space)
+        .unwrap()
+        .pieces
+        .iter()
+        .filter(|p| p.kind == Kind::Guerrilla)
+        .map(|p| (p.faction, p.state, p.count))
+        .collect()
+}
+
+fn available_guerrillas(view: &cuba_libre_unfolded::Observation, faction: Faction) -> u8 {
+    view.available
+        .iter()
+        .filter(|g| g.faction == faction && g.kind == Kind::Guerrilla)
+        .map(|g| g.count)
+        .sum()
+}
+
+#[test]
+fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
+    use Faction::{Directorio, Government, M26, Syndicate};
+    use cuba_libre_unfolded::faction_seats::Stands;
+    use cuba_libre_unfolded::reports::Action;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("the-twelve-tie.json");
+    let mut session = havana_tie(&path);
+    let opening = session.observe();
+    // The played position: four in each, every other space fewer.
+    assert_eq!(
+        guerrillas_of(&opening, "havana"),
+        [
+            (Directorio, State::Underground, 2),
+            (Syndicate, State::Underground, 2)
+        ]
+    );
+    assert_eq!(
+        guerrillas_of(&opening, "camaguey-province"),
+        [(Directorio, State::Underground, 4)]
+    );
+    for space in &opening.spaces {
+        if !matches!(space.id.as_str(), "havana" | "camaguey-province") {
+            let here: u8 = guerrillas_of(&opening, &space.id).iter().map(|g| g.2).sum();
+            assert!(here < 4, "{} has {here}", space.id);
+        }
+    }
+    let selection = opening
+        .choices
+        .iter()
+        .find(|c| c.action() == "event:shaded")
+        .unwrap();
+    assert!(selection.supported, "{}", selection.explanation);
+    assert!(selection.explanation.contains(
+        "Havana and Camagüey Province are tied for the most Guerrillas, 4 each, so the Event removes 2."
+    ));
+    // Every other card 20 option stays inspection only.
+    assert!(
+        opening
+            .choices
+            .iter()
+            .filter(|c| c.action() != "event:shaded")
+            .all(|c| !c.supported)
+    );
+
+    act(&mut session, "event:shaded");
+    let open = session.observe();
+    assert_eq!((open.owner, open.executing), (M26, Some(M26)));
+    let event = open.the_twelve.as_ref().unwrap();
+    assert_eq!(
+        event
+            .targets
+            .iter()
+            .map(|t| (t.space.as_str(), t.guerrillas, t.quota))
+            .collect::<Vec<_>>(),
+        [("havana", 4, 2), ("camaguey-province", 4, 2)]
+    );
+    let offered: Vec<&str> = open.choices.iter().map(|c| c.action()).collect();
+    assert_eq!(
+        offered,
+        [
+            TWO_DIRECTORIO,
+            SPLIT,
+            "the-twelve:remove:havana:syndicate-underground-2",
+            "the-twelve:remove:camaguey-province:directorio-underground-2",
+        ]
+    );
+    assert!(open.choices.iter().all(|c| c.supported && c.owner == M26));
+    let reason = |space: &str| {
+        open.space_reasons
+            .iter()
+            .find(|r| r.space == space)
+            .unwrap()
+            .reason
+            .clone()
+    };
+    assert_eq!(
+        reason("havana"),
+        "4 Guerrillas, tied for the most: remove 2"
+    );
+    assert_eq!(
+        reason("santiago"),
+        "2 Guerrillas here, fewer than the most (4)"
+    );
+
+    // The two Havana outcomes, as the authority previews them.
+    let preview = |action: &str| {
+        open.choices
+            .iter()
+            .find(|c| c.action() == action)
+            .unwrap()
+            .preview
+            .clone()
+            .unwrap()
+    };
+    let split = preview(SPLIT);
+    assert_eq!(
+        split
+            .removed
+            .iter()
+            .map(|r| (r.space.as_str(), r.faction, r.state, r.count))
+            .collect::<Vec<_>>(),
+        [
+            ("havana", Directorio, State::Underground, 1),
+            ("havana", Syndicate, State::Underground, 1)
+        ]
+    );
+    assert!(split.control.is_empty());
+    assert_eq!(split.next.as_ref().unwrap().faction, Syndicate);
+    assert_eq!(split.records, Some(cuba_libre_unfolded::SequenceBox::Event));
+    let two = preview(TWO_DIRECTORIO);
+    assert_eq!(
+        two.removed
+            .iter()
+            .map(|r| (r.faction, r.count))
+            .collect::<Vec<_>>(),
+        [(Directorio, 2)]
+    );
+
+    // Refusals leave the match and its save as they were.
+    let main = std::fs::read(&path).unwrap();
+    for (owner, id) in [
+        (
+            M26,
+            format!(
+                "{}:the-twelve:remove:havana:directorio-underground-1",
+                open.revision
+            ),
+        ),
+        (
+            M26,
+            format!(
+                "{}:the-twelve:remove:santiago:26july-active-1",
+                open.revision
+            ),
+        ),
+        (Syndicate, format!("{}:{SPLIT}", open.revision)),
+        (Government, format!("{}:{SPLIT}", open.revision)),
+    ] {
+        assert!(session.submit(owner, open.revision, &id).is_err(), "{id}");
+        assert_eq!(session.observe(), open);
+        assert_eq!(std::fs::read(&path).unwrap(), main);
+    }
+
+    let committed = act(&mut session, SPLIT);
+    let after = session.observe();
+    assert_eq!(after.revision, open.revision + 1);
+    assert_eq!(
+        guerrillas_of(&after, "havana"),
+        [
+            (Directorio, State::Underground, 1),
+            (Syndicate, State::Underground, 1)
+        ]
+    );
+    assert_eq!(
+        guerrillas_of(&after, "camaguey-province"),
+        [(Directorio, State::Underground, 4)]
+    );
+    let havana = after.spaces.iter().find(|s| s.id == "havana").unwrap();
+    assert_eq!(havana.control(), Some(Government));
+    assert_eq!(
+        available_guerrillas(&after, Directorio),
+        available_guerrillas(&opening, Directorio) + 1
+    );
+    assert_eq!(
+        available_guerrillas(&after, Syndicate),
+        available_guerrillas(&opening, Syndicate) + 1
+    );
+    assert_eq!(after.resources, opening.resources);
+    assert_eq!(after.standings, opening.standings);
+    assert_eq!(
+        after
+            .the_twelve
+            .as_ref()
+            .unwrap()
+            .removal
+            .as_ref()
+            .unwrap()
+            .space,
+        "havana"
+    );
+    // Syndicate's 2nd Eligible decision, for inspection; card 20 Eligibility waits
+    // for its adjustment.
+    assert_eq!(after.owner, Syndicate);
+    assert_eq!(after.executing, None);
+    assert_eq!(after.eligibility.eligible, opening.eligibility.eligible);
+    assert_eq!(after.eligibility.next_card, None);
+    assert_eq!(
+        after.eligibility.m26_box,
+        Some(cuba_libre_unfolded::SequenceBox::Event)
+    );
+    assert_eq!(after.next.as_ref().unwrap().faction, Syndicate);
+    assert_eq!(
+        after.choices.iter().map(|c| c.action()).collect::<Vec<_>>(),
+        [
+            "syndicate:pass",
+            "syndicate:operation",
+            "syndicate:operation-special"
+        ]
+    );
+    assert!(
+        after
+            .choices
+            .iter()
+            .all(|c| !c.supported && c.owner == Syndicate)
+    );
+    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
+    let report = session.reports().into_iter().last().unwrap();
+    assert_eq!((report.faction, report.action), (M26, Action::EventShaded));
+    assert!(report.complete);
+    let article = report
+        .articles
+        .iter()
+        .find(|a| a.title == "The Twelve in Havana")
+        .unwrap();
+    assert_eq!(
+        article.lines,
+        [
+            "Directorio: 1 Underground Guerrilla returns to Available Forces.",
+            "Syndicate: 1 Underground Guerrilla returns to Available Forces."
+        ]
+    );
+
+    // A repeated commit is stale and changes nothing.
+    let main = std::fs::read(&path).unwrap();
+    assert!(
+        session
+            .submit(committed.owner, committed.revision, &committed.id)
+            .is_err()
+    );
+    assert_eq!(session.observe(), after);
+    assert_eq!(std::fs::read(&path).unwrap(), main);
+    let reports = session.reports();
+    drop(session);
+    let resumed = Session::open(&path, None).unwrap();
+    assert_eq!(resumed.observe(), after);
+    assert_eq!(resumed.reports(), reports);
+}
+
+#[test]
+fn the_twelve_returning_two_directorio_keeps_both_syndicate_guerrillas_and_survives_restart() {
+    use Faction::{Directorio, Syndicate};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("the-twelve-directorio.json");
+    let mut session = havana_tie(&path);
+    let opening = session.observe();
+    act(&mut session, "event:shaded");
+    let open = session.observe();
+    // The open Event is stored: a restart offers the same mixes at the same revision.
+    drop(session);
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), open);
+    act(&mut session, TWO_DIRECTORIO);
+    let after = session.observe();
+    assert_eq!(
+        guerrillas_of(&after, "havana"),
+        [(Syndicate, State::Underground, 2)]
+    );
+    assert_eq!(
+        available_guerrillas(&after, Directorio),
+        available_guerrillas(&opening, Directorio) + 2
+    );
+    assert_eq!(
+        available_guerrillas(&after, Syndicate),
+        available_guerrillas(&opening, Syndicate)
+    );
+    let havana = after.spaces.iter().find(|s| s.id == "havana").unwrap();
+    assert_eq!(havana.control(), Some(Faction::Government));
+    drop(session);
+    assert_eq!(Session::open(&path, None).unwrap().observe(), after);
 }

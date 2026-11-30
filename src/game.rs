@@ -10,6 +10,7 @@ mod paid_rally;
 mod pile_facts;
 mod played;
 mod rally;
+pub(crate) mod the_twelve;
 mod titles;
 pub use assault::AssaultResolution;
 use cards::{CARD_20_ORDER, THE_TWELVE_SHADED, THE_TWELVE_UNSHADED};
@@ -34,6 +35,7 @@ pub use pile_facts::{
 };
 pub use played::Played;
 pub use rally::{Rally, RallyAction, RallyResolution};
+pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -511,6 +513,9 @@ pub struct Game {
     assault: Option<assault::Assault>,
     #[serde(deserialize_with = "Option::deserialize")]
     construct: Option<construct::Construct>,
+    /// The shaded Event of The Twelve on card 20, once 26July selects it.
+    #[serde(deserialize_with = "Option::deserialize")]
+    the_twelve: Option<TheTwelve>,
     /// The spaces where 26July's Terror resolved, in the order resolved (#171): the
     /// execution panel lists them so, which the map's markers cannot tell.
     pub(crate) terror_resolved: Vec<String>,
@@ -718,6 +723,10 @@ pub struct Observation {
     pub manifesto: Option<Manifesto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paid_rally: Option<PaidRally>,
+    /// The shaded Event of The Twelve on card 20 once selected: the spaces tied for
+    /// the most Guerrillas with each one's quota and groups, and the committed return.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub the_twelve: Option<TwelveView>,
     pub resources: [u8; 4],
     pub spaces: Vec<Space>,
     pub available: Vec<Group>,
@@ -1309,6 +1318,7 @@ impl Game {
             event: None,
             assault: None,
             construct: None,
+            the_twelve: None,
             terror_resolved: Vec::new(),
             available,
         }
@@ -1369,10 +1379,13 @@ impl Game {
             executing: self.executing(),
             event_executor: if manifesto.is_some() {
                 Some(manifesto::EXECUTOR)
+            } else if current_card == 20 {
+                self.the_twelve.as_ref().map(|_| the_twelve::EXECUTOR)
             } else {
                 event.as_ref().map(|_| Faction::Directorio)
             },
             manifesto: manifesto.cloned(),
+            the_twelve: self.twelve_view(),
             paid_rally: paid_rally.cloned(),
             eligible: eligibility.eligible,
             eligibility,
@@ -1423,6 +1436,10 @@ impl Game {
             choices,
             next: self.next(),
             operation: match self.action {
+                _ if self.the_twelve_resolved() => {
+                    "26July executed The Twelve: Syndicate is 2nd Eligible on card 20"
+                }
+                _ if self.the_twelve_open() => "26July executes the shaded Event of The Twelve",
                 _ if current_card == 20 => "26July is 1st Eligible on card 20",
                 _ if self.card_19_complete() => "Card 19 ended: Eligibility adjusted",
                 _ if self.paid_rally.is_some() => "Directorio executes Rally",
@@ -1527,6 +1544,8 @@ impl Game {
                     .collect();
                 let reason = if let Some(rally) = rally {
                     Some(self.paid_rally_space_reason(rally, space, &here))
+                } else if self.the_twelve_open() {
+                    Some(self.the_twelve_space_reason(space, &here))
                 } else if self.current_card == 19 {
                     Some(self.manifesto_space_reason(space, &here))
                 } else if self.construct_is_open() {
@@ -1632,7 +1651,19 @@ impl Game {
     /// decision (R 2.3.3–2.3.4).
     fn next(&self) -> Option<Next> {
         if self.current_card == 20 {
-            return None;
+            // After the 1st Eligible's Event, the 2nd may execute an Operation, with
+            // or without a Special Activity, or Pass (R 2.3.4).
+            return self.the_twelve_resolved().then(|| Next {
+                faction: self
+                    .eligibility()
+                    .second
+                    .expect("Syndicate is 2nd Eligible"),
+                role: "2nd Eligible".into(),
+                options: vec![
+                    "Pass".into(),
+                    "Operation (with or without a Special Activity)".into(),
+                ],
+            });
         }
         if self.current_card == 19 {
             if self.paid_rally.is_some() {
@@ -1731,6 +1762,9 @@ impl Game {
         let action = choice.id.split_once(':')?.1;
         let steps: &[&str] = match action {
             "kidnap" | "kidnap:roll" => return Some(self.kidnap_stakes(action)),
+            // Opening The Twelve's Event changes nothing: its mixes preview each return.
+            "event:shaded" if self.current_card == 20 => return None,
+            _ if the_twelve::mix(action).is_some() => &[action],
             "event:shaded" => &[action, "resolve-shaded"],
             "pass" | "government:pass" | "syndicate:pass" | "end-terror" | "resolve-shaded" => {
                 &[action]
@@ -1868,6 +1902,11 @@ impl Game {
         }
         if manifesto::is_placement(action) {
             preview.placement_available_forces = self.manifesto_available_forces_preview(after);
+            preview.next = after.next();
+        } else if the_twelve::mix(action).is_some() {
+            let e = after.eligibility();
+            preview.records = e.m26_box;
+            preview.m26_next_card = e.m26_next_card;
             preview.next = after.next();
         } else if let Some((_, rally_action)) = paid_rally::payment(action) {
             preview.placement_available_forces = self.paid_rally_placement(after, rally_action);
@@ -2105,7 +2144,7 @@ impl Game {
     }
     pub(crate) fn executing(&self) -> Option<Faction> {
         if self.current_card == 20 {
-            return None;
+            return self.the_twelve_open().then_some(the_twelve::EXECUTOR);
         }
         if self.current_card == 19 {
             if let Some(rally) = &self.paid_rally {
@@ -2186,13 +2225,17 @@ impl Game {
                 .expect("card 19 ended")
                 .map(|result| result.eligible);
             let mut in_order = CARD_20_ORDER.into_iter().filter(|f| eligible[f.index()]);
+            // The Event is recorded once executed. Executing it makes 26July
+            // Ineligible at the card's adjustment (R 2.3.7), which waits for the 2nd
+            // Eligible's decision.
+            let resolved = self.the_twelve_resolved();
             return Eligibility {
                 order: CARD_20_ORDER,
                 eligible,
                 first: in_order.next().expect("26July remains Eligible"),
                 second: in_order.next(),
-                m26_box: None,
-                m26_next_card: None,
+                m26_box: resolved.then_some(SequenceBox::Event),
+                m26_next_card: resolved.then_some(false),
                 government_box: None,
                 syndicate_box: None,
                 next_card: None,
@@ -2428,6 +2471,10 @@ impl Game {
     pub(crate) fn owner(&self) -> Faction {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
+        } else if self.the_twelve_resolved() {
+            self.eligibility()
+                .second
+                .expect("Syndicate is 2nd Eligible")
         } else if self.current_card == 20 {
             self.eligibility().first
         } else if self.paid_rally.is_some() {
@@ -2658,6 +2705,9 @@ impl Game {
                 "terror" if !has_underground => "No Terror space qualifies. Operation Only can finish with zero spaces under the local Terror policy. ",
                 _ => "",
             };
+            if id == "event:shaded" {
+                return self.the_twelve_selection(explanation);
+            }
             let mut choice = self.offer(id, label, false, format!("{explanation} {status}{INSPECT}"));
             choice.accompanies = operation.map(|operation| format!("{}:{operation}", self.revision));
             choice
@@ -2677,6 +2727,12 @@ impl Game {
 
     pub(crate) fn choices(&self) -> Vec<Choice> {
         if self.current_card == 20 {
+            if self.the_twelve_resolved() {
+                return self.twelve_syndicate_choices();
+            }
+            if self.the_twelve_open() {
+                return self.the_twelve_mixes();
+            }
             return self.the_twelve_choices();
         }
         if self.current_card == 19 {
@@ -3509,6 +3565,11 @@ impl Game {
                 self.draw_deck.remove(0);
                 self.current_card = next;
             }
+            // Card 17's shaded Event shares this action; card 20's opens The Twelve.
+            "event:shaded" if self.current_card == 20 => {
+                self.the_twelve = Some(TheTwelve::default());
+            }
+            _ if the_twelve::mix(action).is_some() => self.apply_twelve_removal(action)?,
             MANIFESTO_EVENT => self.manifesto = Some(Manifesto::default()),
             paid_rally::START => self.paid_rally = Some(PaidRally::default()),
             paid_rally::FINISH => {

@@ -104,6 +104,10 @@ pub struct State {
     pub manifesto: Option<Manifesto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paid_rally: Option<crate::PaidRally>,
+    /// The shaded Event of The Twelve on card 20: the tied spaces, each one's quota
+    /// and groups while it is open, then what it returned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub the_twelve: Option<crate::TwelveView>,
     pub eligibility: Eligibility,
     pub passed: [bool; 4],
     pub next: Option<Next>,
@@ -262,6 +266,13 @@ impl Decision {
             Some(Transfer::Authorizing { waited: true, .. })
         );
         let mut note = match stands {
+            Stands::BuildEnds if seen.the_twelve.is_some() && seen.owner == faction => {
+                "You are 2nd Eligible after 26July's Event. Inspect the action options. This build stops at your decision."
+                    .to_owned()
+            }
+            Stands::BuildEnds if seen.the_twelve.is_some() => format!(
+                "{decider} is 2nd Eligible after 26July's Event. This build stops at that faction's decision."
+            ),
             Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
                 "You are 1st Eligible. Inspect the action options. This build stops at your decision."
                     .to_owned()
@@ -323,6 +334,7 @@ impl State {
             event: seen.event.clone(),
             manifesto: seen.manifesto.clone(),
             paid_rally: seen.paid_rally.clone(),
+            the_twelve: seen.the_twelve.clone(),
             eligibility: seen.eligibility.clone(),
             passed: seen.passed,
             next: seen.next.clone(),
