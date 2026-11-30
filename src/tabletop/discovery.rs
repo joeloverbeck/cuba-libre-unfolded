@@ -129,7 +129,7 @@ fn surface(view: &Observation, choice: &Choice) -> Option<&'static str> {
                 .find(|p| p.space == space && p.group == group)
         })
     {
-        let card = |quantity| popover::piece_content(view, &target, quantity);
+        let card = |quantity| popover::piece_content(view, &target, quantity, None);
         let row_offers = |card: Option<popover::Card>| {
             card.is_some_and(|c| c.rows.iter().any(|r| r.choice.as_ref() == Some(&choice.id)))
         };

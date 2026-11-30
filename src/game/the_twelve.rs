@@ -66,16 +66,6 @@ pub struct TwelveView {
     pub removal: Option<TwelveRemoval>,
 }
 
-/// The lower-case faction word a mix uses.
-fn slug(faction: Faction) -> &'static str {
-    match faction {
-        Faction::Government => "government",
-        Faction::M26 => "26july",
-        Faction::Directorio => "directorio",
-        Faction::Syndicate => "syndicate",
-    }
-}
-
 fn face(state: State) -> Option<&'static str> {
     match state {
         State::Underground => Some("underground"),
@@ -163,7 +153,7 @@ fn mix_id(space: &str, mix: &[Group]) -> String {
         .map(|g| {
             format!(
                 "{}-{}-{}",
-                slug(g.faction),
+                g.faction.slug(),
                 face(g.state).expect("a Guerrilla face"),
                 g.count
             )
@@ -185,7 +175,7 @@ pub fn mix(action: &str) -> Option<(&str, Vec<Group>)> {
         .map(|group| {
             let (faction, rest) = group.split_once('-')?;
             let (face, count) = rest.split_once('-')?;
-            let faction = Faction::ALL.into_iter().find(|f| slug(*f) == faction)?;
+            let faction = Faction::ALL.into_iter().find(|f| f.slug() == faction)?;
             let state = [State::Underground, State::Active]
                 .into_iter()
                 .find(|s| face_word(*s) == face)?;
@@ -377,24 +367,35 @@ impl Game {
         choices
     }
 
-    /// Syndicate's 2nd Eligible options after 26July's Event (R 2.3.4), for inspection.
+    /// Syndicate's 2nd Eligible options after 26July's Event (R 2.3.4): Pass and
+    /// Construct without a Special Activity play; the rest are for inspection.
     pub(super) fn twelve_syndicate_choices(&self) -> Vec<Choice> {
+        self.syndicate_options(false)
+    }
+
+    /// Government's options once Syndicate Passes: it becomes 2nd Eligible (R 2.3.3),
+    /// and this build stops at its decision.
+    pub(super) fn twelve_government_choices(&self) -> Vec<Choice> {
         const INSPECT: &str = "This build offers inspection only.";
+        let balance = self.resources[Faction::Government.index()];
+        let after_pass = Self::government_pass_balance(balance);
         [
             (
-                "syndicate:pass",
+                "government:pass",
                 "Pass",
-                "R 2.3.3: Syndicate gains 1 Resource, up to the limit, and stays Eligible.",
+                format!(
+                    "R 2.3.3: Government gains {GOVERNMENT_PASS_INCOME} Resources up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible."
+                ),
             ),
             (
-                "syndicate:operation",
+                "government:operation",
                 "Operation · without a Special Activity",
-                "R 2.3.4: after the 1st Eligible faction executes the Event, the 2nd Eligible may execute an Operation: Rally, March, Terror or Construct.",
+                "R 2.3.4: after Syndicate's Pass, Government is 2nd Eligible after 26July's Event and may execute an Operation: Garrison, Sweep, Assault or Train.".into(),
             ),
             (
-                "syndicate:operation-special",
+                "government:operation-special",
                 "Operation · with a Special Activity",
-                "R 2.3.4, 4.1: the Operation may include a Special Activity: Profit, Muscle or Bribe.",
+                "R 2.3.4, 4.1: the Operation may include a Special Activity: Air Strike, Transport or Reprisal.".into(),
             ),
         ]
         .into_iter()
@@ -517,7 +518,7 @@ impl Game {
         format!("The Event then acts on {spaces}: remove {}.", first.quota)
     }
 
-    fn space_named(&self, id: &str) -> &Space {
+    pub(in crate::game) fn space_named(&self, id: &str) -> &Space {
         self.spaces
             .iter()
             .find(|s| s.id == id)
@@ -563,6 +564,27 @@ pub(crate) const HAVANA_TIE_ACTIONS: &[&str] = &[
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::*;
+
+    /// The played holder route (spec #343): the Havana tie, The Twelve returning `mix`,
+    /// Las Villas paid, Profit's Cash under a Syndicate Guerrilla in Havana, then
+    /// "Manage own pieces".
+    pub(crate) fn holder_route(mix: &str) -> Game {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in HAVANA_TIE_ACTIONS.iter().copied().chain([
+            "event:shaded",
+            mix,
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+            "profit:commit",
+            "remove",
+        ]) {
+            game.apply(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        game
+    }
 
     /// Returns every Guerrilla on the map to its owner's Available Forces.
     pub(crate) fn clear_guerrillas(game: &mut Game) {
@@ -1191,5 +1213,89 @@ mod tests {
                 .sum::<u8>(),
             2
         );
+    }
+
+    /// The played split, then Syndicate's 2nd Eligible decision (#344).
+    fn syndicate_decision() -> Game {
+        let mut game = havana_tie();
+        for action in [
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        ] {
+            game.apply(action).unwrap();
+        }
+        game
+    }
+
+    /// Rule fixture: the played route leaves Syndicate 16 Resources, so the cap of 49
+    /// (R 1.8) is set here.
+    #[test]
+    fn a_card_20_syndicate_pass_stops_at_the_resource_cap() {
+        let mut game = syndicate_decision();
+        game.resources[Faction::Syndicate.index()] = RESOURCE_CAP;
+        let pass = choice(&game, "syndicate:pass");
+        assert!(
+            pass.explanation.contains("(49 → 49)"),
+            "{}",
+            pass.explanation
+        );
+        assert_eq!(pass.preview.unwrap().resources, vec![]);
+        game.apply("syndicate:pass").unwrap();
+        let passed = game.observe();
+        assert_eq!(passed.resources[Faction::Syndicate.index()], RESOURCE_CAP);
+        assert_eq!(passed.owner, Faction::Government);
+        assert_eq!(
+            passed.recorded_resources,
+            [ResourceChange {
+                faction: Faction::Syndicate,
+                from: RESOURCE_CAP,
+                to: RESOURCE_CAP
+            }]
+        );
+    }
+
+    /// Rule fixture: a closed Casino from Available Forces fills La Habana's two
+    /// Casinos (R 1.4.2), which play does not reach before card 20's Construct.
+    #[test]
+    fn card_20_construct_refuses_a_place_at_the_casino_limit_and_opens_instead() {
+        let mut game = syndicate_decision();
+        fixture::deploy(
+            &mut game,
+            "la-habana",
+            Faction::Syndicate,
+            Kind::Casino,
+            State::Closed,
+            1,
+        );
+        game.apply("syndicate:construct").unwrap();
+        let plans: Vec<String> = game
+            .choices()
+            .iter()
+            .filter(|c| c.space() == Some("la-habana"))
+            .map(|c| c.action().to_owned())
+            .collect();
+        assert_eq!(plans, ["construct:la-habana:open"]);
+        assert_eq!(
+            submit(&mut game, "construct:la-habana:place").unwrap_err(),
+            "This space already has two Casinos (R 1.4.2)."
+        );
+        let open = choice(&game, "construct:la-habana:open");
+        let notes = open.preview.unwrap().notes;
+        assert!(
+            notes.contains(&"Once open, this Casino counts for Control and among Syndicate's open Casinos (R 1.4.4, 1.7).".to_owned()),
+            "{notes:?}"
+        );
+        game.apply("construct:la-habana:open").unwrap();
+        let la_habana = game.spaces.iter().find(|s| s.id == "la-habana").unwrap();
+        assert_eq!(
+            la_habana
+                .pieces
+                .iter()
+                .filter(|p| p.kind == Kind::Casino && p.state == State::Open)
+                .map(|p| p.count)
+                .sum::<u8>(),
+            2
+        );
+        assert_eq!(game.resources[Faction::Syndicate.index()], 11);
     }
 }

@@ -42,6 +42,19 @@ impl Game {
                     for (prefix, label, rule) in
                         actions.into_iter().skip(usize::from(!can_close_in_place))
                     {
+                        // A return names which pieces go, and where a returned
+                        // holder's Cash goes (R 4.5.2).
+                        if prefix == RETURN {
+                            choices.extend(self.return_choices(
+                                space,
+                                piece,
+                                n,
+                                &label,
+                                rule,
+                                |action| self.management_refusal(action),
+                            ));
+                            continue;
+                        }
                         let action = format!("{prefix}{selection}");
                         let refusal = self.management_refusal(&action);
                         choices.push(
@@ -64,11 +77,13 @@ impl Game {
             true,
             "Return to Construct. Any Casino changes already made stay in effect.",
         ));
+        choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
 
     fn management_refusal(&self, action: &str) -> Option<String> {
-        if !self.construct_payment_owed() {
+        let profit = self.profit_owes_space();
+        if !self.construct_payment_owed() && !profit {
             return None;
         }
         let mut after = self.clone();
@@ -82,6 +97,9 @@ impl Game {
         } else {
             "Syndicate needs an affordable legal space. Fund and pay for Construct first to allow this action."
         };
+        if profit {
+            return Some(format!("{OWED_POLICY} {remedy}"));
+        }
         Some(format!(
             "Unpaid Limited Construct must retain an affordable legal space (local policy). {remedy}"
         ))
@@ -102,7 +120,7 @@ impl Game {
 
     fn move_managed_piece(&mut self, action: &str) -> Result<(), &'static str> {
         if let Some(selection) = action.strip_prefix(RETURN) {
-            return self.return_own_pieces(SYNDICATE, selection);
+            return self.return_construct_pieces(selection);
         }
         let (space, group, count) = action
             .strip_prefix(CLOSE)
@@ -150,7 +168,7 @@ impl Game {
     ) -> Option<ManagementPreview> {
         let (id, _, _) = action
             .strip_prefix(CLOSE)
-            .or_else(|| action.strip_prefix(RETURN))
+            .or_else(|| plain_return(action).strip_prefix(RETURN))
             .and_then(piece_selection)?;
         let was_legal = |game: &Self, here: &Space| {
             ConstructPlan::ALL

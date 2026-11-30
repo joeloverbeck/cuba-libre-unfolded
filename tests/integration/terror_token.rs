@@ -1,67 +1,15 @@
 //! The shipped Terror bell: one seamless clip, and no glTF name that region binding
 //! could claim as a map space. The GLB is read here independently of Bevy's loader.
+use crate::gltf::{chunks, floats, index};
 use cuba_libre_unfolded::Game;
-use serde_json::Value;
 
 const GLB: &[u8] = include_bytes!("../../art/atlas/atlas-terror-token.glb");
 /// The authored loop length, in seconds.
 const LOOP_SECONDS: f32 = 3.6;
-/// glTF accessor component type for 32-bit floats.
-const GLTF_FLOAT: u64 = 5126;
-
-fn u32_at(at: usize) -> usize {
-    let bytes = GLB.get(at..at + 4).expect("GLB truncated");
-    u32::from_le_bytes(bytes.try_into().unwrap()) as usize
-}
-
-fn index(value: &Value) -> usize {
-    value.as_u64().expect("glTF index") as usize
-}
-
-/// The JSON and binary chunks of the GLB container.
-fn chunks() -> (Value, &'static [u8]) {
-    assert_eq!(&GLB[0..4], b"glTF");
-    assert_eq!(u32_at(4), 2, "glTF 2.0");
-    assert_eq!(u32_at(8), GLB.len(), "header length matches the file");
-    let json = u32_at(12);
-    assert_eq!(&GLB[16..20], b"JSON");
-    let gltf = serde_json::from_slice(&GLB[20..20 + json]).unwrap();
-    let bin = 20 + json;
-    assert_eq!(&GLB[bin + 4..bin + 8], b"BIN\0");
-    let data = GLB
-        .get(bin + 8..bin + 8 + u32_at(bin))
-        .expect("BIN chunk truncated");
-    (gltf, data)
-}
-
-/// An accessor's float components, which must come `width` to an element.
-fn floats(gltf: &Value, bin: &[u8], accessor: &Value, width: usize) -> Vec<f32> {
-    let accessor = &gltf["accessors"][index(accessor)];
-    assert_eq!(accessor["componentType"], GLTF_FLOAT, "float components");
-    let actual = match accessor["type"].as_str().unwrap() {
-        "SCALAR" => 1,
-        "VEC3" => 3,
-        "VEC4" => 4,
-        other => panic!("unexpected accessor type {other}"),
-    };
-    assert_eq!(actual, width, "accessor width");
-    let view = &gltf["bufferViews"][index(&accessor["bufferView"])];
-    assert!(view.get("byteStride").is_none(), "tightly packed");
-    let start = (view["byteOffset"].as_u64().unwrap_or(0)
-        + accessor["byteOffset"].as_u64().unwrap_or(0)) as usize;
-    let length = index(&accessor["count"]) * width * 4;
-    bin.get(start..start + length)
-        .expect("accessor outside the BIN chunk")
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|bytes| f32::from_le_bytes(*bytes))
-        .collect()
-}
 
 #[test]
 fn terror_bell_is_one_clip_whose_last_key_repeats_its_first() {
-    let (gltf, bin) = chunks();
+    let (gltf, bin) = chunks(GLB);
     let animations = gltf["animations"].as_array().unwrap();
     assert_eq!(animations.len(), 1, "every bell plays one clip");
     let clip = &animations[0];
@@ -97,7 +45,7 @@ fn terror_bell_is_one_clip_whose_last_key_repeats_its_first() {
 
 #[test]
 fn terror_bell_names_never_bind_as_map_spaces() {
-    let (gltf, _) = chunks();
+    let (gltf, _) = chunks(GLB);
     let spaces: Vec<_> = crate::terror_chosen(Game::opening())
         .observe()
         .spaces

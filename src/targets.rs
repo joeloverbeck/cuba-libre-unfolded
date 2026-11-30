@@ -211,7 +211,13 @@ pub fn removal_targets(view: &Observation) -> Option<RemovalTargets> {
                 } else {
                     PieceState::Protected
                 },
-                choices: here.iter().map(|c| c.id.clone()).collect(),
+                // One per action and quantity: a holder's return and its Cash's
+                // destinations have their own ids (`Choice::returns_holder`).
+                choices: here
+                    .iter()
+                    .filter(|c| !c.returns_holder())
+                    .map(|c| c.id.clone())
+                    .collect(),
             });
         }
         if !holds {

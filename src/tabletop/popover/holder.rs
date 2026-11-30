@@ -1,0 +1,248 @@
+//! A Syndicate group holding Cash in removal mode (#348, R 4.5.2). The piece popover
+//! lists, for the stepper's quantity, the return of pieces holding no Cash, when there
+//! are enough (with its reason when it is refused), then each holder's return: its reason, Profit mode's holder rows (one per
+//! Guerrilla or cube left in the space, each naming who would own the Cash) and the row
+//! that removes the Cash to Available. Nothing is chosen when it opens; choosing a row
+//! shows its preview, and Remove acts only on the chosen row.
+use super::*;
+use crate::CashDestination;
+
+/// The rows of the returns of the quantity whose plain return is `plain`, when the
+/// group holds Cash; empty when it holds none.
+pub(super) fn rows(
+    view: &Observation,
+    plain: &Choice,
+    selected: Option<&str>,
+    button: &str,
+    enough_free: bool,
+) -> Vec<Row> {
+    let lead_prefix = format!("{}:holder:", plain.action());
+    let returns: Vec<&Choice> = view
+        .choices
+        .iter()
+        .filter(|c| c.action().starts_with(&lead_prefix))
+        .collect();
+    if returns.is_empty() {
+        return vec![];
+    }
+    let chosen = |choice: &Choice| choice.supported && selected == Some(choice.action());
+    let row = |choice: &Choice, kind: String| {
+        let is_chosen = chosen(choice);
+        Row {
+            choice: Some(choice.id.clone()),
+            owner: choice.owner,
+            mark: if choice.supported {
+                Mark::Selectable
+            } else {
+                Mark::Unavailable
+            },
+            chosen: is_chosen,
+            head: choice.label.clone(),
+            kind,
+            lines: if is_chosen {
+                removal_lines(view, choice)
+            } else if choice.supported {
+                vec![]
+            } else {
+                vec![(Tone::Plain, reason(&choice.explanation))]
+            },
+            remedies: vec![],
+            no_remedy: None,
+            button: is_chosen.then(|| button.to_owned()),
+        }
+    };
+    let mut rows = vec![];
+    // Listed whenever enough pieces hold none, with its reason when it is refused.
+    if plain.supported || enough_free {
+        rows.push(row(plain, "no Cash".into()));
+    }
+    for lead in returns.iter().filter(|c| c.cash_destination().is_none()) {
+        rows.push(Row {
+            choice: Some(lead.id.clone()),
+            owner: lead.owner,
+            mark: Mark::NotYet,
+            chosen: false,
+            head: lead.label.clone(),
+            kind: "choose who receives its Cash".into(),
+            lines: vec![(Tone::Plain, lead.explanation.clone())],
+            remedies: vec![],
+            no_remedy: None,
+            button: None,
+        });
+        let prefix = format!("{}:cash:", lead.action());
+        for destination in returns.iter().filter(|c| c.action().starts_with(&prefix)) {
+            let kind = match destination.cash_destination() {
+                Some(CashDestination::Holder(holder)) => {
+                    format!("{} owns it", holder.faction.name())
+                }
+                _ => "nobody owns it".into(),
+            };
+            rows.push(row(destination, kind));
+        }
+    }
+    rows
+}
+
+/// Played routes: the Havana tie with The Twelve's `mix`, Las Villas paid, Profit's
+/// Cash under a Syndicate Guerrilla in Havana, then "Manage own pieces".
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Game;
+    use crate::game::the_twelve::fixture::holder_route as played;
+
+    const HOLDER: &str = "remove:havana:underground:1:holder:1";
+
+    fn card(game: &Game, selected: Option<&str>) -> Card {
+        let view = game.observe();
+        let removal = crate::targets::removal_targets(&view).unwrap();
+        let target = removal
+            .pieces
+            .iter()
+            .find(|p| p.space == "havana" && p.group == "underground")
+            .unwrap();
+        piece_content(&view, target, 1, selected).unwrap()
+    }
+
+    fn heads(card: &Card) -> Vec<(&str, &str, Mark)> {
+        card.rows
+            .iter()
+            .map(|r| (r.head.as_str(), r.kind.as_str(), r.mark))
+            .collect()
+    }
+
+    /// Review W1's route: Syndicate's only Guerrilla in Havana holds the Cash.
+    #[test]
+    fn the_holder_s_popover_lists_profit_s_holder_rows_and_available() {
+        let game =
+            played("the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1");
+        let open = card(&game, None);
+        assert_eq!(open.kind, CardKind::HolderReturn);
+        assert_eq!(
+            heads(&open),
+            [
+                (
+                    "Return the Guerrilla holding Cash to Available",
+                    "choose who receives its Cash",
+                    Mark::NotYet
+                ),
+                ("Government Troops", "Government owns it", Mark::Selectable),
+                ("Government Police", "Government owns it", Mark::Selectable),
+                (
+                    "Directorio Guerrilla · Underground",
+                    "Directorio owns it",
+                    Mark::Selectable
+                ),
+                (
+                    "Remove the Cash to Available",
+                    "nobody owns it",
+                    Mark::Selectable
+                ),
+            ]
+        );
+        // Nothing commits until a destination is chosen; the warning is shown first.
+        assert!(open.rows.iter().all(|r| r.button.is_none()));
+        assert!(open.rows[0].lines[0].1.ends_with(
+            "No Syndicate Guerrilla stays in Havana: a transfer gives the Cash to another faction."
+        ));
+
+        let troops = format!("{HOLDER}:cash:government:troops");
+        let chosen = card(&game, Some(&troops));
+        let row = chosen.rows.iter().find(|r| r.chosen).unwrap();
+        assert_eq!(row.head, "Government Troops");
+        assert_eq!(row.button.as_deref(), Some("Remove 1 Guerrilla"));
+        assert_eq!(
+            row.choice.as_deref(),
+            Some(format!("{}:{troops}", game.revision).as_str())
+        );
+        let lines: Vec<&str> = row.lines.iter().map(|(_, l)| l.as_str()).collect();
+        assert!(
+            lines.contains(&"1 Underground Guerrilla returns to Available."),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(
+                &"Havana: 1 Cash goes under Government's Troops. Government owns it (R 4.5.2)."
+            ),
+            "{lines:?}"
+        );
+    }
+
+    /// Review 3's S1: both Syndicate Guerrillas stay in Havana, one holding the Cash.
+    /// The popover offers the one holding none and the holder with its destinations.
+    #[test]
+    fn the_popover_offers_the_guerrilla_holding_none_or_the_holder() {
+        let game = played("the-twelve:remove:havana:directorio-underground-2");
+        let open = card(&game, None);
+        assert_eq!(open.kind, CardKind::HolderReturn);
+        assert_eq!(
+            heads(&open),
+            [
+                (
+                    "Return 1 Guerrilla to Available · holding no Cash",
+                    "no Cash",
+                    Mark::Selectable
+                ),
+                (
+                    "Return the Guerrilla holding Cash to Available",
+                    "choose who receives its Cash",
+                    Mark::NotYet
+                ),
+                ("Government Troops", "Government owns it", Mark::Selectable),
+                ("Government Police", "Government owns it", Mark::Selectable),
+                (
+                    "Syndicate Guerrilla · Underground",
+                    "Syndicate owns it",
+                    Mark::Selectable
+                ),
+                (
+                    "Remove the Cash to Available",
+                    "nobody owns it",
+                    Mark::Selectable
+                ),
+            ]
+        );
+        assert!(open.rows.iter().all(|r| r.button.is_none()));
+        let plain = card(&game, Some("remove:havana:underground:1"));
+        assert_eq!(plain.rows[0].button.as_deref(), Some("Remove 1 Guerrilla"));
+        let available = card(&game, Some(&format!("{HOLDER}:cash:available")));
+        let row = available.rows.iter().find(|r| r.chosen).unwrap();
+        assert_eq!(row.head, "Remove the Cash to Available");
+    }
+
+    /// Review D3 (view fixture): the return of the Guerrilla holding none, refused for
+    /// a reason other than too few pieces holding none (the early-Profit guard, for
+    /// one), stays listed with that reason.
+    #[test]
+    fn a_refused_return_of_pieces_holding_none_keeps_its_row_and_reason() {
+        let game = played("the-twelve:remove:havana:directorio-underground-2");
+        let mut view = game.observe();
+        let plain = view
+            .choices
+            .iter_mut()
+            .find(|c| c.action() == "remove:havana:underground:1")
+            .unwrap();
+        plain.supported = false;
+        plain.explanation = "Refused for this test (local policy).".into();
+        let removal = crate::targets::removal_targets(&view).unwrap();
+        let target = removal
+            .pieces
+            .iter()
+            .find(|p| p.space == "havana" && p.group == "underground")
+            .unwrap();
+        let open = piece_content(&view, target, 1, None).unwrap();
+        let row = &open.rows[0];
+        assert_eq!(
+            (row.head.as_str(), row.mark),
+            (
+                "Return 1 Guerrilla to Available · holding no Cash",
+                Mark::Unavailable
+            )
+        );
+        assert!(
+            row.lines[0].1.contains("Refused for this test"),
+            "{:?}",
+            row.lines
+        );
+    }
+}

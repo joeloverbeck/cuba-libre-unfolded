@@ -493,7 +493,7 @@ impl SeatGame for Table {
             })
             .collect();
         counts.sort_by_key(|count| count["name"].to_string());
-        let node = world.resource::<TerrorLoop>().node;
+        let node = world.resource::<gltf_loop::GltfLoop<TerrorToken>>().node;
         let mut terror = world
             .query::<(&TerrorPlayer, &AnimationPlayer)>()
             .iter(world)
@@ -519,6 +519,7 @@ impl SeatGame for Table {
         let force_travel = force_travel::observe(world);
         let force_travel_started = world.resource::<force_travel::Flights>().generation() != 0;
         let piece_flips = piece_flips::observe(world);
+        let wads = cash::observe(world);
         #[cfg(feature = "occupancy-review")]
         let map_geometry = json!({
             "meshes": occupancy_review::mesh_bounds(world),
@@ -531,7 +532,9 @@ impl SeatGame for Table {
         let offshore = offshore::observe(world);
         let slip = notice::observe(world);
         let save_quit = save_quit::observe(world);
-        let callouts = twelve_callouts::observe(world);
+        let callouts = callouts::observe(world, callouts::Style::Twelve);
+        let profit_callouts = callouts::observe(world, callouts::Style::ProfitReason);
+        let profit_tags = profit_tags::observe(world);
         let focus_mark = focus_mark::observe(world);
         let seats = faction_seats::observe(world);
         let cards = seat_cards::observe(world);
@@ -559,10 +562,15 @@ impl SeatGame for Table {
         table["marker_supply"] = marker_supply;
         table["marker_travel"] = marker_travel;
         table["piece_flips"] = json!(piece_flips);
+        // #345: each Cash wad, its holder and owner, place, opacity and loop time.
+        table["wads"] = json!(wads);
         // #174: the notice slip as drawn, and Save · quit's plate.
         table["slip"] = slip;
         table["save_quit"] = save_quit;
         table["twelve_callouts"] = callouts;
+        // #346: Profit mode's reasons beside the open-Casino spaces it cannot use.
+        table["profit_callouts"] = profit_callouts;
+        table["profit_tags"] = profit_tags;
         table["focus_mark"] = focus_mark;
         table["faction_seats"] = seats;
         // #206: the drawn seat cards, the open line sheet and the panel's strip.
@@ -856,6 +864,7 @@ mod tests {
     }
 
     mod card_dismissal;
+    mod cash;
     mod motion;
     mod proclamation;
     mod the_twelve;

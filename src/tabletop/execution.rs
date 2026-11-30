@@ -491,7 +491,7 @@ pub(super) fn commit(view: &Observation, pinned: Option<&str>, ui: &Interface) -
                         action: Action::Submit(c.owner, view.revision, c.id.clone()),
                         name: "execution-commit".into(),
                         enabled: true,
-                        plate: format!("atlas-transfer-primary-{}.png", super::slug(*giver)),
+                        plate: format!("atlas-transfer-primary-{}.png", giver.slug()),
                     }
                 }
                 _ => disabled(
@@ -785,7 +785,7 @@ pub(super) fn panel(
     o: Vec2,
 ) {
     picture(commands, art, "atlas-panel.png", PANEL, s, o, 2);
-    if view.card_18_complete() || view.card_19_complete() {
+    if view.card_complete() {
         return ended(commands, art, view, ui, s, o);
     }
     if view.current_card == 18
@@ -1162,12 +1162,14 @@ pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)>
             ],
         ));
     }
-    if view.card_18_complete() {
+    if view.syndicate_ended_card() {
         if let Some(
-            recorded @ (crate::SequenceBox::OperationOnly | crate::SequenceBox::LimitedOperation),
+            recorded @ (crate::SequenceBox::OperationOnly
+            | crate::SequenceBox::LimitedOperation
+            | crate::SequenceBox::OperationWithSpecialActivity),
         ) = e.syndicate_box
         {
-            let paid = if view.construct_paid.is_empty() {
+            let mut paid = if view.construct_paid.is_empty() {
                 "No spaces paid".into()
             } else {
                 view.construct_paid
@@ -1176,15 +1178,34 @@ pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)>
                     .collect::<Vec<_>>()
                     .join("\n")
             };
+            if let Some(profit) = super::choice::profit_record(view) {
+                paid.push('\n');
+                paid.push_str(&profit);
+            }
+            let card = if view.current_card == 20 {
+                format!(
+                    "Card 20 complete · Eligibility adjusted\n{} remains the preview",
+                    view.cards.preview.title
+                )
+            } else {
+                "Card 18 complete · Eligibility adjusted\nCard 19 remains the preview".into()
+            };
             return Some((
                 format!("Syndicate · {}", e.construct_name()),
-                "Card 18 complete · Eligibility adjusted\nCard 19 remains the preview".into(),
+                card,
                 vec![
                     entry(
                         "RESULT",
                         format!(
                             "{}\n{paid}\nSyndicate has {} left.",
-                            recorded.name(),
+                            // Card 20's box is local policy, named as its report names it.
+                            if view.current_card == 20
+                                && recorded == crate::SequenceBox::OperationWithSpecialActivity
+                            {
+                                crate::reports::CARD_20_BOX
+                            } else {
+                                recorded.name()
+                            },
                             resources(view.resources[Faction::Syndicate.index()])
                         ),
                     ),
@@ -1365,7 +1386,7 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
     let Some((heading, subtitle, entries)) = ending(view) else {
         return;
     };
-    let faction = if view.card_18_complete() {
+    let faction = if view.syndicate_ended_card() {
         Faction::Syndicate
     } else if view.eligibility.next_card.is_some() {
         Faction::Directorio
@@ -2156,6 +2177,41 @@ mod tests {
             words(&b)
         );
         assert!(b.rules.starts_with("Waiting for Syndicate"));
+    }
+
+    /// Card 20's ended panel names Syndicate's box as its report does: the glossary's
+    /// name with its local-policy label, with or without Profit.
+    #[test]
+    fn card_20_s_ended_panel_names_the_box_by_local_policy() {
+        for route in [
+            &["syndicate:construct", "construct:las-villas:place"][..],
+            &[
+                "syndicate:construct-profit",
+                "construct:las-villas:place",
+                "profit",
+                "profit:place:havana:syndicate:underground",
+                "profit:commit",
+            ][..],
+        ] {
+            let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+            for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+                .iter()
+                .chain(&[
+                    "event:shaded",
+                    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                ])
+                .chain(route)
+                .chain(&["end-construct"])
+            {
+                game.apply(action).unwrap();
+            }
+            let (_, subtitle, entries) = ending(&game.observe()).unwrap();
+            assert!(subtitle.starts_with("Card 20 complete"), "{subtitle}");
+            assert_eq!(
+                entries[0].text.lines().next(),
+                Some("Operation + Special Activity (local policy)")
+            );
+        }
     }
 
     /// The ended panels state the record, Eligibility and Directorio's options from

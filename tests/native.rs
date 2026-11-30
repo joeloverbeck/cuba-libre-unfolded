@@ -25,6 +25,8 @@ mod card_advance;
 mod card_piles;
 #[path = "native/card_tag.rs"]
 mod card_tag;
+#[path = "native/cash_transfer.rs"]
+mod cash_transfer;
 #[path = "native/construct.rs"]
 mod construct;
 #[path = "native/construct_transfers.rs"]
@@ -68,6 +70,8 @@ mod save_quit;
 mod seat_controls;
 #[path = "native/space_reason.rs"]
 mod space_reason;
+#[path = "native/syndicate_card_20.rs"]
+mod syndicate_card_20;
 #[test]
 fn session_log_rejects_the_historical_dither_warning() {
     let line = "\x1b[2m2026-11-17T08:00:15.950912Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mbevy_core_pipeline::tonemapping\x1b[0m\x1b[2m:\x1b[0m Camera 406v0 has `Tonemapping::None` with `DebandDither::Enabled`, so dithering has no effect. Use `Tonemapping::Linear` to keep dithering, or set `DebandDither::Disabled`.";

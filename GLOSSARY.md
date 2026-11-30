@@ -76,6 +76,10 @@ _Avoid_: Partial Operation, cheap Operation
 The record that the 1st Eligible faction executed an Operation without a Special Activity, which limits the 2nd Eligible faction to Pass or a Limited Operation.
 _Avoid_: Plain Operation
 
+**Operation + Special Activity**:
+The Sequence of Play box, and the record in it, for a 1st Eligible faction's Operation with a Special Activity, the rules' "Op & Special Activity" (R 2.3.4). It also allows the 2nd Eligible faction the Event. This build also records there a 2nd Eligible Operation that follows the 1st Eligible faction's Event, with or without a Special Activity, as a [local policy](docs/local-rule-policies.md#the-operation--special-activity-box-on-card-20): the rules text names no box for it.
+_Avoid_: Operation and Special Activity box, Operation with Special Activity (as the box's name)
+
 **Eligible faction**:
 A faction that started the current card in the Eligible box. In the card's faction order the leftmost is the 1st Eligible and the next is the 2nd Eligible; when one Passes, the next Eligible faction takes its place.
 _Avoid_: Active faction, current player
@@ -125,8 +129,20 @@ A faction's tracked spendable amount, used to pay costs such as Terror and trans
 _Avoid_: Cash
 
 **Cash**:
-A marker carried by a cube or Guerrilla, with specific transfer and use rules. Possessing Cash is distinct from having Resources available to pay a cost.
-_Avoid_: Resources, spendable balance
+A marker carried by a cube or Guerrilla, with specific transfer and use rules. Possessing Cash is distinct from having Resources available to pay a cost. The faction of the piece holding it owns it (R 4.5.2); four markers exist, and those on no piece are Cash Available.
+_Avoid_: Resources, spendable balance, supply (for Cash Available)
+
+**Cash holder**:
+The cube or Guerrilla holding a Cash marker. Holders of one faction, kind and face in a space are told apart by their order: "holder 1", "holder 2" in seat ids, while player-facing text names the first plainly and a later one by its ordinal ("the 2nd Guerrilla holding Cash", "the 2nd Underground holder's Cash"). Returning a holder moves its Cash to another Guerrilla or cube in the space, or to Available (R 4.5.2).
+_Avoid_: carrier, Cash piece
+
+**Profit mode**:
+The state of Syndicate's Construct with Profit while Syndicate chooses Profit on the map: Construct pauses, and resumes once Profit commits or Syndicate leaves the mode with nothing done. Profit takes one of two sides (R 4.5.1): **Place Cash**, one Cash under a chosen holder in each of 1 or 2 spaces with an open Casino, or **Close**, closing chosen open Casinos and removing chosen Syndicate Cash for +3 Resources each, to at most 49.
+_Avoid_: Profit screen, Profit dialog
+
+**+3 tag**:
+The map tag the Close side of Profit mode draws on each open Casino and each Syndicate Cash, naming its space ("Havana · Casino +3"); selecting it toggles that item in the selection.
+_Avoid_: Profit button, Close marker
 
 **Aid**:
 Foreign assistance: a single level from 0 to 49 that adds to the Government's Resources in Propaganda Round earnings and when an Event says so. Aid itself is not Resources and cannot pay a cost.

@@ -1,10 +1,25 @@
 //! Syndicate Construct (R 2.3.5, 3.3.5).
 use super::*;
 
+mod holder_return;
 mod management;
+mod profit;
+
+pub(in crate::game) use holder_return::CHOOSE_DESTINATION;
+pub use holder_return::{CashDestination, ReturnedCash};
+pub(crate) use holder_return::{
+    destination as cash_destination, plain as plain_return, returned_cash,
+};
+pub(super) use profit::{COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, OWED_POLICY};
+pub use profit::{
+    CashPlacement, CloseItem, CloseTag, CloseTarget, HolderRow, ProfitSide, ProfitState,
+    ProfitView, Selection,
+};
 
 pub const CONSTRUCT_COST: u8 = 5;
-pub(super) const OPERATION_ONLY: &str = "syndicate:construct";
+/// Construct without a Special Activity: Operation Only on card 18, the 2nd
+/// Eligible's Operation on card 20.
+pub(super) const CONSTRUCT_PLAIN: &str = "syndicate:construct";
 pub(super) const LIMITED: &str = "syndicate:limited-operation";
 pub(super) const FINISH: &str = "end-construct";
 pub(super) const EMPTY_FINISH_POLICY: &str =
@@ -13,11 +28,13 @@ const BACK: &str = "back-to-choice";
 const SYNDICATE: Faction = Faction::Syndicate;
 const CASINO_LIMIT: u8 = 2;
 
-pub(crate) fn construct_name(first_eligible: bool) -> &'static str {
-    if first_eligible {
-        "Construct"
-    } else {
+/// Construct is a Limited Operation when it follows the 1st Eligible's Operation Only
+/// (R 2.3.4–5): in this build, card 18 after Government's Assault.
+pub(crate) fn construct_name(limited: bool) -> &'static str {
+    if limited {
         "Limited Construct"
+    } else {
+        "Construct"
     }
 }
 
@@ -27,6 +44,16 @@ pub(super) struct Construct {
     paid: Vec<ConstructResolution>,
     pub(super) side_effect_committed: bool,
     authorizations: Vec<ConstructAuthorization>,
+    special: Special,
+}
+
+/// The Special Activity this Construct may take: none, or Profit in its lifecycle when
+/// Syndicate chose Construct with Profit, an Operation with a Special Activity
+/// (R 2.3.4, 4.1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum Special {
+    None,
+    Profit(ProfitState),
 }
 
 /// A giver's conditional reply, kept in decision order until it settles or is released.
@@ -284,7 +311,7 @@ fn payment(action: &str) -> Option<(&str, ConstructPlan)> {
 
 impl Game {
     pub(super) fn construct_is_open(&self) -> bool {
-        self.construct.is_some() && self.card_18_completion.is_none()
+        self.construct.is_some() && self.syndicate_completion.is_none()
     }
 
     pub(super) fn construct_paid(&self) -> &[ConstructResolution] {
@@ -433,15 +460,29 @@ impl Game {
         )
     }
 
-    pub(super) fn operation_only_construct_choice(&self) -> Choice {
+    pub(super) fn plain_construct_choice(&self) -> Choice {
+        if self.current_card == 20 {
+            // After the 1st Eligible's Event, the 2nd Eligible's Operation, a Special
+            // Activity if desired (R 2.3.4), takes the Operation + Special Activity box
+            // (local policy).
+            return self.offer(
+                CONSTRUCT_PLAIN, "Construct · without a Special Activity", true,
+                "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, with no Special Activity, as 2nd Eligible after 26July's Event (R 2.3.4, 3.3.5). It is recorded in the Operation + Special Activity box (local policy).",
+            );
+        }
         self.offer(
-            OPERATION_ONLY, "Construct · Operation Only", true,
+            CONSTRUCT_PLAIN, "Construct · Operation Only", true,
             "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino. No Special Activity (R 2.3.4, 3.3.5).",
         )
     }
 
+    /// Card 18's 1st Eligible Construct, after Government's Pass, is Operation Only.
+    /// Card 20's 2nd Eligible Construct after 26July's Event takes the Operation +
+    /// Special Activity box, with or without Profit (local policy; R 2.3.4 names none).
     pub(super) fn construct_box(&self) -> SequenceBox {
-        if self.government_pass_from.is_some() {
+        if self.current_card == 20 {
+            SequenceBox::OperationWithSpecialActivity
+        } else if self.government_pass_from.is_some() {
             SequenceBox::OperationOnly
         } else {
             SequenceBox::LimitedOperation
@@ -534,6 +575,9 @@ impl Game {
         if self.removal.is_some() {
             return self.construct_management_choices();
         }
+        if self.profit_mode() {
+            return self.profit_choices();
+        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
@@ -584,21 +628,33 @@ impl Game {
         }
         let paid = self.construct_paid();
         let limited = self.construct_box() == SequenceBox::LimitedOperation;
+        let next = self.current_card + 1;
+        let record = self.construct_box().record_words();
         let explanation = match (limited, paid.last()) {
+            (false, None) if self.profit_committed() => format!(
+                "Profit needs Construct in at least one space: pay for a space on the map first (R 4.1). {OWED_POLICY}"
+            ),
+            (false, Some(_)) if self.profit_committed() => {
+                let count = paid.len();
+                let unit = if count == 1 { "space" } else { "spaces" };
+                format!(
+                    "Record {record} after paying in {count} {unit} and using Profit. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7)."
+                )
+            }
             (false, None) => format!(
-                "Record Operation Only. {EMPTY_FINISH_POLICY} Syndicate becomes Ineligible for card 19 (R 2.3.7)."
+                "Record {record}. {EMPTY_FINISH_POLICY} Syndicate becomes Ineligible for card {next} (R 2.3.7)."
             ),
             (false, Some(_)) => {
                 let count = paid.len();
                 let unit = if count == 1 { "space" } else { "spaces" };
                 format!(
-                    "Record Operation Only after paying in {count} {unit}. Syndicate becomes Ineligible for card 19 (R 2.3.4, 2.3.7)."
+                    "Record {record} after paying in {count} {unit}. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7)."
                 )
             }
             (true, Some(result)) => {
                 let space = self.spaces.iter().find(|s| s.id == result.space).unwrap();
                 format!(
-                    "{}. Syndicate becomes Ineligible for card 19 (R 2.3.7).",
+                    "{}. Syndicate becomes Ineligible for card {next} (R 2.3.7).",
                     result.summary(&space.name)
                 )
             }
@@ -606,10 +662,11 @@ impl Game {
                 "Pay for one space on the map before finishing Limited Construct (R 2.3.5).".into()
             }
         };
+        choices.extend(self.use_profit_choice());
         choices.push(self.offer(
             FINISH,
             "Finish Construct",
-            !limited || !paid.is_empty(),
+            (!limited || !paid.is_empty()) && !self.profit_owes_space(),
             explanation,
         ));
         choices.push(self.offer(
@@ -619,6 +676,7 @@ impl Game {
             "Syndicate may give Resources or ask another faction for Resources. The giver decides how much to transfer (R 1.5.1, 1.8).",
         ));
         choices.push(self.construct_manage_choice());
+        choices.extend(self.voluntary_cash_transfer_choice());
         if self.construct_may_go_back() {
             choices.push(self.construct_back_choice());
         }
@@ -647,7 +705,7 @@ impl Game {
     }
 
     pub(super) fn is_construct_action(action: &str) -> bool {
-        action == FINISH || payment(action).is_some()
+        action == FINISH || payment(action).is_some() || action == profit::COMMIT
     }
 
     pub(super) fn construct_payment_notes(
@@ -669,6 +727,11 @@ impl Game {
                 casinos(result, State::Closed)
             ),
             format!("Casinos in Available Forces: {before_available} → {after_available}."),
+            match plan {
+                ConstructPlan::Place => "Control stays as it is: a closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7).",
+                ConstructPlan::Open => "Once open, this Casino counts for Control and among Syndicate's open Casinos (R 1.4.4, 1.7).",
+            }
+            .to_owned(),
         ];
         notes.extend(
             ConstructPlan::ALL
@@ -687,20 +750,31 @@ impl Game {
     ) -> Result<Option<ConstructFundingReply>, String> {
         match action {
             _ if self.removal.is_some() => self.apply_construct_management(action)?,
-            OPERATION_ONLY | LIMITED => {
+            CONSTRUCT_PLAIN | LIMITED | CONSTRUCT_PROFIT => {
                 self.construct = Some(Construct {
                     paid: vec![],
                     side_effect_committed: false,
                     authorizations: vec![],
+                    special: if action == CONSTRUCT_PROFIT {
+                        Special::Profit(ProfitState::Unused)
+                    } else {
+                        Special::None
+                    },
                 });
             }
+            _ if Self::is_profit_action(action) => self.apply_profit(action)?,
             "remove" => self.removal = Some(Removal::Selecting),
             BACK => {
                 self.construct = None;
                 self.transfer = None;
             }
             FINISH => {
-                self.card_18_completion = Some(Card18Completion::Construct);
+                if self.profit_owes_space() {
+                    return Err(format!(
+                        "Profit needs Construct in at least one space (R 4.1). {OWED_POLICY}"
+                    ));
+                }
+                self.syndicate_completion = Some(SyndicateCompletion::Construct);
                 self.transfer = None;
             }
             _ if self.transfer.is_some() || action == "transfer" => {

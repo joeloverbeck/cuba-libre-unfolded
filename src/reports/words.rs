@@ -9,6 +9,23 @@ use crate::{
     total,
 };
 
+/// Where a returned holder's Cash went and who owns it, or that it went back to
+/// Available (R 4.5.2).
+pub(super) fn returned_cash(returned: &crate::ReturnedCash) -> String {
+    let lead = format!(
+        "{}: the {} Cash returned with {}'s Guerrilla goes",
+        returned.space,
+        returned.cash,
+        returned.owner.name()
+    );
+    match &returned.destination {
+        crate::CashDestination::Available => format!("{lead} back to Available."),
+        crate::CashDestination::Holder(p) => {
+            format!("{lead} {}, {} owns it.", p.under(), p.faction.name())
+        }
+    }
+}
+
 /// The most spaces a headline names; it counts more.
 const NAMED: usize = 3;
 
@@ -79,7 +96,7 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
 pub(super) fn headline(
     faction: Faction,
     action: Action,
-    first_eligible: bool,
+    construct: &'static str,
     again: bool,
     complete: bool,
     items: &[Item],
@@ -94,7 +111,7 @@ pub(super) fn headline(
         Action::Terror => ("Terror", true),
         Action::PaidRally => ("Rally", true),
         Action::Assault => ("Assault", true),
-        Action::Construct => (crate::game::construct_name(first_eligible), true),
+        Action::Construct => (construct, true),
     };
     let spaces = operation_spaces(items);
     let named = match spaces.len() {
@@ -172,181 +189,205 @@ const NO_GUERRILLA: &str =
 /// What happened. The Pass, the grant of the Rally and a pending request are in
 /// the summary alone.
 pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<Article> {
-    let mut articles: Vec<Article> =
-        items
-            .iter()
-            .filter_map(|item| match item {
-                Item::Pass(_) | Item::Granted(_) => None,
-                Item::DeclinedPlacement(faction) => Some(article(
-                    "Placement declined",
-                    vec![format!("{} declined placement.", faction.name())],
-                )),
-                Item::PlacedManifesto { space, placement } => Some(article(
-                    "Pieces placed",
-                    vec![format!(
-                        "{} placed {} in {space}.",
-                        placement.faction.name(),
-                        placement.piece_description()
-                    )],
-                )),
-                Item::TwelveReturn { space: None, .. } => {
-                    Some(article("The Twelve", vec![NO_GUERRILLA.into()]))
-                }
-                Item::TwelveReturn {
-                    space: Some(space),
-                    groups,
-                } => Some(article(
-                    format!("The Twelve in {space}"),
-                    groups
-                        .iter()
-                        .map(|group| {
-                            format!(
-                                "{}: {} {} to Available Forces.",
-                                group.faction.name(),
-                                pieces(group),
-                                verb(group.count, "returns", "return")
-                            )
-                        })
-                        .collect(),
-                )),
-                Item::WentBack { request } => Some(article(
-                    "Back to the action choice",
-                    vec![match request {
-                        Some(giver) => format!(
-                            "{} withdraws its request to {}.",
-                            faction.name(),
-                            giver.name()
-                        ),
-                        None => format!("{} goes back to its action choice.", faction.name()),
-                    }],
-                )),
-                Item::Transfers(told) => transfers(told, action),
-                Item::Removed { faction, groups } => Some(removed(*faction, groups)),
-                Item::ManagedCasinos {
-                    space,
-                    group,
-                    closed_in_place,
-                    effects,
-                } => {
-                    let state = if group.state == State::Open {
-                        "open"
-                    } else {
-                        "closed"
-                    };
-                    let casinos = kind_name(Kind::Casino, group.count);
-                    let effect = if *closed_in_place {
-                        format!(
-                            "Syndicate closes {} {state} {casinos} in place.",
-                            group.count
-                        )
-                    } else {
-                        format!(
-                            "Syndicate returns {} {state} {casinos} to Available Forces.",
-                            group.count
-                        )
-                    };
-                    let mut lines = vec![effect, "0 Resources · no Profit.".into()];
-                    lines.extend(casino_effects(space, effects));
-                    Some(article(format!("Casino management in {space}"), lines))
-                }
-                Item::Kidnap { space, kidnap } => Some(kidnapped(space, kidnap)),
-                Item::Terror {
-                    space,
-                    paid,
-                    balance,
-                    activated,
-                    markers,
-                    support,
-                } => {
-                    let mut lines = vec![
-                        pays(faction, *paid, *balance),
-                        format!("{}.", turned(*activated, "Underground", "Active")),
-                    ];
-                    if *markers > 0 {
-                        lines.push(format!(
-                            "{markers} Terror {} placed.",
-                            verb(*markers, "marker is", "markers are")
-                        ));
-                    }
-                    lines.extend(support.map(|(from, to)| {
-                        format!("{} → {}.", support_level(from), support_level(to))
-                    }));
-                    Some(article(format!("Terror in {space}"), lines))
-                }
-                Item::Assault {
-                    removed, closed, ..
-                } if removed.is_empty() && *closed == 0 => None,
-                Item::Assault {
-                    space,
-                    paid,
-                    balance,
-                    removed,
-                    closed,
-                } => {
-                    let mut lines = vec![pays(faction, *paid, *balance)];
-                    lines.extend(removed.iter().map(|group| {
+    let mut articles: Vec<Article> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Pass(_) | Item::Granted(_) => None,
+            Item::DeclinedPlacement(faction) => Some(article(
+                "Placement declined",
+                vec![format!("{} declined placement.", faction.name())],
+            )),
+            Item::PlacedManifesto { space, placement } => Some(article(
+                "Pieces placed",
+                vec![format!(
+                    "{} placed {} in {space}.",
+                    placement.faction.name(),
+                    placement.piece_description()
+                )],
+            )),
+            Item::TwelveReturn { space: None, .. } => {
+                Some(article("The Twelve", vec![NO_GUERRILLA.into()]))
+            }
+            Item::TwelveReturn {
+                space: Some(space),
+                groups,
+            } => Some(article(
+                format!("The Twelve in {space}"),
+                groups
+                    .iter()
+                    .map(|group| {
                         format!(
                             "{}: {} {} to Available Forces.",
                             group.faction.name(),
                             pieces(group),
                             verb(group.count, "returns", "return")
                         )
-                    }));
-                    if *closed > 0 {
-                        lines.push(format!(
-                            "Syndicate: {closed} {} in place.",
-                            verb(*closed, "Casino closes", "Casinos close")
-                        ));
-                    }
-                    Some(article(format!("Assault in {space}"), lines))
+                    })
+                    .collect(),
+            )),
+            Item::WentBack { request } => Some(article(
+                "Back to the action choice",
+                vec![match request {
+                    Some(giver) => format!(
+                        "{} withdraws its request to {}.",
+                        faction.name(),
+                        giver.name()
+                    ),
+                    None => format!("{} goes back to its action choice.", faction.name()),
+                }],
+            )),
+            Item::Transfers(told) => transfers(told, action),
+            Item::Removed {
+                faction,
+                groups,
+                cash,
+            } => Some(removed(*faction, groups, cash)),
+            Item::ManagedCasinos {
+                space,
+                group,
+                closed_in_place,
+                effects,
+            } => {
+                let state = if group.state == State::Open {
+                    "open"
+                } else {
+                    "closed"
+                };
+                let casinos = kind_name(Kind::Casino, group.count);
+                let effect = if *closed_in_place {
+                    format!(
+                        "Syndicate closes {} {state} {casinos} in place.",
+                        group.count
+                    )
+                } else {
+                    format!(
+                        "Syndicate returns {} {state} {casinos} to Available Forces.",
+                        group.count
+                    )
+                };
+                let mut lines = vec![effect, "0 Resources · no Profit.".into()];
+                lines.extend(casino_effects(space, effects));
+                Some(article(format!("Casino management in {space}"), lines))
+            }
+            Item::Kidnap { space, kidnap } => Some(kidnapped(space, kidnap)),
+            Item::Terror {
+                space,
+                paid,
+                balance,
+                activated,
+                markers,
+                support,
+            } => {
+                let mut lines = vec![
+                    pays(faction, *paid, *balance),
+                    format!("{}.", turned(*activated, "Underground", "Active")),
+                ];
+                if *markers > 0 {
+                    lines.push(format!(
+                        "{markers} Terror {} placed.",
+                        verb(*markers, "marker is", "markers are")
+                    ));
                 }
-                Item::Construct {
-                    space,
-                    paid,
-                    balance,
-                    plan,
-                    effects,
-                } => {
-                    let mut lines = vec![
-                        pays(faction, *paid, *balance),
-                        format!("{} {}.", faction.name(), plan.result()),
-                    ];
-                    lines.extend(casino_effects(space, effects));
-                    Some(article(format!("Construct in {space}"), lines))
+                lines.extend(
+                    support.map(|(from, to)| {
+                        format!("{} → {}.", support_level(from), support_level(to))
+                    }),
+                );
+                Some(article(format!("Terror in {space}"), lines))
+            }
+            Item::Assault {
+                removed, closed, ..
+            } if removed.is_empty() && *closed == 0 => None,
+            Item::Assault {
+                space,
+                paid,
+                balance,
+                removed,
+                closed,
+            } => {
+                let mut lines = vec![pays(faction, *paid, *balance)];
+                lines.extend(removed.iter().map(|group| {
+                    format!(
+                        "{}: {} {} to Available Forces.",
+                        group.faction.name(),
+                        pieces(group),
+                        verb(group.count, "returns", "return")
+                    )
+                }));
+                if *closed > 0 {
+                    lines.push(format!(
+                        "Syndicate: {closed} {} in place.",
+                        verb(*closed, "Casino closes", "Casinos close")
+                    ));
                 }
-                Item::Shaded { flips } => {
-                    let mut lines: Vec<String> = flips
-                        .iter()
-                        .map(|(space, count)| {
-                            format!("{} in {space}.", turned(*count, "Underground", "Active"))
-                        })
-                        .collect();
-                    if lines.is_empty() {
-                        lines.push("No Guerrilla turns Underground → Active.".into());
-                    }
-                    Some(article("26July's Guerrillas", lines))
+                Some(article(format!("Assault in {space}"), lines))
+            }
+            Item::Construct {
+                space,
+                paid,
+                balance,
+                plan,
+                effects,
+            } => {
+                let mut lines = vec![
+                    pays(faction, *paid, *balance),
+                    format!("{} {}.", faction.name(), plan.result()),
+                ];
+                lines.extend(casino_effects(space, effects));
+                Some(article(format!("Construct in {space}"), lines))
+            }
+            Item::Profit {
+                lines,
+                available,
+                resources,
+                ..
+            } => {
+                let mut lines: Vec<String> = lines.iter().map(|line| format!("{line}.")).collect();
+                if resources.to != resources.from {
+                    lines.push(format!(
+                        "Syndicate gains {}, {}.",
+                        crate::resources(resources.to - resources.from),
+                        change(*resources)
+                    ));
                 }
-                Item::Rally {
-                    faction,
-                    space,
-                    action,
-                    payment,
-                } => {
-                    let mut lines = vec![rally(*action)];
-                    if let Some(payment) = payment {
-                        lines.push(pays(*faction, payment.from - payment.to, *payment));
-                    }
-                    Some(article(
-                        format!("{} Rallies in {space}", faction.name()),
-                        lines,
-                    ))
+                if available.0 != available.1 {
+                    lines.push(format!("Cash Available {} → {}.", available.0, available.1));
                 }
-                Item::NoRally(faction) => Some(article(
-                    "The free Rally",
-                    vec![format!("{} Rallies in no space.", faction.name())],
-                )),
-            })
-            .collect();
+                Some(article("Profit", lines))
+            }
+            Item::Shaded { flips } => {
+                let mut lines: Vec<String> = flips
+                    .iter()
+                    .map(|(space, count)| {
+                        format!("{} in {space}.", turned(*count, "Underground", "Active"))
+                    })
+                    .collect();
+                if lines.is_empty() {
+                    lines.push("No Guerrilla turns Underground → Active.".into());
+                }
+                Some(article("26July's Guerrillas", lines))
+            }
+            Item::Rally {
+                faction,
+                space,
+                action,
+                payment,
+            } => {
+                let mut lines = vec![rally(*action)];
+                if let Some(payment) = payment {
+                    lines.push(pays(*faction, payment.from - payment.to, *payment));
+                }
+                Some(article(
+                    format!("{} Rallies in {space}", faction.name()),
+                    lines,
+                ))
+            }
+            Item::NoRally(faction) => Some(article(
+                "The free Rally",
+                vec![format!("{} Rallies in no space.", faction.name())],
+            )),
+        })
+        .collect();
     articles.extend(assaults_that_changed_no_piece(faction, items));
     articles
 }
@@ -402,7 +443,7 @@ fn assaults_that_changed_no_piece(faction: Faction, items: &[Item]) -> Option<Ar
 }
 
 /// A faction's own pieces, returned to its Available Forces (R 1.4.1), space by space.
-fn removed(faction: Faction, groups: &[(String, Group)]) -> Article {
+fn removed(faction: Faction, groups: &[(String, Group)], cash: &[String]) -> Article {
     let mut spaces: Vec<(&String, Vec<String>)> = vec![];
     for (space, group) in groups {
         match spaces.iter_mut().find(|(known, _)| *known == space) {
@@ -415,6 +456,7 @@ fn removed(faction: Faction, groups: &[(String, Group)]) -> Article {
         spaces
             .into_iter()
             .map(|(space, here)| format!("{space}: {}.", listing(&here)))
+            .chain(cash.iter().cloned())
             .collect(),
     )
 }
@@ -617,6 +659,12 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
     {
         let text = if recorded == crate::SequenceBox::Event.name() {
             format!("{} recorded the Event.", faction.name())
+        } else if recorded == super::CARD_20_BOX {
+            // Card 20's 2nd Eligible Operation: the rules name no box (local policy).
+            format!(
+                "{} is in the Operation + Special Activity box (local policy).",
+                faction.name()
+            )
         } else {
             format!("{} is in the {recorded} box.", faction.name())
         };

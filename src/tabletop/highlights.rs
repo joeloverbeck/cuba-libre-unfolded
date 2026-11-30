@@ -149,6 +149,21 @@ pub(super) struct Decal {
     space: String,
 }
 
+/// The near (lower on screen) edge of `space`'s top, in Atlas units, from its
+/// admitted highlight's placement: where a note beside the space can stand clear of it.
+pub(super) fn near_edge(art: &Art, space: &str) -> Option<f32> {
+    let manifest: Manifest = serde_json::from_slice(&art.verified.files["highlights.json"]).ok()?;
+    manifest
+        .graphics
+        .iter()
+        .filter(|graphic| graphic.space == space)
+        .map(|graphic| {
+            let [_, z, _, h] = map::highlight_bounds(space, graphic.rect);
+            z + h
+        })
+        .reduce(f32::max)
+}
+
 pub(super) fn setup(
     mut commands: Commands,
     art: Res<Art>,

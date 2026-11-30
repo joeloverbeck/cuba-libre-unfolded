@@ -154,7 +154,7 @@ fn state_slug(state: SeatState) -> &'static str {
 /// A card's buttons: each one's seat name, words, press and width, and whether it is the
 /// filled one.
 fn buttons(faction: Faction, state: SeatState) -> Vec<(String, &'static str, Press, f32, bool)> {
-    let name = |what: &str| format!("seat:{}:{what}", slug(faction));
+    let name = |what: &str| format!("seat:{}:{what}", faction.slug());
     let take_back = (
         name("take-back"),
         "Take back",
@@ -243,7 +243,7 @@ pub(super) fn strip_focusable(view: &Observation, ui: &Interface) -> Option<(Str
 /// Where keyboard focus goes after `press`: the card's button that replaces the pressed
 /// one, or the same one after copying.
 pub(super) fn focus_after(press: Press) -> Option<String> {
-    let name = |faction: Faction, what: &str| format!("seat:{}:{what}", slug(faction));
+    let name = |faction: Faction, what: &str| format!("seat:{}:{what}", faction.slug());
     match press {
         Press::HandOver(faction) => Some(name(faction, "copy")),
         Press::TakeBack(faction) => Some(name(faction, "hand-over")),
@@ -380,10 +380,7 @@ pub(super) fn draw(
     };
     let turning = view.choices.iter().any(Choice::turns_the_card);
     for faction in Faction::ALL {
-        let forward = faction == view.owner
-            && !turning
-            && !view.card_18_complete()
-            && !view.card_19_complete();
+        let forward = faction == view.owner && !turning && !view.card_complete();
         let by = Vec2::new(
             faction.index() as f32 * fig::PITCH,
             if forward { 0. } else { fig::FORWARD },
@@ -412,14 +409,14 @@ fn card(
     place: Place,
     reading: bool,
 ) {
-    let seat = format!("seat:{}", slug(faction));
+    let seat = format!("seat:{}", faction.slug());
     let part = |commands: &mut Commands, entity: Entity, what: &str, words: Option<&str>| {
         commands
             .entity(entity)
             .insert(Part(format!("{seat}{what}"), words.map(Into::into)));
     };
     let [w, h] = fig::CARD;
-    let key = format!("atlas-seat-card-{}.png", slug(faction));
+    let key = format!("atlas-seat-card-{}.png", faction.slug());
     let plate = place.picture(commands, art, &key, [0., 0., w, h], 2);
     part(commands, plate, "", None);
     if forward {
@@ -803,7 +800,7 @@ mod tests {
             (Faction::Syndicate, SeatState::AtTable),
         ];
         for (faction, state) in drawn {
-            let seat = format!("seat:{}", slug(faction));
+            let seat = format!("seat:{}", faction.slug());
             let forward = faction == Faction::Directorio;
             let x = origin[0] + faction.index() as f32 * fig::PITCH;
             let y = origin[1] + if forward { 0. } else { fig::FORWARD };

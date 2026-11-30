@@ -22,6 +22,10 @@ pub(super) struct Shown {
     pub reason: Option<String>,
     /// Where that line's row is drawn, in logical window pixels.
     pub reason_bounds: Option<[f32; 4]>,
+    /// While the pointer is over a piece holding Cash or its wad (#345): how much Cash,
+    /// whose, on which piece, drawn as a row below the others; otherwise absent.
+    pub cash: Option<String>,
+    pub cash_bounds: Option<[f32; 4]>,
     pub bounds: [f32; 4],
     pub region_bounds: [f32; 4],
     pub occupied_bounds: Vec<[f32; 4]>,
@@ -36,6 +40,7 @@ pub(super) fn hover(
     controls: Query<&Control>,
     parents: Query<&ChildOf>,
     nodes: Query<(), With<Node>>,
+    holders: Query<&super::cash::HolderPiece>,
     play: Res<Play>,
     time: Res<Time>,
     mut ui: ResMut<Interface>,
@@ -48,25 +53,40 @@ pub(super) fn hover(
     let target = hits.and_then(|hits| {
         hits.iter()
             .filter_map(|(entity, hit)| {
+                // A wad's meshes are a space's target below its root, which names
+                // the holder.
+                let holder = parents
+                    .iter_ancestors(*entity)
+                    .chain(std::iter::once(*entity))
+                    .find_map(|e| holders.get(e).ok())
+                    .map(|holder| holder.0.clone());
                 let mut current = Some(*entity);
                 while let Some(e) = current {
                     if let Ok(target) = targets.get(e) {
-                        return Some((target.0.clone(), hit.depth));
+                        return Some((target.0.clone(), hit.depth, holder));
                     }
                     if let Ok(Control {
                         action: Action::Space(id),
                         ..
                     }) = controls.get(e)
                     {
-                        return Some((id.clone(), hit.depth));
+                        return Some((id.clone(), hit.depth, holder));
                     }
                     current = parents.get(e).ok().map(ChildOf::parent);
                 }
                 None
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(id, _)| id)
+            .map(|(id, _, holder)| (id, holder))
     });
+    let (target, holder) = match target {
+        Some((id, holder)) => (Some(id), holder),
+        None => (None, None),
+    };
+    let holder = holder.filter(|_| !over_ui);
+    if ui.cash_hover != holder {
+        ui.cash_hover = holder;
+    }
     // A space with keyboard focus opens its tag as hover does, after the same dwell
     // (#168). The pointer over the map wins; over an interface node it gives way to
     // focus.
@@ -144,6 +164,12 @@ pub(super) fn draw(
     let shown = ui.status.visible().and_then(|id| {
         let space = game.spaces.iter().find(|s| &s.id == id)?;
         let reason = targeting.reason(id).map(str::to_owned);
+        let cash = ui
+            .cash_hover
+            .as_deref()
+            .and_then(|key| super::cash::line_of(&game, key))
+            .filter(|(space, _)| space == id)
+            .map(|(_, line)| line);
         // The map camera draws the whole window (#142); the areas over it are
         // `occupied` below.
         let viewport = camera.logical_viewport_rect()?;
@@ -243,7 +269,10 @@ pub(super) fn draw(
                 node.size() * node.inverse_scale_factor,
             ));
         }
-        let size = Vec2::new(272., tag_height(space.terrain, reason.is_some())) * scale;
+        let size = Vec2::new(
+            272.,
+            tag_height(space.terrain, reason.is_some()) + cash_row(cash.is_some()),
+        ) * scale;
         let gap = 22. * scale;
         let margin = 2. * scale;
         let bounds = Rect::from_corners(
@@ -295,6 +324,10 @@ pub(super) fn draw(
             let top = tag.min.y + reason_top(space.terrain) * scale;
             [tag.min.x, top, tag.max.x, top + REASON_ROW * scale]
         });
+        let cash_bounds = cash.as_ref().map(|_| {
+            let top = tag.min.y + cash_top(space.terrain, reason.is_some()) * scale;
+            [tag.min.x, top, tag.max.x, top + REASON_ROW * scale]
+        });
         Some(Shown {
             space: id.clone(),
             terrain: kind(space.terrain),
@@ -303,6 +336,8 @@ pub(super) fn draw(
             contribution,
             reason,
             reason_bounds,
+            cash,
+            cash_bounds,
             bounds: array(tag),
             region_bounds: array(region),
             occupied_bounds: occupied.into_iter().map(array).collect(),
@@ -322,7 +357,7 @@ pub(super) fn draw(
     };
     let [x, y, _, _] = shown.bounds;
     let space = game.spaces.iter().find(|s| s.id == shown.space).unwrap();
-    let controller = space.control().map_or("uncontrolled", slug);
+    let controller = space.control().map_or("uncontrolled", Faction::slug);
     let political = match space.support {
         -2 => "active-opposition",
         -1 => "passive-opposition",
@@ -430,6 +465,33 @@ pub(super) fn draw(
             .entity(words)
             .remove::<UiRoot>()
             .insert((Tag, Reason));
+    }
+    // A hovered holder's Cash (#345): the same authored row and text style, below.
+    if let Some(cash) = &shown.cash {
+        let top = cash_top(space.terrain, shown.reason.is_some());
+        let row = picture(
+            &mut commands,
+            &art,
+            REASON_PLATE,
+            [x, y + top * scale, 272. * scale, REASON_ROW * scale],
+            1.,
+            Vec2::ZERO,
+            5,
+        );
+        commands.entity(row).remove::<UiRoot>().insert(Tag);
+        let words = text(
+            &mut commands,
+            &art,
+            cash,
+            x + TEXT_LEFT * scale,
+            y + (top + REASON_TEXT_TOP) * scale,
+            TEXT_WIDTH * scale,
+            TEXT_SIZE * scale,
+            1.,
+            Vec2::ZERO,
+            6,
+        );
+        commands.entity(words).remove::<UiRoot>().insert(Tag);
     }
     commands.entity(terrain).insert(shown);
 }
@@ -546,6 +608,17 @@ fn rows_height(terrain: Terrain) -> f32 {
 /// Where the reason's row starts in the tag: 4 px below the rows above it.
 fn reason_top(terrain: Terrain) -> f32 {
     rows_height(terrain) + 4.
+}
+
+/// Where a hovered holder's Cash row starts: 4 px below the reason's row, or where
+/// the reason's would.
+fn cash_top(terrain: Terrain, reason: bool) -> f32 {
+    reason_top(terrain) + if reason { REASON_ROW + 4. } else { 0. }
+}
+
+/// What the Cash row adds to the tag's height: its 4 px gap and its row.
+fn cash_row(cash: bool) -> f32 {
+    if cash { 4. + REASON_ROW } else { 0. }
 }
 
 /// The tag's authored height, with the reason's row when the open decision gives one.

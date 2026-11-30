@@ -54,6 +54,7 @@ mod available;
 mod briefing;
 mod broadsheet;
 mod cards;
+mod cash;
 mod choice;
 pub mod die;
 #[cfg(test)]
@@ -65,6 +66,7 @@ mod faction_seats;
 mod flight;
 mod focus_mark;
 mod force_travel;
+mod gltf_loop;
 mod highlights;
 mod map;
 mod marker_travel;
@@ -75,6 +77,7 @@ mod occupancy_review;
 mod offshore;
 #[cfg(feature = "occupancy-review")]
 pub use occupancy_review::OccupancyReview;
+mod callouts;
 mod palette;
 mod piece_flips;
 mod piece_visuals;
@@ -83,6 +86,7 @@ mod piles;
 mod popover;
 mod proclamation_composer;
 mod proclamation_reader;
+mod profit_tags;
 mod roundel;
 mod save_quit;
 pub mod seat;
@@ -92,7 +96,6 @@ mod status;
 mod supply;
 mod top;
 mod transfer;
-mod twelve_callouts;
 mod victory;
 use piece_visuals::{add_group_face, group_color, group_half_height, spawn_group_body};
 
@@ -160,20 +163,25 @@ struct Art {
     headline: Handle<Font>,
     scene: Handle<WorldAsset>,
     terror: Handle<WorldAsset>,
-    terror_clip: Handle<AnimationClip>,
+    /// The Cash wad (#345); its loop is `GltfLoop<cash::Wad>`'s.
+    cash: Handle<WorldAsset>,
     labels: Vec<LabelSpec>,
 }
-/// The authored Terror bell loop, played as one graph node by every token.
-#[derive(Resource)]
-struct TerrorLoop {
-    clip: Handle<AnimationClip>,
-    graph: Handle<AnimationGraph>,
-    node: AnimationNodeIndex,
-}
-/// A space's Terror token. `phase` is its fixed place in the loop, as a fraction.
+/// A space's Terror token. `phase` is its fixed place in the authored bell loop, as a
+/// fraction.
 #[derive(Component)]
 struct TerrorToken {
     phase: f64,
+}
+impl gltf_loop::Looped for TerrorToken {
+    type Player = TerrorPlayer;
+    fn phase(&self) -> f64 {
+        self.phase
+    }
+    /// A bell's player is marked with its space; a bell without one is not played.
+    fn player(&self, space: Option<&status::SpaceTarget>) -> Option<TerrorPlayer> {
+        space.map(|space| TerrorPlayer(space.0.clone()))
+    }
 }
 /// Marks the token's glTF animation player once it plays the loop for `space`.
 #[derive(Component)]
@@ -244,6 +252,10 @@ struct Interface {
     piece_flips: Vec<piece_flips::Change>,
     /// A successfully saved change to the force inventory, before it is drawn.
     force_travel: Option<Vec<force_travel::Trip>>,
+    /// Holders a saved decision gave or emptied of Cash, until the map takes them up.
+    cash: cash::Changes,
+    /// The holder whose body or wad the pointer is over: the hover tag adds its Cash.
+    cash_hover: Option<String>,
 }
 impl Interface {
     /// Whether the human plays `faction`.
@@ -366,14 +378,6 @@ const HEIGHT: f32 = 1280.;
 /// x, y, width, height.
 const PANEL: [f32; 4] = [1380., 287., 500., 653.];
 /// A faction's lower-case slug, as export file names and seat names spell it.
-fn slug(faction: Faction) -> &'static str {
-    match faction {
-        Faction::Government => "government",
-        Faction::M26 => "26july",
-        Faction::Directorio => "directorio",
-        Faction::Syndicate => "syndicate",
-    }
-}
 pub fn run(options: Options) -> Result<(), String> {
     if options.agent {
         return seat::run(options);
@@ -475,13 +479,9 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
     let main_view = areas::Layout::read(&verified.files["atlas-main-view.layout.json"])?;
     let server = app.world().resource::<AssetServer>();
     let scene = model_part(server, "atlas-map://atlas-terrain-map.glb#Scene0");
-    let terror = model_part(server, "atlas-terror-token.glb#Scene0");
-    let terror_clip = model_part(server, "atlas-terror-token.glb#Animation0");
-    let (graph, node) = AnimationGraph::from_clip(terror_clip.clone());
-    let graph = app
-        .world_mut()
-        .resource_mut::<Assets<AnimationGraph>>()
-        .add(graph);
+    let (terror, terror_loop) =
+        gltf_loop::GltfLoop::<TerrorToken>::load(&mut app, "atlas-terror-token.glb");
+    let (cash, cash_loop) = gltf_loop::GltfLoop::<cash::Wad>::load(&mut app, "atlas-cash-wad.glb");
     #[derive(serde::Deserialize)]
     struct Labels {
         labels: Vec<LabelSpec>,
@@ -509,7 +509,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
             headline,
             scene,
             terror,
-            terror_clip: terror_clip.clone(),
+            cash,
             labels: labels.labels,
         })
         .insert_resource(faction_seats::FactionSeats::new(
@@ -525,11 +525,8 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
         .init_resource::<die::Roll>()
         .init_resource::<piles::Advance>()
         .init_resource::<newspaper::Drawn>()
-        .insert_resource(TerrorLoop {
-            clip: terror_clip,
-            graph,
-            node,
-        })
+        .insert_resource(terror_loop)
+        .insert_resource(cash_loop)
         .insert_resource(Play {
             session: None,
             options,
@@ -581,7 +578,14 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                 admit,
                 highlights::refresh,
                 highlights::show,
-                (force_travel::stage, sync_pieces, piece_flips::animate).chain(),
+                (
+                    force_travel::stage,
+                    sync_pieces,
+                    piece_flips::animate,
+                    cash::sync,
+                    cash::animate,
+                )
+                    .chain(),
                 (highlights::markers, highlights::animate_registration).chain(),
                 popover::hover_piece,
                 bind_spaces,
@@ -631,7 +635,8 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                     newspaper::draw,
                     proclamation_composer::draw,
                     focus_mark::draw,
-                    twelve_callouts::draw,
+                    callouts::draw,
+                    profit_tags::draw,
                 )
                     .chain(),
                 marker_travel::present,
@@ -642,8 +647,14 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
         .add_systems(
             PostUpdate,
             (
-                (animate_terror, die::animate).before(AnimationSystems),
+                (
+                    gltf_loop::play::<TerrorToken>,
+                    gltf_loop::play::<cash::Wad>,
+                    die::animate,
+                )
+                    .before(AnimationSystems),
                 emblems::ink,
+                callouts::measure.after(bevy::ui::UiSystems::Layout),
             ),
         )
         .add_systems(Last, faction_seats::close);
@@ -852,165 +863,114 @@ fn sync_pieces(
             .map(|p| (p, None))
             .chain(moving.iter().map(|(piece, change)| (piece, Some(*change))));
         for (piece, flight) in pieces {
-            let count = force_flights.count(&space.id, piece, flights.count(&space.id, piece));
-            let own_key = (flight.is_none() && piece.faction == executor).then(|| {
-                format!(
-                    "{}:{}",
-                    space.id,
-                    crate::removal_group(piece.kind, piece.state)
-                )
-            });
-            let awaiting_arrival = flight.is_none() && count == 0;
-            if awaiting_arrival
-                && own_key
-                    .as_deref()
-                    .and_then(|key| targeting.piece(key))
-                    .is_none()
-            {
-                continue;
-            }
-            let height = group_half_height(piece.kind);
-            let [x, y] = map::slot_for(space, piece);
-            let base = map::at(x, y, top);
-            #[cfg(feature = "occupancy-review")]
-            let base = if let Some(review) = review {
-                let i = space
-                    .pieces
-                    .iter()
-                    .position(|group| std::ptr::eq(group, piece))
-                    .expect("review group in the observed space");
-                base + Vec3::Y
-                    * occupancy_review::cash_solids(
+            let drawn = force_flights.count(&space.id, piece, flights.count(&space.id, piece));
+            for shown in cash::shown(space, piece, drawn, flight.is_some()) {
+                let count = shown.count;
+                let own_key = (flight.is_none() && piece.faction == executor && shown.offset == 0)
+                    .then(|| {
+                        format!(
+                            "{}:{}",
+                            space.id,
+                            crate::removal_group(piece.kind, piece.state)
+                        )
+                    });
+                let awaiting_arrival = flight.is_none() && count == 0;
+                if awaiting_arrival
+                    && own_key
+                        .as_deref()
+                        .and_then(|key| targeting.piece(key))
+                        .is_none()
+                {
+                    continue;
+                }
+                let height = group_half_height(piece.kind);
+                let [x, y] = map::slot_for(space, piece);
+                let base = map::at(x, y, top) + shown.shift();
+                #[cfg(feature = "occupancy-review")]
+                let base = if let Some(review) = review {
+                    let i = space
+                        .pieces
+                        .iter()
+                        .position(|group| std::ptr::eq(group, piece))
+                        .expect("review group in the observed space");
+                    base + Vec3::Y
+                        * occupancy_review::cash_solids(
+                            &mut commands,
+                            &mut meshes,
+                            &mut materials,
+                            &space.id,
+                            i,
+                            review.cash(&space.id, i),
+                            base,
+                        )
+                } else {
+                    base
+                };
+                let rest = Transform::from_translation(base + Vec3::Y * height * scale)
+                    .with_scale(Vec3::splat(scale));
+                let name = shown.name(&space.id, piece);
+                let holder_key = shown.holder.map(|_| name.clone());
+                let owned = own_key.is_some();
+                let retained = if flight.is_none() {
+                    resting.remove(name.as_str()).and_then(|(entity, at, old)| {
+                        // Bevy pairs press and release on the same entity. Keep the
+                        // body at its slot even when its drawn quantity changes.
+                        if *at == rest && old.owned == owned {
+                            Some((entity, old))
+                        } else {
+                            commands.entity(entity).despawn();
+                            None
+                        }
+                    })
+                } else {
+                    None
+                };
+                if retained.is_some_and(|(_, old)| old.count == count) {
+                    continue;
+                }
+                let motion = flight.map(|change| {
+                    let from = crate::Group {
+                        state: change.flip.from,
+                        ..piece.clone()
+                    };
+                    let [x, y] = map::slot_for(space, &from);
+                    let start = map::at(x, y, top) + Vec3::Y * height * scale;
+                    let motion = piece_flips::Motion::new(
+                        start,
+                        rest,
+                        height * scale,
+                        group_color(piece),
+                        change,
+                    );
+                    (from, motion)
+                });
+                let token = if let Some((entity, _)) = retained {
+                    entity
+                } else {
+                    let entity = spawn_group_body(
                         &mut commands,
                         &mut meshes,
                         &mut materials,
-                        &space.id,
-                        i,
-                        review.cash(&space.id, i),
-                        base,
-                    )
-            } else {
-                base
-            };
-            let rest = Transform::from_translation(base + Vec3::Y * height * scale)
-                .with_scale(Vec3::splat(scale));
-            let name = format!(
-                "{} {:?} {:?} {:?}",
-                space.id, piece.faction, piece.kind, piece.state
-            );
-            let owned = own_key.is_some();
-            let retained = if flight.is_none() {
-                resting.remove(name.as_str()).and_then(|(entity, at, old)| {
-                    // Bevy pairs press and release on the same entity. Keep the
-                    // body at its slot even when its drawn quantity changes.
-                    if *at == rest && old.owned == owned {
-                        Some((entity, old))
-                    } else {
-                        commands.entity(entity).despawn();
-                        None
-                    }
-                })
-            } else {
-                None
-            };
-            if retained.is_some_and(|(_, old)| old.count == count) {
-                continue;
-            }
-            let motion = flight.map(|change| {
-                let from = crate::Group {
-                    state: change.flip.from,
-                    ..piece.clone()
+                        piece,
+                        name,
+                        motion
+                            .as_ref()
+                            .map_or(rest, |(_, motion)| motion.source_pose()),
+                    );
+                    commands.entity(entity).insert(PieceVisual);
+                    entity
                 };
-                let [x, y] = map::slot_for(space, &from);
-                let start = map::at(x, y, top) + Vec3::Y * height * scale;
-                let motion = piece_flips::Motion::new(
-                    start,
-                    rest,
-                    height * scale,
-                    group_color(piece),
-                    change,
-                );
-                (from, motion)
-            });
-            let token = if let Some((entity, _)) = retained {
-                entity
-            } else {
-                let entity = spawn_group_body(
-                    &mut commands,
-                    &mut meshes,
-                    &mut materials,
-                    piece,
-                    name,
-                    motion
-                        .as_ref()
-                        .map_or(rest, |(_, motion)| motion.source_pose()),
-                );
-                commands.entity(entity).insert(PieceVisual);
-                entity
-            };
-            if let Some((from, motion)) = motion {
-                add_group_face(
-                    &mut commands,
-                    &art,
-                    &mut meshes,
-                    &mut materials,
-                    token,
-                    &from,
-                    true,
-                );
-                commands.entity(token).insert(motion);
-                add_group_face(
-                    &mut commands,
-                    &art,
-                    &mut meshes,
-                    &mut materials,
-                    token,
-                    piece,
-                    false,
-                );
-                continue;
-            }
-            if retained.is_none() {
-                commands
-                    .entity(token)
-                    .insert(status::SpaceTarget(space.id.clone()))
-                    .remove::<Pickable>();
-                if let Some(key) = own_key {
-                    commands
-                        .entity(token)
-                        .insert((
-                            OwnPiece {
-                                kind: piece.kind,
-                                key: key.clone(),
-                                base: top,
-                            },
-                            Control {
-                                name: format!("own-piece:{key}"),
-                                choice: false,
-                                action: Action::Piece(key),
-                            },
-                        ))
-                        .observe(click);
-                }
-            }
-            let old = retained.map(|(_, old)| old);
-            let badge = match (count, old.and_then(|old| old.roundel)) {
-                (0, badge) => {
-                    if let Some(badge) = badge {
-                        commands.entity(badge).despawn();
-                    }
-                    None
-                }
-                (_, Some(badge)) => {
-                    for digit in roundels.get(badge).into_iter().flatten() {
-                        commands.entity(*digit).insert(Text::new(count.to_string()));
-                    }
-                    Some(badge)
-                }
-                (_, None) => {
-                    if let Some(material) = old.and_then(|old| old.hidden_material.clone()) {
-                        commands.entity(token).insert((PieceVisual, material));
-                    }
+                if let Some((from, motion)) = motion {
+                    add_group_face(
+                        &mut commands,
+                        &art,
+                        &mut meshes,
+                        &mut materials,
+                        token,
+                        &from,
+                        true,
+                    );
+                    commands.entity(token).insert(motion);
                     add_group_face(
                         &mut commands,
                         &art,
@@ -1020,25 +980,81 @@ fn sync_pieces(
                         piece,
                         false,
                     );
-                    let reach = roundel::side_reach(piece.kind, base.y > top);
-                    Some(roundel::spawn(
-                        &mut commands,
-                        &art,
-                        &space.id,
-                        count.to_string(),
-                        token,
-                        Vec3::new(reach, -height - (base.y - top) / scale + 0.025, 0.),
-                    ))
+                    continue;
                 }
-            };
-            commands.entity(token).insert(RestingPiece {
-                count,
-                owned,
-                roundel: badge,
-                hidden_material: None,
-            });
-            if awaiting_arrival {
-                commands.entity(token).queue(hide_resting_piece);
+                if retained.is_none() {
+                    commands
+                        .entity(token)
+                        .insert(status::SpaceTarget(space.id.clone()))
+                        .remove::<Pickable>();
+                    if let Some(key) = holder_key {
+                        commands.entity(token).insert(cash::HolderPiece(key));
+                    }
+                    if let Some(key) = own_key {
+                        commands
+                            .entity(token)
+                            .insert((
+                                OwnPiece {
+                                    kind: piece.kind,
+                                    key: key.clone(),
+                                    base: top,
+                                },
+                                Control {
+                                    name: format!("own-piece:{key}"),
+                                    choice: false,
+                                    action: Action::Piece(key),
+                                },
+                            ))
+                            .observe(click);
+                    }
+                }
+                let old = retained.map(|(_, old)| old);
+                let badge = match (count, old.and_then(|old| old.roundel)) {
+                    (0, badge) => {
+                        if let Some(badge) = badge {
+                            commands.entity(badge).despawn();
+                        }
+                        None
+                    }
+                    (_, Some(badge)) => {
+                        for digit in roundels.get(badge).into_iter().flatten() {
+                            commands.entity(*digit).insert(Text::new(count.to_string()));
+                        }
+                        Some(badge)
+                    }
+                    (_, None) => {
+                        if let Some(material) = old.and_then(|old| old.hidden_material.clone()) {
+                            commands.entity(token).insert((PieceVisual, material));
+                        }
+                        add_group_face(
+                            &mut commands,
+                            &art,
+                            &mut meshes,
+                            &mut materials,
+                            token,
+                            piece,
+                            false,
+                        );
+                        let reach = roundel::side_reach(piece.kind, base.y > top);
+                        Some(roundel::spawn(
+                            &mut commands,
+                            &art,
+                            &space.id,
+                            count.to_string(),
+                            token,
+                            Vec3::new(reach, -height - (base.y - top) / scale + 0.025, 0.),
+                        ))
+                    }
+                };
+                commands.entity(token).insert(RestingPiece {
+                    count,
+                    owned,
+                    roundel: badge,
+                    hidden_material: None,
+                });
+                if awaiting_arrival {
+                    commands.entity(token).queue(hide_resting_piece);
+                }
             }
         }
         #[cfg(feature = "occupancy-review")]
@@ -1095,42 +1111,6 @@ impl Counts {
     }
 }
 
-/// Bind each spawned bell's glTF player to the loop and pose it from the shared
-/// clock. A token respawned by a state change keeps its place in the loop, and the
-/// development seat's manual clock drives it exactly like desktop time.
-fn animate_terror(
-    mut commands: Commands,
-    time: Res<Time>,
-    terror: Res<TerrorLoop>,
-    clips: Res<Assets<AnimationClip>>,
-    tokens: Query<(&TerrorToken, &status::SpaceTarget)>,
-    parents: Query<&ChildOf>,
-    mut players: Query<(Entity, &mut AnimationPlayer, Has<TerrorPlayer>)>,
-) {
-    let Some(length) = clips.get(&terror.clip).map(AnimationClip::duration) else {
-        return;
-    };
-    for (entity, mut player, bound) in &mut players {
-        let Some((token, space)) = parents
-            .iter_ancestors(entity)
-            .find_map(|ancestor| tokens.get(ancestor).ok())
-        else {
-            continue;
-        };
-        if !bound {
-            commands.entity(entity).insert((
-                AnimationGraphHandle(terror.graph.clone()),
-                TerrorPlayer(space.0.clone()),
-            ));
-            player.play(terror.node).pause();
-        }
-        let seek = (time.elapsed_secs_f64() + token.phase * f64::from(length))
-            .rem_euclid(f64::from(length));
-        if let Some(active) = player.animation_mut(terror.node) {
-            active.set_seek_time(seek as f32);
-        }
-    }
-}
 fn animate_water(
     time: Res<Time>,
     water: Option<ResMut<Water>>,
@@ -1161,17 +1141,21 @@ fn admit(
     ready: Res<RenderReady>,
     mut ui: ResMut<Interface>,
     die: Res<die::DieArt>,
+    terror_loop: Res<gltf_loop::GltfLoop<TerrorToken>>,
+    cash_loop: Res<gltf_loop::GltfLoop<cash::Wad>>,
 ) {
     if play.error.is_some() || play.admitted() {
         return;
     }
-    let clip_ids: Vec<bevy::asset::UntypedAssetId> = std::iter::once(&art.terror_clip)
+    let clip_ids: Vec<bevy::asset::UntypedAssetId> = [&terror_loop.clip, &cash_loop.clip]
+        .into_iter()
         .chain(&die.clips)
         .map(|clip| clip.id().untyped())
         .collect();
     let required: Vec<bevy::asset::UntypedAssetId> = [
         art.scene.id().untyped(),
         art.terror.id().untyped(),
+        art.cash.id().untyped(),
         die.die.id().untyped(),
         die.tray.id().untyped(),
     ]
@@ -1546,10 +1530,12 @@ fn submit(
     name: &str,
 ) -> Result<Observation, crate::save::Submit> {
     let previous = play.game().observe();
+    let previous_game = play.game();
     let session = play.session.as_mut().unwrap();
     let reply = session.submit(owner, rev, name)?;
     let after = session.observe();
     ui.marker_travel.committed(&previous, &after);
+    ui.cash.committed(&previous_game, session.game());
     if let Some(trips) = force_travel::committed(&previous, &after) {
         ui.force_travel = Some(trips);
     }

@@ -40,7 +40,7 @@ Terror's spaces are chosen on the map, and only there: Santiago and Oriente are 
 - **Choosing a space with the keyboard:** Tab past the panel's controls reaches the selectable spaces, then the blocked ones, then the unpayable ones, each focused space showing its tag. Enter or Space opens its popover, or closes it, as a click does. Tab then reaches the popover's rows and its button: Enter on a row shows its preview, and Enter on the button commits. Escape closes the popover and returns to its space.
 - **Unavailable targets:** a target 26July cannot act on now, but an in-task action would allow, is marked blocked on the map, and its popover gives the reason and those remedies: "Request a Resource transfer", and for Santiago "Kidnap here first" while Kidnap would take at least 1 Resource. A target already resolved, or lost to removal, has none: the map veils the space when nothing else is offered there, and a resolved one stays in the panel's list with what it paid. While Santiago's Terror is owed, End Terror says so, and Santiago's popover names it.
 - **Each Terror** costs 1 Resource, activates one Underground Guerrilla, places a Terror marker and shifts toward Active Opposition. Santiago and Oriente can each resolve once, in either order you can afford.
-- **End Terror** records Operation Only without Kidnap, which shows Directorio's Pass and Limited Operation. With Kidnap it records Operation with Special Activity and opens Directorio's options, including the Event (R 2.3.4, 5.2). Ending with no space resolved is allowed ([local policy](local-rule-policies.md#zero-space-operation-only)).
+- **End Terror** records Operation Only without Kidnap, which shows Directorio's Pass and Limited Operation. With Kidnap it records Operation + Special Activity and opens Directorio's options, including the Event (R 2.3.4, 5.2). Ending with no space resolved is allowed ([local policy](local-rule-policies.md#zero-space-operation-only)).
 - The [BRIEFING ribbon](../art/atlas/CHOICE.md) on the panel's top edge reopens the Terror and Kidnap briefings.
 
 ## Inspecting the handoff to Directorio
@@ -138,7 +138,7 @@ Pin **Pass** to preview the balance after gaining 1 Resource, up to 49, and see 
 
 After Government Passes, choose **Construct · Operation Only**. After Government finishes Assault, choose **Limited Operation · Construct**. Click a marked city or province, or reach it with Tab and press Enter. Select **Open 1 closed Casino** or **Place 1 closed Casino** when offered, then use the **Pay 5** button. Check the payment and Casino counts before committing. The preview explains when the other plan is unavailable.
 
-The panel shows the remaining balance and records each payment in order. In Operation Only, select another unpaid space or choose **Finish Construct**, [including with zero payments](local-rule-policies.md#zero-space-syndicate-construct-on-card-18). Government stays Eligible. In Limited Construct, pay in one space, then choose **Finish Construct**. Government becomes Ineligible. **Back to the action choice** is available before the first committed effect in Limited Construct.
+The panel shows the remaining balance and records each payment in order. In Operation Only, select another unpaid space or choose **Finish Construct**, [including with zero payments](local-rule-policies.md#zero-space-syndicate-construct-on-cards-18-and-20). Government stays Eligible. In Limited Construct, pay in one space, then choose **Finish Construct**. Government becomes Ineligible. **Back to the action choice** is available before the first committed effect in Limited Construct.
 
 Finishing makes Syndicate Ineligible for card 19. A restarted game restores the paid spaces, balance and remaining choices.
 
@@ -180,7 +180,28 @@ A refusal, such as **Remove** before the selection is complete, stays on its sli
 
 While the Event is open, 26July is executing it, so the panel also offers **26July · Remove own pieces** and **26July · Resource transfer** (R 1.4.1, 1.5.1). Removing its own Guerrillas returns them to 26July's Available Forces and does not count toward the Event's return. If it changes which spaces have the most Guerrillas, the removal's preview says so, and after **Done** the map, the quota and the popover's rows follow the new board. A transfer request goes to its giver, who authorizes or declines; 26July then continues the Event from the balances left. Transfers close when the Event's return is committed.
 
-The panel then records the return and shows Syndicate as 2nd Eligible, with Pass and an Operation with or without a Special Activity for inspection. This build ends at that decision. Restarting during the Event or after it resumes the same position.
+The panel then records the return and shows Syndicate as 2nd Eligible. Restarting during the Event or after it resumes the same position.
+
+### Syndicate's Pass or Construct on card 20
+
+Syndicate may Pass, Construct without a Special Activity, or Construct with Profit. As 2nd Eligible after 26July's Event, its Construct is recorded in the Operation + Special Activity box either way ([local policy](local-rule-policies.md#the-operation--special-activity-box-on-card-20)). Rally, March, Terror, Muscle and Bribe have inspection briefings only.
+
+Pin **Pass** to see the gain, 1 Resource up to 49, then select its confirmation. Syndicate stays Eligible, its cylinder goes to the Pass box, and Government becomes 2nd Eligible with its options for inspection. This build ends at Government's decision.
+
+Pin **Construct · without a Special Activity** and select its confirmation to open Construct. It works as card 18's Operation Only Construct: the map highlights every City and Province that Government or Syndicate controls, each space's popover offers placing a closed Casino or opening one at Pay 5, and the preview says that a closed Casino counts for neither Control nor Syndicate's open Casinos. Each space is paid once, and **Resource transfer** and **Manage own pieces** stay available. Choose **Finish Construct** when done, [including with zero payments](local-rule-policies.md#zero-space-syndicate-construct-on-cards-18-and-20).
+
+Pin **Construct · with Profit** instead to Construct with Profit. The panel then also offers **Use Profit**, before the first paid space, between spaces or after the last (R 4.1). It opens Profit mode and pauses Construct until Profit is committed or left. Profit takes one side or the other (R 4.5.1), and the panel's switch states each side's reach: **Place Cash · N spaces** and **Close · up to +X**. Profit mode opens on Place Cash where it can place Cash, else on Close. Switching sides clears the other side's selection.
+
+- **Place Cash:** the map highlights each space with an open Casino where Profit can place Cash, and tags each other open-Casino space with its reason, such as "Pinar del Río: no Guerrilla or cube". A highlighted space's popover lists one row per Guerrilla or cube group there, naming the faction that would own the Cash. Its button selects that piece. Choosing another piece in the same space replaces the selection. Select one or two spaces, then commit **Profit · Place N Cash**.
+- **Close:** each open Casino and each Syndicate Cash on the map carries a **+3** tag. A click on a tag adds it to the selection or drops it. Commit **Profit · Close N Casinos (+X)**: the chosen Casinos close and the chosen Cash returns to Available, for +3 Resources each, to at most 49.
+- The panel lists the selection, each item removable by its row, and the outcome: who would hold each Cash and Cash Available, or Syndicate's Resources (with the cap when it applies), open Casinos, Control and standings that would change. The commit applies the whole selection at one moment, and Profit is used for this action. **Leave Profit mode · nothing done** returns to Construct with Profit still unused.
+- The keyboard reaches the same spaces, rows, tags and controls with Tab and Enter.
+
+In **Manage own pieces**, the popover of a Syndicate group holding Cash offers its pieces holding none, if any, and the Guerrilla holding the Cash. Returning that Guerrilla names where its Cash goes (R 4.5.2): every other Guerrilla or cube in the space, of any faction, each naming who would own the Cash, and **Remove the Cash to Available**. It warns when no Syndicate Guerrilla would stay, since a transfer then gives the Cash away. Choose a row to see its preview, then **Remove**: the piece returns and its Cash moves at one moment. **Transfer Cash**, moving Cash otherwise, is listed for inspection only ([local policy](local-rule-policies.md#voluntary-cash-transfers)).
+
+Profit needs Construct in at least one space (R 4.1): after Profit commits, **Finish Construct** waits for a paid space ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)). Closing a Casino can take Control away from Syndicate, and Construct then refuses that space with the reason.
+
+Finishing ends card 20. The panel shows the result and Eligibility for card 21: 26July and Syndicate are Ineligible, Directorio and Government Eligible. *Fangio* stays in preview, and this build offers no card turn. Restarting during Construct or after it resumes the same position.
 
 ## Handing a faction to an agent
 

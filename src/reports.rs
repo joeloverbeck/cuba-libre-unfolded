@@ -59,6 +59,10 @@ pub struct Report {
     pub role: &'static str,
     /// The Sequence of Play box the action is recorded in, once it is.
     pub recorded: Option<&'static str>,
+    /// Construct's name on this card, from the rules state: "Limited Construct" after
+    /// Government's Operation Only on card 18, otherwise "Construct" (R 2.3.4–5).
+    #[serde(skip)]
+    pub construct: &'static str,
     /// The revision it starts after, where the previous report ended.
     pub from_revision: u64,
     pub to_revision: u64,
@@ -133,6 +137,10 @@ impl Reports {
     ) {
         let mut moment = Moment::of(seen, reply);
         moment.withdrawn_rally_request = action == crate::game::WITHDRAW_RALLY_REQUEST;
+        moment.returned_cash = self
+            .moments
+            .last()
+            .and_then(|before| crate::game::returned_cash(&before.spaces, action));
         self.moments.push(moment);
     }
 
@@ -183,6 +191,15 @@ impl Reports {
     }
 }
 
+/// A committed Profit, as a report reads it.
+#[derive(Clone, Debug)]
+struct CommittedProfit {
+    /// The spaces it acted in, by id, in map order.
+    spaces: Vec<String>,
+    /// Each item as the authority states it.
+    lines: Vec<String>,
+}
+
 /// What a report reads of one committed position.
 #[derive(Clone, Debug)]
 struct Moment {
@@ -207,6 +224,8 @@ struct Moment {
     standings: Vec<Standing>,
     transfer: Option<Transfer>,
     withdrawn_rally_request: bool,
+    /// Where the Cash of a holder this decision returned went (R 4.5.2).
+    returned_cash: Option<crate::ReturnedCash>,
     removal: Option<Removal>,
     /// Where Kidnap could be rolled.
     kidnap_space: Option<String>,
@@ -216,6 +235,9 @@ struct Moment {
     construct_paid: Vec<ConstructResolution>,
     construct_funding: Option<ConstructFunding>,
     construct_reply: Option<ConstructFundingReply>,
+    /// This action's committed Profit (R 4.5.1–4.5.2).
+    profit: Option<CommittedProfit>,
+    cash_available: u8,
 }
 
 impl Moment {
@@ -225,10 +247,7 @@ impl Moment {
             seen.event_executor
         } else if seen.executing.is_some() {
             seen.executing
-        } else if seen.card_18_complete()
-            || seen.card_19_complete()
-            || seen.choices.iter().any(Choice::turns_the_card)
-        {
+        } else if seen.card_complete() || seen.choices.iter().any(Choice::turns_the_card) {
             None
         } else {
             Some(seen.owner)
@@ -254,6 +273,7 @@ impl Moment {
             standings: seen.standings.clone(),
             transfer: seen.transfer.clone(),
             withdrawn_rally_request: false,
+            returned_cash: None,
             removal: seen.removal.clone(),
             kidnap_space: seen.kidnap_stakes.as_ref().map(|s| s.space.clone()),
             kidnap: seen.kidnap.clone(),
@@ -262,6 +282,24 @@ impl Moment {
             construct_paid: seen.construct_paid.clone(),
             construct_funding: seen.construct_funding.clone(),
             construct_reply,
+            profit: seen
+                .profit
+                .as_ref()
+                .filter(|profit| profit.committed)
+                .map(|profit| {
+                    let mut spaces: Vec<String> = profit
+                        .placements
+                        .iter()
+                        .map(|p| p.space.clone())
+                        .chain(profit.closings.iter().map(|c| c.space.clone()))
+                        .collect();
+                    spaces.dedup();
+                    CommittedProfit {
+                        spaces,
+                        lines: profit.record.clone(),
+                    }
+                }),
+            cash_available: seen.cash_available,
         }
     }
 
@@ -302,7 +340,11 @@ impl Moment {
                 if self.executing == Some(faction)
                     || matches!(
                         self.eligibility.syndicate_box,
-                        Some(SequenceBox::OperationOnly | SequenceBox::LimitedOperation)
+                        Some(
+                            SequenceBox::OperationOnly
+                                | SequenceBox::LimitedOperation
+                                | SequenceBox::OperationWithSpecialActivity
+                        )
                     ) =>
             {
                 Action::Construct
@@ -376,6 +418,9 @@ enum Item {
         faction: Faction,
         /// A space and a group that left it.
         groups: Vec<(String, Group)>,
+        /// Where each returned holder's Cash went, then the Cash Available before and
+        /// after, when it changed (R 4.5.2).
+        cash: Vec<String>,
     },
     ManagedCasinos {
         space: String,
@@ -410,6 +455,15 @@ enum Item {
         balance: Balance,
         plan: ConstructPlan,
         effects: CasinoEffects,
+    },
+    /// Profit's committed result: the spaces it acted in, each Cash placed with its
+    /// holder and owner or each Casino closed and Cash removed, the Cash Available and
+    /// Syndicate's Resources before and after (R 4.5.1–4.5.2).
+    Profit {
+        spaces: Vec<String>,
+        lines: Vec<String>,
+        available: (u8, u8),
+        resources: Balance,
     },
     Shaded {
         /// A space and the Guerrillas Activated there.
@@ -518,12 +572,20 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
             "2nd Eligible"
         },
         recorded: recorded(last, faction),
+        construct: first.eligibility.construct_name(),
         from_revision: first.revision,
         to_revision: last.revision,
         continues,
         complete,
         spaces: spaces(&items),
-        headline: words::headline(faction, action, first_eligible, again, complete, &items),
+        headline: words::headline(
+            faction,
+            action,
+            first.eligibility.construct_name(),
+            again,
+            complete,
+            &items,
+        ),
         summary,
         articles: words::articles(faction, action, &items),
         standings: standings(first, last),
@@ -531,15 +593,25 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
     })
 }
 
+/// Card 20's 2nd Eligible record: the rules name no box for it, so the glossary's name
+/// with its local-policy label.
+pub const CARD_20_BOX: &str = "Operation + Special Activity (local policy)";
+
 /// The record of `faction`'s action on the Sequence of Play.
 fn recorded(at: &Moment, faction: Faction) -> Option<&'static str> {
-    match faction {
+    let record = match faction {
         Faction::M26 => at.eligibility.m26_box,
         Faction::Government => at.eligibility.government_box,
         Faction::Syndicate => at.eligibility.syndicate_box,
         _ => None,
-    }
-    .map(|recorded| recorded.name())
+    }?;
+    Some(
+        if at.card == 20 && record == crate::SequenceBox::OperationWithSpecialActivity {
+            CARD_20_BOX
+        } else {
+            record.name()
+        },
+    )
 }
 
 fn standings(first: &Moment, last: &Moment) -> Vec<Row> {
@@ -636,6 +708,16 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             balance: balance(before, after, Faction::Syndicate),
             plan: paid.plan,
             effects: CasinoEffects::between(before, after, was, is),
+        });
+    }
+    if before.profit.is_none()
+        && let Some(CommittedProfit { spaces, lines }) = &after.profit
+    {
+        items.push(Item::Profit {
+            spaces: spaces.iter().map(|space| name(space)).collect(),
+            lines: lines.clone(),
+            available: (before.cash_available, after.cash_available),
+            resources: balance(before, after, Faction::Syndicate),
         });
     }
     if let (None, Some(flips)) = (before.flips(), after.flips()) {
@@ -901,6 +983,7 @@ fn removed(before: &Moment, after: &Moment, faction: Faction, items: &mut Vec<It
                 items.push(Item::Removed {
                     faction,
                     groups: vec![],
+                    cash: vec![],
                 });
                 items.len() - 1
             });
@@ -913,6 +996,19 @@ fn removed(before: &Moment, after: &Moment, faction: Faction, items: &mut Vec<It
                 Some((_, known)) => known.count += group.count,
                 None => groups.push((is.name.clone(), group)),
             }
+        }
+    }
+    if let Some(returned) = &after.returned_cash
+        && let Some(Item::Removed { cash, .. }) = items
+            .iter_mut()
+            .find(|item| matches!(item, Item::Removed { faction: f, .. } if *f == faction))
+    {
+        cash.push(words::returned_cash(returned));
+        if before.cash_available != after.cash_available {
+            cash.push(format!(
+                "Cash Available {} → {}.",
+                before.cash_available, after.cash_available
+            ));
         }
     }
 }
@@ -932,6 +1028,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             Item::TwelveReturn { space, .. } => space.iter().collect(),
             Item::Removed { groups, .. } => groups.iter().map(|(space, _)| space).collect(),
             Item::Shaded { flips } => flips.iter().map(|(space, _)| space).collect(),
+            Item::Profit { spaces, .. } => spaces.iter().collect(),
             Item::WentBack { .. }
             | Item::Pass(_)
             | Item::DeclinedPlacement(_)

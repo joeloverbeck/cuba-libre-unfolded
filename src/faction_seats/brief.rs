@@ -4,7 +4,7 @@
 //! advice, and tells nothing that the faction may not know.
 
 use super::view::{RULES, Rules};
-use crate::{Faction, Group, Kind, Observation, Played, Standing, State};
+use crate::{Faction, Group, HeldCash, Kind, Observation, Played, Standing, State};
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -28,8 +28,20 @@ pub struct Brief {
     pub special_activities: Vec<Action>,
     /// What a faction may do beside its actions: transfers, and removing its own pieces.
     pub dealings: &'static str,
+    /// Where the Cash markers are and whose each is.
+    pub cash: Cash,
     pub rivals: Vec<Victory>,
 }
+
+/// The Cash markers (R 1.4, 4.5.2): each held one, and how many are Available.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Cash {
+    pub rule: &'static str,
+    pub held: Vec<HeldCash>,
+    pub available: u8,
+}
+
+const CASH: &str = "There are 4 Cash markers. Each is Available or beneath one Guerrilla or cube on the map, of any faction, and moves with it; Bases and Casinos hold none (R 1.4, 4.5.2). The holding piece's faction owns the Cash, and a piece may hold several. If a piece holding Cash is removed, its owner must immediately transfer the Cash to another Guerrilla or cube in the same space, of any faction, or remove it (R 4.5.2). \"holder\" tells apart, from 1, the pieces of one faction, kind and face in a space that hold Cash.";
 
 /// A faction's victory condition and how it stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -113,6 +125,11 @@ impl Brief {
                 })
                 .collect(),
             dealings: DEALINGS,
+            cash: Cash {
+                rule: CASH,
+                held: HeldCash::on(&seen.spaces),
+                available: seen.cash_available,
+            },
             rivals: Faction::ALL
                 .into_iter()
                 .filter(|rival| *rival != faction)
@@ -292,7 +309,7 @@ fn operations(faction: Faction) -> [Operation; 4] {
             (
                 "Construct",
                 "R 3.3.5",
-                "In Cities and Provinces that the Government or the Syndicate Controls: places a closed Casino or opens a closed one. On card 18 after Government Assault, Syndicate may take it as a Limited Operation (R 2.3.5).",
+                "In Cities and Provinces that the Government or the Syndicate Controls: places a closed Casino or opens a closed one. A closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7). On card 18 after Government Assault, Syndicate may take it as a Limited Operation (R 2.3.5); on card 20 after 26July's Event, as an Operation with or without Profit (R 2.3.4, 4.1), recorded in the Operation + Special Activity box (local policy).",
             ),
         ],
     }

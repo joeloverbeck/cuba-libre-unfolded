@@ -6,9 +6,9 @@
 use super::Player;
 use crate::{
     ActionChoice, CardFacts, Choice, ConstructResolution, DeckFacts, Eligibility, EventProgress,
-    EventStatement, Faction, Game, Group, KidnapStakes, Manifesto, MarkerSupply, Next, Observation,
-    Piles, PlayedCard, Preview, Removal, Site, SpaceReason, Standing, Terrain, Transfer,
-    TransferTerms, UsAlliance, reports::Report, save::Proclamation, support_level,
+    EventStatement, Faction, Game, Group, HeldCash, KidnapStakes, Manifesto, MarkerSupply, Next,
+    Observation, Piles, PlayedCard, Preview, Removal, Site, SpaceReason, Standing, Terrain,
+    Transfer, TransferTerms, UsAlliance, reports::Report, save::Proclamation, support_level,
 };
 use serde::Serialize;
 
@@ -140,6 +140,8 @@ pub struct State {
     pub deck: DeckFacts,
     pub aid: u8,
     pub alliance: UsAlliance,
+    /// Every Cash marker a piece holds, with its owner, the holder's faction (R 4.5.2).
+    pub cash: Vec<HeldCash>,
     pub cash_available: u8,
     pub marker_supply: MarkerSupply,
     pub capabilities: Vec<String>,
@@ -266,12 +268,16 @@ impl Decision {
             Some(Transfer::Authorizing { waited: true, .. })
         );
         let mut note = match stands {
+            Stands::BuildEnds if seen.card_20_complete() => format!(
+                "Card 20 has ended: Eligibility is adjusted for card 21 and {} is in preview. This build stops before the card turn, and no faction can act.",
+                seen.cards.preview.title
+            ),
             Stands::BuildEnds if seen.the_twelve.is_some() && seen.owner == faction => {
-                "You are 2nd Eligible after 26July's Event. Inspect the action options. This build stops at your decision."
+                "You are 2nd Eligible after Syndicate's Pass. Inspect the action options. This build stops at your decision."
                     .to_owned()
             }
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
-                "{decider} is 2nd Eligible after 26July's Event. This build stops at that faction's decision."
+                "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
             ),
             Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
                 "You are 1st Eligible. Inspect the action options. This build stops at your decision."
@@ -360,6 +366,7 @@ impl State {
             deck: seen.deck.clone(),
             aid: seen.aid,
             alliance: seen.alliance,
+            cash: HeldCash::on(&seen.spaces),
             cash_available: seen.cash_available,
             marker_supply: seen.marker_supply,
             capabilities: seen.capabilities.clone(),

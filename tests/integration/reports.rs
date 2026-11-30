@@ -22,8 +22,8 @@ use crate::{
     longest::{self, CARD_18, HANDOFF},
 };
 use cuba_libre_unfolded::{
-    ActionChoice, Choice, EventOutcome, Faction, Game, Kind, Observation, Space, State, Terrain,
-    Transfer, TransferChoice,
+    ActionChoice, Choice, CloseTarget, EventOutcome, Faction, Game, Kind, Observation, Space,
+    State, Terrain, Transfer, TransferChoice,
     reports::{Action, Article, FromTo, Report, Reports},
     save::Session,
 };
@@ -1429,6 +1429,9 @@ mod reader {
         /// 26July went back, withdrawing its request to this giver if it had one.
         back: Option<Option<Faction>>,
         passed: Option<[i32; 2]>,
+        /// Profit's commit (R 4.5.1): the sentences its selection, seen before the
+        /// commit, calls for; the space of each Casino it closes; Syndicate's gain.
+        profit: Option<(Vec<String>, Vec<String>, i32)>,
     }
 
     fn request(seen: &Observation) -> Option<(Faction, Faction)> {
@@ -1580,6 +1583,93 @@ mod reader {
                             done.unchanged.push(here);
                         }
                     }
+                    ("profit", _) if parts.get(1) == Some(&"commit") => {
+                        let profit = seen.profit.as_ref().unwrap();
+                        let mut lines = vec![];
+                        for placement in &profit.placements {
+                            let here = name(&placement.space);
+                            done.at(&here);
+                            // R 4.5.2: the holder's faction owns the Cash.
+                            let kind = match placement.kind {
+                                Kind::Troops => "Troops",
+                                Kind::Police => "Police",
+                                _ => "Guerrilla",
+                            };
+                            let holder = placement
+                                .holder
+                                .map_or(String::new(), |_| " holding Cash".to_owned());
+                            let nth = match placement.holder {
+                                Some(n @ 2..) => format!(
+                                    "{n}{} ",
+                                    if n == 2 {
+                                        "nd"
+                                    } else if n == 3 {
+                                        "rd"
+                                    } else {
+                                        "th"
+                                    }
+                                ),
+                                _ => String::new(),
+                            };
+                            let owner = placement.faction.name();
+                            lines.push(format!(
+                                "{here}: 1 Cash under {owner}'s {nth}{kind}{holder}, {owner} owns it."
+                            ));
+                        }
+                        // R 4.5.1: each Casino closed and Syndicate Cash removed is +3,
+                        // to at most 49.
+                        let mut closed = vec![];
+                        for item in &profit.closings {
+                            let here = name(&item.space);
+                            done.at(&here);
+                            lines.push(match item.target {
+                                CloseTarget::Casino => {
+                                    closed.push(here.clone());
+                                    format!("{here}: 1 open Casino closed.")
+                                }
+                                CloseTarget::Cash { state, holder } => {
+                                    let face = if state == State::Active { "Active" } else { "Underground" };
+                                    let nth = match holder {
+                                        1 => String::new(),
+                                        2 => "2nd ".into(),
+                                        3 => "3rd ".into(),
+                                        n => format!("{n}th "),
+                                    };
+                                    let holding = if holder == 1 { "" } else { " holding Cash" };
+                                    format!(
+                                        "{here}: 1 Syndicate Cash removed from its {nth}{face} Guerrilla{holding}, to Available."
+                                    )
+                                }
+                            });
+                        }
+                        let syndicate = i32::from(seen.resources[Faction::Syndicate.index()]);
+                        let gain = (3 * profit.closings.len() as i32).min(49 - syndicate);
+                        if gain > 0 {
+                            lines.push(format!(
+                                "Syndicate gains {}, {syndicate} → {}.",
+                                resources(gain),
+                                syndicate + gain
+                            ));
+                        }
+                        let cash = profit.placements.len() as i32
+                            - profit
+                                .closings
+                                .iter()
+                                .filter(|i| i.target != CloseTarget::Casino)
+                                .count() as i32;
+                        if cash != 0 {
+                            lines.push(format!(
+                                "Cash Available {} → {}.",
+                                seen.cash_available,
+                                i32::from(seen.cash_available) - cash
+                            ));
+                        }
+                        assert_eq!(
+                            i32::from(seen.cash_available) - i32::from(next.cash_available),
+                            cash
+                        );
+                        done.profit = Some((lines, closed, gain));
+                    }
                     ("construct", _) => {
                         let here = name(parts[1]);
                         done.at(&here);
@@ -1687,9 +1777,19 @@ mod reader {
         let (before, after) = (&played.seen[from], &played.seen[to]);
         let decisions = &played.decisions[from..to];
         let card = before.current_card;
-        let syndicate_handoff = played.decisions[..from]
-            .iter()
-            .position(|(_, a)| matches!(a.as_str(), "government:pass" | "end-assault"));
+        // Card 20: Syndicate is 2nd Eligible once 26July's Event has returned its mix.
+        let twelve_resolved = (card == 20)
+            .then(|| {
+                played.decisions[..from]
+                    .iter()
+                    .position(|(_, a)| a.starts_with("the-twelve:remove"))
+            })
+            .flatten();
+        let syndicate_handoff = twelve_resolved.or_else(|| {
+            played.decisions[..from]
+                .iter()
+                .position(|(_, a)| matches!(a.as_str(), "government:pass" | "end-assault"))
+        });
         let placement_decision =
             |action: &str| action == "manifesto:decline" || action.starts_with("manifesto:place:");
         let manifesto_end = played
@@ -1702,8 +1802,10 @@ mod reader {
         let paid_rally = card == 19 && manifesto_end.is_some_and(|end| from >= end);
         let manifesto = card == 19 && !paid_rally;
         // Card 20: 26July is 1st Eligible and only its shaded Event is played.
-        let twelve = card == 20;
-        let executor = if twelve {
+        let twelve = card == 20 && twelve_resolved.is_none();
+        let executor = if twelve_resolved.is_some() {
+            Faction::Syndicate
+        } else if twelve {
             Faction::M26
         } else if paid_rally {
             Faction::Directorio
@@ -1723,7 +1825,20 @@ mod reader {
         let all = || played.decisions[..to].iter().map(|(_, a)| a.as_str());
         let chosen = |upto: usize| -> Option<&str> {
             let seen = &played.seen[upto];
-            let made = |action: &str| played.decisions[..upto].iter().any(|(_, a)| a == action);
+            // Card 20's Syndicate decisions follow card 18's, so look on this card only.
+            let since = if card == 20 {
+                1 + played.decisions[..upto]
+                    .iter()
+                    .rposition(|(_, a)| a == "advance-card")
+                    .unwrap()
+            } else {
+                0
+            };
+            let made = |action: &str| {
+                played.decisions[since..upto]
+                    .iter()
+                    .any(|(_, a)| a == action)
+            };
             match executor {
                 Faction::M26 if twelve => {
                     let card_20 = 1 + played.decisions[..upto]
@@ -1753,7 +1868,7 @@ mod reader {
                 Faction::Syndicate
                     if seen.executing == Some(Faction::Syndicate) || made("end-construct") =>
                 {
-                    Some(if made("government:pass") {
+                    Some(if card == 20 || made("government:pass") {
                         "Construct"
                     } else {
                         "Limited Construct"
@@ -1804,6 +1919,9 @@ mod reader {
             "pass" | "government:pass" | "syndicate:pass" => Some("Pass"),
             "end-terror" if kidnapped => Some("Operation with Special Activity"),
             "end-terror" | "end-assault" => Some("Operation Only"),
+            // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
+            // with a Special Activity if desired.
+            "end-construct" if card == 20 => Some("Operation + Special Activity (local policy)"),
             "end-construct" if all().any(|a| a == "government:pass") => Some("Operation Only"),
             "end-construct" => Some("Limited Operation"),
             _ if manifesto_complete => Some("Event"),
@@ -1823,9 +1941,10 @@ mod reader {
         let role = if !manifesto
             && !twelve
             && (executor == Faction::Directorio
-                || syndicate_handoff
-                    .is_some_and(|index| played.decisions[index].1 == "end-assault"))
-        {
+                || syndicate_handoff.is_some_and(|index| {
+                    played.decisions[index].1 == "end-assault"
+                        || played.decisions[index].1.starts_with("the-twelve:remove")
+                })) {
             "2nd Eligible"
         } else {
             "1st Eligible"
@@ -2083,6 +2202,9 @@ mod reader {
         }
         if done.no_rally.is_some() {
             due.push("The free Rally".into());
+        }
+        if done.profit.is_some() {
+            due.push("Profit".into());
         }
         due
     }
@@ -2345,6 +2467,16 @@ mod reader {
                 }
             }
             return Ok(());
+        }
+        if title == "Profit" {
+            let (lines, closed, gain) = done.profit.as_ref().ok_or("no committed Profit")?;
+            for space in closed {
+                let of = (Faction::Syndicate, Kind::Casino);
+                position.add(space, of.0, of.1, State::Open, -1);
+                position.add(space, of.0, of.1, State::Closed, 1);
+            }
+            position.pay(Faction::Syndicate, -gain);
+            return same("sentences", &article.lines, lines);
         }
         if let Some(held) = scan(title, "Construct in {}") {
             let space = held[0];
@@ -2675,9 +2807,19 @@ mod reader {
         if recorded == Some("Event") {
             eligibility.push("26July recorded the Event.".into());
         } else if let Some(recorded) = recorded
-            && executor != Faction::Syndicate
+            && (executor != Faction::Syndicate || before.current_card == 20)
         {
-            eligibility.push(format!("{} is in the {recorded} box.", executor.name()));
+            eligibility.push(
+                if recorded == "Operation + Special Activity (local policy)" {
+                    // Card 20's box is local policy; the glossary names it.
+                    format!(
+                        "{} is in the Operation + Special Activity box (local policy).",
+                        executor.name()
+                    )
+                } else {
+                    format!("{} is in the {recorded} box.", executor.name())
+                },
+            );
         }
         let mut say = |line: &str| eligibility.push(line.to_owned());
         match (complete, executor, recorded) {
@@ -2725,6 +2867,15 @@ mod reader {
                 ) {
                     say("The Event keeps 26July Ineligible through card 18.");
                 }
+            }
+            // R 2.3.3: Syndicate's Pass hands the 2nd Eligible role to Government.
+            (_, Faction::Syndicate, Some("Pass")) if before.current_card == 20 => {
+                say("Next: Government, 2nd Eligible.");
+            }
+            (_, Faction::Syndicate, _) if before.current_card == 20 => {
+                say(
+                    "Card 21: Government and Directorio Eligible, 26July and Syndicate Ineligible.",
+                );
             }
             (_, Faction::Syndicate, Some("Limited Operation")) => {
                 say(

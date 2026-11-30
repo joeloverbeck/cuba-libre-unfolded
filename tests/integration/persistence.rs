@@ -752,7 +752,7 @@ fn new_sessions_seed_once_from_entropy_while_resume_preserves_the_exact_seed() {
 /// of only the format and the accepted rules source. A restart keeps the consumed
 /// randomness, and the match revision equals the number of decisions.
 #[test]
-fn a_save_holds_its_seed_decisions_and_position_under_format_16() {
+fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("seeded.json");
     // Seed 5 rolls 3 (kidnap.rs's shared RNG cases).
@@ -769,7 +769,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_format_16() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "17", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "18", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -2435,20 +2435,7 @@ fn manifesto_own_removal_recalculates_placement_and_control() {
 
 pub(super) fn open_manifesto(path: &Path) -> Session {
     let mut session = Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap();
-    for action in [
-        "terror",
-        "kidnap",
-        "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
-        "event:shaded",
-        "resolve-shaded",
-        "advance-card",
-        "government:pass",
-        "syndicate:pass",
-        "advance-card",
-        "m26:event",
-    ] {
+    for action in &HAVANA_TIE_DECISIONS[..12] {
         act(&mut session, action);
     }
     session
@@ -3608,24 +3595,67 @@ fn the_twelve_distinguishes_an_oriente_terror_space_from_ambush_and_kidnap() {
 /// Syndicate's two Manifesto Guerrillas join Directorio's two in Havana.
 pub(super) fn havana_tie(path: &Path) -> Session {
     let mut session = open_manifesto(path);
-    for action in [
-        "manifesto:decline",
-        "manifesto:place:camaguey-province:guerrilla-base",
-        "manifesto:place:havana:guerrilla-guerrilla",
-        "manifesto:decline",
-        "directorio:rally",
-        "paid-rally:camaguey-province:place:2",
-        "paid-rally:finish",
-        "advance-card",
-    ] {
+    for action in &HAVANA_TIE_DECISIONS[12..] {
         act(&mut session, action);
     }
     session
 }
 
+/// The decisions [`havana_tie`] plays, the first 12 of them [`open_manifesto`]'s, also
+/// for a test that plays them on a `Game`.
+pub(super) const HAVANA_TIE_DECISIONS: [&str; 20] = [
+    "terror",
+    "kidnap",
+    "kidnap:roll",
+    "terror:santiago",
+    "end-terror",
+    "event:shaded",
+    "resolve-shaded",
+    "advance-card",
+    "government:pass",
+    "syndicate:pass",
+    "advance-card",
+    "m26:event",
+    "manifesto:decline",
+    "manifesto:place:camaguey-province:guerrilla-base",
+    "manifesto:place:havana:guerrilla-guerrilla",
+    "manifesto:decline",
+    "directorio:rally",
+    "paid-rally:camaguey-province:place:2",
+    "paid-rally:finish",
+    "advance-card",
+];
+
 pub(super) const SPLIT: &str =
     "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
+/// After [`havana_tie`], the played holder route (spec #343): The Twelve returns `mix`,
+/// Syndicate pays for Las Villas, places Profit's Cash under its Guerrilla in Havana,
+/// then manages its own pieces.
+pub(super) fn holder_route(mix: &str) -> [&str; 8] {
+    [
+        "event:shaded",
+        mix,
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:syndicate:underground",
+        "profit:commit",
+        "remove",
+    ]
+}
 pub(super) const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
+/// Syndicate's options as 2nd Eligible after The Twelve (#344), with Construct with
+/// Profit in Profit's place (#346).
+pub(super) const SYNDICATE_CARD_20: [&str; 8] = [
+    "syndicate:pass",
+    "syndicate:rally",
+    "syndicate:march",
+    "syndicate:terror",
+    "syndicate:construct",
+    "syndicate:construct-profit",
+    "syndicate:muscle",
+    "syndicate:bribe",
+];
 
 pub(super) fn guerrillas_of(
     view: &cuba_libre_unfolded::Observation,
@@ -3833,8 +3863,8 @@ fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
             .as_deref(),
         Some("havana")
     );
-    // Syndicate's 2nd Eligible decision, for inspection; card 20 Eligibility waits
-    // for its adjustment.
+    // Syndicate's 2nd Eligible decision (#344); card 20 Eligibility waits for its
+    // adjustment.
     assert_eq!(after.owner, Syndicate);
     assert_eq!(after.executing, None);
     assert_eq!(after.eligibility.eligible, opening.eligibility.eligible);
@@ -3846,19 +3876,15 @@ fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
     assert_eq!(after.next.as_ref().unwrap().faction, Syndicate);
     assert_eq!(
         after.choices.iter().map(|c| c.action()).collect::<Vec<_>>(),
-        [
-            "syndicate:pass",
-            "syndicate:operation",
-            "syndicate:operation-special"
-        ]
+        SYNDICATE_CARD_20
     );
-    assert!(
-        after
-            .choices
-            .iter()
-            .all(|c| !c.supported && c.owner == Syndicate)
-    );
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
+    assert!(after.choices.iter().all(|c| c.owner == Syndicate
+        && c.supported
+            == matches!(
+                c.action(),
+                "syndicate:pass" | "syndicate:construct" | "syndicate:construct-profit"
+            )));
+    assert_eq!(Stands::of(session.game()), Stands::Open);
     let report = session.reports().into_iter().last().unwrap();
     assert_eq!((report.faction, report.action), (M26, Action::EventShaded));
     assert!(report.complete);
@@ -4451,11 +4477,7 @@ fn the_twelve_resolves_at_zero_after_26july_returns_the_last_guerrillas() {
     assert_eq!(after.next.as_ref().unwrap().faction, Syndicate);
     assert_eq!(
         after.choices.iter().map(|c| c.action()).collect::<Vec<_>>(),
-        [
-            "syndicate:pass",
-            "syndicate:operation",
-            "syndicate:operation-special"
-        ]
+        SYNDICATE_CARD_20
     );
     let report = session.reports().into_iter().last().unwrap();
     assert_eq!((report.faction, report.action), (M26, Action::EventShaded));

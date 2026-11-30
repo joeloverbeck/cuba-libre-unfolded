@@ -32,6 +32,7 @@ use crate::{
 use bevy::ui::FlexWrap;
 
 mod casino;
+mod holder;
 mod paid_rally;
 mod the_twelve;
 use bevy::ui::widget::NodeImageMode;
@@ -243,6 +244,7 @@ impl Popover {
             self.piece = Some((key.into(), revision));
             self.quantity = 1;
         }
+        self.selected = None;
     }
     /// The stepper moves between one piece and the group's preview limit. Casinos
     /// can preview any quantity in the stack; other groups stop at the legal maximum.
@@ -251,6 +253,8 @@ impl Popover {
             self.quantity = (i16::from(self.quantity) + i16::from(delta))
                 .clamp(1, i16::from(quantity_limit(target).max(1)))
                 as u8;
+            // Another quantity is another return: its Cash rows are chosen afresh.
+            self.selected = None;
         }
     }
     /// Cancel: closes the piece popover; nothing is decided.
@@ -308,6 +312,9 @@ pub(super) enum CardKind {
     PaidRally,
     /// A removable 26July group in removal mode (A-P5, A-P7).
     Piece,
+    /// A Syndicate group holding Cash in removal mode (#348): a row for its pieces
+    /// holding none and, for each holder, its return and its Cash's destinations.
+    HolderReturn,
     OpenCasino,
     ClosedCasino,
     /// The protected Guerrilla's hover tag (A-P6).
@@ -419,8 +426,25 @@ fn assault(view: &Observation) -> bool {
     view.current_card == 18 && view.executing == Some(Faction::Government)
 }
 
+/// Whether The Twelve's shaded Event is open; after it, card 20's Construct uses the
+/// established space popover.
+fn twelve_open(view: &Observation) -> bool {
+    view.the_twelve
+        .as_ref()
+        .is_some_and(|event| event.removal.is_none())
+}
+
+/// Whether Profit mode is open (#346): a space's popover lists who can hold the Cash.
+fn profit_mode(view: &Observation) -> bool {
+    view.profit.as_ref().is_some_and(|profit| profit.mode)
+}
+
+const PROFIT_FOOTER: &str = "Chosen here; commit Profit in the panel.";
+
+/// Whether Syndicate executes Construct, on card 18 or card 20: the one Operation this
+/// build plays for it.
 fn construct(view: &Observation) -> bool {
-    view.current_card == 18 && view.executing == Some(Faction::Syndicate)
+    view.executing == Some(Faction::Syndicate)
 }
 
 /// An Assault plan's preview (#169), from the authority: the capacity arithmetic,
@@ -648,7 +672,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     if view.paid_rally.is_some() {
         return paid_rally::content(view, place, &here, selected);
     }
-    if view.the_twelve.is_some() {
+    if twelve_open(view) {
         return the_twelve::content(view, place, &here, selected);
     }
     let chosen = selected
@@ -656,10 +680,25 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         .or_else(|| here.iter().find(|c| c.supported))
         .map(|c| c.id.clone());
     let assault = assault(view);
-    let construct = construct(view);
+    let profit = profit_mode(view);
+    let construct = construct(view) && !profit;
     let manifesto = view.manifesto.as_ref().and_then(|event| event.pending());
+    // Profit's holder rows, as the authority lists them (B+, from A).
+    let holder = |choice: &Choice| {
+        view.profit
+            .as_ref()?
+            .holders
+            .iter()
+            .find(|row| row.action == choice.action())
+    };
     let head = |choice: &Choice| -> (String, String) {
-        if assault {
+        if profit {
+            // A holder row names the piece and who would own the Cash.
+            let owner = holder(choice).map_or(String::new(), |row| {
+                format!("{} owns it", row.placement.faction.name())
+            });
+            (choice.label.clone(), owner)
+        } else if assault {
             // The plan's own label: the factions targeted and a short capacity's
             // split, or "Removes nothing".
             (choice.label.clone(), "Assault".into())
@@ -702,7 +741,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             remedies: vec![],
             no_remedy: None,
             button: is_chosen.then(|| {
-                if assault {
+                if profit {
+                    format!("Choose · {}", choice.label)
+                } else if assault {
                     pay(choice)
                 } else if construct {
                     format!("Pay {} · {}", crate::CONSTRUCT_COST, choice.label)
@@ -756,16 +797,26 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         .filter(|c| c.remedies.is_empty())
     {
         let (head, _) = head(choice);
-        // A Terror already resolved here is history, not a missing requirement.
-        let done = choice.action().starts_with("terror:")
-            && view.resolved.iter().any(|r| r.space == space);
+        // A Terror already resolved here is history, not a missing requirement; so is
+        // the piece already chosen for Profit.
+        let selected = profit && holder(choice).is_some_and(|row| row.selected);
+        let done = selected
+            || (choice.action().starts_with("terror:")
+                && view.resolved.iter().any(|r| r.space == space));
         rows.push(Row {
             choice: Some(choice.id.clone()),
             owner: choice.owner,
             mark: if done { Mark::Done } else { Mark::Unavailable },
             chosen: false,
             head: head.replace(" · from Government", ""),
-            kind: if done { "done" } else { "unavailable" }.into(),
+            kind: if selected {
+                "selected"
+            } else if done {
+                "done"
+            } else {
+                "unavailable"
+            }
+            .into(),
             lines: vec![(Tone::Plain, reason(&choice.explanation))],
             remedies: vec![],
             no_remedy: (!done).then(|| NO_REMEDY.into()),
@@ -803,7 +854,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     }
     let terrain = super::status::kind(place.terrain);
     let m26 = view.resources[Faction::M26.index()];
-    let mut subtitle = if assault {
+    let mut subtitle = if profit {
+        "Profit · who holds the Cash".to_owned()
+    } else if assault {
         format!(
             "{terrain} · Government executing Assault · Government has {}",
             plural(view.resources[Faction::Government.index()], "Resource")
@@ -836,7 +889,11 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         rows,
         stepper: None,
         cancel: false,
-        footer: FOOTER.into(),
+        footer: if profit {
+            PROFIT_FOOTER.into()
+        } else {
+            FOOTER.into()
+        },
         rally: None,
         twelve: None,
     })
@@ -909,7 +966,8 @@ pub(super) fn pieces_focusable(
         if popover.piece(view.revision) != Some(key.as_str()) {
             continue;
         }
-        let Some(card) = piece_content(view, target, popover.quantity).map(|card| card.read_by(ui))
+        let Some(card) = piece_content(view, target, popover.quantity, popover.selected.as_deref())
+            .map(|card| card.read_by(ui))
         else {
             continue;
         };
@@ -923,13 +981,27 @@ pub(super) fn pieces_focusable(
         }
         if target.kind == Kind::Casino {
             stops.extend(casino::controls(&card));
-        } else if let Some(row) = card.rows.first()
-            && let (Some(choice), Some(_)) = (&row.choice, &row.button)
-        {
-            stops.push((
-                "popover:commit".into(),
-                Action::Submit(row.owner, card.revision, choice.clone()),
-            ));
+        } else {
+            // A return that moves Cash: each destination row, then Remove (#348).
+            if card.kind == CardKind::HolderReturn {
+                stops.extend(
+                    card.rows
+                        .iter()
+                        .filter(|row| row.mark == Mark::Selectable)
+                        .filter_map(|row| row.choice.as_ref()?.split_once(':'))
+                        .map(|(_, action)| {
+                            (format!("popover:row:{action}"), Action::Row(action.into()))
+                        }),
+                );
+            }
+            if let Some(row) = card.rows.iter().find(|row| row.button.is_some())
+                && let Some(choice) = &row.choice
+            {
+                stops.push((
+                    "popover:commit".into(),
+                    Action::Submit(row.owner, card.revision, choice.clone()),
+                ));
+            }
         }
         stops.push(("popover:cancel".into(), Action::Dismiss));
     }
@@ -1054,10 +1126,14 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<(Tone, String)> {
 /// The piece popover for the executing faction's group, or its protected tag. Every
 /// fact is the authority's: the removal choice for the stepper's quantity, its preview,
 /// and the reason a quantity or the piece itself is refused.
+///
+/// A return that takes a piece holding Cash lists its destinations (#348); `selected`
+/// is the chosen one's action.
 pub(super) fn piece_content(
     view: &Observation,
     target: &PieceTarget,
     quantity: u8,
+    selected: Option<&str>,
 ) -> Option<Card> {
     if target.kind == Kind::Casino {
         return casino::content(view, target, quantity);
@@ -1124,7 +1200,25 @@ pub(super) fn piece_content(
         });
     }
     let n = quantity.clamp(1, target.removable.max(1));
-    let removal = choice(n).filter(|c| c.supported)?;
+    let button = if base && target.count == 1 {
+        "Remove the Base".to_owned()
+    } else {
+        format!("Remove {n} {}", if n == 1 { one } else { many })
+    };
+    // Whether `n` of the group's pieces hold no Cash, so their plain return can be
+    // offered, or is refused for another reason the row then states.
+    let held = place
+        .cash
+        .iter()
+        .filter(|h| h.piece() == (executor, target.kind, target.state))
+        .count() as u8;
+    let enough_free = n <= target.count.saturating_sub(held);
+    let holder_rows = holder::rows(view, choice(n)?, selected, &button, enough_free);
+    let removal = if holder_rows.is_empty() {
+        choice(n).filter(|c| c.supported)?
+    } else {
+        choice(n)?
+    };
     let mut lines = vec![];
     if target.removable < target.count
         && let Some(limit) = choice(target.removable + 1)
@@ -1143,7 +1237,11 @@ pub(super) fn piece_content(
         format!("1 {one}")
     };
     Some(Card {
-        kind: CardKind::Piece,
+        kind: if holder_rows.is_empty() {
+            CardKind::Piece
+        } else {
+            CardKind::HolderReturn
+        },
         rally: None,
         twelve: None,
         space: target.space.clone(),
@@ -1151,22 +1249,22 @@ pub(super) fn piece_content(
         revision: view.revision,
         title,
         subtitle: format!("{} · {size} · voluntary removal (R 1.4.1)", place.name),
-        rows: vec![Row {
-            choice: Some(removal.id.clone()),
-            owner: removal.owner,
-            mark: Mark::Selectable,
-            chosen: true,
-            head: String::new(),
-            kind: String::new(),
-            lines,
-            remedies: vec![],
-            no_remedy: None,
-            button: Some(if base && target.count == 1 {
-                "Remove the Base".into()
-            } else {
-                format!("Remove {n} {}", if n == 1 { one } else { many })
-            }),
-        }],
+        rows: if holder_rows.is_empty() {
+            vec![Row {
+                choice: Some(removal.id.clone()),
+                owner: removal.owner,
+                mark: Mark::Selectable,
+                chosen: true,
+                head: String::new(),
+                kind: String::new(),
+                lines,
+                remedies: vec![],
+                no_remedy: None,
+                button: Some(button),
+            }]
+        } else {
+            holder_rows
+        },
         stepper: (target.count > 1).then_some(Stepper {
             value: n,
             max: target.removable,
@@ -1537,7 +1635,9 @@ fn spawn(
     );
     match card.kind {
         CardKind::Space => space_rows(commands, &ink, body, card, bold, s),
-        CardKind::Piece | CardKind::Protected => piece_body(commands, &ink, body, card, bold, s),
+        CardKind::Piece | CardKind::HolderReturn | CardKind::Protected => {
+            piece_body(commands, &ink, body, card, bold, s)
+        }
         CardKind::OpenCasino
         | CardKind::ClosedCasino
         | CardKind::PaidRally
@@ -1992,30 +2092,53 @@ fn piece_body(
     bold: &Handle<Font>,
     s: f32,
 ) {
-    let regular = ink.art.font.clone();
-    rule(
-        commands,
-        ink.art,
-        body,
-        s,
-        plate::DIVIDER,
-        "popover-divider:0".into(),
-    );
-    let node = commands
-        .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6. * s),
-                padding: UiRect::new(px(14. * s), px(14. * s), px(8. * s), px(10. * s)),
-                ..default()
-            },
-            Pickable::IGNORE,
-            ChildOf(body),
-        ))
-        .id();
-    if let Some(stepper) = card.stepper {
+    // A return that moves Cash (#348): its destination rows are chosen as a space
+    // popover's rows are, and Remove is on the chosen row.
+    let holder = card.kind == CardKind::HolderReturn;
+    // Its stepper, if any, stands under one divider; each row brings its own.
+    let node = (!holder || card.stepper.is_some()).then(|| {
+        rule(
+            commands,
+            ink.art,
+            body,
+            s,
+            plate::DIVIDER,
+            "popover-divider:0".into(),
+        );
+        commands
+            .spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(6. * s),
+                    padding: UiRect::new(px(14. * s), px(14. * s), px(8. * s), px(10. * s)),
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(body),
+            ))
+            .id()
+    });
+    if let (Some(node), Some(stepper)) = (node, card.stepper) {
         quantity_stepper(commands, ink, node, stepper, "Remove", bold, s);
     }
+    if holder {
+        space_rows(commands, ink, body, card, bold, s);
+        if card.cancel {
+            let actions = commands
+                .spawn((
+                    Node {
+                        padding: UiRect::new(px(14. * s), px(14. * s), px(6. * s), px(0.)),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                    ChildOf(body),
+                ))
+                .id();
+            cancel(commands, ink, actions, s);
+        }
+        return;
+    }
+    let node = node.expect("A card of one row has its body");
     let Some(row) = card.rows.first() else {
         return;
     };
@@ -2058,36 +2181,42 @@ fn piece_body(
         s,
     );
     if card.cancel {
-        let cancel = commands
-            .spawn((
-                Node {
-                    // 7/12, inside the plate's 1 px outline.
-                    padding: UiRect::new(px(13. * s), px(13. * s), px(8. * s), px(8. * s)),
-                    ..default()
-                },
-                Control {
-                    name: "popover:cancel".into(),
-                    choice: false,
-                    action: Action::Dismiss,
-                },
-                ChildOf(actions),
-            ))
-            .observe(click)
-            .id();
-        plate(commands, ink.art, cancel, plate::CANCEL, s);
-        words(
-            commands,
-            ink,
-            cancel,
-            "Cancel",
-            Naming::Emblems,
-            false,
-            &regular,
-            14. * s,
-            INK,
-            false,
-        );
+        cancel(commands, ink, actions, s);
     }
+}
+
+/// The piece popover's Cancel: it closes the popover and decides nothing.
+fn cancel(commands: &mut Commands, ink: &Ink, actions: Entity, s: f32) {
+    let regular = ink.art.font.clone();
+    let cancel = commands
+        .spawn((
+            Node {
+                // 7/12, inside the plate's 1 px outline.
+                padding: UiRect::new(px(13. * s), px(13. * s), px(8. * s), px(8. * s)),
+                ..default()
+            },
+            Control {
+                name: "popover:cancel".into(),
+                choice: false,
+                action: Action::Dismiss,
+            },
+            ChildOf(actions),
+        ))
+        .observe(click)
+        .id();
+    plate(commands, ink.art, cancel, plate::CANCEL, s);
+    words(
+        commands,
+        ink,
+        cancel,
+        "Cancel",
+        Naming::Emblems,
+        false,
+        &regular,
+        14. * s,
+        INK,
+        false,
+    );
 }
 
 /// Which 26July group the pointer is over, for the piece popover's hover (#73). The
@@ -2174,7 +2303,7 @@ pub(super) fn draw(
         popover.pinned = None;
         popover.selected = None;
     }
-    let s = if view.paid_rally.is_some() || view.the_twelve.is_some() {
+    let s = if view.paid_rally.is_some() || twelve_open(view) {
         (window.width() / 1920.).min(window.height() / 1080.)
     } else {
         reference_pixel(&window)
@@ -2201,7 +2330,11 @@ pub(super) fn draw(
             } else {
                 1
             };
-            piece_content(view, targeting.piece(&key)?, quantity)
+            let selected = kept
+                .is_some()
+                .then_some(popover.selected.as_deref())
+                .flatten();
+            piece_content(view, targeting.piece(&key)?, quantity, selected)
                 .map(|card| (card.read_by(&ui), kept.is_some(), s))
         })
     } else {
@@ -2592,7 +2725,7 @@ mod tests {
             .iter()
             .find(|p| format!("{}:{}", p.space, p.group) == key)
             .unwrap();
-        piece_content(&view, target, quantity).unwrap()
+        piece_content(&view, target, quantity, None).unwrap()
     }
 
     /// A-P5 before Kidnap: a stack of 2 with nothing owed offers 1 or 2; each quantity

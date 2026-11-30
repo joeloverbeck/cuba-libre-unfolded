@@ -3969,7 +3969,7 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
 /// The played Havana tie on card 20 (#300), reached by the same checked decisions the
 /// table makes: the Manifesto's Directorio Base and Guerrilla in Camagüey Province and
 /// Syndicate's two Guerrillas in Havana, then two recruited in the province.
-fn reach_the_twelve(path: &Path) {
+pub(super) fn reach_the_twelve(path: &Path) {
     reach_manifesto_after_two_passes(path);
     let mut session = Session::open(path, None).unwrap();
     for action in [
@@ -3993,6 +3993,19 @@ fn reach_the_twelve(path: &Path) {
         session.submit(owner, seen.revision, &id).unwrap();
     }
 }
+
+/// Syndicate's options as 2nd Eligible after The Twelve (#344), with Construct with
+/// Profit in Profit's place (#346).
+const SYNDICATE_CARD_20: [&str; 8] = [
+    "syndicate:pass",
+    "syndicate:rally",
+    "syndicate:march",
+    "syndicate:terror",
+    "syndicate:construct",
+    "syndicate:construct-profit",
+    "syndicate:muscle",
+    "syndicate:bribe",
+];
 
 fn twelve_card(view: &Value) -> &Value {
     &view["table"]["popover"]["card"]
@@ -4462,21 +4475,20 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         .iter()
         .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
         .collect();
-    assert_eq!(
-        ids,
-        [
-            "syndicate:pass",
-            "syndicate:operation",
-            "syndicate:operation-special"
-        ]
-    );
-    assert!(
-        after["choices"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|c| c["supported"] == false)
-    );
+    assert_eq!(ids, SYNDICATE_CARD_20);
+    // Pass and Construct without a Special Activity play (#344), and Construct with
+    // Profit (#346).
+    for c in after["choices"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap().split_once(':').unwrap().1;
+        assert_eq!(
+            c["supported"],
+            matches!(
+                id,
+                "syndicate:pass" | "syndicate:construct" | "syndicate:construct-profit"
+            ),
+            "{id}"
+        );
+    }
     assert_eq!(
         choice_part(&done, "choice-heading")["text"],
         "Syndicate · 2nd Eligible"
@@ -4515,22 +4527,19 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
             ("Government", true, None, false),
         ]
     );
-    // The new endpoint: Syndicate's agent holds a decision this build does not play.
+    // Syndicate's agent now holds a decision this build plays (#344).
     let strip = done["table"]["seat_cards"]["parts"]
         .as_array()
         .unwrap()
         .iter()
         .find(|part| part["part"] == "seat-strip-title")
         .unwrap();
-    assert_eq!(strip["text"], "Syndicate: Build ends here");
+    assert_eq!(strip["text"], "Syndicate: Thinking");
     app.capture("the-twelve-syndicate-handoff");
     let (_, told) = app.ask(&["observe", &syndicate]);
     let view = &told["view"];
-    assert_eq!(view["decision"]["stands"], "build-ends");
-    assert_eq!(
-        view["decision"]["note"],
-        "You are 2nd Eligible after 26July's Event. Inspect the action options. This build stops at your decision."
-    );
+    assert_eq!(view["decision"]["stands"], "open");
+    assert_eq!(view["decision"]["yours"], true);
     let last = view["results"].as_array().unwrap().last().unwrap();
     assert_eq!(last["faction"], "M26");
     assert_eq!(last["action"], "event-shaded");
