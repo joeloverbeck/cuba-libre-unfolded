@@ -4325,6 +4325,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
         .map(|t| t["space"].as_str().unwrap())
         .collect();
     assert_eq!(targets, ["havana", "santiago", "camaguey-province"]);
+    assert_side_rows_below_the_map_line(&open);
     hover(
         &mut app,
         "santiago",
@@ -4346,6 +4347,14 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
 
     // 26July returns one of its own Santiago Guerrillas (R 1.4.1).
     choose_row(&mut app, "remove");
+    let mode = app.observe();
+    // Removal mode holds the panel: no map line, and no map choice to commit.
+    let parts = mode["table"]["choice_parts"].as_array().unwrap();
+    assert!(!parts.iter().any(|p| p["part"] == "twelve-map-line"));
+    assert_ne!(
+        choice_part(&mode, "choice-commit-label")["text"],
+        "Choose a space on the map"
+    );
     let revision = app.revision();
     app.activate(&format!("piece:{}", piece("santiago:active")), revision);
     let preview = app.observe();
@@ -4381,6 +4390,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
         Some("3 Guerrillas · fewer than 4"),
         "twelve-side-santiago-dropped",
     );
+    assert_side_rows_below_the_map_line(&refreshed);
     app.capture("the-twelve-side-refreshed-tie");
     // The obsolete selection is refused at the table and through the held seat.
     let refreshed_bytes = app.save_bytes();
@@ -4514,4 +4524,13 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], *after);
     app.quit();
+}
+
+/// 26July's side decision rows start below The Twelve's tie line, however it wraps.
+fn assert_side_rows_below_the_map_line(view: &Value) {
+    let line = rect_of(&choice_part(view, "twelve-map-line")["bounds"]);
+    let transfer = rect_of(&choice_part(view, "option:transfer")["bounds"]);
+    let remove = rect_of(&choice_part(view, "option:remove")["bounds"]);
+    assert!(line[3] <= transfer[1], "{line:?} {transfer:?}");
+    assert!(transfer[3] <= remove[1], "{transfer:?} {remove:?}");
 }
