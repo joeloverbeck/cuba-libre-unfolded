@@ -378,9 +378,6 @@ const HEIGHT: f32 = 1280.;
 /// x, y, width, height.
 const PANEL: [f32; 4] = [1380., 287., 500., 653.];
 /// A faction's lower-case slug, as export file names and seat names spell it.
-fn slug(faction: Faction) -> &'static str {
-    faction.slug()
-}
 pub fn run(options: Options) -> Result<(), String> {
     if options.agent {
         return seat::run(options);

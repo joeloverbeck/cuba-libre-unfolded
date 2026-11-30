@@ -2435,20 +2435,7 @@ fn manifesto_own_removal_recalculates_placement_and_control() {
 
 pub(super) fn open_manifesto(path: &Path) -> Session {
     let mut session = Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap();
-    for action in [
-        "terror",
-        "kidnap",
-        "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
-        "event:shaded",
-        "resolve-shaded",
-        "advance-card",
-        "government:pass",
-        "syndicate:pass",
-        "advance-card",
-        "m26:event",
-    ] {
+    for action in &HAVANA_TIE_DECISIONS[..12] {
         act(&mut session, action);
     }
     session
@@ -3608,22 +3595,14 @@ fn the_twelve_distinguishes_an_oriente_terror_space_from_ambush_and_kidnap() {
 /// Syndicate's two Manifesto Guerrillas join Directorio's two in Havana.
 pub(super) fn havana_tie(path: &Path) -> Session {
     let mut session = open_manifesto(path);
-    for action in [
-        "manifesto:decline",
-        "manifesto:place:camaguey-province:guerrilla-base",
-        "manifesto:place:havana:guerrilla-guerrilla",
-        "manifesto:decline",
-        "directorio:rally",
-        "paid-rally:camaguey-province:place:2",
-        "paid-rally:finish",
-        "advance-card",
-    ] {
+    for action in &HAVANA_TIE_DECISIONS[12..] {
         act(&mut session, action);
     }
     session
 }
 
-/// The decisions [`havana_tie`] plays, for a test that plays them on a `Game`.
+/// The decisions [`havana_tie`] plays, the first 12 of them [`open_manifesto`]'s, also
+/// for a test that plays them on a `Game`.
 pub(super) const HAVANA_TIE_DECISIONS: [&str; 20] = [
     "terror",
     "kidnap",
@@ -3649,6 +3628,21 @@ pub(super) const HAVANA_TIE_DECISIONS: [&str; 20] = [
 
 pub(super) const SPLIT: &str =
     "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
+/// After [`havana_tie`], the played holder route (spec #343): The Twelve returns `mix`,
+/// Syndicate pays for Las Villas, places Profit's Cash under its Guerrilla in Havana,
+/// then manages its own pieces.
+pub(super) fn holder_route(mix: &str) -> [&str; 8] {
+    [
+        "event:shaded",
+        mix,
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:syndicate:underground",
+        "profit:commit",
+        "remove",
+    ]
+}
 pub(super) const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
 /// Syndicate's options as 2nd Eligible after The Twelve (#344), with Construct with
 /// Profit in Profit's place (#346).

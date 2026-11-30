@@ -849,6 +849,13 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
             .replace('\n', " "),
         "Syndicate Resources 11 → 14 · open Casinos 3 → 2 · La Habana: Syndicate Control → none · Syndicate margin -19 → -16."
     );
+    assert_eq!(
+        choice_part(&selected, "profit-sides")["text"]
+            .as_str()
+            .unwrap()
+            .replace('\n', " "),
+        "Profit takes one side or the other, not both (R 4.5.1). Construct resumes when Profit is done."
+    );
     app.capture("profit-close-selected");
 
     // By keyboard, Havana's tag toggles on and off again.
@@ -916,25 +923,17 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
         choice_part(&closed, "profit-record")["text"],
         "Profit · La Habana: 1 open Casino closed"
     );
-    // Construct resumes and refuses La Habana with the reason.
-    let la_habana = closed["table"]["map_targets"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["space"] == "la-habana")
-        .unwrap()
-        .clone();
-    assert_ne!(la_habana["state"], "selectable");
-    let reason = closed["observation"]["space_reasons"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["space"] == "la-habana")
-        .unwrap()["reason"]
-        .clone();
-    assert_eq!(reason, "Needs Government or Syndicate Control (R 3.3.5).");
     assert_eq!(tags(&closed), vec![]);
     app.capture("profit-closed");
+    // Construct resumes and refuses La Habana, with the reason shown at the table.
+    super::space_reason::hover(
+        &mut app,
+        "la-habana",
+        "not-involved",
+        Some("Needs Government or Syndicate Control (R 3.3.5)."),
+        "profit-closed-la-habana-refused",
+    );
+    let closed = app.settle();
 
     let bytes = app.save_bytes();
     app.quit();
@@ -953,5 +952,15 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
         json!([true, false, true, false])
     );
     assert_eq!(ended["observation"]["choices"], json!([]));
+    assert_eq!(ended["observation"]["special_activity"], "Profit");
+    let track = &ended["table"]["eligibility"]["track"];
+    assert_eq!(track["occupied"], "eligibility:operation-special-activity");
+    assert_eq!(track["occupant"], "Syndicate");
+    // The held Syndicate client is told the build ends here; nobody owns a decision.
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let (_, told) = app.ask(&["observe", &syndicate]);
+    assert_eq!(told["view"]["decision"]["stands"], "build-ends");
+    assert_eq!(told["view"]["decision"]["yours"], false);
+    assert!(told["view"]["choices"].as_array().unwrap().is_empty());
     app.capture("profit-close-card-20-complete");
 }

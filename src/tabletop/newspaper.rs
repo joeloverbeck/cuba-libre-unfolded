@@ -1079,7 +1079,7 @@ fn standings(on: &mut Printer, rows: &[Row], top: f32) {
             RULE,
             [left, y, fig::TABLE, fig::RULE],
         );
-        let faction = slug(row.faction);
+        let faction = row.faction.slug();
         let [dx, dy, size] = fig::EMBLEM;
         on.image(
             &format!("edition-emblem:{faction}"),

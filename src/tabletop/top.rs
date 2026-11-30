@@ -30,7 +30,7 @@ pub(super) enum Item {
 /// The Available Forces rows' seat names, `available:<faction>`, in `Faction::ALL`
 /// order.
 static AVAILABLE_NAMES: std::sync::LazyLock<[String; 4]> =
-    std::sync::LazyLock::new(|| Faction::ALL.map(|f| format!("available:{}", slug(f))));
+    std::sync::LazyLock::new(|| Faction::ALL.map(|f| format!("available:{}", f.slug())));
 
 impl Item {
     const ALL: [Self; 9] = [
@@ -155,7 +155,7 @@ pub(super) fn header(
         let row = faction.index();
         place(
             format!("ledger-row-{row}-emblem"),
-            &format!("atlas-victory-icon-{}.png", slug(faction)),
+            &format!("atlas-victory-icon-{}.png", faction.slug()),
             [1704., 76. + 31. * row as f32, 27., 27.],
             right,
             3,

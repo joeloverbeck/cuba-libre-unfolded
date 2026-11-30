@@ -335,25 +335,25 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
         )
     });
     let body = match (slot, occupied) {
-        (Slot::Pass, true) if occupant == Some(Faction::Government) => {
+        (Slot::Pass, true)
+            if let Some(faction @ (Faction::Government | Faction::Syndicate)) = occupant =>
+        {
             let income = view
                 .recorded_resources
                 .iter()
-                .find(|r| r.faction == Faction::Government)
+                .find(|r| r.faction == faction)
                 .map_or_else(String::new, |r| {
                     format!(" +{} ({} → {}),", resources(r.to - r.from), r.from, r.to)
                 });
-            format!("Government Passed:{income} and stays Eligible for the next card.{next}")
-        }
-        (Slot::Pass, true) if occupant == Some(Faction::Syndicate) => {
-            let income = view
-                .recorded_resources
-                .iter()
-                .find(|r| r.faction == Faction::Syndicate)
-                .map_or_else(String::new, |r| {
-                    format!(" +{} ({} → {}),", resources(r.to - r.from), r.from, r.to)
-                });
-            format!("Syndicate Passed as 2nd Eligible:{income} and stays Eligible for the next card.{next}")
+            let role = if faction == Faction::Syndicate {
+                " as 2nd Eligible"
+            } else {
+                ""
+            };
+            format!(
+                "{} Passed{role}:{income} and stays Eligible for the next card.{next}",
+                faction.name()
+            )
         }
         (Slot::OperationWithSpecialActivity, true) if occupant == Some(Faction::Syndicate) => {
             let activity = view
@@ -582,7 +582,7 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
     );
     part(commands, eligible, "eligibility-label:eligible".into());
     for (index, row) in track.rows.iter().enumerate() {
-        let key_name = slug(row.faction);
+        let key_name = row.faction.slug();
         let center = layout.tops[index] + layout.heights[index] / 2.;
         let number = label(
             commands,
@@ -1163,8 +1163,8 @@ mod tests {
     }
 
     /// Card 20 (#346, review C1): Syndicate's 2nd Eligible Pass takes the Pass box
-    /// (R 2.3.3); its Construct, with or without Profit, takes the Operation and
-    /// Special Activity box (R 2.3.4) and stays drawn there after the adjustment.
+    /// (R 2.3.3); its Construct, with or without Profit, takes the Operation + Special
+    /// Activity box (local policy) and stays drawn there after the adjustment.
     #[test]
     fn card_20_draws_syndicate_s_recorded_action_in_its_box() {
         let decision = || {

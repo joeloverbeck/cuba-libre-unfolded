@@ -3,7 +3,7 @@
 //! Syndicate Guerrilla, Construct with Profit placing Cash under Syndicate's Guerrilla
 //! in Havana, then Syndicate returning that Guerrilla (review W1's route); and the
 //! two-Directorio mix, where both Syndicate Guerrillas stay (review 3's S1).
-use super::persistence::{SPLIT, TWO_DIRECTORIO, act, havana_tie};
+use super::persistence::{SPLIT, TWO_DIRECTORIO, act, havana_tie, holder_route};
 use cuba_libre_unfolded::{Faction, HeldCash, Kind, Observation, save::Session};
 use std::path::Path;
 
@@ -14,16 +14,7 @@ const HOLDER: &str = "remove:havana:underground:1:holder:1";
 
 fn holder_return(path: &Path, mix: &str) -> Session {
     let mut session = havana_tie(path);
-    for action in [
-        "event:shaded",
-        mix,
-        "syndicate:construct-profit",
-        "construct:las-villas:place",
-        "profit",
-        "profit:place:havana:syndicate:underground",
-        "profit:commit",
-        "remove",
-    ] {
+    for action in holder_route(mix) {
         act(&mut session, action);
     }
     session

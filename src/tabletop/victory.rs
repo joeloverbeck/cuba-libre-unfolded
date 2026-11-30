@@ -48,7 +48,7 @@ pub(super) fn header(
         let emblem = picture(
             commands,
             art,
-            &format!("atlas-victory-icon-{}.png", slug(faction)),
+            &format!("atlas-victory-icon-{}.png", faction.slug()),
             [x - 22., 18., 44., 44.],
             scale,
             offset,
@@ -56,7 +56,7 @@ pub(super) fn header(
         );
         commands
             .entity(emblem)
-            .insert(areas::Part(format!("standing-{}", slug(faction))));
+            .insert(areas::Part(format!("standing-{}", faction.slug())));
         let margin = text(
             commands,
             art,
@@ -72,7 +72,7 @@ pub(super) fn header(
         commands.entity(margin).insert((
             StandingText(faction),
             TextLayout::justify(Justify::Center),
-            areas::Part(format!("standing-{}-margin", slug(faction))),
+            areas::Part(format!("standing-{}-margin", faction.slug())),
         ));
         // Contiguous hit rectangles expose icon and margin through real picking.
         for (name, top, height) in [("standing", 8., 56.), ("margin", 64., 52.)] {
@@ -291,7 +291,7 @@ pub(super) fn draw(
     let plate = picture(
         &mut commands,
         &art,
-        &format!("atlas-victory-tag-{}.png", slug(shown.faction)),
+        &format!("atlas-victory-tag-{}.png", shown.faction.slug()),
         [x, y, right - x, bottom - y],
         1.,
         Vec2::ZERO,

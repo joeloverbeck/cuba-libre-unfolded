@@ -191,6 +191,15 @@ impl Reports {
     }
 }
 
+/// A committed Profit, as a report reads it.
+#[derive(Clone, Debug)]
+struct CommittedProfit {
+    /// The spaces it acted in, by id, in map order.
+    spaces: Vec<String>,
+    /// Each item as the authority states it.
+    lines: Vec<String>,
+}
+
 /// What a report reads of one committed position.
 #[derive(Clone, Debug)]
 struct Moment {
@@ -215,9 +224,8 @@ struct Moment {
     standings: Vec<Standing>,
     transfer: Option<Transfer>,
     withdrawn_rally_request: bool,
-    /// Where the Cash of a holder this decision returned went, as the authority states
-    /// it (R 4.5.2).
-    returned_cash: Option<String>,
+    /// Where the Cash of a holder this decision returned went (R 4.5.2).
+    returned_cash: Option<crate::ReturnedCash>,
     removal: Option<Removal>,
     /// Where Kidnap could be rolled.
     kidnap_space: Option<String>,
@@ -227,9 +235,8 @@ struct Moment {
     construct_paid: Vec<ConstructResolution>,
     construct_funding: Option<ConstructFunding>,
     construct_reply: Option<ConstructFundingReply>,
-    /// This action's committed Profit: the spaces it acted in and each item as the
-    /// authority states it (R 4.5.1–4.5.2).
-    profit: Option<(Vec<String>, Vec<String>)>,
+    /// This action's committed Profit (R 4.5.1–4.5.2).
+    profit: Option<CommittedProfit>,
     cash_available: u8,
 }
 
@@ -240,11 +247,7 @@ impl Moment {
             seen.event_executor
         } else if seen.executing.is_some() {
             seen.executing
-        } else if seen.card_18_complete()
-            || seen.card_19_complete()
-            || seen.card_20_complete()
-            || seen.choices.iter().any(Choice::turns_the_card)
-        {
+        } else if seen.card_complete() || seen.choices.iter().any(Choice::turns_the_card) {
             None
         } else {
             Some(seen.owner)
@@ -291,7 +294,10 @@ impl Moment {
                         .chain(profit.closings.iter().map(|c| c.space.clone()))
                         .collect();
                     spaces.dedup();
-                    (spaces, profit.record.clone())
+                    CommittedProfit {
+                        spaces,
+                        lines: profit.record.clone(),
+                    }
                 }),
             cash_available: seen.cash_available,
         }
@@ -695,7 +701,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         });
     }
     if before.profit.is_none()
-        && let Some((spaces, lines)) = &after.profit
+        && let Some(CommittedProfit { spaces, lines }) = &after.profit
     {
         items.push(Item::Profit {
             spaces: spaces.iter().map(|space| name(space)).collect(),
@@ -982,12 +988,12 @@ fn removed(before: &Moment, after: &Moment, faction: Faction, items: &mut Vec<It
             }
         }
     }
-    if let Some(line) = &after.returned_cash
+    if let Some(returned) = &after.returned_cash
         && let Some(Item::Removed { cash, .. }) = items
             .iter_mut()
             .find(|item| matches!(item, Item::Removed { faction: f, .. } if *f == faction))
     {
-        cash.push(format!("{line}."));
+        cash.push(words::returned_cash(returned));
         if before.cash_available != after.cash_available {
             cash.push(format!(
                 "Cash Available {} → {}.",

@@ -357,7 +357,7 @@ pub(super) fn draw(
     };
     let [x, y, _, _] = shown.bounds;
     let space = game.spaces.iter().find(|s| s.id == shown.space).unwrap();
-    let controller = space.control().map_or("uncontrolled", slug);
+    let controller = space.control().map_or("uncontrolled", Faction::slug);
     let political = match space.support {
         -2 => "active-opposition",
         -1 => "passive-opposition",

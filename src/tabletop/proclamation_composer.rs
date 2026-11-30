@@ -39,7 +39,7 @@ impl Press {
     fn name(self) -> String {
         match self {
             Self::Open => WRITE.into(),
-            Self::Author(faction) => format!("proclamation:author:{}", slug(faction)),
+            Self::Author(faction) => format!("proclamation:author:{}", faction.slug()),
             Self::Field => FIELD.into(),
             Self::Return => RETURN.into(),
             Self::Publish => PUBLISH.into(),

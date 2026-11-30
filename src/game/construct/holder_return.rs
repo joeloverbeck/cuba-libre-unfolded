@@ -153,27 +153,27 @@ fn holder_return(spaces: &[Space], action: &str) -> Option<Return> {
     })
 }
 
-/// What a report states of a holder's return committed as `action` from `before`:
-/// where the Cash went and who owns it, or that it went back to Available.
-pub(crate) fn returned_cash(before: &[Space], action: &str) -> Option<String> {
+/// Where a returned holder's Cash went, for a report to state (R 4.5.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReturnedCash {
+    /// The space's name.
+    pub space: String,
+    pub cash: u8,
+    /// The returned holder's faction, which owned the Cash.
+    pub owner: Faction,
+    pub destination: CashDestination,
+}
+
+/// What a holder's return committed as `action` from `before` did with its Cash, or
+/// `None` for any other decision.
+pub(crate) fn returned_cash(before: &[Space], action: &str) -> Option<ReturnedCash> {
     let taken = holder_return(before, action)?;
     let space = &before[taken.space];
-    let owner = space.cash[taken.holder].faction.name();
-    Some(match taken.destination? {
-        CashDestination::Available => format!(
-            "{}: the {} returned with {}'s Guerrilla goes back to Available",
-            space.name,
-            cash_words(taken.cash),
-            owner
-        ),
-        CashDestination::Holder(p) => format!(
-            "{}: the {} returned with {}'s Guerrilla goes {}, {} owns it",
-            space.name,
-            cash_words(taken.cash),
-            owner,
-            p.under(),
-            p.faction.name()
-        ),
+    Some(ReturnedCash {
+        space: space.name.clone(),
+        cash: taken.cash,
+        owner: space.cash[taken.holder].faction,
+        destination: taken.destination?,
     })
 }
 
@@ -187,6 +187,7 @@ impl Game {
         group: &Group,
         n: u8,
         label: &str,
+        rule: &str,
         refusal: impl Fn(&str) -> Option<String>,
     ) -> Vec<Choice> {
         let plain = format!(
@@ -203,15 +204,16 @@ impl Game {
                 &plain,
                 label,
                 refused.is_none(),
-                refused.unwrap_or_else(|| format!("{} · {label} (R 1.4.1).", space.name)),
+                refused.unwrap_or_else(|| format!("{} · {label} ({rule}).", space.name)),
             ));
             return choices;
         }
         let plain_label = format!("{label} · holding no Cash");
         let refused = if n > free {
             Some(format!(
-                "{} · {plain_label}: only {free} of these Guerrillas hold no Cash. Return the Guerrilla holding Cash with its Cash's destination instead (R 1.4.1, 4.5.2).",
-                space.name
+                "{} · {plain_label}: only {free} of these Guerrillas {} no Cash. Return the Guerrilla holding Cash with its Cash's destination instead (R 1.4.1, 4.5.2).",
+                space.name,
+                if free == 1 { "holds" } else { "hold" }
             ))
         } else {
             refusal(&plain)
@@ -220,7 +222,7 @@ impl Game {
             &plain,
             &plain_label,
             refused.is_none(),
-            refused.unwrap_or_else(|| format!("{} · {plain_label} (R 1.4.1).", space.name)),
+            refused.unwrap_or_else(|| format!("{} · {plain_label} ({rule}).", space.name)),
         ));
         if n - 1 > free {
             return choices;
@@ -394,6 +396,7 @@ mod tests {
     use crate::game::cash::fixture::hold;
     use crate::game::the_twelve::HAVANA_TIE_ACTIONS;
     use crate::game::the_twelve::fixture::deploy;
+    use crate::game::the_twelve::fixture::holder_route as played;
 
     const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
     const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
@@ -404,25 +407,6 @@ mod tests {
     fn ok(game: &mut Game, action: &str) {
         game.apply(action)
             .unwrap_or_else(|e| panic!("{action}: {e}"));
-    }
-
-    /// Las Villas paid, Profit's Cash under a Syndicate Guerrilla in Havana, then
-    /// "Manage own pieces", after The Twelve returned `mix`.
-    fn played(mix: &str) -> Game {
-        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
-        for action in HAVANA_TIE_ACTIONS.iter().copied().chain([
-            "event:shaded",
-            mix,
-            "syndicate:construct-profit",
-            "construct:las-villas:place",
-            "profit",
-            "profit:place:havana:syndicate:underground",
-            "profit:commit",
-            "remove",
-        ]) {
-            ok(&mut game, action);
-        }
-        game
     }
 
     fn offered(game: &Game, prefix: &str) -> Vec<(String, bool)> {

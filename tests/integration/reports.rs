@@ -1614,10 +1614,19 @@ mod reader {
                                     closed.push(here.clone());
                                     format!("{here}: 1 open Casino closed.")
                                 }
-                                CloseTarget::Cash { state, holder } => format!(
-                                    "{here}: 1 Syndicate Cash removed from its {} Guerrilla (holder {holder}), to Available.",
-                                    if state == State::Active { "Active" } else { "Underground" }
-                                ),
+                                CloseTarget::Cash { state, holder } => {
+                                    let face = if state == State::Active { "Active" } else { "Underground" };
+                                    let nth = match holder {
+                                        1 => String::new(),
+                                        2 => "2nd ".into(),
+                                        3 => "3rd ".into(),
+                                        n => format!("{n}th "),
+                                    };
+                                    let holding = if holder == 1 { "" } else { " holding Cash" };
+                                    format!(
+                                        "{here}: 1 Syndicate Cash removed from its {nth}{face} Guerrilla{holding}, to Available."
+                                    )
+                                }
                             });
                         }
                         let syndicate = i32::from(seen.resources[Faction::Syndicate.index()]);
