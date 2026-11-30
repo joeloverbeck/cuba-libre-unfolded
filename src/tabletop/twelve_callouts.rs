@@ -125,10 +125,15 @@ pub(super) fn draw(
             continue;
         };
         // The middle of the label's far edge, on the space's top; a Profit reason
-        // stands below the label's near edge instead, as frame "B+ Profit mode
-        // merged" draws it, clear of the space above.
-        let [x, z, w, h] = map::label_bounds(label);
-        let edge = if callout.profit { z + h } else { z };
+        // stands below the space's near edge instead, under its label, as frame
+        // "B+ Profit mode merged" draws it, clear of the space and its neighbours'
+        // labels.
+        let [x, z, w, _] = map::label_bounds(label);
+        let edge = if callout.profit {
+            highlights::near_edge(&art, &callout.space).unwrap_or(z)
+        } else {
+            z
+        };
         let at = map::at(x + w / 2., edge, map::top(space.terrain) + 0.004);
         let (lift, gap) = if callout.profit {
             (percent(0.), GAP)
