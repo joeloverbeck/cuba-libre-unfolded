@@ -15,6 +15,14 @@
     "figcraft-cuba-libre": {
       "command": "figcraft-cli",
       "args": ["mcp", "--automation-read-root", ".", "--automation-write-root", "art"]
+    },
+    "blender": {
+      "command": "uvx",
+      "args": ["--python", "3.11", "--from", "mcp-for-blender==2.3.1", "mcp-for-blender"],
+      "env": {
+        "BLENDER_HOST": "127.0.0.1",
+        "DISABLE_TELEMETRY": "true"
+      }
     }
   }
 }
