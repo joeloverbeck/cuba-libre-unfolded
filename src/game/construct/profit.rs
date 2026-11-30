@@ -123,21 +123,31 @@ impl CashPlacement {
     /// The action that chooses it: `profit:place:havana:syndicate:underground`, with
     /// `:<n>` for the group's n-th holder.
     pub fn action(&self) -> String {
-        let mut action = format!(
-            "{PLACE}{}:{}:{}",
-            self.space,
+        format!("{PLACE}{}:{}", self.space, self.slug())
+    }
+
+    fn parse(action: &str) -> Option<Self> {
+        let (space, slug) = action.strip_prefix(PLACE)?.split_once(':')?;
+        Self::from_slug(space, slug)
+    }
+
+    /// The receiving piece as choice ids name it: `<faction>:<group>`, with `:<n>` for
+    /// the group's n-th holder (`syndicate:underground`, `government:troops:1`).
+    pub(in crate::game) fn slug(&self) -> String {
+        let mut slug = format!(
+            "{}:{}",
             self.faction.slug(),
             removal_group(self.kind, self.state)
         );
         if let Some(n) = self.holder {
-            action.push_str(&format!(":{n}"));
+            slug.push_str(&format!(":{n}"));
         }
-        action
+        slug
     }
 
-    fn parse(action: &str) -> Option<Self> {
-        let mut parts = action.strip_prefix(PLACE)?.split(':');
-        let space = parts.next()?.to_owned();
+    /// The piece in `space` that `slug` names, as [`Self::slug`] writes it.
+    pub(in crate::game) fn from_slug(space: &str, slug: &str) -> Option<Self> {
+        let mut parts = slug.split(':');
         let word = parts.next()?;
         let faction = Faction::ALL.into_iter().find(|f| f.slug() == word)?;
         let (kind, state) = removal_piece(parts.next()?)
@@ -146,8 +156,8 @@ impl CashPlacement {
             None => None,
             Some(n) => Some(n.parse().ok().filter(|n| *n > 0)?),
         };
-        parts.next().is_none().then_some(Self {
-            space,
+        parts.next().is_none().then(|| Self {
+            space: space.to_owned(),
             faction,
             kind,
             state,
@@ -979,23 +989,7 @@ impl Game {
                         .iter_mut()
                         .find(|s| s.id == placement.space)
                         .expect("A checked Profit space");
-                    let mut nth = 0;
-                    let existing = placement.holder.and_then(|n| {
-                        space.cash.iter_mut().find(|h| {
-                            let same = h.piece() == placement.piece();
-                            nth += u8::from(same);
-                            same && nth == n
-                        })
-                    });
-                    match existing {
-                        Some(holder) => holder.cash += 1,
-                        None => space.cash.push(CashHolder {
-                            faction: placement.faction,
-                            kind: placement.kind,
-                            state: placement.state,
-                            cash: 1,
-                        }),
-                    }
+                    space.give_cash(placement, 1);
                 }
             }
             Selection::Close(items) => {

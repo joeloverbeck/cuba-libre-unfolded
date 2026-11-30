@@ -21,6 +21,7 @@ pub use cards::{
 };
 pub use construct::CashDestination;
 pub(crate) use construct::construct_name;
+pub(crate) use construct::returned_cash;
 pub use construct::{
     CONSTRUCT_COST, CashPlacement, CloseItem, CloseTag, CloseTarget, ConstructAuthorization,
     ConstructFunding, ConstructFundingReply, ConstructPlan, ConstructResolution, HolderRow,
@@ -1031,10 +1032,14 @@ impl Choice {
     }
     /// For a voluntary return in removal mode: its space, group and quantity.
     pub fn removal(&self) -> Option<(&str, &str, u8)> {
-        let (plain, _) = construct::split_cash(self.action());
-        piece_selection(plain.strip_prefix("remove:")?)
+        piece_selection(construct::plain_return(self.action()).strip_prefix("remove:")?)
     }
-    /// For a return that takes a piece holding Cash: where its Cash goes (R 4.5.2).
+    /// Whether this is a return of a piece holding Cash (R 4.5.2), with or without its
+    /// Cash's destination.
+    pub fn returns_holder(&self) -> bool {
+        construct::plain_return(self.action()) != self.action()
+    }
+    /// For a return of a piece holding Cash: where its Cash goes (R 4.5.2).
     pub fn cash_destination(&self) -> Option<CashDestination> {
         construct::cash_destination(self.action())
     }
@@ -2170,7 +2175,7 @@ impl Game {
                 && (action.starts_with("remove:") || action.starts_with("close-casino:")) =>
             {
                 let mut notes = vec!["0 Resources · no Profit.".to_owned()];
-                notes.extend(self.forced_transfer_notes(after, action));
+                notes.extend(self.holder_return_notes(after, action));
                 notes
             }
             _ => return None,
@@ -4036,27 +4041,25 @@ impl Game {
             .iter_mut()
             .find(|s| s.id == space)
             .ok_or("Unknown choice.")?;
-        let piece = target
+        let at = target
             .pieces
             .iter()
-            .find(|p| p.faction == executor && p.kind == kind && p.state == state)
+            .position(|p| p.piece() == (executor, kind, state))
             .ok_or("Unknown choice.")?;
-        let left = piece.count.checked_sub(n).ok_or("Unknown choice.")?;
+        let left = target.pieces[at]
+            .count
+            .checked_sub(n)
+            .ok_or("Unknown choice.")?;
         // A piece holding Cash leaves only with its Cash's destination (R 4.5.2).
         let holders = target
             .cash
             .iter()
-            .filter(|held| held.piece() == (executor, kind, state))
+            .filter(|held| held.of(&target.pieces[at]))
             .count();
         if usize::from(left) < holders {
-            return Err("Choose who receives its Cash, or remove it to Available (R 4.5.2).");
+            return Err(construct::CHOOSE_DESTINATION);
         }
-        let piece = target
-            .pieces
-            .iter_mut()
-            .find(|p| p.faction == executor && p.kind == kind && p.state == state)
-            .expect("Found above");
-        piece.count = left;
+        target.pieces[at].count = left;
         target.pieces.retain(|p| p.count > 0);
         self.available
             .iter_mut()

@@ -1,20 +1,22 @@
 //! A removed holder's Cash (#348, R 4.5.2) through the checked submission held seats
 //! use, with the save: the played Havana tie route returning one Directorio and one
 //! Syndicate Guerrilla, Construct with Profit placing Cash under Syndicate's Guerrilla
-//! in Havana, then Syndicate returning that Guerrilla (review W1's route).
-use super::persistence::{SPLIT, act, havana_tie};
+//! in Havana, then Syndicate returning that Guerrilla (review W1's route); and the
+//! two-Directorio mix, where both Syndicate Guerrillas stay (review 3's S1).
+use super::persistence::{SPLIT, TWO_DIRECTORIO, act, havana_tie};
 use cuba_libre_unfolded::{Faction, HeldCash, Kind, Observation, save::Session};
 use std::path::Path;
 
 use Faction::{Directorio, Government, Syndicate};
 
-const HOLDER: &str = "remove:havana:underground:1";
+const PLAIN: &str = "remove:havana:underground:1";
+const HOLDER: &str = "remove:havana:underground:1:holder:1";
 
-fn holder_return(path: &Path) -> Session {
+fn holder_return(path: &Path, mix: &str) -> Session {
     let mut session = havana_tie(path);
     for action in [
         "event:shaded",
-        SPLIT,
+        mix,
         "syndicate:construct-profit",
         "construct:las-villas:place",
         "profit",
@@ -57,7 +59,7 @@ fn refused(
 fn a_returned_holder_s_cash_goes_where_syndicate_chooses_and_restarts_exactly() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("transfer.json");
-    let mut session = holder_return(&path);
+    let mut session = holder_return(&path, SPLIT);
     let before = session.observe();
     assert_eq!(
         held(&before),
@@ -66,7 +68,7 @@ fn a_returned_holder_s_cash_goes_where_syndicate_chooses_and_restarts_exactly() 
     let mut destinations: Vec<(&str, bool)> = before
         .choices
         .iter()
-        .filter(|c| c.action().starts_with(HOLDER))
+        .filter(|c| c.action().starts_with(PLAIN))
         .map(|c| (c.label.as_str(), c.supported))
         .collect();
     destinations.sort_unstable();
@@ -77,7 +79,8 @@ fn a_returned_holder_s_cash_goes_where_syndicate_chooses_and_restarts_exactly() 
             ("Government Police", true),
             ("Government Troops", true),
             ("Remove the Cash to Available", true),
-            ("Return 1 Guerrilla to Available", false),
+            ("Return 1 Guerrilla to Available · holding no Cash", false),
+            ("Return the Guerrilla holding Cash to Available", false),
         ]
     );
 
@@ -107,6 +110,20 @@ fn a_returned_holder_s_cash_goes_where_syndicate_chooses_and_restarts_exactly() 
         after.removal.is_some(),
         "removal mode stays open until Done"
     );
+    // The report states the return and where its Cash went (review 3's S2).
+    let report = session.reports().into_iter().last().unwrap();
+    let returned = report
+        .articles
+        .iter()
+        .find(|a| a.title == "Syndicate removes its own pieces")
+        .unwrap();
+    assert_eq!(
+        returned.lines,
+        [
+            "Havana: 1 Underground Guerrilla.",
+            "Havana: the 1 Cash returned with Syndicate's Guerrilla goes under Directorio's Guerrilla, Directorio owns it."
+        ]
+    );
     // A same-build restart after the transfer resumes exactly.
     drop(session);
     let mut session = Session::open(&path, None).unwrap();
@@ -123,4 +140,61 @@ fn a_returned_holder_s_cash_goes_where_syndicate_chooses_and_restarts_exactly() 
     );
     drop(session);
     assert_eq!(Session::open(&path, None).unwrap().observe(), ended);
+}
+
+/// Review 3's S1, played: both Syndicate Guerrillas stay in Havana and one holds the
+/// Cash. Syndicate returns the holder with its Cash removed to Available while the
+/// other Guerrilla stays; the report says so, and a restart resumes exactly.
+#[test]
+fn syndicate_returns_the_holder_while_its_other_guerrilla_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("two-directorio.json");
+    let mut session = holder_return(&path, TWO_DIRECTORIO);
+    let before = session.observe();
+    let offered: Vec<(&str, bool)> = before
+        .choices
+        .iter()
+        .filter(|c| c.action().starts_with(PLAIN))
+        .map(|c| (c.action(), c.supported))
+        .collect();
+    assert!(offered.contains(&(PLAIN, true)), "{offered:?}");
+    assert!(
+        offered.contains(&("remove:havana:underground:1:holder:1:cash:available", true)),
+        "{offered:?}"
+    );
+    act(&mut session, &format!("{HOLDER}:cash:available"));
+    let after = session.observe();
+    assert!(held(&after).is_empty());
+    assert_eq!(after.cash_available, 4);
+    let havana = after.spaces.iter().find(|s| s.id == "havana").unwrap();
+    assert_eq!(
+        havana
+            .pieces
+            .iter()
+            .filter(|p| p.faction == Syndicate && p.kind == Kind::Guerrilla)
+            .map(|p| p.count)
+            .sum::<u8>(),
+        1
+    );
+    assert_eq!(after.standings, before.standings);
+    let report = session.reports().into_iter().last().unwrap();
+    let returned = report
+        .articles
+        .iter()
+        .find(|a| a.title == "Syndicate removes its own pieces")
+        .unwrap();
+    assert_eq!(
+        returned.lines,
+        [
+            "Havana: 1 Underground Guerrilla.",
+            "Havana: the 1 Cash returned with Syndicate's Guerrilla goes back to Available.",
+            "Cash Available 3 → 4."
+        ]
+    );
+    drop(session);
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), after);
+    act(&mut session, "done-removal");
+    act(&mut session, "end-construct");
+    assert!(session.observe().choices.is_empty());
 }
