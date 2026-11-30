@@ -354,7 +354,6 @@ pub(super) fn sync(
         if let Some((_, wad, transform)) = existing.get_mut(key) {
             wad.rest = at.top;
             if wad.held.cash != held.cash {
-                wad.held = held.clone();
                 show_bricks(&wad.bricks, held.cash, &mut visibility);
             }
             wad.held = held.clone();
