@@ -21,6 +21,7 @@ mod words;
 #[cfg(feature = "tabletop")]
 pub(crate) use words::listing;
 
+use crate::TwelveView;
 use crate::game::manifesto::ManifestoOutcome;
 use crate::{
     ActionChoice, AssaultResolution, Choice, ConstructFunding, ConstructFundingReply,
@@ -195,6 +196,7 @@ struct Moment {
     event: Option<EventProgress>,
     manifesto: Option<Manifesto>,
     paid_rally: Option<PaidRally>,
+    the_twelve: Option<TwelveView>,
     eligibility: Eligibility,
     next: Option<Next>,
     passed: [bool; 4],
@@ -241,6 +243,7 @@ impl Moment {
             event: seen.event.clone(),
             manifesto: seen.manifesto.clone(),
             paid_rally: seen.paid_rally.clone(),
+            the_twelve: seen.the_twelve.clone(),
             eligibility: seen.eligibility.clone(),
             next: seen.next.clone(),
             passed: seen.passed,
@@ -274,6 +277,7 @@ impl Moment {
         }
         match faction {
             Faction::M26 if self.manifesto.is_some() => Action::Manifesto,
+            Faction::M26 if self.the_twelve.is_some() => Action::EventShaded,
             Faction::M26 => match self.action {
                 ActionChoice::Open => Action::Undecided,
                 ActionChoice::Pass => Action::Pass,
@@ -415,6 +419,11 @@ enum Item {
     PlacedManifesto {
         space: String,
         placement: ManifestoPlacement,
+    },
+    /// The shaded Event of The Twelve: the groups it returned from one space.
+    TwelveReturn {
+        space: String,
+        groups: Vec<Group>,
     },
     Granted(Faction),
     Rally {
@@ -649,6 +658,20 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
                     },
                 }),
         );
+    }
+    if let Some(removal) = after
+        .the_twelve
+        .as_ref()
+        .and_then(|event| event.removal.as_ref())
+        && before
+            .the_twelve
+            .as_ref()
+            .is_none_or(|event| event.removal.is_none())
+    {
+        items.push(Item::TwelveReturn {
+            space: name(&removal.space),
+            groups: removal.pieces.clone(),
+        });
     }
     rallied(before, after, items);
     transferred(before, after, items);
@@ -904,6 +927,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::Construct { space, .. }
             | Item::ManagedCasinos { space, .. }
             | Item::PlacedManifesto { space, .. }
+            | Item::TwelveReturn { space, .. }
             | Item::Rally { space, .. } => vec![space],
             Item::Removed { groups, .. } => groups.iter().map(|(space, _)| space).collect(),
             Item::Shaded { flips } => flips.iter().map(|(space, _)| space).collect(),

@@ -2,7 +2,8 @@
 //! the rules authority offers (#94). Agents name choices from that table; a missing
 //! or stale family can mislead them. The oracle is `Game::observe` at every explored
 //! card 17 state and along checked paths through the Manifesto's execution,
-//! all four declines and Directorio's resulting paid recruitment menu on card 19.
+//! all four declines and Directorio's resulting paid recruitment menu on card 19, and
+//! on card 20 the action choice, The Twelve's shaded Event and Syndicate's options.
 //!
 //! Not covered: states the explorer does not reach. It follows at most one Resource
 //! transfer per path, of 1 or of the direction's limit, from the starts it names.
@@ -70,6 +71,13 @@ fn family(choice: &Choice) -> String {
         && count.parse::<u8>().is_ok()
     {
         return format!("paid-rally:<space>:{procedure}:<n>");
+    }
+    if action
+        .strip_prefix("the-twelve:remove:")
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(space, mix)| !mix.is_empty() && choice.space() == Some(space))
+    {
+        return "the-twelve:remove:<space>:<mix>".into();
     }
     action.into()
 }
@@ -160,6 +168,19 @@ fn continuation_families() -> BTreeSet<String> {
         explore::choose(&mut construct, action);
         offered.extend(families(&construct));
     }
+    // Card 20 (#300): The Twelve's shaded Event, its mixes and Syndicate's options.
+    for action in [
+        "paid-rally:withdraw",
+        "paid-rally:finish",
+        "advance-card",
+        "event:shaded",
+    ] {
+        explore::choose(&mut construct, action);
+        offered.extend(families(&construct));
+    }
+    let mix = construct.observe().choices[0].action().to_owned();
+    explore::choose(&mut construct, &mix);
+    offered.extend(families(&construct));
     offered
 }
 

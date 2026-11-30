@@ -131,6 +131,8 @@ Clicking a selectable or blocked space opens its popover (#58: "clicking a selec
 
 The [selected paid Rally design](paid-rally/README.md) groups Directorio’s choices by procedure and shows the selected quantity and payment preview in the space popover.
 
+The [selected design for The Twelve’s shaded Event](the-twelve/README.md) gives 26July one quantity control per faction and face in a tied space, previews the complete mix and commits it only through Remove.
+
 The layout is [`atlas-popover.figcraft`](atlas-popover.figcraft), page "Popover masters (1920x1280 reference units)", frames A-P1, A-P3 and A-P4 (FigCraft CLI 0.18.1). `src/tabletop/popover.rs` implements its values in reference pixels:
 - **Card:** 340 wide, `paper` fill, 1 px `ink` stroke, radius 2, drop shadow `ink` at 20% (0, 3, blur 10), 10 bottom padding; a 3 px `action/primary` top rule.
 - **Header:** padding 9/14/8/14, gap 2. Title `Popover/Bold 15` in `ink`; subtitle Regular 11 in `ink-secondary`.

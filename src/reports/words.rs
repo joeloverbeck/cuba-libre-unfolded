@@ -185,6 +185,20 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                         placement.piece_description()
                     )],
                 )),
+                Item::TwelveReturn { space, groups } => Some(article(
+                    format!("The Twelve in {space}"),
+                    groups
+                        .iter()
+                        .map(|group| {
+                            format!(
+                                "{}: {} {} to Available Forces.",
+                                group.faction.name(),
+                                pieces(group),
+                                verb(group.count, "returns", "return")
+                            )
+                        })
+                        .collect(),
+                )),
                 Item::WentBack { request } => Some(article(
                     "Back to the action choice",
                     vec![match request {
