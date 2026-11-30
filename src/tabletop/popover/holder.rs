@@ -1,47 +1,33 @@
-//! A Syndicate return that takes a piece holding Cash (#348, R 4.5.2): the piece
-//! popover lists Profit mode's holder rows, one per Guerrilla or cube left in the
-//! space and each naming who would own the Cash, then the row that removes the Cash to
-//! Available. Choosing a row shows its preview; Remove acts only on a chosen row.
+//! A Syndicate group holding Cash in removal mode (#348, R 4.5.2). The piece popover
+//! lists, for the stepper's quantity, the return of pieces holding no Cash, when there
+//! are enough, then each holder's return: its reason, Profit mode's holder rows (one per
+//! Guerrilla or cube left in the space, each naming who would own the Cash) and the row
+//! that removes the Cash to Available. Nothing is chosen when it opens; choosing a row
+//! shows its preview, and Remove acts only on the chosen row.
 use super::*;
 use crate::CashDestination;
 
-/// The rows of the return `plain`, when it takes a holder: first the return itself,
-/// refused until a destination is chosen, with the authority's reason and warning,
-/// then each destination. Empty when the return moves no Cash.
+/// The rows of the returns of the quantity whose plain return is `plain`, when the
+/// group holds Cash; empty when it holds none.
 pub(super) fn rows(
     view: &Observation,
     plain: &Choice,
     selected: Option<&str>,
     button: &str,
 ) -> Vec<Row> {
-    let prefix = format!("{}:cash:", plain.action());
-    let destinations: Vec<&Choice> = view
+    let lead_prefix = format!("{}:holder:", plain.action());
+    let returns: Vec<&Choice> = view
         .choices
         .iter()
-        .filter(|c| c.action().starts_with(&prefix))
+        .filter(|c| c.action().starts_with(&lead_prefix))
         .collect();
-    if destinations.is_empty() {
+    if returns.is_empty() {
         return vec![];
     }
-    let mut rows = vec![Row {
-        choice: Some(plain.id.clone()),
-        owner: plain.owner,
-        mark: Mark::NotYet,
-        chosen: false,
-        head: "Holds Cash".into(),
-        kind: "choose who receives it".into(),
-        lines: vec![(Tone::Plain, plain.explanation.clone())],
-        remedies: vec![],
-        no_remedy: None,
-        button: None,
-    }];
-    for choice in destinations {
-        let chosen = choice.supported && selected == Some(choice.action());
-        let kind = match choice.cash_destination() {
-            Some(CashDestination::Holder(holder)) => format!("{} owns it", holder.faction.name()),
-            _ => "nobody owns it".into(),
-        };
-        rows.push(Row {
+    let chosen = |choice: &Choice| choice.supported && selected == Some(choice.action());
+    let row = |choice: &Choice, kind: String| {
+        let is_chosen = chosen(choice);
+        Row {
             choice: Some(choice.id.clone()),
             owner: choice.owner,
             mark: if choice.supported {
@@ -49,10 +35,10 @@ pub(super) fn rows(
             } else {
                 Mark::Unavailable
             },
-            chosen,
+            chosen: is_chosen,
             head: choice.label.clone(),
             kind,
-            lines: if chosen {
+            lines: if is_chosen {
                 removal_lines(view, choice)
             } else if choice.supported {
                 vec![]
@@ -61,29 +47,57 @@ pub(super) fn rows(
             },
             remedies: vec![],
             no_remedy: None,
-            button: chosen.then(|| button.to_owned()),
+            button: is_chosen.then(|| button.to_owned()),
+        }
+    };
+    let mut rows = vec![];
+    if plain.supported {
+        rows.push(row(plain, "no Cash".into()));
+    }
+    for lead in returns.iter().filter(|c| c.cash_destination().is_none()) {
+        rows.push(Row {
+            choice: Some(lead.id.clone()),
+            owner: lead.owner,
+            mark: Mark::NotYet,
+            chosen: false,
+            head: lead.label.clone(),
+            kind: "choose who receives its Cash".into(),
+            lines: vec![(Tone::Plain, lead.explanation.clone())],
+            remedies: vec![],
+            no_remedy: None,
+            button: None,
         });
+        let prefix = format!("{}:cash:", lead.action());
+        for destination in returns.iter().filter(|c| c.action().starts_with(&prefix)) {
+            let kind = match destination.cash_destination() {
+                Some(CashDestination::Holder(holder)) => {
+                    format!("{} owns it", holder.faction.name())
+                }
+                _ => "nobody owns it".into(),
+            };
+            rows.push(row(destination, kind));
+        }
     }
     rows
 }
 
-/// The played route of review W1: Las Villas paid, Profit's Cash under Syndicate's
-/// only Guerrilla in Havana, then "Manage own pieces".
+/// Played routes: the Havana tie with The Twelve's `mix`, Las Villas paid, Profit's
+/// Cash under a Syndicate Guerrilla in Havana, then "Manage own pieces".
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Game;
 
-    const HOLDER: &str = "remove:havana:underground:1";
+    const HOLDER: &str = "remove:havana:underground:1:holder:1";
 
-    fn played() -> Game {
+    fn played(mix: &str) -> Game {
         let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
         for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
             .iter()
             .copied()
             .chain([
                 "event:shaded",
-                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                mix,
                 "syndicate:construct-profit",
                 "construct:las-villas:place",
                 "profit",
@@ -106,24 +120,31 @@ mod tests {
             .iter()
             .find(|p| p.space == "havana" && p.group == "underground")
             .unwrap();
-        assert_eq!(target.removable, 1);
         piece_content(&view, target, 1, selected).unwrap()
     }
 
-    #[test]
-    fn the_holder_s_popover_lists_profit_s_holder_rows_and_available() {
-        let game = played();
-        let open = card(&game, None);
-        assert_eq!(open.kind, CardKind::Piece);
-        let rows: Vec<(&str, &str, Mark)> = open
-            .rows
+    fn heads(card: &Card) -> Vec<(&str, &str, Mark)> {
+        card.rows
             .iter()
             .map(|r| (r.head.as_str(), r.kind.as_str(), r.mark))
-            .collect();
+            .collect()
+    }
+
+    /// Review W1's route: Syndicate's only Guerrilla in Havana holds the Cash.
+    #[test]
+    fn the_holder_s_popover_lists_profit_s_holder_rows_and_available() {
+        let game =
+            played("the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1");
+        let open = card(&game, None);
+        assert_eq!(open.kind, CardKind::HolderReturn);
         assert_eq!(
-            rows,
+            heads(&open),
             [
-                ("Holds Cash", "choose who receives it", Mark::NotYet),
+                (
+                    "Return the Guerrilla holding Cash to Available",
+                    "choose who receives its Cash",
+                    Mark::NotYet
+                ),
                 ("Government Troops", "Government owns it", Mark::Selectable),
                 ("Government Police", "Government owns it", Mark::Selectable),
                 (
@@ -164,5 +185,47 @@ mod tests {
             ),
             "{lines:?}"
         );
+    }
+
+    /// Review 3's S1: both Syndicate Guerrillas stay in Havana, one holding the Cash.
+    /// The popover offers the one holding none and the holder with its destinations.
+    #[test]
+    fn the_popover_offers_the_guerrilla_holding_none_or_the_holder() {
+        let game = played("the-twelve:remove:havana:directorio-underground-2");
+        let open = card(&game, None);
+        assert_eq!(open.kind, CardKind::HolderReturn);
+        assert_eq!(
+            heads(&open),
+            [
+                (
+                    "Return 1 Guerrilla to Available · holding no Cash",
+                    "no Cash",
+                    Mark::Selectable
+                ),
+                (
+                    "Return the Guerrilla holding Cash to Available",
+                    "choose who receives its Cash",
+                    Mark::NotYet
+                ),
+                ("Government Troops", "Government owns it", Mark::Selectable),
+                ("Government Police", "Government owns it", Mark::Selectable),
+                (
+                    "Syndicate Guerrilla · Underground",
+                    "Syndicate owns it",
+                    Mark::Selectable
+                ),
+                (
+                    "Remove the Cash to Available",
+                    "nobody owns it",
+                    Mark::Selectable
+                ),
+            ]
+        );
+        assert!(open.rows.iter().all(|r| r.button.is_none()));
+        let plain = card(&game, Some("remove:havana:underground:1"));
+        assert_eq!(plain.rows[0].button.as_deref(), Some("Remove 1 Guerrilla"));
+        let available = card(&game, Some(&format!("{HOLDER}:cash:available")));
+        let row = available.rows.iter().find(|r| r.chosen).unwrap();
+        assert_eq!(row.head, "Remove the Cash to Available");
     }
 }

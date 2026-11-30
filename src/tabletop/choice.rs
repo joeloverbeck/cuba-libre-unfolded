@@ -404,7 +404,8 @@ fn panel_options(view: &Observation) -> impl Iterator<Item = &Choice> {
     view.choices.iter().filter(move |choice| {
         choice.site.is_none()
             && view.transfer.is_none()
-            && (view.removal.is_none() || choice.action() == "done-removal")
+            && (view.removal.is_none()
+                || matches!(choice.action(), "done-removal" | "cash-transfer"))
             && !unselected_tag(choice)
     })
 }

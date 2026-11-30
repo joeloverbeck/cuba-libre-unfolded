@@ -312,6 +312,9 @@ pub(super) enum CardKind {
     PaidRally,
     /// A removable 26July group in removal mode (A-P5, A-P7).
     Piece,
+    /// A Syndicate group holding Cash in removal mode (#348): a row for its pieces
+    /// holding none and, for each holder, its return and its Cash's destinations.
+    HolderReturn,
     OpenCasino,
     ClosedCasino,
     /// The protected Guerrilla's hover tag (A-P6).
@@ -980,7 +983,7 @@ pub(super) fn pieces_focusable(
             stops.extend(casino::controls(&card));
         } else {
             // A return that moves Cash: each destination row, then Remove (#348).
-            if card.rows.len() > 1 {
+            if card.kind == CardKind::HolderReturn {
                 stops.extend(
                     card.rows
                         .iter()
@@ -1226,7 +1229,11 @@ pub(super) fn piece_content(
         format!("1 {one}")
     };
     Some(Card {
-        kind: CardKind::Piece,
+        kind: if holder_rows.is_empty() {
+            CardKind::Piece
+        } else {
+            CardKind::HolderReturn
+        },
         rally: None,
         twelve: None,
         space: target.space.clone(),
@@ -1620,7 +1627,9 @@ fn spawn(
     );
     match card.kind {
         CardKind::Space => space_rows(commands, &ink, body, card, bold, s),
-        CardKind::Piece | CardKind::Protected => piece_body(commands, &ink, body, card, bold, s),
+        CardKind::Piece | CardKind::HolderReturn | CardKind::Protected => {
+            piece_body(commands, &ink, body, card, bold, s)
+        }
         CardKind::OpenCasino
         | CardKind::ClosedCasino
         | CardKind::PaidRally
@@ -2077,7 +2086,7 @@ fn piece_body(
 ) {
     // A return that moves Cash (#348): its destination rows are chosen as a space
     // popover's rows are, and Remove is on the chosen row.
-    let holder = card.rows.len() > 1;
+    let holder = card.kind == CardKind::HolderReturn;
     // Its stepper, if any, stands under one divider; each row brings its own.
     let node = (!holder || card.stepper.is_some()).then(|| {
         rule(

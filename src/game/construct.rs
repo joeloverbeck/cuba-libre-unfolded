@@ -1,12 +1,15 @@
 //! Syndicate Construct (R 2.3.5, 3.3.5).
 use super::*;
 
-mod forced_transfer;
+mod holder_return;
 mod management;
 mod profit;
 
-pub use forced_transfer::CashDestination;
-pub(crate) use forced_transfer::{destination as cash_destination, split as split_cash};
+pub(in crate::game) use holder_return::CHOOSE_DESTINATION;
+pub use holder_return::CashDestination;
+pub(crate) use holder_return::{
+    destination as cash_destination, plain as plain_return, returned_cash,
+};
 pub(super) use profit::{COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, OWED_POLICY};
 pub use profit::{
     CashPlacement, CloseItem, CloseTag, CloseTarget, HolderRow, ProfitSide, ProfitState,

@@ -220,7 +220,11 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 }],
             )),
             Item::Transfers(told) => transfers(told, action),
-            Item::Removed { faction, groups } => Some(removed(*faction, groups)),
+            Item::Removed {
+                faction,
+                groups,
+                cash,
+            } => Some(removed(*faction, groups, cash)),
             Item::ManagedCasinos {
                 space,
                 group,
@@ -422,7 +426,7 @@ fn assaults_that_changed_no_piece(faction: Faction, items: &[Item]) -> Option<Ar
 }
 
 /// A faction's own pieces, returned to its Available Forces (R 1.4.1), space by space.
-fn removed(faction: Faction, groups: &[(String, Group)]) -> Article {
+fn removed(faction: Faction, groups: &[(String, Group)], cash: &[String]) -> Article {
     let mut spaces: Vec<(&String, Vec<String>)> = vec![];
     for (space, group) in groups {
         match spaces.iter_mut().find(|(known, _)| *known == space) {
@@ -435,6 +439,7 @@ fn removed(faction: Faction, groups: &[(String, Group)]) -> Article {
         spaces
             .into_iter()
             .map(|(space, here)| format!("{space}: {}.", listing(&here)))
+            .chain(cash.iter().cloned())
             .collect(),
     )
 }

@@ -137,6 +137,10 @@ impl Reports {
     ) {
         let mut moment = Moment::of(seen, reply);
         moment.withdrawn_rally_request = action == crate::game::WITHDRAW_RALLY_REQUEST;
+        moment.returned_cash = self
+            .moments
+            .last()
+            .and_then(|before| crate::game::returned_cash(&before.spaces, action));
         self.moments.push(moment);
     }
 
@@ -211,6 +215,9 @@ struct Moment {
     standings: Vec<Standing>,
     transfer: Option<Transfer>,
     withdrawn_rally_request: bool,
+    /// Where the Cash of a holder this decision returned went, as the authority states
+    /// it (R 4.5.2).
+    returned_cash: Option<String>,
     removal: Option<Removal>,
     /// Where Kidnap could be rolled.
     kidnap_space: Option<String>,
@@ -263,6 +270,7 @@ impl Moment {
             standings: seen.standings.clone(),
             transfer: seen.transfer.clone(),
             withdrawn_rally_request: false,
+            returned_cash: None,
             removal: seen.removal.clone(),
             kidnap_space: seen.kidnap_stakes.as_ref().map(|s| s.space.clone()),
             kidnap: seen.kidnap.clone(),
@@ -404,6 +412,9 @@ enum Item {
         faction: Faction,
         /// A space and a group that left it.
         groups: Vec<(String, Group)>,
+        /// Where each returned holder's Cash went, then the Cash Available before and
+        /// after, when it changed (R 4.5.2).
+        cash: Vec<String>,
     },
     ManagedCasinos {
         space: String,
@@ -956,6 +967,7 @@ fn removed(before: &Moment, after: &Moment, faction: Faction, items: &mut Vec<It
                 items.push(Item::Removed {
                     faction,
                     groups: vec![],
+                    cash: vec![],
                 });
                 items.len() - 1
             });
@@ -968,6 +980,19 @@ fn removed(before: &Moment, after: &Moment, faction: Faction, items: &mut Vec<It
                 Some((_, known)) => known.count += group.count,
                 None => groups.push((is.name.clone(), group)),
             }
+        }
+    }
+    if let Some(line) = &after.returned_cash
+        && let Some(Item::Removed { cash, .. }) = items
+            .iter_mut()
+            .find(|item| matches!(item, Item::Removed { faction: f, .. } if *f == faction))
+    {
+        cash.push(format!("{line}."));
+        if before.cash_available != after.cash_available {
+            cash.push(format!(
+                "Cash Available {} → {}.",
+                before.cash_available, after.cash_available
+            ));
         }
     }
 }

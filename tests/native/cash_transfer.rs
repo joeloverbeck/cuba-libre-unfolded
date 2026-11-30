@@ -9,7 +9,8 @@ use super::*;
 use cuba_libre_unfolded::save::Session;
 
 const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
-const HOLDER: &str = "remove:havana:underground:1";
+const HOLDER: &str = "remove:havana:underground:1:holder:1";
+const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
 
 /// Review W1's route: the return of Syndicate's Cash holder goes through the removal
 /// preview. The piece popover lists Profit mode's holder rows for every other
@@ -64,6 +65,8 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
     choice_part(&placed, "option:cash-transfer");
 
     super::construct::choose_row(&mut app, "remove");
+    // Piece management lists the voluntary transfer too (review 3's H3).
+    choice_part(&app.observe(), "option:cash-transfer");
     let at = app.revision();
     // The holder stands as its own group of 1 on the group's slot (#345).
     app.activate("piece:havana Syndicate Guerrilla Underground holder 1", at);
@@ -76,7 +79,10 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
             .map(|(head, kind, _)| (head, kind))
             .collect::<Vec<_>>(),
         [
-            ("Holds Cash", "choose who receives it"),
+            (
+                "Return the Guerrilla holding Cash to Available",
+                "choose who receives its Cash"
+            ),
             ("Government Troops", "Government owns it"),
             ("Government Police", "Government owns it"),
             ("Directorio Guerrilla · Underground", "Directorio owns it"),
@@ -191,7 +197,8 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
     assert_eq!(app.save_bytes(), before);
 
     // Held clients: a wrong seat, no destination, an absent receiver and a stale
-    // identity change nothing; the held Syndicate removes the Cash to Available.
+    // identity change nothing; the held Syndicate gives the Cash to Government's
+    // Police, and its report says so.
     let government = app.seat_agent(GOVERNMENT, "government");
     let syndicate = app.seat_agent(SYNDICATE, "syndicate");
     let wrong = app.decide(&government, &format!("{HOLDER}:cash:available"), "refused");
@@ -215,13 +222,127 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
     ]);
     assert_eq!(code, 1, "{refused}");
     assert_eq!(app.save_bytes(), before);
-    app.decide(&syndicate, &format!("{HOLDER}:cash:available"), "applied");
+    app.decide(
+        &syndicate,
+        &format!("{HOLDER}:cash:government:police"),
+        "applied",
+    );
+    let police = app.settle();
+    assert_eq!(
+        wads(&police),
+        [(
+            "havana".into(),
+            "Government".into(),
+            "Police".into(),
+            1,
+            1.0,
+            "resting".into()
+        )]
+    );
+    assert_eq!(police["observation"]["cash_available"], 3);
+    let (_, told) = app.ask(&["observe", &syndicate]);
+    assert_eq!(told["view"]["state"]["cash"][0]["owner"], "Government");
+    let report = told["view"]["results"].as_array().unwrap().last().unwrap();
+    assert!(
+        report.to_string().contains(
+            "Havana: the 1 Cash returned with Syndicate's Guerrilla goes under Government's Police, Government owns it."
+        ),
+        "{report}"
+    );
+    app.capture("held-to-police");
+    app.quit();
+}
+
+/// Review 3's S1 at the table: on the Havana tie's two-Directorio mix both Syndicate
+/// Guerrillas stay in Havana, and Profit's Cash goes under one. The group's popover
+/// offers the Guerrilla holding none or the holder with its destinations; the pointer
+/// returns the holder with its Cash removed to Available while the other stays.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; choosing the holder or the other Guerrilla at 4K"]
+fn native_syndicate_returns_the_holder_while_its_other_guerrilla_stays() {
+    let mut app = super::available_forces::unlaunched("cash-holder-choice-", "issue-348");
+    super::card_advance::reach_the_twelve(&app.save);
+    let mut session = Session::open(&app.save, None).unwrap();
+    submit_setup(
+        &mut session,
+        &[
+            "event:shaded",
+            TWO_DIRECTORIO,
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+            "profit:commit",
+            "remove",
+        ],
+    );
+    drop(session);
+    app.launch_size("3840x2160");
+    app.settle();
+    let at = app.revision();
+    // The group's body on its slot opens its popover; the holder stands beside it (#345).
+    app.activate("piece:havana Syndicate Guerrilla Underground", at);
+    let open = app.settle();
+    assert_eq!(open["table"]["popover"]["card"]["kind"], "holder-return");
+    assert_eq!(
+        popover_rows(&open)
+            .into_iter()
+            .map(|(head, kind, _)| (head, kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "Return 1 Guerrilla to Available · holding no Cash",
+                "no Cash"
+            ),
+            (
+                "Return the Guerrilla holding Cash to Available",
+                "choose who receives its Cash"
+            ),
+            ("Government Troops", "Government owns it"),
+            ("Government Police", "Government owns it"),
+            ("Syndicate Guerrilla · Underground", "Syndicate owns it"),
+            ("Remove the Cash to Available", "nobody owns it"),
+        ]
+        .map(|(h, k)| (h.to_owned(), k.to_owned()))
+    );
+    app.capture("holder-choice-popover");
+    let available = format!("{HOLDER}:cash:available");
+    app.activate(&format!("popover:row:{available}"), at);
+    let chosen = app.settle();
+    let row = chosen["table"]["popover"]["card"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["chosen"] == true)
+        .expect("a chosen row")
+        .clone();
+    assert_eq!(row["button"], "Remove 1 Guerrilla");
+    assert!(
+        row["lines"]
+            .to_string()
+            .contains("Havana: 1 Cash goes back to Available. Cash Available 3 → 4 (R 4.5.2)."),
+        "{}",
+        row["lines"]
+    );
+    app.capture("holder-choice-available");
+    app.activate("popover:commit", at);
     let removed = app.settle();
     assert!(wads(&removed).is_empty());
     assert_eq!(removed["observation"]["cash_available"], 4);
-    let (_, told) = app.ask(&["observe", &syndicate]);
-    assert_eq!(told["view"]["state"]["cash_available"], 4);
-    assert_eq!(told["view"]["state"]["cash"], json!([]));
-    app.capture("removed-to-available");
+    let havana = removed["observation"]["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "havana")
+        .unwrap();
+    let syndicate: u64 = havana["pieces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["faction"] == "Syndicate" && p["kind"] == "Guerrilla")
+        .map(|p| p["count"].as_u64().unwrap())
+        .sum();
+    assert_eq!(syndicate, 1);
+    app.capture("holder-choice-removed");
     app.quit();
 }

@@ -42,15 +42,16 @@ impl Game {
                     for (prefix, label, rule) in
                         actions.into_iter().skip(usize::from(!can_close_in_place))
                     {
-                        // A return that takes a piece holding Cash names where its
-                        // Cash goes (R 4.5.2).
-                        if prefix == RETURN
-                            && let Some(returns) =
-                                self.holder_return_choices(space, piece, n, &label, |action| {
-                                    self.management_refusal(action)
-                                })
-                        {
-                            choices.extend(returns);
+                        // A return names which pieces go, and where a returned
+                        // holder's Cash goes (R 4.5.2).
+                        if prefix == RETURN {
+                            choices.extend(self.return_choices(
+                                space,
+                                piece,
+                                n,
+                                &label,
+                                |action| self.management_refusal(action),
+                            ));
                             continue;
                         }
                         let action = format!("{prefix}{selection}");
@@ -75,6 +76,7 @@ impl Game {
             true,
             "Return to Construct. Any Casino changes already made stay in effect.",
         ));
+        choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
 
@@ -165,7 +167,7 @@ impl Game {
     ) -> Option<ManagementPreview> {
         let (id, _, _) = action
             .strip_prefix(CLOSE)
-            .or_else(|| split_cash(action).0.strip_prefix(RETURN))
+            .or_else(|| plain_return(action).strip_prefix(RETURN))
             .and_then(piece_selection)?;
         let was_legal = |game: &Self, here: &Space| {
             ConstructPlan::ALL

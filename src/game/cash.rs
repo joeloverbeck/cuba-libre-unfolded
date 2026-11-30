@@ -54,6 +54,28 @@ impl Game {
     }
 }
 
+impl Space {
+    /// Puts `cash` markers under the piece `to` names: one of its group's existing
+    /// holders, or a piece of the group holding none (R 4.5.2).
+    pub(in crate::game) fn give_cash(&mut self, to: &CashPlacement, cash: u8) {
+        let existing = to.holder.and_then(|n| {
+            self.cash
+                .iter_mut()
+                .filter(|held| held.piece() == to.piece())
+                .nth(usize::from(n) - 1)
+        });
+        match existing {
+            Some(held) => held.cash += cash,
+            None => self.cash.push(CashHolder {
+                faction: to.faction,
+                kind: to.kind,
+                state: to.state,
+                cash,
+            }),
+        }
+    }
+}
+
 /// Rule fixtures: no decision this build plays places Cash, so tests put it on the map
 /// directly.
 #[cfg(test)]

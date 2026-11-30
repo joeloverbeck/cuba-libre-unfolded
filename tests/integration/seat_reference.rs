@@ -29,7 +29,10 @@ fn family(choice: &Choice) -> String {
         .into();
     }
     if choice.cash_destination().is_some() {
-        return "remove:<space>:<group>:<n>:cash:<destination>".into();
+        return "remove:<space>:<group>:<n>:holder:<k>:cash:<destination>".into();
+    }
+    if choice.returns_holder() {
+        return "remove:<space>:<group>:<n>:holder:<k>".into();
     }
     if choice.removal().is_some() {
         return "remove:<space>:<group>:<n>".into();
@@ -254,7 +257,7 @@ fn cash_transfer_families() -> BTreeSet<String> {
         "profit:place:havana:syndicate:underground",
         "profit:commit",
         "remove",
-        "remove:havana:underground:1:cash:available",
+        "remove:havana:underground:1:holder:1:cash:available",
     ] {
         super::persistence::act(&mut session, action);
         offered.extend(view_families(&session.observe()));
