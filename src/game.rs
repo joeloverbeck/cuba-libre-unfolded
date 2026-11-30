@@ -2764,7 +2764,7 @@ impl Game {
                 if let Some(choices) = self.transfer_choices() {
                     return choices;
                 }
-                let mut choices = self.the_twelve_mixes();
+                let mut choices = self.the_twelve_resolutions();
                 choices.extend(self.m26_event_side_decisions());
                 return choices;
             }

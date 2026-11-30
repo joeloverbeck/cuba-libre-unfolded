@@ -1,8 +1,11 @@
 //! The Twelve's rule fixtures on the rendered table (#301). Each starts from the
-//! played Havana tie at card 20 and prepares, in memory only, a position no supported
-//! card reaches: `Session::prepare_rule_fixture` never writes it, so no save holds
-//! it and the played save stays as it was. Positions reached by play are the
-//! integration and `tests/native` regressions'.
+//! played Havana tie at card 20 and prepares a position in memory only:
+//! `Session::prepare_rule_fixture` never writes it, so no save holds it and the
+//! played save stays as it was. The six-group list does not occur in play, since only
+//! 26July's Guerrillas turn Active in this build. No Guerrilla on the map does: the
+//! fixture is a quicker copy of a case `persistence::` plays at the selection and after
+//! 26July's own removals. Positions reached by play are the integration and
+//! `tests/native` regressions'.
 use super::*;
 use crate::game::the_twelve::HAVANA_TIE_ACTIONS;
 use crate::game::the_twelve::fixture::{clear_guerrillas, deploy};
@@ -291,7 +294,7 @@ fn native_prepared_twelve_with_no_guerrilla_resolves_without_a_space() {
     };
     assert_eq!(
         text("twelve-map-line"),
-        "No Guerrilla is on the map, so the Event removes none (R 5.1.3)."
+        "No Guerrilla is on the map, so the Event removes none (local policy, #301; R 5.1.3)."
     );
     ask(
         &mut seat,

@@ -1416,7 +1416,8 @@ fn spawn(
         ))
         .id();
     let casino = matches!(card.kind, CardKind::OpenCasino | CardKind::ClosedCasino);
-    let rally = matches!(card.kind, CardKind::PaidRally | CardKind::TheTwelve);
+    // The paid Rally and The Twelve draw their own selected 1920 × 1080 layouts.
+    let designed = matches!(card.kind, CardKind::PaidRally | CardKind::TheTwelve);
     let width = match card.kind {
         CardKind::Protected => frame::TAG_WIDTH,
         CardKind::OpenCasino | CardKind::ClosedCasino => casino::WIDTH,
@@ -1440,7 +1441,7 @@ fn spawn(
                 },
                 flex_direction: FlexDirection::Column,
                 // The plate draws the 1 px stroke inside this padding; then 10 below.
-                padding: if casino || rally {
+                padding: if casino || designed {
                     UiRect::ZERO
                 } else {
                     UiRect::new(px(s), px(s), px(s), px(11. * s))
