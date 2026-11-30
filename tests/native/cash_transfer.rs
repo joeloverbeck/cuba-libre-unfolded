@@ -280,7 +280,8 @@ fn native_syndicate_returns_the_holder_while_its_other_guerrilla_stays() {
     app.launch_size("3840x2160");
     app.settle();
     let at = app.revision();
-    app.activate("piece:havana Syndicate Guerrilla Underground holder 1", at);
+    // The group's body on its slot opens its popover; the holder stands beside it (#345).
+    app.activate("piece:havana Syndicate Guerrilla Underground", at);
     let open = app.settle();
     assert_eq!(open["table"]["popover"]["card"]["kind"], "holder-return");
     assert_eq!(
