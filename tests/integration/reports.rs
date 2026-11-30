@@ -22,8 +22,8 @@ use crate::{
     longest::{self, CARD_18, HANDOFF},
 };
 use cuba_libre_unfolded::{
-    ActionChoice, Choice, EventOutcome, Faction, Game, Kind, Observation, Space, State, Terrain,
-    Transfer, TransferChoice,
+    ActionChoice, Choice, CloseTarget, EventOutcome, Faction, Game, Kind, Observation, Space,
+    State, Terrain, Transfer, TransferChoice,
     reports::{Action, Article, FromTo, Report, Reports},
     save::Session,
 };
@@ -1429,10 +1429,9 @@ mod reader {
         /// 26July went back, withdrawing its request to this giver if it had one.
         back: Option<Option<Faction>>,
         passed: Option<[i32; 2]>,
-        /// Profit's committed Cash (R 4.5.1): the sentences each placement calls for,
-        /// from the selection seen before the commit, and Cash Available before and
-        /// after.
-        profit: Option<(Vec<String>, [u8; 2])>,
+        /// Profit's commit (R 4.5.1): the sentences its selection, seen before the
+        /// commit, calls for; the space of each Casino it closes; Syndicate's gain.
+        profit: Option<(Vec<String>, Vec<String>, i32)>,
     }
 
     fn request(seen: &Observation) -> Option<(Faction, Faction)> {
@@ -1585,14 +1584,14 @@ mod reader {
                         }
                     }
                     ("profit", _) if parts.get(1) == Some(&"commit") => {
-                        let selection = &seen.profit.as_ref().unwrap().placements;
+                        let profit = seen.profit.as_ref().unwrap();
                         let mut lines = vec![];
-                        for placement in selection {
+                        for placement in &profit.placements {
                             let here = name(&placement.space);
                             done.at(&here);
                             // R 4.5.2: the holder's faction owns the Cash.
                             let kind = match placement.kind {
-                                Kind::Troops => "Troop",
+                                Kind::Troops => "Troops",
                                 Kind::Police => "Police",
                                 _ => "Guerrilla",
                             };
@@ -1601,18 +1600,53 @@ mod reader {
                                 .map_or(String::new(), |n| format!(" (holder {n})"));
                             let owner = placement.faction.name();
                             lines.push(format!(
-                                "{here}: 1 Cash placed under {owner}'s {kind}{holder}. {owner} owns it."
+                                "{here}: 1 Cash under {owner}'s {kind}{holder}, {owner} owns it."
                             ));
                         }
-                        lines.push(format!(
-                            "Cash Available {} → {}.",
-                            seen.cash_available, next.cash_available
-                        ));
+                        // R 4.5.1: each Casino closed and Syndicate Cash removed is +3,
+                        // to at most 49.
+                        let mut closed = vec![];
+                        for item in &profit.closings {
+                            let here = name(&item.space);
+                            done.at(&here);
+                            lines.push(match item.target {
+                                CloseTarget::Casino => {
+                                    closed.push(here.clone());
+                                    format!("{here}: 1 open Casino closed.")
+                                }
+                                CloseTarget::Cash { state, holder } => format!(
+                                    "{here}: 1 Syndicate Cash removed from its {} Guerrilla (holder {holder}), to Available.",
+                                    if state == State::Active { "Active" } else { "Underground" }
+                                ),
+                            });
+                        }
+                        let syndicate = i32::from(seen.resources[Faction::Syndicate.index()]);
+                        let gain = (3 * profit.closings.len() as i32).min(49 - syndicate);
+                        if gain > 0 {
+                            lines.push(format!(
+                                "Syndicate gains {}, {syndicate} → {}.",
+                                resources(gain),
+                                syndicate + gain
+                            ));
+                        }
+                        let cash = profit.placements.len() as i32
+                            - profit
+                                .closings
+                                .iter()
+                                .filter(|i| i.target != CloseTarget::Casino)
+                                .count() as i32;
+                        if cash != 0 {
+                            lines.push(format!(
+                                "Cash Available {} → {}.",
+                                seen.cash_available,
+                                i32::from(seen.cash_available) - cash
+                            ));
+                        }
                         assert_eq!(
-                            usize::from(seen.cash_available - next.cash_available),
-                            selection.len()
+                            i32::from(seen.cash_available) - i32::from(next.cash_available),
+                            cash
                         );
-                        done.profit = Some((lines, [seen.cash_available, next.cash_available]));
+                        done.profit = Some((lines, closed, gain));
                     }
                     ("construct", _) => {
                         let here = name(parts[1]);
@@ -2413,7 +2447,13 @@ mod reader {
             return Ok(());
         }
         if title == "Profit" {
-            let (lines, _) = done.profit.as_ref().ok_or("no committed Profit")?;
+            let (lines, closed, gain) = done.profit.as_ref().ok_or("no committed Profit")?;
+            for space in closed {
+                let of = (Faction::Syndicate, Kind::Casino);
+                position.add(space, of.0, of.1, State::Open, -1);
+                position.add(space, of.0, of.1, State::Closed, 1);
+            }
+            position.pay(Faction::Syndicate, -gain);
             return same("sentences", &article.lines, lines);
         }
         if let Some(held) = scan(title, "Construct in {}") {

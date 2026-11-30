@@ -595,7 +595,7 @@ fn construct_with_profit_places_cash_in_havana_and_restarts_exactly() {
     assert_eq!(
         profit.lines,
         [
-            "Havana: 1 Cash placed under Syndicate's Guerrilla. Syndicate owns it.",
+            "Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it.",
             "Cash Available 4 → 3."
         ]
     );
@@ -615,6 +615,121 @@ fn construct_with_profit_places_cash_in_havana_and_restarts_exactly() {
     assert_eq!(ended.cash_available, 3);
     let report = session.reports().into_iter().last().unwrap();
     assert_eq!(report.recorded, Some("Operation with Special Activity"));
+    drop(session);
+    let resumed = Session::open(&path, None).unwrap();
+    assert_eq!(resumed.observe(), ended);
+    drop(resumed);
+    let recovered = dir.path().join("recovered.json");
+    let recovery = Session::open(&recovered, Some(&path)).unwrap();
+    assert_eq!(std::fs::read(&recovered).unwrap(), pre_finish);
+    drop(recovery);
+}
+
+/// Profit's Close side before any Construct space (#347): La Habana's Casino closes for
+/// +3 (16 → 19), Syndicate loses Control there and Construct then refuses it. The
+/// selection survives a restart, refusals change neither the match nor its save, and
+/// the commit, Construct in Las Villas and Finish each reopen exactly.
+#[test]
+fn construct_with_profit_closes_la_habana_for_resources_and_restarts_exactly() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profit-close.json");
+    let mut session = syndicate_decision(&path);
+    act(&mut session, "syndicate:construct-profit");
+    act(&mut session, "profit");
+    let place = session.observe();
+    assert_eq!(
+        choice(&place, "profit:side:close").label,
+        "Close · up to +9"
+    );
+    act(&mut session, "profit:side:close");
+    act(&mut session, "profit:close:la-habana:casino:1");
+    let selected = session.observe();
+    let profit = selected.profit.as_ref().unwrap();
+    assert_eq!(
+        profit
+            .tags
+            .iter()
+            .map(|t| (t.action.as_str(), t.selected))
+            .collect::<Vec<_>>(),
+        [
+            ("profit:close:havana:casino:1", false),
+            ("profit:close:pinar-del-rio:casino:1", false),
+            ("profit:close:la-habana:casino:1", true),
+        ]
+    );
+    assert_eq!(
+        choice(&selected, "profit:commit").label,
+        "Profit · Close 1 Casino (+3)"
+    );
+    // A restart in Profit mode resumes the selection.
+    drop(session);
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), selected);
+    let at = selected.revision;
+    refused(
+        &mut session,
+        &path,
+        Government,
+        at,
+        &format!("{at}:profit:commit"),
+    );
+    refused(
+        &mut session,
+        &path,
+        Syndicate,
+        at,
+        &format!("{at}:profit:close:la-habana:casino:2"),
+    );
+    refused(
+        &mut session,
+        &path,
+        Syndicate,
+        at,
+        &format!("{at}:end-construct"),
+    );
+
+    act(&mut session, "profit:commit");
+    let closed = session.observe();
+    assert_eq!(closed.resources[Syndicate.index()], 19);
+    assert_eq!(casinos(&closed, "la-habana"), (0, 1));
+    let la_habana = closed.spaces.iter().find(|s| s.id == "la-habana").unwrap();
+    assert_eq!(la_habana.control(), None);
+    assert_eq!(closed.cash_available, 4);
+    assert!(
+        closed
+            .choices
+            .iter()
+            .all(|c| c.space() != Some("la-habana"))
+    );
+    assert!(!choice(&closed, "end-construct").supported);
+    let report = session.reports().into_iter().last().unwrap();
+    let article = report
+        .articles
+        .iter()
+        .find(|a| a.title == "Profit")
+        .unwrap();
+    assert_eq!(
+        article.lines,
+        [
+            "La Habana: 1 open Casino closed.",
+            "Syndicate gains 3 Resources, 16 → 19."
+        ]
+    );
+    drop(session);
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), closed);
+
+    act(&mut session, "construct:las-villas:place");
+    assert_eq!(session.observe().resources[Syndicate.index()], 14);
+    let pre_finish = std::fs::read(&path).unwrap();
+    act(&mut session, "end-construct");
+    let ended = session.observe();
+    assert!(ended.choices.is_empty());
+    assert_eq!(ended.eligible, [true, false, true, false]);
+    assert_eq!(
+        ended.profit.as_ref().unwrap().record,
+        ["La Habana: 1 open Casino closed"]
+    );
     drop(session);
     let resumed = Session::open(&path, None).unwrap();
     assert_eq!(resumed.observe(), ended);

@@ -115,7 +115,7 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
     assert_eq!(row["button"], "Remove 1 Guerrilla");
     assert!(
         row["lines"].to_string().contains(
-            "Havana: 1 Cash goes under Government's Troop. Government owns it (R 4.5.2)."
+            "Havana: 1 Cash goes under Government's Troops. Government owns it (R 4.5.2)."
         ),
         "{}",
         row["lines"]

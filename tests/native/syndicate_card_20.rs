@@ -496,7 +496,22 @@ fn native_construct_with_profit_places_cash_in_havana() {
     );
     assert_eq!(
         choice_part(&mode, "profit-map-line")["text"],
-        "Profit mode · choose on the map · Place Cash · 1 space"
+        "Profit mode · choose on the map · Place Cash"
+    );
+    // The switch states each side's reach; Place Cash is the side chosen (#347).
+    assert_eq!(
+        choice_part(&mode, "option:profit:side:place-label")["text"],
+        "Place Cash · 1 space"
+    );
+    assert_eq!(
+        choice_part(&mode, "option:profit:side:close-label")["text"],
+        "Close · up to +9"
+    );
+    // Review W2: a settled reply reports the callouts where the next one draws them.
+    let again = app.settle();
+    assert_eq!(
+        mode["table"]["profit_callouts"], again["table"]["profit_callouts"],
+        "the settled callouts moved"
     );
     app.capture("profit-mode");
 
@@ -546,6 +561,31 @@ fn native_construct_with_profit_places_cash_in_havana() {
     );
     assert_eq!(selected["observation"]["cash_available"], 4);
     app.capture("profit-selected");
+
+    // Review P2: the selection's × row removes it, by pointer and by keyboard.
+    app.settle();
+    choose_row(&mut app, "profit:unselect:havana");
+    let removed = app.settle();
+    assert_eq!(removed["observation"]["profit"]["placements"], json!([]));
+    assert_eq!(removed["observation"]["profit"]["mode"], true);
+    let at = app.revision();
+    app.activate("space:havana", at);
+    app.activate(&format!("popover:row:{syndicate_row}"), at);
+    app.activate("popover:commit", at);
+    app.press_by_keyboard("option:profit:unselect:havana");
+    let at = app.revision();
+    app.press_by_keyboard(&format!("{at}:profit:unselect:havana"));
+    let removed = app.settle();
+    assert_eq!(removed["observation"]["profit"]["placements"], json!([]));
+    let at = app.revision();
+    app.activate("space:havana", at);
+    app.activate(&format!("popover:row:{syndicate_row}"), at);
+    app.activate("popover:commit", at);
+    let selected = app.settle();
+    assert_eq!(
+        selected["observation"]["profit"]["placements"][0]["faction"],
+        "Syndicate"
+    );
 
     // A same-build restart in Profit mode resumes the selection exactly.
     let selected_bytes = app.save_bytes();
@@ -617,8 +657,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
         // The edition states the committed Cash and its owner.
         let edition = placed["table"]["newspaper"]["open"].to_string();
         assert!(
-            edition
-                .contains("Havana: 1 Cash placed under Syndicate's Guerrilla. Syndicate owns it."),
+            edition.contains("Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it."),
             "{edition}"
         );
         app.capture("profit-edition");
@@ -645,7 +684,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     assert!(
         report
             .to_string()
-            .contains("Havana: 1 Cash placed under Syndicate's Guerrilla. Syndicate owns it."),
+            .contains("Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it."),
         "{report}"
     );
     assert_eq!(
@@ -685,4 +724,234 @@ fn native_construct_with_profit_places_cash_in_havana() {
     assert_eq!(track["occupied"], "eligibility:operation-special-activity");
     assert_eq!(track["occupant"], "Syndicate");
     app.capture("profit-card-20-complete");
+}
+
+/// The +3 tags of Profit's Close side drawn now, by seat name: whether each is selected
+/// and visible.
+fn tags(view: &Value) -> Vec<(String, String, bool, bool)> {
+    view["table"]["profit_tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            (
+                t["name"].as_str().unwrap().to_owned(),
+                t["text"].as_str().unwrap().to_owned(),
+                t["selected"] == true,
+                t["visible"] == true,
+            )
+        })
+        .collect()
+}
+
+/// Profit's Close side (#347), from Syndicate's played card 20 decision after Las
+/// Villas (16 → 11): the switch clears the Place selection, each open Casino carries a
+/// +3 tag on the map, toggled by pointer and keyboard, and the panel states the
+/// outcome. Closing La Habana's Casino gives +3 (11 → 14) and takes Syndicate's
+/// Control there, so Construct then refuses La Habana with the reason. A held
+/// Syndicate client sees the same choices and refusals; restarts in Close mode and
+/// after the commit resume exactly.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; Profit's Close side and its +3 tags at 4K"]
+fn native_construct_with_profit_closes_la_habana_for_resources() {
+    const LA_HABANA: &str = "profit:close:la-habana:casino:1";
+    const HAVANA: &str = "profit:close:havana:casino:1";
+    let mut app = super::available_forces::unlaunched("construct-profit-close-", "issue-347");
+    reach_syndicate_decision(&app.save);
+    app.launch_size("3840x2160");
+    app.settle();
+    choose_row(&mut app, "syndicate:construct-profit");
+    let at = app.revision();
+    app.activate("space:las-villas", at);
+    app.activate("popover:commit", at);
+    choose_row(&mut app, "profit");
+    let at = app.revision();
+    app.activate("space:havana", at);
+    app.activate("popover:row:profit:place:havana:syndicate:underground", at);
+    app.activate("popover:commit", at);
+    assert_eq!(
+        app.settle()["observation"]["profit"]["placements"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // The switch: Close clears the Place selection and draws a +3 tag per open Casino.
+    choose_row(&mut app, "profit:side:close");
+    let close = app.settle();
+    let profit = &close["observation"]["profit"];
+    assert_eq!(profit["side"], "close");
+    assert_eq!(profit["placements"], json!([]));
+    assert_eq!(
+        choice_part(&close, "profit-map-line")["text"],
+        "Profit mode · choose on the map · Close for Resources"
+    );
+    assert_eq!(close["table"]["profit_callouts"], json!([]));
+    let drawn = tags(&close);
+    assert_eq!(
+        drawn
+            .iter()
+            .map(|(name, text, selected, visible)| (
+                name.as_str(),
+                text.as_str(),
+                *selected,
+                *visible
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "profit-tag:profit:close:havana:casino:1",
+                "Havana · Casino +3",
+                false,
+                true
+            ),
+            (
+                "profit-tag:profit:close:la-habana:casino:1",
+                "La Habana · Casino +3",
+                false,
+                true
+            ),
+            (
+                "profit-tag:profit:close:pinar-del-rio:casino:1",
+                "Pinar del Río · Casino +3",
+                false,
+                true
+            ),
+        ]
+    );
+    let again = app.settle();
+    assert_eq!(
+        close["table"]["profit_tags"], again["table"]["profit_tags"],
+        "the settled tags moved"
+    );
+    app.capture("profit-close-mode");
+
+    // A click on La Habana's tag selects it; the panel lists it and the outcome.
+    let at = app.revision();
+    app.activate(&format!("profit-tag:{LA_HABANA}"), at);
+    let selected = app.settle();
+    assert_eq!(selected["observation"]["revision"], at + 1);
+    assert!(
+        tags(&selected)
+            .iter()
+            .any(|(name, _, chosen, _)| name == &format!("profit-tag:{LA_HABANA}") && *chosen)
+    );
+    assert_eq!(
+        choice_part(&selected, &format!("option:{LA_HABANA}-label"))["text"],
+        "La Habana · close the Casino · +3 ×"
+    );
+    assert_eq!(
+        // The record wraps at its width; its words are the authority's outcome.
+        choice_part(&selected, "profit-outcome")["text"]
+            .as_str()
+            .unwrap()
+            .replace('\n', " "),
+        "Syndicate Resources 11 → 14 · open Casinos 3 → 2 · La Habana: Syndicate Control → none · Syndicate margin -19 → -16."
+    );
+    app.capture("profit-close-selected");
+
+    // By keyboard, Havana's tag toggles on and off again.
+    app.press_by_keyboard(&format!("profit-tag:{HAVANA}"));
+    let toggled = app.settle();
+    assert_eq!(
+        toggled["observation"]["profit"]["closings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    app.press_by_keyboard(&format!("profit-tag:{HAVANA}"));
+    let back = app.settle();
+    assert_eq!(
+        back["observation"]["profit"]["closings"],
+        selected["observation"]["profit"]["closings"]
+    );
+
+    // A same-build restart in Close mode resumes the selection exactly.
+    let bytes = app.save_bytes();
+    let before = back["observation"].clone();
+    app.quit();
+    app.launch_size("3840x2160");
+    let resumed = app.settle();
+    assert_eq!(resumed["observation"], before);
+    assert_eq!(app.save_bytes(), bytes);
+    assert_eq!(tags(&resumed).len(), 3);
+
+    // Held clients: a wrong seat and an absent Casino change nothing; the held
+    // Syndicate commits.
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let wrong = app.decide(&government, "profit:commit", "refused");
+    assert!(
+        wrong.to_string().contains("current decision owner"),
+        "{wrong}"
+    );
+    let absent = app.decide(&syndicate, "profit:close:la-habana:casino:2", "refused");
+    assert!(absent.to_string().contains("Stale or unknown"), "{absent}");
+    assert_eq!(app.save_bytes(), bytes);
+    let (_, told) = app.ask(&["observe", &syndicate]);
+    let commit = told["view"]["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"].as_str().unwrap().ends_with(":profit:commit"))
+        .unwrap()
+        .clone();
+    assert_eq!(commit["label"], "Profit · Close 1 Casino (+3)");
+    app.decide(&syndicate, "profit:commit", "applied");
+    let mut closed = app.settle();
+    if !closed["table"]["newspaper"]["open"].is_null() {
+        let edition = closed["table"]["newspaper"]["open"].to_string();
+        assert!(
+            edition.contains("La Habana: 1 open Casino closed."),
+            "{edition}"
+        );
+        app.capture("profit-close-edition");
+        closed = app.key("Escape");
+    }
+    assert_eq!(closed["observation"]["resources"][3], 14);
+    assert_eq!(casinos(&closed, "la-habana"), (0, 1));
+    assert_eq!(
+        choice_part(&closed, "profit-record")["text"],
+        "Profit · La Habana: 1 open Casino closed"
+    );
+    // Construct resumes and refuses La Habana with the reason.
+    let la_habana = closed["table"]["map_targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["space"] == "la-habana")
+        .unwrap()
+        .clone();
+    assert_ne!(la_habana["state"], "selectable");
+    let reason = closed["observation"]["space_reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["space"] == "la-habana")
+        .unwrap()["reason"]
+        .clone();
+    assert_eq!(reason, "Needs Government or Syndicate Control (R 3.3.5).");
+    assert_eq!(tags(&closed), vec![]);
+    app.capture("profit-closed");
+
+    let bytes = app.save_bytes();
+    app.quit();
+    app.launch_size("3840x2160");
+    let reopened = app.settle();
+    assert_eq!(reopened["observation"], closed["observation"]);
+    assert_eq!(app.save_bytes(), bytes);
+
+    choose_row(&mut app, "end-construct");
+    let mut ended = app.settle();
+    if !ended["table"]["newspaper"]["open"].is_null() {
+        ended = app.key("Escape");
+    }
+    assert_eq!(
+        ended["observation"]["eligible"],
+        json!([true, false, true, false])
+    );
+    assert_eq!(ended["observation"]["choices"], json!([]));
+    app.capture("profit-close-card-20-complete");
 }

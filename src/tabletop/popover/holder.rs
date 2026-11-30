@@ -160,7 +160,7 @@ mod tests {
         );
         assert!(
             lines.contains(
-                &"Havana: 1 Cash goes under Government's Troop. Government owns it (R 4.5.2)."
+                &"Havana: 1 Cash goes under Government's Troops. Government owns it (R 4.5.2)."
             ),
             "{lines:?}"
         );

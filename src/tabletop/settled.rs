@@ -90,6 +90,7 @@ pub(super) fn unsettled(world: &mut World) -> Vec<Unsettled> {
     }
     pending.extend(force_travel::unsettled(world).map(Unsettled::Part));
     pending.extend(cash::unsettled(world).map(Unsettled::Part));
+    pending.extend(callouts::unsettled(world).map(Unsettled::Part));
     let parts = [popover::unsettled, die::unsettled, piles::unsettled].map(|of| of(world));
     pending.extend(parts.into_iter().flatten().map(Unsettled::Part));
     pending

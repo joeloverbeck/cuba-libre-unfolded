@@ -93,6 +93,9 @@ fn family(choice: &Choice) -> String {
     if action.starts_with("profit:unselect:") {
         return "profit:unselect:<space>".into();
     }
+    if action.starts_with("profit:close:") {
+        return "profit:close:<space>:<item>".into();
+    }
     action.into()
 }
 
@@ -218,6 +221,18 @@ fn continuation_families() -> BTreeSet<String> {
         .action()
         .to_owned();
     explore::choose(&mut profit, &place);
+    offered.extend(families(&profit));
+    // Profit's Close side and a selected +3 tag (#347).
+    explore::choose(&mut profit, "profit:side:close");
+    let tag = profit
+        .observe()
+        .choices
+        .iter()
+        .find(|c| c.action().starts_with("profit:close:"))
+        .unwrap()
+        .action()
+        .to_owned();
+    explore::choose(&mut profit, &tag);
     offered.extend(families(&profit));
     offered.extend(cash_transfer_families());
     offered

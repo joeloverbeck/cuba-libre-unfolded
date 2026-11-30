@@ -22,8 +22,9 @@ pub use cards::{
 pub use construct::CashDestination;
 pub(crate) use construct::construct_name;
 pub use construct::{
-    CONSTRUCT_COST, CashPlacement, ConstructAuthorization, ConstructFunding, ConstructFundingReply,
-    ConstructPlan, ConstructResolution, Profit, ProfitView,
+    CONSTRUCT_COST, CashPlacement, CloseItem, CloseTag, CloseTarget, ConstructAuthorization,
+    ConstructFunding, ConstructFundingReply, ConstructPlan, ConstructResolution, HolderRow,
+    ProfitSide, ProfitView, Selection,
 };
 use manifesto::CARD_19_ORDER;
 pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
@@ -63,6 +64,15 @@ impl Faction {
             Self::M26 => "26July",
             Self::Directorio => "Directorio",
             Self::Syndicate => "Syndicate",
+        }
+    }
+    /// The lower-case word decisions, seat names and file names spell it with.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Government => "government",
+            Self::M26 => "26july",
+            Self::Directorio => "directorio",
+            Self::Syndicate => "syndicate",
         }
     }
     /// The faction of this name, in either case: "26July", or `M26` as states spell it.
@@ -867,6 +877,9 @@ pub struct Observation {
     pub assault_paid: Vec<AssaultResolution>,
     /// Paid Construct spaces in order, with the Casino action that each payment resolved.
     pub construct_paid: Vec<ConstructResolution>,
+    /// The Sequence of Play box Construct's Finish records, while Construct is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub construct_box: Option<SequenceBox>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub construct_funding: Option<ConstructFunding>,
     pub special_activity: Option<String>,
@@ -1617,6 +1630,7 @@ impl Game {
             } else {
                 self.construct_paid().to_vec()
             },
+            construct_box: self.construct_is_open().then(|| self.construct_box()),
             construct_funding: self.construct_funding(),
             special_activity: if self.profit_committed() {
                 Some("Profit".into())
@@ -4108,20 +4122,23 @@ impl Game {
             0
         };
         let room = RESOURCE_CAP.saturating_sub(held + committed_room);
-        let (reserve, reserve_bound) = if giver == Faction::Syndicate && self.profit_owes_space() {
+        // A space Construct still owes: an unpaid Limited Construct, or a committed
+        // Profit before the first paid space (local policies).
+        let owed = if self.profit_owes_space() {
+            Some(Bound::ProfitConstruct)
+        } else {
+            self.construct_payment_owed()
+                .then_some(Bound::ConstructPayment)
+        };
+        let (reserve, reserve_bound) = if giver == Faction::Syndicate
+            && let Some(bound) = owed
+        {
             let minimum = if self.can_afford_construct_payment(CONSTRUCT_COST) {
                 CONSTRUCT_COST
             } else {
                 balance
             };
-            (minimum, Bound::ProfitConstruct)
-        } else if giver == Faction::Syndicate && self.construct_payment_owed() {
-            let minimum = if self.can_afford_construct_payment(CONSTRUCT_COST) {
-                CONSTRUCT_COST
-            } else {
-                balance
-            };
-            (minimum, Bound::ConstructPayment)
+            (minimum, bound)
         } else if conditional > 0 {
             (conditional, Bound::ConstructAuthorization)
         } else {

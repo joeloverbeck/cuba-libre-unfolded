@@ -313,7 +313,10 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             let label = if c.action() == "end-construct" {
                 "Pay for one space first".into()
             } else if c.action() == "profit:commit" {
-                "Choose a holder on the map first".into()
+                match view.profit.as_ref().and_then(|profit| profit.side) {
+                    Some(crate::ProfitSide::Close) => "Choose a +3 tag on the map first".into(),
+                    _ => "Choose a holder on the map first".into(),
+                }
             } else if c.action() == "profit" {
                 "Profit is unavailable now".into()
             } else if view.current_card >= 18 {
@@ -389,10 +392,20 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
 /// a map space is chosen on the map and nowhere else (foundation 2, #169), so the
 /// panel lists none.
 fn panel_options(view: &Observation) -> impl Iterator<Item = &Choice> {
-    view.choices.iter().filter(|choice| {
+    // Profit's +3 tags are chosen on the map; the panel lists the selected ones.
+    let unselected_tag = |choice: &Choice| {
+        view.profit.as_ref().is_some_and(|profit| {
+            profit
+                .tags
+                .iter()
+                .any(|tag| !tag.selected && tag.action == choice.action())
+        })
+    };
+    view.choices.iter().filter(move |choice| {
         choice.site.is_none()
             && view.transfer.is_none()
             && (view.removal.is_none() || choice.action() == "done-removal")
+            && !unselected_tag(choice)
     })
 }
 
@@ -653,15 +666,15 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
     }
     let profit = view.profit.as_ref();
     if let Some(profit) = profit.filter(|profit| profit.mode) {
-        // Profit mode (B+): Construct is paused; the panel holds the selection, its
-        // outcome and one commit (#346).
-        let reach = profit.reach.len().min(2);
+        // Profit mode (B+): Construct is paused; the panel holds the mode switch, the
+        // selection, its outcome and one commit (#346, #347).
+        let side = match profit.side {
+            Some(crate::ProfitSide::Close) => "Close for Resources",
+            _ => "Place Cash",
+        };
         let mut lines = vec![PanelLine {
             name: "profit-map-line".into(),
-            words: format!(
-                "Profit mode · choose on the map · Place Cash · {reach} {}",
-                if reach == 1 { "space" } else { "spaces" }
-            ),
+            words: format!("Profit mode · choose on the map · {side}"),
             top: fig::ASSAULT_MAP_LINE[0],
         }];
         let mut top = fig::ASSAULT_RECORD[0];
@@ -673,26 +686,10 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
                 &mut top,
             ));
         }
-        // The outcome of the selection: who would own each Cash, and the supply.
-        let held: Vec<String> = profit
-            .placements
-            .iter()
-            .map(|p| {
-                let space = view.spaces.iter().find(|s| s.id == p.space).unwrap();
-                format!("{} holds 1 Cash in {}", p.faction.name(), space.name)
-            })
-            .collect();
-        let outcome = if held.is_empty() {
-            "Selected · 1 or 2 spaces: none yet. One piece per space (R 4.5.1).".to_owned()
-        } else {
-            format!(
-                "{}. Cash Available {} → {}.",
-                held.join("; "),
-                view.cash_available,
-                view.cash_available.saturating_sub(held.len() as u8)
-            )
-        };
-        lines.push(record_line("profit-outcome".into(), &outcome, &mut top));
+        lines.push(record_line("profit-sides".into(), PROFIT_SIDES, &mut top));
+        if let Some(outcome) = &profit.outcome {
+            lines.push(record_line("profit-outcome".into(), outcome, &mut top));
+        }
         return lines;
     }
     let mut lines = vec![PanelLine {
@@ -709,17 +706,11 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
             {
                 "Choose another space or finish Construct.".into()
             } else {
-                // The finish choice states the box the authority records.
-                view.choices
-                    .iter()
-                    .find(|c| c.action() == "end-construct")
-                    .and_then(|c| c.explanation.split_once(" after paying"))
-                    .map_or_else(
-                        || "Finish to record the Operation.".to_owned(),
-                        |(record, _)| {
-                            format!("Finish to {}.", record.replacen("Record", "record", 1))
-                        },
-                    )
+                // The box the authority records at Finish.
+                view.construct_box.map_or_else(
+                    || "Finish to record the Operation.".to_owned(),
+                    |record| format!("Finish to record {}.", record.name()),
+                )
             }
         } else {
             "One space paid. Finish to record the Limited Operation.".into()
@@ -745,25 +736,16 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
     lines
 }
 
-/// What the committed Profit placed, as the panel records it: each Cash, the piece
-/// under which it went and its owner (R 4.5.1–4.5.2).
+/// What the committed Profit did, as the panel records it: each Cash placed with its
+/// holder and owner, or each Casino closed and Cash removed (R 4.5.1–4.5.2).
 pub(super) fn profit_record(view: &Observation) -> Option<String> {
     let profit = view.profit.as_ref().filter(|profit| profit.committed)?;
-    let placed: Vec<String> = profit
-        .placements
-        .iter()
-        .map(|p| {
-            let space = view.spaces.iter().find(|s| s.id == p.space).unwrap();
-            format!(
-                "{}: 1 Cash {}, {} owns it",
-                space.name,
-                p.under(),
-                p.faction.name()
-            )
-        })
-        .collect();
-    Some(format!("Profit · {}", placed.join("; ")))
+    Some(format!("Profit · {}", profit.record.join("; ")))
 }
+
+/// Profit mode's statement of its two sides and of Construct's pause (frame "B+ Profit
+/// mode merged").
+const PROFIT_SIDES: &str = "Profit takes one side or the other, not both (R 4.5.1). Construct resumes when Profit is done.";
 
 /// The rows follow the record and its gap, or start in its place if it is empty.
 fn record_rows_top(view: &Observation) -> Option<f32> {
@@ -1207,6 +1189,17 @@ pub(super) fn panel(
                 "end-construct" => "PAY FIRST",
                 "profit:commit" => "CHOOSE FIRST",
                 "profit" => "UNAVAILABLE",
+                "profit:side:place" | "profit:side:close" => {
+                    let current = match view.profit.as_ref().and_then(|p| p.side) {
+                        Some(crate::ProfitSide::Close) => "profit:side:close",
+                        _ => "profit:side:place",
+                    };
+                    if act == current {
+                        "CHOSEN"
+                    } else {
+                        "UNAVAILABLE"
+                    }
+                }
                 _ if choice.accompanies.is_some() => "CONDITIONAL",
                 _ => "INSPECT",
             };
@@ -1591,8 +1584,10 @@ fn map_focusable(
     {
         return super::popover::pieces_focusable(view, ui, removal, popover);
     }
+    // Profit's +3 tags are stops of their own, whatever the spaces offer (#347).
+    let tags = super::profit_tags::focusable(view);
     let Some(targets) = targeting.targets.as_deref() else {
-        return vec![];
+        return tags;
     };
     let open = popover.space(view.revision);
     let mut stops = vec![];
@@ -1604,6 +1599,7 @@ fn map_focusable(
             stops.extend(super::popover::focusable(view, ui, space, selected));
         }
     }
+    stops.extend(tags);
     stops
 }
 

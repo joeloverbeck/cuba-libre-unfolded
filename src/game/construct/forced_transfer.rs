@@ -225,7 +225,7 @@ impl Game {
                     format!("{} returns to Available", cash_words(cash)),
                 ),
                 CashDestination::Holder(p) => (
-                    p.piece(),
+                    p.row_label(),
                     format!(
                         "{} goes {}, and {} owns it",
                         cash_words(cash),
@@ -493,7 +493,7 @@ mod tests {
         let notes = &troops.preview.as_ref().unwrap().notes;
         assert!(
             notes.contains(
-                &"Havana: 1 Cash goes under Government's Troop. Government owns it (R 4.5.2)."
+                &"Havana: 1 Cash goes under Government's Troops. Government owns it (R 4.5.2)."
                     .to_owned()
             ),
             "{notes:?}"

@@ -66,16 +66,6 @@ pub struct TwelveView {
     pub removal: Option<TwelveRemoval>,
 }
 
-/// The lower-case faction word a mix uses.
-fn slug(faction: Faction) -> &'static str {
-    match faction {
-        Faction::Government => "government",
-        Faction::M26 => "26july",
-        Faction::Directorio => "directorio",
-        Faction::Syndicate => "syndicate",
-    }
-}
-
 fn face(state: State) -> Option<&'static str> {
     match state {
         State::Underground => Some("underground"),
@@ -163,7 +153,7 @@ fn mix_id(space: &str, mix: &[Group]) -> String {
         .map(|g| {
             format!(
                 "{}-{}-{}",
-                slug(g.faction),
+                g.faction.slug(),
                 face(g.state).expect("a Guerrilla face"),
                 g.count
             )
@@ -185,7 +175,7 @@ pub fn mix(action: &str) -> Option<(&str, Vec<Group>)> {
         .map(|group| {
             let (faction, rest) = group.split_once('-')?;
             let (face, count) = rest.split_once('-')?;
-            let faction = Faction::ALL.into_iter().find(|f| slug(*f) == faction)?;
+            let faction = Faction::ALL.into_iter().find(|f| f.slug() == faction)?;
             let state = [State::Underground, State::Active]
                 .into_iter()
                 .find(|s| face_word(*s) == face)?;
@@ -528,7 +518,7 @@ impl Game {
         format!("The Event then acts on {spaces}: remove {}.", first.quota)
     }
 
-    fn space_named(&self, id: &str) -> &Space {
+    pub(in crate::game) fn space_named(&self, id: &str) -> &Space {
         self.spaces
             .iter()
             .find(|s| s.id == id)
