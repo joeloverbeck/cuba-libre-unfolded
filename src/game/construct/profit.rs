@@ -773,13 +773,15 @@ impl Game {
 
     fn profit_commit_choice(&self, selection: &Selection) -> Choice {
         let refusal = if selection.is_empty() {
-            Some(match selection.side() {
-                ProfitSide::Place => {
-                    "Choose a highlighted space on the map and a piece to hold the Cash."
+            Some(
+                match selection.side() {
+                    ProfitSide::Place => {
+                        "Choose a highlighted space on the map and a piece to hold the Cash."
+                    }
+                    ProfitSide::Close => "Choose a +3 tag on the map.",
                 }
-                ProfitSide::Close => "Choose a +3 tag on the map.",
-            })
-            .map(str::to_owned)
+                .to_owned(),
+            )
         } else {
             self.early_refusal(&self.profit_after(selection))
         };
