@@ -23,6 +23,8 @@ const DOWN: f32 = 6.;
 const FONT: f32 = 18.;
 /// The gap between a callout and its space's label.
 const GAP: f32 = 6.;
+/// A Profit reason callout's size against The Twelve's.
+const PROFIT_SCALE: f32 = 14. / 18.;
 
 /// A drawn callout, as the seat reports it (`table.twelve_callouts`).
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -111,7 +113,11 @@ pub(super) fn draw(
         *previous = Some((shown, s));
         return;
     };
+    let frame = s;
     for callout in &shown {
+        // Frame "B+ Profit mode merged" sets its reasons smaller than Map A's
+        // callouts: about 28 px type at 4K against 36.
+        let s = if callout.profit { s * PROFIT_SCALE } else { s };
         let (Some(label), Some(space)) = (
             art.labels.iter().find(|l| l.space == callout.space),
             view.spaces.iter().find(|s| s.id == callout.space),
@@ -173,7 +179,7 @@ pub(super) fn draw(
                 ));
             });
     }
-    *previous = Some((shown, s));
+    *previous = Some((shown, frame));
 }
 
 /// The drawn callouts of The Twelve, or of Profit mode when `profit`, and their

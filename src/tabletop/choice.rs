@@ -745,12 +745,17 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
             .iter()
             .map(|p| {
                 let space = view.spaces.iter().find(|s| s.id == p.space).unwrap();
-                format!("{} {}, {}'s", space.name, p.under(), p.faction.name())
+                format!(
+                    "{}: 1 Cash {}, {} owns it",
+                    space.name,
+                    p.under(),
+                    p.faction.name()
+                )
             })
             .collect();
         lines.push(record_line(
             "profit-record".into(),
-            &format!("Profit · 1 Cash each: {}", placed.join("; ")),
+            &format!("Profit · {}", placed.join("; ")),
             &mut top,
         ));
     }

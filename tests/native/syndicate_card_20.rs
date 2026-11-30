@@ -640,6 +640,10 @@ fn native_construct_with_profit_places_cash_in_havana() {
             .contains("Havana: 1 Cash placed under Syndicate's Guerrilla. Syndicate owns it."),
         "{report}"
     );
+    assert_eq!(
+        choice_part(&placed, "profit-record")["text"],
+        "Profit · Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it"
+    );
     app.capture("profit-placed");
 
     // A restart after the commit shows the wad at rest above its holder (review A1).
