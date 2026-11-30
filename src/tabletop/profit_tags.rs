@@ -32,11 +32,17 @@ pub(super) fn name(tag: &CloseTag) -> String {
     format!("profit-tag:{}", tag.action)
 }
 
-/// What a tag reads: "+3 · Casino", "+3 · Cash".
-fn text(tag: &CloseTag) -> &'static str {
+/// What a tag reads: its space, as a tag below one city can stand over a
+/// neighbour's label, and what it takes: "Havana · Casino +3", "Havana · Cash +3".
+fn text(view: &Observation, tag: &CloseTag) -> String {
+    let space = view
+        .spaces
+        .iter()
+        .find(|space| space.id == tag.item.space)
+        .map_or(tag.item.space.as_str(), |space| space.name.as_str());
     match tag.item.target {
-        CloseTarget::Casino => "+3 · Casino",
-        CloseTarget::Cash { .. } => "+3 · Cash",
+        CloseTarget::Casino => format!("{space} · Casino +3"),
+        CloseTarget::Cash { .. } => format!("{space} · Cash +3"),
     }
 }
 
@@ -132,7 +138,7 @@ pub(super) fn draw(
                     Tag {
                         name: name(tag),
                         space: id.to_owned(),
-                        text: text(tag).to_owned(),
+                        text: text(view, tag),
                         selected: tag.selected,
                     },
                     Control {
@@ -158,7 +164,7 @@ pub(super) fn draw(
                 .observe(click)
                 .with_children(|children| {
                     children.spawn((
-                        Text::new(text(tag)),
+                        Text::new(text(view, tag)),
                         TextLayout::no_wrap(),
                         TextFont {
                             font: art.bold.clone().into(),

@@ -802,19 +802,19 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
         [
             (
                 "profit-tag:profit:close:havana:casino:1",
-                "+3 · Casino",
+                "Havana · Casino +3",
                 false,
                 true
             ),
             (
                 "profit-tag:profit:close:la-habana:casino:1",
-                "+3 · Casino",
+                "La Habana · Casino +3",
                 false,
                 true
             ),
             (
                 "profit-tag:profit:close:pinar-del-rio:casino:1",
-                "+3 · Casino",
+                "Pinar del Río · Casino +3",
                 false,
                 true
             ),
