@@ -217,7 +217,8 @@ impl Game {
     }
 
     pub(crate) fn profit_view(&self) -> Option<ProfitView> {
-        if !self.construct_is_open() || !self.construct_with_profit() {
+        // Kept once Construct finishes, so the card's result can state the Cash.
+        if !self.construct_with_profit() {
             return None;
         }
         let profit = self.profit();

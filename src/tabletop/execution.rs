@@ -1164,10 +1164,12 @@ pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)>
     }
     if view.card_18_complete() || view.card_20_complete() {
         if let Some(
-            recorded @ (crate::SequenceBox::OperationOnly | crate::SequenceBox::LimitedOperation),
+            recorded @ (crate::SequenceBox::OperationOnly
+            | crate::SequenceBox::LimitedOperation
+            | crate::SequenceBox::OperationWithSpecialActivity),
         ) = e.syndicate_box
         {
-            let paid = if view.construct_paid.is_empty() {
+            let mut paid = if view.construct_paid.is_empty() {
                 "No spaces paid".into()
             } else {
                 view.construct_paid
@@ -1176,6 +1178,10 @@ pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)>
                     .collect::<Vec<_>>()
                     .join("\n")
             };
+            if let Some(profit) = super::choice::profit_record(view) {
+                paid.push('\n');
+                paid.push_str(&profit);
+            }
             let card = if view.current_card == 20 {
                 format!(
                     "Card 20 complete · Eligibility adjusted\n{} remains the preview",

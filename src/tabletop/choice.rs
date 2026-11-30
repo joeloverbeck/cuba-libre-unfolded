@@ -739,27 +739,30 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
             &mut top,
         ));
     }
-    if let Some(profit) = profit.filter(|profit| profit.committed) {
-        let placed: Vec<String> = profit
-            .placements
-            .iter()
-            .map(|p| {
-                let space = view.spaces.iter().find(|s| s.id == p.space).unwrap();
-                format!(
-                    "{}: 1 Cash {}, {} owns it",
-                    space.name,
-                    p.under(),
-                    p.faction.name()
-                )
-            })
-            .collect();
-        lines.push(record_line(
-            "profit-record".into(),
-            &format!("Profit · {}", placed.join("; ")),
-            &mut top,
-        ));
+    if let Some(record) = profit_record(view) {
+        lines.push(record_line("profit-record".into(), &record, &mut top));
     }
     lines
+}
+
+/// What the committed Profit placed, as the panel records it: each Cash, the piece
+/// under which it went and its owner (R 4.5.1–4.5.2).
+pub(super) fn profit_record(view: &Observation) -> Option<String> {
+    let profit = view.profit.as_ref().filter(|profit| profit.committed)?;
+    let placed: Vec<String> = profit
+        .placements
+        .iter()
+        .map(|p| {
+            let space = view.spaces.iter().find(|s| s.id == p.space).unwrap();
+            format!(
+                "{}: 1 Cash {}, {} owns it",
+                space.name,
+                p.under(),
+                p.faction.name()
+            )
+        })
+        .collect();
+    Some(format!("Profit · {}", placed.join("; ")))
 }
 
 /// The rows follow the record and its gap, or start in its place if it is empty.
