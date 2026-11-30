@@ -111,7 +111,8 @@ pub fn next_propaganda(played: u8, propaganda: u8, preview: bool) -> Option<Next
     }
 }
 
-fn ordinal(n: u8) -> String {
+/// "1st", "2nd", "11th".
+pub(in crate::game) fn ordinal(n: u8) -> String {
     let suffix = match (n % 10, n % 100) {
         (_, 11..=13) => "th",
         (1, _) => "st",

@@ -6,6 +6,7 @@
 //! moment, or leaves with nothing done. Each selection is a decision, so a restart in
 //! Profit mode resumes it exactly.
 use super::*;
+use crate::game::pile_facts::ordinal;
 
 pub(in crate::game) const CONSTRUCT_PROFIT: &str = "syndicate:construct-profit";
 pub(in crate::game) const USE: &str = "profit";
@@ -21,8 +22,9 @@ const PROFIT_SPACES: usize = 2;
 const CLOSE_GAIN: u8 = 3;
 pub(in crate::game) const OWED_POLICY: &str = "Profit is committed, so Construct must still pay for a space: keep a legal space and 5 Resources (local policy).";
 /// Why Profit cannot commit before Construct has paid for a space.
-const EARLY_REFUSAL: &str =
-    "Profit needs Construct in at least one space (R 4.1), and no space could be paid after it.";
+const EARLY_REFUSAL: &str = "Profit needs Construct in at least one space (R 4.1), and no space could be paid after it. Before Construct's first payment, Profit commits only while a legal space and 5 Resources remain for it (local policy).";
+/// Why an empty Close is refused: it would do only what leaving Profit mode does.
+const EMPTY_CLOSE: &str = "Choose a +3 tag on the map. Profit closes at least one Casino or Cash; to do nothing, leave Profit mode (local policy).";
 
 /// The name of a piece kind that can hold Cash, as Profit's rows and records say it.
 fn holder_kind(kind: Kind) -> &'static str {
@@ -217,7 +219,7 @@ pub enum CloseTarget {
     /// An open Casino, which closes.
     Casino,
     /// A Cash marker Syndicate owns, held by the space's `holder`-th Syndicate
-    /// Guerrilla of this face, which returns to Available.
+    /// Guerrilla of this face holding Cash, which returns to Available.
     Cash { state: State, holder: u8 },
 }
 
@@ -268,11 +270,32 @@ impl CloseItem {
         parts.next().is_none().then_some(Self { space, target, n })
     }
 
-    /// What it takes, as its tag and row say: "the Casino" or "Syndicate's Cash".
-    pub fn what(&self) -> &'static str {
+    /// What it does, as its panel row says: "close the Casino", "remove Syndicate's
+    /// Cash", or, from a space's 2nd or later holder of one face, "remove the 2nd
+    /// Underground holder's Cash".
+    pub fn verb_phrase(&self) -> String {
         match self.target {
-            CloseTarget::Casino => "close the Casino",
-            CloseTarget::Cash { .. } => "remove Syndicate's Cash",
+            CloseTarget::Casino => "close the Casino".into(),
+            CloseTarget::Cash { holder: 1, .. } => "remove Syndicate's Cash".into(),
+            CloseTarget::Cash { state, holder } => format!(
+                "remove the {} {} holder's Cash",
+                ordinal(holder),
+                face(state)
+            ),
+        }
+    }
+
+    /// What its +3 tag on the map names after the space: "Casino +3", "Cash +3", or
+    /// "2nd Underground holder's Cash +3".
+    pub fn tag_words(&self) -> String {
+        match self.target {
+            CloseTarget::Casino => format!("Casino +{CLOSE_GAIN}"),
+            CloseTarget::Cash { holder: 1, .. } => format!("Cash +{CLOSE_GAIN}"),
+            CloseTarget::Cash { state, holder } => format!(
+                "{} {} holder's Cash +{CLOSE_GAIN}",
+                ordinal(holder),
+                face(state)
+            ),
         }
     }
 
@@ -281,16 +304,15 @@ impl CloseItem {
     pub fn sentence(&self, space: &str) -> String {
         match self.target {
             CloseTarget::Casino => format!("{space}: 1 open Casino closed"),
-            CloseTarget::Cash { state, holder } => {
-                let face = if state == State::Active {
-                    "Active"
-                } else {
-                    "Underground"
-                };
-                format!(
-                    "{space}: 1 Syndicate Cash removed from its {face} Guerrilla (holder {holder}), to Available"
-                )
-            }
+            CloseTarget::Cash { state, holder: 1 } => format!(
+                "{space}: 1 Syndicate Cash removed from its {} Guerrilla, to Available",
+                face(state)
+            ),
+            CloseTarget::Cash { state, holder } => format!(
+                "{space}: 1 Syndicate Cash removed from its {} {} Guerrilla holding Cash, to Available",
+                ordinal(holder),
+                face(state)
+            ),
         }
     }
 }
@@ -329,7 +351,7 @@ pub struct ProfitView {
     /// The spaces where the Place side can place Cash now.
     pub reach: Vec<String>,
     /// The most Resources the Close side can add now, after the cap of 49 (R 4.5.1).
-    pub close_reach: u8,
+    pub close_up_to: u8,
     /// In Profit mode on the Place side, each holder row the popovers list.
     pub holders: Vec<HolderRow>,
     /// In Profit mode on the Close side, each open Casino's and Syndicate Cash's +3 tag.
@@ -395,8 +417,44 @@ fn close_items(space: &Space) -> Vec<CloseItem> {
     items
 }
 
+/// The Close selections that decide whether any selection of `items` can commit: all
+/// of them, and, for each space, all of them but 1 to all of that space's open
+/// Casinos. A space's payability depends only on its own pieces and Syndicate's
+/// Resources, and every other item only adds Resources, so if some selection leaves a
+/// space payable, the candidate that closes the same Casinos there and everything
+/// elsewhere does too. Each candidate is non-empty.
+fn close_candidates(items: &[CloseItem]) -> Vec<Vec<CloseItem>> {
+    let mut candidates = vec![items.to_vec()];
+    let mut spaces: Vec<&str> = items.iter().map(|i| i.space.as_str()).collect();
+    spaces.dedup();
+    for space in spaces {
+        let casino = |i: &CloseItem| i.space == space && i.target == CloseTarget::Casino;
+        let open = items.iter().filter(|i| casino(i)).count() as u8;
+        for closed in 0..open {
+            let candidate: Vec<CloseItem> = items
+                .iter()
+                .filter(|i| !casino(i) || i.n <= closed)
+                .cloned()
+                .collect();
+            if !candidate.is_empty() {
+                candidates.push(candidate);
+            }
+        }
+    }
+    candidates
+}
+
 fn open_casino(space: &Space) -> bool {
     casinos(space, State::Open) > 0
+}
+
+/// A Guerrilla's face, as Profit's rows say it.
+fn face(state: State) -> &'static str {
+    if state == State::Active {
+        "Active"
+    } else {
+        "Underground"
+    }
 }
 
 /// "1 space", "2 spaces".
@@ -481,7 +539,7 @@ impl Game {
     }
 
     /// Every item the Close side can take now, in map order.
-    fn close_reach(&self) -> Vec<CloseItem> {
+    fn closable(&self) -> Vec<CloseItem> {
         self.spaces.iter().flat_map(close_items).collect()
     }
 
@@ -503,12 +561,11 @@ impl Game {
     fn early_refusal(&self, after: &Game) -> Option<String> {
         (self.construct_paid().is_empty()
             && !after.can_afford_construct_payment(after.construct_balance()))
-        .then(|| format!("{EARLY_REFUSAL} {OWED_POLICY}"))
+        .then(|| EARLY_REFUSAL.to_owned())
     }
 
     /// Whether `side` can lead to a commit now: it has an item, and, before
-    /// Construct's first payment, a space can still be paid after it. The Close side is
-    /// judged by closing everything it can.
+    /// Construct's first payment, a space can still be paid after some selection of it.
     fn side_refusal(&self, side: ProfitSide) -> Option<String> {
         match side {
             ProfitSide::Place => {
@@ -518,15 +575,20 @@ impl Game {
                 self.early_refusal(self)
             }
             ProfitSide::Close => {
-                let items = self.close_reach();
+                let items = self.closable();
                 if items.is_empty() {
                     return Some(
                         "No open Casino or Syndicate Cash is on the map to close (R 4.5.1).".into(),
                     );
                 }
-                let all = self.profit_after(&Selection::Close(items));
-                self.early_refusal(self)
-                    .and_then(|_| self.early_refusal(&all))
+                let mut refusal = None;
+                for selection in close_candidates(&items) {
+                    refusal = self.early_refusal(&self.profit_after(&Selection::Close(selection)));
+                    if refusal.is_none() {
+                        break;
+                    }
+                }
+                refusal
             }
         }
     }
@@ -539,10 +601,9 @@ impl Game {
                 "Place Cash · {}",
                 spaces(self.profit_reach().len().min(PROFIT_SPACES))
             ),
-            ProfitSide::Close => format!(
-                "Close · up to +{}",
-                self.close_gain(self.close_reach().len())
-            ),
+            ProfitSide::Close => {
+                format!("Close · up to +{}", self.close_gain(self.closable().len()))
+            }
         }
     }
 
@@ -571,7 +632,7 @@ impl Game {
             vec![]
         };
         let tags = if mode && side == Some(ProfitSide::Close) {
-            self.close_reach()
+            self.closable()
                 .into_iter()
                 .map(|item| CloseTag {
                     action: item.action(),
@@ -612,7 +673,7 @@ impl Game {
                 .iter()
                 .map(|space| space.id.clone())
                 .collect(),
-            close_reach: self.close_gain(self.close_reach().len()),
+            close_up_to: self.close_gain(self.closable().len()),
             holders,
             tags,
             outcome,
@@ -630,7 +691,11 @@ impl Game {
         let refusal = if self.transfer.is_some() {
             Some("Finish the Resource transfer first.".to_owned())
         } else if let (Some(place), Some(close)) = (&place, &close) {
-            Some(format!("Place Cash: {place} Close: {close}"))
+            Some(if place == close {
+                place.clone()
+            } else {
+                format!("Place Cash: {place} Close: {close}")
+            })
         } else {
             None
         };
@@ -749,21 +814,21 @@ impl Game {
             Selection::Close(items) => {
                 // Each +3 tag toggles its item (B+); the map draws them, and the panel
                 // lists the selected ones, each removable.
-                for item in self.close_reach() {
+                for item in self.closable() {
                     let name = &self.space_named(&item.space).name;
                     let selected = items.contains(&item);
                     let (label, explanation) = if selected {
                         (
-                            format!("{name} · {} · +3 ×", item.what()),
+                            format!("{name} · {} · +{CLOSE_GAIN} ×", item.verb_phrase()),
                             "Drop it from Profit's selection. Nothing closes until the commit."
                                 .to_owned(),
                         )
                     } else {
                         (
-                            format!("{name} · {} · +3", item.what()),
+                            format!("{name} · {} · +{CLOSE_GAIN}", item.verb_phrase()),
                             format!(
-                                "Add it to Profit's selection: {} for +3 Resources, to at most 49 (R 4.5.1). Commit Profit in the panel.",
-                                item.what()
+                                "Add it to Profit's selection: {} for +{CLOSE_GAIN} Resources, to at most {RESOURCE_CAP} (R 4.5.1). Commit Profit in the panel.",
+                                item.verb_phrase()
                             ),
                         )
                     };
@@ -788,7 +853,7 @@ impl Game {
                     ProfitSide::Place => {
                         "Choose a highlighted space on the map and a piece to hold the Cash."
                     }
-                    ProfitSide::Close => "Choose a +3 tag on the map.",
+                    ProfitSide::Close => EMPTY_CLOSE,
                 }
                 .to_owned(),
             )
@@ -941,9 +1006,9 @@ impl Game {
                 .or_else(|| self.early_refusal(self)),
             Selection::Close(items) => {
                 if items.is_empty() {
-                    return Some("Profit closes at least one Casino or Cash (R 4.5.1).".into());
+                    return Some(EMPTY_CLOSE.into());
                 }
-                let reach = self.close_reach();
+                let reach = self.closable();
                 for (i, item) in items.iter().enumerate() {
                     if items[..i].contains(item) || !reach.contains(item) {
                         return Some("That Casino or Cash is not there to close (R 4.5.1).".into());
@@ -1090,7 +1155,7 @@ impl Game {
             }
             _ if action.starts_with(CLOSE) => {
                 let item = CloseItem::parse(action).ok_or("Unsupported Profit decision.")?;
-                if !self.close_reach().contains(&item) {
+                if !self.closable().contains(&item) {
                     return Err("That Casino or Cash is not there to close (R 4.5.1).".into());
                 }
                 let Some(Selection::Close(items)) = self.profit_selection_mut() else {
@@ -1311,6 +1376,24 @@ mod tests {
 
     fn syndicate(game: &Game) -> u8 {
         game.resources[Faction::Syndicate.index()]
+    }
+
+    /// Returns every piece outside `keep` to its owner's Available Forces (a rule
+    /// fixture; the position holds no Cash).
+    fn empty_all_but(game: &mut Game, keep: &[&str]) {
+        assert!(game.spaces.iter().all(|s| s.cash.is_empty()));
+        for space in &mut game.spaces {
+            if keep.contains(&space.id.as_str()) {
+                continue;
+            }
+            for group in space.pieces.drain(..) {
+                game.available
+                    .iter_mut()
+                    .find(|a| a.faction == group.faction && a.kind == group.kind)
+                    .expect("Every piece has an Available box")
+                    .count += group.count;
+            }
+        }
     }
 
     const HAVANA_ROWS: [&str; 4] = [
@@ -1922,6 +2005,50 @@ mod tests {
         ok(&mut game, FINISH);
     }
 
+    /// Rule fixture (spec #343, review 4 C2): two Underground Syndicate Guerrillas in
+    /// Havana each hold Cash. Their tags, rows and records name them apart without a
+    /// seat index: the first plainly, the second as the 2nd holder.
+    #[test]
+    fn two_syndicate_holders_cash_is_named_apart() {
+        let mut game = decision("the-twelve:remove:havana:directorio-underground-2");
+        let guerrilla = (Faction::Syndicate, Kind::Guerrilla, State::Underground);
+        crate::game::cash::fixture::hold(&mut game, "havana", guerrilla, 1);
+        crate::game::cash::fixture::hold(&mut game, "havana", guerrilla, 1);
+        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, USE);
+        ok(&mut game, CLOSE_SIDE);
+        let first = "profit:close:havana:cash:underground:1:1";
+        let second = "profit:close:havana:cash:underground:2:1";
+        let tags: Vec<String> = game
+            .observe()
+            .profit
+            .unwrap()
+            .tags
+            .iter()
+            .filter(|t| t.item.target != CloseTarget::Casino)
+            .map(|t| t.item.tag_words())
+            .collect();
+        assert_eq!(tags, ["Cash +3", "2nd Underground holder's Cash +3"]);
+        assert_eq!(
+            offered(&game, first).label,
+            "Havana · remove Syndicate's Cash · +3"
+        );
+        assert_eq!(
+            offered(&game, second).label,
+            "Havana · remove the 2nd Underground holder's Cash · +3"
+        );
+        ok(&mut game, second);
+        ok(&mut game, COMMIT);
+        let record = game.observe().profit.unwrap().record;
+        assert_eq!(
+            record,
+            [
+                "Havana: 1 Syndicate Cash removed from its 2nd Underground Guerrilla holding Cash, to Available"
+            ]
+        );
+        assert!(record.iter().all(|line| !line.contains("holder 2")));
+    }
+
     /// The Close side's refusals: an item not there, a duplicate, a toggle that drops
     /// its item, and no Finish while Profit mode is open.
     #[test]
@@ -1941,7 +2068,8 @@ mod tests {
         // A second toggle drops it.
         ok(&mut game, LA_HABANA_CASINO);
         assert!(game.observe().profit.unwrap().closings.is_empty());
-        refuse(&mut game, COMMIT);
+        // An empty Close does nothing that leaving does not (local policy).
+        assert_eq!(refuse(&mut game, COMMIT), EMPTY_CLOSE);
         ok(&mut game, LEAVE);
         assert_eq!(syndicate(&game), 16);
         assert_eq!(open_casinos(&game), 3);
@@ -1989,6 +2117,66 @@ mod tests {
         refuse(&mut game, COMMIT);
         ok(&mut game, HAVANA_CASINO);
         assert!(offered(&game, COMMIT).supported, "1 → 7 funds a space");
+    }
+
+    /// Rule fixture (spec #343, review 4 C1): Syndicate holds 2 Resources, and its only
+    /// Control is Pinar del Río's and La Habana's, each by its lone open Casino; every
+    /// other space is emptied. Closing both Casinos (2 → 8) leaves no Control to
+    /// Construct in, but closing La Habana's alone (2 → 5) leaves Pinar del Río, so the
+    /// Close side is open and that smaller commit pays for Pinar del Río.
+    #[test]
+    fn the_close_side_is_judged_by_its_best_selection() {
+        let mut game = decision(SPLIT);
+        empty_all_but(&mut game, &["pinar-del-rio", "la-habana"]);
+        game.resources[Faction::Syndicate.index()] = 2;
+        let pinar = |game: &Game| space(game, "pinar-del-rio").control();
+        assert_eq!(pinar(&game), Some(Faction::Syndicate));
+        ok(&mut game, CONSTRUCT_PROFIT);
+        let use_profit = offered(&game, USE);
+        assert!(use_profit.supported, "{}", use_profit.explanation);
+        ok(&mut game, USE);
+        assert_eq!(game.observe().profit.unwrap().side, Some(ProfitSide::Close));
+
+        ok(&mut game, "profit:close:pinar-del-rio:casino:1");
+        ok(&mut game, LA_HABANA_CASINO);
+        let both = offered(&game, COMMIT);
+        assert!(!both.supported, "closing both leaves no Control");
+        assert_eq!(both.explanation, EARLY_REFUSAL);
+        refuse(&mut game, COMMIT);
+
+        ok(&mut game, "profit:close:pinar-del-rio:casino:1");
+        ok(&mut game, COMMIT);
+        assert_eq!(syndicate(&game), 5);
+        assert_eq!(pinar(&game), Some(Faction::Syndicate));
+        assert_eq!(space(&game, "la-habana").control(), None);
+        ok(&mut game, "construct:pinar-del-rio:place");
+        assert_eq!(syndicate(&game), 0);
+        ok(&mut game, FINISH);
+    }
+
+    /// Rule fixture: Syndicate holds 1 Resource, and only Pinar del Río keeps pieces,
+    /// its open Casino and a Government Police. Placing Cash leaves 1 Resource and
+    /// closing the Casino 4, so neither side can fund a space: Use Profit states the
+    /// early refusal once, not once per side, and no sentence says Profit is committed.
+    #[test]
+    fn use_profit_states_one_early_refusal_when_both_sides_fail_alike() {
+        let mut game = decision(SPLIT);
+        empty_all_but(&mut game, &["pinar-del-rio"]);
+        game.resources[Faction::Syndicate.index()] = 1;
+        deploy(
+            &mut game,
+            "pinar-del-rio",
+            Faction::Government,
+            Kind::Police,
+            State::Active,
+            1,
+        );
+        ok(&mut game, CONSTRUCT_PROFIT);
+        let use_profit = offered(&game, USE);
+        assert!(!use_profit.supported);
+        assert_eq!(use_profit.explanation, EARLY_REFUSAL);
+        assert!(!use_profit.explanation.contains("is committed"));
+        refuse(&mut game, USE);
     }
 
     #[test]

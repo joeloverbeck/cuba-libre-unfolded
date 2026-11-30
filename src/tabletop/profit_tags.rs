@@ -8,7 +8,7 @@
 use super::callouts::{DOWN, FONT, GAP, HEIGHT, INSET, Measured, PROFIT_SCALE, RULE};
 use super::palette::{INK, PAPER};
 use super::*;
-use crate::{CloseTag, CloseTarget, Observation};
+use crate::{CloseTag, Observation};
 use highlights::Targeting;
 
 /// The gap between two tags of one space, in The Twelve's frame units.
@@ -33,17 +33,15 @@ pub(super) fn name(tag: &CloseTag) -> String {
 }
 
 /// What a tag reads: its space, as a tag below one city can stand over a
-/// neighbour's label, and what it takes: "Havana · Casino +3", "Havana · Cash +3".
+/// neighbour's label, and what it takes: "Havana · Casino +3", "Havana · Cash +3" (see
+/// `CloseItem::tag_words`).
 fn text(view: &Observation, tag: &CloseTag) -> String {
     let space = view
         .spaces
         .iter()
         .find(|space| space.id == tag.item.space)
         .map_or(tag.item.space.as_str(), |space| space.name.as_str());
-    match tag.item.target {
-        CloseTarget::Casino => format!("{space} · Casino +3"),
-        CloseTarget::Cash { .. } => format!("{space} · Cash +3"),
-    }
+    format!("{space} · {}", tag.item.tag_words())
 }
 
 /// The tags the map shows now: Profit mode on its Close side, outside removal mode and
