@@ -171,6 +171,12 @@ For Syndicate's 2nd Eligible action after that Event, the endpoint's own regress
 scripts/heavy scripts/native --test-threads=1 --exact syndicate_card_20::native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow
 ```
 
+Construct with Profit has its own regression from the same decision (#346): it pays Las Villas, opens Profit mode, checks the highlighted space, the reason callouts and Havana's holder rows, selects by pointer, restarts in Profit mode, leaves and selects again by keyboard, refuses a wrong seat, an absent piece and a stale identity from held clients, commits through the held Syndicate client, restarts after the commit with the wad at rest, and finishes card 20 with the action drawn in the Operation + Special Activity box. Evidence goes to `local/verification/issue-346/` when run directly.
+
+```sh
+scripts/heavy scripts/native --test-threads=1 --exact syndicate_card_20::native_construct_with_profit_places_cash_in_havana
+```
+
 For its crowded lists of more than four groups, which do not occur in play because only 26July's Guerrillas turn Active in this build (whether four groups occur is unchecked), and its zero result, which `persistence::` plays at the selection and after 26July's own removals, run the rule fixtures:
 
 ```sh
