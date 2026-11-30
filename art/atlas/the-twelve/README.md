@@ -7,7 +7,7 @@ The owner selected **A · Quantities by group** for 26July’s shaded Event on *
 | [Havana detail](havana.png) | Havana’s 4 Guerrillas tie with Camagüey Province. Half rounded up is 2. One Directorio and one Syndicate Underground Guerrilla are selected: one of each goes to Available, one of each stays, and Government keeps Control. |
 | [4K map study](map.png) | The two tied spaces carry their counts on the map, and the popover sits beside Havana. |
 
-The 1920 × 1080 map frame stands for the owner’s 3840 × 2160 display at 2×. Its background is the paid Rally design’s map crop, used as placement context. The two Guerrilla images are artboards 5 and 7 (zero-based) of the [Available Forces VectorCraft master](../atlas-available-forces.vectorcraft). Rules derive from R 1.4.1, 5.1 and 5.2 and the third-printing playbook p. 33 in the [pinned baseline](../../../docs/research/rules-baseline-and-candidates.md).
+The 1920 × 1080 map frame stands for the owner’s 3840 × 2160 display at 2×. Its background is the paid Rally design’s map crop, context for the frames drawn on it. The two Guerrilla images are artboards 5 and 7 (zero-based) of the [Available Forces VectorCraft master](../atlas-available-forces.vectorcraft). Rules derive from R 1.4.1, 5.1 and 5.2 and the third-printing playbook p. 33 in the [pinned baseline](../../../docs/research/rules-baseline-and-candidates.md).
 
 ## Implementation
 
