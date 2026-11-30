@@ -2,36 +2,60 @@
 # Agents read Markdown by section, and the Read tool truncates a line past 2,000
 # characters (#91, #95, #97). Prose lines stay at or under 1,000 characters. Fenced
 # code and table rows are skipped; docs/principles/ is the adopted constitution,
-# kept verbatim. Untracked files are included so a new document is checked before
-# it is committed. C.UTF-8 makes ${#line} count characters, not bytes.
-# scripts/check and the pre-commit hook both run this (#335's retrospective).
+# kept verbatim. C.UTF-8 makes ${#line} count characters, not bytes.
+#
+# With no argument, as scripts/check runs it, it reads the working tree's README.md
+# and *.md files under docs/ and art/, untracked ones included, so a new document is
+# checked before it is committed. With --staged, as the pre-commit hook runs it, it
+# reads the staged content of those files that the commit adds or changes.
 set -euo pipefail
 cd -- "$(git rev-parse --show-toplevel)"
 
+paths=(README.md 'docs/*.md' 'art/*.md' ':(exclude)docs/principles/')
+staged=0
+case ${1-} in
+  '') ;;
+  --staged) staged=1 ;;
+  *) echo "usage: scripts/markdown-lines [--staged]" >&2; exit 2 ;;
+esac
+
+# Reports each line of standard input over the limit as `$1:<number>`.
+scan() {
+  local LC_ALL=C.UTF-8 line number=0 fenced=0 found=0
+  while IFS= read -r line || [[ -n $line ]]; do
+    number=$((number + 1))
+    if [[ $line =~ ^[[:space:]]*(\`\`\`|~~~) ]]; then
+      fenced=$((1 - fenced))
+    elif ((!fenced)) && ! [[ $line =~ ^[[:space:]]*\| ]] && ((${#line} > 1000)); then
+      echo "$1:$number: ${#line} characters" >&2
+      found=1
+    fi
+  done
+  return "$found"
+}
+
 long_lines() {
-  local LC_ALL=C.UTF-8 file line number fenced found=0 files
+  local file files found=0
   # A failed listing must not pass as "no files": wait reports the
   # process substitution's status.
-  mapfile -d '' -t files < <(git ls-files -z --cached --others --exclude-standard -- \
-    README.md 'docs/*.md' 'art/*.md' ':(exclude)docs/principles/')
-  wait "$!" || { echo "Markdown line length: git ls-files failed" >&2; return 1; }
+  if ((staged)); then
+    mapfile -d '' -t files < <(git diff --cached -z --name-only --diff-filter=ACMR -- "${paths[@]}")
+  else
+    mapfile -d '' -t files < <(git ls-files -z --cached --others --exclude-standard -- "${paths[@]}")
+  fi
+  wait "$!" || { echo "Markdown line length: listing the files failed" >&2; return 1; }
   if ((${#files[@]} == 0)); then
+    ((staged)) && return 0
     echo "Markdown line length: found no Markdown files to check" >&2
     return 1
   fi
   for file in "${files[@]}"; do
-    [[ -f $file ]] || continue
-    number=0
-    fenced=0
-    while IFS= read -r line || [[ -n $line ]]; do
-      number=$((number + 1))
-      if [[ $line =~ ^[[:space:]]*(\`\`\`|~~~) ]]; then
-        fenced=$((1 - fenced))
-      elif ((!fenced)) && ! [[ $line =~ ^[[:space:]]*\| ]] && ((${#line} > 1000)); then
-        echo "$file:$number: ${#line} characters" >&2
-        found=1
-      fi
-    done <"$file"
+    if ((staged)); then
+      scan "$file" < <(git show ":$file") || found=1
+    else
+      [[ -f $file ]] || continue
+      scan "$file" <"$file" || found=1
+    fi
   done
   return "$found"
 }
@@ -40,4 +64,8 @@ if ! long_lines; then
   echo "Markdown line length: split each line above into shorter paragraphs or a list" >&2
   exit 1
 fi
-echo "Markdown line length: no prose line over 1,000 characters in README, docs/ or art/"
+if ((staged)); then
+  echo "Markdown line length: no staged prose line over 1,000 characters"
+else
+  echo "Markdown line length: no prose line over 1,000 characters in README, docs/ or art/"
+fi

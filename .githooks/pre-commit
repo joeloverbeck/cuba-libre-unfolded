@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Refuses a commit while the working tree's Rust source fails `cargo fmt --all --check`,
-# or a prose line of README, docs/ or art/ is over 1,000 characters
-# (`scripts/markdown-lines`); scripts/check and CI refuse both too. Enable once per
-# clone: git config core.hooksPath .githooks
+# or while the commit adds or changes README.md or a *.md file under docs/ or art/
+# (docs/principles/ aside) with a prose line over 1,000 characters
+# (`scripts/markdown-lines --staged`). scripts/check and CI refuse both too. Enable
+# once per clone: git config core.hooksPath .githooks
 set -euo pipefail
 cd -- "$(git rev-parse --show-toplevel)"
 if ! output=$(cargo fmt --all --check 2>&1); then
@@ -10,8 +11,8 @@ if ! output=$(cargo fmt --all --check 2>&1); then
   head -20 <<<"$output" >&2
   exit 1
 fi
-if ! output=$(scripts/markdown-lines 2>&1); then
-  echo "pre-commit: a Markdown prose line is too long:" >&2
-  head -20 <<<"$output" >&2
+if ! output=$(scripts/markdown-lines --staged 2>&1); then
+  echo "pre-commit: a staged Markdown prose line is too long:" >&2
+  printf '%s\n' "$output" >&2
   exit 1
 fi
