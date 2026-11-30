@@ -966,4 +966,46 @@ mod tests {
             [(Faction::Directorio, State::Underground, 2)]
         );
     }
+
+    /// The zero result's report tells that none returned and names no space, through
+    /// the save session's checked decisions on the rule fixture.
+    #[test]
+    fn the_zero_result_is_reported_without_a_space() {
+        use crate::reports::Action;
+        use crate::save::Session;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut session =
+            Session::create_seeded(&dir.path().join("none.json"), Session::KIDNAP_ROLLS_1).unwrap();
+        let act = |session: &mut Session, action: &str| {
+            let seen = session.observe();
+            let id = format!("{}:{action}", seen.revision);
+            let owner = seen
+                .choices
+                .iter()
+                .find(|c| c.id == id)
+                .map_or(seen.owner, |c| c.owner);
+            session.submit(owner, seen.revision, &id).unwrap();
+        };
+        for action in HAVANA_TIE_ACTIONS {
+            act(&mut session, action);
+        }
+        session.prepare_rule_fixture(clear_guerrillas);
+        act(&mut session, "event:shaded");
+        act(&mut session, REMOVE_NONE);
+        let report = session.reports().into_iter().last().unwrap();
+        assert_eq!(
+            (report.faction, report.action),
+            (Faction::M26, Action::EventShaded)
+        );
+        let article = report
+            .articles
+            .iter()
+            .find(|a| a.title == "The Twelve")
+            .unwrap();
+        assert_eq!(
+            article.lines,
+            ["No Guerrilla was on the map, so none returned (R 5.1.3)."]
+        );
+    }
 }
