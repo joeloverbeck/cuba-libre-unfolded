@@ -314,6 +314,16 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     lines.extend(casino_effects(space, effects));
                     Some(article(format!("Construct in {space}"), lines))
                 }
+                Item::Profit { placed, available } => {
+                    let mut lines: Vec<String> = placed
+                        .iter()
+                        .map(|(space, under, owner)| {
+                            format!("{space}: 1 Cash placed {under}. {} owns it.", owner.name())
+                        })
+                        .collect();
+                    lines.push(format!("Cash Available {} → {}.", available.0, available.1));
+                    Some(article("Profit", lines))
+                }
                 Item::Shaded { flips } => {
                     let mut lines: Vec<String> = flips
                         .iter()

@@ -2,6 +2,10 @@
 use super::*;
 
 mod management;
+mod profit;
+
+pub(super) use profit::{COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, OWED_POLICY};
+pub use profit::{CashPlacement, Profit, ProfitView};
 
 pub const CONSTRUCT_COST: u8 = 5;
 pub(super) const OPERATION_ONLY: &str = "syndicate:construct";
@@ -29,6 +33,11 @@ pub(super) struct Construct {
     paid: Vec<ConstructResolution>,
     pub(super) side_effect_committed: bool,
     authorizations: Vec<ConstructAuthorization>,
+    /// Syndicate chose Construct with Profit, an Operation with a Special Activity
+    /// (R 2.3.4, 4.1).
+    special: bool,
+    /// Profit mode, or the committed Profit (R 4.5.1); `None` while unused.
+    profit: Option<Profit>,
 }
 
 /// A giver's conditional reply, kept in decision order until it settles or is released.
@@ -445,7 +454,9 @@ impl Game {
     /// Card 18's 1st Eligible Construct, after Government's Pass, and card 20's 2nd
     /// Eligible Construct after 26July's Event are Operation Only (R 2.3.4).
     pub(super) fn construct_box(&self) -> SequenceBox {
-        if self.current_card == 20 || self.government_pass_from.is_some() {
+        if self.profit_committed() {
+            SequenceBox::OperationWithSpecialActivity
+        } else if self.current_card == 20 || self.government_pass_from.is_some() {
             SequenceBox::OperationOnly
         } else {
             SequenceBox::LimitedOperation
@@ -538,6 +549,9 @@ impl Game {
         if self.removal.is_some() {
             return self.construct_management_choices();
         }
+        if self.profit_mode() {
+            return self.profit_choices();
+        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
@@ -590,6 +604,16 @@ impl Game {
         let limited = self.construct_box() == SequenceBox::LimitedOperation;
         let next = self.current_card + 1;
         let explanation = match (limited, paid.last()) {
+            (false, None) if self.profit_committed() => format!(
+                "Profit needs Construct in at least one space: pay for a space on the map first (R 4.1). {OWED_POLICY}"
+            ),
+            (false, Some(_)) if self.profit_committed() => {
+                let count = paid.len();
+                let unit = if count == 1 { "space" } else { "spaces" };
+                format!(
+                    "Record Operation with a Special Activity after paying in {count} {unit} and using Profit. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7)."
+                )
+            }
             (false, None) => format!(
                 "Record Operation Only. {EMPTY_FINISH_POLICY} Syndicate becomes Ineligible for card {next} (R 2.3.7)."
             ),
@@ -611,10 +635,11 @@ impl Game {
                 "Pay for one space on the map before finishing Limited Construct (R 2.3.5).".into()
             }
         };
+        choices.extend(self.use_profit_choice());
         choices.push(self.offer(
             FINISH,
             "Finish Construct",
-            !limited || !paid.is_empty(),
+            (!limited || !paid.is_empty()) && !self.profit_owes_space(),
             explanation,
         ));
         choices.push(self.offer(
@@ -652,7 +677,7 @@ impl Game {
     }
 
     pub(super) fn is_construct_action(action: &str) -> bool {
-        action == FINISH || payment(action).is_some()
+        action == FINISH || payment(action).is_some() || action == profit::COMMIT
     }
 
     pub(super) fn construct_payment_notes(
@@ -697,19 +722,27 @@ impl Game {
     ) -> Result<Option<ConstructFundingReply>, String> {
         match action {
             _ if self.removal.is_some() => self.apply_construct_management(action)?,
-            OPERATION_ONLY | LIMITED => {
+            OPERATION_ONLY | LIMITED | CONSTRUCT_PROFIT => {
                 self.construct = Some(Construct {
                     paid: vec![],
                     side_effect_committed: false,
                     authorizations: vec![],
+                    special: action == CONSTRUCT_PROFIT,
+                    profit: None,
                 });
             }
+            _ if Self::is_profit_action(action) => self.apply_profit(action)?,
             "remove" => self.removal = Some(Removal::Selecting),
             BACK => {
                 self.construct = None;
                 self.transfer = None;
             }
             FINISH => {
+                if self.profit_owes_space() {
+                    return Err(format!(
+                        "Profit needs Construct in at least one space (R 4.1). {OWED_POLICY}"
+                    ));
+                }
                 self.card_18_completion = Some(Card18Completion::Construct);
                 self.transfer = None;
             }

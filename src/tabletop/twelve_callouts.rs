@@ -4,6 +4,9 @@
 //! frame "Map A" draws them (`art/atlas/the-twelve/`). The shared `LabelAnchor` keeps
 //! each over its space as the camera moves. Where on the screen they fall follows the
 //! table's camera: Map A's map crop is placement context only.
+//!
+//! Profit mode (B+, #346) uses the same callout to name, beside each open-Casino
+//! space, why Profit cannot place Cash there ("Pinar del Río: no Guerrilla or cube").
 use super::palette::{INK, PAPER};
 use super::*;
 use highlights::Targeting;
@@ -28,6 +31,9 @@ pub(super) struct Shown {
     pub text: String,
     /// Whether its space's popover is open.
     pub selected: bool,
+    /// A Profit mode reason, rather than a tie of The Twelve.
+    #[serde(skip)]
+    pub profit: bool,
 }
 
 #[derive(Component)]
@@ -42,6 +48,26 @@ fn wanted(targeting: &Targeting, pinned: Option<&str>) -> Vec<Shown> {
     if targeting.targets.is_none() || targeting.removal.is_some() {
         return vec![];
     }
+    if let Some(profit) = view.profit.as_ref().filter(|profit| profit.mode) {
+        return profit
+            .refused
+            .iter()
+            .filter_map(|refused| {
+                let space = view.spaces.iter().find(|s| s.id == refused.space)?;
+                let mut reason = refused.reason.clone();
+                if let Some(first) = reason.get(..1) {
+                    let lower = first.to_lowercase();
+                    reason.replace_range(..1, &lower);
+                }
+                Some(Shown {
+                    space: refused.space.clone(),
+                    text: format!("{}: {reason}", space.name),
+                    selected: false,
+                    profit: true,
+                })
+            })
+            .collect();
+    }
     let Some(event) = &view.the_twelve else {
         return vec![];
     };
@@ -54,6 +80,7 @@ fn wanted(targeting: &Targeting, pinned: Option<&str>) -> Vec<Shown> {
                 space: target.space.clone(),
                 text: format!("{}   ·   {}", space.name, target.guerrillas),
                 selected: pinned == Some(target.space.as_str()),
+                profit: false,
             })
         })
         .collect()
@@ -141,11 +168,13 @@ pub(super) fn draw(
     *previous = Some((shown, s));
 }
 
-/// The drawn callouts and their bounds, in logical window pixels, for the seat.
-pub(super) fn observe(world: &mut World) -> serde_json::Value {
+/// The drawn callouts of The Twelve, or of Profit mode when `profit`, and their
+/// bounds in logical window pixels, for the seat.
+pub(super) fn observe(world: &mut World, profit: bool) -> serde_json::Value {
     let mut callouts = world
         .query::<(&Callout, &ComputedNode, &UiGlobalTransform, &Visibility)>()
         .iter(world)
+        .filter(|(callout, ..)| callout.0.profit == profit)
         .map(|(callout, node, at, visibility)| {
             serde_json::json!({
                 "space": callout.0.space,
