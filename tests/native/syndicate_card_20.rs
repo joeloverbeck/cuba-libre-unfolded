@@ -614,6 +614,14 @@ fn native_construct_with_profit_places_cash_in_havana() {
     app.decide(&syndicate, "profit:commit", "applied");
     let mut placed = app.settle();
     if !placed["table"]["newspaper"]["open"].is_null() {
+        // The edition states the committed Cash and its owner.
+        let edition = placed["table"]["newspaper"]["open"].to_string();
+        assert!(
+            edition
+                .contains("Havana: 1 Cash placed under Syndicate's Guerrilla. Syndicate owns it."),
+            "{edition}"
+        );
+        app.capture("profit-edition");
         placed = app.key("Escape");
     }
     assert_eq!(placed["observation"]["cash_available"], 3);

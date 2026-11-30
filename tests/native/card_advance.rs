@@ -4476,12 +4476,16 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
         .collect();
     assert_eq!(ids, SYNDICATE_CARD_20);
-    // Pass and Construct without a Special Activity play (#344).
+    // Pass and Construct without a Special Activity play (#344), and Construct with
+    // Profit (#346).
     for c in after["choices"].as_array().unwrap() {
         let id = c["id"].as_str().unwrap().split_once(':').unwrap().1;
         assert_eq!(
             c["supported"],
-            matches!(id, "syndicate:pass" | "syndicate:construct"),
+            matches!(
+                id,
+                "syndicate:pass" | "syndicate:construct" | "syndicate:construct-profit"
+            ),
             "{id}"
         );
     }
