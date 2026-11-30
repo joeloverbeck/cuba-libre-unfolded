@@ -676,13 +676,20 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let profit = profit_mode(view);
     let construct = construct(view) && !profit;
     let manifesto = view.manifesto.as_ref().and_then(|event| event.pending());
+    // Profit's holder rows, as the authority lists them (B+, from A).
+    let holder = |choice: &Choice| {
+        view.profit
+            .as_ref()?
+            .holders
+            .iter()
+            .find(|row| row.action == choice.action())
+    };
     let head = |choice: &Choice| -> (String, String) {
         if profit {
-            // A holder row names the piece and who would own the Cash (B+, from A).
-            let owner = Faction::ALL
-                .into_iter()
-                .find(|f| choice.label.starts_with(f.name()))
-                .map_or(String::new(), |f| format!("{} owns it", f.name()));
+            // A holder row names the piece and who would own the Cash.
+            let owner = holder(choice).map_or(String::new(), |row| {
+                format!("{} owns it", row.placement.faction.name())
+            });
             (choice.label.clone(), owner)
         } else if assault {
             // The plan's own label: the factions targeted and a short capacity's
@@ -785,7 +792,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         let (head, _) = head(choice);
         // A Terror already resolved here is history, not a missing requirement; so is
         // the piece already chosen for Profit.
-        let selected = profit && choice.explanation.starts_with("Selected for Profit");
+        let selected = profit && holder(choice).is_some_and(|row| row.selected);
         let done = selected
             || (choice.action().starts_with("terror:")
                 && view.resolved.iter().any(|r| r.space == space));

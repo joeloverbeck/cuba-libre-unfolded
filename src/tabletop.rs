@@ -77,6 +77,7 @@ mod occupancy_review;
 mod offshore;
 #[cfg(feature = "occupancy-review")]
 pub use occupancy_review::OccupancyReview;
+mod callouts;
 mod palette;
 mod piece_flips;
 mod piece_visuals;
@@ -85,6 +86,7 @@ mod piles;
 mod popover;
 mod proclamation_composer;
 mod proclamation_reader;
+mod profit_tags;
 mod roundel;
 mod save_quit;
 pub mod seat;
@@ -94,7 +96,6 @@ mod status;
 mod supply;
 mod top;
 mod transfer;
-mod twelve_callouts;
 mod victory;
 use piece_visuals::{add_group_face, group_color, group_half_height, spawn_group_body};
 
@@ -378,12 +379,7 @@ const HEIGHT: f32 = 1280.;
 const PANEL: [f32; 4] = [1380., 287., 500., 653.];
 /// A faction's lower-case slug, as export file names and seat names spell it.
 fn slug(faction: Faction) -> &'static str {
-    match faction {
-        Faction::Government => "government",
-        Faction::M26 => "26july",
-        Faction::Directorio => "directorio",
-        Faction::Syndicate => "syndicate",
-    }
+    faction.slug()
 }
 pub fn run(options: Options) -> Result<(), String> {
     if options.agent {
@@ -642,7 +638,8 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                     newspaper::draw,
                     proclamation_composer::draw,
                     focus_mark::draw,
-                    twelve_callouts::draw,
+                    callouts::draw,
+                    profit_tags::draw,
                 )
                     .chain(),
                 marker_travel::present,
@@ -660,6 +657,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                 )
                     .before(AnimationSystems),
                 emblems::ink,
+                callouts::measure.after(bevy::ui::UiSystems::Layout),
             ),
         )
         .add_systems(Last, faction_seats::close);

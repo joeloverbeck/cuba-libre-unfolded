@@ -174,15 +174,6 @@ fn count_words(quantities: &Quantities) -> String {
     format!("{} Guerrillas here  ·  {tie}", quantities.guerrillas)
 }
 
-fn slug(faction: Faction) -> &'static str {
-    match faction {
-        Faction::Government => "government",
-        Faction::M26 => "26july",
-        Faction::Directorio => "directorio",
-        Faction::Syndicate => "syndicate",
-    }
-}
-
 fn face(state: State) -> &'static str {
     if state == State::Active {
         "Active"

@@ -532,8 +532,9 @@ impl SeatGame for Table {
         let offshore = offshore::observe(world);
         let slip = notice::observe(world);
         let save_quit = save_quit::observe(world);
-        let callouts = twelve_callouts::observe(world, false);
-        let profit_callouts = twelve_callouts::observe(world, true);
+        let callouts = callouts::observe(world, callouts::Style::Twelve);
+        let profit_callouts = callouts::observe(world, callouts::Style::ProfitReason);
+        let profit_tags = profit_tags::observe(world);
         let focus_mark = focus_mark::observe(world);
         let seats = faction_seats::observe(world);
         let cards = seat_cards::observe(world);
@@ -569,6 +570,7 @@ impl SeatGame for Table {
         table["twelve_callouts"] = callouts;
         // #346: Profit mode's reasons beside the open-Casino spaces it cannot use.
         table["profit_callouts"] = profit_callouts;
+        table["profit_tags"] = profit_tags;
         table["focus_mark"] = focus_mark;
         table["faction_seats"] = seats;
         // #206: the drawn seat cards, the open line sheet and the panel's strip.

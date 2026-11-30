@@ -220,8 +220,9 @@ struct Moment {
     construct_paid: Vec<ConstructResolution>,
     construct_funding: Option<ConstructFunding>,
     construct_reply: Option<ConstructFundingReply>,
-    /// The Cash this action's committed Profit placed (R 4.5.1).
-    profit_placed: Vec<crate::CashPlacement>,
+    /// This action's committed Profit: the spaces it acted in and each item as the
+    /// authority states it (R 4.5.1–4.5.2).
+    profit: Option<(Vec<String>, Vec<String>)>,
     cash_available: u8,
 }
 
@@ -270,11 +271,20 @@ impl Moment {
             construct_paid: seen.construct_paid.clone(),
             construct_funding: seen.construct_funding.clone(),
             construct_reply,
-            profit_placed: seen
+            profit: seen
                 .profit
                 .as_ref()
                 .filter(|profit| profit.committed)
-                .map_or(vec![], |profit| profit.placements.clone()),
+                .map(|profit| {
+                    let mut spaces: Vec<String> = profit
+                        .placements
+                        .iter()
+                        .map(|p| p.space.clone())
+                        .chain(profit.closings.iter().map(|c| c.space.clone()))
+                        .collect();
+                    spaces.dedup();
+                    (spaces, profit.record.clone())
+                }),
             cash_available: seen.cash_available,
         }
     }
@@ -429,11 +439,14 @@ enum Item {
         plan: ConstructPlan,
         effects: CasinoEffects,
     },
-    /// Profit's committed Cash: each space, the piece under which it went and its
-    /// owner, and the Cash Available before and after (R 4.5.1–4.5.2).
+    /// Profit's committed result: the spaces it acted in, each Cash placed with its
+    /// holder and owner or each Casino closed and Cash removed, the Cash Available and
+    /// Syndicate's Resources before and after (R 4.5.1–4.5.2).
     Profit {
-        placed: Vec<(String, String, Faction)>,
+        spaces: Vec<String>,
+        lines: Vec<String>,
         available: (u8, u8),
+        resources: Balance,
     },
     Shaded {
         /// A space and the Guerrillas Activated there.
@@ -670,14 +683,14 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             effects: CasinoEffects::between(before, after, was, is),
         });
     }
-    if before.profit_placed.is_empty() && !after.profit_placed.is_empty() {
+    if before.profit.is_none()
+        && let Some((spaces, lines)) = &after.profit
+    {
         items.push(Item::Profit {
-            placed: after
-                .profit_placed
-                .iter()
-                .map(|p| (name(&p.space), p.under(), p.faction))
-                .collect(),
+            spaces: spaces.iter().map(|space| name(space)).collect(),
+            lines: lines.clone(),
             available: (before.cash_available, after.cash_available),
+            resources: balance(before, after, Faction::Syndicate),
         });
     }
     if let (None, Some(flips)) = (before.flips(), after.flips()) {
@@ -974,7 +987,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             Item::TwelveReturn { space, .. } => space.iter().collect(),
             Item::Removed { groups, .. } => groups.iter().map(|(space, _)| space).collect(),
             Item::Shaded { flips } => flips.iter().map(|(space, _)| space).collect(),
-            Item::Profit { placed, .. } => placed.iter().map(|(space, ..)| space).collect(),
+            Item::Profit { spaces, .. } => spaces.iter().collect(),
             Item::WentBack { .. }
             | Item::Pass(_)
             | Item::DeclinedPlacement(_)

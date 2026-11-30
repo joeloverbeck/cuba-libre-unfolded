@@ -5,7 +5,10 @@ mod management;
 mod profit;
 
 pub(super) use profit::{COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, OWED_POLICY};
-pub use profit::{CashPlacement, Profit, ProfitView};
+pub use profit::{
+    CashPlacement, CloseItem, CloseTag, CloseTarget, HolderRow, ProfitSide, ProfitState,
+    ProfitView, Selection,
+};
 
 pub const CONSTRUCT_COST: u8 = 5;
 pub(super) const OPERATION_ONLY: &str = "syndicate:construct";
@@ -33,11 +36,16 @@ pub(super) struct Construct {
     paid: Vec<ConstructResolution>,
     pub(super) side_effect_committed: bool,
     authorizations: Vec<ConstructAuthorization>,
-    /// Syndicate chose Construct with Profit, an Operation with a Special Activity
-    /// (R 2.3.4, 4.1).
-    special: bool,
-    /// Profit mode, or the committed Profit (R 4.5.1); `None` while unused.
-    profit: Option<Profit>,
+    special: Special,
+}
+
+/// The Special Activity this Construct may take: none, or Profit in its lifecycle when
+/// Syndicate chose Construct with Profit, an Operation with a Special Activity
+/// (R 2.3.4, 4.1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum Special {
+    None,
+    Profit(ProfitState),
 }
 
 /// A giver's conditional reply, kept in decision order until it settles or is released.
@@ -737,8 +745,11 @@ impl Game {
                     paid: vec![],
                     side_effect_committed: false,
                     authorizations: vec![],
-                    special: action == CONSTRUCT_PROFIT,
-                    profit: None,
+                    special: if action == CONSTRUCT_PROFIT {
+                        Special::Profit(ProfitState::Unused)
+                    } else {
+                        Special::None
+                    },
                 });
             }
             _ if Self::is_profit_action(action) => self.apply_profit(action)?,
