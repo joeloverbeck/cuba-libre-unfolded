@@ -477,7 +477,7 @@ pub(super) fn draw(
         (16., &bold, INK),
         "",
     );
-    let arithmetic = if quantities.guerrillas % 2 == 0 {
+    let arithmetic = if quantities.guerrillas.is_multiple_of(2) {
         format!("{} ÷ 2 = {}", quantities.guerrillas, quantities.quota)
     } else {
         format!("{} ÷ 2 → {}", quantities.guerrillas, quantities.quota)
