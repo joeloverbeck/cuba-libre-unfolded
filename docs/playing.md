@@ -40,7 +40,7 @@ Terror's spaces are chosen on the map, and only there: Santiago and Oriente are 
 - **Choosing a space with the keyboard:** Tab past the panel's controls reaches the selectable spaces, then the blocked ones, then the unpayable ones, each focused space showing its tag. Enter or Space opens its popover, or closes it, as a click does. Tab then reaches the popover's rows and its button: Enter on a row shows its preview, and Enter on the button commits. Escape closes the popover and returns to its space.
 - **Unavailable targets:** a target 26July cannot act on now, but an in-task action would allow, is marked blocked on the map, and its popover gives the reason and those remedies: "Request a Resource transfer", and for Santiago "Kidnap here first" while Kidnap would take at least 1 Resource. A target already resolved, or lost to removal, has none: the map veils the space when nothing else is offered there, and a resolved one stays in the panel's list with what it paid. While Santiago's Terror is owed, End Terror says so, and Santiago's popover names it.
 - **Each Terror** costs 1 Resource, activates one Underground Guerrilla, places a Terror marker and shifts toward Active Opposition. Santiago and Oriente can each resolve once, in either order you can afford.
-- **End Terror** records Operation Only without Kidnap, which shows Directorio's Pass and Limited Operation. With Kidnap it records Operation with Special Activity and opens Directorio's options, including the Event (R 2.3.4, 5.2). Ending with no space resolved is allowed ([local policy](local-rule-policies.md#zero-space-operation-only)).
+- **End Terror** records Operation Only without Kidnap, which shows Directorio's Pass and Limited Operation. With Kidnap it records Operation + Special Activity and opens Directorio's options, including the Event (R 2.3.4, 5.2). Ending with no space resolved is allowed ([local policy](local-rule-policies.md#zero-space-operation-only)).
 - The [BRIEFING ribbon](../art/atlas/CHOICE.md) on the panel's top edge reopens the Terror and Kidnap briefings.
 
 ## Inspecting the handoff to Directorio
@@ -184,7 +184,7 @@ The panel then records the return and shows Syndicate as 2nd Eligible. Restartin
 
 ### Syndicate's Pass or Construct on card 20
 
-Syndicate may Pass, Construct without a Special Activity, or Construct with Profit. As 2nd Eligible after 26July's Event, its Construct is recorded in the Operation + Special Activity box either way (R 2.3.4). Rally, March, Terror, Muscle and Bribe have inspection briefings only.
+Syndicate may Pass, Construct without a Special Activity, or Construct with Profit. As 2nd Eligible after 26July's Event, its Construct is recorded in the Operation + Special Activity box either way ([local policy](local-rule-policies.md#zero-space-syndicate-construct-on-cards-18-and-20)). Rally, March, Terror, Muscle and Bribe have inspection briefings only.
 
 Pin **Pass** to see the gain, 1 Resource up to 49, then select its confirmation. Syndicate stays Eligible, its cylinder goes to the Pass box, and Government becomes 2nd Eligible with its options for inspection. This build ends at Government's decision.
 
