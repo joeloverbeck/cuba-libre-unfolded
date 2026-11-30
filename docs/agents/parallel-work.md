@@ -29,8 +29,8 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
 
   It opens a `systemd-run` memory scope, takes `<main checkout>/local/heavy.lock`, and sets the worktree's private target. Stderr names the checkout when it starts waiting and reports elapsed wait time on every acquisition. Run one command per call and release the lock before editing or thinking.
 - **Native suite.** `CUBA_TEST_CARDS=… scripts/heavy scripts/native` runs four apps at once. Before the full suite, use `df -h` on the volumes that hold the Cargo target and native evidence. Allow for build growth and captures, and use **Disk** above to reclaim inactive targets within the recorded cleanup scope if space is tight. Build first because a foreground command counts lock wait and compilation toward its 10-minute cap.
-  For a full serial run use the [detached shard launcher](#detached-native-shards). To retry an interrupted shard, retain its log and run `scripts/heavy scripts/native --test-threads=1 --shard K/3` in a fresh session with the same inputs.
-  The 125 default regressions at `5d9af48` took 28m 42s and 30m 03s of serial runner time in two runs, and 15m 36s with two app workers, on an NVIDIA GeForce RTX 2080 Ti (Vulkan), excluding lock waits (#316). A passing unfiltered run or all three passing shards with the same `suite inputs: <hash>` record cover that fingerprint. Compare the record with `scripts/native --inputs` in a later checkout. Delivery PRs usually quote the full hash of the run they record, so `gh pr list --state merged --search <hash>` finds them. A PR that quotes no hash does not appear. The command exits unsuccessfully when changed suite files prevent a fingerprint. A changed card, renderer or environment needs a new run.
+  For a complete run use the [detached shard launcher](#detached-native-shards). To retry an interrupted shard, retain its log and run `scripts/heavy scripts/native --test-threads=1 --shard K/3` in a fresh session with the same inputs.
+  The 125 default regressions at `5d9af48` took 28m 42s and 30m 03s of serial runner time in two runs, and 15m 36s with two app workers, on an NVIDIA GeForce RTX 2080 Ti (Vulkan), excluding lock waits (#316). The 129 at `168c205` took 14m 50s with two and `WGPU_BACKEND=vulkan` (#298's delivery, analysed in #317). A passing unfiltered run or all three passing shards with the same `suite inputs: <hash>` record cover that fingerprint. Compare the record with `scripts/native --inputs` in a later checkout. Delivery PRs usually quote the full hash of the run they record, so `gh pr list --state merged --search <hash>` finds them. A PR that quotes no hash does not appear. The command exits unsuccessfully when changed suite files prevent a fingerprint. A changed card, renderer or environment needs a new run.
   `scripts/check`, `scripts/check-native-fixtures` and the two tools that only read finished evidence, `scripts/native-compare` and `scripts/native-composition`, sit outside the hardware fingerprint. When those files change, run the repository and hosted checks on the reviewed head. Reuse hardware evidence only with matching fingerprints, cards, renderer and environment.
 - **Capture timeout.** Follow the [serial diagnosis and fallback](#serial-diagnosis-and-fallback).
 - **Native memory.** Four apps together took up to 5.6 GiB of anonymous memory, under the scope's 6 GiB (#190), and each takes up to 1.8 GB of graphics memory (#187). Figures go here: a changed byte of any file the suite inputs hash, such as a comment of `scripts/native`, voids earlier passes.
@@ -118,7 +118,7 @@ git_common=$(git rev-parse --path-format=absolute --git-common-dir) &&
 scripts/native-shards
 ```
 
-Select two app workers explicitly. Keep this mode opt-in until it is confirmed under ordinary load on a different delivery. Both modes run the shards in sequence and the library harness serially in shard 1.
+On the owner's RTX 2080 Ti with Vulkan, a delivery's complete gate selects two app workers (#317). Use one worker for serial diagnosis and fallback, and on any other host. Both modes run the shards in sequence and the library harness serially in shard 1.
 
 ```bash
 scripts/native-shards --test-threads=2
@@ -182,7 +182,7 @@ CUBA_NATIVE_EVIDENCE="$diagnosis" scripts/heavy scripts/native --test-threads=1 
 printf '%s\n' "$status" >"$diagnosis/exit"
 ```
 
-For complete fallback evidence, start a fresh `scripts/native-shards` sequence with the same revision, cards and renderer. Report it separately from the two-worker attempt. Start serial when the machine previously timed out under comparable capture conditions. [#252](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/252#issuecomment-7226100633)
+For complete fallback evidence, start a fresh `scripts/native-shards` sequence with the same revision, cards and renderer. Report it separately from the two-worker attempt. A serial pass supports the serial result only. Start serial when the machine previously timed out at the selected worker count under comparable capture conditions. The [#252](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/252#issuecomment-7226100633) timeout came from a four-at-once `scripts/native` run ([PR #274](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/274)), before the shard launcher existed.
 
 ## Art editors and Blender
 
