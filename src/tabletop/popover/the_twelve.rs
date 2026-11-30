@@ -107,7 +107,8 @@ const LEAVES_CHARS: usize = 46;
 const STAYS_CHARS: usize = 48;
 
 /// `words` in lines of at most `budget` characters, broken at the last space that
-/// fits; the spacing within a line is kept.
+/// fits, with at least two words on a broken sentence's last line; the spacing within
+/// a line is kept.
 fn lines(words: &str, budget: usize) -> Vec<String> {
     let mut lines = vec![];
     let mut rest = words.trim();
@@ -124,7 +125,16 @@ fn lines(words: &str, budget: usize) -> Vec<String> {
         lines.push(rest[..cut].trim_end().to_owned());
         rest = rest[cut..].trim_start();
     }
-    lines.push(rest.to_owned());
+    let mut last = rest.to_owned();
+    // A last line of one word reads as a fragment: the word before it goes down too.
+    if !last.contains(' ')
+        && let Some(previous) = lines.last_mut()
+        && let Some(cut) = previous.rfind(' ')
+    {
+        last = format!("{} {last}", &previous[cut + 1..]);
+        previous.truncate(previous[..cut].trim_end().len());
+    }
+    lines.push(last);
     lines
 }
 
