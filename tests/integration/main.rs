@@ -35,6 +35,7 @@ mod editions;
 mod eligibility;
 mod faction_seats;
 mod focus_mark;
+mod gltf;
 mod highlights;
 mod honest_hints;
 mod kidnap;

@@ -41,7 +41,7 @@ pub struct Cash {
     pub available: u8,
 }
 
-const CASH: &str = "There are 4 Cash markers. Each is Available or beneath one Guerrilla or cube on the map, of any faction, and moves with it; Bases and Casinos hold none. The holding piece's faction owns the Cash, and a piece may hold several. If a piece holding Cash is removed, its owner must immediately transfer the Cash to another Guerrilla or cube or remove it (R 1.4, 4.5.2). \"holder\" tells apart, from 1, the pieces of one faction, kind and face in a space that hold Cash.";
+const CASH: &str = "There are 4 Cash markers. Each is Available or beneath one Guerrilla or cube on the map, of any faction, and moves with it; Bases and Casinos hold none. The holding piece's faction owns the Cash, and a piece may hold several. If a piece holding Cash is removed, its owner must immediately transfer the Cash to another Guerrilla or cube in the same space, of any faction; only if none remains is the Cash removed to Available (R 1.4, 4.5.2). \"holder\" tells apart, from 1, the pieces of one faction, kind and face in a space that hold Cash.";
 
 /// A faction's victory condition and how it stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

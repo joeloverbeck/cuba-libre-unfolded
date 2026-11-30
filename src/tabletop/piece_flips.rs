@@ -4,9 +4,17 @@ use super::*;
 use crate::{Flip, Group};
 use unfolded_tabletop::card_motion::{CardMove, Lift, Turn};
 
-const RISE: f32 = 0.18;
-const TRAVEL: f32 = 0.35;
+/// A split piece's rise above its source slot, then its travel, in seconds; a Cash
+/// holder's split (`cash`) uses the same.
+pub(super) const RISE: f32 = 0.18;
+pub(super) const TRAVEL: f32 = 0.35;
 const TURN: f32 = 0.52;
+/// How high above its source slot a split piece rises, in world units.
+pub(super) const LIFT: f32 = 0.24;
+/// The arc of a split piece's travel.
+pub(super) fn travel_arc() -> Lift {
+    Lift::arc(0.07)
+}
 
 pub(super) struct Change {
     pub(super) flip: Flip,
@@ -182,10 +190,10 @@ impl Motion {
             .lifted(Lift::arc(0.22))
             .turned(Turn::over(Vec3::Z));
         let mut above_source = turn.pose(0.);
-        above_source.translation = from + Vec3::Y * 0.24;
+        above_source.translation = from + Vec3::Y * LIFT;
         let rise = CardMove::new(from, above_source, RISE);
         let travel =
-            CardMove::new(above_source.translation, turn.pose(0.), TRAVEL).lifted(Lift::arc(0.07));
+            CardMove::new(above_source.translation, turn.pose(0.), TRAVEL).lifted(travel_arc());
         Self {
             rise,
             travel,

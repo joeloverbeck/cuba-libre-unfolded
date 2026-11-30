@@ -34,10 +34,7 @@ impl Game {
                 let holders = space
                     .cash
                     .iter()
-                    .filter(|other| {
-                        (other.faction, other.kind, other.state)
-                            == (held.faction, held.kind, held.state)
-                    })
+                    .filter(|other| other.piece() == held.piece())
                     .count();
                 let pieces = space
                     .pieces
@@ -57,8 +54,8 @@ impl Game {
     }
 }
 
-/// Rule fixtures: no decision this build plays places Cash yet (#346 will), so tests
-/// put it on the map directly.
+/// Rule fixtures: no decision this build plays places Cash, so tests put it on the map
+/// directly.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::*;

@@ -134,6 +134,7 @@ fn resident_bell(
             WorldAssetRoot(art.terror.clone()),
             rest(space),
             TerrorToken {
+                space: space.id.clone(),
                 phase: (index as f64 * 0.618_033_988_75).fract(),
             },
             PieceVisual,
