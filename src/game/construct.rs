@@ -6,7 +6,7 @@ mod management;
 mod profit;
 
 pub(in crate::game) use holder_return::CHOOSE_DESTINATION;
-pub use holder_return::CashDestination;
+pub use holder_return::{CashDestination, ReturnedCash};
 pub(crate) use holder_return::{
     destination as cash_destination, plain as plain_return, returned_cash,
 };

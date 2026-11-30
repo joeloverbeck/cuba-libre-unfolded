@@ -9,6 +9,23 @@ use crate::{
     total,
 };
 
+/// Where a returned holder's Cash went and who owns it, or that it went back to
+/// Available (R 4.5.2).
+pub(super) fn returned_cash(returned: &crate::ReturnedCash) -> String {
+    let lead = format!(
+        "{}: the {} Cash returned with {}'s Guerrilla goes",
+        returned.space,
+        returned.cash,
+        returned.owner.name()
+    );
+    match &returned.destination {
+        crate::CashDestination::Available => format!("{lead} back to Available."),
+        crate::CashDestination::Holder(p) => {
+            format!("{lead} {}, {} owns it.", p.under(), p.faction.name())
+        }
+    }
+}
+
 /// The most spaces a headline names; it counts more.
 const NAMED: usize = 3;
 

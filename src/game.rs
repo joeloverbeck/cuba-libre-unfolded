@@ -19,7 +19,6 @@ pub use cards::{
     CardFacts, CardWords, DECK_CARDS, EventKind, EventStatement, EventStatus, EventText,
     LastingEffect, PROPAGANDA_CARDS, Piles, Role, ShownCards, is_propaganda,
 };
-pub use construct::CashDestination;
 pub(crate) use construct::construct_name;
 pub(crate) use construct::returned_cash;
 pub use construct::{
@@ -27,6 +26,7 @@ pub use construct::{
     ConstructFunding, ConstructFundingReply, ConstructPlan, ConstructResolution, HolderRow,
     ProfitSide, ProfitView, Selection,
 };
+pub use construct::{CashDestination, ReturnedCash};
 use manifesto::CARD_19_ORDER;
 pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 #[cfg(all(test, feature = "tabletop"))]

@@ -81,7 +81,7 @@ The same applies to Syndicate's Construct without a Special Activity as 2nd Elig
 
 - Profit's Cash under Syndicate's Guerrilla in Havana on the split mix: `holder_return::tests::returning_the_played_holder_names_where_its_cash_goes`, `tests/integration/cash_transfer.rs` and native `cash_transfer::native_a_returned_holder_s_cash_moves_where_syndicate_chooses`, each finishing Construct or restarting after the Cash moves.
 - The same on the two-Directorio mix, where both Syndicate Guerrillas stay: `holder_return::tests::syndicate_chooses_whether_the_holder_or_the_other_guerrilla_returns`, `cash_transfer::syndicate_returns_the_holder_while_its_other_guerrilla_stays` and native `cash_transfer::native_syndicate_returns_the_holder_while_its_other_guerrilla_stays`.
-- Profit's Cash under Government's cubes or Directorio's Guerrilla: `profit::tests::cash_under_a_government_cube_or_directorio_guerrilla_is_theirs`, where no Syndicate piece holds Cash and no return involves it.
+- Profit's Cash under Government's Troops or Directorio's Guerrilla: `profit::tests::cash_under_a_government_cube_or_directorio_guerrilla_is_theirs` (it selects Police too, but commits under Troops), where no Syndicate piece holds Cash and no return involves it.
 
 **Decided:** the owner selected spec #343, which decides this for the build, and kept it in the [2026-11-30 ruling](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343#issuecomment-7290409652) on a removed holder's Cash. [#348](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/348)
 

@@ -215,9 +215,8 @@ struct Moment {
     standings: Vec<Standing>,
     transfer: Option<Transfer>,
     withdrawn_rally_request: bool,
-    /// Where the Cash of a holder this decision returned went, as the authority states
-    /// it (R 4.5.2).
-    returned_cash: Option<String>,
+    /// Where the Cash of a holder this decision returned went (R 4.5.2).
+    returned_cash: Option<crate::ReturnedCash>,
     removal: Option<Removal>,
     /// Where Kidnap could be rolled.
     kidnap_space: Option<String>,
@@ -982,12 +981,12 @@ fn removed(before: &Moment, after: &Moment, faction: Faction, items: &mut Vec<It
             }
         }
     }
-    if let Some(line) = &after.returned_cash
+    if let Some(returned) = &after.returned_cash
         && let Some(Item::Removed { cash, .. }) = items
             .iter_mut()
             .find(|item| matches!(item, Item::Removed { faction: f, .. } if *f == faction))
     {
-        cash.push(format!("{line}."));
+        cash.push(words::returned_cash(returned));
         if before.cash_available != after.cash_available {
             cash.push(format!(
                 "Cash Available {} → {}.",

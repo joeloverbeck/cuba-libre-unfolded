@@ -50,6 +50,7 @@ impl Game {
                                 piece,
                                 n,
                                 &label,
+                                rule,
                                 |action| self.management_refusal(action),
                             ));
                             continue;

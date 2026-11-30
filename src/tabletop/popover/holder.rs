@@ -1,6 +1,6 @@
 //! A Syndicate group holding Cash in removal mode (#348, R 4.5.2). The piece popover
 //! lists, for the stepper's quantity, the return of pieces holding no Cash, when there
-//! are enough, then each holder's return: its reason, Profit mode's holder rows (one per
+//! are enough (with its reason when it is refused), then each holder's return: its reason, Profit mode's holder rows (one per
 //! Guerrilla or cube left in the space, each naming who would own the Cash) and the row
 //! that removes the Cash to Available. Nothing is chosen when it opens; choosing a row
 //! shows its preview, and Remove acts only on the chosen row.
@@ -14,6 +14,7 @@ pub(super) fn rows(
     plain: &Choice,
     selected: Option<&str>,
     button: &str,
+    enough_free: bool,
 ) -> Vec<Row> {
     let lead_prefix = format!("{}:holder:", plain.action());
     let returns: Vec<&Choice> = view
@@ -51,7 +52,8 @@ pub(super) fn rows(
         }
     };
     let mut rows = vec![];
-    if plain.supported {
+    // Listed whenever enough pieces hold none, with its reason when it is refused.
+    if plain.supported || enough_free {
         rows.push(row(plain, "no Cash".into()));
     }
     for lead in returns.iter().filter(|c| c.cash_destination().is_none()) {
@@ -227,5 +229,41 @@ mod tests {
         let available = card(&game, Some(&format!("{HOLDER}:cash:available")));
         let row = available.rows.iter().find(|r| r.chosen).unwrap();
         assert_eq!(row.head, "Remove the Cash to Available");
+    }
+
+    /// Review D3 (view fixture): the return of the Guerrilla holding none, refused for
+    /// a reason other than too few pieces holding none (the early-Profit guard, for
+    /// one), stays listed with that reason.
+    #[test]
+    fn a_refused_return_of_pieces_holding_none_keeps_its_row_and_reason() {
+        let game = played("the-twelve:remove:havana:directorio-underground-2");
+        let mut view = game.observe();
+        let plain = view
+            .choices
+            .iter_mut()
+            .find(|c| c.action() == "remove:havana:underground:1")
+            .unwrap();
+        plain.supported = false;
+        plain.explanation = "Refused for this test (local policy).".into();
+        let removal = crate::targets::removal_targets(&view).unwrap();
+        let target = removal
+            .pieces
+            .iter()
+            .find(|p| p.space == "havana" && p.group == "underground")
+            .unwrap();
+        let open = piece_content(&view, target, 1, None).unwrap();
+        let row = &open.rows[0];
+        assert_eq!(
+            (row.head.as_str(), row.mark),
+            (
+                "Return 1 Guerrilla to Available · holding no Cash",
+                Mark::Unavailable
+            )
+        );
+        assert!(
+            row.lines[0].1.contains("Refused for this test"),
+            "{:?}",
+            row.lines
+        );
     }
 }
