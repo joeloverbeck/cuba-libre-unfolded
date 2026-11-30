@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Prints numbered sections of the pinned Living Rules, each from its heading to the next
+# numbered heading: `scripts/rules-text 4.5.2 1.5.1`. Quote rules from this output, not from
+# memory or notes: spec #343 carried a misquote of R 4.5.2 into its criteria.
+#
+# The source and its SHA-256 come from row R of the source table in
+# docs/research/rules-baseline-and-candidates.md. The first run downloads the PDF into the
+# main checkout's local/rules/ and refuses a file whose hash differs; later runs, from any
+# worktree, read the cached text. A heading that pdftotext does not put at a line start
+# cannot be found; the script then says so.
+set -euo pipefail
+
+if (($# == 0)); then
+  echo "usage: scripts/rules-text SECTION [SECTION ...]   (for example 4.5.2)" >&2
+  exit 2
+fi
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+row=$(grep -m1 '^| R |' docs/research/rules-baseline-and-candidates.md) || {
+  echo "scripts/rules-text: no row R in docs/research/rules-baseline-and-candidates.md" >&2
+  exit 1
+}
+url=$(grep -oE 'https://[^)]+\.pdf' <<<"$row")
+sha=$(grep -oE '[0-9a-f]{64}' <<<"$row")
+main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+cache="$main/local/rules"
+pdf="$cache/living-rules-$sha.pdf"
+text="$cache/living-rules-$sha.txt"
+mkdir -p -- "$cache"
+if [[ ! -f $pdf ]]; then
+  part="$pdf.part"
+  curl -fsSL -o "$part" -- "$url"
+  got=$(sha256sum -- "$part" | cut -d' ' -f1)
+  if [[ $got != "$sha" ]]; then
+    rm -f -- "$part"
+    echo "scripts/rules-text: $url has SHA-256 $got, not the pinned $sha" >&2
+    exit 1
+  fi
+  mv -- "$part" "$pdf"
+fi
+if [[ ! -f $text ]]; then
+  pdftotext -- "$pdf" "$text.part"
+  mv -- "$text.part" "$text"
+fi
+
+failed=0
+for section in "$@"; do
+  if [[ ! $section =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+    echo "scripts/rules-text: '$section' is not a section number such as 4.5.2" >&2
+    failed=1
+    continue
+  fi
+  if ! awk -v start="$section " '
+    found && /^[0-9]+\.[0-9]+(\.[0-9]+)* [A-Z]/ { exit }
+    substr($0, 1, length(start)) == start { found = 1 }
+    found { print }
+    END { exit !found }
+  ' "$text"; then
+    echo "scripts/rules-text: no heading '$section' at a line start in the pinned rules" >&2
+    failed=1
+  fi
+  echo
+done
+echo "(Living Rules, March 2019, SHA-256 ${sha:0:12}…)"
+exit "$failed"

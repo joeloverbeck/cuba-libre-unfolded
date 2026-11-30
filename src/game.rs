@@ -3846,6 +3846,10 @@ impl Game {
             .ok_or("Match revision exhausted.")?;
         let reply = self.apply_decision(offered.action(), next_revision)?;
         self.revision = next_revision;
+        // Every test that plays a route, the seat-reference explorer's included, checks
+        // that each Cash still sits under a piece that exists (#343's review found one
+        // that did not only by reading the code).
+        debug_assert_eq!(self.cash_violation(), None, "after {choice}");
         Ok(reply)
     }
 
