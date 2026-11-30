@@ -44,15 +44,16 @@ During a Resource transfer and in removal mode the panel shows those steps inste
 
 ## Syndicate's Construct with Profit
 
-On card 20 the owner selected **B+ · Profit mode** ([design](../proposals/construct-profit/README.md), frame "B+ Profit mode merged"). #346 builds its Place Cash side in this panel and the established space popover:
+On card 20 the owner selected **B+ · Profit mode** ([design](../proposals/construct-profit/README.md), frame "B+ Profit mode merged"). #346 builds its Place Cash side and #347 its Close side in this panel, the established space popover and map tags:
 
 - **The menu:** **Construct · with Profit** sits under **Construct · without a Special Activity** with the Special Activity connector. Once chosen, the subtitle reads "2nd Eligible · Operation with a Special Activity (R 2.3.4)", and **Use Profit** heads the rows until Profit is used.
-- **Profit mode:** the map line reads "Profit mode · choose on the map · Place Cash · N space(s)". Under it stand the paid Construct spaces, then the outcome in ink ("Syndicate holds 1 Cash in Havana. Cash Available 4 → 3."). The rows are each selected space ("Havana · under Syndicate's Guerrilla ×", which removes it), **Profit · Place N Cash** and **Leave Profit mode · nothing placed**; the commit at the foot commits the pinned row. Construct's rows wait.
-- **The map:** Highlights mark each space where Profit can place Cash ([HIGHLIGHTS.md](HIGHLIGHTS.md)). Each other space with an open Casino carries a callout below its region, "Pinar del Río: no Guerrilla or cube", in The Twelve's callout style at 14/18 of its size (`src/tabletop/twelve_callouts.rs`).
+- **Profit mode:** the map line reads "Profit mode · choose on the map · Place Cash" or "… · Close for Resources". Under it stand the paid Construct spaces, the line "Profit takes one side or the other, not both (R 4.5.1). Construct resumes when Profit is done.", then the outcome in ink ("Syndicate holds 1 Cash in Havana. Cash Available 4 → 3.", or "Syndicate Resources 11 → 14 · open Casinos 3 → 2 · La Habana: Syndicate Control → none · Syndicate margin -19 → -16."). The rows are the switch as two rows, **Place Cash · N spaces** and **Close · up to +X** (the side in use carries a CHOSEN pill), each selected item ("Havana · under Syndicate's Guerrilla ×", "La Habana · close the Casino · +3 ×", which removes it), **Profit · Place N Cash** or **Profit · Close N Casinos (+X)**, and **Leave Profit mode · nothing done**; the commit at the foot commits the pinned row. Construct's rows wait.
+- **The map, Place Cash:** Highlights mark each space where Profit can place Cash ([HIGHLIGHTS.md](HIGHLIGHTS.md)). Each other space with an open Casino carries a callout below its region, "Pinar del Río: no Guerrilla or cube", in The Twelve's callout style at 14/18 of its size (`src/tabletop/callouts.rs`).
+- **The map, Close:** each space with an open Casino or Syndicate Cash carries, where the reasons stand, one ruled tag per item, "+3 · Casino" or "+3 · Cash", at the same size; a selected tag is inked (paper words on ink). A click or Enter toggles it (`src/tabletop/profit_tags.rs`).
 - **The popover:** "Profit · who holds the Cash" over one row per Guerrilla or cube group there, each naming the faction that would own the Cash ("Government owns it"). The chosen row's button selects that piece; the footer says to commit in the panel.
-- **After the commit:** the record adds "Profit · Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it", and the card's result repeats it.
+- **After the commit:** the record adds "Profit · Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it" or "Profit · La Habana: 1 open Casino closed", and the card's result repeats it.
 
-The frame's mode band, the Place/Close switch, the "SELECTED · 1 OR 2 SPACES" caption and the close-mode inset are not drawn; closing for Resources is not offered in this build.
+The frame's mode band, its two-segment switch (drawn here as two rows), the "SELECTED · 1 OR 2 SPACES" caption and the close-mode inset's separate box are not drawn.
 
 ## Files
 
