@@ -856,6 +856,7 @@ mod tests {
     mod card_dismissal;
     mod motion;
     mod proclamation;
+    mod the_twelve;
 
     /// A renderer fixture for marker changes the supported cards cannot make.
     /// It uses the read-only occupancy review position and the real scene,

@@ -329,6 +329,22 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 enabled: false,
             }
         }
+        // With no Guerrilla on the map the Event's one choice is a row (R 5.1.3).
+        None if twelve_open(view)
+            && !twelve_targets(view)
+            && view.removal.is_none()
+            && view.transfer.is_none() =>
+        {
+            Commit {
+                label: "Click an option to choose it".into(),
+                action: Action::Unsupported(
+                    "Pin Remove no Guerrillas: click it, or focus it with Tab and press Enter. This button then resolves the Event."
+                        .into(),
+                ),
+                name: "choice-commit".into(),
+                enabled: false,
+            }
+        }
         None if twelve_open(view) && view.removal.is_none() && view.transfer.is_none() => Commit {
             label: "Choose a space on the map".into(),
             action: Action::Unsupported(
@@ -399,10 +415,20 @@ fn twelve_open(view: &Observation) -> bool {
         .is_some_and(|event| event.removal.is_none())
 }
 
+/// Whether the open Event has a space to act on: some Guerrilla is on the map.
+fn twelve_targets(view: &Observation) -> bool {
+    view.the_twelve
+        .as_ref()
+        .is_some_and(|event| !event.targets.is_empty())
+}
+
 /// The committed return of The Twelve, as the panel's record states it.
 fn twelve_record(view: &Observation) -> Option<String> {
     let removal = view.the_twelve.as_ref()?.removal.as_ref()?;
-    let space = view.spaces.iter().find(|s| s.id == removal.space)?;
+    let Some(space) = &removal.space else {
+        return Some("26July · The Twelve · no Guerrilla on the map · none returned".into());
+    };
+    let space = view.spaces.iter().find(|s| &s.id == space)?;
     let groups: Vec<String> = removal
         .pieces
         .iter()
@@ -550,7 +576,7 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
                 init.join(", "),
                 t.guerrillas
             ),
-            _ => "No space has a Guerrilla.".into(),
+            _ => "No Guerrilla is on the map, so the Event removes none (R 5.1.3).".into(),
         };
         return vec![PanelLine {
             name: "twelve-map-line".into(),
@@ -698,7 +724,10 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
                 resources(view.resources[Faction::Syndicate.index()])
             );
         }
-        let quota = event.targets.first().map_or(0, |t| t.quota);
+        let Some(quota) = event.targets.first().map(|t| t.quota) else {
+            return "Shaded Event · no Guerrilla on the map\nNo space qualifies and none returns"
+                .into();
+        };
         return format!(
             "Shaded Event · remove half, rounded up: {quota}\nEvery faction's Guerrillas count, both faces"
         );
@@ -1683,7 +1712,11 @@ pub(super) fn keys(
             }
             ui.dirty = true;
         }
-        Action::Row(action) => popover.choose_row(&action),
+        Action::Row(action) => {
+            popover.choose_row(&action);
+            ui.notice.superseded();
+            ui.dirty = true;
+        }
         Action::Piece(key) => {
             popover.click_piece(&key, &targeting);
             if popover.open() {

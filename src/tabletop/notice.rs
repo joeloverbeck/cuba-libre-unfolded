@@ -78,6 +78,14 @@ impl Notice {
     pub(super) fn dismiss(&mut self) {
         self.dismissed = true;
     }
+    /// A new selection in a popover, such as one of The Twelve's quantity steps,
+    /// puts away a refusal of the previous one, which no longer describes the card:
+    /// "0 of 2 selected" must not stay beside 2 of 2. Errors stay until dismissed.
+    pub(super) fn superseded(&mut self) {
+        if self.kind == Kind::Refusal {
+            self.dismissed = true;
+        }
+    }
 }
 
 /// Writes a refusal: a control that cannot act yet, by a click or by Enter, and the

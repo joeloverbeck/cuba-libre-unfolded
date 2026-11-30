@@ -19,6 +19,8 @@ const HEIGHT: f32 = 566.;
 const ROW_TOP: f32 = 247.;
 const ROW_PITCH: f32 = 67.;
 const KEY: &str = "twelve:";
+/// The top of the quota field, where the card's middle block starts.
+const MIDDLE: f32 = 145.;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(super) struct Quantities {
@@ -46,9 +48,86 @@ pub(super) struct GroupRow {
     pub plus: Option<String>,
 }
 
+/// The card's height: the frame's with two groups, one row's pitch for each further
+/// group, and one line's height for each line a wrapped sentence adds.
 pub(super) fn height(card: &Card) -> f32 {
-    let groups = card.twelve.as_ref().map_or(2, |q| q.groups.len());
-    HEIGHT + ROW_PITCH * (groups as f32 - 2.)
+    let Some(quantities) = &card.twelve else {
+        return HEIGHT;
+    };
+    let wraps = Wraps::of(quantities);
+    HEIGHT + ROW_PITCH * (quantities.groups.len() as f32 - 2.) + wraps.count + wraps.result()
+}
+
+/// The card's scale: the 1920 × 1080 frame's `s`, or less when a crowded list would
+/// not fit the `room`, in window pixels, that the map's clear area leaves. Three
+/// groups fit at 16:9; four to six, three Guerrilla factions with both faces, shrink
+/// the whole card evenly, so its layout and its Remove stay as drawn and in view.
+pub(super) fn fit(card: &Card, s: f32, room: f32) -> f32 {
+    s.min(room / height(card))
+}
+
+/// The sentences that can outrun a line, broken before the frame's width ends, and
+/// the height each break adds: the count with its tie, what returns and what stays.
+/// The breaks are made here, under the characters each face was seen to hold, so the
+/// drawn lines are these and nothing below them is covered.
+struct Wraps {
+    count: f32,
+    leaves: f32,
+    stays: f32,
+}
+
+impl Wraps {
+    fn of(quantities: &Quantities) -> Self {
+        let added = |words: Option<&str>, budget: usize, line: f32| {
+            words.map_or(0., |w| line * (lines(w, budget).len() as f32 - 1.))
+        };
+        Self {
+            count: added(Some(&count_words(quantities)), COUNT_CHARS, 22.),
+            leaves: added(quantities.leaves.as_deref(), LEAVES_CHARS, 22.),
+            stays: added(quantities.stays.as_deref(), STAYS_CHARS, 20.),
+        }
+    }
+
+    fn result(&self) -> f32 {
+        self.leaves + self.stays
+    }
+}
+
+/// Characters per line within 440 units, below what each face was seen to hold at
+/// 4K: Lato 17 held 51, Lato Bold 18 held 47 and Lato 16 held 49 (#301's captures).
+const COUNT_CHARS: usize = 50;
+const LEAVES_CHARS: usize = 46;
+const STAYS_CHARS: usize = 48;
+
+/// `words` in lines of at most `budget` characters, broken at the last space that
+/// fits; the spacing within a line is kept.
+fn lines(words: &str, budget: usize) -> Vec<String> {
+    let mut lines = vec![];
+    let mut rest = words.trim();
+    while rest.chars().count() > budget {
+        let Some(cut) = rest
+            .char_indices()
+            .take(budget + 1)
+            .filter(|(_, c)| *c == ' ')
+            .map(|(i, _)| i)
+            .last()
+        else {
+            break;
+        };
+        lines.push(rest[..cut].trim_end().to_owned());
+        rest = rest[cut..].trim_start();
+    }
+    lines.push(rest.to_owned());
+    lines
+}
+
+/// "4 Guerrillas here  ·  Tied with Camagüey Province", as the frame words it.
+fn count_words(quantities: &Quantities) -> String {
+    let tie = match quantities.tied_with.as_slice() {
+        [] => "The most on the map".to_owned(),
+        names => format!("Tied with {}", join(names)),
+    };
+    format!("{} Guerrillas here  ·  {tie}", quantities.guerrillas)
 }
 
 fn slug(faction: Faction) -> &'static str {
@@ -215,7 +294,12 @@ fn consequences(
         .filter(|r| r.space == place.id)
         .map(|r| named(r.faction, r.state, r.count))
         .collect();
-    let leaves = format!("{} go to Available.", join(&returned));
+    let one = chosen.iter().sum::<u8>() == 1;
+    let leaves = format!(
+        "{} {} to Available.",
+        join(&returned),
+        if one { "goes" } else { "go" }
+    );
     let left: Vec<(&Group, u8)> = groups
         .iter()
         .zip(chosen)
@@ -436,6 +520,7 @@ pub(super) fn draw(
     let extra = ROW_PITCH * (quantities.groups.len() as f32 - 2.);
     let full = height(card);
     l.solid(body, [0., 0., WIDTH, full], "twelve-paper", PAPER);
+    let wraps = Wraps::of(quantities);
     let band = l.solid(body, [0., 0., WIDTH, 47.], "twelve-heading", INK);
     l.text(
         band,
@@ -458,18 +543,21 @@ pub(super) fn draw(
         (34., &serif, INK),
         "twelve-title",
     );
-    let tie = match quantities.tied_with.as_slice() {
-        [] => "The most on the map".to_owned(),
-        names => format!("Tied with {}", join(names)),
-    };
+    // A wrapped count moves the quota and everything below it down by its lines.
     l.text(
         body,
-        [22., 109., 440., 22.],
-        format!("{} Guerrillas here  ·  {tie}", quantities.guerrillas),
+        [22., 109., 440., 22. + wraps.count],
+        lines(&count_words(quantities), COUNT_CHARS).join("\n"),
         (17., &regular, INK),
         "twelve-count",
     );
-    let field = l.solid(body, [20., 145., 438., 44.], "twelve-quota", DESK);
+    // The quota, the rows and the selection, at the frame's places less `MIDDLE`.
+    let middle = l.node(
+        body,
+        [0., MIDDLE + wraps.count, WIDTH, 454. - MIDDLE + extra],
+        "",
+    );
+    let field = l.solid(middle, [20., 0., 438., 44.], "twelve-quota", DESK);
     l.text(
         field,
         [11., 12., 250., 20.],
@@ -493,15 +581,15 @@ pub(super) fn draw(
         .entity(sum)
         .insert(TextLayout::justify(Justify::Right));
     l.text(
-        body,
-        [21., 204., 440., 27.],
+        middle,
+        [21., 204. - MIDDLE, 440., 27.],
         "Set the number to return",
         (21., &bold, INK),
         "",
     );
     for (i, row) in quantities.groups.iter().enumerate() {
-        let top = ROW_TOP + ROW_PITCH * i as f32;
-        let plate = l.boxed(body, [20., top, 438., 59.], &row.control, PAPER);
+        let top = ROW_TOP - MIDDLE + ROW_PITCH * i as f32;
+        let plate = l.boxed(middle, [20., top, 438., 59.], &row.control, PAPER);
         let image = format!("atlas-available-{}-guerrilla.png", slug(row.faction));
         l.image(plate, [10., 8., 26.628, 42.], &image);
         l.text(
@@ -552,33 +640,35 @@ pub(super) fn draw(
             .insert(TextLayout::justify(Justify::Center));
     }
     l.text(
-        body,
-        [23., 389. + extra, 300., 20.],
+        middle,
+        [23., 389. - MIDDLE + extra, 300., 20.],
         format!("{} of {} selected", quantities.selected, quantities.quota),
         (16., &bold, PRIMARY),
         "twelve-selected",
     );
-    l.solid(body, [20., 419. + extra, 438., 1.], "", RULE);
+    l.solid(middle, [20., 419. - MIDDLE + extra, 438., 1.], "", RULE);
     l.text(
-        body,
-        [21., 431. + extra, 300., 16.],
+        middle,
+        [21., 431. - MIDDLE + extra, 300., 16.],
         "IF YOU REMOVE",
         (13., &bold, QUIET),
         "",
     );
+    // Each wrapped result line moves what follows down by its height.
+    let below = 454. + extra + wraps.count;
     match (&quantities.leaves, &quantities.stays) {
         (Some(leaves), Some(stays)) => {
             l.text(
                 body,
-                [21., 454. + extra, 440., 22.],
-                leaves,
+                [21., below, 440., 22. + wraps.leaves],
+                lines(leaves, LEAVES_CHARS).join("\n"),
                 (18., &bold, INK),
                 "twelve-leaves",
             );
             l.text(
                 body,
-                [21., 482. + extra, 440., 20.],
-                stays,
+                [21., below + 28. + wraps.leaves, 440., 20. + wraps.stays],
+                lines(stays, STAYS_CHARS).join("\n"),
                 (16., &regular, INK),
                 "twelve-stays",
             );
@@ -587,7 +677,7 @@ pub(super) fn draw(
             let left = quantities.quota - quantities.selected;
             l.text(
                 body,
-                [21., 454. + extra, 440., 22.],
+                [21., below, 440., 22.],
                 format!(
                     "Select {} more to see the result.",
                     plural(left, "Guerrilla")
@@ -597,7 +687,7 @@ pub(super) fn draw(
             );
         }
     }
-    let foot = 515. + extra;
+    let foot = 515. + extra + wraps.count + wraps.result();
     let back = l.boxed(body, [20., foot, 94., 36.], "popover-back", PAPER);
     l.control(back, "popover:back", Action::Dismiss);
     let words = l.text(back, [0., 7., 94., 22.], "Back", (17., &bold, INK), "");
@@ -638,5 +728,137 @@ pub(super) fn draw(
                 .entity(words)
                 .insert(TextLayout::justify(Justify::Center));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::the_twelve::HAVANA_TIE_ACTIONS;
+    use crate::game::the_twelve::fixture::{clear_guerrillas, deploy};
+    use crate::{Game, Kind};
+
+    fn stops(card: &Card) -> Vec<(String, Action)> {
+        focusable(card, card.twelve.as_ref().unwrap())
+    }
+
+    /// A crowded list, a rule fixture: one Guerrilla of each faction and face in
+    /// Matanzas, six groups and a quota of three. The card stays within the map's
+    /// clear area, every stepper and Remove are keyboard stops, and the incomplete
+    /// and full states say what is selected and what the button does.
+    #[test]
+    fn a_crowded_list_keeps_remove_reachable_and_both_states_legible() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in HAVANA_TIE_ACTIONS {
+            game.apply(action).unwrap();
+        }
+        clear_guerrillas(&mut game);
+        for faction in [Faction::M26, Faction::Directorio, Faction::Syndicate] {
+            for state in [State::Underground, State::Active] {
+                deploy(&mut game, "matanzas", faction, Kind::Guerrilla, state, 1);
+            }
+        }
+        game.apply("event:shaded").unwrap();
+        let view = game.observe();
+        let mut card = super::super::content(&view, "matanzas", None).unwrap();
+        // At 16:9 the clear area holds 1398 of 2160 pixels less two 13.5-pixel
+        // margins: 1371 of the 1668 that six rows would take at the frame's scale, 2.
+        assert_eq!(height(&card), 834.);
+        assert!((fit(&card, 2., 1371.) - 1371. / 834.).abs() < 1e-6);
+        assert_eq!(fit(&card, 1., 1371.), 1.);
+        let names: Vec<String> = stops(&card).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names.len(), 6 * 2 + 2);
+        assert_eq!(names[0], "popover:group:26july-underground:minus");
+        assert_eq!(names[11], "popover:group:syndicate-active:plus");
+        assert_eq!(names[12..], ["popover:back", "popover:commit"]);
+        let commit_of = |card: &Card| stops(card).pop().unwrap().1;
+        assert!(matches!(
+            commit_of(&card),
+            Action::Unsupported(words) if words == "Select 3 Guerrillas to return: 0 of 3 selected."
+        ));
+        for control in [
+            "popover:group:26july-underground:plus",
+            "popover:group:26july-active:plus",
+            "popover:group:directorio-underground:plus",
+        ] {
+            let Some((_, Action::Row(key))) = stops(&card).into_iter().find(|(n, _)| n == control)
+            else {
+                panic!("{control} cannot step");
+            };
+            card = super::super::content(&view, "matanzas", Some(&key)).unwrap();
+        }
+        let full = card.twelve.as_ref().unwrap();
+        assert_eq!(full.selected, 3);
+        for (name, action) in stops(&card) {
+            if name.ends_with(":plus") {
+                assert!(
+                    matches!(
+                        action,
+                        Action::Unsupported(words) if words == "3 of 3 already selected. Lower another group first."
+                    ),
+                    "{name}"
+                );
+            }
+        }
+        let expected = format!(
+            "{}:the-twelve:remove:matanzas:26july-underground-1,26july-active-1,directorio-underground-1",
+            view.revision
+        );
+        assert!(matches!(
+            commit_of(&card),
+            Action::Submit(Faction::M26, revision, id) if revision == view.revision && id == expected
+        ));
+        assert_eq!(
+            full.leaves.as_deref(),
+            Some(
+                "1 26July Underground, 1 26July Active and 1 Directorio Underground go to Available."
+            )
+        );
+        assert_eq!(
+            full.stays.as_deref(),
+            Some("1 of each stays here. Control: No faction → Syndicate.")
+        );
+    }
+
+    /// Design A's own sentences keep one line each; a three-way tie's count and a
+    /// Control change in what stays break once, at a space (#302's played tie).
+    #[test]
+    fn long_sentences_break_before_the_frame_s_width() {
+        for (words, budget) in [
+            (
+                "4 Guerrillas here  ·  Tied with Camagüey Province",
+                COUNT_CHARS,
+            ),
+            (
+                "1 Directorio and 1 Syndicate go to Available.",
+                LEAVES_CHARS,
+            ),
+            (
+                "1 of each stays here. Government keeps Control.",
+                STAYS_CHARS,
+            ),
+        ] {
+            assert_eq!(lines(words, budget), [words]);
+        }
+        assert_eq!(
+            lines(
+                "4 Guerrillas here  ·  Tied with Havana and Camagüey Province",
+                COUNT_CHARS
+            ),
+            [
+                "4 Guerrillas here  ·  Tied with Havana and",
+                "Camagüey Province"
+            ]
+        );
+        assert_eq!(
+            lines(
+                "2 26July Underground stay here. Control: 26July → Government.",
+                STAYS_CHARS
+            ),
+            [
+                "2 26July Underground stay here. Control: 26July",
+                "→ Government."
+            ]
+        );
     }
 }
