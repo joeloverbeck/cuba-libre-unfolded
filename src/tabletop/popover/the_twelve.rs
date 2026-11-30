@@ -107,7 +107,8 @@ const LEAVES_CHARS: usize = 46;
 const STAYS_CHARS: usize = 48;
 
 /// `words` in lines of at most `budget` characters, broken at the last space that
-/// fits; the spacing within a line is kept.
+/// fits, with at least two words on a broken sentence's last line; the spacing within
+/// a line is kept.
 fn lines(words: &str, budget: usize) -> Vec<String> {
     let mut lines = vec![];
     let mut rest = words.trim();
@@ -124,7 +125,16 @@ fn lines(words: &str, budget: usize) -> Vec<String> {
         lines.push(rest[..cut].trim_end().to_owned());
         rest = rest[cut..].trim_start();
     }
-    lines.push(rest.to_owned());
+    let mut last = rest.to_owned();
+    // A last line of one word reads as a fragment: the word before it goes down too.
+    if !last.contains(' ')
+        && let Some(previous) = lines.last_mut()
+        && let Some(cut) = previous.rfind(' ')
+    {
+        last = format!("{} {last}", &previous[cut + 1..]);
+        previous.truncate(previous[..cut].trim_end().len());
+    }
+    lines.push(last);
     lines
 }
 
@@ -528,7 +538,9 @@ pub(super) fn draw(
     let serif = art.headline.clone();
     let extra = ROW_PITCH * (quantities.groups.len() as f32 - 2.);
     let full = height(card);
-    l.solid(body, [0., 0., WIDTH, full], "twelve-paper", PAPER);
+    // The frame's one-unit ink outer rule, then its paper inside it.
+    let rule = l.solid(body, [0., 0., WIDTH, full], "twelve-paper", INK);
+    l.solid(rule, [1., 1., WIDTH - 2., full - 2.], "", PAPER);
     let wraps = Wraps::of(quantities);
     let band = l.solid(body, [0., 0., WIDTH, 47.], "twelve-heading", INK);
     l.text(
@@ -545,9 +557,12 @@ pub(super) fn draw(
         (14., &bold, RULE),
         "",
     );
+    // The frame places the title's text at y = 58; Bevy sets Noto Serif Display's
+    // glyphs two units higher in the same box than FigCraft does, so the box sits at 60
+    // and the drawn glyphs match the export (#303).
     l.text(
         body,
-        [21., 58., 440., 46.],
+        [21., 60., 440., 46.],
         &card.title,
         (34., &serif, INK),
         "twelve-title",
@@ -579,9 +594,13 @@ pub(super) fn draw(
     } else {
         format!("{} ÷ 2 → {}", quantities.guerrillas, quantities.quota)
     };
+    // The text keeps the export's insets (#303): the sum ends 18.5 units inside
+    // the field, as "4 ÷ 2 = 2" does there. The steppers' marks, the value and the two
+    // buttons' words are centred in boxes narrowed so that they fall a few units left
+    // of centre, where the export sets them.
     let sum = l.text(
         field,
-        [250., 9., 178., 26.],
+        [242.5, 10., 178., 26.],
         arithmetic,
         (20., &bold, PRIMARY),
         "twelve-quota-value",
@@ -628,7 +647,7 @@ pub(super) fn draw(
             l.control(cell, name, step_action(row, to, quantities, more));
             let mark = l.text(
                 cell,
-                [0., 5., 36., 22.],
+                [0., 5., 30., 22.],
                 glyph,
                 (17., &bold, if enabled { INK } else { QUIET }),
                 "",
@@ -639,7 +658,7 @@ pub(super) fn draw(
         }
         let value = l.text(
             plate,
-            [309., 15., 48., 25.],
+            [309., 15., 40., 25.],
             row.chosen.to_string(),
             (20., &bold, INK),
             &format!("{}:value", row.control),
@@ -699,7 +718,7 @@ pub(super) fn draw(
     let foot = 515. + extra + wraps.count + wraps.result();
     let back = l.boxed(body, [20., foot, 94., 36.], "popover-back", PAPER);
     l.control(back, "popover:back", Action::Dismiss);
-    let words = l.text(back, [0., 7., 94., 22.], "Back", (17., &bold, INK), "");
+    let words = l.text(back, [0., 7., 90., 22.], "Back", (17., &bold, INK), "");
     l.commands
         .entity(words)
         .insert(TextLayout::justify(Justify::Center));
@@ -716,7 +735,7 @@ pub(super) fn draw(
             l.control(button, "popover:commit", action);
             let words = l.text(
                 button,
-                [0., 7., 334., 22.],
+                [0., 7., 327., 22.],
                 label,
                 (17., &bold, if complete { PAPER } else { QUIET }),
                 "",
@@ -868,6 +887,19 @@ mod tests {
                 "2 26July Underground stay here. Control: 26July",
                 "→ Government."
             ]
+        );
+    }
+
+    /// Havana's two-Syndicate mix (#303): a broken sentence never strands one word on
+    /// its last line, which a player reads as a fragment.
+    #[test]
+    fn a_broken_sentence_keeps_two_words_on_its_last_line() {
+        assert_eq!(
+            lines(
+                "2 Directorio stay here. Government keeps Control.",
+                STAYS_CHARS
+            ),
+            ["2 Directorio stay here. Government", "keeps Control."]
         );
     }
 }

@@ -173,6 +173,10 @@ pub(super) struct Popover {
 }
 
 impl Popover {
+    /// The space whose popover is kept open, if any.
+    pub(super) fn pinned_space(&self) -> Option<&str> {
+        self.pinned.as_ref().map(|(space, _)| space.as_str())
+    }
     pub(super) fn piece(&self, revision: u64) -> Option<&str> {
         self.piece
             .as_ref()
