@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# Checks the form of docs/local-rule-policies.md, whose header states it. Every `###` entry
-# gives its **Policy**. An entry that narrows a rule gives **Narrowing and scope** naming the
-# tests or runs that recheck it (EVID-9) in backticks, and **Decided**. An entry in the
-# section for agents' own adoptions gives **Decided**. In #343 five review passes found
-# policy entries without these. Whether the fields are accurate stays review's judgement.
+# Checks the fields docs/local-rule-policies.md's header says this script checks (#343,
+# where five review passes found entries missing them). An optional argument names another
+# copy of the file, such as a negative control.
 set -euo pipefail
-cd -- "$(git rev-parse --show-toplevel)"
-file=${1:-docs/local-rule-policies.md}
+if (($# > 0)); then
+  file=$(realpath -- "$1")
+fi
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+file=${file:-docs/local-rule-policies.md}
 
 awk '
   function finish() {
     if (entry == "") return
     if (!policy) fail("gives no **Policy**")
-    if (narrowing && !decided) fail("narrows a rule but gives no **Decided:**")
-    if (narrowing && !named) fail("narrows a rule but names no recheck test or run in backticks before **Decided:**")
-    if (adopted && !decided) fail("is an agent adoption but gives no **Decided:**")
+    if (narrowing && !decided) fail("narrows a rule but gives no **Decided**")
+    if (narrowing && !named) fail("narrows a rule but names no recheck test or run in backticks")
+    if (adopted && !decided) fail("is an agent adoption but gives no **Decided**")
   }
   function fail(why) {
     printf "%s:%d: \"%s\" %s\n", FILENAME, line, entry, why > "/dev/stderr"
@@ -30,8 +31,8 @@ awk '
   entry == "" { next }
   /^\*\*Policy[:.]\*\*/ { policy = 1 }
   /^\*\*Narrowing and scope/ { narrowing = 1 }
-  /^\*\*Decided:\*\*/ { decided = 1 }
-  narrowing && !decided {
+  /^\*\*Decided[:.]\*\*/ { decided = 1 }
+  narrowing && !/^\*\*Decided[:.]\*\*/ {
     text = $0
     sub(/^\*\*[^*]+\*\*/, "", text)
     gsub(/`[A-Z]+-[0-9]+`/, "", text)

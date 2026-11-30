@@ -3847,8 +3847,10 @@ impl Game {
         let reply = self.apply_decision(offered.action(), next_revision)?;
         self.revision = next_revision;
         // Every test that plays a route, the seat-reference explorer's included, checks
-        // that each Cash still sits under a piece that exists (#343's review found one
-        // that did not only by reading the code).
+        // the recorded Cash holders against `cash_violation`'s conditions: at most four
+        // Cash, none held by nobody, a Base or Casino, and no more holders of a group than
+        // its pieces. In #343 review found a returned holder's Cash left behind by reading
+        // the code; this catches such a Cash once its group has no piece left to hold it.
         debug_assert_eq!(self.cash_violation(), None, "after {choice}");
         Ok(reply)
     }
