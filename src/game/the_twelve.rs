@@ -11,6 +11,8 @@
 use super::*;
 
 pub(super) const REMOVE: &str = "the-twelve:remove:";
+/// The note on every mix's preview: the Event's own return, not a voluntary one.
+pub(crate) const RETURN_NOTE: &str = "The Event's required return (R 5.1): each Guerrilla goes to its owner's Available Forces. 26July's voluntary removals do not count toward it.";
 /// The executing faction: 26July is 1st Eligible on card 20.
 pub(super) const EXECUTOR: Faction = CARD_20_ORDER[0];
 
@@ -423,6 +425,53 @@ impl Game {
                 if count == 1 { "" } else { "s" }
             )
         }
+    }
+
+    /// What a preview on card 20 adds to its computed changes. A mix is the Event's
+    /// required return. A voluntary removal (R 1.4.1) is not, and the return stays
+    /// owed; when it changes which spaces have the most Guerrillas, the note names
+    /// the Event's targets after it.
+    pub(super) fn twelve_notes(&self, after: &Game, action: &str) -> Vec<String> {
+        if mix(action).is_some() {
+            return vec![RETURN_NOTE.into()];
+        }
+        if !self.the_twelve_open() || !action.starts_with("remove:") {
+            return vec![];
+        }
+        let mut notes = vec![format!(
+            "R 1.4.1: the {} to 26July's Available Forces. This is not the Event's return, which is still owed.",
+            if action.ends_with(":1") {
+                "piece returns"
+            } else {
+                "pieces return"
+            }
+        )];
+        let (was, is) = (self.twelve_targets(), after.twelve_targets());
+        if was != is {
+            notes.push(after.twelve_targets_note(&is));
+        }
+        notes
+    }
+
+    /// "The Event then acts on Havana and Camagüey Province, 4 Guerrillas each: remove 2."
+    fn twelve_targets_note(&self, targets: &[TwelveTarget]) -> String {
+        let Some(first) = targets.first() else {
+            return "No Guerrilla would remain on the map, so the Event would remove none (R 5.1.3).".into();
+        };
+        let names: Vec<&str> = targets
+            .iter()
+            .map(|t| self.space_named(&t.space).name.as_str())
+            .collect();
+        let spaces = match names.as_slice() {
+            [one] => format!("{one}, {} Guerrillas", first.guerrillas),
+            [init @ .., last] => format!(
+                "{} and {last}, {} Guerrillas each",
+                init.join(", "),
+                first.guerrillas
+            ),
+            [] => unreachable!("a target exists"),
+        };
+        format!("The Event then acts on {spaces}: remove {}.", first.quota)
     }
 
     fn space_named(&self, id: &str) -> &Space {
