@@ -640,7 +640,7 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
         let mut top = fig::ASSAULT_RECORD[0];
         for outcome in event.outcomes() {
             lines.push(record_line(
-                format!("manifesto-record:{}", slug(outcome.faction())),
+                format!("manifesto-record:{}", outcome.faction().slug()),
                 &manifesto_record_words(view, outcome),
                 &mut top,
             ));
@@ -1190,12 +1190,12 @@ pub(super) fn panel(
                 "end-construct" => "PAY FIRST",
                 "profit:commit" => "CHOOSE FIRST",
                 "profit" => "UNAVAILABLE",
-                "profit:side:place" | "profit:side:close" => {
-                    let current = match view.profit.as_ref().and_then(|p| p.side) {
-                        Some(crate::ProfitSide::Close) => "profit:side:close",
-                        _ => "profit:side:place",
-                    };
-                    if act == current {
+                _ if crate::ProfitSide::ALL
+                    .iter()
+                    .any(|side| side.action() == act) =>
+                {
+                    let current = view.profit.as_ref().and_then(|p| p.side);
+                    if current.map(crate::ProfitSide::action).as_deref() == Some(act) {
                         "CHOSEN"
                     } else {
                         "UNAVAILABLE"
@@ -2350,7 +2350,7 @@ pub(super) fn draw(
     let plate = picture(
         &mut commands,
         &art,
-        &format!("atlas-victory-tag-{}.png", slug(faction)),
+        &format!("atlas-victory-tag-{}.png", faction.slug()),
         rect(tag_x, fig::PANEL[1], fig::TAG_W, height),
         s,
         o,

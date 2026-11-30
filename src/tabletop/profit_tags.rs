@@ -5,8 +5,7 @@
 //! ruled style; a selected tag is inked. A click, or Enter on a focused tag, submits the
 //! tag's toggle as the panel's commit does. The tags only show the authority's
 //! `ProfitView.tags`: the rules decide what each one takes.
-use super::callouts::{DOWN, FONT, GAP, HEIGHT, INSET, Measured, PROFIT_SCALE, RULE};
-use super::palette::{INK, PAPER};
+use super::callouts::{GAP, INSET, Measured, PROFIT_SCALE, ruled_box, ruled_words};
 use super::*;
 use crate::{CloseTag, Observation};
 use highlights::Targeting;
@@ -101,7 +100,7 @@ pub(super) fn draw(
             .spaces
             .iter()
             .find(|space| space.id == id)
-            .and_then(|space| super::callouts::profit_anchor(&art, space))
+            .and_then(|space| super::callouts::Style::ProfitReason.anchor(&art, space))
         else {
             continue;
         };
@@ -126,17 +125,14 @@ pub(super) fn draw(
             let Some(action) = submission(view, tag) else {
                 continue;
             };
-            let (fill, words) = if tag.selected {
-                (INK, PAPER)
-            } else {
-                (PAPER, INK)
-            };
+            let words = text(view, tag);
+            let (node, border, fill) = ruled_box(s, INSET, tag.selected);
             commands
                 .spawn((
                     Tag {
                         name: name(tag),
                         space: id.to_owned(),
-                        text: text(view, tag),
+                        text: words.clone(),
                         selected: tag.selected,
                     },
                     Control {
@@ -144,34 +140,14 @@ pub(super) fn draw(
                         choice: false,
                         action,
                     },
-                    Node {
-                        height: px(HEIGHT * s),
-                        border: UiRect::all(px(RULE * s)),
-                        padding: UiRect {
-                            left: px((INSET - RULE) * s),
-                            right: px((INSET - RULE) * s),
-                            top: px((DOWN - RULE) * s),
-                            bottom: px(0.),
-                        },
-                        ..default()
-                    },
-                    BorderColor::all(INK),
-                    BackgroundColor(fill),
+                    node,
+                    border,
+                    fill,
                     ChildOf(row),
                 ))
                 .observe(click)
                 .with_children(|children| {
-                    children.spawn((
-                        Text::new(text(view, tag)),
-                        TextLayout::no_wrap(),
-                        TextFont {
-                            font: art.bold.clone().into(),
-                            font_size: FontSize::Px(FONT * s),
-                            ..default()
-                        },
-                        TextColor(words),
-                        Pickable::IGNORE,
-                    ));
+                    children.spawn(ruled_words(&art, &words, s, tag.selected));
                 });
         }
     }

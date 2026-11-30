@@ -582,7 +582,7 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
     );
     part(commands, eligible, "eligibility-label:eligible".into());
     for (index, row) in track.rows.iter().enumerate() {
-        let key_name = slug(row.faction);
+        let key_name = row.faction.slug();
         let center = layout.tops[index] + layout.heights[index] / 2.;
         let number = label(
             commands,

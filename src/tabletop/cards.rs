@@ -437,7 +437,7 @@ pub(super) fn draw(
         let emblem = image(
             &mut commands,
             &art,
-            &format!("atlas-victory-icon-{}.png", slug(faction)),
+            &format!("atlas-victory-icon-{}.png", faction.slug()),
             Node {
                 width: px(r(fig::EMBLEM) * s),
                 height: px(r(fig::EMBLEM) * s),

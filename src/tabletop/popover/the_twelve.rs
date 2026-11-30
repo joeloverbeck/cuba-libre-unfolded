@@ -235,7 +235,7 @@ pub(super) fn content(
                 chosen: n,
                 control: format!(
                     "popover:group:{}-{}",
-                    slug(group.faction),
+                    group.faction.slug(),
                     face(group.state).to_lowercase()
                 ),
                 minus: (n > 0).then(|| step(n - 1)),
@@ -654,7 +654,7 @@ pub(super) fn draw(
     for (i, row) in quantities.groups.iter().enumerate() {
         let top = ROW_TOP - MIDDLE + ROW_PITCH * i as f32;
         let plate = l.boxed(middle, [20., top, 438., 59.], &row.control, PAPER);
-        let image = format!("atlas-available-{}-guerrilla.png", slug(row.faction));
+        let image = format!("atlas-available-{}-guerrilla.png", row.faction.slug());
         l.image(plate, [10., 8., 26.628, 42.], &image);
         l.text(
             plate,

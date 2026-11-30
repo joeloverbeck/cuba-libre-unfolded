@@ -491,7 +491,7 @@ pub(super) fn commit(view: &Observation, pinned: Option<&str>, ui: &Interface) -
                         action: Action::Submit(c.owner, view.revision, c.id.clone()),
                         name: "execution-commit".into(),
                         enabled: true,
-                        plate: format!("atlas-transfer-primary-{}.png", super::slug(*giver)),
+                        plate: format!("atlas-transfer-primary-{}.png", giver.slug()),
                     }
                 }
                 _ => disabled(

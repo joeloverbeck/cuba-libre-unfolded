@@ -21,12 +21,12 @@ use highlights::Targeting;
 /// words 10 in from the left and 6 down, Lato Bold 18. The export sizes each box by
 /// hand; Havana's, the selected one in the worked position, ends 20.5 units after
 /// its words, and every callout takes that.
-pub(super) const HEIGHT: f32 = 37.;
-pub(super) const RULE: f32 = 1.;
+const HEIGHT: f32 = 37.;
+const RULE: f32 = 1.;
 pub(super) const INSET: f32 = 10.;
 const END: f32 = 20.5;
-pub(super) const DOWN: f32 = 6.;
-pub(super) const FONT: f32 = 18.;
+const DOWN: f32 = 6.;
+const FONT: f32 = 18.;
 /// The gap between a callout and its space's label.
 pub(super) const GAP: f32 = 6.;
 
@@ -52,7 +52,7 @@ impl Style {
     /// Where on its space it stands: the middle of the label's far edge, on the space's
     /// top, for The Twelve; below the space's near edge, under its label, clear of the
     /// space and its neighbours' labels, for a Profit reason.
-    fn anchor(self, art: &Art, space: &crate::Space) -> Option<Vec3> {
+    pub(super) fn anchor(self, art: &Art, space: &crate::Space) -> Option<Vec3> {
         let label = art.labels.iter().find(|l| l.space == space.id)?;
         let [x, z, w, _] = map::label_bounds(label);
         let edge = match self {
@@ -74,11 +74,6 @@ impl Style {
 
 /// A Profit callout's or tag's size against The Twelve's.
 pub(super) const PROFIT_SCALE: f32 = 14. / 18.;
-
-/// A Profit item's anchor: below its space's near edge, under its label.
-pub(super) fn profit_anchor(art: &Art, space: &crate::Space) -> Option<Vec3> {
-    Style::ProfitReason.anchor(art, space)
-}
 
 /// A drawn callout, as the seat reports it (`table.twelve_callouts`,
 /// `table.profit_callouts`).
@@ -209,11 +204,7 @@ pub(super) fn draw(
             continue;
         };
         let (lift, gap) = callout.style.lift();
-        let (fill, words) = if callout.selected {
-            (INK, PAPER)
-        } else {
-            (PAPER, INK)
-        };
+        let (node, border, fill) = ruled_box(s, END, callout.selected);
         commands
             .spawn((
                 Callout(callout.clone()),
@@ -222,38 +213,53 @@ pub(super) fn draw(
                 LabelAnchor::point(at).within_viewport(),
                 Node {
                     position_type: PositionType::Absolute,
-                    height: px(HEIGHT * s),
-                    border: UiRect::all(px(RULE * s)),
-                    padding: UiRect {
-                        left: px((INSET - RULE) * s),
-                        right: px((END - RULE) * s),
-                        top: px((DOWN - RULE) * s),
-                        bottom: px(0.),
-                    },
                     margin: UiRect::top(px(gap * s)),
-                    ..default()
+                    ..node
                 },
-                BorderColor::all(INK),
-                BackgroundColor(fill),
+                border,
+                fill,
                 UiTransform::from_xy(px(0.), lift),
                 GlobalZIndex(-1),
                 Pickable::IGNORE,
             ))
             .with_children(|children| {
-                children.spawn((
-                    Text::new(callout.text.clone()),
-                    TextLayout::no_wrap(),
-                    TextFont {
-                        font: art.bold.clone().into(),
-                        font_size: FontSize::Px(FONT * s),
-                        ..default()
-                    },
-                    TextColor(words),
-                    Pickable::IGNORE,
-                ));
+                children.spawn(ruled_words(&art, &callout.text, s, callout.selected));
             });
     }
     *previous = Some((shown, frame));
+}
+
+/// The ruled box a callout and a +3 tag share at scale `s`, with `end` points of
+/// padding after the words: its node, its rule and its fill, inked when `selected`.
+pub(super) fn ruled_box(s: f32, end: f32, selected: bool) -> (Node, BorderColor, BackgroundColor) {
+    let node = Node {
+        height: px(HEIGHT * s),
+        border: UiRect::all(px(RULE * s)),
+        padding: UiRect {
+            left: px((INSET - RULE) * s),
+            right: px((end - RULE) * s),
+            top: px((DOWN - RULE) * s),
+            bottom: px(0.),
+        },
+        ..default()
+    };
+    let fill = if selected { INK } else { PAPER };
+    (node, BorderColor::all(INK), BackgroundColor(fill))
+}
+
+/// The words in a [`ruled_box`]: bold, one line, paper on ink when `selected`.
+pub(super) fn ruled_words(art: &Art, text: &str, s: f32, selected: bool) -> impl Bundle {
+    (
+        Text::new(text),
+        TextLayout::no_wrap(),
+        TextFont {
+            font: art.bold.clone().into(),
+            font_size: FontSize::Px(FONT * s),
+            ..default()
+        },
+        TextColor(if selected { PAPER } else { INK }),
+        Pickable::IGNORE,
+    )
 }
 
 /// The drawn callouts of one style and their bounds in logical window pixels, for the

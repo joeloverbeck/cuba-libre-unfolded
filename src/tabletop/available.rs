@@ -123,7 +123,7 @@ fn kind_name(kind: Kind) -> &'static str {
 
 /// A cell's node name in the FigCraft frame, which the seat reports as its part.
 fn part(faction: Faction, kind: Kind) -> String {
-    format!("{}-{}", slug(faction), kind_name(kind))
+    format!("{}-{}", faction.slug(), kind_name(kind))
 }
 
 /// The drawn number's part name in the ledger.
@@ -178,7 +178,7 @@ fn layout() -> (Placed<Image>, Placed<Words>) {
     for faction in Faction::ALL {
         let top = fig::ROW_TOP + fig::ROW_STEP * faction.index() as f32;
         images.push((
-            format!("{}-emblem", slug(faction)),
+            format!("{}-emblem", faction.slug()),
             Image::Emblem(faction),
             [fig::EMBLEM_X, top, fig::EMBLEM, fig::EMBLEM],
         ));
@@ -322,7 +322,7 @@ pub(super) fn draw(commands: &mut Commands, art: &Art, view: &Observation, s: f3
     for (name, shows, rect) in images {
         let (key, z) = match shows {
             Image::Plate => ("atlas-available-forces-plate.png".to_string(), 2),
-            Image::Emblem(faction) => (format!("atlas-victory-icon-{}.png", slug(faction)), 3),
+            Image::Emblem(faction) => (format!("atlas-victory-icon-{}.png", faction.slug()), 3),
             Image::Piece(faction, kind) => (export_file(faction, kind), 3),
         };
         let entity = picture(commands, art, &key, reference(rect), s, right, z);
@@ -819,9 +819,9 @@ mod tests {
         let record = record();
         for faction in Faction::ALL {
             near(
-                rect(&record["tag"]["rows"][slug(faction)]),
+                rect(&record["tag"]["rows"][faction.slug()]),
                 fig::ROWS[faction.index()],
-                slug(faction),
+                faction.slug(),
             );
         }
         let open = rect(&record["tag"]["open"]);

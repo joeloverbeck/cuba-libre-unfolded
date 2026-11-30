@@ -44,13 +44,19 @@ pub enum ProfitSide {
 }
 
 impl ProfitSide {
-    const ALL: [Self; 2] = [Self::Place, Self::Close];
+    /// Both sides, in the switch's order.
+    pub const ALL: [Self; 2] = [Self::Place, Self::Close];
 
     fn id(self) -> &'static str {
         match self {
             Self::Place => "place",
             Self::Close => "close",
         }
+    }
+
+    /// The mode switch's action for this side: `profit:side:place`.
+    pub fn action(self) -> String {
+        format!("{SIDE}{}", self.id())
     }
 }
 
@@ -549,6 +555,23 @@ impl Game {
         full.min(RESOURCE_CAP.saturating_sub(self.construct_balance()))
     }
 
+    /// The cap's words where it cuts closing `count` items' gain: "+4 of +9: Resources
+    /// stop at 49" (R 4.5.1).
+    fn capped_gain(&self, count: usize) -> Option<String> {
+        let gain = self.close_gain(count);
+        let full = (count as u8).saturating_mul(CLOSE_GAIN);
+        (gain < full).then(|| format!("+{gain} of +{full}: Resources stop at {RESOURCE_CAP}"))
+    }
+
+    /// "Cash Available 4 → 3", from this position to `after`.
+    fn available_change(&self, after: &Game) -> String {
+        format!(
+            "Cash Available {} → {}",
+            self.cash_available(),
+            after.cash_available()
+        )
+    }
+
     /// The position after `selection`, without committing it.
     fn profit_after(&self, selection: &Selection) -> Game {
         let mut after = self.clone();
@@ -757,7 +780,7 @@ impl Game {
                     self.side_refusal(side)
                 };
                 self.offer(
-                    &format!("{SIDE}{}", side.id()),
+                    &side.action(),
                     self.side_label(side),
                     refusal.is_none(),
                     refusal.unwrap_or_else(|| {
@@ -929,11 +952,7 @@ impl Game {
             .into();
         }
         let after = self.profit_after(selection);
-        let available = format!(
-            "Cash Available {} → {}",
-            self.cash_available(),
-            after.cash_available()
-        );
+        let available = self.available_change(&after);
         let Selection::Close(items) = selection else {
             let held: Vec<String> = selection
                 .placements()
@@ -959,12 +978,8 @@ impl Game {
             self.construct_balance(),
             after.construct_balance()
         )];
-        let full = items.len() as u8 * CLOSE_GAIN;
-        if self.close_gain(items.len()) < full {
-            parts[0].push_str(&format!(
-                " (+{} of +{full}: Resources stop at {RESOURCE_CAP}, R 4.5.1)",
-                self.close_gain(items.len())
-            ));
+        if let Some(capped) = self.capped_gain(items.len()) {
+            parts[0].push_str(&format!(" ({capped}, R 4.5.1)"));
         }
         parts.push(format!("open Casinos {} → {}", open(self), open(&after)));
         if after.cash_available() != self.cash_available() {
@@ -1213,22 +1228,16 @@ impl Game {
             .map(|sentence| format!("{sentence} ({rule})."))
             .collect();
         if let Selection::Close(items) = selection {
-            let gain = self.close_gain(items.len());
-            let full = items.len() as u8 * CLOSE_GAIN;
-            notes.push(if gain < full {
-                format!(
-                    "Syndicate gains +{gain} of +{full}: Resources stop at {RESOURCE_CAP} (R 4.5.1)."
-                )
-            } else {
-                format!("Syndicate gains +{gain} Resources (R 4.5.1).")
+            notes.push(match self.capped_gain(items.len()) {
+                Some(capped) => format!("Syndicate gains {capped} (R 4.5.1)."),
+                None => format!(
+                    "Syndicate gains +{} Resources (R 4.5.1).",
+                    self.close_gain(items.len())
+                ),
             });
         }
         if after.cash_available() != self.cash_available() {
-            notes.push(format!(
-                "Cash Available {} → {}.",
-                self.cash_available(),
-                after.cash_available()
-            ));
+            notes.push(format!("{}.", self.available_change(after)));
         }
         if after.profit_owes_space() {
             notes.push("Construct must then pay for a space before Finish (R 4.1).".into());

@@ -198,7 +198,7 @@ pub(super) fn shown(transfer: Option<&Transfer>, decides: Faction, ui: &Interfac
 /// The giver's colour key, or "ink" while the executing faction composes.
 fn tone(view: &Observation) -> &'static str {
     match &view.transfer {
-        Some(Transfer::Authorizing { giver, .. }) => slug(*giver),
+        Some(Transfer::Authorizing { giver, .. }) => giver.slug(),
         _ => "ink",
     }
 }
@@ -404,7 +404,7 @@ pub(super) fn input(ui: &mut Interface, view: &Observation, input: Input) {
 
 /// A seat-reachable name for a modal control.
 fn tab_name(faction: Faction) -> String {
-    format!("transfer:tab:{}", slug(faction))
+    format!("transfer:tab:{}", faction.slug())
 }
 
 fn counterparts(view: &Observation) -> impl Iterator<Item = Faction> + '_ {
@@ -1184,7 +1184,7 @@ fn modal(
     part(commands, t, "title");
     let note = Prose::from(note);
     // On 26July's red header band, 26July keeps its name (#60).
-    let note = if tone == slug(Faction::M26) {
+    let note = if tone == Faction::M26.slug() {
         note.on_red()
     } else {
         note
@@ -1279,7 +1279,7 @@ fn modal(
         &executor_key,
         s,
     );
-    part(commands, card, &format!("account:{}", slug(executor)));
+    part(commands, card, &format!("account:{}", executor.slug()));
     // Direction: the toggle while composing, the request's words in a decision.
     let direction = child(
         commands,
@@ -2117,7 +2117,7 @@ fn footer(
     let (key, name, action) = match &shown.commit {
         Some(choice) => (
             match decision {
-                Some(giver) => format!("atlas-transfer-primary-{}.png", slug(giver)),
+                Some(giver) => format!("atlas-transfer-primary-{}.png", giver.slug()),
                 None if view.executing == Some(Faction::Directorio) => {
                     "atlas-transfer-primary-directorio.png".into()
                 }
@@ -2237,7 +2237,7 @@ fn pending(
             ChildOf(tab),
         ));
     };
-    let tone = slug(giver);
+    let tone = giver.slug();
     emblem(commands, recipient);
     let band = commands
         .spawn((

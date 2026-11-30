@@ -191,6 +191,15 @@ impl Reports {
     }
 }
 
+/// A committed Profit, as a report reads it.
+#[derive(Clone, Debug)]
+struct CommittedProfit {
+    /// The spaces it acted in, by id, in map order.
+    spaces: Vec<String>,
+    /// Each item as the authority states it.
+    lines: Vec<String>,
+}
+
 /// What a report reads of one committed position.
 #[derive(Clone, Debug)]
 struct Moment {
@@ -226,9 +235,8 @@ struct Moment {
     construct_paid: Vec<ConstructResolution>,
     construct_funding: Option<ConstructFunding>,
     construct_reply: Option<ConstructFundingReply>,
-    /// This action's committed Profit: the spaces it acted in and each item as the
-    /// authority states it (R 4.5.1–4.5.2).
-    profit: Option<(Vec<String>, Vec<String>)>,
+    /// This action's committed Profit (R 4.5.1–4.5.2).
+    profit: Option<CommittedProfit>,
     cash_available: u8,
 }
 
@@ -286,7 +294,10 @@ impl Moment {
                         .chain(profit.closings.iter().map(|c| c.space.clone()))
                         .collect();
                     spaces.dedup();
-                    (spaces, profit.record.clone())
+                    CommittedProfit {
+                        spaces,
+                        lines: profit.record.clone(),
+                    }
                 }),
             cash_available: seen.cash_available,
         }
@@ -690,7 +701,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         });
     }
     if before.profit.is_none()
-        && let Some((spaces, lines)) = &after.profit
+        && let Some(CommittedProfit { spaces, lines }) = &after.profit
     {
         items.push(Item::Profit {
             spaces: spaces.iter().map(|space| name(space)).collect(),
