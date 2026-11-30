@@ -6,7 +6,7 @@ Choose the cheapest interface that can expose the failure. A permanent native re
 
 | Handoff | Checks and record |
 |---|---|
-| Reviewed child to its spec's integration branch | Run the affected Rust selectors and the focused native routes the ticket needs. Record the revision, selector, result and required observation, capture or reopen in the ticket handoff. Run earlier full verification if the ticket calls for it or a high-risk harness change requires it. |
+| Reviewed child to its spec's integration branch | Run `scripts/heavy scripts/check`, the affected Rust selectors and the focused native routes the ticket needs. Record the revision, selector, result and required observation, capture or reopen in the ticket handoff. Run earlier full verification if the ticket calls for it or a high-risk harness change requires it. |
 | Standalone native-changing PR to main | Run `scripts/heavy scripts/check`, the required hosted Rust check and a full private-card hardware suite on the reviewed delivery head. Record the native evidence in the PR. |
 | Reviewed native-changing integration branch to main | Run the same delivery checks on the reviewed integration head. The PR links the child handoffs and records the complete hardware result. |
 

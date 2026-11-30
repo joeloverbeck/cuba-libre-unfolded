@@ -4,6 +4,7 @@ How agents run a ticket that changes `unfolded-tabletop` or another game. [Found
 
 ## Steps
 
+0. **Activate.** Before asking the owner the ticket's activation questions (the [implement skill](../../.claude/skills/implement/SKILL.md)'s one batch), read each consumer's row in `unfolded-tabletop`'s `docs/agents/consumers.md`. Where a consumer has a work-item limit, get its current count of completed items and the newest ruling on its limit issue, and put that count and the slot its adoption pull request needs in that batch. In #335 a consumer's slot became a second question after activation.
 1. **Implement, to open pull requests.** One implementer works in a new worktree of each sibling, branched from that sibling's `origin/main`. A sibling's main checkout may hold another task's work: read it, leave it as it is.
    - It opens the producer's pull request, then each consumer's, pinned to the producer pull request's head, and pins that head on its Cuba Libre ticket branch.
    - Done when every pull request's CI has passed, each repository's own check has run with its log and exit status kept, and each changed path has run in its own application with before and after captures compared.
