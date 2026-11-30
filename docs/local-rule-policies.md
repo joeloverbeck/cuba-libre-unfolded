@@ -69,7 +69,7 @@ Syndicate becomes 2nd Eligible and may Pass or choose a Limited Operation under 
 
 ## Specified in a ticket, without a separate owner ruling
 
-These three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The app labels all three as local policy. No owner ruling on them as rules interpretations is recorded.
+The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The last two were specified in #284 and #301, each cited in its entry. The app labels all five as local policy. No owner ruling on them as rules interpretations is recorded.
 
 ### Going back from Terror
 

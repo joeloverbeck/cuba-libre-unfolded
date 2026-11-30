@@ -121,7 +121,7 @@ scripts/heavy scripts/native --exact main_view::native_main_view_fills_the_windo
 
 Set `CUBA_TEST_CARDS` as above. Run the checks that reach the changed behavior before integrating the ticket.
 
-When extending play past the previous build end, run the seat-state regression against the new endpoint. It follows mixed human and agent seats through card advance, wakes a waiting agent for its owed placement, and verifies that a held Rally stays open after Directorio spends its last Resource.
+When extending play past the previous build end, run the seat-state regression on the extended build. It follows mixed human and agent seats through card advance, wakes a waiting agent for its owed placement, and verifies that a held Rally stays open after Directorio spends its last Resource. It stops on card 19, so it does not check the new endpoint: check the seat states there in that endpoint's own regression, as the Twelve regressions do for card 20.
 
 ```sh
 scripts/heavy scripts/native --exact seat_controls::native_each_seat_state_is_shown_and_a_held_choice_is_taken_back
@@ -165,7 +165,7 @@ For 26July's side decisions during that Event, also run:
 scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event
 ```
 
-For its crowded lists, which do not occur in play because only 26July's Guerrillas turn Active in this build, and its zero result, which `persistence::` plays at the selection and after 26July's own removals, run the rule fixtures:
+For its crowded lists of more than four groups, which do not occur in play because only 26July's Guerrillas turn Active in this build (whether four groups occur is unchecked), and its zero result, which `persistence::` plays at the selection and after 26July's own removals, run the rule fixtures:
 
 ```sh
 scripts/heavy scripts/native --test-threads=1 --exact \
