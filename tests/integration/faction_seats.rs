@@ -82,12 +82,15 @@ struct Sitting {
 impl Sitting {
     /// A new match of seed 5, whose Kidnap die is a 3.
     fn new() -> Self {
+        Self::seeded(5)
+    }
+    fn seeded(seed: u64) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("match.json");
         Self {
             host: Host::new(),
             room: Room {
-                session: Session::create_seeded(&path, 5).unwrap(),
+                session: Session::create_seeded(&path, seed).unwrap(),
                 settled: true,
                 commits: vec![],
                 path,
@@ -832,6 +835,113 @@ fn a_restart_returns_every_faction_to_the_human() {
     assert_eq!(s.host.players(), [Player::Human; 4]);
     s.refused(json!({"op":"observe","player":player}));
     s.refused(json!({"op":"join","faction":"M26","player":player}));
+}
+
+/// The played route of seed 19 from the opening to The Twelve's Havana tie (#300).
+const TO_THE_TWELVE: [&str; 20] = [
+    "terror",
+    "kidnap",
+    "kidnap:roll",
+    "terror:santiago",
+    "end-terror",
+    "event:shaded",
+    "resolve-shaded",
+    "advance-card",
+    "government:pass",
+    "syndicate:pass",
+    "advance-card",
+    "m26:event",
+    "manifesto:decline",
+    "manifesto:place:camaguey-province:guerrilla-base",
+    "manifesto:place:havana:guerrilla-guerrilla",
+    "manifesto:decline",
+    "directorio:rally",
+    "paid-rally:camaguey-province:place:2",
+    "paid-rally:finish",
+    "advance-card",
+];
+
+/// While held 26July executes The Twelve's shaded Event, its request wakes the held
+/// giver, revision and owner guards hold, and a request pending across a restart is
+/// answered once before 26July resumes the Event (#302).
+#[test]
+fn a_held_executors_request_during_the_twelve_goes_to_its_giver_and_survives_restart() {
+    let mut s = Sitting::seeded(Session::KIDNAP_ROLLS_1);
+    for action in TO_THE_TWELVE {
+        s.human(action);
+    }
+    let m26 = s.seat(M26);
+    let government = s.seat(Government);
+    s.applied(&m26, "event:shaded");
+    let open = s.observe(&m26);
+    assert_eq!(open["decision"]["yours"], true);
+    let offered = actions(&open);
+    for side in ["transfer", "remove"] {
+        assert!(offered.contains(&side.into()), "{offered:?}");
+    }
+    let watching = s.observe(&government);
+    assert_eq!(watching["decision"]["yours"], false);
+    assert_eq!(watching["decision"]["faction"], "M26");
+    let request = s.choice(&government, "transfer");
+    s.refused(request);
+
+    s.applied(&m26, "transfer");
+    s.applied(&m26, "ask:0:2");
+    let asked = s.revision();
+    let giver = s.observe(&government);
+    assert_eq!(giver["decision"]["yours"], true);
+    assert_eq!(giver["decision"]["faction"], "Government");
+    let answers = actions(&giver);
+    for answer in ["authorize:0", "authorize:2", "decline", "wait"] {
+        assert!(answers.contains(&answer.into()), "{answers:?}");
+    }
+    assert!(!answers.iter().any(|a| a.starts_with("the-twelve:")));
+    let executor = s.observe(&m26);
+    assert_eq!(executor["decision"]["yours"], false);
+    assert_eq!(executor["decision"]["faction"], "Government");
+    // Only the giver answers, and only at the current revision.
+    let request = s.choice(&m26, "authorize:2");
+    s.refused(request);
+    let stale = asked - 1;
+    s.refused(
+        json!({"op":"choose","player":government,"revision":stale,"id":format!("{stale}:decline")}),
+    );
+    s.applied(&government, "decline");
+    let resumed = s.observe(&m26);
+    assert_eq!(resumed["decision"]["yours"], true);
+    assert_eq!(actions(&resumed), offered);
+    let balances = s.room.session.observe().resources;
+
+    // A request pending across a restart returns to its giver and is answered once.
+    s.applied(&m26, "transfer");
+    s.applied(&m26, "ask:0:2");
+    let pending = s.room.session.observe();
+    let path = s.room.path.clone();
+    s.room.session = Session::open(&path, None).unwrap();
+    s.host = Host::new();
+    assert_eq!(s.room.session.observe(), pending);
+    let government = s.seat(Government);
+    let m26 = s.seat(M26);
+    let giver = s.observe(&government);
+    assert_eq!(giver["decision"]["yours"], true);
+    assert_eq!(s.observe(&m26)["decision"]["yours"], false);
+    let authorize = s.choice(&government, "authorize:2");
+    let answer = s.ask(authorize.clone());
+    assert_eq!(answer["status"], "applied", "{answer}");
+    s.refused(authorize);
+    let mut expected = balances;
+    expected[Government.index()] -= 2;
+    expected[M26.index()] += 2;
+    assert_eq!(s.room.session.observe().resources, expected);
+    let resumed = s.observe(&m26);
+    assert_eq!(resumed["decision"]["yours"], true);
+    assert_eq!(actions(&resumed), offered);
+    s.applied(
+        &m26,
+        "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+    );
+    assert_eq!(s.room.session.observe().resources, expected);
+    assert_eq!(s.observe(&m26)["decision"]["faction"], "Syndicate");
 }
 
 // --- Authority ----------------------------------------------------------------------

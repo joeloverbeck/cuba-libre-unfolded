@@ -2038,6 +2038,8 @@ impl Game {
             notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).".into());
         } else if action.starts_with("terror:") {
             notes.push(format!("R 3.3.4: pay 1 Resource, {TERROR_EFFECTS}."));
+        } else if self.current_card == 20 {
+            notes.extend(self.twelve_notes(after, action));
         } else if self.current_card == 18 {
             match action {
                 "government:pass" => notes.push("Government stays Eligible for the next card. Syndicate now decides as 1st Eligible (R 2.3.3).".into()),
@@ -2725,13 +2727,46 @@ impl Game {
         )
     }
 
+    /// 26July's side decisions while it executes an Event: a Resource transfer and the
+    /// return of its own pieces. They stay 26July's while another faction decides
+    /// under the Event.
+    fn m26_event_side_decisions(&self) -> [Choice; 2] {
+        [
+            (
+                "transfer",
+                "26July · Resource transfer",
+                "26July can give its own Resources or ask another faction, whose giver decides the amount (R 1.5.1).",
+            ),
+            (
+                "remove",
+                "26July · Remove own pieces",
+                "26July executes the Event and may return its own pieces to Available Forces (R 1.4.1).",
+            ),
+        ]
+        .map(|(action, label, explanation)| {
+            let mut choice = self.offer(action, label, true, explanation);
+            choice.owner = Faction::M26;
+            choice
+        })
+    }
+
     pub(crate) fn choices(&self) -> Vec<Choice> {
         if self.current_card == 20 {
             if self.the_twelve_resolved() {
                 return self.twelve_syndicate_choices();
             }
             if self.the_twelve_open() {
-                return self.the_twelve_mixes();
+                // 26July executes the Event: its own removal and transfers are open
+                // until a mix is committed (R 1.4.1, 1.5.1).
+                if self.removal.is_some() {
+                    return self.removal_menu();
+                }
+                if let Some(choices) = self.transfer_choices() {
+                    return choices;
+                }
+                let mut choices = self.the_twelve_mixes();
+                choices.extend(self.m26_event_side_decisions());
+                return choices;
             }
             return self.the_twelve_choices();
         }
@@ -2759,22 +2794,7 @@ impl Game {
                 if !manifesto.complete() {
                     // The card delegates each placement. Its executor retains
                     // the separate authority to remove pieces or open a transfer.
-                    for (action, label, explanation) in [
-                        (
-                            "transfer",
-                            "26July · Resource transfer",
-                            "26July can give its own Resources or ask another faction, whose giver decides the amount (R 1.5.1).",
-                        ),
-                        (
-                            "remove",
-                            "26July · Remove own pieces",
-                            "26July executes the Event and may return its own pieces to Available Forces (R 1.4.1).",
-                        ),
-                    ] {
-                        let mut choice = self.offer(action, label, true, explanation);
-                        choice.owner = Faction::M26;
-                        choices.push(choice);
-                    }
+                    choices.extend(self.m26_event_side_decisions());
                 }
                 return choices;
             }
@@ -3208,7 +3228,9 @@ impl Game {
                     back.label = "Syndicate withdraws · back to action choice".into();
                     choices.push(back);
                 }
-                if let Some(rally) = &self.paid_rally {
+                // Card 19's Rally stays recorded on card 20, finished: only an open
+                // one has a withdrawal.
+                if let Some(rally) = self.paid_rally.as_ref().filter(|r| !r.finished) {
                     choices.push(self.paid_rally_withdrawal(rally));
                 }
                 Some(choices)
@@ -3648,7 +3670,7 @@ impl Game {
                 let selection = action.strip_prefix("remove:").ok_or("Unknown choice.")?;
                 self.return_own_pieces(executor, selection)?;
                 self.effect |= self.current_card == 17;
-                if let Some(rally) = &mut self.paid_rally {
+                if let Some(rally) = self.open_paid_rally() {
                     rally.committed_side_effect = true;
                 }
             }
@@ -3764,6 +3786,11 @@ impl Game {
             .count += n;
         Ok(())
     }
+    /// Directorio's paid Rally while it is open. Its finished record stays on card 20,
+    /// where 26July's side decisions must not mark it.
+    fn open_paid_rally(&mut self) -> Option<&mut PaidRally> {
+        self.paid_rally.as_mut().filter(|rally| !rally.finished)
+    }
     /// An authorized Resource transfer, within the limits that offered it.
     fn move_resources(&mut self, giver: Faction, recipient: Faction, amount: u8) {
         self.resources[giver.index()] -= amount;
@@ -3774,7 +3801,7 @@ impl Game {
             self.mark_construct_side_effect();
         }
         if amount > 0
-            && let Some(rally) = &mut self.paid_rally
+            && let Some(rally) = self.open_paid_rally()
         {
             rally.committed_side_effect = true;
         }
