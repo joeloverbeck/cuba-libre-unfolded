@@ -769,7 +769,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_format_16() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "17", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "18", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(

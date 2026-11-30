@@ -821,6 +821,7 @@ mod reason_tests {
             population: 1,
             economy: 0,
             support: 0,
+            cash: vec![],
             pieces: pieces
                 .iter()
                 .map(|&(faction, kind, state, count)| Group {

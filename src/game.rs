@@ -4,6 +4,7 @@ use unfolded_random::SeededRandom;
 
 mod assault;
 mod cards;
+mod cash;
 mod construct;
 pub(crate) mod manifesto;
 mod paid_rally;
@@ -237,8 +238,69 @@ pub struct Space {
     pub support: i8,
     pub pieces: Vec<Group>,
     pub terror: u8,
+    /// The pieces here that hold Cash, each one individual Troop, Police or Guerrilla
+    /// of one of the groups in `pieces` (R 1.4, 4.5.2). Holders of the same faction,
+    /// kind and face are told apart by their order here.
+    pub cash: Vec<CashHolder>,
+}
+/// One piece holding Cash (R 4.5.2): an individual Troop, Police or Guerrilla of its
+/// space's group of this faction, kind and face. Its faction owns the Cash it holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CashHolder {
+    pub faction: Faction,
+    pub kind: Kind,
+    pub state: State,
+    /// The Cash markers it holds, 1 to [`CASH_MARKERS`].
+    pub cash: u8,
+}
+impl CashHolder {
+    /// Whether this piece is one of `group`'s.
+    pub fn of(&self, group: &Group) -> bool {
+        (self.faction, self.kind, self.state) == (group.faction, group.kind, group.state)
+    }
+}
+/// A Cash marker's holder as players are told it: the space, the owner (the holder's
+/// faction), the holding piece's kind and face, which of that group's holders it is
+/// (from 1), and the Cash it holds (R 4.5.2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HeldCash {
+    pub space: String,
+    pub owner: Faction,
+    pub kind: Kind,
+    pub state: State,
+    pub holder: u8,
+    pub cash: u8,
+}
+impl HeldCash {
+    /// Every held Cash on the map, in map order and each space's holder order.
+    pub fn on(spaces: &[Space]) -> Vec<Self> {
+        spaces
+            .iter()
+            .flat_map(|space| {
+                space.cash.iter().enumerate().map(|(i, held)| Self {
+                    space: space.id.clone(),
+                    owner: held.faction,
+                    kind: held.kind,
+                    state: held.state,
+                    holder: 1 + space.cash[..i]
+                        .iter()
+                        .filter(|other| {
+                            (other.faction, other.kind, other.state)
+                                == (held.faction, held.kind, held.state)
+                        })
+                        .count() as u8,
+                    cash: held.cash,
+                })
+            })
+            .collect()
+    }
 }
 impl Space {
+    /// The Cash markers held here.
+    pub fn held_cash(&self) -> u8 {
+        self.cash.iter().map(|held| held.cash).sum()
+    }
     pub fn control(&self) -> Option<Faction> {
         if self.terrain == Terrain::EconomicCenter {
             return None;
@@ -1277,6 +1339,7 @@ impl Game {
                     support,
                     pieces,
                     terror: 0,
+                    cash: vec![],
                 },
             )
             .collect();
@@ -1422,7 +1485,7 @@ impl Game {
             }),
             aid: 15,
             alliance: ALLIANCE,
-            cash_available: CASH_MARKERS,
+            cash_available: self.cash_available(),
             // No Operation, Event or phase this build implements places a Sabotage
             // marker (R 3.3.4 in an economic center, R 4.2.3, R 6.2.1), so the
             // model holds none.
