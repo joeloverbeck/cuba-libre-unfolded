@@ -55,9 +55,6 @@ The Standards axis also checks that a committed document states what is decided,
 For source-only documents/research, collect the applicable documentation, source-authority and evidence standards instead. Skip the code-smell baseline and do not demand executable tests or scaffolding. The Standards review checks citations, source identities/precedence and evidence limits against those standards. The Spec review checks source reconciliation, independently checks relevant calculations, and compares general rules and exceptions with worked examples. Verify that conclusions, acceptance status and claimed downstream readiness match the cited evidence and recorded authority. For mixed changes, apply these checks to the documents and code checks to the executable changes.
 
 For native changes, use [Tickets and deliveries](../../../docs/agents/native-tests.md#tickets-and-deliveries) to identify the handoff. Find the focused runs in the ticket handoff. For integration branch review, identify the affected children from the spec and candidate commits, then read their handoffs. Use [Evidence for exact review](../../../docs/agents/native-tests.md#evidence-for-exact-review) to check that the runs cover the candidate's affected routes and required observations, captures and reopens. For a standalone or grouped delivery to `main`, report the full hardware gate as pending until the PR records complete evidence applicable to the reviewed delivery head.
-
-When the diff draws a selected `art/atlas/` design, the Spec review opens a settled native capture beside the design's export. Every element of the export is either in the capture, within the task's tolerance, or listed as a departure. When the diff adds a dependency or a general mechanism, the Standards review checks for a recorded foundation 3 disposition ("Before every feature"). #298 met both late: its callouts and placement surfaced in the last ticket, and a copied sibling mechanism was reverted.
-
 For executable changes, the Standards axis also carries the **smell baseline** below: a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Two rules bind it:
 
 - **The repo overrides.** A documented repo standard always wins; where it endorses something the baseline would flag, suppress the smell.
@@ -86,6 +83,7 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 
 - The full diff command and commit list.
 - The list of standards-source files and applicable review checks from step 3. For executable changes, also paste the smell baseline in full; omit it for source-only work.
+- When the diff adds a Cargo dependency or a general mechanism (text measurement, layout, input, persistence): the check that its issue or PR records foundation 3's inspection for it ("Before every feature"), with each sibling's inspected `origin/main` revision and one of the four dispositions.
 - The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) for executable changes, any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
 
 **Spec sub-agent prompt** should include:
@@ -93,6 +91,7 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 - The diff command and commit list.
 - The path or fetched contents of the spec.
 - For documents/research, the source-review checks from step 3 and pointers to the controlling sources and acceptance record.
+- When the diff draws a selected `art/atlas/` design: the design's export, a settled native capture of the same state, and the check that every element of the export is in the capture within the task's tolerance or listed as a departure.
 - The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.

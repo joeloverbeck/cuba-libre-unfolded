@@ -26,7 +26,7 @@ Main checkout: `<absolute path>` (stays on `main`; edit tracked files and switch
 
 - For changes to reports, choice families or faction-view fields, name the applicable [integration selectors](../../../docs/agents/native-tests.md#before-vulkan) in the ticket brief and run them before Vulkan. For new or moved persistent table controls, run the [main-view regression](../../../docs/agents/native-tests.md#persistent-table-controls) before integration. For changed table text, include the [pre-review captures](../../../docs/agents/seat.md#native-owner-handoff) in the handoff.
 - For play beyond the previous build end, separate decision and choice owners, or a changed Event result, name the applicable [native checks](../../../docs/agents/native-tests.md#card-advances-and-event-decisions) in the ticket brief and run them before integration.
-- The ticket that first draws a selected `art/atlas/` design links a settled 3840 × 2160 capture beside the design's export before integration, with measured fixed bounds as [Evidence for exact review](../../../docs/agents/native-tests.md#evidence-for-exact-review) describes. List every element of the export the capture lacks or moves as a departure. #298 found its callouts, outer rule and placement only in its last ticket.
+- The ticket that first draws a selected `art/atlas/` design makes the authored layout comparison of [Evidence for exact review](../../../docs/agents/native-tests.md#evidence-for-exact-review) before integration, listing each element of the export its capture lacks or moves.
 
 - Native inputs: <exact read-only `CUBA_TEST_CARDS` directory verified against the [admitted hashes](../../../art/atlas/README.md#private-card-admission), or pending admission>. Use the verified directory with `scripts/heavy scripts/native <filter>` and the [full-suite procedure](../../../docs/agents/parallel-work.md#builds). While admission is pending, run the input-independent checks.
 - Execution contexts: <where a GitHub read, the systemd user bus and the chosen Vulkan renderer were verified, as applicable>. If the sandbox blocks a required command, use the known working host route within that command's approval.
@@ -39,7 +39,7 @@ Main checkout: `<absolute path>` (stays on `main`; edit tracked files and switch
 
 - Your ticket's acceptance criteria bound the work. <What this spec leaves unchanged: rules, layout, art, siblings, the shared pin.>
 - Stop and report with evidence and a recommendation when: <the spec's own stop conditions>; or the ticket and the code disagree in a way that changes what the ticket promises.
-- Before adding a dependency or a general mechanism (text measurement, layout, input, persistence), search the four siblings' `origin/main` for it as foundation 3, "Before every feature", says. A sibling implementation is a stop: #298's measured line breaking copied mudsong's and was reverted (#335).
+- Before adding a dependency or a general mechanism (text measurement, layout, input, persistence), inspect the four siblings for it as foundation 3, "Before every feature", says. A sibling implementation is a stop.
 - `OPS-4`'s stops apply (`scripts/rule OPS-4`). Note your start time.
 - Zero paid calls. You launch no subagents.
 
