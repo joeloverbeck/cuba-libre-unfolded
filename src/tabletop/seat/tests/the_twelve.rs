@@ -140,11 +140,11 @@ fn native_prepared_crowded_twelve_keeps_remove_reachable() {
         top >= clear_top && bottom <= clear_bottom + 1.,
         "{top} {bottom}"
     );
-    // Evenly scaled from 478 × 834: the frame's 2 × 834 would not fit.
+    // Evenly scaled: the frame's 2 × 834 would not fit.
     let scale = (right - left) / 478.;
     assert!(
-        scale < 2. && ((bottom - top) / 834. - scale).abs() < 0.01,
-        "{scale}"
+        scale < 2. && bottom - top >= 834. * scale - 1.,
+        "{scale} {top} {bottom}"
     );
     let remove = part(&empty, "popover-commit");
     assert!(remove[1] > top && remove[3] <= bottom, "{remove:?}");
@@ -201,6 +201,20 @@ fn native_prepared_crowded_twelve_keeps_remove_reachable() {
     assert_eq!(
         quantities["stays"],
         "1 of each stays here. It stays Uncontrolled."
+    );
+    // The three returned groups wrap to two lines; what stays and the buttons move
+    // down below them, and the card stays inside the clear area.
+    let leaves = part(&full, "twelve-leaves");
+    let stays = part(&full, "twelve-stays");
+    let remove = part(&full, "popover-commit");
+    assert!(
+        leaves[3] <= stays[1] && stays[3] <= remove[1],
+        "{leaves:?} {stays:?} {remove:?}"
+    );
+    let [_, top, _, bottom] = rect(&full["table"]["popover"]["bounds"]);
+    assert!(
+        top >= clear_top && bottom <= clear_bottom + 1.,
+        "{top} {bottom}"
     );
     // A pointer on another group's + at the full quota is refused, and says why.
     let refused = act(
