@@ -493,7 +493,7 @@ impl SeatGame for Table {
             })
             .collect();
         counts.sort_by_key(|count| count["name"].to_string());
-        let node = world.resource::<TerrorLoop>().node;
+        let node = world.resource::<gltf_loop::GltfLoop<TerrorToken>>().node;
         let mut terror = world
             .query::<(&TerrorPlayer, &AnimationPlayer)>()
             .iter(world)

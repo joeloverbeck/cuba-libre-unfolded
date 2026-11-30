@@ -219,6 +219,12 @@ pub struct Group {
     pub state: State,
     pub count: u8,
 }
+impl Group {
+    /// The faction, kind and face its pieces share.
+    pub fn piece(&self) -> (Faction, Kind, State) {
+        (self.faction, self.kind, self.state)
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Terrain {
     City,
@@ -255,9 +261,13 @@ pub struct CashHolder {
     pub cash: u8,
 }
 impl CashHolder {
+    /// The holding piece's faction, kind and face.
+    pub fn piece(&self) -> (Faction, Kind, State) {
+        (self.faction, self.kind, self.state)
+    }
     /// Whether this piece is one of `group`'s.
     pub fn of(&self, group: &Group) -> bool {
-        (self.faction, self.kind, self.state) == (group.faction, group.kind, group.state)
+        self.piece() == group.piece()
     }
 }
 /// A Cash marker's holder as players are told it: the space, the owner (the holder's
@@ -273,6 +283,10 @@ pub struct HeldCash {
     pub cash: u8,
 }
 impl HeldCash {
+    /// The holding piece's faction (the owner), kind and face.
+    pub fn piece(&self) -> (Faction, Kind, State) {
+        (self.owner, self.kind, self.state)
+    }
     /// Every held Cash on the map, in map order and each space's holder order.
     pub fn on(spaces: &[Space]) -> Vec<Self> {
         spaces
@@ -285,10 +299,7 @@ impl HeldCash {
                     state: held.state,
                     holder: 1 + space.cash[..i]
                         .iter()
-                        .filter(|other| {
-                            (other.faction, other.kind, other.state)
-                                == (held.faction, held.kind, held.state)
-                        })
+                        .filter(|other| other.piece() == held.piece())
                         .count() as u8,
                     cash: held.cash,
                 })
@@ -532,8 +543,8 @@ pub(crate) const MANIFESTO_EVENT: &str = "m26:event";
 pub(crate) const MANIFESTO_DECLINE: &str = "manifesto:decline";
 
 /// The Syndicate decision that ends its action on card 18, and again on card 20 as
-/// 2nd Eligible (#344). Turning to card 20 clears card 18's, so the save keeps its
-/// shape (format 17).
+/// 2nd Eligible (#344). Turning to card 20 clears card 18's, so card 20 adds no saved
+/// field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Card18Completion {

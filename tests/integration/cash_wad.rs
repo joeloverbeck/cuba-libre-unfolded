@@ -1,7 +1,7 @@
 //! The shipped Cash wad (#345, D · Floating brick): one seamless 4.8 s clip that bobs
 //! and sways the whole stack, the node names the table binds, and launch admission.
 //! The GLB is read here independently of Bevy's loader.
-use crate::terror_token::{chunks, floats, index};
+use crate::gltf::{chunks, floats, index};
 use cuba_libre_unfolded::{Game, assets};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -9,8 +9,8 @@ use sha2::{Digest, Sha256};
 const GLB: &[u8] = include_bytes!("../../art/atlas/atlas-cash-wad.glb");
 /// The authored loop length, in seconds.
 const LOOP_SECONDS: f32 = 4.8;
-/// Brick thickness (map units, y-up): the underside is 0.170 above the holder's top at
-/// mid-bob, so the bottom brick's centre rests this high.
+/// The bottom brick's centre at mid-bob (map units, y-up): its underside 0.170 above the
+/// holder's top, plus half the brick's 0.045 thickness.
 const REST: f32 = 0.170 + 0.045 / 2.;
 const BOB: f32 = 0.04;
 const SWAY_DEGREES: f32 = 6.;
