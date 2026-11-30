@@ -1,9 +1,12 @@
 //! Syndicate Construct (R 2.3.5, 3.3.5).
 use super::*;
 
+mod forced_transfer;
 mod management;
 mod profit;
 
+pub use forced_transfer::CashDestination;
+pub(crate) use forced_transfer::{destination as cash_destination, split as split_cash};
 pub(super) use profit::{COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, OWED_POLICY};
 pub use profit::{CashPlacement, Profit, ProfitView};
 
@@ -659,6 +662,7 @@ impl Game {
             "Syndicate may give Resources or ask another faction for Resources. The giver decides how much to transfer (R 1.5.1, 1.8).",
         ));
         choices.push(self.construct_manage_choice());
+        choices.extend(self.voluntary_cash_transfer_choice());
         if self.construct_may_go_back() {
             choices.push(self.construct_back_choice());
         }

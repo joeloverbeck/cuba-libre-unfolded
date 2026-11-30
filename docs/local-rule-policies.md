@@ -69,6 +69,18 @@ The same applies to Syndicate's Construct without a Special Activity as 2nd Elig
 
 **Decided:** the owner accepted the line "Next Propaganda within the next 8 cards" with this assumption stated when selecting the main view and card tags ([decision record](../art/proposals/main-view-cards/README.md), [#136](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/136)); spec #137 and ticket #144 record it.
 
+### Voluntary Cash transfers
+
+**Rules:** R 4.5.2: "The owner may transfer the Cash to another Guerrilla or cube in the same space at any time (even as the Guerrilla is removed or replaced and including to another Faction's piece)", and "If a piece holding Cash is removed, the owner must immediately transfer the Cash marker to another Guerrilla or cube or remove it." R 1.5.1 limits the timing of Resource transfers only.
+
+**Official reading:** a Cash owner may move its Cash to another Guerrilla or cube in the same space, of any faction, at any time, including during another faction's action. Community readings agree; no designer ruling or errata exists (research recorded on [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343)).
+
+**Policy:** this build offers a voluntary Cash transfer for inspection only. While Construct is open and any Cash is held, **Transfer Cash** is listed and refused, citing R 1.5.1, R 4.5.2 and this entry. The forced transfer is played in full: returning a piece that holds Cash names its destination, any other Guerrilla or cube in the space or Available (R 4.5.2). A return takes the group's pieces holding no Cash first, then its last holder, one holder at a time. Returning a holder while a piece holding none stays is therefore not offered: it would amount to a voluntary transfer.
+
+**Narrowing and scope (EVID-9):** the excluded occurrence is an owner choosing to move its Cash during the rest of Syndicate's action on card 20, the only time Cash is held in this build. Rechecked on the played route (the Havana tie returning one Directorio and one Syndicate Guerrilla, Las Villas paid, Profit placing Cash in Havana under Syndicate's Guerrilla, Government's Troops or Police, or Directorio's Guerrilla): each position still finishes Construct, and Syndicate's return of its holder offers every destination the rule gives. Only the owner's choice to move Cash with no piece removed, and the choice of which piece of a group to return, are excluded. A later spec designs the request and answer for any seat at any time.
+
+**Decided:** the owner selected spec #343, which decides this for the build, and kept it in the [2026-11-30 ruling](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343#issuecomment-7290409652) on a removed holder's Cash. [#348](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/348)
+
 ## Specified in a ticket, without a separate owner ruling
 
 The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The last three were specified in #284, #346 and #301, each cited in its entry. The app labels all six as local policy. No owner ruling on them as rules interpretations is recorded.

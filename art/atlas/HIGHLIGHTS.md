@@ -111,6 +111,8 @@ The frames are A-P5 (a stack, with the quantity stepper), A-P7 (one piece) and A
 
 Every number is the authority's preview of the removal choice for the stepper's quantity; the stepper only chooses among the choices the authority lists, and Remove submits that choice through the checked interface.
 
+**A piece holding Cash (#348).** When the quantity's return takes a piece holding Cash (R 4.5.2), the body is the space popover's rows, without A-P5/A-P7's single preview: the stepper, if any, under its divider; then a "Holds Cash · choose who receives it" row (the not-yet ring) with the authority's reason and, when no Syndicate Guerrilla stays, its warning; then Profit mode's holder rows, one per Guerrilla or cube left in the space and each naming who would own the Cash ("Government owns it"), and "Remove the Cash to Available" ("nobody owns it"). No row is chosen when it opens, so nothing commits. Choosing a row shows its preview, Remove included, and puts Remove on that row; Cancel follows the rows. The wad then leaves the returned piece and fades in above the receiving piece as [CASH.md](CASH.md) describes.
+
 The development-seat reference lists the removal mode and piece popover [components](../../docs/agents/seat.md#components), the [choices](../../docs/agents/seat.md#choices) they submit and [what the table reports](../../docs/agents/seat.md#what-the-table-reports).
 
 ## The space popover
