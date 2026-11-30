@@ -3972,9 +3972,66 @@ fn twelve_card(view: &Value) -> &Value {
     &view["table"]["popover"]["card"]
 }
 
+/// Map A's callouts (#303): each tied target carries "<space>   ·   <count>", the one
+/// whose popover is open in the selected style. Each is 37 units high and as wide as
+/// the export draws it (Havana 132 units, Camagüey Province 236), two display pixels
+/// per unit at 3840 × 2160, ±2.
+fn assert_twelve_callouts(view: &Value, selected: Option<&str>) {
+    let callouts = view["table"]["twelve_callouts"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no callouts: {}", view["table"]["twelve_callouts"]));
+    assert_eq!(callouts.len(), 2, "{callouts:?}");
+    for (space, text, width) in [
+        ("havana", "Havana   ·   4", 264.),
+        ("camaguey-province", "Camagüey Province   ·   4", 472.),
+    ] {
+        let callout = callouts
+            .iter()
+            .find(|c| c["space"] == space)
+            .unwrap_or_else(|| panic!("no {space} callout: {callouts:?}"));
+        assert_eq!(callout["text"], text);
+        assert_eq!(callout["selected"], selected == Some(space), "{callout}");
+        let [left, top, right, bottom] = rect_of(&callout["bounds"]);
+        assert!(
+            (bottom - top - 74.).abs() <= 2. && (right - left - width).abs() <= 2.,
+            "{callout} is not {width} × 74"
+        );
+    }
+}
+
+/// The callouts as drawn (#303): the selected one ink with paper words, the other paper
+/// inside a one-unit ink rule with ink words.
+fn assert_twelve_callouts_drawn(app: &Native, capture: &str, view: &Value) {
+    let frame = image::open(app.root.join(format!("{capture}.png")))
+        .unwrap()
+        .to_rgb8();
+    let near = |x: f64, y: f64, rgb: [u8; 3]| {
+        frame
+            .get_pixel(x.round() as u32, y.round() as u32)
+            .0
+            .iter()
+            .zip(rgb)
+            .all(|(drawn, authored)| drawn.abs_diff(authored) <= 12)
+    };
+    const INK: [u8; 3] = [33, 50, 57];
+    const PAPER: [u8; 3] = [248, 244, 232];
+    for callout in view["table"]["twelve_callouts"].as_array().unwrap() {
+        let [left, top, _, bottom] = rect_of(&callout["bounds"]);
+        let middle = (top + bottom) / 2.;
+        let fill = if callout["selected"] == true {
+            INK
+        } else {
+            PAPER
+        };
+        assert!(near(left + 0.5, middle, INK), "{callout}: no ink rule");
+        assert!(near(left + 6., middle, fill), "{callout}: fill");
+    }
+}
+
 /// Design A's drawn frame (#303): frame "Havana A" has a one-unit ink outer rule
 /// (`#213239`), two display pixels at 3840 × 2160, inside its edges below the heading
-/// band, and the title's glyphs between y = 139 and 189 (the export's pixels, ±2).
+/// band, and the title, quota value, stepper, value and button glyphs fall where the
+/// export draws them, ±2.
 fn assert_twelve_frame_drawn(app: &Native, capture: &str, [left, top, right, bottom]: [f64; 4]) {
     let frame = image::open(app.root.join(format!("{capture}.png")))
         .unwrap()
@@ -4003,22 +4060,40 @@ fn assert_twelve_frame_drawn(app: &Native, capture: &str, [left, top, right, bot
             missing.push(format!("the {edge} outer rule at ({x}, {y})"));
         }
     }
-    // The title's glyph rows: those differing from the paper beside them.
-    let paper = frame.get_pixel(left + 30, top + 100).0;
-    let rows: Vec<u32> = (top + 100..top + 200)
-        .filter(|&y| {
-            (left + 30..left + 630).any(|x| {
-                let drawn = frame.get_pixel(x, y).0;
-                let gray = |p: [u8; 3]| (u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])) / 3;
-                gray(drawn).abs_diff(gray(paper)) > 40
-            })
-        })
-        .collect();
-    let (first, last) = (rows[0] - top, rows[rows.len() - 1] + 1 - top);
-    if first.abs_diff(139) > 2 || last.abs_diff(189) > 2 {
-        missing.push(format!(
-            "the title's glyphs at y = {first}..{last}, not 139..189"
-        ));
+    // Glyph extents, from the export at the owner's display (the split, one of each):
+    // each part's pixels whose luma differs from its region's top-left pixel by more
+    // than 40, relative to the card, within the two-display-pixel tolerance.
+    let luma =
+        |p: [u8; 3]| (299 * u32::from(p[0]) + 587 * u32::from(p[1]) + 114 * u32::from(p[2])) / 1000;
+    let glyphs = |[x, y, w, h]: [u32; 4]| {
+        let ground = luma(frame.get_pixel(left + x, top + y).0);
+        let mut found: Option<[u32; 4]> = None;
+        for py in y..y + h {
+            for px in x..x + w {
+                if luma(frame.get_pixel(left + px, top + py).0).abs_diff(ground) > 40 {
+                    found = Some(found.map_or([px, py, px + 1, py + 1], |[a, b, c, d]| {
+                        [a.min(px), b.min(py), c.max(px + 1), d.max(py + 1)]
+                    }));
+                }
+            }
+        }
+        found
+    };
+    for (part, region, exported) in [
+        ("title", [30, 100, 600, 100], [44, 139, 304, 189]),
+        ("quota value", [650, 295, 260, 80], [726, 320, 879, 350]),
+        ("Directorio −", [592, 524, 60, 56], [608, 548, 624, 552]),
+        ("Directorio value", [662, 520, 88, 64], [689, 534, 707, 564]),
+        ("Directorio +", [760, 524, 60, 56], [775, 541, 792, 558]),
+        ("Syndicate value", [662, 654, 88, 64], [689, 668, 707, 698]),
+        ("Back", [44, 1034, 180, 64], [96, 1052, 168, 1078]),
+        ("Remove", [252, 1034, 660, 64], [426, 1052, 726, 1078]),
+    ] {
+        let drawn = glyphs(region);
+        let close = drawn.is_some_and(|d| d.iter().zip(exported).all(|(a, b)| a.abs_diff(b) <= 2));
+        if !close {
+            missing.push(format!("{part}'s glyphs at {drawn:?}, not {exported:?}"));
+        }
     }
     assert!(missing.is_empty(), "design A's frame differs: {missing:?}");
 }
@@ -4085,6 +4160,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     let at = open["observation"]["revision"].as_u64().unwrap();
     assert_eq!(open["observation"]["owner"], "M26");
     assert_eq!(open["observation"]["executing"], "M26");
+    assert_twelve_callouts(&open, None);
     assert_eq!(
         choice_part(&open, "twelve-map-line")["text"],
         "Havana and Camagüey Province are tied at 4 Guerrillas. Choose one on the map."
@@ -4173,7 +4249,9 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     ] {
         assert!((actual - expected).abs() <= 2., "{actual} {expected}");
     }
+    assert_twelve_callouts(&split, Some("havana"));
     app.capture("the-twelve-havana-split");
+    assert_twelve_callouts_drawn(&app, "the-twelve-havana-split", &split);
     assert_twelve_frame_drawn(&app, "the-twelve-havana-split", [left, top, right, bottom]);
     // The quota is full: no group can rise.
     app.activate(DIRECTORIO_PLUS, at);

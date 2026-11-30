@@ -886,16 +886,17 @@ mod tests {
         );
     }
 
-    /// Havana's two-Syndicate mix (#303): a broken sentence never strands one word on
-    /// its last line, which a player reads as a fragment.
+    /// Havana's two-Syndicate result (#303) is narrower than the frame, so it is not
+    /// broken: about 360 of 440 units, as the 4K capture of the one-of-each line (338
+    /// units for 47 characters) shows.
     #[test]
-    fn a_broken_sentence_keeps_two_words_on_its_last_line() {
+    fn havana_s_results_stay_on_one_line() {
         assert_eq!(
             lines(
                 "2 Directorio stay here. Government keeps Control.",
                 STAYS_CHARS
             ),
-            ["2 Directorio stay here. Government", "keeps Control."]
+            ["2 Directorio stay here. Government keeps Control."]
         );
     }
 }
