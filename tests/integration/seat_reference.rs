@@ -3,7 +3,8 @@
 //! or stale family can mislead them. The oracle is `Game::observe` at every explored
 //! card 17 state and along checked paths through the Manifesto's execution,
 //! all four declines and Directorio's resulting paid recruitment menu on card 19, and
-//! on card 20 the action choice, The Twelve's shaded Event and Syndicate's options.
+//! on card 20 the action choice, The Twelve's shaded Event, Syndicate's options and
+//! the return of a Cash holder on the played Havana tie route.
 //!
 //! Not covered: states the explorer does not reach. It follows at most one Resource
 //! transfer per path, of 1 or of the direction's limit, from the starts it names.
@@ -11,7 +12,7 @@
 //! representative side choices. A family appearing only in another state will
 //! fail the stale check if the table lists it.
 use crate::explore::{self, Explored, parallel};
-use cuba_libre_unfolded::{Choice, Faction, Game, TransferChoice};
+use cuba_libre_unfolded::{Choice, Faction, Game, Observation, TransferChoice};
 use std::collections::BTreeSet;
 
 /// A choice's id family, as the table writes it without `<revision>:`. Only the
@@ -26,6 +27,9 @@ fn family(choice: &Choice) -> String {
             TransferChoice::Authorize { .. } => "authorize:<amount>",
         }
         .into();
+    }
+    if choice.cash_destination().is_some() {
+        return "remove:<space>:<group>:<n>:cash:<destination>".into();
     }
     if choice.removal().is_some() {
         return "remove:<space>:<group>:<n>".into();
@@ -97,7 +101,11 @@ fn family(choice: &Choice) -> String {
 
 /// The families offered in `game`'s current state.
 fn families(game: &Game) -> BTreeSet<String> {
-    game.observe().choices.iter().map(family).collect()
+    view_families(&game.observe())
+}
+
+fn view_families(view: &Observation) -> BTreeSet<String> {
+    view.choices.iter().map(family).collect()
 }
 
 /// Every family offered in every explored state.
@@ -226,6 +234,31 @@ fn continuation_families() -> BTreeSet<String> {
         .to_owned();
     explore::choose(&mut profit, &tag);
     offered.extend(families(&profit));
+    offered.extend(cash_transfer_families());
+    offered
+}
+
+/// A removed holder's Cash and the voluntary transfer's inspection (#348), on the
+/// played Havana tie route: Profit places Cash under Syndicate's Guerrilla in Havana,
+/// then Syndicate manages its own pieces.
+fn cash_transfer_families() -> BTreeSet<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = super::persistence::havana_tie(&dir.path().join("cash.json"));
+    let mut offered = BTreeSet::new();
+    for action in [
+        "event:shaded",
+        super::persistence::SPLIT,
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:syndicate:underground",
+        "profit:commit",
+        "remove",
+        "remove:havana:underground:1:cash:available",
+    ] {
+        super::persistence::act(&mut session, action);
+        offered.extend(view_families(&session.observe()));
+    }
     offered
 }
 

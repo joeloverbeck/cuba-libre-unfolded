@@ -32,6 +32,7 @@ use crate::{
 use bevy::ui::FlexWrap;
 
 mod casino;
+mod holder;
 mod paid_rally;
 mod the_twelve;
 use bevy::ui::widget::NodeImageMode;
@@ -243,6 +244,7 @@ impl Popover {
             self.piece = Some((key.into(), revision));
             self.quantity = 1;
         }
+        self.selected = None;
     }
     /// The stepper moves between one piece and the group's preview limit. Casinos
     /// can preview any quantity in the stack; other groups stop at the legal maximum.
@@ -251,6 +253,8 @@ impl Popover {
             self.quantity = (i16::from(self.quantity) + i16::from(delta))
                 .clamp(1, i16::from(quantity_limit(target).max(1)))
                 as u8;
+            // Another quantity is another return: its Cash rows are chosen afresh.
+            self.selected = None;
         }
     }
     /// Cancel: closes the piece popover; nothing is decided.
@@ -959,7 +963,8 @@ pub(super) fn pieces_focusable(
         if popover.piece(view.revision) != Some(key.as_str()) {
             continue;
         }
-        let Some(card) = piece_content(view, target, popover.quantity).map(|card| card.read_by(ui))
+        let Some(card) = piece_content(view, target, popover.quantity, popover.selected.as_deref())
+            .map(|card| card.read_by(ui))
         else {
             continue;
         };
@@ -973,13 +978,27 @@ pub(super) fn pieces_focusable(
         }
         if target.kind == Kind::Casino {
             stops.extend(casino::controls(&card));
-        } else if let Some(row) = card.rows.first()
-            && let (Some(choice), Some(_)) = (&row.choice, &row.button)
-        {
-            stops.push((
-                "popover:commit".into(),
-                Action::Submit(row.owner, card.revision, choice.clone()),
-            ));
+        } else {
+            // A return that moves Cash: each destination row, then Remove (#348).
+            if card.rows.len() > 1 {
+                stops.extend(
+                    card.rows
+                        .iter()
+                        .filter(|row| row.mark == Mark::Selectable)
+                        .filter_map(|row| row.choice.as_ref()?.split_once(':'))
+                        .map(|(_, action)| {
+                            (format!("popover:row:{action}"), Action::Row(action.into()))
+                        }),
+                );
+            }
+            if let Some(row) = card.rows.iter().find(|row| row.button.is_some())
+                && let Some(choice) = &row.choice
+            {
+                stops.push((
+                    "popover:commit".into(),
+                    Action::Submit(row.owner, card.revision, choice.clone()),
+                ));
+            }
         }
         stops.push(("popover:cancel".into(), Action::Dismiss));
     }
@@ -1104,10 +1123,14 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<(Tone, String)> {
 /// The piece popover for the executing faction's group, or its protected tag. Every
 /// fact is the authority's: the removal choice for the stepper's quantity, its preview,
 /// and the reason a quantity or the piece itself is refused.
+///
+/// A return that takes a piece holding Cash lists its destinations (#348); `selected`
+/// is the chosen one's action.
 pub(super) fn piece_content(
     view: &Observation,
     target: &PieceTarget,
     quantity: u8,
+    selected: Option<&str>,
 ) -> Option<Card> {
     if target.kind == Kind::Casino {
         return casino::content(view, target, quantity);
@@ -1174,7 +1197,17 @@ pub(super) fn piece_content(
         });
     }
     let n = quantity.clamp(1, target.removable.max(1));
-    let removal = choice(n).filter(|c| c.supported)?;
+    let button = if base && target.count == 1 {
+        "Remove the Base".to_owned()
+    } else {
+        format!("Remove {n} {}", if n == 1 { one } else { many })
+    };
+    let holder_rows = holder::rows(view, choice(n)?, selected, &button);
+    let removal = if holder_rows.is_empty() {
+        choice(n).filter(|c| c.supported)?
+    } else {
+        choice(n)?
+    };
     let mut lines = vec![];
     if target.removable < target.count
         && let Some(limit) = choice(target.removable + 1)
@@ -1201,22 +1234,22 @@ pub(super) fn piece_content(
         revision: view.revision,
         title,
         subtitle: format!("{} · {size} · voluntary removal (R 1.4.1)", place.name),
-        rows: vec![Row {
-            choice: Some(removal.id.clone()),
-            owner: removal.owner,
-            mark: Mark::Selectable,
-            chosen: true,
-            head: String::new(),
-            kind: String::new(),
-            lines,
-            remedies: vec![],
-            no_remedy: None,
-            button: Some(if base && target.count == 1 {
-                "Remove the Base".into()
-            } else {
-                format!("Remove {n} {}", if n == 1 { one } else { many })
-            }),
-        }],
+        rows: if holder_rows.is_empty() {
+            vec![Row {
+                choice: Some(removal.id.clone()),
+                owner: removal.owner,
+                mark: Mark::Selectable,
+                chosen: true,
+                head: String::new(),
+                kind: String::new(),
+                lines,
+                remedies: vec![],
+                no_remedy: None,
+                button: Some(button),
+            }]
+        } else {
+            holder_rows
+        },
         stepper: (target.count > 1).then_some(Stepper {
             value: n,
             max: target.removable,
@@ -2042,30 +2075,53 @@ fn piece_body(
     bold: &Handle<Font>,
     s: f32,
 ) {
-    let regular = ink.art.font.clone();
-    rule(
-        commands,
-        ink.art,
-        body,
-        s,
-        plate::DIVIDER,
-        "popover-divider:0".into(),
-    );
-    let node = commands
-        .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6. * s),
-                padding: UiRect::new(px(14. * s), px(14. * s), px(8. * s), px(10. * s)),
-                ..default()
-            },
-            Pickable::IGNORE,
-            ChildOf(body),
-        ))
-        .id();
-    if let Some(stepper) = card.stepper {
+    // A return that moves Cash (#348): its destination rows are chosen as a space
+    // popover's rows are, and Remove is on the chosen row.
+    let holder = card.rows.len() > 1;
+    // Its stepper, if any, stands under one divider; each row brings its own.
+    let node = (!holder || card.stepper.is_some()).then(|| {
+        rule(
+            commands,
+            ink.art,
+            body,
+            s,
+            plate::DIVIDER,
+            "popover-divider:0".into(),
+        );
+        commands
+            .spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(6. * s),
+                    padding: UiRect::new(px(14. * s), px(14. * s), px(8. * s), px(10. * s)),
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(body),
+            ))
+            .id()
+    });
+    if let (Some(node), Some(stepper)) = (node, card.stepper) {
         quantity_stepper(commands, ink, node, stepper, "Remove", bold, s);
     }
+    if holder {
+        space_rows(commands, ink, body, card, bold, s);
+        if card.cancel {
+            let actions = commands
+                .spawn((
+                    Node {
+                        padding: UiRect::new(px(14. * s), px(14. * s), px(6. * s), px(0.)),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                    ChildOf(body),
+                ))
+                .id();
+            cancel(commands, ink, actions, s);
+        }
+        return;
+    }
+    let node = node.expect("A card of one row has its body");
     let Some(row) = card.rows.first() else {
         return;
     };
@@ -2108,36 +2164,42 @@ fn piece_body(
         s,
     );
     if card.cancel {
-        let cancel = commands
-            .spawn((
-                Node {
-                    // 7/12, inside the plate's 1 px outline.
-                    padding: UiRect::new(px(13. * s), px(13. * s), px(8. * s), px(8. * s)),
-                    ..default()
-                },
-                Control {
-                    name: "popover:cancel".into(),
-                    choice: false,
-                    action: Action::Dismiss,
-                },
-                ChildOf(actions),
-            ))
-            .observe(click)
-            .id();
-        plate(commands, ink.art, cancel, plate::CANCEL, s);
-        words(
-            commands,
-            ink,
-            cancel,
-            "Cancel",
-            Naming::Emblems,
-            false,
-            &regular,
-            14. * s,
-            INK,
-            false,
-        );
+        cancel(commands, ink, actions, s);
     }
+}
+
+/// The piece popover's Cancel: it closes the popover and decides nothing.
+fn cancel(commands: &mut Commands, ink: &Ink, actions: Entity, s: f32) {
+    let regular = ink.art.font.clone();
+    let cancel = commands
+        .spawn((
+            Node {
+                // 7/12, inside the plate's 1 px outline.
+                padding: UiRect::new(px(13. * s), px(13. * s), px(8. * s), px(8. * s)),
+                ..default()
+            },
+            Control {
+                name: "popover:cancel".into(),
+                choice: false,
+                action: Action::Dismiss,
+            },
+            ChildOf(actions),
+        ))
+        .observe(click)
+        .id();
+    plate(commands, ink.art, cancel, plate::CANCEL, s);
+    words(
+        commands,
+        ink,
+        cancel,
+        "Cancel",
+        Naming::Emblems,
+        false,
+        &regular,
+        14. * s,
+        INK,
+        false,
+    );
 }
 
 /// Which 26July group the pointer is over, for the piece popover's hover (#73). The
@@ -2251,7 +2313,11 @@ pub(super) fn draw(
             } else {
                 1
             };
-            piece_content(view, targeting.piece(&key)?, quantity)
+            let selected = kept
+                .is_some()
+                .then_some(popover.selected.as_deref())
+                .flatten();
+            piece_content(view, targeting.piece(&key)?, quantity, selected)
                 .map(|card| (card.read_by(&ui), kept.is_some(), s))
         })
     } else {
@@ -2642,7 +2708,7 @@ mod tests {
             .iter()
             .find(|p| format!("{}:{}", p.space, p.group) == key)
             .unwrap();
-        piece_content(&view, target, quantity).unwrap()
+        piece_content(&view, target, quantity, None).unwrap()
     }
 
     /// A-P5 before Kidnap: a stack of 2 with nothing owed offers 1 or 2; each quantity
