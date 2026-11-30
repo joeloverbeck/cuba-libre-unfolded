@@ -335,25 +335,25 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
         )
     });
     let body = match (slot, occupied) {
-        (Slot::Pass, true) if occupant == Some(Faction::Government) => {
+        (Slot::Pass, true)
+            if let Some(faction @ (Faction::Government | Faction::Syndicate)) = occupant =>
+        {
             let income = view
                 .recorded_resources
                 .iter()
-                .find(|r| r.faction == Faction::Government)
+                .find(|r| r.faction == faction)
                 .map_or_else(String::new, |r| {
                     format!(" +{} ({} → {}),", resources(r.to - r.from), r.from, r.to)
                 });
-            format!("Government Passed:{income} and stays Eligible for the next card.{next}")
-        }
-        (Slot::Pass, true) if occupant == Some(Faction::Syndicate) => {
-            let income = view
-                .recorded_resources
-                .iter()
-                .find(|r| r.faction == Faction::Syndicate)
-                .map_or_else(String::new, |r| {
-                    format!(" +{} ({} → {}),", resources(r.to - r.from), r.from, r.to)
-                });
-            format!("Syndicate Passed as 2nd Eligible:{income} and stays Eligible for the next card.{next}")
+            let role = if faction == Faction::Syndicate {
+                " as 2nd Eligible"
+            } else {
+                ""
+            };
+            format!(
+                "{} Passed{role}:{income} and stays Eligible for the next card.{next}",
+                faction.name()
+            )
         }
         (Slot::OperationWithSpecialActivity, true) if occupant == Some(Faction::Syndicate) => {
             let activity = view
