@@ -91,15 +91,15 @@ impl<'a> Faces<'a> {
     }
 
     /// The count and what stays are Lato 17 and 16; what returns is Lato Bold 18.
-    fn count(self) -> Setting<'a> {
+    fn count_setting(self) -> Setting<'a> {
         lato(self.regular, 400, 17.)
     }
 
-    fn leaves(self) -> Setting<'a> {
+    fn leaves_setting(self) -> Setting<'a> {
         lato(self.bold, 700, 18.)
     }
 
-    fn stays(self) -> Setting<'a> {
+    fn stays_setting(self) -> Setting<'a> {
         lato(self.regular, 400, 16.)
     }
 }
@@ -124,9 +124,9 @@ impl Wraps {
             words.map_or(0., |w| line * (lines(w, set).len() as f32 - 1.))
         };
         Self {
-            count: added(Some(&count_words(quantities)), faces.count(), 22.),
-            leaves: added(quantities.leaves.as_deref(), faces.leaves(), 22.),
-            stays: added(quantities.stays.as_deref(), faces.stays(), 20.),
+            count: added(Some(&count_words(quantities)), faces.count_setting(), 22.),
+            leaves: added(quantities.leaves.as_deref(), faces.leaves_setting(), 22.),
+            stays: added(quantities.stays.as_deref(), faces.stays_setting(), 20.),
         }
     }
 
@@ -139,10 +139,12 @@ impl Wraps {
 /// within.
 const TEXT_WIDTH: f32 = 440.;
 
-/// `words` in lines no wider than the text area, as Bevy's text shapes them in this
-/// face and size, with the spacing within a line kept. A broken sentence keeps at
-/// least two words on its last line where the two fit together: a single word there
-/// reads as a fragment.
+/// `words` in lines no wider than the text area, by their width shaped with this
+/// face's kerning at this size ([`Setting::shaped_width`]), with the spacing within a
+/// line kept. A broken sentence keeps at least two words on its last line where the
+/// two fit together: a single word there reads as a fragment. The lines are drawn
+/// as broken, so the card's height counts the drawn lines; the 4K captures of the
+/// Twelve regressions show them inside the frame.
 fn lines(words: &str, set: Setting) -> Vec<String> {
     let width = |line: &str| set.shaped_width(line, 0.);
     keep_two_last(broken(words, |_| TEXT_WIDTH, width), width)
@@ -616,7 +618,7 @@ pub(super) fn draw(
         body,
         [22., 109., 440., 22. + wraps.count],
         &count_words(quantities),
-        (faces.count(), &regular, INK),
+        (faces.count_setting(), &regular, INK),
         "twelve-count",
     );
     // The quota, the rows and the selection, at the frame's places less `MIDDLE`.
@@ -734,14 +736,14 @@ pub(super) fn draw(
                 body,
                 [21., below, 440., 22. + wraps.leaves],
                 leaves,
-                (faces.leaves(), &bold, INK),
+                (faces.leaves_setting(), &bold, INK),
                 "twelve-leaves",
             );
             l.measured(
                 body,
                 [21., below + 28. + wraps.leaves, 440., 20. + wraps.stays],
                 stays,
-                (faces.stays(), &regular, INK),
+                (faces.stays_setting(), &regular, INK),
                 "twelve-stays",
             );
         }
@@ -905,19 +907,19 @@ mod tests {
         for (words, set) in [
             (
                 "4 Guerrillas here  ·  Tied with Camagüey Province",
-                FACES.count(),
+                FACES.count_setting(),
             ),
             (
                 "1 Directorio and 1 Syndicate go to Available.",
-                FACES.leaves(),
+                FACES.leaves_setting(),
             ),
             (
                 "1 of each stays here. Government keeps Control.",
-                FACES.stays(),
+                FACES.stays_setting(),
             ),
             (
                 "2 Directorio stay here. Government keeps Control.",
-                FACES.stays(),
+                FACES.stays_setting(),
             ),
         ] {
             assert_eq!(lines(words, set), [words]);
@@ -932,15 +934,15 @@ mod tests {
         for (words, set) in [
             (
                 "4 Guerrillas here  ·  Tied with Havana and Camagüey Province",
-                FACES.count(),
+                FACES.count_setting(),
             ),
             (
                 "1 26July Underground, 1 26July Active and 1 Directorio Underground go to Available.",
-                FACES.leaves(),
+                FACES.leaves_setting(),
             ),
             (
                 "2 26July Underground stay here. Control: 26July → Government.",
-                FACES.stays(),
+                FACES.stays_setting(),
             ),
         ] {
             let width = |line: &str| set.shaped_width(line, 0.);

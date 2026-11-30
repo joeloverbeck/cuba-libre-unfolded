@@ -4667,11 +4667,22 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
         card["twelve"]["tied_with"],
         json!(["Havana", "Camagüey Province"])
     );
-    // The count is wider than the text area and draws on more than one line (#335).
+    // The count and the Control change in what stays are wider than the text area
+    // and draw on more than one line (#335).
     assert_twelve_drawn(
         &chosen,
         "twelve-count",
         "4 Guerrillas here  ·  Tied with Havana and Camagüey Province",
+        false,
+    );
+    assert_eq!(
+        card["twelve"]["stays"],
+        "2 26July Underground stay here. Control: 26July → Government."
+    );
+    assert_twelve_drawn(
+        &chosen,
+        "twelve-stays",
+        "2 26July Underground stay here. Control: 26July → Government.",
         false,
     );
     let order = [
