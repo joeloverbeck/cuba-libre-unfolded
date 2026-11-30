@@ -12,6 +12,7 @@ impl Game {
     /// Why the recorded holders are not a position the rules allow, if they are not:
     /// more than four Cash, a holder holding none, a Base or Casino holding, or more
     /// holders of a group than it has pieces.
+    #[cfg(test)]
     pub(crate) fn cash_violation(&self) -> Option<String> {
         let held: u16 = self
             .spaces

@@ -4,7 +4,7 @@ use unfolded_random::SeededRandom;
 
 mod assault;
 mod cards;
-mod cash;
+pub(crate) mod cash;
 mod construct;
 pub(crate) mod manifesto;
 mod paid_rally;
