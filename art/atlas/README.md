@@ -4,6 +4,8 @@ Selected art for [#9](https://github.com/joeloverbeck/cuba-libre-unfolded/issues
 
 The source scenario remains `deacd635db5f71f4d3f092bd9cc99a9d96bb7aab`. The original [studies and source comparison](../proposals/issue-9/README.md) retain geography, arithmetic and card custody evidence. Runtime code must derive state from the rules model, never sample example values from those studies. Foundations [1](../../docs/foundation/01-mission-and-scope.md), [2](../../docs/foundation/02-rules-and-verification.md), [3](../../docs/foundation/03-engineering-and-reuse.md) and [4](../../docs/foundation/04-art-and-assets.md) continue to bind this handoff. Consulted AUTH-1–3, PURP-1–6, WORK-1–6, EVID-1–10, SEM-1–2, REP-1–3, BOUND-1–5, INT-1–4, AGENT-1–5, OPS-1–7, GOV-1–3, PUB-1 and ADOPT-2. GitHub owns acceptance and work status.
 
+In a design's map study, the map crop behind the frames is context. The frames drawn on it, such as a popover and its callouts, fix their positions under [foundation 4, "Layout authority"](../../docs/foundation/04-art-and-assets.md#layout-authority). A native position that departs from them needs the owner's ruling, recorded in the design's note, as [The Twelve's](the-twelve/README.md) records for its popover.
+
 ## Runtime files and editable custody
 
 - `atlas-ui.png` is the retired 1920×1280 main-view chrome, authored in VectorCraft, that framed the map in an opening with its title and legend outside it. #142 replaced it with the [main view](MAIN-VIEW.md), where the map fills the window; nothing draws this file, but `runtime.sha256` still admits it. Its SVG is a portable outlined-vector export; `atlas-ui.vectorcraft` retains editable text and shapes.

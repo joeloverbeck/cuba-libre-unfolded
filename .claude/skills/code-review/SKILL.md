@@ -56,6 +56,8 @@ For source-only documents/research, collect the applicable documentation, source
 
 For native changes, use [Tickets and deliveries](../../../docs/agents/native-tests.md#tickets-and-deliveries) to identify the handoff. Find the focused runs in the ticket handoff. For integration branch review, identify the affected children from the spec and candidate commits, then read their handoffs. Use [Evidence for exact review](../../../docs/agents/native-tests.md#evidence-for-exact-review) to check that the runs cover the candidate's affected routes and required observations, captures and reopens. For a standalone or grouped delivery to `main`, report the full hardware gate as pending until the PR records complete evidence applicable to the reviewed delivery head.
 
+When the diff draws a selected `art/atlas/` design, the Spec review opens a settled native capture beside the design's export. Every element of the export is either in the capture, within the task's tolerance, or listed as a departure. When the diff adds a dependency or a general mechanism, the Standards review checks for a recorded foundation 3 disposition ("Before every feature"). #298 met both late: its callouts and placement surfaced in the last ticket, and a copied sibling mechanism was reverted.
+
 For executable changes, the Standards axis also carries the **smell baseline** below: a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Two rules bind it:
 
 - **The repo overrides.** A documented repo standard always wins; where it endorses something the baseline would flag, suppress the smell.
