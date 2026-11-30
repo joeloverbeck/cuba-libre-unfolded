@@ -316,6 +316,7 @@ mod tests {
             population: 1,
             economy: 0,
             support: 0,
+            cash: vec![],
             pieces: groups
                 .iter()
                 .map(|&(state, count)| Group {

@@ -28,7 +28,10 @@ fn evidence(prefix: &str) -> PathBuf {
 }
 
 /// The played save at card 20, then the table on it with `edit` prepared in memory.
-fn prepared(root: &Path, edit: impl FnOnce(&mut Game)) -> (App, shared::Seat<Table>, Vec<u8>) {
+pub(super) fn prepared(
+    root: &Path,
+    edit: impl FnOnce(&mut Game),
+) -> (App, shared::Seat<Table>, Vec<u8>) {
     let save = root.join("played.json");
     let mut played = Session::create_seeded(&save, Session::KIDNAP_ROLLS_1).unwrap();
     for action in HAVANA_TIE_ACTIONS {
@@ -56,7 +59,7 @@ fn prepared(root: &Path, edit: impl FnOnce(&mut Game)) -> (App, shared::Seat<Tab
     (app, seat, saved)
 }
 
-fn act(seat: &mut shared::Seat<Table>, app: &mut App, request: Value) -> Value {
+pub(super) fn act(seat: &mut shared::Seat<Table>, app: &mut App, request: Value) -> Value {
     ask(seat, app, request);
     ask(seat, app, json!({"op":"settle"}))
 }

@@ -6,9 +6,9 @@
 use super::Player;
 use crate::{
     ActionChoice, CardFacts, Choice, ConstructResolution, DeckFacts, Eligibility, EventProgress,
-    EventStatement, Faction, Game, Group, KidnapStakes, Manifesto, MarkerSupply, Next, Observation,
-    Piles, PlayedCard, Preview, Removal, Site, SpaceReason, Standing, Terrain, Transfer,
-    TransferTerms, UsAlliance, reports::Report, save::Proclamation, support_level,
+    EventStatement, Faction, Game, Group, HeldCash, KidnapStakes, Manifesto, MarkerSupply, Next,
+    Observation, Piles, PlayedCard, Preview, Removal, Site, SpaceReason, Standing, Terrain,
+    Transfer, TransferTerms, UsAlliance, reports::Report, save::Proclamation, support_level,
 };
 use serde::Serialize;
 
@@ -140,6 +140,8 @@ pub struct State {
     pub deck: DeckFacts,
     pub aid: u8,
     pub alliance: UsAlliance,
+    /// Every Cash marker a piece holds, with its owner, the holder's faction (R 4.5.2).
+    pub cash: Vec<HeldCash>,
     pub cash_available: u8,
     pub marker_supply: MarkerSupply,
     pub capabilities: Vec<String>,
@@ -360,6 +362,7 @@ impl State {
             deck: seen.deck.clone(),
             aid: seen.aid,
             alliance: seen.alliance,
+            cash: HeldCash::on(&seen.spaces),
             cash_available: seen.cash_available,
             marker_supply: seen.marker_supply,
             capabilities: seen.capabilities.clone(),
