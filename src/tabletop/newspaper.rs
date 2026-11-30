@@ -281,7 +281,10 @@ fn action(report: &Report) -> Option<&'static str> {
         Did::PaidRally => Some("Rally"),
         Did::EventUnshaded | Did::EventShaded | Did::Manifesto => Some("Event"),
         Did::Assault => Some("Assault"),
-        Did::Construct => Some(crate::game::construct_name(report.role == "1st Eligible")),
+        // Only card 18's 2nd Eligible Construct follows an Operation Only (R 2.3.4–5).
+        Did::Construct => Some(crate::game::construct_name(
+            report.card == 18 && report.role == "2nd Eligible",
+        )),
     }
 }
 

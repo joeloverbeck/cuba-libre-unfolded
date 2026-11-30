@@ -13,11 +13,13 @@ const BACK: &str = "back-to-choice";
 const SYNDICATE: Faction = Faction::Syndicate;
 const CASINO_LIMIT: u8 = 2;
 
-pub(crate) fn construct_name(first_eligible: bool) -> &'static str {
-    if first_eligible {
-        "Construct"
-    } else {
+/// Construct is a Limited Operation when it follows the 1st Eligible's Operation Only
+/// (R 2.3.4–5): in this build, card 18 after Government's Assault.
+pub(crate) fn construct_name(limited: bool) -> &'static str {
+    if limited {
         "Limited Construct"
+    } else {
+        "Construct"
     }
 }
 
@@ -440,8 +442,10 @@ impl Game {
         )
     }
 
+    /// Card 18's 1st Eligible Construct, after Government's Pass, and card 20's 2nd
+    /// Eligible Construct after 26July's Event are Operation Only (R 2.3.4).
     pub(super) fn construct_box(&self) -> SequenceBox {
-        if self.government_pass_from.is_some() {
+        if self.current_card == 20 || self.government_pass_from.is_some() {
             SequenceBox::OperationOnly
         } else {
             SequenceBox::LimitedOperation
@@ -584,21 +588,22 @@ impl Game {
         }
         let paid = self.construct_paid();
         let limited = self.construct_box() == SequenceBox::LimitedOperation;
+        let next = self.current_card + 1;
         let explanation = match (limited, paid.last()) {
             (false, None) => format!(
-                "Record Operation Only. {EMPTY_FINISH_POLICY} Syndicate becomes Ineligible for card 19 (R 2.3.7)."
+                "Record Operation Only. {EMPTY_FINISH_POLICY} Syndicate becomes Ineligible for card {next} (R 2.3.7)."
             ),
             (false, Some(_)) => {
                 let count = paid.len();
                 let unit = if count == 1 { "space" } else { "spaces" };
                 format!(
-                    "Record Operation Only after paying in {count} {unit}. Syndicate becomes Ineligible for card 19 (R 2.3.4, 2.3.7)."
+                    "Record Operation Only after paying in {count} {unit}. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7)."
                 )
             }
             (true, Some(result)) => {
                 let space = self.spaces.iter().find(|s| s.id == result.space).unwrap();
                 format!(
-                    "{}. Syndicate becomes Ineligible for card 19 (R 2.3.7).",
+                    "{}. Syndicate becomes Ineligible for card {next} (R 2.3.7).",
                     result.summary(&space.name)
                 )
             }
@@ -669,6 +674,11 @@ impl Game {
                 casinos(result, State::Closed)
             ),
             format!("Casinos in Available Forces: {before_available} → {after_available}."),
+            match plan {
+                ConstructPlan::Place => "Control stays as it is: a closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7).",
+                ConstructPlan::Open => "Once open, this Casino counts for Control and among Syndicate's open Casinos (R 1.4.4, 1.7).",
+            }
+            .to_owned(),
         ];
         notes.extend(
             ConstructPlan::ALL

@@ -551,7 +551,8 @@ pub(super) fn manifesto_record_words(view: &Observation, outcome: &ManifestoOutc
 
 /// Construct and the Manifesto reuse Assault's record column above the action rows.
 fn panel_lines(view: &Observation) -> Vec<PanelLine> {
-    if let Some(record) = twelve_record(view) {
+    // Card 20's Construct keeps its own record: The Twelve's is on the Sequence of Play.
+    if let Some(record) = twelve_record(view).filter(|_| view.executing.is_none()) {
         let mut top = fig::ASSAULT_RECORD[0];
         return vec![record_line("twelve-record".into(), &record, &mut top)];
     }
@@ -640,8 +641,7 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
             top: fig::ASSAULT_MAP_LINE[0],
         }];
     }
-    if view.current_card != 18
-        || view.executing != Some(Faction::Syndicate)
+    if view.executing != Some(Faction::Syndicate)
         || view.transfer.is_some()
         || view.removal.is_some()
     {
@@ -653,7 +653,7 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
             funding.summary()
         } else if view.construct_paid.is_empty() {
             super::execution::MAP_LINE.into()
-        } else if view.eligibility.government_box == Some(crate::SequenceBox::Pass) {
+        } else if !view.eligibility.construct_limited() {
             if view
                 .choices
                 .iter()
@@ -714,15 +714,53 @@ fn rows_after_record(lines: usize) -> f32 {
     }
 }
 
+/// Card 20's subtitle once 26July's Event has resolved: Syndicate's decision, its
+/// Construct, or Government's decision after Syndicate's Pass.
+fn twelve_second_subtitle(view: &Observation) -> String {
+    let syndicate = resources(view.resources[Faction::Syndicate.index()]);
+    if let Some(Transfer::Authorizing {
+        giver, recipient, ..
+    }) = view.transfer
+    {
+        return format!(
+            "{} decides the Resource transfer\n{} has {}",
+            giver.name(),
+            recipient.name(),
+            resources(view.resources[recipient.index()])
+        );
+    }
+    if view.executing == Some(Faction::Syndicate) {
+        if view.removal.is_some() {
+            return "Select a Syndicate piece on the map.\nChoose Done to return to Construct."
+                .into();
+        }
+        return format!(
+            "2nd Eligible · Operation Only (R 2.3.4)\n{syndicate} · Construct costs {} per space (R 3.3.5)",
+            crate::CONSTRUCT_COST
+        );
+    }
+    if let Some(change) = view
+        .recorded_resources
+        .iter()
+        .find(|change| change.faction == Faction::Syndicate)
+    {
+        return format!(
+            "Syndicate Passed · +{} ({} → {}) (R 2.3.3)\nGovernment has {}",
+            change.to - change.from,
+            change.from,
+            change.to,
+            resources(view.resources[Faction::Government.index()])
+        );
+    }
+    format!("26July executed the shaded Event on card 20\nSyndicate has {syndicate}")
+}
+
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
 fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent: bool) -> String {
     if let Some(event) = &view.the_twelve {
         if event.removal.is_some() {
-            return format!(
-                "26July executed the shaded Event on card 20\nSyndicate has {}",
-                resources(view.resources[Faction::Syndicate.index()])
-            );
+            return twelve_second_subtitle(view);
         }
         let Some(quota) = event.targets.first().map(|t| t.quota) else {
             return "Shaded Event · no Guerrilla on the map\nNo space qualifies and none returns"
@@ -810,7 +848,7 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
             return "Select a marked piece on the map.\nChoose Done to return to Assault.".into();
         }
         if view.executing == Some(Faction::Syndicate) {
-            let per_space = if view.eligibility.government_box == Some(crate::SequenceBox::Pass) {
+            let per_space = if !view.eligibility.construct_limited() {
                 "per space"
             } else {
                 "for one space"
@@ -923,13 +961,21 @@ pub(super) fn panel(
     part(commands, emblem, "choice-heading-emblem");
     let [x, y, w] = fig::HEADING;
     let title = match &view.event {
+        // Syndicate's Construct on card 18 or card 20.
+        _ if view.removal.is_some() && view.executing == Some(Faction::Syndicate) => {
+            "Syndicate · Manage own pieces".into()
+        }
+        _ if view.executing == Some(Faction::Syndicate) => {
+            format!("Syndicate · {}", view.eligibility.construct_name())
+        }
         _ if view.current_card == 20
             && view
                 .the_twelve
                 .as_ref()
                 .is_some_and(|e| e.removal.is_some()) =>
         {
-            "Syndicate · 2nd Eligible".into()
+            let second = view.eligibility.second.unwrap_or(view.owner);
+            format!("{} · 2nd Eligible", second.name())
         }
         _ if view.current_card == 20 => "26July · The Twelve".into(),
         _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
@@ -937,15 +983,9 @@ pub(super) fn panel(
             Some(next) => format!("{} · {}", next.faction.name(), next.role),
             None => view.cards.current.title.into(),
         },
-        _ if view.removal.is_some() && executor == Faction::Syndicate => {
-            "Syndicate · Manage own pieces".into()
-        }
         _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
         _ if card_18 && view.executing == Some(Faction::Government) => {
             "Government · Assault".into()
-        }
-        _ if card_18 && view.executing == Some(Faction::Syndicate) => {
-            format!("Syndicate · {}", view.eligibility.construct_name())
         }
         _ if card_18 => format!("{}'s decision", view.owner.name()),
         Some(EventProgress::ExecuteShaded) => "Directorio · Shaded Event".into(),

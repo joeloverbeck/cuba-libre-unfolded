@@ -419,8 +419,10 @@ fn assault(view: &Observation) -> bool {
     view.current_card == 18 && view.executing == Some(Faction::Government)
 }
 
+/// Whether Syndicate executes Construct, on card 18 or card 20: the one Operation this
+/// build plays for it.
 fn construct(view: &Observation) -> bool {
-    view.current_card == 18 && view.executing == Some(Faction::Syndicate)
+    view.executing == Some(Faction::Syndicate)
 }
 
 /// An Assault plan's preview (#169), from the authority: the capacity arithmetic,

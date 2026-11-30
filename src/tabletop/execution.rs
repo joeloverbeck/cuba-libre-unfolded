@@ -785,7 +785,7 @@ pub(super) fn panel(
     o: Vec2,
 ) {
     picture(commands, art, "atlas-panel.png", PANEL, s, o, 2);
-    if view.card_18_complete() || view.card_19_complete() {
+    if view.card_18_complete() || view.card_19_complete() || view.card_20_complete() {
         return ended(commands, art, view, ui, s, o);
     }
     if view.current_card == 18
@@ -1162,7 +1162,7 @@ pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)>
             ],
         ));
     }
-    if view.card_18_complete() {
+    if view.card_18_complete() || view.card_20_complete() {
         if let Some(
             recorded @ (crate::SequenceBox::OperationOnly | crate::SequenceBox::LimitedOperation),
         ) = e.syndicate_box
@@ -1176,9 +1176,17 @@ pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)>
                     .collect::<Vec<_>>()
                     .join("\n")
             };
+            let card = if view.current_card == 20 {
+                format!(
+                    "Card 20 complete · Eligibility adjusted\n{} remains the preview",
+                    view.cards.preview.title
+                )
+            } else {
+                "Card 18 complete · Eligibility adjusted\nCard 19 remains the preview".into()
+            };
             return Some((
                 format!("Syndicate · {}", e.construct_name()),
-                "Card 18 complete · Eligibility adjusted\nCard 19 remains the preview".into(),
+                card,
                 vec![
                     entry(
                         "RESULT",
@@ -1365,7 +1373,7 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
     let Some((heading, subtitle, entries)) = ending(view) else {
         return;
     };
-    let faction = if view.card_18_complete() {
+    let faction = if view.card_18_complete() || view.card_20_complete() {
         Faction::Syndicate
     } else if view.eligibility.next_card.is_some() {
         Faction::Directorio

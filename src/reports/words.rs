@@ -79,7 +79,7 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
 pub(super) fn headline(
     faction: Faction,
     action: Action,
-    first_eligible: bool,
+    construct: &'static str,
     again: bool,
     complete: bool,
     items: &[Item],
@@ -94,7 +94,7 @@ pub(super) fn headline(
         Action::Terror => ("Terror", true),
         Action::PaidRally => ("Rally", true),
         Action::Assault => ("Assault", true),
-        Action::Construct => (crate::game::construct_name(first_eligible), true),
+        Action::Construct => (construct, true),
     };
     let spaces = operation_spaces(items);
     let named = match spaces.len() {

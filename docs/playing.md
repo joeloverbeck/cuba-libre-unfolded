@@ -138,7 +138,7 @@ Pin **Pass** to preview the balance after gaining 1 Resource, up to 49, and see 
 
 After Government Passes, choose **Construct · Operation Only**. After Government finishes Assault, choose **Limited Operation · Construct**. Click a marked city or province, or reach it with Tab and press Enter. Select **Open 1 closed Casino** or **Place 1 closed Casino** when offered, then use the **Pay 5** button. Check the payment and Casino counts before committing. The preview explains when the other plan is unavailable.
 
-The panel shows the remaining balance and records each payment in order. In Operation Only, select another unpaid space or choose **Finish Construct**, [including with zero payments](local-rule-policies.md#zero-space-syndicate-construct-on-card-18). Government stays Eligible. In Limited Construct, pay in one space, then choose **Finish Construct**. Government becomes Ineligible. **Back to the action choice** is available before the first committed effect in Limited Construct.
+The panel shows the remaining balance and records each payment in order. In Operation Only, select another unpaid space or choose **Finish Construct**, [including with zero payments](local-rule-policies.md#zero-space-syndicate-construct-on-cards-18-and-20). Government stays Eligible. In Limited Construct, pay in one space, then choose **Finish Construct**. Government becomes Ineligible. **Back to the action choice** is available before the first committed effect in Limited Construct.
 
 Finishing makes Syndicate Ineligible for card 19. A restarted game restores the paid spaces, balance and remaining choices.
 
@@ -180,7 +180,17 @@ A refusal, such as **Remove** before the selection is complete, stays on its sli
 
 While the Event is open, 26July is executing it, so the panel also offers **26July · Remove own pieces** and **26July · Resource transfer** (R 1.4.1, 1.5.1). Removing its own Guerrillas returns them to 26July's Available Forces and does not count toward the Event's return. If it changes which spaces have the most Guerrillas, the removal's preview says so, and after **Done** the map, the quota and the popover's rows follow the new board. A transfer request goes to its giver, who authorizes or declines; 26July then continues the Event from the balances left. Transfers close when the Event's return is committed.
 
-The panel then records the return and shows Syndicate as 2nd Eligible, with Pass and an Operation with or without a Special Activity for inspection. This build ends at that decision. Restarting during the Event or after it resumes the same position.
+The panel then records the return and shows Syndicate as 2nd Eligible. Restarting during the Event or after it resumes the same position.
+
+### Syndicate's Pass or Construct on card 20
+
+Syndicate may Pass or Construct without a Special Activity. Rally, March, Terror, Profit, Muscle and Bribe have inspection briefings only.
+
+Pin **Pass** to see the gain, 1 Resource up to 49, then select its confirmation. Syndicate stays Eligible, its cylinder goes to the Pass box, and Government becomes 2nd Eligible with its options for inspection. This build ends at Government's decision.
+
+Pin **Construct · Operation Only** and select its confirmation to open Construct. It works as card 18's Operation Only Construct: the map highlights every City and Province that Government or Syndicate controls, each space's popover offers placing a closed Casino or opening one at Pay 5, and the preview says that a closed Casino counts for neither Control nor Syndicate's open Casinos. Each space is paid once, and **Resource transfer** and **Manage own pieces** stay available. Choose **Finish Construct** when done, [including with zero payments](local-rule-policies.md#zero-space-syndicate-construct-on-cards-18-and-20).
+
+Finishing ends card 20. The panel shows the result and Eligibility for card 21: 26July and Syndicate are Ineligible, Directorio and Government Eligible. *Fangio* stays in preview, and this build offers no card turn. Restarting during Construct or after it resumes the same position.
 
 ## Handing a faction to an agent
 
