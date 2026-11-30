@@ -528,7 +528,9 @@ pub(super) fn draw(
     let serif = art.headline.clone();
     let extra = ROW_PITCH * (quantities.groups.len() as f32 - 2.);
     let full = height(card);
-    l.solid(body, [0., 0., WIDTH, full], "twelve-paper", PAPER);
+    // The frame's one-unit ink outer rule, then its paper inside it.
+    let rule = l.solid(body, [0., 0., WIDTH, full], "twelve-paper", INK);
+    l.solid(rule, [1., 1., WIDTH - 2., full - 2.], "", PAPER);
     let wraps = Wraps::of(quantities);
     let band = l.solid(body, [0., 0., WIDTH, 47.], "twelve-heading", INK);
     l.text(
@@ -545,9 +547,12 @@ pub(super) fn draw(
         (14., &bold, RULE),
         "",
     );
+    // The frame places the title's text at y = 58; Bevy sets Noto Serif Display's
+    // glyphs two units higher in the same box than FigCraft does, so the box sits at 60
+    // and the drawn glyphs match the export (#303).
     l.text(
         body,
-        [21., 58., 440., 46.],
+        [21., 60., 440., 46.],
         &card.title,
         (34., &serif, INK),
         "twelve-title",
