@@ -273,7 +273,10 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     }
     let (_, told) = app.ask(&["observe", &syndicate]);
     let report = told["view"]["results"].as_array().unwrap().last().unwrap();
-    assert_eq!(report["recorded"], "Operation with Special Activity");
+    assert_eq!(
+        report["recorded"],
+        "Operation + Special Activity (local policy)"
+    );
     assert_eq!(report["role"], "2nd Eligible");
     assert_eq!(report["complete"], true);
     let seats = ended["table"]["seat_cards"].to_string();

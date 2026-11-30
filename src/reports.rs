@@ -593,15 +593,25 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
     })
 }
 
+/// Card 20's 2nd Eligible record: the rules name no box for it, so the glossary's name
+/// with its local-policy label.
+pub const CARD_20_BOX: &str = "Operation + Special Activity (local policy)";
+
 /// The record of `faction`'s action on the Sequence of Play.
 fn recorded(at: &Moment, faction: Faction) -> Option<&'static str> {
-    match faction {
+    let record = match faction {
         Faction::M26 => at.eligibility.m26_box,
         Faction::Government => at.eligibility.government_box,
         Faction::Syndicate => at.eligibility.syndicate_box,
         _ => None,
-    }
-    .map(|recorded| recorded.name())
+    }?;
+    Some(
+        if at.card == 20 && record == crate::SequenceBox::OperationWithSpecialActivity {
+            CARD_20_BOX
+        } else {
+            record.name()
+        },
+    )
 }
 
 fn standings(first: &Moment, last: &Moment) -> Vec<Row> {

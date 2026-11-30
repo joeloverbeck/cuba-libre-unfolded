@@ -659,9 +659,7 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
     {
         let text = if recorded == crate::SequenceBox::Event.name() {
             format!("{} recorded the Event.", faction.name())
-        } else if last.card == 20
-            && recorded == crate::SequenceBox::OperationWithSpecialActivity.name()
-        {
+        } else if recorded == super::CARD_20_BOX {
             // Card 20's 2nd Eligible Operation: the rules name no box (local policy).
             format!(
                 "{} is in the Operation + Special Activity box (local policy).",

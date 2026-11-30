@@ -1198,7 +1198,14 @@ pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)>
                         "RESULT",
                         format!(
                             "{}\n{paid}\nSyndicate has {} left.",
-                            recorded.name(),
+                            // Card 20's box is local policy, named as its report names it.
+                            if view.current_card == 20
+                                && recorded == crate::SequenceBox::OperationWithSpecialActivity
+                            {
+                                crate::reports::CARD_20_BOX
+                            } else {
+                                recorded.name()
+                            },
                             resources(view.resources[Faction::Syndicate.index()])
                         ),
                     ),
@@ -2170,6 +2177,41 @@ mod tests {
             words(&b)
         );
         assert!(b.rules.starts_with("Waiting for Syndicate"));
+    }
+
+    /// Card 20's ended panel names Syndicate's box as its report does: the glossary's
+    /// name with its local-policy label, with or without Profit.
+    #[test]
+    fn card_20_s_ended_panel_names_the_box_by_local_policy() {
+        for route in [
+            &["syndicate:construct", "construct:las-villas:place"][..],
+            &[
+                "syndicate:construct-profit",
+                "construct:las-villas:place",
+                "profit",
+                "profit:place:havana:syndicate:underground",
+                "profit:commit",
+            ][..],
+        ] {
+            let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+            for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+                .iter()
+                .chain(&[
+                    "event:shaded",
+                    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                ])
+                .chain(route)
+                .chain(&["end-construct"])
+            {
+                game.apply(action).unwrap();
+            }
+            let (_, subtitle, entries) = ending(&game.observe()).unwrap();
+            assert!(subtitle.starts_with("Card 20 complete"), "{subtitle}");
+            assert_eq!(
+                entries[0].text.lines().next(),
+                Some("Operation + Special Activity (local policy)")
+            );
+        }
     }
 
     /// The ended panels state the record, Eligibility and Directorio's options from
