@@ -9,7 +9,7 @@
 //! preview the authority computes. A mix names each faction/face group it returns,
 //! such as `directorio-underground-1,syndicate-underground-1`. With no Guerrilla on
 //! the map the Event removes none and needs no space: `the-twelve:remove-none`
-//! resolves it (R 5.1.3).
+//! resolves it (local policy, #301; R 5.1.3).
 use super::*;
 
 pub(super) const REMOVE: &str = "the-twelve:remove:";
@@ -218,10 +218,21 @@ pub(crate) fn describe(mix: &[Group]) -> String {
             )
         })
         .collect();
-    match parts.as_slice() {
-        [] => "no Guerrillas".into(),
-        [one] => one.clone(),
-        [init @ .., last] => format!("{} and {last}", init.join(", ")),
+    if parts.is_empty() {
+        return "no Guerrillas".into();
+    }
+    and_list(&parts)
+}
+
+/// "Havana", "Havana and Oriente", "Havana, Santiago de Cuba and Oriente".
+fn and_list(parts: &[impl AsRef<str>]) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.as_ref().to_owned(),
+        [init @ .., last] => {
+            let init: Vec<&str> = init.iter().map(AsRef::as_ref).collect();
+            format!("{} and {}", init.join(", "), last.as_ref())
+        }
     }
 }
 
@@ -289,7 +300,7 @@ impl Game {
                 "event:shaded",
                 "Event · shaded",
                 true,
-                format!("{text} No Guerrilla is on the map, so the Event removes none and needs no space (R 5.1.3)."),
+                format!("{text} No Guerrilla is on the map, so the Event removes none and needs no space (local policy, #301; R 5.1.3)."),
             );
         };
         let names: Vec<&str> = tied
@@ -299,11 +310,10 @@ impl Game {
         let n = first.guerrillas;
         let spaces = match names.as_slice() {
             [one] => format!("{one} has the most Guerrillas, {n}"),
-            [init @ .., last] => format!(
-                "{} and {last} are tied for the most Guerrillas, {n} each",
-                init.join(", ")
+            _ => format!(
+                "{} are tied for the most Guerrillas, {n} each",
+                and_list(&names)
             ),
-            [] => unreachable!("a target exists"),
         };
         self.offer(
             "event:shaded",
@@ -316,16 +326,17 @@ impl Game {
         )
     }
 
-    /// While the Event is open: every legal mix in every tied space, or with no
-    /// Guerrilla on the map the zero result, which names no space (R 5.1.3).
-    pub(super) fn the_twelve_mixes(&self) -> Vec<Choice> {
+    /// The choices that resolve the open Event: every legal mix in every tied space,
+    /// or with no Guerrilla on the map the zero result, which names no space (local
+    /// policy, #301; R 5.1.3).
+    pub(super) fn the_twelve_resolutions(&self) -> Vec<Choice> {
         let tied = self.twelve_targets();
         if tied.is_empty() {
             return vec![self.offer(
                 REMOVE_NONE,
                 "Remove no Guerrillas",
                 true,
-                "No Guerrilla is on the map, so no space has the most and half of none is none. The Event returns no piece (R 5.1.3). Syndicate is then 2nd Eligible.",
+                "No Guerrilla is on the map, so no space has the most and half of none is none. The Event returns no piece (local policy, #301; R 5.1.3). Syndicate is then 2nd Eligible.",
             )];
         }
         let names: Vec<&str> = tied
@@ -394,7 +405,7 @@ impl Game {
     /// Returns the selected mix, refusing one that is no longer legal.
     pub(super) fn apply_twelve_removal(&mut self, action: &str) -> Result<(), String> {
         let legal = self
-            .the_twelve_mixes()
+            .the_twelve_resolutions()
             .into_iter()
             .any(|choice| choice.action() == action);
         if action == REMOVE_NONE {
@@ -472,7 +483,12 @@ impl Game {
         }
         let mut notes = vec![format!(
             "R 1.4.1: the {} to 26July's Available Forces. This is not the Event's return, which is still owed.",
-            if action.ends_with(":1") {
+            // `remove:<space>:<face>:<n>`: the quantity returned.
+            if action
+                .rsplit_once(':')
+                .and_then(|(_, n)| n.parse::<u8>().ok())
+                == Some(1)
+            {
                 "piece returns"
             } else {
                 "pieces return"
@@ -488,7 +504,7 @@ impl Game {
     /// "The Event then acts on Havana and Camagüey Province, 4 Guerrillas each: remove 2."
     fn twelve_targets_note(&self, targets: &[TwelveTarget]) -> String {
         let Some(first) = targets.first() else {
-            return "No Guerrilla would remain on the map, so the Event would remove none (R 5.1.3).".into();
+            return "No Guerrilla would remain on the map, so the Event would remove none (local policy, #301; R 5.1.3).".into();
         };
         let names: Vec<&str> = targets
             .iter()
@@ -496,12 +512,7 @@ impl Game {
             .collect();
         let spaces = match names.as_slice() {
             [one] => format!("{one}, {} Guerrillas", first.guerrillas),
-            [init @ .., last] => format!(
-                "{} and {last}, {} Guerrillas each",
-                init.join(", "),
-                first.guerrillas
-            ),
-            [] => unreachable!("a target exists"),
+            _ => format!("{}, {} Guerrillas each", and_list(&names), first.guerrillas),
         };
         format!("The Event then acts on {spaces}: remove {}.", first.quota)
     }
@@ -540,9 +551,15 @@ pub(crate) const HAVANA_TIE_ACTIONS: &[&str] = &[
     "advance-card",
 ];
 
-/// Rule fixtures (#301): positions no supported card reaches, prepared in memory
-/// from the played card 20 board. Each moves pieces between the map and Available
-/// Forces, so the inventory stays whole. No save ever holds one.
+/// Rule fixtures (#301): positions prepared in memory from the played card 20 board,
+/// for rule cases the played routes do not set up. Each moves pieces between the map
+/// and Available Forces, so the inventory stays whole. No save ever holds one.
+///
+/// Some of these cases are also reached in play, and the integration tests play them:
+/// no Guerrilla when the Event is selected, a sole five (Havana) and a quota lowered
+/// by 26July's own removal. Others are not: in this build only 26July's Guerrillas
+/// turn Active (card 17's Terror and shaded Event), so a Directorio or Syndicate
+/// Active group, and with it a space with more than four groups, never occurs in play.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::*;
@@ -749,7 +766,7 @@ mod tests {
         let selection = choice(&game, "event:shaded");
         assert!(selection.supported, "{}", selection.explanation);
         assert!(selection.explanation.ends_with(
-            "No Guerrilla is on the map, so the Event removes none and needs no space (R 5.1.3)."
+            "No Guerrilla is on the map, so the Event removes none and needs no space (local policy, #301; R 5.1.3)."
         ));
         let before = game.clone();
         submit(&mut game, "event:shaded").unwrap();
@@ -1059,13 +1076,15 @@ mod tests {
             .unwrap();
         assert_eq!(
             article.lines,
-            ["No Guerrilla was on the map, so none returned (R 5.1.3)."]
+            ["No Guerrilla was on the map, so none returned (local policy, #301; R 5.1.3)."]
         );
     }
 
-    /// A prepared rule fixture, not a position reached in play: the played three-way
-    /// tie with one more 26July Underground Guerrilla moved from Available Forces to
-    /// Santiago de Cuba, so Santiago alone holds 5 and the quota is 3. One voluntary
+    /// A prepared rule fixture, a quota change from 3 to 2 (the played one, from 2 to
+    /// 1, is `the_twelve_side::returning_two_from_the_sole_maximum_lowers_the_quota`):
+    /// the played three-way tie with one more 26July Underground Guerrilla moved from
+    /// Available Forces to Santiago de Cuba, so Santiago alone holds 5 and the quota
+    /// is 3. One voluntary
     /// removal there lowers the maximum to 4, restores the three-way tie and lowers
     /// the quota to 2; the mix of three is refused.
     #[test]
@@ -1096,7 +1115,8 @@ mod tests {
             game.apply(action)
                 .unwrap_or_else(|e| panic!("{action}: {e}"));
         }
-        // The fixture: one Guerrilla moves from Available to the map, so supply holds.
+        // The fixture: one Guerrilla moves from Available Forces to the map, so the
+        // piece count is conserved.
         game.available
             .iter_mut()
             .find(|g| g.faction == Faction::M26 && g.kind == Kind::Guerrilla)

@@ -4003,8 +4003,26 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     const HAVANA: &str = "space:havana";
     const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
     const TWO: &str = "the-twelve:remove:havana:directorio-underground-2";
+    const TWO_SYNDICATE: &str = "the-twelve:remove:havana:syndicate-underground-2";
+    const DIRECTORIO_MINUS: &str = "popover:group:directorio-underground:minus";
     const DIRECTORIO_PLUS: &str = "popover:group:directorio-underground:plus";
+    const SYNDICATE_MINUS: &str = "popover:group:syndicate-underground:minus";
     const SYNDICATE_PLUS: &str = "popover:group:syndicate-underground:plus";
+
+    /// Steps the open popover's quantities by the keyboard and checks the mix reached.
+    fn keyed(app: &mut Native, at: u64, steps: &[&str], mix: &str) -> Value {
+        for control in steps {
+            tab_to(app, control);
+            press(app, "Enter", control);
+        }
+        let seen = app.observe();
+        assert_eq!(
+            twelve_card(&seen)["rows"][0]["choice"],
+            format!("{at}:{mix}"),
+            "{steps:?}"
+        );
+        seen
+    }
 
     let mut app = available_forces::unlaunched("the-twelve-tie-", "issue-300");
     reach_the_twelve(&app.save);
@@ -4129,6 +4147,24 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         "2 Syndicate stay here. Government keeps Control."
     );
     app.capture("the-twelve-havana-two-directorio");
+    // And the third mix, two Syndicate.
+    for control in [
+        DIRECTORIO_MINUS,
+        DIRECTORIO_MINUS,
+        SYNDICATE_PLUS,
+        SYNDICATE_PLUS,
+    ] {
+        app.activate(control, at);
+    }
+    let two_syndicate = app.observe();
+    let card = twelve_card(&two_syndicate);
+    assert_eq!(card["rows"][0]["choice"], format!("{at}:{TWO_SYNDICATE}"));
+    assert_eq!(card["twelve"]["leaves"], "2 Syndicate go to Available.");
+    assert_eq!(
+        card["twelve"]["stays"],
+        "2 Directorio stay here. Government keeps Control."
+    );
+    app.capture("the-twelve-havana-two-syndicate");
     // Back discards the selection and decides nothing.
     app.activate("popover:back", at);
     let back = app.observe();
@@ -4182,16 +4218,23 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     let back = app.revision();
     app.activate("seat:26july:take-back", back);
 
-    // Keyboard: the same space and quantities, then Remove.
+    // Keyboard: the same space and all three mixes. The split is previewed again and
+    // changed to two Directorio, and Remove commits that selection without Back.
     tab_to(&mut app, HAVANA);
     press(&mut app, "Enter", HAVANA);
     assert_eq!(twelve_card(&app.observe())["twelve"]["selected"], 0);
-    tab_to(&mut app, DIRECTORIO_PLUS);
-    press(&mut app, "Enter", DIRECTORIO_PLUS);
-    press(&mut app, "Enter", DIRECTORIO_PLUS);
+    keyed(&mut app, at, &[DIRECTORIO_PLUS, SYNDICATE_PLUS], SPLIT);
+    keyed(
+        &mut app,
+        at,
+        &[DIRECTORIO_MINUS, SYNDICATE_PLUS],
+        TWO_SYNDICATE,
+    );
+    keyed(&mut app, at, &[SYNDICATE_MINUS, DIRECTORIO_PLUS], SPLIT);
+    let changed = keyed(&mut app, at, &[SYNDICATE_MINUS, DIRECTORIO_PLUS], TWO);
     assert_eq!(
-        twelve_card(&app.observe())["rows"][0]["choice"],
-        format!("{at}:{TWO}")
+        twelve_card(&changed)["twelve"]["stays"],
+        "2 Syndicate stay here. Government keeps Control."
     );
     tab_to(&mut app, "popover:commit");
     press(&mut app, "Enter", "popover:commit");
@@ -4244,6 +4287,36 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         choice_part(&done, "twelve-record")["text"],
         "26July · The Twelve · Havana · 2 Directorio Underground to Available"
     );
+    // The drawn Sequence of Play: the selected track has no Event box, so 26July's
+    // Event is the panel's record above; card 20's cylinders stay until adjustment,
+    // 26July drops its 1st ribbon and Syndicate holds the 2nd.
+    let track = &done["table"]["eligibility"]["track"];
+    assert_eq!(track["adjusted"], false);
+    assert_eq!(track["occupied"], Value::Null);
+    assert_eq!(track.get("occupant"), None);
+    assert_eq!(track["ineligible"], json!(["Directorio"]));
+    let rows: Vec<_> = track["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["faction"].as_str().unwrap(),
+                row["eligible"].as_bool().unwrap(),
+                row["role"].as_str(),
+                row["acted"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("M26", true, None, false),
+            ("Directorio", false, None, false),
+            ("Syndicate", true, Some("2nd"), false),
+            ("Government", true, None, false),
+        ]
+    );
     // The new endpoint: Syndicate's agent holds a decision this build does not play.
     let strip = done["table"]["seat_cards"]["parts"]
         .as_array()
@@ -4278,6 +4351,46 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     app.quit();
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], *after);
+    app.quit();
+
+    // Pointer, from the same open Event: the split is previewed, changed to two
+    // Directorio, and Remove commits the changed selection without Back.
+    app.save = app.root.join("pointer-commit.json");
+    fs::write(&app.save, &opened).unwrap();
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], open["observation"]);
+    app.activate(HAVANA, at);
+    app.activate(DIRECTORIO_PLUS, at);
+    app.activate(SYNDICATE_PLUS, at);
+    assert_eq!(
+        twelve_card(&app.observe())["rows"][0]["choice"],
+        format!("{at}:{SPLIT}")
+    );
+    app.activate(SYNDICATE_MINUS, at);
+    app.activate(DIRECTORIO_PLUS, at);
+    assert_eq!(
+        twelve_card(&app.observe())["rows"][0]["choice"],
+        format!("{at}:{TWO}")
+    );
+    app.activate("popover:commit", at);
+    let mut pointed = app.settle();
+    if !pointed["table"]["newspaper"]["open"].is_null() {
+        pointed = app.key("Escape");
+    }
+    let by_pointer = &pointed["observation"];
+    for field in [
+        "revision",
+        "spaces",
+        "available",
+        "standings",
+        "the_twelve",
+        "owner",
+        "eligible",
+        "eligibility",
+        "choices",
+    ] {
+        assert_eq!(by_pointer[field], after[field], "{field}");
+    }
     app.quit();
 }
 
@@ -4423,10 +4536,31 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     app.capture("the-twelve-side-refreshed-tie");
     // The obsolete selection is refused at the table and through the held seat.
     let refreshed_bytes = app.save_bytes();
-    app.request(
+    let outdated = app.request(
         json!({"op":"activate","revision":at,"choice":format!("{at}:{OBSOLETE}")}),
         false,
     );
+    assert_eq!(outdated["status"], "refused", "{outdated}");
+    assert!(
+        outdated["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Outdated: the request names revision"),
+        "{outdated}"
+    );
+    // At the current revision the same mix is no longer an offered choice.
+    let unknown = app.request(
+        json!({"op":"activate","revision":now,"choice":format!("{now}:{OBSOLETE}")}),
+        false,
+    );
+    assert_eq!(unknown["status"], "refused", "{unknown}");
+    // The table shows no control for it.
+    assert!(
+        unknown["error"].as_str().unwrap().ends_with("found 0"),
+        "{unknown}"
+    );
+    assert_eq!(unknown["observation"], refreshed["observation"]);
+    assert_eq!(app.save_bytes(), refreshed_bytes);
     let player = app.seat_agent("F2", "26july");
     let government = app.seat_agent("F1", "government");
     let (_, seen) = app.ask(&["observe", &player]);

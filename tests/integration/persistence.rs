@@ -4192,6 +4192,187 @@ fn the_twelve_sole_maximum_is_the_only_target() {
     assert_eq!(control_of(&after, "santiago"), Some(Faction::Government));
 }
 
+/// Played (exact review of #301): Directorio's Manifesto adds a Base and a Guerrilla
+/// to its two in Havana and Syndicate's adds two, the placements
+/// `tests/native/force_travel.rs` plays at the table, so Havana alone has five, all
+/// Underground. Half of five, rounded up, is three: Directorio's three or two of them
+/// with one Syndicate, or one with both Syndicate. Government's 10 cubes outnumber
+/// Directorio's 3 Guerrillas and Base with Syndicate's 2 and its Casino (7), and
+/// still do once three return, so no Control and no standing moves.
+#[test]
+fn the_twelve_sole_five_in_havana_returns_three() {
+    use Faction::{Directorio, Government, Syndicate};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("the-twelve-five.json");
+    let mut session = played_twelve(
+        &path,
+        [
+            "manifesto:decline",
+            "manifesto:place:havana:guerrilla-base",
+            "manifesto:place:havana:guerrilla-guerrilla",
+            "manifesto:decline",
+        ],
+    );
+    let opening = session.observe();
+    assert_eq!(
+        guerrillas_of(&opening, "havana"),
+        [
+            (Directorio, State::Underground, 3),
+            (Syndicate, State::Underground, 2)
+        ]
+    );
+    assert_eq!(control_of(&opening, "havana"), Some(Government));
+    let selection = opening
+        .choices
+        .iter()
+        .find(|c| c.action() == "event:shaded")
+        .unwrap();
+    assert!(
+        selection
+            .explanation
+            .contains("Havana has the most Guerrillas, 5, so the Event removes 3."),
+        "{}",
+        selection.explanation
+    );
+    act(&mut session, "event:shaded");
+    let open = session.observe();
+    let targets: Vec<_> = open
+        .the_twelve
+        .as_ref()
+        .unwrap()
+        .targets
+        .iter()
+        .map(|t| (t.space.as_str(), t.guerrillas, t.quota))
+        .collect();
+    assert_eq!(targets, [("havana", 5, 3)]);
+    assert_eq!(
+        offered(&open),
+        [
+            "the-twelve:remove:havana:directorio-underground-3",
+            "the-twelve:remove:havana:directorio-underground-2,syndicate-underground-1",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-2",
+        ]
+    );
+    for choice in open
+        .choices
+        .iter()
+        .filter(|c| c.action().starts_with("the-twelve:"))
+    {
+        let preview = choice.preview.as_ref().unwrap();
+        assert!(preview.control.is_empty(), "{}", choice.id);
+        assert!(preview.standings.is_empty(), "{}", choice.id);
+    }
+    let reason = open
+        .space_reasons
+        .iter()
+        .find(|s| s.space == "havana")
+        .unwrap();
+    assert_eq!(reason.reason, "Most Guerrillas: 5 · remove 3");
+    let (directorio, syndicate) = (
+        available_guerrillas(&open, Directorio),
+        available_guerrillas(&open, Syndicate),
+    );
+    act(
+        &mut session,
+        "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-2",
+    );
+    let after = session.observe();
+    assert_eq!(
+        guerrillas_of(&after, "havana"),
+        [(Directorio, State::Underground, 2)]
+    );
+    assert_eq!(available_guerrillas(&after, Directorio), directorio + 1);
+    assert_eq!(available_guerrillas(&after, Syndicate), syndicate + 2);
+    assert_eq!(control_of(&after, "havana"), Some(Government));
+    assert_eq!(after.standings, open.standings);
+    assert_eq!(after.owner, Syndicate);
+}
+
+/// Played (exact review of #301): 26July returns its own three Guerrillas during the
+/// Manifesto it executes (R 1.4.1), every faction declines to place, and Directorio
+/// returns its own three during its Rally and pays for no space. Card 20 opens with
+/// no Guerrilla on the map, so the shaded Event is selected with nothing to remove
+/// and resolves at zero (R 5.1.3; local policy, #301).
+#[test]
+fn the_twelve_is_selected_with_no_guerrilla_on_the_map() {
+    use Faction::{M26, Syndicate};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("the-twelve-none-at-selection.json");
+    let mut session = open_manifesto(&path);
+    for action in [
+        "remove",
+        "remove:santiago:active:2",
+        "remove:oriente:active:1",
+        "done-removal",
+        "manifesto:decline",
+        "manifesto:decline",
+        "manifesto:decline",
+        "manifesto:decline",
+        "directorio:rally",
+        "remove",
+        "remove:havana:underground:2",
+        "remove:camaguey-province:underground:1",
+        "done-removal",
+        "paid-rally:finish",
+        "advance-card",
+    ] {
+        act(&mut session, action);
+    }
+    let opening = session.observe();
+    assert_eq!(opening.current_card, 20);
+    assert!(
+        opening
+            .spaces
+            .iter()
+            .all(|s| s.pieces.iter().all(|p| p.kind != Kind::Guerrilla))
+    );
+    let selection = opening
+        .choices
+        .iter()
+        .find(|c| c.action() == "event:shaded")
+        .unwrap();
+    assert!(selection.supported);
+    assert!(
+        selection.explanation.contains(
+            "No Guerrilla is on the map, so the Event removes none and needs no space (local policy, #301; R 5.1.3)."
+        ),
+        "{}",
+        selection.explanation
+    );
+    act(&mut session, "event:shaded");
+    let open = session.observe();
+    assert!(open.the_twelve.as_ref().unwrap().targets.is_empty());
+    assert_eq!(offered(&open), ["the-twelve:remove-none"]);
+    let none = open
+        .choices
+        .iter()
+        .find(|c| c.action() == "the-twelve:remove-none")
+        .unwrap();
+    assert!(
+        none.explanation
+            .contains("The Event returns no piece (local policy, #301; R 5.1.3)."),
+        "{}",
+        none.explanation
+    );
+    act(&mut session, "the-twelve:remove-none");
+    let after = session.observe();
+    assert_eq!(after.spaces, open.spaces);
+    assert_eq!(after.owner, Syndicate);
+    let report = session.reports().into_iter().last().unwrap();
+    assert_eq!(report.faction, M26);
+    let article = report
+        .articles
+        .iter()
+        .find(|a| a.title == "The Twelve")
+        .unwrap();
+    assert_eq!(
+        article.lines,
+        ["No Guerrilla was on the map, so none returned (local policy, #301; R 5.1.3)."]
+    );
+}
+
 /// Played (#301, review finding C2 on #302's merge): every faction declines the
 /// Manifesto; during its Rally Directorio returns its own three Guerrillas and pays
 /// for no space; on card 20 26July selects the shaded Event and returns its own last

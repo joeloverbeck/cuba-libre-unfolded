@@ -2417,7 +2417,9 @@ mod reader {
             same(
                 "zero result",
                 &lines,
-                &vec!["No Guerrilla was on the map, so none returned (R 5.1.3)."],
+                &vec![
+                    "No Guerrilla was on the map, so none returned (local policy, #301; R 5.1.3).",
+                ],
             )?;
             return Ok(());
         }

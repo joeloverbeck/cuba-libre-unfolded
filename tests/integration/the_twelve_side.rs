@@ -325,6 +325,90 @@ fn removing_from_the_sole_maximum_lowers_the_maximum_and_adds_a_tie() {
     );
 }
 
+/// Played (exact review of #302): as `santiago_alone`, but Directorio's Rally pays
+/// for no space, so Camagüey Province keeps 2. Santiago's 4 give quota 2. 26July
+/// returns its 2 Active there: Havana, Santiago and Camagüey Province then tie at 2,
+/// and half of 2, rounded up, is 1. A mix of two is refused, and the Event returns 1.
+#[test]
+fn returning_two_from_the_sole_maximum_lowers_the_quota() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("santiago-quota.json");
+    let mut session = open_manifesto(&path);
+    for action in [
+        "manifesto:place:santiago:guerrilla-guerrilla",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:decline",
+        "manifesto:decline",
+        "directorio:rally",
+        "paid-rally:finish",
+        "advance-card",
+        "event:shaded",
+    ] {
+        act(&mut session, action);
+    }
+    let open = session.observe();
+    assert_eq!(target_spaces(&open), [("santiago".into(), 4, 2)]);
+    const TWO: &str = "the-twelve:remove:santiago:26july-underground-2";
+    assert!(actions(&open).contains(&TWO));
+    act(&mut session, "remove");
+    let removal = session.observe();
+    let choice = removal
+        .choices
+        .iter()
+        .find(|c| c.action() == "remove:santiago:active:2")
+        .unwrap();
+    assert_eq!(
+        choice.preview.as_ref().unwrap().notes,
+        [
+            "R 1.4.1: the pieces return to 26July's Available Forces. This is not the Event's return, which is still owed.",
+            "The Event then acts on Havana, Santiago de Cuba and Camagüey Province, 2 Guerrillas each: remove 1.",
+        ]
+    );
+    act(&mut session, "remove:santiago:active:2");
+    act(&mut session, "done-removal");
+    let after = session.observe();
+    assert_eq!(
+        target_spaces(&after),
+        [
+            ("havana".into(), 2, 1),
+            ("santiago".into(), 2, 1),
+            ("camaguey-province".into(), 2, 1)
+        ]
+    );
+    assert_eq!(reason(&after, "santiago"), "Tied for most: 2 · remove 1");
+    assert_eq!(
+        actions(&after)
+            .into_iter()
+            .filter(|a| a.starts_with("the-twelve:"))
+            .collect::<Vec<_>>(),
+        [
+            "the-twelve:remove:havana:directorio-underground-1",
+            "the-twelve:remove:santiago:26july-underground-1",
+            "the-twelve:remove:camaguey-province:directorio-underground-1",
+        ]
+    );
+    let error = refused(
+        &mut session,
+        &path,
+        M26,
+        after.revision,
+        &format!("{}:{TWO}", after.revision),
+    );
+    assert_eq!(error, "Stale or unknown choice identity.");
+    let available = available_guerrillas(&after, M26);
+    act(
+        &mut session,
+        "the-twelve:remove:santiago:26july-underground-1",
+    );
+    let done = session.observe();
+    assert_eq!(
+        guerrillas_of(&done, "santiago"),
+        [(M26, State::Underground, 1)]
+    );
+    assert_eq!(available_guerrillas(&done, M26), available + 1);
+    assert_eq!(done.owner, Syndicate);
+}
+
 #[test]
 fn transfers_open_only_while_the_event_executes_and_a_pending_request_survives_restart() {
     let dir = tempfile::tempdir().unwrap();

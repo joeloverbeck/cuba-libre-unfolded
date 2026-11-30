@@ -331,7 +331,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
         }
         // With no Guerrilla on the map the Event's one choice is a row (R 5.1.3).
         None if twelve_open(view)
-            && !twelve_targets(view)
+            && !has_twelve_target(view)
             && view.removal.is_none()
             && view.transfer.is_none() =>
         {
@@ -416,7 +416,7 @@ fn twelve_open(view: &Observation) -> bool {
 }
 
 /// Whether the open Event has a space to act on: some Guerrilla is on the map.
-fn twelve_targets(view: &Observation) -> bool {
+fn has_twelve_target(view: &Observation) -> bool {
     view.the_twelve
         .as_ref()
         .is_some_and(|event| !event.targets.is_empty())
@@ -576,7 +576,7 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
                 init.join(", "),
                 t.guerrillas
             ),
-            _ => "No Guerrilla is on the map, so the Event removes none (R 5.1.3).".into(),
+            _ => "No Guerrilla is on the map, so the Event removes none (local policy, #301; R 5.1.3).".into(),
         };
         return vec![PanelLine {
             name: "twelve-map-line".into(),
