@@ -875,4 +875,17 @@ mod tests {
             ]
         );
     }
+
+    /// Havana's two-Syndicate mix (#303): a broken sentence never strands one word on
+    /// its last line, which a player reads as a fragment.
+    #[test]
+    fn a_broken_sentence_keeps_two_words_on_its_last_line() {
+        assert_eq!(
+            lines(
+                "2 Directorio stay here. Government keeps Control.",
+                STAYS_CHARS
+            ),
+            ["2 Directorio stay here. Government", "keeps Control."]
+        );
+    }
 }
