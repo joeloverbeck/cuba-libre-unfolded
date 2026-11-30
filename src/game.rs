@@ -398,8 +398,9 @@ pub struct Eligibility {
     event_started: bool,
 }
 impl Eligibility {
-    /// Syndicate's Construct on this card: Limited after Government's Operation Only
-    /// on card 18, full after its Pass or on card 20 (R 2.3.4–5).
+    /// Syndicate's Construct on this card: a Limited Operation after Government's
+    /// Operation Only on card 18; otherwise an Operation, after Government's Pass or
+    /// as 2nd Eligible on card 20 (R 2.3.4–5).
     pub(crate) fn construct_name(&self) -> &'static str {
         construct_name(self.construct_limited())
     }

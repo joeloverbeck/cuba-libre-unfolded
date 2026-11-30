@@ -41,7 +41,7 @@ Syndicate becomes 2nd Eligible and may Pass or choose a Limited Operation under 
 
 **Policy:** After Government Passes, Syndicate may finish Construct with zero payments. It records Operation Only, earns no Pass income, and keeps any side effects already committed. Syndicate becomes Ineligible and Government stays Eligible for card 19 (R 2.3.7). [Spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215)
 
-The same applies to Syndicate's Construct without a Special Activity as 2nd Eligible on card 20, after 26July's Event: Finish with zero payments records Operation Only, earns no Pass income and makes Syndicate Ineligible for card 21. Spec [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) applies the existing policy there; [#344](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/344) implements it.
+The same applies to Syndicate's Construct without a Special Activity as 2nd Eligible on card 20, after 26July's Event: Finish with zero payments records the Operation in the Operation + Special Activity box (R 2.3.4), earns no Pass income and makes Syndicate Ineligible for card 21. Spec [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) applies the existing policy there; [#344](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/344) implements it.
 
 ### Zero-space Directorio Rally on card 19
 
@@ -71,7 +71,7 @@ The same applies to Syndicate's Construct without a Special Activity as 2nd Elig
 
 ## Specified in a ticket, without a separate owner ruling
 
-The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The last two were specified in #284 and #301, each cited in its entry. The app labels all five as local policy. No owner ruling on them as rules interpretations is recorded.
+The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The last three were specified in #284, #346 and #301, each cited in its entry. The app labels all six as local policy. No owner ruling on them as rules interpretations is recorded.
 
 ### Going back from Terror
 
@@ -94,6 +94,12 @@ The first three were specified in [#61](https://github.com/joeloverbeck/cuba-lib
 ### Leaving Directorio’s paid Rally on card 19
 
 **Policy:** Before the first paid space, nonzero transfer or voluntary removal, Directorio may go back to the action choice. This also withdraws its pending request. After a committed effect, Directorio can withdraw a later request and continue Rally. The effect stands. [Rally side decisions (#284)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/284)
+
+### Profit before Construct on card 20
+
+**Rules:** R 4.1 allows a Special Activity only with an Operation executed in at least 1 space, at any one time immediately before, during or immediately after it. R 4.5.1 lets Profit accompany Construct.
+
+**Policy:** Syndicate may commit Profit before its first Construct payment only while a legal space can still be paid. Until Construct pays for one, **Finish Construct** is refused, and side decisions must keep a legal space and 5 Resources to pay for it: Syndicate's outgoing transfers and its own-piece management are limited as for Limited Construct before its payment. Leaving Profit mode before committing changes nothing. This narrows when Profit may be committed so that the Operation can always reach its required space. [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346)
 
 ### The Twelve with no Guerrilla on the map
 

@@ -3994,14 +3994,15 @@ pub(super) fn reach_the_twelve(path: &Path) {
     }
 }
 
-/// Syndicate's options as 2nd Eligible after The Twelve (#344).
+/// Syndicate's options as 2nd Eligible after The Twelve (#344), with Construct with
+/// Profit in Profit's place (#346).
 const SYNDICATE_CARD_20: [&str; 8] = [
     "syndicate:pass",
     "syndicate:rally",
     "syndicate:march",
     "syndicate:terror",
     "syndicate:construct",
-    "syndicate:profit",
+    "syndicate:construct-profit",
     "syndicate:muscle",
     "syndicate:bribe",
 ];

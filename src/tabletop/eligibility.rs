@@ -196,11 +196,16 @@ fn recorded(view: &Observation) -> Option<(Faction, Slot)> {
                 .and_then(Slot::of)
                 .map(|slot| (Faction::M26, slot))
         })
-        // Card 20: the Pass box takes Syndicate's cylinder as 2nd Eligible (R 2.3.3).
-        // Its Construct ends the card, and the track then shows the adjustment.
+        // Card 20: 26July's Event is in the result panel; Syndicate's 2nd Eligible
+        // Pass (R 2.3.3) or its Construct, recorded in the Operation and Special
+        // Activity box with or without Profit (R 2.3.4), takes its box, and stays
+        // there once the card's Eligibility is adjusted.
         .or_else(|| {
-            (eligibility.syndicate_box == Some(SequenceBox::Pass))
-                .then_some((Faction::Syndicate, Slot::Pass))
+            (view.current_card == 20)
+                .then_some(eligibility.syndicate_box)
+                .flatten()
+                .and_then(Slot::of)
+                .map(|slot| (Faction::Syndicate, slot))
         })
 }
 
@@ -339,6 +344,25 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
                     format!(" +{} ({} → {}),", resources(r.to - r.from), r.from, r.to)
                 });
             format!("Government Passed:{income} and stays Eligible for the next card.{next}")
+        }
+        (Slot::Pass, true) if occupant == Some(Faction::Syndicate) => {
+            let income = view
+                .recorded_resources
+                .iter()
+                .find(|r| r.faction == Faction::Syndicate)
+                .map_or_else(String::new, |r| {
+                    format!(" +{} ({} → {}),", resources(r.to - r.from), r.from, r.to)
+                });
+            format!("Syndicate Passed as 2nd Eligible:{income} and stays Eligible for the next card.{next}")
+        }
+        (Slot::OperationWithSpecialActivity, true) if occupant == Some(Faction::Syndicate) => {
+            let activity = view
+                .special_activity
+                .as_deref()
+                .map_or_else(|| "without a Special Activity".to_owned(), |a| format!("with {a}"));
+            format!(
+                "Syndicate executed Construct {activity}, as 2nd Eligible after 26July's Event: an Operation, with a Special Activity if desired (R 2.3.4).{next}"
+            )
         }
         (Slot::Pass, true) => {
             let gained: Vec<String> = view
@@ -686,6 +710,8 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
             "CARD 19 · RECORDED ACTIONS".into()
         } else if track.adjusted {
             format!("CARD {} · RECORDED ACTION", view.current_card)
+        } else if view.current_card == 20 && track.occupant == Some(Faction::Syndicate) {
+            "2ND ELIGIBLE · ACTION RECORDED".to_owned()
         } else {
             "1ST ELIGIBLE · ACTION RECORDED".to_owned()
         },
@@ -1132,6 +1158,74 @@ mod tests {
             assert_eq!(
                 ineligible_note(&track, 17),
                 "None on card 17: Eligibility changes after the card (R 2.3.7)."
+            );
+        }
+    }
+
+    /// Card 20 (#346, review C1): Syndicate's 2nd Eligible Pass takes the Pass box
+    /// (R 2.3.3); its Construct, with or without Profit, takes the Operation and
+    /// Special Activity box (R 2.3.4) and stays drawn there after the adjustment.
+    #[test]
+    fn card_20_draws_syndicate_s_recorded_action_in_its_box() {
+        let decision = || {
+            let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+            for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS.iter().chain(&[
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            ]) {
+                submit(&mut game, action);
+            }
+            game
+        };
+        let mut pass = decision();
+        submit(&mut pass, "syndicate:pass");
+        let seen = pass.observe();
+        let passed = track(&seen);
+        assert_eq!(
+            (passed.occupied, passed.occupant),
+            (Some(Slot::Pass), Some(Faction::Syndicate))
+        );
+        assert!(content(&seen, Slot::Pass).body.starts_with(
+            "Syndicate Passed as 2nd Eligible: +1 Resource (16 → 17), and stays Eligible"
+        ));
+        for (route, activity) in [
+            (
+                &["syndicate:construct", "construct:las-villas:place"][..],
+                "without a Special Activity",
+            ),
+            (
+                &[
+                    "syndicate:construct-profit",
+                    "construct:las-villas:place",
+                    "profit",
+                    "profit:place:havana:syndicate:underground",
+                    "profit:commit",
+                ][..],
+                "with Profit",
+            ),
+        ] {
+            let mut game = decision();
+            for action in route.iter().chain(&["end-construct"]) {
+                submit(&mut game, action);
+            }
+            let seen = game.observe();
+            let ended = track(&seen);
+            assert!(ended.adjusted);
+            assert_eq!(
+                (ended.occupied, ended.occupant),
+                (
+                    Some(Slot::OperationWithSpecialActivity),
+                    Some(Faction::Syndicate)
+                ),
+                "{activity}"
+            );
+            let tag = content(&seen, Slot::OperationWithSpecialActivity);
+            assert!(tag.occupied);
+            assert!(
+                tag.body
+                    .starts_with(&format!("Syndicate executed Construct {activity}")),
+                "{}",
+                tag.body
             );
         }
     }

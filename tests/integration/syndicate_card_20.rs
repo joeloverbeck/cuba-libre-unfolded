@@ -80,7 +80,7 @@ fn syndicate_may_pass_or_construct_and_the_rest_is_for_inspection() {
             ("syndicate:march", false),
             ("syndicate:terror", false),
             ("syndicate:construct", true),
-            ("syndicate:profit", false),
+            ("syndicate:construct-profit", true),
             ("syndicate:muscle", false),
             ("syndicate:bribe", false),
         ]
@@ -102,17 +102,17 @@ fn syndicate_may_pass_or_construct_and_the_rest_is_for_inspection() {
         pass.explanation
     );
 
-    // Profit is refused as not supported, and a wrong seat, a stale or an unknown
+    // Muscle is refused as not supported, and a wrong seat, a stale or an unknown
     // identity changes nothing.
     let at = decision.revision;
-    let profit = refused(
+    let muscle = refused(
         &mut session,
         &path,
         Syndicate,
         at,
-        &format!("{at}:syndicate:profit"),
+        &format!("{at}:syndicate:muscle"),
     );
-    assert!(profit.contains("inspection only"), "{profit}");
+    assert!(muscle.contains("inspection only"), "{muscle}");
     refused(
         &mut session,
         &path,
@@ -360,7 +360,10 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
         finish.explanation
     );
     let preview = finish.preview.clone().unwrap();
-    assert_eq!(preview.records, Some(SequenceBox::OperationOnly));
+    assert_eq!(
+        preview.records,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
     assert!(
         preview
             .notes
@@ -383,7 +386,7 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
     assert_eq!(ended.eligible, [true, false, true, false]);
     assert_eq!(
         ended.eligibility.syndicate_box,
-        Some(SequenceBox::OperationOnly)
+        Some(SequenceBox::OperationWithSpecialActivity)
     );
     assert_eq!((ended.current_card, ended.preview_card), (20, 21));
     assert_eq!(ended.executing, None);
@@ -429,7 +432,7 @@ fn construct_may_finish_with_no_space_under_the_zero_space_policy() {
     let mut session = syndicate_decision(&path);
     act(&mut session, "syndicate:construct");
     let open = session.observe();
-    // No Back: Operation Only has no going back to the action choice.
+    // No Back: this Operation has no going back to the action choice.
     assert!(open.choices.iter().all(|c| c.action() != "back-to-choice"));
     let finish = choice(&open, "end-construct");
     assert!(finish.supported);
@@ -485,4 +488,139 @@ fn a_resource_transfer_funds_a_fourth_space_and_the_giver_decides() {
     assert_eq!(ended.resources[Syndicate.index()], 0);
     assert_eq!(ended.construct_paid.len(), 4);
     assert_eq!(ended.eligible, [true, false, true, false]);
+}
+
+/// Construct with Profit on the played route (#346): Las Villas (16 → 11), then Profit
+/// places Syndicate's Cash under its Guerrilla in Havana, the one space where it can.
+/// Restarts in Profit mode and after the commit resume exactly, refusals change
+/// neither the match nor its save, and the card ends as without a Special Activity.
+#[test]
+fn construct_with_profit_places_cash_in_havana_and_restarts_exactly() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profit.json");
+    let mut session = syndicate_decision(&path);
+    act(&mut session, "syndicate:construct-profit");
+    let open = session.observe();
+    assert_eq!(open.executing, Some(Syndicate));
+    assert!(choice(&open, "profit").supported);
+    act(&mut session, "construct:las-villas:place");
+    assert_eq!(session.observe().resources[Syndicate.index()], 11);
+    act(&mut session, "profit");
+    let mode = session.observe();
+    let profit = mode.profit.as_ref().unwrap();
+    assert!(profit.mode && !profit.committed);
+    assert_eq!(profit.reach, ["havana"]);
+    // Only Profit's decisions are offered in Profit mode: Construct is paused.
+    assert!(
+        mode.choices
+            .iter()
+            .all(|c| c.action().starts_with("profit:"))
+    );
+    let mut holders: Vec<&str> = mode
+        .choices
+        .iter()
+        .filter(|c| c.space() == Some("havana"))
+        .map(|c| c.label.as_str())
+        .collect();
+    holders.sort_unstable();
+    assert_eq!(
+        holders,
+        [
+            "Directorio Guerrilla · Underground",
+            "Government Police",
+            "Government Troops",
+            "Syndicate Guerrilla · Underground",
+        ]
+    );
+    // A restart in Profit mode resumes it.
+    drop(session);
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), mode);
+
+    act(&mut session, "profit:place:havana:syndicate:underground");
+    let selected = session.observe();
+    assert_eq!(selected.cash_available, 4);
+    let at = selected.revision;
+    // A wrong seat, a stale revision and a piece not in Havana change nothing.
+    refused(
+        &mut session,
+        &path,
+        Government,
+        at,
+        &format!("{at}:profit:commit"),
+    );
+    refused(
+        &mut session,
+        &path,
+        Syndicate,
+        at - 1,
+        &format!("{}:profit:commit", at - 1),
+    );
+    refused(
+        &mut session,
+        &path,
+        Syndicate,
+        at,
+        &format!("{at}:profit:place:havana:26july:underground"),
+    );
+    drop(session);
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), selected);
+
+    let commit = act(&mut session, "profit:commit");
+    let placed = session.observe();
+    assert_eq!(placed.cash_available, 3);
+    assert_eq!(
+        cuba_libre_unfolded::HeldCash::on(&placed.spaces)
+            .iter()
+            .map(|h| (h.space.as_str(), h.owner, h.kind, h.cash))
+            .collect::<Vec<_>>(),
+        [("havana", Syndicate, Kind::Guerrilla, 1)]
+    );
+    assert_eq!(placed.special_activity.as_deref(), Some("Profit"));
+    assert!(placed.choices.iter().all(|c| c.action() != "profit"));
+    refused(
+        &mut session,
+        &path,
+        commit.owner,
+        commit.revision,
+        &commit.id,
+    );
+    let report = session.reports().into_iter().last().unwrap();
+    let profit = report
+        .articles
+        .iter()
+        .find(|a| a.title == "Profit")
+        .unwrap();
+    assert_eq!(
+        profit.lines,
+        [
+            "Havana: 1 Cash placed under Syndicate's Guerrilla. Syndicate owns it.",
+            "Cash Available 4 → 3."
+        ]
+    );
+    drop(session);
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), placed);
+
+    let pre_finish = std::fs::read(&path).unwrap();
+    act(&mut session, "end-construct");
+    let ended = session.observe();
+    assert!(ended.choices.is_empty());
+    assert_eq!(ended.eligible, [true, false, true, false]);
+    assert_eq!(
+        ended.eligibility.syndicate_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    assert_eq!(ended.cash_available, 3);
+    let report = session.reports().into_iter().last().unwrap();
+    assert_eq!(report.recorded, Some("Operation with Special Activity"));
+    drop(session);
+    let resumed = Session::open(&path, None).unwrap();
+    assert_eq!(resumed.observe(), ended);
+    drop(resumed);
+    let recovered = dir.path().join("recovered.json");
+    let recovery = Session::open(&recovered, Some(&path)).unwrap();
+    assert_eq!(std::fs::read(&recovered).unwrap(), pre_finish);
+    drop(recovery);
 }

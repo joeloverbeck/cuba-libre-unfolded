@@ -59,6 +59,10 @@ pub struct Report {
     pub role: &'static str,
     /// The Sequence of Play box the action is recorded in, once it is.
     pub recorded: Option<&'static str>,
+    /// Construct's name on this card, from the rules state: "Limited Construct" after
+    /// Government's Operation Only on card 18, otherwise "Construct" (R 2.3.4–5).
+    #[serde(skip)]
+    pub construct: &'static str,
     /// The revision it starts after, where the previous report ended.
     pub from_revision: u64,
     pub to_revision: u64,
@@ -538,6 +542,7 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
             "2nd Eligible"
         },
         recorded: recorded(last, faction),
+        construct: first.eligibility.construct_name(),
         from_revision: first.revision,
         to_revision: last.revision,
         continues,

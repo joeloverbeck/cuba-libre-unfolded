@@ -709,7 +709,17 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
             {
                 "Choose another space or finish Construct.".into()
             } else {
-                "Finish to record Operation Only.".into()
+                // The finish choice states the box the authority records.
+                view.choices
+                    .iter()
+                    .find(|c| c.action() == "end-construct")
+                    .and_then(|c| c.explanation.split_once(" after paying"))
+                    .map_or_else(
+                        || "Finish to record the Operation.".to_owned(),
+                        |(record, _)| {
+                            format!("Finish to {}.", record.replacen("Record", "record", 1))
+                        },
+                    )
             }
         } else {
             "One space paid. Finish to record the Limited Operation.".into()
@@ -800,7 +810,8 @@ fn twelve_second_subtitle(view: &Observation) -> String {
         let operation = if view.profit.is_some() {
             "Operation with a Special Activity"
         } else {
-            "Operation Only"
+            // Recorded in the Operation and Special Activity box either way (R 2.3.4).
+            "Operation without a Special Activity"
         };
         return format!(
             "2nd Eligible · {operation} (R 2.3.4)\n{syndicate} · Construct costs {} per space (R 3.3.5)",

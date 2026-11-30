@@ -445,18 +445,27 @@ impl Game {
     }
 
     pub(super) fn operation_only_construct_choice(&self) -> Choice {
+        if self.current_card == 20 {
+            // After the 1st Eligible's Event, the 2nd Eligible's Operation takes the
+            // Operation and Special Activity box, a Special Activity if desired (R 2.3.4).
+            return self.offer(
+                OPERATION_ONLY, "Construct · without a Special Activity", true,
+                "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, with no Special Activity. As 2nd Eligible after 26July's Event, it is recorded in the Operation and Special Activity box (R 2.3.4, 3.3.5).",
+            );
+        }
         self.offer(
             OPERATION_ONLY, "Construct · Operation Only", true,
             "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino. No Special Activity (R 2.3.4, 3.3.5).",
         )
     }
 
-    /// Card 18's 1st Eligible Construct, after Government's Pass, and card 20's 2nd
-    /// Eligible Construct after 26July's Event are Operation Only (R 2.3.4).
+    /// Card 18's 1st Eligible Construct, after Government's Pass, is Operation Only.
+    /// Card 20's 2nd Eligible Construct after 26July's Event takes the Operation and
+    /// Special Activity box, with or without Profit (R 2.3.4).
     pub(super) fn construct_box(&self) -> SequenceBox {
-        if self.profit_committed() {
+        if self.current_card == 20 {
             SequenceBox::OperationWithSpecialActivity
-        } else if self.current_card == 20 || self.government_pass_from.is_some() {
+        } else if self.government_pass_from.is_some() {
             SequenceBox::OperationOnly
         } else {
             SequenceBox::LimitedOperation
@@ -603,6 +612,7 @@ impl Game {
         let paid = self.construct_paid();
         let limited = self.construct_box() == SequenceBox::LimitedOperation;
         let next = self.current_card + 1;
+        let record = self.construct_box().name();
         let explanation = match (limited, paid.last()) {
             (false, None) if self.profit_committed() => format!(
                 "Profit needs Construct in at least one space: pay for a space on the map first (R 4.1). {OWED_POLICY}"
@@ -611,17 +621,17 @@ impl Game {
                 let count = paid.len();
                 let unit = if count == 1 { "space" } else { "spaces" };
                 format!(
-                    "Record Operation with a Special Activity after paying in {count} {unit} and using Profit. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7)."
+                    "Record {record} after paying in {count} {unit} and using Profit. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7)."
                 )
             }
             (false, None) => format!(
-                "Record Operation Only. {EMPTY_FINISH_POLICY} Syndicate becomes Ineligible for card {next} (R 2.3.7)."
+                "Record {record}. {EMPTY_FINISH_POLICY} Syndicate becomes Ineligible for card {next} (R 2.3.7)."
             ),
             (false, Some(_)) => {
                 let count = paid.len();
                 let unit = if count == 1 { "space" } else { "spaces" };
                 format!(
-                    "Record Operation Only after paying in {count} {unit}. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7)."
+                    "Record {record} after paying in {count} {unit}. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7)."
                 )
             }
             (true, Some(result)) => {

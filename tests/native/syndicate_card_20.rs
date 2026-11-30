@@ -89,15 +89,22 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
         .filter(|c| c["supported"] == true)
         .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
         .collect();
-    assert_eq!(supported, ["syndicate:pass", "syndicate:construct"]);
-    // Profit is pinned for inspection and cannot commit.
-    app.activate("option:syndicate:profit", at);
-    let profit = app.observe();
     assert_eq!(
-        choice_part(&profit, "choice-commit-label")["text"],
+        supported,
+        [
+            "syndicate:pass",
+            "syndicate:construct",
+            "syndicate:construct-profit"
+        ]
+    );
+    // Muscle is pinned for inspection and cannot commit.
+    app.activate("option:syndicate:muscle", at);
+    let muscle = app.observe();
+    assert_eq!(
+        choice_part(&muscle, "choice-commit-label")["text"],
         "Inspection only"
     );
-    assert_eq!(profit["observation"], decision["observation"]);
+    assert_eq!(muscle["observation"], decision["observation"]);
     app.capture("syndicate-decision");
 
     // Construct, by pointer: the six spaces are highlighted and the others explained.
@@ -110,7 +117,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     );
     assert_eq!(
         choice_part(&open, "choice-subtitle")["text"],
-        "2nd Eligible · Operation Only (R 2.3.4)\n16 Resources · Construct costs 5 per space (R 3.3.5)"
+        "2nd Eligible · Operation without a Special Activity (R 2.3.4)\n16 Resources · Construct costs 5 per space (R 3.3.5)"
     );
     let mut highlighted = selectable(&open);
     highlighted.sort();
@@ -217,7 +224,10 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert_eq!(after["preview_card"], 21);
     assert_eq!(after["cards"]["preview"]["title"], "Fangio");
     assert_eq!(after["eligible"], json!([true, false, true, false]));
-    assert_eq!(after["eligibility"]["syndicate_box"], "OperationOnly");
+    assert_eq!(
+        after["eligibility"]["syndicate_box"],
+        "OperationWithSpecialActivity"
+    );
     assert_eq!(after["choices"], json!([]));
     assert_eq!(after["resources"][3], 6);
     assert_eq!(casinos(&ended, "havana"), (1, 1));
@@ -242,7 +252,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     }
     let (_, told) = app.ask(&["observe", &syndicate]);
     let report = told["view"]["results"].as_array().unwrap().last().unwrap();
-    assert_eq!(report["recorded"], "Operation Only");
+    assert_eq!(report["recorded"], "Operation with Special Activity");
     assert_eq!(report["role"], "2nd Eligible");
     assert_eq!(report["complete"], true);
     let seats = ended["table"]["seat_cards"].to_string();
