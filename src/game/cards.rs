@@ -452,6 +452,19 @@ impl Game {
         let eligibility = self.eligibility();
         let second = eligibility.second;
         if self.current_card() == 20 {
+            let faction = eligibility.first;
+            if self.the_twelve_resolved() {
+                return EventStatus::Resolved {
+                    faction,
+                    text: EventText::Shaded,
+                };
+            }
+            if self.the_twelve_open() {
+                return EventStatus::InProgress {
+                    faction,
+                    text: EventText::Shaded,
+                };
+            }
             return EventStatus::Open {
                 faction: eligibility.first,
                 role: Role::First,

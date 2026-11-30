@@ -165,6 +165,10 @@ fn taken(kidnap: &Kidnap) -> String {
     )
 }
 
+/// The Twelve's zero result, a local policy (`docs/local-rule-policies.md`).
+const NO_GUERRILLA: &str =
+    "No Guerrilla was on the map, so none returned (local policy, #301; R 5.1.3).";
+
 /// What happened. The Pass, the grant of the Rally and a pending request are in
 /// the summary alone.
 pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<Article> {
@@ -184,6 +188,26 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                         placement.faction.name(),
                         placement.piece_description()
                     )],
+                )),
+                Item::TwelveReturn { space: None, .. } => {
+                    Some(article("The Twelve", vec![NO_GUERRILLA.into()]))
+                }
+                Item::TwelveReturn {
+                    space: Some(space),
+                    groups,
+                } => Some(article(
+                    format!("The Twelve in {space}"),
+                    groups
+                        .iter()
+                        .map(|group| {
+                            format!(
+                                "{}: {} {} to Available Forces.",
+                                group.faction.name(),
+                                pieces(group),
+                                verb(group.count, "returns", "return")
+                            )
+                        })
+                        .collect(),
                 )),
                 Item::WentBack { request } => Some(article(
                     "Back to the action choice",

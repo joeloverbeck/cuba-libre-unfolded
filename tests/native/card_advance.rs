@@ -2505,7 +2505,11 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
         .iter()
         .find(|part| part["part"] == "seat-strip-hint")
         .unwrap();
-    assert_eq!(hint["text"], "Hover or focus an option for its briefing.");
+    // 26July's agent now has the shaded Event to choose (#300).
+    assert_eq!(
+        hint["text"],
+        "Hover an option for its briefing. Only 26July's seat can choose."
+    );
     let after = &landed["observation"];
     assert_eq!(after["revision"], revision + 1);
     for field in ["spaces", "available", "resources", "standings"] {
@@ -2546,7 +2550,7 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     let (_, seen) = app.ask(&["observe", &player]);
     let held = &seen["view"];
     assert_eq!(held["decision"]["faction"], "M26");
-    assert_eq!(held["decision"]["stands"], "build-ends");
+    assert_eq!(held["decision"]["stands"], "open");
     assert_eq!(held["results"], waiting["results"]);
     assert_eq!(held["factions"], waiting["factions"]);
     assert_eq!(held["proclamations"]["can_publish"], true);
@@ -2554,7 +2558,11 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     assert_eq!(held["state"]["preview_card"]["title"], "Fangio");
     assert!(held["state"].get("draw_deck").is_none());
     let offers = held["choices"].as_array().unwrap();
-    assert!(offers.iter().all(|offer| offer["supported"] == false));
+    // Only the shaded Event is played on card 20 (#300); the rest stay inspection only.
+    for offer in offers {
+        let shaded = offer["id"] == format!("{}:event:shaded", revision + 1);
+        assert_eq!(offer["supported"], shaded, "{offer}");
+    }
     let reason = |action: &str| {
         offers
             .iter()
@@ -2570,12 +2578,10 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     assert!(reason("rally:infiltrate").contains("Rally can place or turn a Guerrilla Underground"));
     let (_, witness) = app.ask(&["observe", &syndicate]);
     assert_eq!(witness["view"]["choices"], json!([]));
-    assert_eq!(
-        witness["view"]["decision"]["note"],
-        "26July is 1st Eligible. This build stops at that faction's decision."
-    );
+    assert_eq!(witness["view"]["decision"]["note"], "26July decides.");
     let advanced = app.save_bytes();
-    app.decide(&player, "event:shaded", "refused");
+    // A held seat cannot submit for another faction.
+    app.decide(&syndicate, "event:shaded", "refused");
     for at in [revision, revision + 1] {
         app.request(
             json!({"op":"activate","revision":at,"choice":format!("{at}:advance-card")}),
@@ -3932,4 +3938,927 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
         "rally-excluded-after-last-payment",
     );
     app.quit();
+}
+
+/// The played Havana tie on card 20 (#300), reached by the same checked decisions the
+/// table makes: the Manifesto's Directorio Base and Guerrilla in Camagüey Province and
+/// Syndicate's two Guerrillas in Havana, then two recruited in the province.
+fn reach_the_twelve(path: &Path) {
+    reach_manifesto_after_two_passes(path);
+    let mut session = Session::open(path, None).unwrap();
+    for action in [
+        "m26:event",
+        "manifesto:decline",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:place:havana:guerrilla-guerrilla",
+        "manifesto:decline",
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "advance-card",
+    ] {
+        let seen = session.observe();
+        let id = format!("{}:{action}", seen.revision);
+        let owner = seen
+            .choices
+            .iter()
+            .find(|c| c.id == id)
+            .map_or(seen.owner, |c| c.owner);
+        session.submit(owner, seen.revision, &id).unwrap();
+    }
+}
+
+fn twelve_card(view: &Value) -> &Value {
+    &view["table"]["popover"]["card"]
+}
+
+/// Map A's callouts (#303): each tied target carries "<space>   ·   <count>", the one
+/// whose popover is open in the selected style, 37 units high, two display pixels per
+/// unit at 3840 × 2160, ±2. Havana's is the export's 132 units. The export sizes each
+/// box by hand, so Camagüey Province's takes its words' width in the export (397
+/// pixels of ink) with Havana's insets (64 pixels around its 200), 461 pixels.
+fn assert_twelve_callouts(view: &Value, selected: Option<&str>) {
+    let callouts = view["table"]["twelve_callouts"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no callouts: {}", view["table"]["twelve_callouts"]));
+    assert_eq!(callouts.len(), 2, "{callouts:?}");
+    for (space, text, width) in [
+        ("havana", "Havana   ·   4", 264.),
+        ("camaguey-province", "Camagüey Province   ·   4", 461.),
+    ] {
+        let callout = callouts
+            .iter()
+            .find(|c| c["space"] == space)
+            .unwrap_or_else(|| panic!("no {space} callout: {callouts:?}"));
+        assert_eq!(callout["text"], text);
+        assert_eq!(callout["selected"], selected == Some(space), "{callout}");
+        let [left, top, right, bottom] = rect_of(&callout["bounds"]);
+        assert!(
+            (bottom - top - 74.).abs() <= 2. && (right - left - width).abs() <= 2.,
+            "{callout} is not {width} × 74"
+        );
+    }
+}
+
+/// The callouts of `spaces` as drawn (#303): the selected one ink with paper words, the
+/// other paper inside a one-unit ink rule with ink words. An open popover may cover a
+/// callout: the table keeps its usual popover place, Map A's being placement context.
+fn assert_twelve_callouts_drawn(app: &Native, capture: &str, view: &Value, spaces: &[&str]) {
+    let frame = image::open(app.root.join(format!("{capture}.png")))
+        .unwrap()
+        .to_rgb8();
+    let near = |x: f64, y: f64, rgb: [u8; 3]| {
+        frame
+            .get_pixel(x.round() as u32, y.round() as u32)
+            .0
+            .iter()
+            .zip(rgb)
+            .all(|(drawn, authored)| drawn.abs_diff(authored) <= 12)
+    };
+    const INK: [u8; 3] = [33, 50, 57];
+    const PAPER: [u8; 3] = [248, 244, 232];
+    let callouts = view["table"]["twelve_callouts"].as_array().unwrap();
+    for callout in callouts
+        .iter()
+        .filter(|c| spaces.iter().any(|s| c["space"] == *s))
+    {
+        let [left, top, _, bottom] = rect_of(&callout["bounds"]);
+        let middle = (top + bottom) / 2.;
+        let fill = if callout["selected"] == true {
+            INK
+        } else {
+            PAPER
+        };
+        // UI layout snaps the rule to whole pixels, up to two from the reported edge.
+        assert!(
+            (0..4).any(|dx| near(left + f64::from(dx), middle, INK)),
+            "{callout}: no ink rule"
+        );
+        assert!(near(left + 8., middle, fill), "{callout}: fill");
+    }
+}
+
+/// Design A's drawn frame (#303): frame "Havana A" has a one-unit ink outer rule
+/// (`#213239`), two display pixels at 3840 × 2160, inside its edges below the heading
+/// band, and the title, quota value, stepper, value and button glyphs fall where the
+/// export draws them, ±2.
+fn assert_twelve_frame_drawn(app: &Native, capture: &str, [left, top, right, bottom]: [f64; 4]) {
+    let frame = image::open(app.root.join(format!("{capture}.png")))
+        .unwrap()
+        .to_rgb8();
+    let (left, top) = (left.round() as u32, top.round() as u32);
+    let (right, bottom) = (right.round() as u32, bottom.round() as u32);
+    let ink = |x: u32, y: u32| {
+        frame
+            .get_pixel(x, y)
+            .0
+            .iter()
+            .zip([33, 50, 57])
+            .all(|(drawn, authored)| drawn.abs_diff(authored) <= 12)
+    };
+    let middle = top + 600;
+    let mut missing = vec![];
+    for (edge, x, y) in [
+        ("left", left, middle),
+        ("left", left + 1, middle),
+        ("right", right - 1, middle),
+        ("right", right - 2, middle),
+        ("bottom", left + 400, bottom - 1),
+        ("bottom", left + 400, bottom - 2),
+    ] {
+        if !ink(x, y) {
+            missing.push(format!("the {edge} outer rule at ({x}, {y})"));
+        }
+    }
+    // Glyph extents, from the export at the owner's display (the split, one of each):
+    // each part's pixels whose luma differs from its region's top-left pixel by more
+    // than 40, relative to the card, within the two-display-pixel tolerance.
+    let luma =
+        |p: [u8; 3]| (299 * u32::from(p[0]) + 587 * u32::from(p[1]) + 114 * u32::from(p[2])) / 1000;
+    let glyphs = |[x, y, w, h]: [u32; 4]| {
+        let ground = luma(frame.get_pixel(left + x, top + y).0);
+        let mut found: Option<[u32; 4]> = None;
+        for py in y..y + h {
+            for px in x..x + w {
+                if luma(frame.get_pixel(left + px, top + py).0).abs_diff(ground) > 40 {
+                    found = Some(found.map_or([px, py, px + 1, py + 1], |[a, b, c, d]| {
+                        [a.min(px), b.min(py), c.max(px + 1), d.max(py + 1)]
+                    }));
+                }
+            }
+        }
+        found
+    };
+    for (part, region, exported) in [
+        ("title", [30, 100, 600, 100], [44, 139, 304, 189]),
+        ("quota value", [650, 295, 260, 80], [726, 320, 879, 350]),
+        ("Directorio −", [592, 524, 60, 56], [608, 548, 624, 552]),
+        ("Directorio value", [662, 520, 88, 64], [689, 534, 707, 564]),
+        ("Directorio +", [760, 524, 60, 56], [775, 541, 792, 558]),
+        ("Syndicate value", [662, 654, 88, 64], [689, 668, 707, 698]),
+        ("Back", [44, 1034, 180, 64], [96, 1052, 168, 1078]),
+        ("Remove", [252, 1034, 660, 64], [426, 1052, 726, 1078]),
+    ] {
+        let drawn = glyphs(region);
+        let close = drawn.is_some_and(|d| d.iter().zip(exported).all(|(a, b)| a.abs_diff(b) <= 2));
+        if !close {
+            missing.push(format!("{part}'s glyphs at {drawn:?}, not {exported:?}"));
+        }
+    }
+    assert!(missing.is_empty(), "design A's frame differs: {missing:?}");
+}
+
+fn havana_guerrillas(view: &Value) -> Vec<(String, String, u64)> {
+    view["observation"]["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|space| space["id"] == "havana")
+        .unwrap()["pieces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|piece| piece["kind"] == "Guerrilla")
+        .map(|piece| {
+            (
+                piece["faction"].as_str().unwrap().to_owned(),
+                piece["state"].as_str().unwrap().to_owned(),
+                piece["count"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; The Twelve's Havana tie in design A at 4K"]
+fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
+    use super::construct::choose_row;
+    use super::map_keys::{press, tab_to};
+    use super::space_reason::hover;
+
+    const HAVANA: &str = "space:havana";
+    const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
+    const TWO: &str = "the-twelve:remove:havana:directorio-underground-2";
+    const TWO_SYNDICATE: &str = "the-twelve:remove:havana:syndicate-underground-2";
+    const DIRECTORIO_MINUS: &str = "popover:group:directorio-underground:minus";
+    const DIRECTORIO_PLUS: &str = "popover:group:directorio-underground:plus";
+    const SYNDICATE_MINUS: &str = "popover:group:syndicate-underground:minus";
+    const SYNDICATE_PLUS: &str = "popover:group:syndicate-underground:plus";
+
+    /// Steps the open popover's quantities by the keyboard and checks the mix reached.
+    fn keyed(app: &mut Native, at: u64, steps: &[&str], mix: &str) -> Value {
+        for control in steps {
+            tab_to(app, control);
+            press(app, "Enter", control);
+        }
+        let seen = app.observe();
+        assert_eq!(
+            twelve_card(&seen)["rows"][0]["choice"],
+            format!("{at}:{mix}"),
+            "{steps:?}"
+        );
+        seen
+    }
+
+    let mut app = available_forces::unlaunched("the-twelve-tie-", "issue-300");
+    reach_the_twelve(&app.save);
+    app.launch_size("3840x2160");
+    let landed = app.settle();
+    assert_eq!(landed["observation"]["current_card"], 20);
+    choose_row(&mut app, "event:shaded");
+    let open = app.settle();
+    let at = open["observation"]["revision"].as_u64().unwrap();
+    assert_eq!(open["observation"]["owner"], "M26");
+    assert_eq!(open["observation"]["executing"], "M26");
+    assert_twelve_callouts(&open, None);
+    app.capture("the-twelve-callouts");
+    assert_twelve_callouts_drawn(
+        &app,
+        "the-twelve-callouts",
+        &open,
+        &["havana", "camaguey-province"],
+    );
+    assert_eq!(
+        choice_part(&open, "twelve-map-line")["text"],
+        "Havana and Camagüey Province are tied at 4 Guerrillas. Choose one on the map."
+    );
+    let targets = &open["observation"]["the_twelve"]["targets"];
+    assert_eq!(targets.as_array().unwrap().len(), 2);
+    assert_eq!(targets[0]["space"], "havana");
+    assert_eq!(targets[1]["space"], "camaguey-province");
+    assert!(
+        targets
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["guerrillas"] == 4 && t["quota"] == 2)
+    );
+    for (space, state, reason) in [
+        ("havana", "selectable", "Tied for most: 4 · remove 2"),
+        (
+            "camaguey-province",
+            "selectable",
+            "Tied for most: 4 · remove 2",
+        ),
+        ("santiago", "not-involved", "2 Guerrillas · fewer than 4"),
+    ] {
+        hover(
+            &mut app,
+            space,
+            state,
+            Some(reason),
+            &format!("twelve-{space}-hover"),
+        );
+    }
+    // The open Event is saved: a restart offers the same decision.
+    let opened = app.save_bytes();
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], open["observation"]);
+    assert_eq!(app.save_bytes(), opened);
+
+    // Pointer: an empty selection cannot commit; one of each previews the split.
+    app.activate(HAVANA, at);
+    let empty = app.observe();
+    let card = twelve_card(&empty);
+    assert_eq!(card["kind"], "the-twelve", "{card}");
+    assert_eq!(card["twelve"]["quota"], 2);
+    assert_eq!(card["twelve"]["tied_with"], json!(["Camagüey Province"]));
+    assert_eq!(card["twelve"]["selected"], 0);
+    assert!(card["rows"][0]["choice"].is_null());
+    app.activate("popover:commit", at);
+    let refused = app.observe();
+    assert_eq!(
+        refused["table"]["notice"],
+        "Select 2 Guerrillas to return: 0 of 2 selected."
+    );
+    assert_eq!(refused["observation"], open["observation"]);
+    app.activate(DIRECTORIO_PLUS, at);
+    app.activate(SYNDICATE_PLUS, at);
+    let split = app.observe();
+    // The refusal described the empty selection: a step puts its slip away, so the
+    // complete selection is not shown beside "0 of 2 selected" (#301).
+    assert_eq!(split["table"]["slip"]["shown"], false);
+    assert_eq!(
+        split["table"]["notice"],
+        "Select 2 Guerrillas to return: 0 of 2 selected."
+    );
+    let card = twelve_card(&split);
+    assert_eq!(card["rows"][0]["choice"], format!("{at}:{SPLIT}"));
+    assert_eq!(
+        card["twelve"]["leaves"],
+        "1 Directorio and 1 Syndicate go to Available."
+    );
+    assert_eq!(
+        card["twelve"]["stays"],
+        "1 of each stays here. Government keeps Control."
+    );
+    let [left, top, right, bottom] = rect_of(&split["table"]["popover"]["bounds"]);
+    for (actual, expected) in [(right - left, 956.), (bottom - top, 1132.)] {
+        assert!((actual - expected).abs() <= 2., "{actual} {expected}");
+    }
+    let remove = rally_popover_part(&split, "popover-commit");
+    for (actual, expected) in [
+        (remove[0] - left, 248.),
+        (remove[1] - top, 1030.),
+        (remove[2] - remove[0], 668.),
+        (remove[3] - remove[1], 72.),
+    ] {
+        assert!((actual - expected).abs() <= 2., "{actual} {expected}");
+    }
+    assert_twelve_callouts(&split, Some("havana"));
+    app.capture("the-twelve-havana-split");
+    assert_twelve_callouts_drawn(&app, "the-twelve-havana-split", &split, &["havana"]);
+    assert_twelve_frame_drawn(&app, "the-twelve-havana-split", [left, top, right, bottom]);
+    // The quota is full: no group can rise.
+    app.activate(DIRECTORIO_PLUS, at);
+    let full = app.observe();
+    assert_eq!(
+        full["table"]["notice"],
+        "2 of 2 already selected. Lower another group first."
+    );
+    assert_eq!(twelve_card(&full)["twelve"]["selected"], 2);
+    app.activate("popover:group:syndicate-underground:minus", at);
+    app.activate(DIRECTORIO_PLUS, at);
+    let two = app.observe();
+    assert_eq!(
+        twelve_card(&two)["rows"][0]["choice"],
+        format!("{at}:{TWO}")
+    );
+    assert_eq!(
+        twelve_card(&two)["twelve"]["leaves"],
+        "2 Directorio go to Available."
+    );
+    assert_eq!(
+        twelve_card(&two)["twelve"]["stays"],
+        "2 Syndicate stay here. Government keeps Control."
+    );
+    app.capture("the-twelve-havana-two-directorio");
+    // And the third mix, two Syndicate.
+    for control in [
+        DIRECTORIO_MINUS,
+        DIRECTORIO_MINUS,
+        SYNDICATE_PLUS,
+        SYNDICATE_PLUS,
+    ] {
+        app.activate(control, at);
+    }
+    let two_syndicate = app.observe();
+    let card = twelve_card(&two_syndicate);
+    assert_eq!(card["rows"][0]["choice"], format!("{at}:{TWO_SYNDICATE}"));
+    assert_eq!(card["twelve"]["leaves"], "2 Syndicate go to Available.");
+    assert_eq!(
+        card["twelve"]["stays"],
+        "2 Directorio stay here. Government keeps Control."
+    );
+    app.capture("the-twelve-havana-two-syndicate");
+    // Back discards the selection and decides nothing.
+    app.activate("popover:back", at);
+    let back = app.observe();
+    assert!(back["table"]["popover"].is_null());
+    assert_eq!(back["observation"], open["observation"]);
+    assert_eq!(app.save_bytes(), opened);
+
+    // The held faction choices offer the same mixes; a wrong seat, an incomplete mix
+    // and a mix from a space below the maximum are refused without effect.
+    let player = app.seat_agent("F2", "26july");
+    let syndicate = app.seat_agent("F4", "syndicate");
+    let (_, seen) = app.ask(&["observe", &player]);
+    let view = &seen["view"];
+    assert_eq!(view["decision"]["stands"], "open");
+    assert_eq!(view["decision"]["yours"], true);
+    assert_eq!(
+        view["state"]["the_twelve"],
+        open["observation"]["the_twelve"]
+    );
+    let offered: Vec<&str> = view["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
+        .collect();
+    assert_eq!(
+        offered,
+        [
+            TWO,
+            SPLIT,
+            "the-twelve:remove:havana:syndicate-underground-2",
+            "the-twelve:remove:camaguey-province:directorio-underground-2",
+            // 26July's side decisions while it executes the Event (#302).
+            "transfer",
+            "remove",
+        ]
+    );
+    app.decide(&syndicate, SPLIT, "refused");
+    app.decide(
+        &player,
+        "the-twelve:remove:havana:directorio-underground-1",
+        "refused",
+    );
+    app.decide(
+        &player,
+        "the-twelve:remove:santiago:26july-active-1",
+        "refused",
+    );
+    assert_eq!(app.observe()["observation"], open["observation"]);
+    assert_eq!(app.save_bytes(), opened);
+    let back = app.revision();
+    app.activate("seat:26july:take-back", back);
+
+    // Keyboard: the same space and all three mixes. The split is previewed again and
+    // changed to two Directorio, and Remove commits that selection without Back.
+    tab_to(&mut app, HAVANA);
+    press(&mut app, "Enter", HAVANA);
+    assert_eq!(twelve_card(&app.observe())["twelve"]["selected"], 0);
+    keyed(&mut app, at, &[DIRECTORIO_PLUS, SYNDICATE_PLUS], SPLIT);
+    keyed(
+        &mut app,
+        at,
+        &[DIRECTORIO_MINUS, SYNDICATE_PLUS],
+        TWO_SYNDICATE,
+    );
+    keyed(&mut app, at, &[SYNDICATE_MINUS, DIRECTORIO_PLUS], SPLIT);
+    let changed = keyed(&mut app, at, &[SYNDICATE_MINUS, DIRECTORIO_PLUS], TWO);
+    assert_eq!(
+        twelve_card(&changed)["twelve"]["stays"],
+        "2 Syndicate stay here. Government keeps Control."
+    );
+    tab_to(&mut app, "popover:commit");
+    press(&mut app, "Enter", "popover:commit");
+    let mut done = app.settle();
+    if !done["table"]["newspaper"]["open"].is_null() {
+        assert_eq!(
+            done["table"]["newspaper"]["open"]["report"]["faction"],
+            "M26"
+        );
+        done = app.key("Escape");
+    }
+    let after = &done["observation"];
+    assert_eq!(after["revision"], at + 1);
+    assert_eq!(
+        havana_guerrillas(&done),
+        [("Syndicate".to_owned(), "Underground".to_owned(), 2)]
+    );
+    assert_eq!(after["owner"], "Syndicate");
+    assert_eq!(after["executing"], Value::Null);
+    assert_eq!(after["eligible"], json!([true, true, false, true]));
+    assert_eq!(after["eligibility"]["m26_box"], "Event");
+    assert_eq!(after["next"]["faction"], "Syndicate");
+    assert_eq!(after["the_twelve"]["removal"]["space"], "havana");
+    let ids: Vec<&str> = after["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "syndicate:pass",
+            "syndicate:operation",
+            "syndicate:operation-special"
+        ]
+    );
+    assert!(
+        after["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["supported"] == false)
+    );
+    assert_eq!(
+        choice_part(&done, "choice-heading")["text"],
+        "Syndicate · 2nd Eligible"
+    );
+    assert_eq!(
+        choice_part(&done, "twelve-record")["text"],
+        "26July · The Twelve · Havana · 2 Directorio Underground to Available"
+    );
+    // The drawn Sequence of Play: the selected track has no Event box, so 26July's
+    // Event is the panel's record above; card 20's cylinders stay until adjustment,
+    // 26July drops its 1st ribbon and Syndicate holds the 2nd.
+    let track = &done["table"]["eligibility"]["track"];
+    assert_eq!(track["adjusted"], false);
+    assert_eq!(track["occupied"], Value::Null);
+    assert_eq!(track.get("occupant"), None);
+    assert_eq!(track["ineligible"], json!(["Directorio"]));
+    let rows: Vec<_> = track["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["faction"].as_str().unwrap(),
+                row["eligible"].as_bool().unwrap(),
+                row["role"].as_str(),
+                row["acted"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("M26", true, None, false),
+            ("Directorio", false, None, false),
+            ("Syndicate", true, Some("2nd"), false),
+            ("Government", true, None, false),
+        ]
+    );
+    // The new endpoint: Syndicate's agent holds a decision this build does not play.
+    let strip = done["table"]["seat_cards"]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["part"] == "seat-strip-title")
+        .unwrap();
+    assert_eq!(strip["text"], "Syndicate: Build ends here");
+    app.capture("the-twelve-syndicate-handoff");
+    let (_, told) = app.ask(&["observe", &syndicate]);
+    let view = &told["view"];
+    assert_eq!(view["decision"]["stands"], "build-ends");
+    assert_eq!(
+        view["decision"]["note"],
+        "You are 2nd Eligible after 26July's Event. Inspect the action options. This build stops at your decision."
+    );
+    let last = view["results"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["faction"], "M26");
+    assert_eq!(last["action"], "event-shaded");
+    assert_eq!(last["articles"][0]["title"], "The Twelve in Havana");
+    assert_eq!(
+        last["articles"][0]["lines"],
+        json!(["Directorio: 2 Underground Guerrillas return to Available Forces."])
+    );
+    let committed = app.save_bytes();
+    // A repeated commit is stale and changes nothing.
+    app.request(
+        json!({"op":"activate","revision":at,"choice":format!("{at}:{TWO}")}),
+        false,
+    );
+    assert_eq!(app.save_bytes(), committed);
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], *after);
+    app.quit();
+
+    // Pointer, from the same open Event: the split is previewed, changed to two
+    // Directorio, and Remove commits the changed selection without Back.
+    app.save = app.root.join("pointer-commit.json");
+    fs::write(&app.save, &opened).unwrap();
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], open["observation"]);
+    app.activate(HAVANA, at);
+    app.activate(DIRECTORIO_PLUS, at);
+    app.activate(SYNDICATE_PLUS, at);
+    assert_eq!(
+        twelve_card(&app.observe())["rows"][0]["choice"],
+        format!("{at}:{SPLIT}")
+    );
+    app.activate(SYNDICATE_MINUS, at);
+    app.activate(DIRECTORIO_PLUS, at);
+    assert_eq!(
+        twelve_card(&app.observe())["rows"][0]["choice"],
+        format!("{at}:{TWO}")
+    );
+    app.activate("popover:commit", at);
+    let mut pointed = app.settle();
+    if !pointed["table"]["newspaper"]["open"].is_null() {
+        pointed = app.key("Escape");
+    }
+    let by_pointer = &pointed["observation"];
+    for field in [
+        "revision",
+        "spaces",
+        "available",
+        "standings",
+        "the_twelve",
+        "owner",
+        "eligible",
+        "eligibility",
+        "choices",
+    ] {
+        assert_eq!(by_pointer[field], after[field], "{field}");
+    }
+    app.quit();
+}
+
+/// The played board where 26July's Manifesto placement makes Santiago a third space
+/// with 4 Guerrillas, prepared through checked decisions of seed 19 (#302).
+fn reach_the_twelve_three_way(path: &Path) {
+    drop(Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap());
+    reach_manifesto_after_two_passes(path);
+    let mut session = Session::open(path, None).unwrap();
+    for action in [
+        "m26:event",
+        "manifesto:place:santiago:guerrilla-guerrilla",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:place:havana:guerrilla-guerrilla",
+        "manifesto:decline",
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "advance-card",
+    ] {
+        let seen = session.observe();
+        let id = format!("{}:{action}", seen.revision);
+        let owner = seen
+            .choices
+            .iter()
+            .find(|c| c.id == id)
+            .map_or(seen.owner, |c| c.owner);
+        session.submit(owner, seen.revision, &id).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; The Twelve's side decisions at 4K with held seats"]
+fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
+    use super::construct::choose_row;
+    use super::space_reason::hover;
+
+    const OBSOLETE: &str = "the-twelve:remove:santiago:26july-active-2";
+    const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
+
+    let mut app = available_forces::unlaunched("the-twelve-side-", "issue-302");
+    reach_the_twelve_three_way(&app.save);
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"]["current_card"], 20);
+    choose_row(&mut app, "event:shaded");
+    let open = app.settle();
+    let at = open["observation"]["revision"].as_u64().unwrap();
+    let targets: Vec<&str> = open["observation"]["the_twelve"]["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["space"].as_str().unwrap())
+        .collect();
+    assert_eq!(targets, ["havana", "santiago", "camaguey-province"]);
+    assert_side_rows_below_the_map_line(&open);
+    hover(
+        &mut app,
+        "santiago",
+        "selectable",
+        Some("Tied for most: 4 · remove 2"),
+        "twelve-side-santiago-tied",
+    );
+    // A selection in Santiago, set aside before the side decision.
+    app.activate("space:santiago", at);
+    app.activate("popover:group:26july-active:plus", at);
+    app.activate("popover:group:26july-active:plus", at);
+    let chosen = app.observe();
+    assert_eq!(
+        twelve_card(&chosen)["rows"][0]["choice"],
+        format!("{at}:{OBSOLETE}")
+    );
+    // Design A keeps a three-way tie legible (#301): the count wraps above the quota,
+    // and what stays wraps above Back and Remove, each block below the last.
+    let card = twelve_card(&chosen);
+    assert_eq!(
+        card["twelve"]["tied_with"],
+        json!(["Havana", "Camagüey Province"])
+    );
+    let order = [
+        "twelve-title",
+        "twelve-count",
+        "twelve-quota",
+        "twelve-selected",
+        "twelve-leaves",
+        "twelve-stays",
+        "popover-commit",
+    ]
+    .map(|part| rally_popover_part(&chosen, part));
+    for pair in order.windows(2) {
+        assert!(pair[0][3] <= pair[1][1] + 1., "{order:?}");
+    }
+    let [_, top, _, bottom] = rect_of(&chosen["table"]["popover"]["bounds"]);
+    assert!(order[6][3] <= bottom && order[0][1] >= top, "{order:?}");
+    app.capture("the-twelve-side-santiago-selection");
+    app.key("Escape");
+
+    // 26July returns one of its own Santiago Guerrillas (R 1.4.1).
+    choose_row(&mut app, "remove");
+    let mode = app.observe();
+    // Removal mode holds the panel: no map line, and no map choice to commit.
+    let parts = mode["table"]["choice_parts"].as_array().unwrap();
+    assert!(!parts.iter().any(|p| p["part"] == "twelve-map-line"));
+    assert_ne!(
+        choice_part(&mode, "choice-commit-label")["text"],
+        "Choose a space on the map"
+    );
+    let revision = app.revision();
+    app.activate(&format!("piece:{}", piece("santiago:active")), revision);
+    let preview = app.observe();
+    let text = popover_text(&preview);
+    for fact in [
+        "This is not the Event's return, which is still owed.",
+        "The Event then acts on Havana and Camagüey Province, 4 Guerrillas each: remove 2.",
+    ] {
+        assert!(text.contains(fact), "{fact}: {text}");
+    }
+    app.capture("the-twelve-side-removal-preview");
+    app.activate("popover:commit", revision);
+    choose_row(&mut app, "done-removal");
+    let refreshed = app.settle();
+    let now = refreshed["observation"]["revision"].as_u64().unwrap();
+    assert_eq!(refreshed["observation"]["owner"], "M26");
+    assert_eq!(refreshed["observation"]["executing"], "M26");
+    assert_eq!(
+        choice_part(&refreshed, "twelve-map-line")["text"],
+        "Havana and Camagüey Province are tied at 4 Guerrillas. Choose one on the map."
+    );
+    let santiago = refreshed["table"]["map_targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|target| target["space"] == "santiago")
+        .unwrap();
+    assert_eq!(santiago["state"], "not-involved");
+    hover(
+        &mut app,
+        "santiago",
+        "not-involved",
+        Some("3 Guerrillas · fewer than 4"),
+        "twelve-side-santiago-dropped",
+    );
+    assert_side_rows_below_the_map_line(&refreshed);
+    app.capture("the-twelve-side-refreshed-tie");
+    // The obsolete selection is refused at the table and through the held seat.
+    let refreshed_bytes = app.save_bytes();
+    let outdated = app.request(
+        json!({"op":"activate","revision":at,"choice":format!("{at}:{OBSOLETE}")}),
+        false,
+    );
+    assert_eq!(outdated["status"], "refused", "{outdated}");
+    assert!(
+        outdated["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Outdated: the request names revision"),
+        "{outdated}"
+    );
+    // At the current revision the same mix is no longer an offered choice.
+    let unknown = app.request(
+        json!({"op":"activate","revision":now,"choice":format!("{now}:{OBSOLETE}")}),
+        false,
+    );
+    assert_eq!(unknown["status"], "refused", "{unknown}");
+    // The table shows no control for it.
+    assert!(
+        unknown["error"].as_str().unwrap().ends_with("found 0"),
+        "{unknown}"
+    );
+    assert_eq!(unknown["observation"], refreshed["observation"]);
+    assert_eq!(app.save_bytes(), refreshed_bytes);
+    let player = app.seat_agent("F2", "26july");
+    let government = app.seat_agent("F1", "government");
+    let (_, seen) = app.ask(&["observe", &player]);
+    assert_eq!(seen["view"]["decision"]["yours"], true);
+    let offered: Vec<&str> = seen["view"]["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
+        .collect();
+    assert_eq!(
+        offered,
+        [
+            "the-twelve:remove:havana:directorio-underground-2",
+            SPLIT,
+            "the-twelve:remove:havana:syndicate-underground-2",
+            "the-twelve:remove:camaguey-province:directorio-underground-2",
+            "transfer",
+            "remove",
+        ]
+    );
+    app.decide(
+        &player,
+        "the-twelve:remove:santiago:26july-active-1",
+        "refused",
+    );
+    assert_eq!(app.save_bytes(), refreshed_bytes);
+    assert_eq!(app.revision(), now);
+
+    // A request goes to its giver; only the giver answers, at the current revision.
+    app.decide(&player, "transfer", "applied");
+    app.decide(&player, "ask:0:2", "applied");
+    let asked = app.observe();
+    assert_eq!(asked["observation"]["owner"], "Government");
+    let (_, giver) = app.ask(&["observe", &government]);
+    assert_eq!(giver["view"]["decision"]["yours"], true);
+    let (_, waiting) = app.ask(&["observe", &player]);
+    assert_eq!(waiting["view"]["decision"]["yours"], false);
+    assert_eq!(waiting["view"]["decision"]["faction"], "Government");
+    app.decide(&player, "authorize:2", "refused");
+    let stale = (app.revision() - 1).to_string();
+    let (code, refused) = app.ask(&["choose", &government, &stale, &format!("{stale}:decline")]);
+    assert_eq!(
+        (code, &refused["status"]),
+        (1, &json!("refused")),
+        "{refused}"
+    );
+    app.decide(&government, "decline", "applied");
+    let declined = app.observe();
+    assert_eq!(declined["observation"]["owner"], "M26");
+    assert_eq!(
+        declined["observation"]["resources"],
+        refreshed["observation"]["resources"]
+    );
+
+    // A request pending across a restart returns to its giver, answered once.
+    app.decide(&player, "transfer", "applied");
+    app.decide(&player, "ask:3:2", "applied");
+    let pending = app.observe();
+    assert_eq!(pending["observation"]["owner"], "Syndicate");
+    app.capture("the-twelve-side-syndicate-giver");
+    let saved = app.save_bytes();
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], pending["observation"]);
+    assert_eq!(app.save_bytes(), saved);
+    let asked_at = app.revision();
+    app.choose("authorize:2");
+    let funded = app.observe();
+    assert_eq!(funded["observation"]["owner"], "M26");
+    let before = &refreshed["observation"]["resources"];
+    let after = &funded["observation"]["resources"];
+    assert_eq!(after[3].as_u64().unwrap() + 2, before[3].as_u64().unwrap());
+    assert_eq!(after[1].as_u64().unwrap(), before[1].as_u64().unwrap() + 2);
+    let funded_bytes = app.save_bytes();
+    app.request(
+        json!({"op":"activate","revision":asked_at,"choice":format!("{asked_at}:authorize:2")}),
+        false,
+    );
+    assert_eq!(app.save_bytes(), funded_bytes);
+
+    // The human 26July's transfer modal names the Event it executes; Cancel moves nothing.
+    choose_row(&mut app, "transfer");
+    let selecting = app.observe();
+    let note = selecting["table"]["transfer"]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["part"] == "header-note")
+        .unwrap()["text"]
+        .clone();
+    assert_eq!(note, "Open while 26July executes The Twelve  ·  R 1.5.1");
+    app.capture("the-twelve-side-transfer-modal");
+    app.choose("back");
+    assert_eq!(
+        app.observe()["observation"]["resources"],
+        funded["observation"]["resources"]
+    );
+
+    // 26July completes the Event from a newly valid space with the full quota.
+    let at = app.revision();
+    app.activate("space:havana", at);
+    app.activate("popover:group:directorio-underground:plus", at);
+    app.activate("popover:group:syndicate-underground:plus", at);
+    assert_eq!(
+        twelve_card(&app.observe())["rows"][0]["choice"],
+        format!("{at}:{SPLIT}")
+    );
+    app.activate("popover:commit", at);
+    let mut done = app.settle();
+    if !done["table"]["newspaper"]["open"].is_null() {
+        done = app.key("Escape");
+    }
+    let after = &done["observation"];
+    assert_eq!(after["owner"], "Syndicate");
+    assert_eq!(after["resources"], funded["observation"]["resources"]);
+    assert_eq!(after["transfer"], Value::Null);
+    app.capture("the-twelve-side-completed");
+    let reports = Session::open(&app.save, None).unwrap().reports();
+    let report = reports.last().unwrap();
+    assert!(report.complete);
+    let articles = serde_json::to_value(&report.articles).unwrap();
+    let titles: Vec<&str> = articles
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles.len(), 4, "{articles}");
+    assert_eq!(titles[1], "Government gives 26July nothing", "{articles}");
+    assert_eq!(
+        titles[2], "Syndicate gives 26July 2 Resources",
+        "{articles}"
+    );
+    assert_eq!(titles[3], "The Twelve in Havana", "{articles}");
+    assert_eq!(
+        articles[0].to_string().matches("Santiago").count(),
+        1,
+        "{articles}"
+    );
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], *after);
+    app.quit();
+}
+
+/// 26July's side decision rows start below The Twelve's tie line, however it wraps.
+fn assert_side_rows_below_the_map_line(view: &Value) {
+    let line = rect_of(&choice_part(view, "twelve-map-line")["bounds"]);
+    let transfer = rect_of(&choice_part(view, "option:transfer")["bounds"]);
+    let remove = rect_of(&choice_part(view, "option:remove")["bounds"]);
+    assert!(line[3] <= transfer[1], "{line:?} {transfer:?}");
+    assert!(transfer[3] <= remove[1], "{transfer:?} {remove:?}");
 }

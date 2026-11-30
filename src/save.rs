@@ -34,7 +34,7 @@ use unfolded_record_replacement::{
 /// About 4 MiB, far above a full game; a save at the limit is refused plainly.
 const LIMIT: u64 = 4 * 1024 * 1024;
 /// The save's shape. It changes whenever what a save holds changes shape.
-const FORMAT: &str = "16";
+const FORMAT: &str = "17";
 /// Marks a refusal from exact-replay admission.
 const REPLAY: &str = "cuba-replay:";
 
@@ -337,6 +337,11 @@ pub struct Session {
     payload: Payload,
     /// What the decisions did (#207). In no save: an opened one's follow from its own.
     reports: Reports,
+    /// A source-derived rule fixture: a position for a rule case the played routes do
+    /// not set up, edited in memory from a played one. It is never written, so no save
+    /// holds it.
+    #[cfg(test)]
+    fixture: bool,
 }
 impl Session {
     /// Opens the save at `path`, recovers `recover_from`'s previous record into it,
@@ -376,7 +381,18 @@ impl Session {
             baseline,
             reports: Reports::replayed(opening, &payload.decisions),
             payload,
+            #[cfg(test)]
+            fixture: false,
         }
+    }
+    /// Makes this session a rule fixture (#301): `edit` prepares the position in memory
+    /// and the revision moves on, so a table drawing it observes a new position. Later
+    /// decisions apply to the fixture through the checked submission and are not saved.
+    #[cfg(test)]
+    pub(crate) fn prepare_rule_fixture(&mut self, edit: impl FnOnce(&mut Game)) {
+        edit(&mut self.payload.position);
+        self.payload.position.revision += 1;
+        self.fixture = true;
     }
     pub fn game(&self) -> &Game {
         &self.payload.position
@@ -507,6 +523,10 @@ impl Session {
         self.persist(&self.payload.clone())
     }
     fn persist(&mut self, candidate: &Payload) -> Result<()> {
+        #[cfg(test)]
+        if self.fixture {
+            return Ok(());
+        }
         save::write(
             &Cuba,
             &self.path,

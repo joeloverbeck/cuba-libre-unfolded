@@ -170,7 +170,17 @@ Select **Pay 1** to resolve the chosen procedure and use the space. Recruiting z
 
 Pin **Finish Rally**, then select **Finish Rally** to confirm. Finishing with zero spaces paid follows the [local rule policy](local-rule-policies.md#zero-space-directorio-rally-on-card-19). The result retains the Manifesto's placements and declines and shows Eligibility for *The Twelve*.
 
-Select **Advance to The Twelve** to continue from that result. *The Twelve* crosses to the played pile and *Fangio* turns face up on the draw deck. 26July is 1st Eligible. Pin either Event text or another action to inspect it. This build ends at that choice. Restarting resumes the same position and action options.
+Select **Advance to The Twelve** to continue from that result. *The Twelve* crosses to the played pile and *Fangio* turns face up on the draw deck. 26July is 1st Eligible. Pin either Event text or another action to inspect it. This build plays the shaded Event; the other options are for inspection.
+
+### The Twelve's shaded Event
+
+Pin **Event · shaded** and select **Choose shaded Event**. The map highlights every space tied for the most Guerrillas, counting every faction's Guerrillas, Active and Underground, and labels each with its name and count, such as **Havana · 4**; the label of the space whose popover is open turns dark. The panel names them and the number to remove: half, rounded up. Open a highlighted space. Its popover has one row per faction and face present there. Set how many of each return with **−** and **+**; each stops at what is there and at the required total. Once the selection is complete, **If you remove** shows what goes to Available Forces, what stays and who controls the space. **Back** discards the selection. **Remove N Guerrillas** commits it, and the pieces return to their owners' Available Forces. Tab reaches each space, each **−** and **+**, **Back** and **Remove**; Enter activates them.
+
+A refusal, such as **Remove** before the selection is complete, stays on its slip until the next **−** or **+**. A long count or result line breaks onto a second line and moves what follows down. When the popover would not fit between the top of the map and the cards, it is drawn smaller so that all of it, **Remove** included, stays above them. In a 16:9 window that happens with four or more groups, and with three when several of its lines break. When no Guerrilla is on the map, at the selection or after 26July's own removals, no space is highlighted and the Event removes none ([local policy](local-rule-policies.md#the-twelve-with-no-guerrilla-on-the-map)): pin **Remove no Guerrillas** in the panel and confirm it.
+
+While the Event is open, 26July is executing it, so the panel also offers **26July · Remove own pieces** and **26July · Resource transfer** (R 1.4.1, 1.5.1). Removing its own Guerrillas returns them to 26July's Available Forces and does not count toward the Event's return. If it changes which spaces have the most Guerrillas, the removal's preview says so, and after **Done** the map, the quota and the popover's rows follow the new board. A transfer request goes to its giver, who authorizes or declines; 26July then continues the Event from the balances left. Transfers close when the Event's return is committed.
+
+The panel then records the return and shows Syndicate as 2nd Eligible, with Pass and an Operation with or without a Special Activity for inspection. This build ends at that decision. Restarting during the Event or after it resumes the same position.
 
 ## Handing a faction to an agent
 

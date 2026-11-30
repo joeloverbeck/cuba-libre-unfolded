@@ -1417,6 +1417,10 @@ mod reader {
         removers: Vec<Faction>,
         rallies: Vec<(Faction, String, Option<i32>)>,
         manifesto_decisions: Vec<(Faction, Option<String>)>,
+        /// The Twelve's shaded Event: the space and the mix its id names.
+        /// The Event's return: its space and group ids, or no space and none when no
+        /// Guerrilla was on the map (R 5.1.3).
+        twelve: Option<(Option<String>, Vec<String>)>,
         kidnapped: bool,
         shaded: bool,
         granted: Option<Faction>,
@@ -1634,6 +1638,24 @@ mod reader {
                         done.at(&space);
                         done.manifesto_decisions.push((*owner, Some(space)));
                     }
+                    ("the-twelve", _) if action == "the-twelve:remove-none" => {
+                        // Offered only with no Guerrilla on the map.
+                        assert!(
+                            seen.spaces
+                                .iter()
+                                .flat_map(|s| &s.pieces)
+                                .all(|p| p.kind != Kind::Guerrilla),
+                            "remove-none with a Guerrilla on the map"
+                        );
+                        done.twelve = Some((None, vec![]));
+                    }
+                    ("the-twelve", _) => {
+                        // `the-twelve:remove:<space>:<faction>-<face>-<n>,...`
+                        let space = name(parts[2]);
+                        done.at(&space);
+                        let groups = parts[3].split(',').map(str::to_owned).collect();
+                        done.twelve = Some((Some(space), groups));
+                    }
                     ("resolve-shaded", _) => {
                         done.shaded = true;
                         for space in &seen.spaces {
@@ -1679,7 +1701,11 @@ mod reader {
             .map(|(index, _)| index + 1);
         let paid_rally = card == 19 && manifesto_end.is_some_and(|end| from >= end);
         let manifesto = card == 19 && !paid_rally;
-        let executor = if paid_rally {
+        // Card 20: 26July is 1st Eligible and only its shaded Event is played.
+        let twelve = card == 20;
+        let executor = if twelve {
+            Faction::M26
+        } else if paid_rally {
             Faction::Directorio
         } else if manifesto {
             Faction::M26
@@ -1699,6 +1725,16 @@ mod reader {
             let seen = &played.seen[upto];
             let made = |action: &str| played.decisions[..upto].iter().any(|(_, a)| a == action);
             match executor {
+                Faction::M26 if twelve => {
+                    let card_20 = 1 + played.decisions[..upto]
+                        .iter()
+                        .rposition(|(_, a)| a == "advance-card")
+                        .unwrap();
+                    played.decisions[card_20..upto]
+                        .iter()
+                        .any(|(_, a)| a == "event:shaded")
+                        .then_some("the Event, shaded text")
+                }
                 Faction::M26 if manifesto => {
                     made("m26:event").then_some("Sierra Maestra Manifesto")
                 }
@@ -1728,7 +1764,9 @@ mod reader {
         };
         // Where the action began: at the opening, or after the decision that ended the last.
         let began = match executor {
-            Faction::M26 if manifesto => 1 + all().rposition(|a| a == "advance-card").unwrap(),
+            Faction::M26 if manifesto || twelve => {
+                1 + all().rposition(|a| a == "advance-card").unwrap()
+            }
             Faction::M26 => 0,
             Faction::Directorio if paid_rally => manifesto_end.unwrap(),
             Faction::Directorio => 1 + all().position(|a| a == "end-terror").unwrap_or(0),
@@ -1758,7 +1796,8 @@ mod reader {
                 | "end-construct"
                 | "paid-rally:finish"
         ) || (executor == Faction::Directorio && ended(after))
-            || manifesto_complete;
+            || manifesto_complete
+            || (twelve && last.starts_with("the-twelve:remove"));
         let kidnapped = all().any(|a| a == "kidnap:roll");
         // R 2.3.4: the box of a recorded action. Directorio's Event has none in this build.
         let recorded = match last {
@@ -1768,6 +1807,7 @@ mod reader {
             "end-construct" if all().any(|a| a == "government:pass") => Some("Operation Only"),
             "end-construct" => Some("Limited Operation"),
             _ if manifesto_complete => Some("Event"),
+            _ if twelve && complete => Some("Event"),
             _ => None,
         };
         same("faction", &report.faction, &executor)?;
@@ -1776,10 +1816,12 @@ mod reader {
             17 => "Alberto Bayo",
             18 => "Pact of Caracas",
             19 => "Sierra Maestra Manifesto",
+            20 => "The Twelve",
             _ => return Err(format!("unexpected card {card}")),
         };
         same("card title", &report.card_title, &title)?;
         let role = if !manifesto
+            && !twelve
             && (executor == Faction::Directorio
                 || syndicate_handoff
                     .is_some_and(|index| played.decisions[index].1 == "end-assault"))
@@ -2033,6 +2075,11 @@ mod reader {
         }));
         if done.shaded {
             due.push("26July's Guerrillas".into());
+        }
+        match &done.twelve {
+            Some((Some(space), _)) => due.push(format!("The Twelve in {space}")),
+            Some((None, _)) => due.push("The Twelve".into()),
+            None => {}
         }
         if done.no_rally.is_some() {
             due.push("The free Rally".into());
@@ -2363,6 +2410,52 @@ mod reader {
             }
             return Ok(());
         }
+        if title == "The Twelve" {
+            let (known, mix) = done.twelve.as_ref().ok_or("no Event return")?;
+            same("Event space", &known.as_deref(), &None)?;
+            same("returned groups", &mix.len(), &0)?;
+            same(
+                "zero result",
+                &lines,
+                &vec![
+                    "No Guerrilla was on the map, so none returned (local policy, #301; R 5.1.3).",
+                ],
+            )?;
+            return Ok(());
+        }
+        if let Some(held) = scan(title, "The Twelve in {}") {
+            let space = held[0];
+            let (known, mix) = done.twelve.as_ref().ok_or("no Event return")?;
+            same("Event space", &Some(space), &known.as_deref())?;
+            same("returned groups", &lines.len(), &mix.len())?;
+            for (line, group_id) in lines.iter().zip(mix) {
+                let held =
+                    scan(line, "{}: {} return{} to Available Forces.").ok_or("not a sentence")?;
+                let (n, kind, state) = group(held[1])?;
+                same("return", &held[2], &if n == 1 { "s" } else { "" })?;
+                let owner = faction(held[0])?;
+                // The id names the same faction, face and count.
+                let slug = match owner {
+                    Faction::M26 => "26july",
+                    Faction::Directorio => "directorio",
+                    Faction::Syndicate => "syndicate",
+                    Faction::Government => "government",
+                };
+                let face = if state == State::Active {
+                    "active"
+                } else {
+                    "underground"
+                };
+                same(
+                    "group",
+                    &group_id.as_str(),
+                    &format!("{slug}-{face}-{n}").as_str(),
+                )?;
+                same("kind", &kind, &Kind::Guerrilla)?;
+                position.add(space, owner, kind, state, -n);
+            }
+            return Ok(());
+        }
         if let Some(held) = scan(title, "{} removes its own pieces") {
             let owner = faction(held[0])?;
             for line in lines {
@@ -2601,6 +2694,12 @@ mod reader {
                 say("Next: Syndicate, 2nd Eligible.");
             }
             (false, ..) => {}
+            // R 2.3.4, 2.3.7: after the 1st Eligible's Event the 2nd decides, and the
+            // executing faction will be Ineligible for the next card.
+            (_, Faction::M26, Some("Event")) if before.current_card == 20 => {
+                say("26July is Ineligible for the next card.");
+                say("Next: Syndicate, 2nd Eligible.");
+            }
             (_, Faction::M26, Some("Event")) => {
                 say("26July is Eligible for the next card.");
                 say("Next: Directorio, 2nd Eligible.");

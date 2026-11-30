@@ -329,6 +329,31 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 enabled: false,
             }
         }
+        // With no Guerrilla on the map the Event's one choice is a row (R 5.1.3).
+        None if twelve_open(view)
+            && !has_twelve_target(view)
+            && view.removal.is_none()
+            && view.transfer.is_none() =>
+        {
+            Commit {
+                label: "Click an option to choose it".into(),
+                action: Action::Unsupported(
+                    "Pin Remove no Guerrillas: click it, or focus it with Tab and press Enter. This button then resolves the Event."
+                        .into(),
+                ),
+                name: "choice-commit".into(),
+                enabled: false,
+            }
+        }
+        None if twelve_open(view) && view.removal.is_none() && view.transfer.is_none() => Commit {
+            label: "Choose a space on the map".into(),
+            action: Action::Unsupported(
+                "Open a highlighted space, set the Guerrillas to return and use its Remove button."
+                    .into(),
+            ),
+            name: "choice-commit".into(),
+            enabled: false,
+        },
         None if view.transfer.is_some() => Commit {
             label: "Resource transfer open".into(),
             action: Action::Unsupported("Use the Resource transfer controls first.".into()),
@@ -383,11 +408,56 @@ fn pending_withdrawal<'a>(view: &'a Observation, ui: &Interface) -> Option<&'a C
     })
 }
 
+/// Whether The Twelve's shaded Event is open: its spaces are chosen on the map.
+fn twelve_open(view: &Observation) -> bool {
+    view.the_twelve
+        .as_ref()
+        .is_some_and(|event| event.removal.is_none())
+}
+
+/// Whether the open Event has a space to act on: some Guerrilla is on the map.
+fn has_twelve_target(view: &Observation) -> bool {
+    view.the_twelve
+        .as_ref()
+        .is_some_and(|event| !event.targets.is_empty())
+}
+
+/// The committed return of The Twelve, as the panel's record states it.
+fn twelve_record(view: &Observation) -> Option<String> {
+    let removal = view.the_twelve.as_ref()?.removal.as_ref()?;
+    let Some(space) = &removal.space else {
+        return Some("26July · The Twelve · no Guerrilla on the map · none returned".into());
+    };
+    let space = view.spaces.iter().find(|s| &s.id == space)?;
+    let groups: Vec<String> = removal
+        .pieces
+        .iter()
+        .map(|g| {
+            let face = if g.state == crate::State::Active {
+                "Active"
+            } else {
+                "Underground"
+            };
+            format!("{} {} {face}", g.count, g.faction.name())
+        })
+        .collect();
+    let groups = match groups.as_slice() {
+        [one] => one.clone(),
+        [init @ .., last] => format!("{} and {last}", init.join(", ")),
+        [] => "no Guerrillas".into(),
+    };
+    Some(format!(
+        "26July · The Twelve · {} · {groups} to Available",
+        space.name
+    ))
+}
+
 /// Event execution and the card 18 decisions use rows without section headings.
 /// During Assault the rows follow the map line and the record of paid spaces (#169).
 fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
     let tops = if view.current_card == 18
         || view.manifesto.is_some()
+        || view.the_twelve.is_some()
         || view.event.as_ref().is_some_and(EventProgress::pending)
     {
         let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
@@ -481,6 +551,39 @@ pub(super) fn manifesto_record_words(view: &Observation, outcome: &ManifestoOutc
 
 /// Construct and the Manifesto reuse Assault's record column above the action rows.
 fn panel_lines(view: &Observation) -> Vec<PanelLine> {
+    if let Some(record) = twelve_record(view) {
+        let mut top = fig::ASSAULT_RECORD[0];
+        return vec![record_line("twelve-record".into(), &record, &mut top)];
+    }
+    if let Some(event) = view.the_twelve.as_ref().filter(|_| twelve_open(view)) {
+        // 26July's removal mode and transfer hold the panel: no space is chosen then.
+        if view.removal.is_some() || view.transfer.is_some() {
+            return vec![];
+        }
+        let names: Vec<&str> = event
+            .targets
+            .iter()
+            .filter_map(|t| view.spaces.iter().find(|s| s.id == t.space))
+            .map(|s| s.name.as_str())
+            .collect();
+        let words = match (names.as_slice(), event.targets.first()) {
+            ([one], Some(t)) => format!(
+                "{one} has the most Guerrillas, {}. Choose it on the map.",
+                t.guerrillas
+            ),
+            ([init @ .., last], Some(t)) => format!(
+                "{} and {last} are tied at {} Guerrillas. Choose one on the map.",
+                init.join(", "),
+                t.guerrillas
+            ),
+            _ => "No Guerrilla is on the map, so the Event removes none (local policy, #301; R 5.1.3).".into(),
+        };
+        return vec![PanelLine {
+            name: "twelve-map-line".into(),
+            words,
+            top: fig::ASSAULT_MAP_LINE[0],
+        }];
+    }
     if let Some(rally) = &view.paid_rally {
         let mut lines = vec![];
         if view.transfer.is_none() && view.removal.is_none() {
@@ -589,7 +692,17 @@ fn record_rows_top(view: &Observation) -> Option<f32> {
         .filter(|line| !line.name.ends_with("-map-line"))
         .map(|line| line.words.lines().count())
         .sum();
-    (!lines.is_empty()).then(|| rows_after_record(record))
+    // The Twelve's tie line can wrap; its side decision rows start below it (#302).
+    let wrapped = lines
+        .iter()
+        .filter(|line| line.name == "twelve-map-line")
+        .map(|line| {
+            briefing::wrap(&line.words, fig::ASSAULT_RECORD_CHARS)
+                .len()
+                .saturating_sub(1)
+        })
+        .sum::<usize>();
+    (!lines.is_empty()).then(|| rows_after_record(record + wrapped))
 }
 
 /// The first row's top under a record of `lines` lines.
@@ -604,6 +717,21 @@ fn rows_after_record(lines: usize) -> f32 {
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
 fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent: bool) -> String {
+    if let Some(event) = &view.the_twelve {
+        if event.removal.is_some() {
+            return format!(
+                "26July executed the shaded Event on card 20\nSyndicate has {}",
+                resources(view.resources[Faction::Syndicate.index()])
+            );
+        }
+        let Some(quota) = event.targets.first().map(|t| t.quota) else {
+            return "Shaded Event · no Guerrilla on the map\nNo space qualifies and none returns"
+                .into();
+        };
+        return format!(
+            "Shaded Event · remove half, rounded up: {quota}\nEvery faction's Guerrillas count, both faces"
+        );
+    }
     if view.paid_rally.is_some() {
         if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
             return format!("{} decides the Resource transfer", giver.name());
@@ -795,6 +923,14 @@ pub(super) fn panel(
     part(commands, emblem, "choice-heading-emblem");
     let [x, y, w] = fig::HEADING;
     let title = match &view.event {
+        _ if view.current_card == 20
+            && view
+                .the_twelve
+                .as_ref()
+                .is_some_and(|e| e.removal.is_some()) =>
+        {
+            "Syndicate · 2nd Eligible".into()
+        }
         _ if view.current_card == 20 => "26July · The Twelve".into(),
         _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
         _ if view.manifesto.is_some() => match &view.next {
@@ -857,10 +993,9 @@ pub(super) fn panel(
         Some(rs(fig::SUBTITLE_LINE) * s),
     );
     part(commands, subtitle, "choice-subtitle");
-    for (name, top, words) in fig::SECTIONS
-        .into_iter()
-        .filter(|_| !event_pending && !card_18 && view.manifesto.is_none())
-    {
+    for (name, top, words) in fig::SECTIONS.into_iter().filter(|_| {
+        !event_pending && !card_18 && view.manifesto.is_none() && view.the_twelve.is_none()
+    }) {
         let words = match name {
             "section:event" => format!(
                 "{words} · CARD {}, {}",
@@ -1577,7 +1712,11 @@ pub(super) fn keys(
             }
             ui.dirty = true;
         }
-        Action::Row(action) => popover.choose_row(&action),
+        Action::Row(action) => {
+            popover.choose_row(&action);
+            ui.notice.superseded();
+            ui.dirty = true;
+        }
         Action::Piece(key) => {
             popover.click_piece(&key, &targeting);
             if popover.open() {
@@ -1599,8 +1738,13 @@ pub(super) fn keys(
         Action::Dismiss => {
             if let Some(key) = popover.piece(view.revision) {
                 ui.choice.focus = Some(format!("own-piece:{key}"));
+                popover.close();
+            } else if let Some((space, _)) = popover.space(view.revision) {
+                // Back in The Twelve's popover: the selected quantities are discarded
+                // and focus returns to the space.
+                ui.choice.focus = Some(format!("space:{space}"));
+                popover.close_all();
             }
-            popover.close();
             ui.dirty = true;
         }
         // Enter or Space on the pile takes its latest edition (#208).

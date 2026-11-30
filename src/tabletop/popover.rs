@@ -33,6 +33,7 @@ use bevy::ui::FlexWrap;
 
 mod casino;
 mod paid_rally;
+mod the_twelve;
 use bevy::ui::widget::NodeImageMode;
 use emblems::Naming;
 use highlights::Targeting;
@@ -172,6 +173,10 @@ pub(super) struct Popover {
 }
 
 impl Popover {
+    /// The space whose popover is kept open, if any.
+    pub(super) fn pinned_space(&self) -> Option<&str> {
+        self.pinned.as_ref().map(|(space, _)| space.as_str())
+    }
     pub(super) fn piece(&self, revision: u64) -> Option<&str> {
         self.piece
             .as_ref()
@@ -307,6 +312,8 @@ pub(super) enum CardKind {
     ClosedCasino,
     /// The protected Guerrilla's hover tag (A-P6).
     Protected,
+    /// A space tied for the most Guerrillas under The Twelve's shaded Event (design A).
+    TheTwelve,
 }
 
 /// A stack's quantity stepper: the value shown, the most that may be removed now and
@@ -353,6 +360,8 @@ pub(super) struct Card {
     pub footer: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     rally: Option<paid_rally::Procedures>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    twelve: Option<the_twelve::Quantities>,
 }
 
 const FOOTER: &str = "Choose a row to see what it does; only the button acts.";
@@ -639,6 +648,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     if view.paid_rally.is_some() {
         return paid_rally::content(view, place, &here, selected);
     }
+    if view.the_twelve.is_some() {
+        return the_twelve::content(view, place, &here, selected);
+    }
     let chosen = selected
         .and_then(|a| here.iter().find(|c| c.supported && c.action() == a))
         .or_else(|| here.iter().find(|c| c.supported))
@@ -826,6 +838,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         cancel: false,
         footer: FOOTER.into(),
         rally: None,
+        twelve: None,
     })
 }
 
@@ -843,6 +856,9 @@ pub(super) fn focusable(
     };
     if let Some(rally) = &card.rally {
         return paid_rally::focusable(&card, rally);
+    }
+    if let Some(twelve) = &card.twelve {
+        return the_twelve::focusable(&card, twelve);
     }
     let mut stops: Vec<(String, Action)> = card
         .rows
@@ -1075,6 +1091,7 @@ pub(super) fn piece_content(
         return Some(Card {
             kind: CardKind::Protected,
             rally: None,
+            twelve: None,
             space: target.space.clone(),
             piece: Some(key),
             revision: view.revision,
@@ -1128,6 +1145,7 @@ pub(super) fn piece_content(
     Some(Card {
         kind: CardKind::Piece,
         rally: None,
+        twelve: None,
         space: target.space.clone(),
         piece: Some(key),
         revision: view.revision,
@@ -1402,11 +1420,13 @@ fn spawn(
         ))
         .id();
     let casino = matches!(card.kind, CardKind::OpenCasino | CardKind::ClosedCasino);
-    let rally = card.kind == CardKind::PaidRally;
+    // The paid Rally and The Twelve draw their own selected 1920 × 1080 layouts.
+    let designed = matches!(card.kind, CardKind::PaidRally | CardKind::TheTwelve);
     let width = match card.kind {
         CardKind::Protected => frame::TAG_WIDTH,
         CardKind::OpenCasino | CardKind::ClosedCasino => casino::WIDTH,
         CardKind::PaidRally => paid_rally::WIDTH,
+        CardKind::TheTwelve => the_twelve::WIDTH,
         _ => frame::WIDTH,
     };
     let body = commands
@@ -1419,12 +1439,13 @@ fn spawn(
                 width: px(width * s),
                 height: match card.kind {
                     CardKind::PaidRally => px(paid_rally::HEIGHT * s),
+                    CardKind::TheTwelve => px(the_twelve::height(card) * s),
                     _ if casino => px(casino::height(card) * s),
                     _ => Val::Auto,
                 },
                 flex_direction: FlexDirection::Column,
                 // The plate draws the 1 px stroke inside this padding; then 10 below.
-                padding: if casino || rally {
+                padding: if casino || designed {
                     UiRect::ZERO
                 } else {
                     UiRect::new(px(s), px(s), px(s), px(11. * s))
@@ -1450,6 +1471,10 @@ fn spawn(
     }
     if let Some(rally) = &card.rally {
         paid_rally::draw(commands, art, body, card, rally, bold, s);
+        return;
+    }
+    if let Some(twelve) = &card.twelve {
+        the_twelve::draw(commands, art, body, card, twelve, bold, s);
         return;
     }
     // A-P6's tag carries an ink rule: it informs, and nothing on it acts.
@@ -1511,7 +1536,10 @@ fn spawn(
     match card.kind {
         CardKind::Space => space_rows(commands, &ink, body, card, bold, s),
         CardKind::Piece | CardKind::Protected => piece_body(commands, &ink, body, card, bold, s),
-        CardKind::OpenCasino | CardKind::ClosedCasino | CardKind::PaidRally => unreachable!(),
+        CardKind::OpenCasino
+        | CardKind::ClosedCasino
+        | CardKind::PaidRally
+        | CardKind::TheTwelve => unreachable!(),
     }
     let footer = commands
         .spawn((
@@ -2120,6 +2148,7 @@ pub(super) fn draw(
     camera: Single<(&Camera, &GlobalTransform), With<TableCamera>>,
     anchors: Anchors,
     roots: Query<Entity, With<Root>>,
+    main_view: Res<super::areas::Layout>,
     mut previous: Local<Option<(Card, bool, f32)>>,
 ) {
     let Some(view) = &targeting.view else {
@@ -2143,7 +2172,7 @@ pub(super) fn draw(
         popover.pinned = None;
         popover.selected = None;
     }
-    let s = if view.paid_rally.is_some() {
+    let s = if view.paid_rally.is_some() || view.the_twelve.is_some() {
         (window.width() / 1920.).min(window.height() / 1080.)
     } else {
         reference_pixel(&window)
@@ -2174,9 +2203,18 @@ pub(super) fn draw(
                 .map(|card| (card.read_by(&ui), kept.is_some(), s))
         })
     } else {
+        // The room `place` keeps the card in: the clear area less its two margins.
+        let room =
+            main_view.clear(&window).height() - 2. * frame::MARGIN * reference_pixel(&window);
         space.and_then(|space| {
-            content(view, &space, popover.selected.as_deref())
-                .map(|card| (card.read_by(&ui), pinned.is_some(), s))
+            content(view, &space, popover.selected.as_deref()).map(|card| {
+                let s = if card.twelve.is_some() {
+                    the_twelve::fit(&card, s, room)
+                } else {
+                    s
+                };
+                (card.read_by(&ui), pinned.is_some(), s)
+            })
         })
     };
     let bold_ready = fonts

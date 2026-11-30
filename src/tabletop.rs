@@ -92,6 +92,7 @@ mod status;
 mod supply;
 mod top;
 mod transfer;
+mod twelve_callouts;
 mod victory;
 use piece_visuals::{add_group_face, group_color, group_half_height, spawn_group_body};
 
@@ -630,6 +631,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                     newspaper::draw,
                     proclamation_composer::draw,
                     focus_mark::draw,
+                    twelve_callouts::draw,
                 )
                     .chain(),
                 marker_travel::present,
@@ -1392,6 +1394,8 @@ fn click(
         }
         Action::Row(action) => {
             popover.choose_row(action);
+            ui.notice.superseded();
+            ui.dirty = true;
             return;
         }
         Action::Piece(key) => {
@@ -1408,7 +1412,12 @@ fn click(
             return;
         }
         Action::Dismiss => {
-            popover.close();
+            // A piece popover's Cancel, or Back in The Twelve's space popover.
+            if popover.piece(view.revision).is_some() {
+                popover.close();
+            } else {
+                popover.close_all();
+            }
             return;
         }
         Action::Submit(..) | Action::Seat(_) => return,

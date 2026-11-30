@@ -1,0 +1,1195 @@
+//! The shaded Event of The Twelve (card 20): "From the space with the most
+//! Guerrillas, remove half its Guerrillas, rounded up." 26July executes it as 1st
+//! Eligible (R 2.3.4, 5.2) and so selects the space among those tied for the most and
+//! which Guerrillas return (R 5.1). Every faction's Guerrillas count, Active and
+//! Underground alike, its own included, and each returned piece goes to its owner's
+//! Available Forces (R 1.4.1).
+//!
+//! Each legal mix is its own checked choice, `the-twelve:remove:<space>:<mix>`, whose
+//! preview the authority computes. A mix names each faction/face group it returns,
+//! such as `directorio-underground-1,syndicate-underground-1`. With no Guerrilla on
+//! the map the Event removes none and needs no space: `the-twelve:remove-none`
+//! resolves it (local policy, #301; R 5.1.3).
+use super::*;
+
+pub(super) const REMOVE: &str = "the-twelve:remove:";
+/// Resolves the open Event when no Guerrilla is on the map (R 5.1.3).
+pub(super) const REMOVE_NONE: &str = "the-twelve:remove-none";
+/// The note on every mix's preview: the Event's own return, not a voluntary one.
+pub(crate) const RETURN_NOTE: &str = "The Event's required return (R 5.1): each Guerrilla goes to its owner's Available Forces. 26July's voluntary removals do not count toward it.";
+/// The executing faction: 26July is 1st Eligible on card 20.
+pub(super) const EXECUTOR: Faction = CARD_20_ORDER[0];
+
+/// The shaded Event once 26July selects it. Until a mix is committed it is open, and
+/// 26July owns the decision; afterwards it records what returned.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TheTwelve {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) removal: Option<TwelveRemoval>,
+}
+
+impl TheTwelve {
+    pub fn removal(&self) -> Option<&TwelveRemoval> {
+        self.removal.as_ref()
+    }
+}
+
+/// The committed return: the space and each faction/face group that left it. With no
+/// Guerrilla on the map there is no space and no piece (R 5.1.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TwelveRemoval {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub space: Option<String>,
+    pub pieces: Vec<Group>,
+}
+
+/// One space tied for the most Guerrillas, as the rules authority states it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TwelveTarget {
+    pub space: String,
+    /// Every Guerrilla there: all factions, both faces.
+    pub guerrillas: u8,
+    /// How many the Event returns: half, rounded up.
+    pub quota: u8,
+    /// Each faction/face group present, in the order the choices name them.
+    pub groups: Vec<Group>,
+}
+
+/// What the observation tells of the shaded Event on card 20.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TwelveView {
+    /// The spaces tied for the most Guerrillas while the Event is open; empty once it
+    /// is resolved.
+    pub targets: Vec<TwelveTarget>,
+    pub removal: Option<TwelveRemoval>,
+}
+
+/// The lower-case faction word a mix uses.
+fn slug(faction: Faction) -> &'static str {
+    match faction {
+        Faction::Government => "government",
+        Faction::M26 => "26july",
+        Faction::Directorio => "directorio",
+        Faction::Syndicate => "syndicate",
+    }
+}
+
+fn face(state: State) -> Option<&'static str> {
+    match state {
+        State::Underground => Some("underground"),
+        State::Active => Some("active"),
+        _ => None,
+    }
+}
+
+/// Every Guerrilla in `space`, of any faction and either face.
+pub(crate) fn guerrillas(space: &Space) -> u8 {
+    space
+        .pieces
+        .iter()
+        .filter(|piece| piece.kind == Kind::Guerrilla)
+        .map(|piece| piece.count)
+        .sum()
+}
+
+/// Half of `count`, rounded up: 2 of 3 or 4, 3 of 5.
+pub(crate) fn quota(count: u8) -> u8 {
+    count.div_ceil(2)
+}
+
+/// The spaces sharing the largest positive Guerrilla count, in map order.
+pub(crate) fn targets(spaces: &[Space]) -> Vec<&Space> {
+    let most = spaces.iter().map(guerrillas).max().unwrap_or(0);
+    if most == 0 {
+        return vec![];
+    }
+    spaces.iter().filter(|s| guerrillas(s) == most).collect()
+}
+
+/// The Guerrilla groups in `space`, by faction in `Faction::ALL` order, Underground
+/// before Active.
+fn groups(space: &Space) -> Vec<Group> {
+    let mut groups = vec![];
+    for faction in Faction::ALL {
+        for state in [State::Underground, State::Active] {
+            let count: u8 = space
+                .pieces
+                .iter()
+                .filter(|p| p.faction == faction && p.kind == Kind::Guerrilla && p.state == state)
+                .map(|p| p.count)
+                .sum();
+            if count > 0 {
+                groups.push(Group {
+                    faction,
+                    kind: Kind::Guerrilla,
+                    state,
+                    count,
+                });
+            }
+        }
+    }
+    groups
+}
+
+/// Every way to take exactly `quota` pieces from `groups`, each group bounded by its
+/// count. Each mix lists only the groups it takes from, in the groups' order.
+fn mixes(groups: &[Group], quota: u8) -> Vec<Vec<Group>> {
+    let Some((first, rest)) = groups.split_first() else {
+        return if quota == 0 { vec![vec![]] } else { vec![] };
+    };
+    let mut all = vec![];
+    for take in (0..=first.count.min(quota)).rev() {
+        for mut tail in mixes(rest, quota - take) {
+            if take > 0 {
+                tail.insert(
+                    0,
+                    Group {
+                        count: take,
+                        ..first.clone()
+                    },
+                );
+            }
+            all.push(tail);
+        }
+    }
+    all
+}
+
+fn mix_id(space: &str, mix: &[Group]) -> String {
+    let groups: Vec<String> = mix
+        .iter()
+        .map(|g| {
+            format!(
+                "{}-{}-{}",
+                slug(g.faction),
+                face(g.state).expect("a Guerrilla face"),
+                g.count
+            )
+        })
+        .collect();
+    format!("{REMOVE}{space}:{}", groups.join(","))
+}
+
+/// Whether `action` resolves the open Event: a mix, or the zero result.
+pub(crate) fn resolves(action: &str) -> bool {
+    action == REMOVE_NONE || mix(action).is_some()
+}
+
+/// The space and groups a mix choice names, or `None` for another action.
+pub fn mix(action: &str) -> Option<(&str, Vec<Group>)> {
+    let (space, groups) = action.strip_prefix(REMOVE)?.split_once(':')?;
+    let groups = groups
+        .split(',')
+        .map(|group| {
+            let (faction, rest) = group.split_once('-')?;
+            let (face, count) = rest.split_once('-')?;
+            let faction = Faction::ALL.into_iter().find(|f| slug(*f) == faction)?;
+            let state = [State::Underground, State::Active]
+                .into_iter()
+                .find(|s| face_word(*s) == face)?;
+            Some(Group {
+                faction,
+                kind: Kind::Guerrilla,
+                state,
+                count: count.parse().ok()?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((space, groups))
+}
+
+fn face_word(state: State) -> &'static str {
+    face(state).unwrap_or("")
+}
+
+/// "1 Directorio Underground Guerrilla and 1 Syndicate Underground Guerrilla".
+pub(crate) fn describe(mix: &[Group]) -> String {
+    let parts: Vec<String> = mix
+        .iter()
+        .map(|g| {
+            format!(
+                "{} {} {} Guerrilla{}",
+                g.count,
+                g.faction.name(),
+                state_word(g.state),
+                if g.count == 1 { "" } else { "s" }
+            )
+        })
+        .collect();
+    if parts.is_empty() {
+        return "no Guerrillas".into();
+    }
+    and_list(&parts)
+}
+
+/// "Havana", "Havana and Oriente", "Havana, Santiago de Cuba and Oriente".
+fn and_list(parts: &[impl AsRef<str>]) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.as_ref().to_owned(),
+        [init @ .., last] => {
+            let init: Vec<&str> = init.iter().map(AsRef::as_ref).collect();
+            format!("{} and {}", init.join(", "), last.as_ref())
+        }
+    }
+}
+
+fn state_word(state: State) -> &'static str {
+    match state {
+        State::Active => "Active",
+        _ => "Underground",
+    }
+}
+
+impl Game {
+    pub(super) fn the_twelve_open(&self) -> bool {
+        self.current_card == 20
+            && self
+                .the_twelve
+                .as_ref()
+                .is_some_and(|event| event.removal.is_none())
+    }
+
+    pub(super) fn the_twelve_resolved(&self) -> bool {
+        self.current_card == 20
+            && self
+                .the_twelve
+                .as_ref()
+                .is_some_and(|event| event.removal.is_some())
+    }
+
+    /// The tied spaces with their quotas and groups (R 5.1).
+    pub(crate) fn twelve_targets(&self) -> Vec<TwelveTarget> {
+        targets(&self.spaces)
+            .into_iter()
+            .map(|space| {
+                let count = guerrillas(space);
+                TwelveTarget {
+                    space: space.id.clone(),
+                    guerrillas: count,
+                    quota: quota(count),
+                    groups: groups(space),
+                }
+            })
+            .collect()
+    }
+
+    pub(super) fn twelve_view(&self) -> Option<TwelveView> {
+        let event = self
+            .the_twelve
+            .as_ref()
+            .filter(|_| self.current_card == 20)?;
+        Some(TwelveView {
+            targets: if event.removal.is_none() {
+                self.twelve_targets()
+            } else {
+                vec![]
+            },
+            removal: event.removal.clone(),
+        })
+    }
+
+    /// 26July's shaded Event at the action choice: it opens the removal, and states the
+    /// spaces it can act on.
+    pub(super) fn the_twelve_selection(&self, text: &str) -> Choice {
+        let tied = self.twelve_targets();
+        let Some(first) = tied.first() else {
+            return self.offer(
+                "event:shaded",
+                "Event · shaded",
+                true,
+                format!("{text} No Guerrilla is on the map, so the Event removes none and needs no space (local policy, #301; R 5.1.3)."),
+            );
+        };
+        let names: Vec<&str> = tied
+            .iter()
+            .map(|t| self.space_named(&t.space).name.as_str())
+            .collect();
+        let n = first.guerrillas;
+        let spaces = match names.as_slice() {
+            [one] => format!("{one} has the most Guerrillas, {n}"),
+            _ => format!(
+                "{} are tied for the most Guerrillas, {n} each",
+                and_list(&names)
+            ),
+        };
+        self.offer(
+            "event:shaded",
+            "Event · shaded",
+            true,
+            format!(
+                "{text} {spaces}, so the Event removes {}. 26July chooses the space and which Guerrillas return, its own included (R 5.1).",
+                first.quota
+            ),
+        )
+    }
+
+    /// The choices that resolve the open Event: every legal mix in every tied space,
+    /// or with no Guerrilla on the map the zero result, which names no space (local
+    /// policy, #301; R 5.1.3).
+    pub(super) fn the_twelve_resolutions(&self) -> Vec<Choice> {
+        let tied = self.twelve_targets();
+        if tied.is_empty() {
+            return vec![self.offer(
+                REMOVE_NONE,
+                "Remove no Guerrillas",
+                true,
+                "No Guerrilla is on the map, so no space has the most and half of none is none. The Event returns no piece (local policy, #301; R 5.1.3). Syndicate is then 2nd Eligible.",
+            )];
+        }
+        let names: Vec<&str> = tied
+            .iter()
+            .map(|t| self.space_named(&t.space).name.as_str())
+            .collect();
+        let mut choices = vec![];
+        for target in &tied {
+            let space = self.space_named(&target.space);
+            let others: Vec<&str> = names
+                .iter()
+                .copied()
+                .filter(|name| *name != space.name)
+                .collect();
+            let tie = if others.is_empty() {
+                "It has the most Guerrillas".to_owned()
+            } else {
+                format!("It is tied for the most with {}", others.join(", "))
+            };
+            for mix in mixes(&target.groups, target.quota) {
+                choices.push(
+                    self.offer(
+                        &mix_id(&space.id, &mix),
+                        format!("Remove {}", describe(&mix)),
+                        true,
+                        format!(
+                            "{}: {} Guerrillas. {tie}. Remove half, rounded up: {}. Return {} to Available Forces (R 1.4.1, 5.1). Syndicate is then 2nd Eligible.",
+                            space.name,
+                            target.guerrillas,
+                            target.quota,
+                            describe(&mix),
+                        ),
+                    )
+                    .at(&space.id, true),
+                );
+            }
+        }
+        choices
+    }
+
+    /// Syndicate's 2nd Eligible options after 26July's Event (R 2.3.4), for inspection.
+    pub(super) fn twelve_syndicate_choices(&self) -> Vec<Choice> {
+        const INSPECT: &str = "This build offers inspection only.";
+        [
+            (
+                "syndicate:pass",
+                "Pass",
+                "R 2.3.3: Syndicate gains 1 Resource, up to the limit, and stays Eligible.",
+            ),
+            (
+                "syndicate:operation",
+                "Operation · without a Special Activity",
+                "R 2.3.4: after the 1st Eligible faction executes the Event, the 2nd Eligible may execute an Operation: Rally, March, Terror or Construct.",
+            ),
+            (
+                "syndicate:operation-special",
+                "Operation · with a Special Activity",
+                "R 2.3.4, 4.1: the Operation may include a Special Activity: Profit, Muscle or Bribe.",
+            ),
+        ]
+        .into_iter()
+        .map(|(id, label, rule)| self.offer(id, label, false, format!("{rule} {INSPECT}")))
+        .collect()
+    }
+
+    /// Returns the selected mix, refusing one that is no longer legal.
+    pub(super) fn apply_twelve_removal(&mut self, action: &str) -> Result<(), String> {
+        let legal = self
+            .the_twelve_resolutions()
+            .into_iter()
+            .any(|choice| choice.action() == action);
+        if action == REMOVE_NONE {
+            if !legal {
+                return Err("This removal is no longer legal.".into());
+            }
+            self.the_twelve.as_mut().expect("The Event is open").removal = Some(TwelveRemoval {
+                space: None,
+                pieces: vec![],
+            });
+            return Ok(());
+        }
+        let (space, mix) = mix(action)
+            .filter(|_| legal)
+            .ok_or("This removal is no longer legal.")?;
+        let space = space.to_owned();
+        let target = self
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == space)
+            .expect("A legal mix names a map space");
+        for group in &mix {
+            let piece = target
+                .pieces
+                .iter_mut()
+                .find(|p| {
+                    p.faction == group.faction && p.kind == group.kind && p.state == group.state
+                })
+                .expect("A legal mix names a group present");
+            piece.count -= group.count;
+            self.available
+                .iter_mut()
+                .find(|p| p.faction == group.faction && p.kind == group.kind)
+                .expect("Every Guerrilla has an Available box")
+                .count += group.count;
+        }
+        target.pieces.retain(|p| p.count > 0);
+        self.the_twelve.as_mut().expect("The Event is open").removal = Some(TwelveRemoval {
+            space: Some(space),
+            pieces: mix,
+        });
+        Ok(())
+    }
+
+    /// Why `space` is in its map state while the Event is open.
+    pub(super) fn the_twelve_space_reason(&self, space: &Space, here: &[&Choice]) -> String {
+        let count = guerrillas(space);
+        let most = self.spaces.iter().map(guerrillas).max().unwrap_or(0);
+        // One line of the map's space tag.
+        let tied = targets(&self.spaces).len() > 1;
+        if !here.is_empty() && tied {
+            format!("Tied for most: {count} · remove {}", quota(count))
+        } else if !here.is_empty() {
+            format!("Most Guerrillas: {count} · remove {}", quota(count))
+        } else if count == 0 {
+            "No Guerrillas here".into()
+        } else {
+            format!(
+                "{count} Guerrilla{} · fewer than {most}",
+                if count == 1 { "" } else { "s" }
+            )
+        }
+    }
+
+    /// What a preview on card 20 adds to its computed changes. A mix is the Event's
+    /// required return. A voluntary removal (R 1.4.1) is not, and the return stays
+    /// owed; when it changes which spaces have the most Guerrillas, the note names
+    /// the Event's targets after it.
+    pub(super) fn twelve_notes(&self, after: &Game, action: &str) -> Vec<String> {
+        if mix(action).is_some() {
+            return vec![RETURN_NOTE.into()];
+        }
+        if !self.the_twelve_open() || !action.starts_with("remove:") {
+            return vec![];
+        }
+        let mut notes = vec![format!(
+            "R 1.4.1: the {} to 26July's Available Forces. This is not the Event's return, which is still owed.",
+            // `remove:<space>:<face>:<n>`: the quantity returned.
+            if action
+                .rsplit_once(':')
+                .and_then(|(_, n)| n.parse::<u8>().ok())
+                == Some(1)
+            {
+                "piece returns"
+            } else {
+                "pieces return"
+            }
+        )];
+        let (was, is) = (self.twelve_targets(), after.twelve_targets());
+        if was != is {
+            notes.push(after.twelve_targets_note(&is));
+        }
+        notes
+    }
+
+    /// "The Event then acts on Havana and Camagüey Province, 4 Guerrillas each: remove 2."
+    fn twelve_targets_note(&self, targets: &[TwelveTarget]) -> String {
+        let Some(first) = targets.first() else {
+            return "No Guerrilla would remain on the map, so the Event would remove none (local policy, #301; R 5.1.3).".into();
+        };
+        let names: Vec<&str> = targets
+            .iter()
+            .map(|t| self.space_named(&t.space).name.as_str())
+            .collect();
+        let spaces = match names.as_slice() {
+            [one] => format!("{one}, {} Guerrillas", first.guerrillas),
+            _ => format!("{}, {} Guerrillas each", and_list(&names), first.guerrillas),
+        };
+        format!("The Event then acts on {spaces}: remove {}.", first.quota)
+    }
+
+    fn space_named(&self, id: &str) -> &Space {
+        self.spaces
+            .iter()
+            .find(|s| s.id == id)
+            .expect("A map space")
+    }
+}
+
+/// The played Havana tie (#300) from the opening of `Session::KIDNAP_ROLLS_1`: the base
+/// every rule fixture below edits.
+#[cfg(test)]
+pub(crate) const HAVANA_TIE_ACTIONS: &[&str] = &[
+    "terror",
+    "kidnap",
+    "kidnap:roll",
+    "terror:santiago",
+    "end-terror",
+    "event:shaded",
+    "resolve-shaded",
+    "advance-card",
+    "government:pass",
+    "syndicate:pass",
+    "advance-card",
+    "m26:event",
+    "manifesto:decline",
+    "manifesto:place:camaguey-province:guerrilla-base",
+    "manifesto:place:havana:guerrilla-guerrilla",
+    "manifesto:decline",
+    "directorio:rally",
+    "paid-rally:camaguey-province:place:2",
+    "paid-rally:finish",
+    "advance-card",
+];
+
+/// Rule fixtures (#301): positions prepared in memory from the played card 20 board,
+/// for rule cases the played routes do not set up. Each moves pieces between the map
+/// and Available Forces, so the inventory stays whole. No save ever holds one.
+///
+/// Some of these cases are also reached in play, and the integration tests play them:
+/// no Guerrilla when the Event is selected, a sole five (Havana) and a quota lowered
+/// by 26July's own removal. Others are not: in this build only 26July's Guerrillas
+/// turn Active (card 17's Terror and shaded Event), so a Directorio or Syndicate
+/// Active group, and with it a space with more than four groups, never occurs in play.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::*;
+
+    /// Returns every Guerrilla on the map to its owner's Available Forces.
+    pub(crate) fn clear_guerrillas(game: &mut Game) {
+        for space in &mut game.spaces {
+            for piece in space
+                .pieces
+                .iter_mut()
+                .filter(|p| p.kind == Kind::Guerrilla)
+            {
+                game.available
+                    .iter_mut()
+                    .find(|a| a.faction == piece.faction && a.kind == Kind::Guerrilla)
+                    .expect("Every Guerrilla has an Available box")
+                    .count += piece.count;
+                piece.count = 0;
+            }
+            space.pieces.retain(|p| p.count > 0);
+        }
+    }
+
+    /// Moves `count` of the faction's `kind` from Available to `space` in `state`.
+    pub(crate) fn deploy(
+        game: &mut Game,
+        space: &str,
+        faction: Faction,
+        kind: Kind,
+        state: State,
+        count: u8,
+    ) {
+        let box_ = game
+            .available
+            .iter_mut()
+            .find(|a| a.faction == faction && a.kind == kind)
+            .expect("An Available box");
+        box_.count = box_.count.checked_sub(count).expect("Enough Available");
+        let space = game
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == space)
+            .expect("A map space");
+        match space
+            .pieces
+            .iter_mut()
+            .find(|p| p.faction == faction && p.kind == kind && p.state == state)
+        {
+            Some(piece) => piece.count += count,
+            None => space.pieces.push(Group {
+                faction,
+                kind,
+                state,
+                count,
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixture::{clear_guerrillas, deploy};
+    use super::*;
+
+    fn havana_tie() -> Game {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in HAVANA_TIE_ACTIONS {
+            game.apply(action).unwrap();
+        }
+        assert_eq!(game.current_card, 20);
+        game
+    }
+
+    /// The Event's own choices, without 26July's side decisions (#302).
+    fn ids(game: &Game) -> Vec<String> {
+        game.observe()
+            .choices
+            .iter()
+            .map(|c| c.action().to_owned())
+            .filter(|action| action.starts_with("the-twelve:"))
+            .collect()
+    }
+
+    fn choice(game: &Game, action: &str) -> Choice {
+        game.observe()
+            .choices
+            .into_iter()
+            .find(|c| c.action() == action)
+            .unwrap_or_else(|| panic!("{action} is not offered"))
+    }
+
+    fn submit(game: &mut Game, action: &str) -> Result<(), String> {
+        let seen = game.observe();
+        game.submit(
+            seen.owner,
+            seen.revision,
+            &format!("{}:{action}", seen.revision),
+        )
+        .map(|_| ())
+    }
+
+    /// Each refused submission leaves the position exactly as it was.
+    fn refuse(game: &mut Game, action: &str) {
+        let before = game.clone();
+        assert!(submit(game, action).is_err(), "{action} was accepted");
+        assert_eq!(*game, before, "{action} changed the position");
+    }
+
+    fn guerrillas_in(game: &Game, space: &str) -> Vec<(Faction, State, u8)> {
+        game.spaces
+            .iter()
+            .find(|s| s.id == space)
+            .unwrap()
+            .pieces
+            .iter()
+            .filter(|p| p.kind == Kind::Guerrilla)
+            .map(|p| (p.faction, p.state, p.count))
+            .collect()
+    }
+
+    fn available(game: &Game, faction: Faction) -> u8 {
+        game.available
+            .iter()
+            .find(|a| a.faction == faction && a.kind == Kind::Guerrilla)
+            .unwrap()
+            .count
+    }
+
+    fn standing(game: &Game, faction: Faction) -> i16 {
+        game.standings()
+            .into_iter()
+            .find(|s| s.faction == faction)
+            .unwrap()
+            .score
+    }
+
+    fn control(game: &Game, space: &str) -> Option<Faction> {
+        game.spaces
+            .iter()
+            .find(|s| s.id == space)
+            .unwrap()
+            .control()
+    }
+
+    fn guerrilla(faction: Faction, state: State, count: u8) -> Group {
+        Group {
+            faction,
+            kind: Kind::Guerrilla,
+            state,
+            count,
+        }
+    }
+
+    #[test]
+    fn the_quota_is_half_rounded_up() {
+        assert_eq!([3, 4, 5].map(quota), [2, 2, 3]);
+        assert_eq!(quota(1), 1);
+    }
+
+    /// Havana's two Directorio and two Syndicate Underground Guerrillas give three
+    /// mixes of two, and a mix outside them does not exist.
+    #[test]
+    fn every_mix_takes_exactly_the_quota_within_each_group() {
+        let groups = [
+            guerrilla(Faction::Directorio, State::Underground, 2),
+            guerrilla(Faction::Syndicate, State::Underground, 2),
+        ];
+        let ids: Vec<String> = mixes(&groups, 2)
+            .iter()
+            .map(|mix| mix_id("havana", mix))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "the-twelve:remove:havana:directorio-underground-2",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                "the-twelve:remove:havana:syndicate-underground-2",
+            ]
+        );
+        // Five pieces in three groups, three to return: a group never gives more
+        // than it holds.
+        let groups = [
+            guerrilla(Faction::M26, State::Active, 1),
+            guerrilla(Faction::Directorio, State::Underground, 2),
+            guerrilla(Faction::Directorio, State::Active, 2),
+        ];
+        let all = mixes(&groups, 3);
+        assert_eq!(all.len(), 5);
+        for mix in &all {
+            assert_eq!(mix.iter().map(|g| g.count).sum::<u8>(), 3);
+            let (space, parsed) = super::mix(&mix_id("x", mix))
+                .map(|(s, g)| (s.to_owned(), g))
+                .unwrap();
+            assert_eq!((space.as_str(), &parsed), ("x", mix));
+        }
+    }
+
+    /// R 5.1.3: with no Guerrilla on the map the Event can remove none. It still opens,
+    /// as 26July's Event, and resolves without a space; Syndicate is then 2nd Eligible.
+    #[test]
+    fn with_no_guerrilla_the_event_resolves_without_a_space() {
+        let mut game = havana_tie();
+        clear_guerrillas(&mut game);
+        let selection = choice(&game, "event:shaded");
+        assert!(selection.supported, "{}", selection.explanation);
+        assert!(selection.explanation.ends_with(
+            "No Guerrilla is on the map, so the Event removes none and needs no space (local policy, #301; R 5.1.3)."
+        ));
+        let before = game.clone();
+        submit(&mut game, "event:shaded").unwrap();
+        let open = game.observe();
+        assert_eq!(
+            (open.owner, open.executing),
+            (Faction::M26, Some(Faction::M26))
+        );
+        assert_eq!(open.the_twelve.as_ref().unwrap().targets, vec![]);
+        assert_eq!(ids(&game), [REMOVE_NONE]);
+        // 26July's side decisions keep their timing while the Event is open (#302).
+        let all: Vec<String> = open.choices.iter().map(|c| c.action().to_owned()).collect();
+        assert_eq!(all, [REMOVE_NONE, "transfer", "remove"]);
+        let none = choice(&game, REMOVE_NONE);
+        assert!(none.supported && none.site.is_none() && none.owner == Faction::M26);
+        // A mix names a space, and no space qualifies.
+        refuse(
+            &mut game,
+            "the-twelve:remove:havana:directorio-underground-1",
+        );
+        submit(&mut game, REMOVE_NONE).unwrap();
+        assert_eq!(game.spaces, before.spaces);
+        assert_eq!(game.available, before.available);
+        let after = game.observe();
+        assert_eq!(
+            after.the_twelve.unwrap().removal,
+            Some(TwelveRemoval {
+                space: None,
+                pieces: vec![],
+            })
+        );
+        assert_eq!(after.owner, Faction::Syndicate);
+        assert_eq!(after.eligibility.m26_box, Some(SequenceBox::Event));
+        assert_eq!(after.next.unwrap().faction, Faction::Syndicate);
+        refuse(&mut game, REMOVE_NONE);
+        // The zero result is saved as no space and decodes as itself.
+        let saved = serde_json::to_string(&game).unwrap();
+        assert!(saved.contains(r#""removal":{"space":null,"pieces":[]}"#));
+        assert_eq!(serde_json::from_str::<Game>(&saved).unwrap(), game);
+    }
+
+    /// Half, rounded up, of a sole maximum: 1 → 1, 2 → 1, 3 → 2, 4 → 2, 5 → 3.
+    /// Five in Las Villas, three Active Directorio and two Underground Syndicate,
+    /// beside three Government Troops, give exactly three mixes of three, and each
+    /// gives Government Control (3 of 5 pieces, where 3 of 8 held none).
+    #[test]
+    fn a_sole_maximum_returns_half_rounded_up() {
+        for (n, quota) in [(1, 1), (2, 1), (3, 2), (4, 2), (5, 3)] {
+            let mut game = havana_tie();
+            clear_guerrillas(&mut game);
+            deploy(
+                &mut game,
+                "las-villas",
+                Faction::Directorio,
+                Kind::Guerrilla,
+                State::Active,
+                n,
+            );
+            let targets = game.twelve_targets();
+            assert_eq!(targets.len(), 1);
+            assert_eq!(
+                (
+                    targets[0].space.as_str(),
+                    targets[0].guerrillas,
+                    targets[0].quota
+                ),
+                ("las-villas", n, quota)
+            );
+        }
+        let mut game = havana_tie();
+        clear_guerrillas(&mut game);
+        deploy(
+            &mut game,
+            "las-villas",
+            Faction::Directorio,
+            Kind::Guerrilla,
+            State::Active,
+            3,
+        );
+        deploy(
+            &mut game,
+            "las-villas",
+            Faction::Syndicate,
+            Kind::Guerrilla,
+            State::Underground,
+            2,
+        );
+        assert_eq!(control(&game, "las-villas"), None);
+        submit(&mut game, "event:shaded").unwrap();
+        assert_eq!(
+            ids(&game),
+            [
+                "the-twelve:remove:las-villas:directorio-active-3",
+                "the-twelve:remove:las-villas:directorio-active-2,syndicate-underground-1",
+                "the-twelve:remove:las-villas:directorio-active-1,syndicate-underground-2",
+            ]
+        );
+        for id in ids(&game) {
+            let preview = choice(&game, &id).preview.unwrap();
+            assert_eq!(
+                preview.control,
+                [ControlChange {
+                    space: "las-villas".into(),
+                    from: None,
+                    to: Some(Faction::Government),
+                }]
+            );
+            assert_eq!(preview.standings, []);
+        }
+        refuse(
+            &mut game,
+            "the-twelve:remove:las-villas:syndicate-underground-3",
+        );
+        refuse(
+            &mut game,
+            "the-twelve:remove:las-villas:directorio-active-2",
+        );
+        let (directorio, syndicate) = (
+            available(&game, Faction::Directorio),
+            available(&game, Faction::Syndicate),
+        );
+        submit(
+            &mut game,
+            "the-twelve:remove:las-villas:directorio-active-1,syndicate-underground-2",
+        )
+        .unwrap();
+        assert_eq!(
+            guerrillas_in(&game, "las-villas"),
+            [(Faction::Directorio, State::Active, 2)]
+        );
+        assert_eq!(available(&game, Faction::Directorio), directorio + 1);
+        assert_eq!(available(&game, Faction::Syndicate), syndicate + 2);
+        assert_eq!(control(&game, "las-villas"), Some(Faction::Government));
+    }
+
+    /// Both faces of all three Guerrilla factions, one of each, in empty Matanzas:
+    /// six groups and a quota of three give C(6, 3) = 20 mixes. Returning both 26July
+    /// and the Underground Syndicate leaves 2 Directorio to 1 Syndicate: Directorio
+    /// Control, worth Matanzas's population, 1, to its standing.
+    #[test]
+    fn six_groups_offer_every_mix_and_refuse_any_other() {
+        use Faction::{Directorio, M26, Syndicate};
+        let mut game = havana_tie();
+        clear_guerrillas(&mut game);
+        for faction in [M26, Directorio, Syndicate] {
+            for state in [State::Underground, State::Active] {
+                deploy(&mut game, "matanzas", faction, Kind::Guerrilla, state, 1);
+            }
+        }
+        submit(&mut game, "event:shaded").unwrap();
+        let target = &game.twelve_targets()[0];
+        assert_eq!(
+            (target.guerrillas, target.quota, target.groups.len()),
+            (6, 3, 6)
+        );
+        let offered = ids(&game);
+        assert_eq!(offered.len(), 20);
+        let mut unique = offered.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), 20);
+        for id in &offered {
+            let (space, groups) = mix(id).unwrap();
+            assert_eq!(space, "matanzas");
+            assert_eq!(groups.len(), 3);
+            assert!(groups.iter().all(|g| g.count == 1));
+        }
+        for refused in [
+            // More than the group holds.
+            "the-twelve:remove:matanzas:26july-underground-2,directorio-underground-1",
+            // Too few and too many.
+            "the-twelve:remove:matanzas:26july-underground-1,26july-active-1",
+            "the-twelve:remove:matanzas:26july-underground-1,26july-active-1,directorio-underground-1,syndicate-active-1",
+            // A space without the most.
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "the-twelve:remove-none",
+        ] {
+            refuse(&mut game, refused);
+        }
+        const CHOSEN: &str = "the-twelve:remove:matanzas:26july-underground-1,26july-active-1,syndicate-underground-1";
+        let preview = choice(&game, CHOSEN).preview.unwrap();
+        assert_eq!(
+            preview.control,
+            [ControlChange {
+                space: "matanzas".into(),
+                from: None,
+                to: Some(Directorio),
+            }]
+        );
+        let before = standing(&game, Directorio);
+        assert_eq!(
+            preview
+                .standings
+                .iter()
+                .map(|s| (s.faction, s.score_from, s.score_to))
+                .collect::<Vec<_>>(),
+            [(Directorio, before, before + 1)]
+        );
+        let (m26, syndicate) = (available(&game, M26), available(&game, Syndicate));
+        submit(&mut game, CHOSEN).unwrap();
+        assert_eq!(
+            guerrillas_in(&game, "matanzas"),
+            [
+                (Directorio, State::Underground, 1),
+                (Directorio, State::Active, 1),
+                (Syndicate, State::Active, 1),
+            ]
+        );
+        assert_eq!(available(&game, M26), m26 + 2);
+        assert_eq!(available(&game, Syndicate), syndicate + 1);
+        assert_eq!(control(&game, "matanzas"), Some(Directorio));
+        assert_eq!(standing(&game, Directorio), before + 1);
+    }
+
+    /// The played tie with three Government Police added to Camagüey Province: its
+    /// 4 Underground Directorio and Base hold Control, 5 of 8 pieces. Returning two
+    /// leaves 3 of 6, so no faction controls it and Directorio's standing loses the
+    /// province's population, 1. Every Havana mix keeps Government Control (10 of
+    /// 13) and changes no standing.
+    #[test]
+    fn a_tie_where_only_one_space_changes_control_and_standing() {
+        let mut game = havana_tie();
+        deploy(
+            &mut game,
+            "camaguey-province",
+            Faction::Government,
+            Kind::Police,
+            State::Ordinary,
+            3,
+        );
+        assert_eq!(
+            control(&game, "camaguey-province"),
+            Some(Faction::Directorio)
+        );
+        submit(&mut game, "event:shaded").unwrap();
+        for id in ids(&game).iter().filter(|id| id.contains(":havana:")) {
+            let preview = choice(&game, id).preview.unwrap();
+            assert_eq!(
+                (preview.control.len(), preview.standings.len()),
+                (0, 0),
+                "{id}"
+            );
+        }
+        const CAMAGUEY: &str = "the-twelve:remove:camaguey-province:directorio-underground-2";
+        let preview = choice(&game, CAMAGUEY).preview.unwrap();
+        assert_eq!(
+            preview.control,
+            [ControlChange {
+                space: "camaguey-province".into(),
+                from: Some(Faction::Directorio),
+                to: None,
+            }]
+        );
+        let before = standing(&game, Faction::Directorio);
+        assert_eq!(
+            preview
+                .standings
+                .iter()
+                .map(|s| (s.faction, s.score_from, s.score_to))
+                .collect::<Vec<_>>(),
+            [(Faction::Directorio, before, before - 1)]
+        );
+        submit(&mut game, CAMAGUEY).unwrap();
+        assert_eq!(control(&game, "camaguey-province"), None);
+        assert_eq!(standing(&game, Faction::Directorio), before - 1);
+        assert_eq!(
+            guerrillas_in(&game, "camaguey-province"),
+            [(Faction::Directorio, State::Underground, 2)]
+        );
+    }
+
+    /// The zero result's report tells that none returned and names no space, through
+    /// the save session's checked decisions on the rule fixture.
+    #[test]
+    fn the_zero_result_is_reported_without_a_space() {
+        use crate::reports::Action;
+        use crate::save::Session;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut session =
+            Session::create_seeded(&dir.path().join("none.json"), Session::KIDNAP_ROLLS_1).unwrap();
+        let act = |session: &mut Session, action: &str| {
+            let seen = session.observe();
+            let id = format!("{}:{action}", seen.revision);
+            let owner = seen
+                .choices
+                .iter()
+                .find(|c| c.id == id)
+                .map_or(seen.owner, |c| c.owner);
+            session.submit(owner, seen.revision, &id).unwrap();
+        };
+        for action in HAVANA_TIE_ACTIONS {
+            act(&mut session, action);
+        }
+        session.prepare_rule_fixture(clear_guerrillas);
+        act(&mut session, "event:shaded");
+        act(&mut session, REMOVE_NONE);
+        let report = session.reports().into_iter().last().unwrap();
+        assert_eq!(
+            (report.faction, report.action),
+            (Faction::M26, Action::EventShaded)
+        );
+        let article = report
+            .articles
+            .iter()
+            .find(|a| a.title == "The Twelve")
+            .unwrap();
+        assert_eq!(
+            article.lines,
+            ["No Guerrilla was on the map, so none returned (local policy, #301; R 5.1.3)."]
+        );
+    }
+
+    /// A prepared rule fixture, a quota change from 3 to 2 (the played one, from 2 to
+    /// 1, is `the_twelve_side::returning_two_from_the_sole_maximum_lowers_the_quota`):
+    /// the played three-way tie with one more 26July Underground Guerrilla moved from
+    /// Available Forces to Santiago de Cuba, so Santiago alone holds 5 and the quota
+    /// is 3. One voluntary
+    /// removal there lowers the maximum to 4, restores the three-way tie and lowers
+    /// the quota to 2; the mix of three is refused.
+    #[test]
+    fn a_voluntary_removal_lowers_the_quota_on_a_prepared_sole_maximum() {
+        let mut game = Game::opening_with_seed(19);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:pass",
+            "syndicate:pass",
+            "advance-card",
+            "m26:event",
+            "manifesto:place:santiago:guerrilla-guerrilla",
+            "manifesto:place:camaguey-province:guerrilla-base",
+            "manifesto:place:havana:guerrilla-guerrilla",
+            "manifesto:decline",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:2",
+            "paid-rally:finish",
+            "advance-card",
+        ] {
+            game.apply(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        // The fixture: one Guerrilla moves from Available Forces to the map, so the
+        // piece count is conserved.
+        game.available
+            .iter_mut()
+            .find(|g| g.faction == Faction::M26 && g.kind == Kind::Guerrilla)
+            .unwrap()
+            .count -= 1;
+        game.spaces
+            .iter_mut()
+            .find(|s| s.id == "santiago")
+            .unwrap()
+            .pieces
+            .iter_mut()
+            .find(|p| {
+                p.faction == Faction::M26
+                    && p.kind == Kind::Guerrilla
+                    && p.state == State::Underground
+            })
+            .unwrap()
+            .count += 1;
+        game.apply("event:shaded").unwrap();
+        let sole = game.twelve_targets();
+        assert_eq!(
+            sole.iter()
+                .map(|t| (t.space.as_str(), t.guerrillas, t.quota))
+                .collect::<Vec<_>>(),
+            [("santiago", 5, 3)]
+        );
+        let three = "the-twelve:remove:santiago:26july-underground-3";
+        assert!(game.choices().iter().any(|c| c.action() == three));
+        game.apply("remove").unwrap();
+        game.apply("remove:santiago:underground:1").unwrap();
+        game.apply("done-removal").unwrap();
+        let tied = game.twelve_targets();
+        assert_eq!(
+            tied.iter()
+                .map(|t| (t.space.as_str(), t.guerrillas, t.quota))
+                .collect::<Vec<_>>(),
+            [
+                ("havana", 4, 2),
+                ("santiago", 4, 2),
+                ("camaguey-province", 4, 2)
+            ]
+        );
+        assert_eq!(
+            tied[1].groups,
+            [
+                guerrilla(Faction::M26, State::Underground, 2),
+                guerrilla(Faction::M26, State::Active, 2)
+            ]
+        );
+        assert!(game.choices().iter().all(|c| c.action() != three));
+        assert_eq!(
+            game.apply(three).unwrap_err(),
+            "Stale or unknown choice identity."
+        );
+        let mut stale = game.clone();
+        assert_eq!(
+            stale.apply_twelve_removal(three).unwrap_err(),
+            "This removal is no longer legal."
+        );
+        game.apply("the-twelve:remove:santiago:26july-underground-1,26july-active-1")
+            .unwrap();
+        assert_eq!(
+            game.the_twelve
+                .as_ref()
+                .unwrap()
+                .removal
+                .as_ref()
+                .unwrap()
+                .pieces
+                .iter()
+                .map(|g| g.count)
+                .sum::<u8>(),
+            2
+        );
+    }
+}

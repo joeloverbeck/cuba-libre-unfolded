@@ -531,6 +531,7 @@ impl SeatGame for Table {
         let offshore = offshore::observe(world);
         let slip = notice::observe(world);
         let save_quit = save_quit::observe(world);
+        let callouts = twelve_callouts::observe(world);
         let focus_mark = focus_mark::observe(world);
         let seats = faction_seats::observe(world);
         let cards = seat_cards::observe(world);
@@ -561,6 +562,7 @@ impl SeatGame for Table {
         // #174: the notice slip as drawn, and Save · quit's plate.
         table["slip"] = slip;
         table["save_quit"] = save_quit;
+        table["twelve_callouts"] = callouts;
         table["focus_mark"] = focus_mark;
         table["faction_seats"] = seats;
         // #206: the drawn seat cards, the open line sheet and the panel's strip.
@@ -856,6 +858,7 @@ mod tests {
     mod card_dismissal;
     mod motion;
     mod proclamation;
+    mod the_twelve;
 
     /// A renderer fixture for marker changes the supported cards cannot make.
     /// It uses the read-only occupancy review position and the real scene,
