@@ -102,6 +102,14 @@ fn part(view: &Value, name: &str) -> [f64; 4] {
     rect(&part["bounds"])
 }
 
+/// The lines a popover part draws.
+fn drawn_lines(view: &Value, name: &str) -> Vec<String> {
+    let parts = view["table"]["popover"]["parts"].as_array().unwrap();
+    let part = parts.iter().find(|part| part["part"] == name).unwrap();
+    let text = part["text"].as_str().unwrap();
+    text.split('\n').map(str::to_owned).collect()
+}
+
 /// A crowded list: one Guerrilla of each faction and face in Matanzas, six groups,
 /// quota three. The card shrinks to stay in the map's clear area; the incomplete and
 /// full states and Remove are reached by pointer and keyboard; Remove commits once.
@@ -205,8 +213,19 @@ fn native_prepared_crowded_twelve_keeps_remove_reachable() {
         quantities["stays"],
         "1 of each stays here. It stays Uncontrolled."
     );
-    // The three returned groups wrap to two lines; what stays and the buttons move
-    // down below them, and the card stays inside the clear area.
+    // The three returned groups are wider than the text area and wrap (#335), and the
+    // drawn lines read as the sentence. What stays draws on one line; it and the
+    // buttons move down below the returned groups, and the card stays inside the
+    // clear area.
+    let drawn = drawn_lines(&full, "twelve-leaves");
+    assert!(drawn.len() > 1, "{drawn:?}");
+    let read: Vec<&str> = drawn.iter().flat_map(|l| l.split_whitespace()).collect();
+    let said = quantities["leaves"].as_str().unwrap();
+    assert_eq!(read, said.split_whitespace().collect::<Vec<_>>());
+    assert_eq!(
+        drawn_lines(&full, "twelve-stays"),
+        ["1 of each stays here. It stays Uncontrolled."]
+    );
     let leaves = part(&full, "twelve-leaves");
     let stays = part(&full, "twelve-stays");
     let remove = part(&full, "popover-commit");
