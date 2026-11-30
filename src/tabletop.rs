@@ -162,17 +162,14 @@ struct Art {
     headline: Handle<Font>,
     scene: Handle<WorldAsset>,
     terror: Handle<WorldAsset>,
-    terror_clip: Handle<AnimationClip>,
-    /// The Cash wad (#345) and its loop.
+    /// The Cash wad (#345); its loop is `GltfLoop<cash::Wad>`'s.
     cash: Handle<WorldAsset>,
-    cash_clip: Handle<AnimationClip>,
     labels: Vec<LabelSpec>,
 }
 /// A space's Terror token. `phase` is its fixed place in the authored bell loop, as a
 /// fraction.
 #[derive(Component)]
 struct TerrorToken {
-    space: String,
     phase: f64,
 }
 impl gltf_loop::Looped for TerrorToken {
@@ -180,8 +177,9 @@ impl gltf_loop::Looped for TerrorToken {
     fn phase(&self) -> f64 {
         self.phase
     }
-    fn player(&self) -> TerrorPlayer {
-        TerrorPlayer(self.space.clone())
+    /// A bell's player is marked with its space; a bell without one is not played.
+    fn player(&self, space: Option<&status::SpaceTarget>) -> Option<TerrorPlayer> {
+        space.map(|space| TerrorPlayer(space.0.clone()))
     }
 }
 /// Marks the token's glTF animation player once it plays the loop for `space`.
@@ -518,9 +516,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
             headline,
             scene,
             terror,
-            terror_clip: terror_loop.clip.clone(),
             cash,
-            cash_clip: cash_loop.clip.clone(),
             labels: labels.labels,
         })
         .insert_resource(faction_seats::FactionSeats::new(
@@ -1150,11 +1146,13 @@ fn admit(
     ready: Res<RenderReady>,
     mut ui: ResMut<Interface>,
     die: Res<die::DieArt>,
+    terror_loop: Res<gltf_loop::GltfLoop<TerrorToken>>,
+    cash_loop: Res<gltf_loop::GltfLoop<cash::Wad>>,
 ) {
     if play.error.is_some() || play.admitted() {
         return;
     }
-    let clip_ids: Vec<bevy::asset::UntypedAssetId> = [&art.terror_clip, &art.cash_clip]
+    let clip_ids: Vec<bevy::asset::UntypedAssetId> = [&terror_loop.clip, &cash_loop.clip]
         .into_iter()
         .chain(&die.clips)
         .map(|clip| clip.id().untyped())
