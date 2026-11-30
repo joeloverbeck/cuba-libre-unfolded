@@ -1,0 +1,349 @@
+//! Cash wads on the rendered table (#345). No decision this build plays places Cash
+//! (#346 will), so each case is a rule fixture: the played Havana tie at card 20 with
+//! holders prepared in memory by `Session::prepare_rule_fixture`, never saved. A
+//! prepared position is first shown as a reopened one is, with every wad at rest. The
+//! arrival and departure are the presentation of a committed change, given to the
+//! table here as `submit` gives it.
+use super::the_twelve::{act, prepared};
+use super::*;
+use crate::game::cash::fixture::hold;
+use crate::{Faction, Game, Kind, State};
+use std::fs;
+use std::path::Path;
+
+/// One manual-clock step, as `advance` takes it.
+const STEP: f64 = 1. / 60.;
+/// The authored loop: 4.8 s, 288 steps.
+const LOOP_STEPS: usize = 288;
+
+const TROOPS: (Faction, Kind, State) = (Faction::Government, Kind::Troops, State::Ordinary);
+const SYNDICATE: (Faction, Kind, State) = (Faction::Syndicate, Kind::Guerrilla, State::Underground);
+const POLICE: (Faction, Kind, State) = (Faction::Government, Kind::Police, State::Ordinary);
+const TROOP_HOLDER: &str = "havana Government Troops Ordinary holder 1";
+const SYNDICATE_HOLDER: &str = "havana Syndicate Guerrilla Underground holder 1";
+const POLICE_HOLDER: &str = "havana Government Police Ordinary holder 1";
+
+fn evidence(prefix: &str) -> PathBuf {
+    let evidence = std::env::var_os("CUBA_NATIVE_EVIDENCE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "local/verification/issue-345".into());
+    fs::create_dir_all(&evidence).unwrap();
+    tempfile::Builder::new()
+        .prefix(prefix)
+        .tempdir_in(evidence)
+        .unwrap()
+        .keep()
+        .canonicalize()
+        .unwrap()
+}
+
+fn wads(view: &Value) -> Vec<Value> {
+    view["table"]["wads"].as_array().unwrap().clone()
+}
+
+fn wad(view: &Value, key: &str) -> Value {
+    wads(view)
+        .into_iter()
+        .find(|w| w["key"] == key)
+        .unwrap_or_else(|| panic!("no wad {key}: {}", view["table"]["wads"]))
+}
+
+fn rect(value: &Value) -> [u32; 4] {
+    let v: Vec<f64> = value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_f64().unwrap())
+        .collect();
+    [
+        (v[0] - 3.).floor() as u32,
+        (v[1] - 3.).floor() as u32,
+        (v[2] + 3.).ceil() as u32,
+        (v[3] + 3.).ceil() as u32,
+    ]
+}
+
+/// Pixels that differ between two captures inside `crop`.
+fn changed(first: &Path, second: &Path, crop: [u32; 4]) -> usize {
+    let a = image::open(first).unwrap().to_rgb8();
+    let b = image::open(second).unwrap().to_rgb8();
+    assert_eq!(a.dimensions(), b.dimensions());
+    let [x0, y0, x1, y1] = crop;
+    (x0..x1.min(a.width()))
+        .flat_map(|x| (y0..y1.min(a.height())).map(move |y| (x, y)))
+        .filter(|&(x, y)| a.get_pixel(x, y) != b.get_pixel(x, y))
+        .count()
+}
+
+fn advance(seat: &mut shared::Seat<Table>, app: &mut App, steps: usize) -> Value {
+    let mut left = steps;
+    while left > 0 {
+        let now = left.min(32);
+        ask(seat, app, json!({"op":"advance","steps":now}));
+        left -= now;
+    }
+    ask(seat, app, json!({"op":"observe"}))
+}
+
+fn capture(seat: &mut shared::Seat<Table>, app: &mut App, root: &Path, name: &str) -> PathBuf {
+    let path = root.join(format!("{name}.png"));
+    ask(seat, app, json!({"op":"capture","path":path}));
+    path
+}
+
+/// The holders split from their groups and carry their wads at rest, stacked one brick
+/// per Cash; one loop through the manual clock draws each wad identically, other
+/// phases do not; hovering a wad or its holder names its Cash, owner and space; a new
+/// holder splits, then its wad fades in from above and settles; an emptied holder's
+/// wad rises away as it fades.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; prepared Cash wads at 4K"]
+fn native_prepared_cash_wads_split_stack_loop_and_hover() {
+    let root = evidence("cash-wads-");
+    eprintln!("Cash wad native evidence: {}", root.display());
+    let (mut app, mut seat, saved) = prepared(&root, |game: &mut Game| {
+        hold(game, "havana", TROOPS, 2);
+        hold(game, "havana", SYNDICATE, 1);
+    });
+    let rest = ask(&mut seat, &mut app, json!({"op":"settle"}));
+    assert_eq!(
+        rest["table"]["settled"], true,
+        "{}",
+        rest["table"]["pending"]
+    );
+    assert_eq!(rest["observation"]["cash_available"], 1);
+
+    // At rest, as a reopened position shows them: two wads, one brick per Cash.
+    let troops = wad(&rest, TROOP_HOLDER);
+    let syndicate = wad(&rest, SYNDICATE_HOLDER);
+    for (w, owner, cash) in [(&troops, "Government", 2), (&syndicate, "Syndicate", 1)] {
+        assert_eq!(w["motion"], "resting", "{w}");
+        assert_eq!(w["opacity"], 1.);
+        assert_eq!(w["owner"], owner);
+        assert_eq!(w["cash"], cash);
+        assert_eq!(w["bricks"], cash, "{w}");
+        assert_eq!(w["root"], w["rest"]);
+        assert!(w["seek"].as_f64().is_some(), "plays the loop: {w}");
+    }
+    // At this card 20 position Havana has 6 Troops, 4 Police, and 2 Underground
+    // Guerrillas each of Directorio and the Syndicate. Each holder is its own group of
+    // 1 beside the rest of its group.
+    let drawn = |view: &Value, name: &str| {
+        view["table"]["counts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["name"] == name)
+            .map(|row| row["text"].as_str().unwrap().to_owned())
+    };
+    for (name, count) in [
+        ("count:havana Government Troops Ordinary".to_owned(), "5"),
+        (format!("count:{TROOP_HOLDER}"), "1"),
+        (format!("count:{SYNDICATE_HOLDER}"), "1"),
+        ("count:havana Government Police Ordinary".to_owned(), "4"),
+        (
+            "count:havana Syndicate Guerrilla Underground".to_owned(),
+            "1",
+        ),
+    ] {
+        assert_eq!(drawn(&rest, &name).as_deref(), Some(count), "{name}");
+    }
+    // The wad's root stands on its holder's top, above the remaining Troops' slot level.
+    let troop_root: Vec<f64> = serde_json::from_value(troops["root"].clone()).unwrap();
+    assert!(troop_root[1] > 0.3, "{troop_root:?}");
+    capture(&mut seat, &mut app, &root, "at-rest");
+
+    // One loop through the manual clock: the wad's crop is identical; a quarter and a
+    // half loop on, it is not.
+    let start = capture(&mut seat, &mut app, &root, "loop-start");
+    let crop = rect(&troops["bounds"]);
+    let seek0 = troops["seek"].as_f64().unwrap();
+    let quarter = advance(&mut seat, &mut app, LOOP_STEPS / 4);
+    let quarter_shot = capture(&mut seat, &mut app, &root, "loop-quarter");
+    let half = advance(&mut seat, &mut app, LOOP_STEPS / 4);
+    let half_shot = capture(&mut seat, &mut app, &root, "loop-half");
+    let whole = advance(&mut seat, &mut app, LOOP_STEPS / 2);
+    let whole_shot = capture(&mut seat, &mut app, &root, "loop-whole");
+    let seek = |v: &Value| wad(v, TROOP_HOLDER)["seek"].as_f64().unwrap();
+    assert!(((seek(&quarter) - seek0).rem_euclid(4.8) - 1.2).abs() < STEP);
+    assert!(((seek(&half) - seek0).rem_euclid(4.8) - 2.4).abs() < STEP);
+    let back = (seek(&whole) - seek0).rem_euclid(4.8);
+    assert!(back.min(4.8 - back) < 1e-4, "{seek0} {}", seek(&whole));
+    let seam = changed(&start, &whole_shot, crop);
+    let quarter_changes = changed(&start, &quarter_shot, crop);
+    let half_changes = changed(&start, &half_shot, crop);
+    fs::write(
+        root.join("loop.txt"),
+        format!(
+            "crop {crop:?}\nseek start {seek0}\nseek quarter {}\nseek half {}\nseek whole {}\nchanged pixels: whole {seam}, quarter {quarter_changes}, half {half_changes}\n",
+            seek(&quarter),
+            seek(&half),
+            seek(&whole)
+        ),
+    )
+    .unwrap();
+    assert_eq!(seam, 0, "one loop draws the wad identically");
+    assert!(
+        quarter_changes > 20 && half_changes > 20,
+        "{quarter_changes} {half_changes}"
+    );
+
+    // Hovering a wad or its holder: the space's tag adds the holder's Cash line.
+    let at = whole["observation"]["revision"].as_u64().unwrap();
+    for name in [
+        format!("piece:{TROOP_HOLDER} Cash"),
+        format!("piece:{TROOP_HOLDER}"),
+    ] {
+        ask(
+            &mut seat,
+            &mut app,
+            json!({"op":"point","revision":at,"component":name}),
+        );
+        let hovered = ask(&mut seat, &mut app, json!({"op":"settle"}));
+        let status = &hovered["table"]["status"];
+        assert_eq!(status["space"], "havana", "{name}: {status}");
+        assert_eq!(
+            status["cash"], "Government owns 2 Cash · Troop",
+            "{name}: {status}"
+        );
+        // The row draws its one line inside the tag, on its own row below the others.
+        let row: Vec<f64> = serde_json::from_value(status["cash_bounds"].clone()).unwrap();
+        let tag: Vec<f64> = serde_json::from_value(status["bounds"].clone()).unwrap();
+        assert!(
+            row[3] <= tag[3] + 0.5 && row[1] >= tag[1],
+            "{row:?} in {tag:?}"
+        );
+        let scale = (row[3] - row[1]) / 36.;
+        let drawn = hovered["table"]["status_text"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["text"] == "Government owns 2 Cash · Troop")
+            .unwrap_or_else(|| panic!("{}", hovered["table"]["status_text"]))
+            .clone();
+        let text: Vec<f64> = serde_json::from_value(drawn["bounds"].clone()).unwrap();
+        assert!(
+            text[0] >= row[0] && text[2] <= row[2] && text[1] >= row[1] && text[3] <= row[3],
+            "{text:?} in {row:?}"
+        );
+        assert!(
+            text[3] - text[1] <= 17. * 1.2 * scale + 1.,
+            "one line: {text:?}"
+        );
+    }
+    capture(&mut seat, &mut app, &root, "hover-wad");
+    ask(
+        &mut seat,
+        &mut app,
+        json!({"op":"point","revision":at,"component":format!("piece:{SYNDICATE_HOLDER} Cash")}),
+    );
+    let hovered = ask(&mut seat, &mut app, json!({"op":"settle"}));
+    assert_eq!(
+        hovered["table"]["status"]["cash"],
+        "Syndicate owns 1 Cash · Guerrilla"
+    );
+
+    // A committed change gives a Police piece 1 Cash: it splits from the 4 Police, then
+    // its wad fades in from above and settles.
+    let before = app
+        .world()
+        .resource::<Play>()
+        .session
+        .as_ref()
+        .unwrap()
+        .game()
+        .clone();
+    app.world_mut()
+        .resource_mut::<Play>()
+        .session
+        .as_mut()
+        .unwrap()
+        .prepare_rule_fixture(|game| hold(game, "havana", POLICE, 1));
+    let after = app.world().resource::<Play>().game();
+    app.world_mut()
+        .resource_mut::<Interface>()
+        .cash
+        .committed(&before, &after);
+    let first = ask(&mut seat, &mut app, json!({"op":"settle","steps":1}));
+    assert_eq!(first["status"], "unsettled", "{first}");
+    let begun = ask(&mut seat, &mut app, json!({"op":"observe"}));
+    let arriving = wad(&begun, POLICE_HOLDER);
+    assert_eq!(arriving["motion"], "arriving", "{arriving}");
+    assert_eq!(arriving["opacity"], 0.);
+    let splitting = advance(&mut seat, &mut app, 20);
+    assert_eq!(
+        wad(&splitting, POLICE_HOLDER)["opacity"],
+        0.,
+        "waits for the split"
+    );
+    capture(&mut seat, &mut app, &root, "arrival-split");
+    // The split takes 0.73 s; half the 0.5 s fade later the wad is half in, above.
+    let fading = advance(&mut seat, &mut app, 44 + 15 - 20);
+    let mid = wad(&fading, POLICE_HOLDER);
+    let opacity = mid["opacity"].as_f64().unwrap();
+    assert!(opacity > 0.2 && opacity < 0.8, "{mid}");
+    let (y, rest_y) = (
+        mid["root"][1].as_f64().unwrap(),
+        mid["rest"][1].as_f64().unwrap(),
+    );
+    assert!(y > rest_y && y < rest_y + 0.06, "{mid}");
+    capture(&mut seat, &mut app, &root, "arrival-fade");
+    let landed = advance(&mut seat, &mut app, 30);
+    let landed_wad = wad(&landed, POLICE_HOLDER);
+    assert_eq!(landed_wad["motion"], "resting", "{landed_wad}");
+    assert_eq!(landed_wad["opacity"], 1.);
+    assert_eq!(landed_wad["root"], landed_wad["rest"]);
+    let settled = ask(&mut seat, &mut app, json!({"op":"settle"}));
+    assert_eq!(
+        settled["table"]["settled"], true,
+        "{}",
+        settled["table"]["pending"]
+    );
+    assert_eq!(settled["observation"]["cash_available"], 0);
+    capture(&mut seat, &mut app, &root, "arrival-landed");
+
+    // The Syndicate holder's Cash is gone: its wad rises away as it fades.
+    let before = app.world().resource::<Play>().game();
+    app.world_mut()
+        .resource_mut::<Play>()
+        .session
+        .as_mut()
+        .unwrap()
+        .prepare_rule_fixture(|game| {
+            game.spaces
+                .iter_mut()
+                .find(|s| s.id == "havana")
+                .unwrap()
+                .cash
+                .retain(|held| held.faction != Faction::Syndicate);
+        });
+    let after = app.world().resource::<Play>().game();
+    app.world_mut()
+        .resource_mut::<Interface>()
+        .cash
+        .committed(&before, &after);
+    ask(&mut seat, &mut app, json!({"op":"settle","steps":1}));
+    let rising = advance(&mut seat, &mut app, 15);
+    let leaving = wad(&rising, SYNDICATE_HOLDER);
+    assert_eq!(leaving["motion"], "departing", "{leaving}");
+    let opacity = leaving["opacity"].as_f64().unwrap();
+    assert!(opacity > 0.2 && opacity < 0.8, "{leaving}");
+    let (y, rest_y) = (
+        leaving["root"][1].as_f64().unwrap(),
+        leaving["rest"][1].as_f64().unwrap(),
+    );
+    assert!(y > rest_y, "{leaving}");
+    capture(&mut seat, &mut app, &root, "departure");
+    let gone = advance(&mut seat, &mut app, 30);
+    assert!(wads(&gone).iter().all(|w| w["key"] != SYNDICATE_HOLDER));
+    let settled = act(&mut seat, &mut app, json!({"op":"observe"}));
+    assert_eq!(
+        settled["table"]["settled"], true,
+        "{}",
+        settled["table"]["pending"]
+    );
+    capture(&mut seat, &mut app, &root, "departed");
+
+    // The fixture never reached the played save.
+    assert_eq!(fs::read(root.join("played.json")).unwrap(), saved);
+}

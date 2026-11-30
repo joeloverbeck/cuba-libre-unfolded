@@ -519,6 +519,7 @@ impl SeatGame for Table {
         let force_travel = force_travel::observe(world);
         let force_travel_started = world.resource::<force_travel::Flights>().generation() != 0;
         let piece_flips = piece_flips::observe(world);
+        let wads = cash::observe(world);
         #[cfg(feature = "occupancy-review")]
         let map_geometry = json!({
             "meshes": occupancy_review::mesh_bounds(world),
@@ -559,6 +560,8 @@ impl SeatGame for Table {
         table["marker_supply"] = marker_supply;
         table["marker_travel"] = marker_travel;
         table["piece_flips"] = json!(piece_flips);
+        // #345: each Cash wad, its holder and owner, place, opacity and loop time.
+        table["wads"] = json!(wads);
         // #174: the notice slip as drawn, and Save · quit's plate.
         table["slip"] = slip;
         table["save_quit"] = save_quit;
@@ -856,6 +859,7 @@ mod tests {
     }
 
     mod card_dismissal;
+    mod cash;
     mod motion;
     mod proclamation;
     mod the_twelve;
