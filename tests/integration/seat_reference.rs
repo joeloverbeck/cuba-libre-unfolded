@@ -248,17 +248,10 @@ fn cash_transfer_families() -> BTreeSet<String> {
     let dir = tempfile::tempdir().unwrap();
     let mut session = super::persistence::havana_tie(&dir.path().join("cash.json"));
     let mut offered = BTreeSet::new();
-    for action in [
-        "event:shaded",
-        super::persistence::SPLIT,
-        "syndicate:construct-profit",
-        "construct:las-villas:place",
-        "profit",
-        "profit:place:havana:syndicate:underground",
-        "profit:commit",
-        "remove",
-        "remove:havana:underground:1:holder:1:cash:available",
-    ] {
+    for action in super::persistence::holder_route(super::persistence::SPLIT)
+        .into_iter()
+        .chain(["remove:havana:underground:1:holder:1:cash:available"])
+    {
         super::persistence::act(&mut session, action);
         offered.extend(view_families(&session.observe()));
     }

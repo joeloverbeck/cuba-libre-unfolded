@@ -565,6 +565,27 @@ pub(crate) const HAVANA_TIE_ACTIONS: &[&str] = &[
 pub(crate) mod fixture {
     use super::*;
 
+    /// The played holder route (spec #343): the Havana tie, The Twelve returning `mix`,
+    /// Las Villas paid, Profit's Cash under a Syndicate Guerrilla in Havana, then
+    /// "Manage own pieces".
+    pub(crate) fn holder_route(mix: &str) -> Game {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in HAVANA_TIE_ACTIONS.iter().copied().chain([
+            "event:shaded",
+            mix,
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+            "profit:commit",
+            "remove",
+        ]) {
+            game.apply(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        game
+    }
+
     /// Returns every Guerrilla on the map to its owner's Available Forces.
     pub(crate) fn clear_guerrillas(game: &mut Game) {
         for space in &mut game.spaces {

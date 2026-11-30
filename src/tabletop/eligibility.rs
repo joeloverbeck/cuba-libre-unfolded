@@ -1163,8 +1163,8 @@ mod tests {
     }
 
     /// Card 20 (#346, review C1): Syndicate's 2nd Eligible Pass takes the Pass box
-    /// (R 2.3.3); its Construct, with or without Profit, takes the Operation and
-    /// Special Activity box (R 2.3.4) and stays drawn there after the adjustment.
+    /// (R 2.3.3); its Construct, with or without Profit, takes the Operation + Special
+    /// Activity box (local policy) and stays drawn there after the adjustment.
     #[test]
     fn card_20_draws_syndicate_s_recorded_action_in_its_box() {
         let decision = || {

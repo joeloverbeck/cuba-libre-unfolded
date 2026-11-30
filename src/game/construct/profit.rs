@@ -515,7 +515,7 @@ impl Game {
             true,
             "Construct as an Operation with a Special Activity: pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, and use Profit once, before, between or after the spaces. Profit either places Cash under a Guerrilla or cube in 1 or 2 spaces with an open Casino, or closes open Casinos and removes Syndicate Cash for +3 Resources each, to at most 49. It needs Construct in at least one space (R 2.3.4, 3.3.5, 4.1, 4.5.1).",
         );
-        choice.accompanies = Some(format!("{}:{OPERATION_ONLY}", self.revision));
+        choice.accompanies = Some(format!("{}:{CONSTRUCT_PLAIN}", self.revision));
         choice
     }
 

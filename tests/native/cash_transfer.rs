@@ -12,6 +12,21 @@ const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate
 const HOLDER: &str = "remove:havana:underground:1:holder:1";
 const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
 
+/// After The Twelve's tie, the played holder route (spec #343): The Twelve returns
+/// `mix`, Syndicate pays for Las Villas and places Profit's Cash under its Guerrilla in
+/// Havana.
+fn holder_route(mix: &str) -> [&str; 7] {
+    [
+        "event:shaded",
+        mix,
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:syndicate:underground",
+        "profit:commit",
+    ]
+}
+
 /// Review W1's route: the return of Syndicate's Cash holder goes through the removal
 /// preview. The piece popover lists Profit mode's holder rows for every other
 /// Guerrilla or cube in Havana and the row that removes the Cash, warns that no
@@ -26,18 +41,7 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
     let mut app = super::available_forces::unlaunched("cash-transfer-", "issue-348");
     super::card_advance::reach_the_twelve(&app.save);
     let mut session = Session::open(&app.save, None).unwrap();
-    submit_setup(
-        &mut session,
-        &[
-            "event:shaded",
-            SPLIT,
-            "syndicate:construct-profit",
-            "construct:las-villas:place",
-            "profit",
-            "profit:place:havana:syndicate:underground",
-            "profit:commit",
-        ],
-    );
+    submit_setup(&mut session, &holder_route(SPLIT));
     drop(session);
     app.launch_size("3840x2160");
     let placed = app.settle();
@@ -265,16 +269,7 @@ fn native_syndicate_returns_the_holder_while_its_other_guerrilla_stays() {
     let mut session = Session::open(&app.save, None).unwrap();
     submit_setup(
         &mut session,
-        &[
-            "event:shaded",
-            TWO_DIRECTORIO,
-            "syndicate:construct-profit",
-            "construct:las-villas:place",
-            "profit",
-            "profit:place:havana:syndicate:underground",
-            "profit:commit",
-            "remove",
-        ],
+        &[&holder_route(TWO_DIRECTORIO)[..], &["remove"]].concat(),
     );
     drop(session);
     app.launch_size("3840x2160");

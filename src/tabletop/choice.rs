@@ -710,7 +710,7 @@ fn panel_lines(view: &Observation) -> Vec<PanelLine> {
                 // The box the authority records at Finish.
                 view.construct_box.map_or_else(
                     || "Finish to record the Operation.".to_owned(),
-                    |record| format!("Finish to record {}.", record.name()),
+                    |record| format!("Finish to record {}.", record.record_words()),
                 )
             }
         } else {
@@ -801,7 +801,7 @@ fn twelve_second_subtitle(view: &Observation) -> String {
         let operation = if view.profit.is_some() {
             "Operation with a Special Activity"
         } else {
-            // Recorded in the Operation and Special Activity box either way (R 2.3.4).
+            // Recorded in the Operation + Special Activity box either way (local policy).
             "Operation without a Special Activity"
         };
         return format!(

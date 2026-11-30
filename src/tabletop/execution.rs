@@ -785,7 +785,7 @@ pub(super) fn panel(
     o: Vec2,
 ) {
     picture(commands, art, "atlas-panel.png", PANEL, s, o, 2);
-    if view.card_18_complete() || view.card_19_complete() || view.card_20_complete() {
+    if view.card_complete() {
         return ended(commands, art, view, ui, s, o);
     }
     if view.current_card == 18
@@ -1162,7 +1162,7 @@ pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)>
             ],
         ));
     }
-    if view.card_18_complete() || view.card_20_complete() {
+    if view.syndicate_ended_card() {
         if let Some(
             recorded @ (crate::SequenceBox::OperationOnly
             | crate::SequenceBox::LimitedOperation
@@ -1379,7 +1379,7 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
     let Some((heading, subtitle, entries)) = ending(view) else {
         return;
     };
-    let faction = if view.card_18_complete() || view.card_20_complete() {
+    let faction = if view.syndicate_ended_card() {
         Faction::Syndicate
     } else if view.eligibility.next_card.is_some() {
         Faction::Directorio

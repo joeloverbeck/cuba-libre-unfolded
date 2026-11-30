@@ -1,6 +1,7 @@
 //! Which Operations, Special Activities and Events this build plays. Ordinary coverage
 //! comes from the offered menus. The free Rally and the Manifesto use their own
-//! declarations of the factions that can execute them.
+//! declarations of the factions that can execute them, and Profit is read from
+//! Syndicate's card 20 menu, where Construct with Profit offers it.
 use super::*;
 use std::sync::LazyLock;
 

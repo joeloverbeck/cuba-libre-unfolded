@@ -396,6 +396,7 @@ mod tests {
     use crate::game::cash::fixture::hold;
     use crate::game::the_twelve::HAVANA_TIE_ACTIONS;
     use crate::game::the_twelve::fixture::deploy;
+    use crate::game::the_twelve::fixture::holder_route as played;
 
     const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
     const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
@@ -406,25 +407,6 @@ mod tests {
     fn ok(game: &mut Game, action: &str) {
         game.apply(action)
             .unwrap_or_else(|e| panic!("{action}: {e}"));
-    }
-
-    /// Las Villas paid, Profit's Cash under a Syndicate Guerrilla in Havana, then
-    /// "Manage own pieces", after The Twelve returned `mix`.
-    fn played(mix: &str) -> Game {
-        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
-        for action in HAVANA_TIE_ACTIONS.iter().copied().chain([
-            "event:shaded",
-            mix,
-            "syndicate:construct-profit",
-            "construct:las-villas:place",
-            "profit",
-            "profit:place:havana:syndicate:underground",
-            "profit:commit",
-            "remove",
-        ]) {
-            ok(&mut game, action);
-        }
-        game
     }
 
     fn offered(game: &Game, prefix: &str) -> Vec<(String, bool)> {

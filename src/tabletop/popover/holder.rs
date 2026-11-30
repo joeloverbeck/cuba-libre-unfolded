@@ -89,30 +89,9 @@ pub(super) fn rows(
 mod tests {
     use super::*;
     use crate::Game;
+    use crate::game::the_twelve::fixture::holder_route as played;
 
     const HOLDER: &str = "remove:havana:underground:1:holder:1";
-
-    fn played(mix: &str) -> Game {
-        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
-        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
-            .iter()
-            .copied()
-            .chain([
-                "event:shaded",
-                mix,
-                "syndicate:construct-profit",
-                "construct:las-villas:place",
-                "profit",
-                "profit:place:havana:syndicate:underground",
-                "profit:commit",
-                "remove",
-            ])
-        {
-            game.apply(action)
-                .unwrap_or_else(|e| panic!("{action}: {e}"));
-        }
-        game
-    }
 
     fn card(game: &Game, selected: Option<&str>) -> Card {
         let view = game.observe();
