@@ -8,7 +8,10 @@
 //! quantities, so it decides nothing. Every fact (the count, the tie, the quota, the
 //! groups and the mixes) is the authority's, read from `Observation::the_twelve` and
 //! from the offered choices; a complete set of quantities is a choice only when the
-//! authority offers that mix, and its consequences are that choice's own preview.
+//! authority offers that mix. That choice's preview gives what returns, any change of
+//! Control and any change in standing. The popover works out what stays, the space's
+//! groups less the selection, and, when the preview changes no Control, names the
+//! space's current controller.
 use super::super::palette::DESK;
 use super::*;
 use crate::{Group, Space, State, TwelveTarget};
@@ -48,8 +51,9 @@ pub(super) struct GroupRow {
     pub plus: Option<String>,
 }
 
-/// The card's height: the frame's with two groups, one row's pitch for each further
-/// group, and one line's height for each line a wrapped sentence adds.
+/// The card's height: the frame's with two groups, one row's pitch more for each
+/// further group or less for a single group, and one line's height for each line a
+/// wrapped sentence adds.
 pub(super) fn height(card: &Card) -> f32 {
     let Some(quantities) = &card.twelve else {
         return HEIGHT;
@@ -58,10 +62,13 @@ pub(super) fn height(card: &Card) -> f32 {
     HEIGHT + ROW_PITCH * (quantities.groups.len() as f32 - 2.) + wraps.count + wraps.result()
 }
 
-/// The card's scale: the 1920 × 1080 frame's `s`, or less when a crowded list would
-/// not fit the `room`, in window pixels, that the map's clear area leaves. Three
-/// groups fit at 16:9; four to six, three Guerrilla factions with both faces, shrink
-/// the whole card evenly, so its layout and its Remove stay as drawn and in view.
+/// The card's scale: the 1920 × 1080 frame's `s`, or less when the card's `height`,
+/// with its rows and wrapped lines, would not fit the `room`, in window pixels, that
+/// the map's clear area leaves. The whole card then shrinks evenly, so its layout and
+/// its Remove stay as drawn and in view. At 3840 × 2160 the room is 1371 pixels,
+/// 685.5 frame units at scale 2: two groups (566 units) fit unless wrapped lines add
+/// more than 119 units, three (633) unless they add more than 52, and four or more
+/// (700 and up) always shrink.
 pub(super) fn fit(card: &Card, s: f32, room: f32) -> f32 {
     s.min(room / height(card))
 }
@@ -272,7 +279,9 @@ pub(super) fn content(
 }
 
 /// "1 Directorio and 1 Syndicate go to Available." and what stays, with Control and
-/// any change in standing, from the preview the authority computed for the mix.
+/// any change in standing. What returns, a change of Control and the standings come
+/// from the preview the authority computed for the mix. What stays is `groups` less
+/// `chosen`, and, with no change of Control, its holder is the space's current one.
 fn consequences(
     place: &Space,
     groups: &[Group],
