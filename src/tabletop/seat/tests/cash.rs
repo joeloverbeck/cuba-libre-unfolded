@@ -4,7 +4,7 @@
 //! prepared position is first shown as a reopened one is, with every wad at rest. The
 //! arrival and departure are the presentation of a committed change, given to the
 //! table here as `submit` gives it.
-use super::the_twelve::{act, prepared};
+use super::the_twelve::prepared;
 use super::*;
 use crate::game::cash::fixture::hold;
 use crate::{Faction, Game, Kind, State};
