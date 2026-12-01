@@ -199,7 +199,8 @@ check_native_changed() (
   mkdir -- "$fixture/scripts" "$scratch/bin" "$scratch/seen"
   cp -- scripts/native "$fixture/scripts/native"
   printf 'fn main() {}\n' > "$fixture/game.rs"
-  git -C "$fixture" add -- scripts game.rs
+  printf 'fn old() {}\n' > "$fixture/old.rs"
+  git -C "$fixture" add -- scripts game.rs old.rs
   git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
     -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Runner'
   cat > "$scratch/bin/cargo" <<'CARGO'
@@ -249,6 +250,7 @@ CARGO
   # Listing only: the tool sees both listings and the changed suite paths, and nothing runs.
   printf 'fn main() { }\n' > "$fixture/game.rs"
   printf 'fn added() {}\n' > "$fixture/added.rs"
+  rm -- "$fixture/old.rs"
   printf '# Notes outside the native inputs\n' > "$fixture/notes.md"
   CUBA_FIXTURE_CHANGES='app\talpha\nlibrary\tgamma\n' \
     "$fixture/scripts/native" --changed-since HEAD --list > "$scratch/output" || fail '--list failed'
@@ -258,9 +260,9 @@ CARGO
   fi
   [[ $(cat "$scratch/seen/app") == $'alpha\nbeta' && $(cat "$scratch/seen/library") == gamma ]] ||
     fail 'the tool did not receive both listings'
-  [[ $(cat "$scratch/seen/paths") == $'added.rs\ngame.rs' ]] || fail 'changed paths are wrong'
+  [[ $(cat "$scratch/seen/paths") == $'added.rs\ngame.rs\nold.rs' ]] || fail 'changed paths are wrong'
   rm -- "$fixture/added.rs" "$fixture/notes.md"
-  git -C "$fixture" checkout --quiet -- game.rs
+  git -C "$fixture" checkout --quiet -- game.rs old.rs
 
   # Running: exactly the named regressions, each binary with its own, one app at a time.
   check_changed() {
