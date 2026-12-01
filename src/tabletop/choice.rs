@@ -939,6 +939,14 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 step.paid_done(&space.name).text,
             )
         }));
+        // A paid space whose Rally moved nothing is a rule note (OPS-4 resume, item 7).
+        text.notes(rally.resolutions.iter().filter_map(|step| {
+            let space = view.spaces.iter().find(|space| space.id == step.space)?;
+            Some((
+                format!("rally-none:{}", step.space),
+                step.paid_note(&space.name)?,
+            ))
+        }));
         return text;
     }
     if let Some(event) = view.manifesto.as_ref().filter(|event| event.complete()) {
@@ -4628,6 +4636,29 @@ mod tests {
         // The rows follow the list 16 reference px below.
         let first_row = panel_rows(&view).next().unwrap().1;
         assert_eq!(first_row, text.bottom.unwrap() + fig::ROWS_GAP);
+    }
+
+    /// OPS-4 resume, item 7: a paid Rally space where Directorio placed none (R 3.3.1
+    /// lets the procedure place 0) changed only its payment, 1 Resource (R 3.3.1). DONE
+    /// states the payment alone; that nothing was placed is a rule note.
+    #[test]
+    fn a_paid_space_that_placed_none_is_its_payment_and_a_note() {
+        let mut game = played(17);
+        decide(&mut game, "paid-rally:camaguey-province:place:0");
+        let text = panel_lines(&game.observe());
+        let [list] = text.lists.as_slice() else {
+            panic!("one DONE list: {text:?}");
+        };
+        assert_eq!(list.said, ["Camagüey Province · paid 1 Resource"]);
+        assert!(
+            kinds(&text)
+                .iter()
+                .any(|(name, kind, words)| name == "rally-none:camaguey-province"
+                    && *kind == LineKind::RuleNote
+                    && words == "Camagüey Province: Rally placed no Guerrillas."),
+            "{:?}",
+            kinds(&text)
+        );
     }
 
     /// #360: paid Rally lists each paid space under DONE in the authority's words, and

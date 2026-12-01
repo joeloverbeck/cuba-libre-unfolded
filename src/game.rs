@@ -1738,7 +1738,7 @@ impl Game {
                 ActionChoice::Open => "1st Eligible: choose an action",
                 ActionChoice::Pass => "Passed: +1 Resource, stays Eligible",
                 ActionChoice::Terror if self.m26_action_ended && self.kidnap.is_some() => {
-                    "Terror ended: Operation with Special Activity recorded"
+                    "Terror ended: Operation + Special Activity recorded"
                 }
                 ActionChoice::Terror if self.m26_action_ended => {
                     "Terror ended: Operation Only recorded"

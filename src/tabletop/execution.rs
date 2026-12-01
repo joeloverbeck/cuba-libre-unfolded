@@ -550,7 +550,7 @@ pub(super) fn commit(view: &Observation, pinned: Option<&str>, ui: &Interface) -
                 StepId::Remove => "Remove own pieces · removal mode".into(),
                 StepId::EndTerror => match c.preview.as_ref().and_then(|p| p.records) {
                     Some(SequenceBox::OperationWithSpecialActivity) => {
-                        "End Terror · Operation with Special Activity".into()
+                        "End Terror · Operation + Special Activity".into()
                     }
                     Some(record) => format!("End Terror · records {}", record.name()),
                     None => "End Terror".into(),
@@ -1253,6 +1253,12 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         let mut notes = vec![];
         if rally.resolutions.is_empty() {
             notes.push(note("none-paid", "No spaces paid."));
+        }
+        // A paid space whose Rally moved nothing (OPS-4 resume, item 7).
+        for step in &rally.resolutions {
+            if let Some(words) = step.paid_note(space_name(view, &step.space)) {
+                notes.push(note(&format!("rally-none:{}", step.space), words));
+            }
         }
         notes.push(note(
             "left",

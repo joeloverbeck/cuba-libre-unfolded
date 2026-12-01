@@ -6778,7 +6778,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     let ended = app.table();
     assert_eq!(
         ended["table"]["notice"],
-        "Terror ended: Operation with Special Activity recorded. Saved."
+        "Terror ended: Operation + Special Activity recorded. Saved."
     );
     let next = &ended["observation"]["next"];
     assert_eq!(

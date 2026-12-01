@@ -88,6 +88,12 @@ impl RallyResolution {
 }
 
 impl RallyAction {
+    /// Whether the procedure moves or flips any piece: placing none, or flipping
+    /// none, changes nothing.
+    pub(crate) fn changes(self) -> bool {
+        !matches!(self, Self::Place(0) | Self::FlipUnderground(0))
+    }
+
     /// What the action did, for a DONE item, in the past tense of Construct's
     /// "placed 1 closed Casino": "placed 2 Underground Guerrillas", "flipped 1
     /// Guerrilla Underground", "replaced 2 Underground and 1 Active with a Base".
