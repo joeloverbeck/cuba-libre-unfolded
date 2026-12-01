@@ -90,6 +90,7 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 
 - The diff command and commit list.
 - The path or fetched contents of the spec.
+- When the handoff carries an **inventory** of input cases (the implement skill's, for an *every* or *never* promise): the check that it covers the spec's promise, with each missing row named as a finding.
 - For documents/research, the source-review checks from step 3 and pointers to the controlling sources and acceptance record.
 - When the diff draws a selected `art/atlas/` design: the design's export, a settled native capture of the same state, and the check that every element of the export is in the capture within the task's tolerance or listed as a departure.
 - The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."

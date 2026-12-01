@@ -29,11 +29,17 @@ echo "conflict markers: none"
 # The play regressions run the README example with an isolated home through
 # the same Cargo test invocation below.
 # docs/agents/native-tests.md catalogues every native regression, one bullet per test (#91). A
-# `fn native_*` is a native regression by name; rename a helper rather than list it.
-# grep exits 1 on no match, which pipefail would turn into a silent failure here; an
-# empty side fails below with its own message instead.
+# native regression is a `fn native_*` with an `#[ignore` attribute among the attribute,
+# comment and blank lines above it; a helper of that name is not one (#369's `cuba-tools`
+# entry point tripped the earlier name-only match). grep exits 1 on no match, which
+# pipefail would turn into a silent failure here; an empty side fails below with its own
+# message instead.
 documented=$({ grep -oE '^- `native_[a-z0-9_]+`' docs/agents/native-tests.md || [[ $? == 1 ]]; } | sed 's/^- `//; s/`$//' | sort)
-defined=$({ grep -rhoE 'fn native_[a-z0-9_]+' src tests || [[ $? == 1 ]]; } | sed 's/^fn //' | sort -u)
+defined=$(find src tests -name '*.rs' -exec awk '
+  /^[[:space:]]*#\[ignore/ { ignored = 1; next }
+  /^[[:space:]]*(#\[|\/\/)/ || /^[[:space:]]*$/ { next }
+  match($0, /fn native_[a-z0-9_]+/) { if (ignored) print substr($0, RSTART + 3, RLENGTH - 3) }
+  { ignored = 0 }' {} + | sort -u)
 if [[ -z $documented || -z $defined ]]; then
   echo "native catalogue: found no native tests in docs/agents/native-tests.md or in src/ and tests/" >&2
   exit 1
