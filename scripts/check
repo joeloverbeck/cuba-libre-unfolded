@@ -125,8 +125,8 @@ timed fmt cargo fmt --all --check
 # the table's tests and changes none of the others (#187).
 timed "clippy without tabletop" cargo clippy --locked --all-targets -- -D warnings
 timed "clippy with tabletop" cargo clippy --locked --all-targets --features tabletop -- -D warnings
-# The opt-in `occupancy-review` regressions compile only with their feature; no other
-# check builds them (#367's retrospective).
+# `occupancy-review` gates the opt-in regressions and the app code behind the review
+# fixture; no other check builds that feature (#367's retrospective).
 timed "clippy with occupancy-review" cargo clippy --locked --all-targets --features occupancy-review -- -D warnings
 timed "test build" cargo test --locked --features tabletop --no-run
 timed "tests" cargo test --locked --features tabletop
