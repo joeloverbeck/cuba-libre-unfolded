@@ -229,13 +229,16 @@ const MARK: f32 = 13.;
 const TEXT_X: f32 = 26.;
 const RULE_W: f32 = 2.;
 
+/// One drawn line of a list item, with the factions the list mentioned before it, so
+/// that a faction's first mention keeps its name and later ones are emblems (#60).
+type Drawn = (String, [bool; 4]);
+
 /// A part of the card's lines, as layout C draws them: a list of results under its
 /// heading (each item's drawn lines), then the rule notes' drawn lines.
 struct Block {
     kind: Option<LineKind>,
-    /// Each item's words, then its drawn lines, each with the factions the list
-    /// mentioned before it (#60).
-    items: Vec<(String, Vec<(String, [bool; 4])>)>,
+    /// Each item's words, then its drawn lines.
+    items: Vec<(String, Vec<Drawn>)>,
     notes: Vec<Vec<String>>,
 }
 
