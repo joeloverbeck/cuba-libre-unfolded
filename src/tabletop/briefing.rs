@@ -11,7 +11,7 @@
 use super::results::LineKind;
 use crate::game::CARD_17_UNSHADED;
 use crate::{
-    CARD_17_SHADED, Choice, Faction, Flip, Observation, Preview, ResultItem, TERROR_COST, resources,
+    CARD_17_SHADED, Choice, Faction, Observation, Preview, ResultItem, TERROR_COST, resources,
 };
 
 /// One labelled entry: PURPOSE, COST, STEPS, OPTION, STATUS and the like, or a step's
@@ -375,28 +375,6 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
         entries,
         rules: choice.rule_notes.join(" "),
     })
-}
-
-pub(super) fn activation_lines(view: &Observation, flips: &[Flip]) -> String {
-    if flips.is_empty() {
-        return "No Underground 26July Guerrillas remain.".into();
-    }
-    flips
-        .iter()
-        .map(|flip| {
-            let space = view
-                .spaces
-                .iter()
-                .find(|s| s.id == flip.space)
-                .map_or(flip.space.as_str(), |s| s.name.as_str());
-            format!(
-                "{space} · {} Underground Guerrilla{} → Active",
-                flip.count,
-                if flip.count == 1 { "" } else { "s" }
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// A Construct step's briefing, on card 18 or card 20: what it does, and for Finish the

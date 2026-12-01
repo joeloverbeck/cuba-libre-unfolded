@@ -447,35 +447,20 @@ fn assert_unshaded_card_end(before: &Value, table: &Value) {
     let track = &table["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], true);
     assert_eq!(track["ineligible"], json!(["M26", "Directorio"]));
-    let result = &table["table"]["choice_parts"].as_array().unwrap();
-    let reasons = result
-        .iter()
-        .find(|part| part["part"] == "ended-value:ELIGIBILITY FOR CARD 18 · R 2.3.7")
-        .unwrap()["text"]
-        .as_str()
-        .unwrap();
-    for reason in [
-        "Government · Eligible · took no Operation or Event",
-        "26July · Ineligible · executed Terror",
-        "Directorio · Ineligible · executed the Event",
-        "Syndicate · Eligible · took no Operation or Event",
+    // #365: card 18's Eligibility under DONE; the free Rally's cost and penalty as a
+    // rule note (R 5.5).
+    let done = done_items(table);
+    for item in [
+        "Government · Eligible for card 18 · took no Operation or Event",
+        "26July · Ineligible for card 18 · executed Terror",
+        "Directorio · Ineligible for card 18 · executed the Event",
+        "Syndicate · Eligible for card 18 · took no Operation or Event",
     ] {
-        assert!(reasons.contains(reason), "{reasons}");
+        assert!(done.iter().any(|d| d == item), "{item}: {done:?}");
     }
-    let rally = result
-        .iter()
-        .find(|part| part["part"] == "ended-value:UNSHADED EVENT · FREE RALLY")
-        .unwrap()["text"]
-        .as_str()
-        .unwrap()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let rally = note_words(table, "ended-note:free-rally");
     assert!(rally.contains("0 Resources"), "{rally}");
-    assert!(
-        rally.contains("free Rally adds no eligibility penalty"),
-        "{rally}"
-    );
+    assert!(rally.contains("adds no eligibility penalty"), "{rally}");
 }
 
 #[test]
@@ -547,16 +532,17 @@ fn native_free_rally_can_choose_zero_in_a_qualifying_base_space() {
         after["event"]["Complete"]["Unshaded"]["resolutions"],
         json!([{"space":"sierra-maestra","action":{"Place":0}}])
     );
-    let parts = completed["table"]["choice_parts"].as_array().unwrap();
-    let text = parts
-        .iter()
-        .find(|part| part["part"] == "ended-value:UNSHADED EVENT · FREE RALLY")
-        .unwrap()["text"]
-        .as_str()
-        .unwrap();
-    assert!(text.contains("Chose to place 0 Guerrillas"), "{text}");
-    assert!(text.contains("No pieces moved"), "{text}");
-    assert!(!text.contains("No qualifying Base spaces"), "{text}");
+    assert_eq!(
+        done_items(&completed)[0],
+        "Sierra Maestra · chose to place 0 Guerrillas · no pieces moved"
+    );
+    assert!(
+        !completed["table"]["choice_parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|part| part["part"] == "ended-note:no-rally")
+    );
     app.capture("zero-placement-card-end");
     assert_eq!(
         app.point("space:sierra-maestra")["table"]["status"]["control"],

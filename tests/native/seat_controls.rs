@@ -947,9 +947,26 @@ fn native_a_seat_changes_hands_by_keyboard_and_at_any_time() {
     );
     assert_eq!(says(&view, "seat-strip-hint"), None);
     let strip = parts(&view)["seat-strip"].1;
+    assert!(
+        view["table"]["choice_parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|part| part["part"] == "ended-note:next")
+    );
     for part in view["table"]["choice_parts"].as_array().unwrap() {
         let name = part["part"].as_str().unwrap();
-        if name.starts_with("ended-") {
+        // The ended panel's DONE list and its rule notes (#365).
+        if [
+            "ended-",
+            "results-",
+            "box-record",
+            "resources-record:",
+            "eligibility-record:",
+        ]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+        {
             assert!(rect_of(&part["bounds"])[3] < strip[1], "{name}");
         }
     }

@@ -270,43 +270,20 @@ fn ineligible_note(track: &Track, card: u8) -> String {
     }
 }
 
-/// The card's four adjustments for `card` as a result list of `kind` (spec #353), one
-/// item per faction in the authority's words ([`CardEndEligibility::item`]): ON COMMIT
-/// in a Finish or Pass briefing, which the authority states in `Choice.on_commit`, and
-/// DONE once the card has ended.
-#[allow(
-    dead_code,
-    reason = "the ended panel (#365) lists the card's result with it"
-)]
-pub(super) fn result_list(
-    kind: super::results::LineKind,
+/// The card's four adjustments for `card` as the ended panel's DONE items (spec #353,
+/// #365), one per faction in the authority's words ([`CardEndEligibility::item`]),
+/// each with its part name `eligibility-record:<faction>`. A Finish or Pass briefing
+/// lists the same items ON COMMIT, from `Preview::on_commit`.
+pub(super) fn done(
     card: u8,
     results: [CardEndEligibility; 4],
-) -> super::briefing::Entry {
-    let items: Vec<crate::ResultItem> = results.iter().map(|r| r.item(card)).collect();
-    super::briefing::list(kind, &items)
-}
-
-/// The card's four adjustments as one labelled text, as the ended panel shows them
-/// until it lists them with [`result_list`] (#365).
-pub(super) fn result_entry(card: u8, results: [CardEndEligibility; 4]) -> super::briefing::Entry {
-    let lines = results
-        .into_iter()
-        .map(|result| {
-            let status = if result.eligible {
-                "Eligible"
-            } else {
-                "Ineligible"
-            };
-            format!(
-                "{} · {status} · {}",
-                result.faction.name(),
-                result.reason.text()
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    super::briefing::entry(format!("ELIGIBILITY FOR CARD {card} · R 2.3.7"), lines)
+) -> impl Iterator<Item = (String, String)> {
+    results.into_iter().map(move |r| {
+        (
+            format!("eligibility-record:{}", r.faction.slug()),
+            r.item(card).text,
+        )
+    })
 }
 
 /// What a box's hover tag says.
@@ -322,7 +299,7 @@ pub(super) struct Shown {
 }
 
 /// R 2.3.7 adjusts Eligibility only after the card, so nobody becomes Ineligible here.
-const AFTER_THE_CARD: &str =
+pub(super) const AFTER_THE_CARD: &str =
     "Nobody becomes Ineligible during this card: Eligibility is adjusted after it (R 2.3.7).";
 
 /// A box's tag. An occupied box says what 26July did there and what it allows the

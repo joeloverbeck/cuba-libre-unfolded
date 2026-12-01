@@ -147,6 +147,32 @@ fn choice_part<'a>(view: &'a Value, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("missing choice panel part: {name}"))
 }
 
+/// The panel's DONE list as the seat reports it (`table.result_lists`): the
+/// authority's items in order, however they break. Empty when none is drawn.
+fn done_items(view: &Value) -> Vec<String> {
+    view["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|list| list["part"] == "results-label:done")
+        .map_or_else(Vec::new, |list| {
+            assert_eq!(list["kind"], "done-result", "{list}");
+            list["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item.as_str().unwrap().to_owned())
+                .collect()
+        })
+}
+
+/// A rule note's words as drawn, its lines rejoined, after checking its kind.
+fn note_words(view: &Value, name: &str) -> String {
+    let part = choice_part(view, name);
+    assert_eq!(part["line_kind"], "rule-note", "{part}");
+    part["text"].as_str().unwrap().replace('\n', " ")
+}
+
 /// The open briefing tag is drawn on the lines it was broken into: its values
 /// ([`assert_briefing_values_fit`]) and its title beside its rule reference
 /// ([`assert_briefing_title_clear`]).
@@ -538,31 +564,27 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
     let track = &resolved["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], true);
     assert_eq!(track["ineligible"], json!(["M26", "Directorio"]));
-    let parts = resolved["table"]["choice_parts"].as_array().unwrap();
-    let text = |part: &str| {
-        parts
-            .iter()
-            .find(|p| p["part"] == part)
-            .unwrap_or_else(|| panic!("missing {part}"))["text"]
-            .as_str()
-            .unwrap()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    assert!(text("ended-value:SHADED EVENT · ACTIVATIONS").contains("Santiago"));
-    let eligibility = text("ended-value:ELIGIBILITY FOR CARD 18 · R 2.3.7");
-    for reason in [
-        "Government · Eligible · took no Operation or Event",
-        "26July · Ineligible · executed Terror",
-        "Directorio · Ineligible · executed the Event",
-        "Syndicate · Eligible · took no Operation or Event",
+    // #365: the ended panel lists the activations, card 18's Eligibility and the
+    // restriction under DONE, in the authority's words.
+    let done = done_items(&resolved);
+    assert!(
+        done.iter()
+            .any(|d| d.starts_with("Santiago de Cuba: ") && d.ends_with("Underground → Active")),
+        "{done:?}"
+    );
+    for item in [
+        "Government · Eligible for card 18 · took no Operation or Event",
+        "26July · Ineligible for card 18 · executed Terror",
+        "Directorio · Ineligible for card 18 · executed the Event",
+        "Syndicate · Eligible for card 18 · took no Operation or Event",
+        "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas",
     ] {
-        assert!(eligibility.contains(reason), "{eligibility}");
+        assert!(done.iter().any(|d| d == item), "{item}: {done:?}");
     }
-    assert!(text("ended-value:EVENT RESTRICTION").contains(
-        "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas."
-    ));
+    assert_eq!(
+        done.last().map(String::as_str),
+        Some("Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas")
+    );
     app.capture("card-end-eligibility");
     let saved_after = std::fs::read(&app.save).unwrap();
     app.request(commit.clone(), false);
@@ -6623,12 +6645,36 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     app.capture("ended-special-activity");
     app.quit();
 
-    // A Pass: the authority's recorded Resources and Eligibility.
+    // The ended panels against their frames in the execution layout record (#365).
+    let layout: Value =
+        serde_json::from_str(include_str!("../art/atlas/atlas-execution.layout.json")).unwrap();
+    let ratio = 3840. / layout["frame"][0].as_f64().unwrap();
+    // Each group's edges: left, top, right, bottom.
+    let compare = |view: &Value, group: &Value, edges: &[usize]| {
+        for (name, r) in group.as_object().unwrap() {
+            let r: Vec<f64> = r
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap() * ratio)
+                .collect();
+            let expected = [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+            let native = rect_of(&choice_part(view, name)["bounds"]);
+            for &edge in edges {
+                assert!(
+                    (native[edge] - expected[edge]).abs() <= 2.,
+                    "{name} edge {edge}: native {native:?} differs from layout {expected:?} by more than 2 px"
+                );
+            }
+        }
+    };
+    // A Pass (#365): the authority's recorded Resources, the box and 26July's
+    // Eligibility under DONE; the rest are rule notes.
     let mut app = Native {
         cards: std::env::var_os("CUBA_TEST_CARDS").unwrap().into(),
         socket: socket_dir.path().join("seat-pass.sock"),
         save: root.join("pass.json"),
-        root,
+        root: root.clone(),
         step: 100,
     };
     app.launch_size("3840x2160");
@@ -6639,20 +6685,70 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
         "26July passed: +1 Resource and stays Eligible. Directorio is 1st Eligible. Saved."
     );
     let change = &passed["observation"]["recorded_resources"][0];
-    assert_eq!(
-        words(&passed, "ended-value:RESULT").lines().next(),
-        Some(format!("26July Resources: {} → {}", change["from"], change["to"]).as_str())
-    );
     assert_eq!(passed["observation"]["eligibility"]["m26_next_card"], true);
     assert_eq!(
-        words(&passed, "ended-value:ELIGIBILITY"),
-        "26July stays Eligible (R 2.3.3)."
+        done_items(&passed),
+        [
+            format!("26July Resources {} → {}", change["from"], change["to"]),
+            "Recorded Pass (R 2.3.3)".to_owned(),
+            "26July stays Eligible for card 18".to_owned(),
+        ]
     );
+    assert_eq!(
+        choice_part(&passed, "box-record")["line_kind"],
+        "done-result"
+    );
+    assert!(!words(&passed, "execution-subtitle").contains("recorded"));
     assert!(
-        words(&passed, "ended-value:NEXT · SHOWN, NOT EXECUTED")
-            .starts_with("Directorio, 1st Eligible, may:")
+        note_words(&passed, "ended-note:next").starts_with("Next: Directorio, 1st Eligible, may:")
     );
+    compare(&passed, &layout["passed"]["images"], &[0, 1, 2, 3]);
+    compare(&passed, &layout["passed"]["text"], &[0, 1]);
     app.capture("ended-pass");
+    app.quit();
+
+    // Terror ended after Oriente's Terror, paid with Syndicate's transfer of 1
+    // (#365).
+    let mut app = Native {
+        cards: std::env::var_os("CUBA_TEST_CARDS").unwrap().into(),
+        socket: socket_dir.path().join("seat-ended.sock"),
+        save: root.join("ended.json"),
+        root,
+        step: 200,
+    };
+    app.launch_size("3840x2160");
+    for action in [
+        "terror",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        app.choose(action);
+    }
+    app.request(json!({"op":"settle"}), true);
+    let ended = app.observe();
+    assert_eq!(words(&ended, "execution-heading"), "26July · Terror ended");
+    assert_eq!(
+        done_items(&ended),
+        [
+            "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Active Opposition",
+            "Recorded Operation Only (R 2.3.4)",
+            "26July becomes Ineligible for card 18",
+        ]
+    );
+    for note in [
+        "ended-note:eligibility",
+        "ended-note:next",
+        "ended-note:event",
+    ] {
+        note_words(&ended, note);
+    }
+    assert!(note_words(&ended, "ended-note:event").starts_with("No Event for Directorio"));
+    compare(&ended, &layout["ended"]["images"], &[0, 1, 2, 3]);
+    compare(&ended, &layout["ended"]["text"], &[0, 1]);
+    app.capture("ended-operation-only");
     app.quit();
 }
 
