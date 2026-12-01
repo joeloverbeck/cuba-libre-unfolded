@@ -29,18 +29,27 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
 
     let pivot = actions.iter().find_map(|choice| choice.preview.as_ref());
     let both = actions.len() == 2 && actions.iter().all(|choice| choice.supported);
+    // A change of Control is a result of either commit; Control that stays is a rule
+    // note (spec #353).
     let control = pivot.map(|preview| match preview.control.first() {
-        Some(change) => match (change.from, change.to) {
-            (Some(from), None) if both => format!("Both choices end {} Control here.", from.name()),
-            (Some(from), None) => format!("{} Control here ends.", from.name()),
-            (_, Some(to)) => format!("{} takes Control here.", to.name()),
-            (None, None) => "This space stays uncontrolled.".into(),
-        },
-        None => place
-            .control()
-            .map_or("This space stays uncontrolled.".into(), |faction| {
-                format!("{} retains Control here.", faction.name())
-            }),
+        Some(change) => (
+            LineKind::OnCommitResult,
+            match (change.from, change.to) {
+                (Some(from), None) if both => {
+                    format!("Both choices end {} Control here.", from.name())
+                }
+                (Some(from), None) => format!("{} Control here ends.", from.name()),
+                (_, Some(to)) => format!("{} takes Control here.", to.name()),
+                (None, None) => "This space stays uncontrolled.".into(),
+            },
+        ),
+        None => note(
+            place
+                .control()
+                .map_or("This space stays uncontrolled.".into(), |faction| {
+                    format!("{} retains Control here.", faction.name())
+                }),
+        ),
     });
     let open_count = view.standings[Faction::Syndicate.index()].score;
     let count = pivot.map(|preview| {
@@ -50,9 +59,12 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
             .find(|change| change.faction == Faction::Syndicate)
             .map_or(open_count, |change| change.score_to);
         if open_count == after {
-            format!("Open Casinos stay at {open_count}")
+            note(format!("Open Casinos stay at {open_count}"))
         } else {
-            format!("Open Casinos  {open_count} → {after}")
+            (
+                LineKind::OnCommitResult,
+                format!("Open Casinos  {open_count} → {after}"),
+            )
         }
     });
     let same_options = match actions.as_slice() {
@@ -81,14 +93,14 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
     };
 
     let mut shared = vec![
-        (Tone::Strong, control.unwrap_or_default()),
-        (Tone::Plain, count.unwrap_or_default()),
+        control.unwrap_or_else(|| note("")),
+        count.unwrap_or_else(|| note("")),
     ];
     if let Some(reason) = same_refusal {
-        shared = vec![(Tone::Secondary, reason.to_owned())];
+        shared = vec![note(reason)];
     }
     if let Some(options) = same_options {
-        shared.extend(options.iter().map(|note| (Tone::Plain, note.clone())));
+        shared.extend(options.iter().cloned().map(note));
     }
     let mut rows = vec![Row {
         choice: None,
@@ -117,22 +129,21 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
             } else {
                 "Closed pieces stay"
             };
-            let detail = if close {
-                format!("{closed} here. Available stays at {after}.")
+            // A Casino closed in place leaves the map and Available as they are: a
+            // rule note. A returned one leaves the map: a result (spec #353).
+            lines.push(if close {
+                note(format!("{closed} here. Available stays at {after}."))
             } else {
-                format!("{pieces} the map. Available goes from {before} to {after}.")
-            };
-            lines.push((Tone::Plain, detail));
+                (
+                    LineKind::OnCommitResult,
+                    format!("{pieces} the map. Available goes from {before} to {after}."),
+                )
+            });
             if same_options.is_none() {
-                lines.extend(
-                    change
-                        .construct_options
-                        .iter()
-                        .map(|note| (Tone::Plain, note.clone())),
-                );
+                lines.extend(change.construct_options.iter().cloned().map(note));
             }
         } else if same_refusal.is_none() {
-            lines = vec![(Tone::Secondary, action.explanation.clone())];
+            lines = vec![note(action.explanation.clone())];
         }
         rows.push(Row {
             choice: Some(action.id.clone()),
@@ -192,16 +203,34 @@ const CAPTION: Column = Column {
     naming: Naming::Names,
 };
 
+/// How Layout C draws a line: the shared row's bold control line, a line in ink, or a
+/// quiet rule note. Each line's kind is the row's (spec #353); the layout gives no
+/// list heading, mark or rule of D · Ruled headings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tone {
+    Strong,
+    Plain,
+    Quiet,
+}
+
 /// The lines `lines` draw, one sentence after another: each regular sentence broken
-/// by [`CAPTION`]. The bold control line is drawn whole.
-fn drawn(lines: &[(Tone, String)]) -> Vec<(Tone, String)> {
+/// by [`CAPTION`]. The bold control line, the first when `control` is set, is drawn
+/// whole.
+fn drawn(lines: &[Line], control: bool) -> Vec<(Tone, String)> {
     lines
         .iter()
-        .flat_map(|(tone, words)| match tone {
-            Tone::Strong => vec![(*tone, words.clone())],
-            _ => (CAPTION.lines(words, &[false; 4]).into_iter())
-                .map(|line| (*tone, line))
-                .collect(),
+        .enumerate()
+        .flat_map(|(at, (kind, words))| {
+            let tone = match kind {
+                _ if control && at == 0 => return vec![(Tone::Strong, words.clone())],
+                LineKind::RuleNote => Tone::Quiet,
+                _ => Tone::Plain,
+            };
+            CAPTION
+                .lines(words, &[false; 4])
+                .into_iter()
+                .map(|line| (tone, line))
+                .collect()
         })
         .collect()
 }
@@ -231,7 +260,11 @@ impl<'a> Layout<'a> {
         let first = actions.next().expect("Casino card has a return action");
         let (close, returned) = actions.next().map_or((None, first), |r| (Some(first), r));
         Self {
-            shared: drawn(&card.rows[0].lines),
+            // The control line leads while either commit is offered.
+            shared: drawn(
+                &card.rows[0].lines,
+                card.rows.iter().skip(1).any(|row| row.button.is_some()),
+            ),
             close,
             returned,
             stepper: if card.stepper.is_some() {
@@ -247,7 +280,7 @@ impl<'a> Layout<'a> {
     }
 
     fn row_extra(row: &Row) -> f32 {
-        drawn(&row.lines).len().saturating_sub(1) as f32 * LINE
+        drawn(&row.lines, false).len().saturating_sub(1) as f32 * LINE
     }
 
     fn offset(&self) -> f32 {
@@ -337,7 +370,7 @@ fn action(
 ) {
     divider(commands, ink, body, s, rule_y);
     let regular = &ink.art.font;
-    for (at, (tone, line)) in drawn(&row.lines).into_iter().enumerate() {
+    for (at, (tone, line)) in drawn(&row.lines, false).into_iter().enumerate() {
         let words = caption(
             commands,
             ink,
@@ -347,7 +380,7 @@ fn action(
             [INSET, copy_y + at as f32 * LINE, INNER],
             regular,
             13.,
-            if tone == Tone::Secondary { QUIET } else { INK },
+            if tone == Tone::Quiet { QUIET } else { INK },
         );
         no_wrap_unless_strong(commands, words, tone);
     }
@@ -466,8 +499,8 @@ pub(super) fn draw(
         };
         let (font, color) = match tone {
             Tone::Strong => (bold, INK),
-            Tone::Secondary => (regular, QUIET),
-            _ => (regular, INK),
+            Tone::Quiet => (regular, QUIET),
+            Tone::Plain => (regular, INK),
         };
         let words = caption(
             commands,

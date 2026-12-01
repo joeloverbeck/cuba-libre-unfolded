@@ -114,10 +114,13 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
     );
     let explanation = popover_text(&preview);
     assert!(
-        explanation.contains("2 Troops return to Available."),
+        explanation.contains("2 Government Troops return to Available"),
         "{explanation}"
     );
-    assert!(explanation.contains("Government → 26July"), "{explanation}");
+    assert!(
+        explanation.contains("Government Control → 26July Control"),
+        "{explanation}"
+    );
     app.capture("santiago-remove-two-troops");
     app.activate("popover:commit", revision);
     app.request(json!({"op":"settle"}), true);
@@ -142,7 +145,7 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
     let contents = popover_text(&app.observe());
     assert!(contents.contains("0 Troops + 1 Police = 1"), "{contents}");
     assert!(
-        contents.contains("Pay 2 Resources: Government 3 → 1."),
+        contents.contains("Government Resources 3 → 1"),
         "{contents}"
     );
     app.capture("santiago-recalculated-payment");

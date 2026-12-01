@@ -533,7 +533,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     assert!(
         plan["lines"]
             .to_string()
-            .contains("Syndicate Resources 6 → 1.")
+            .contains("Syndicate Resources 6 → 1")
     );
     app.capture("havana-payment-preview");
     app.press_by_keyboard("popover:commit");
@@ -969,7 +969,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     assert!(
         payment["table"]["popover"]["card"]["rows"][0]["lines"]
             .to_string()
-            .contains("Syndicate Resources 6 → 1.")
+            .contains("Syndicate Resources 6 → 1")
     );
     app.capture("settled-funding-havana-preview");
     app.press_by_keyboard("popover:commit");

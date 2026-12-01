@@ -2104,9 +2104,11 @@ fn native_manifesto_placements_use_the_map_and_held_faction() {
     let row = popover_row(&inspection, "1 Guerrilla + 1 Base");
     let text = row["lines"].to_string();
     for fact in [
-        "1 Underground Guerrilla · Available 12 → 11",
-        "1 Base · Available 3 → 2",
-        "Control of Santiago de Cuba: Government → 26July",
+        "Santiago de Cuba: 1 Underground 26July Guerrilla placed",
+        "Santiago de Cuba: 1 26July Base placed",
+        "26July Guerrillas Available 12 → 11",
+        "26July Bases Available 3 → 2",
+        "Santiago de Cuba: Government Control → 26July Control",
         "26July 8 → 9",
     ] {
         assert!(text.contains(fact), "{fact}: {text}");
@@ -2311,8 +2313,10 @@ fn native_manifesto_placements_use_the_map_and_held_faction() {
     assert_eq!(row["chosen"], true);
     let text = row["lines"].to_string();
     for fact in [
-        "1 Troop · Available 3 → 2",
-        "1 Base · Available 2 → 1",
+        "1 Government Troop placed",
+        "1 Government Base placed",
+        "Government Troops Available 3 → 2",
+        "Government Bases Available 2 → 1",
         "Control and standings stay as shown.",
     ] {
         assert!(text.contains(fact), "{fact}: {text}");
@@ -2693,8 +2697,8 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     let preview = app.observe();
     let text = popover_text(&preview);
     for fact in [
-        "1 Active Guerrilla returns to Available.",
-        "Control of Oriente: 26July → none.",
+        "Oriente: 1 Active 26July Guerrilla returns to Available",
+        "Oriente: 26July Control → none",
         "Oriente no longer qualifies for 26July's placement.",
     ] {
         assert!(text.contains(fact), "{fact}: {text}");
@@ -3642,7 +3646,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     let at = app.revision();
     app.activate(&format!("piece:{SPACE} Directorio Base Ordinary"), at);
     let preview = app.observe();
-    assert!(popover_text(&preview).contains("Control of Camagüey Province: Directorio → none."));
+    assert!(popover_text(&preview).contains("Camagüey Province: Directorio Control → none"));
     app.capture("rally-removal-loses-control");
     app.activate("popover:commit", at);
     choose_row(&mut app, "done-removal");
