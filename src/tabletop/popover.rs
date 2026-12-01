@@ -1225,8 +1225,9 @@ pub(super) fn words(
         ..default()
     };
     // Bevy breaks the line by its drawn width in the card; it splits no citation and
-    // leaves no word or citation alone on the last line (#356).
-    let segments = emblems::segments(&super::lettering::with_no_break_spaces(text), naming, red);
+    // leaves no word, compound's part or citation alone on the last line (#356), but
+    // for a break after an inline emblem, which it always allows (`with_held_breaks`).
+    let segments = emblems::segments(&super::lettering::with_held_breaks(text), naming, red);
     let (first, rest) = match segments.split_first() {
         Some((emblems::Segment::Words(words), rest)) => (words.clone(), rest),
         _ => (String::new(), &segments[..]),
@@ -2536,7 +2537,7 @@ pub(super) fn observe(world: &mut World) -> Option<serde_json::Value> {
     };
     // The named parts, for the comparison with `atlas-popover.layout.json`, with the
     // text a part draws, its lines as drawn. The no-break spaces `words` draws read
-    // as the spaces they stand for.
+    // as the spaces they stand for, and its word joiners as nothing.
     // A line's kind (spec #353) is reported as `line_kind`, beside the row's `kind`.
     type Drawn = (String, [f32; 4], Option<String>, Option<LineKind>);
     let mut parts: Vec<Drawn> = world
@@ -2555,7 +2556,7 @@ pub(super) fn observe(world: &mut World) -> Option<serde_json::Value> {
             let text = plain
                 .map(|p| p.0.clone())
                 .or_else(|| text.map(|t| t.0.clone()))
-                .map(|t| t.replace('\u{a0}', " "));
+                .map(|t| super::lettering::plain(&t));
             (part.0.clone(), bounds(node, at), text, kind.copied())
         })
         .collect();

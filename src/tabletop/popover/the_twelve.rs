@@ -82,13 +82,13 @@ pub(super) fn fit(card: &Card, s: f32, room: f32) -> f32 {
 /// note in Lato Italic 16 (#362). Faction names are written out, as the frame words
 /// them.
 #[derive(Clone, Copy)]
-struct Set {
+struct ColumnAndFace {
     column: Column,
     face: Face,
 }
 
-const fn set(face: Face, size: f32, width: f32) -> Set {
-    Set {
+const fn column_and_face(face: Face, size: f32, width: f32) -> ColumnAndFace {
+    ColumnAndFace {
         column: Column {
             size,
             width,
@@ -98,9 +98,9 @@ const fn set(face: Face, size: f32, width: f32) -> Set {
     }
 }
 
-const COUNT: Set = set(Face::Regular, 17., TEXT_WIDTH);
-const ITEM: Set = set(Face::Regular, 16., ITEM_WIDTH);
-const STAYS: Set = set(Face::Italic, 16., TEXT_WIDTH);
+const COUNT: ColumnAndFace = column_and_face(Face::Regular, 17., TEXT_WIDTH);
+const ITEM: ColumnAndFace = column_and_face(Face::Regular, 16., ITEM_WIDTH);
+const STAYS: ColumnAndFace = column_and_face(Face::Italic, 16., TEXT_WIDTH);
 
 /// D · Ruled headings in design A (#362, the frame "Havana A · ON COMMIT (#362)" of
 /// `the-twelve.figcraft`), in frame units: the rule's left and width, each item's
@@ -167,8 +167,10 @@ const TEXT_WIDTH: f32 = 440.;
 /// broken as every measured text is ([`Column::lines`]): with the spacing within a
 /// line kept and two words on a broken sentence's last line where they fit. The
 /// lines are drawn as broken, so the card's height counts the drawn lines.
-fn lines(words: &str, set: Set) -> Vec<String> {
-    set.column.lines_in(set.face, words, &[false; 4])
+fn lines(words: &str, column_and_face: ColumnAndFace) -> Vec<String> {
+    column_and_face
+        .column
+        .lines_in(column_and_face.face, words, &[false; 4])
 }
 
 /// "4 Guerrillas here  ·  Tied with Camagüey Province", as the frame words it.
@@ -532,11 +534,17 @@ impl Layout<'_, '_, '_> {
         parent: Entity,
         bounds: Bounds,
         words: &str,
-        (set, font, color): (Set, &Handle<Font>, Color),
+        (column_and_face, font, color): (ColumnAndFace, &Handle<Font>, Color),
         part: &str,
     ) -> Entity {
-        let broken = lines(words, set).join("\n");
-        let node = self.text(parent, bounds, broken, (set.column.size, font, color), part);
+        let broken = lines(words, column_and_face).join("\n");
+        let node = self.text(
+            parent,
+            bounds,
+            broken,
+            (column_and_face.column.size, font, color),
+            part,
+        );
         self.commands.entity(node).insert(TextLayout::no_wrap());
         node
     }
@@ -933,12 +941,12 @@ mod tests {
     /// budgets broke after "Government" (#303), each keep one line with their spacing.
     #[test]
     fn sentences_that_fit_the_text_width_keep_one_line() {
-        for (words, set) in [
+        for (words, column_and_face) in [
             ("4 Guerrillas here  ·  Tied with Camagüey Province", COUNT),
             ("1 of each stays here. Government keeps Control.", STAYS),
             ("2 Directorio stay here. Government keeps Control.", STAYS),
         ] {
-            assert_eq!(lines(words, set), [words]);
+            assert_eq!(lines(words, column_and_face), [words]);
         }
     }
 
@@ -947,7 +955,7 @@ mod tests {
     /// every line within the width, every word kept in order.
     #[test]
     fn sentences_wider_than_the_text_width_break_within_it() {
-        for (words, set) in [
+        for (words, column_and_face) in [
             (
                 "4 Guerrillas here  ·  Tied with Havana and Camagüey Province",
                 COUNT,
@@ -961,12 +969,13 @@ mod tests {
                 STAYS,
             ),
         ] {
-            let width = |line: &str| set.column.width_in(set.face, line, &[false; 4]);
-            assert!(width(words) > set.column.width, "{words}");
-            let broken = lines(words, set);
+            let column = column_and_face.column;
+            let width = |line: &str| column.width_in(column_and_face.face, line, &[false; 4]);
+            assert!(width(words) > column.width, "{words}");
+            let broken = lines(words, column_and_face);
             assert!(broken.len() > 1, "{broken:?}");
             for line in &broken {
-                assert!(width(line) <= set.column.width, "{line}: {}", width(line));
+                assert!(width(line) <= column.width, "{line}: {}", width(line));
             }
             let kept: Vec<&str> = broken.iter().flat_map(|l| l.split_whitespace()).collect();
             assert_eq!(kept, words.split_whitespace().collect::<Vec<_>>());
