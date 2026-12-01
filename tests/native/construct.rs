@@ -512,7 +512,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
             assert_eq!(choice["preview"]["resources"][0]["to"], 10);
             // The held seat keeps the fact, as the authority's item (spec #353).
             assert!(
-                choice["preview"]["items"]
+                choice["preview"]["on_commit"]
                     .as_array()
                     .unwrap()
                     .iter()

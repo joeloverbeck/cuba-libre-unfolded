@@ -1,6 +1,6 @@
 {
   "source": "atlas-execution.figcraft",
-  "note": "absoluteBounds [x, y, width, height] read from FigCraft get_node in the 16:9 frame 'EX-A Pinned step tag (selected in #83's round)' (node 2266), minus the frame's page origin (0, 12000). The frame shows revision 14 of #75's run as #171 revised it: Oriente's Terror resolved and Kidnap rolled 4, both listed under DONE after the map line in D · Ruled headings (#361: heading, 26July's solid rule, a tick per item; the Kidnap item on two lines; the rows follow 43.2 below), Santiago's Terror owed, End Terror pinned and refused while it is owed (its tag and the disabled commit), Back no longer offered. Terror's targets are no rows: they are chosen on the map. 'images' are compared on all four edges; 'stretched' on left, top and right (the tag plate is stretched to its content); 'pills' on top, right and bottom (a pill hugs its words, so its left edge follows the renderer's text width); 'text' on left and top; 'right_text' on top and right; 'centered_text' on top and horizontal centre (line height is the renderer's). 'kidnap' comes from the states frame panel 'EX-A panel · Kidnap opened' (node 2489, with Oriente's Terror under DONE), translated from (6985.2, 16120) to the 16:9 panel (4686, 756). 'ended' comes from 'EX-A panel · Terror ended' (node 4093), translated from (700, 20400) to the 16:9 panel.",
+  "note": "absoluteBounds [x, y, width, height] read from FigCraft get_node in the 16:9 frame 'EX-A Pinned step tag (selected in #83's round)' (node 2266), minus the frame's page origin (0, 12000). The frame shows revision 14 of #75's run as #171 revised it: Oriente's Terror resolved and Kidnap rolled 4, both listed under DONE after the map line in D · Ruled headings (#361: heading, 26July's solid rule, a tick per item; the Terror item on two lines; the rows follow 43.2 below), Santiago's Terror owed, End Terror pinned and refused while it is owed (its tag and the disabled commit), Back no longer offered. Terror's targets are no rows: they are chosen on the map. 'images' are compared on all four edges; 'stretched' on left, top and right (the tag plate is stretched to its content); 'pills' on top, right and bottom (a pill hugs its words, so its left edge follows the renderer's text width); 'text' on left and top; 'right_text' on top and right; 'centered_text' on top and horizontal centre (line height is the renderer's). 'kidnap' comes from the states frame panel 'EX-A panel · Kidnap opened' (node 2489, with Oriente's Terror under DONE), translated from (6985.2, 16120) to the 16:9 panel (4686, 756). 'ended' comes from 'EX-A panel · Terror ended' (node 4093), translated from (700, 20400) to the 16:9 panel.",
   "frame": [
     6144,
     3456
@@ -86,7 +86,7 @@
     ],
     "results-mark:kidnap-record": [
       4777.8,
-      1216.9,
+      1265.9,
       40.0,
       40.0
     ]
@@ -202,7 +202,7 @@
       4828.6,
       1163.4,
       1142.6,
-      49.0
+      98.0
     ],
     "briefing-label:NOT YET": [
       3471.0,
@@ -236,9 +236,9 @@
     ],
     "kidnap-record": [
       4828.6,
-      1212.4,
+      1261.4,
       1142.6,
-      98.0
+      49.0
     ]
   },
   "right_text": {
@@ -303,7 +303,7 @@
       ],
       "step:kidnap": [
         4750.8,
-        1255.6,
+        1304.6,
         1220.4,
         86.4
       ],
@@ -311,7 +311,7 @@
         4750.8,
         1163.4,
         5.4,
-        49.0
+        98.0
       ],
       "results-mark:terror-record:oriente": [
         4777.8,
@@ -343,7 +343,7 @@
       ],
       "step:kidnap-label": [
         4841.25,
-        1272.8,
+        1321.8,
         685.1,
         52.0
       ],
@@ -351,7 +351,7 @@
         4828.6,
         1163.4,
         1142.6,
-        49.0
+        98.0
       ],
       "results-label:done": [
         4750.8,
@@ -363,7 +363,7 @@
     "right": {
       "step:kidnap-pill": [
         5547.95,
-        1271.8,
+        1320.8,
         392.2,
         54.0
       ]
