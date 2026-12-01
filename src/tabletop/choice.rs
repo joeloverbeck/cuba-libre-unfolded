@@ -2405,6 +2405,9 @@ pub(super) fn draw(
             .remove::<UiRoot>()
             .insert((Tag, Part("option-active".into())));
     }
+    // The tag's plate, text, tabs and pin on one layer, so nothing draws between them
+    // (#354); the active row's outline stays on the panel's.
+    let layer = layers::layer(&mut commands, 7, Tag);
     let tag_x = fig::PANEL[0] - fig::TAG_GAP - fig::TAG_W;
     let left_x = tag_x + fig::PAD[3];
     let width = fig::TAG_W - fig::PAD[1] - fig::PAD[3];
@@ -2432,10 +2435,8 @@ pub(super) fn draw(
             Vec2::ZERO,
             6,
         );
-        commands
-            .entity(entity)
-            .remove::<UiRoot>()
-            .insert((Tag, TextColor(ink)));
+        layers::onto(commands, layer, entity, 6);
+        commands.entity(entity).insert((Tag, TextColor(ink)));
         style(
             commands,
             entity,
@@ -2466,6 +2467,7 @@ pub(super) fn draw(
                 6,
             );
             let name = tab_name(tab);
+            layers::onto(&mut commands, layer, plate, 6);
             commands
                 .entity(plate)
                 .remove::<(UiRoot, Pickable)>()
@@ -2490,7 +2492,7 @@ pub(super) fn draw(
                 true,
                 0.,
             );
-            commands.entity(label).insert(GlobalZIndex(7));
+            commands.entity(label).insert(ZIndex(7));
             x += w + fig::TAB_GAP;
         }
         y += fig::TAB_H + fig::GAP;
@@ -2534,6 +2536,7 @@ pub(super) fn draw(
         o,
         6,
     );
+    layers::onto(&mut commands, layer, separator, 6);
     spawned.push((separator, "briefing-separator".into()));
     y += fig::SEPARATOR + fig::GAP;
     let mut seen = [false; 4];
@@ -2564,11 +2567,13 @@ pub(super) fn draw(
                 rs(fig::VALUE_LINE) * s,
                 6,
             );
+            layers::onto(&mut commands, layer, value, 6);
             spawned.push((value, format!("briefing-value:{}", entry.label)));
             y += fig::VALUE_LINE * lines.len() as f32;
         }
         if !entry.chips.is_empty() {
             let row = chips(&mut commands, &art, &entry.chips, at(left_x, y), s);
+            layers::onto(&mut commands, layer, row, 6);
             spawned.push((row, format!("briefing-chips:{}", entry.label)));
             y += super::execution::fig::CHIP_H;
         }
@@ -2606,7 +2611,8 @@ pub(super) fn draw(
         o,
         5,
     );
-    commands.entity(plate).remove::<UiRoot>().insert((
+    layers::onto(&mut commands, layer, plate, 5);
+    commands.entity(plate).insert((
         Tag,
         // Opaque to the pointer: a click on the tag never reaches the map beneath it
         // (it covers Santiago and Oriente; the owner accepted the coverage).
@@ -2633,6 +2639,7 @@ pub(super) fn draw(
             o,
             7,
         );
+        layers::onto(&mut commands, layer, pin, 7);
         spawned.push((pin, "briefing-pin".into()));
     }
     for (entity, name) in spawned {

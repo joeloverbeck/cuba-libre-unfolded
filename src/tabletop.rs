@@ -68,6 +68,7 @@ mod focus_mark;
 mod force_travel;
 mod gltf_loop;
 mod highlights;
+mod layers;
 mod map;
 mod marker_travel;
 mod newspaper;
@@ -1242,6 +1243,7 @@ fn hover_disclosures(
     top_tags: Query<&top::TagSurface>,
     pointers: Query<(&PointerId, &bevy::picking::pointer::PointerLocation)>,
     time: Res<Time>,
+    popover: Res<popover::Popover>,
     mut ui: ResMut<Interface>,
 ) {
     let at = pointers
@@ -1286,8 +1288,16 @@ fn hover_disclosures(
         })
         .or_else(|| cards::focused(&ui).map(Target::Card));
     ui.card.target = cards::Slot::from_target(target.as_ref());
+    let eligible = hover_eligible(target.as_ref(), popover.open());
     ui.hover
-        .update(target, true, time.delta(), Duration::from_millis(400));
+        .update(target, eligible, time.delta(), Duration::from_millis(400));
+}
+
+/// Whether `target`'s tag may open now. An open space or piece popover wins over a
+/// score tooltip (#354), as it wins over the briefing and step tags (#58): the
+/// tooltip stays closed while the popover is open and opens on hover once it closes.
+fn hover_eligible(target: Option<&Target>, popover_open: bool) -> bool {
+    !(popover_open && matches!(target, Some(Target::Standing(_))))
 }
 
 #[allow(clippy::too_many_arguments)] // A Bevy observer: its parameters are the resources it reads.
@@ -2349,6 +2359,73 @@ mod tests {
         .unwrap();
         let authorized = noticed(&mut gave, "authorize:2", |_, _| {});
         assert_eq!(authorized, "Syndicate gave 2 to 26July. Saved.");
+    }
+    /// #354: an open space or piece popover wins over a score tooltip. Hovering a
+    /// standing opens nothing while it is open, however long the pointer rests; once
+    /// it closes the tooltip opens as before. Every other tag keeps its own rule.
+    #[test]
+    fn a_score_tooltip_waits_for_an_open_popover_to_close() {
+        let dwell = Duration::from_millis(400);
+        let frame = Duration::from_millis(100);
+        let standing = Some(Target::Standing(Faction::Government));
+        let mut hover = Hover::default();
+        for _ in 0..10 {
+            hover.update(
+                standing.clone(),
+                hover_eligible(standing.as_ref(), true),
+                frame,
+                dwell,
+            );
+        }
+        assert_eq!(hover.visible(), None, "the tooltip opened over the popover");
+        // The popover closes with the pointer still on the score.
+        hover.update(
+            standing.clone(),
+            hover_eligible(standing.as_ref(), false),
+            frame,
+            dwell,
+        );
+        assert_eq!(hover.visible(), standing.as_ref());
+        // Pointing away and back after the popover closed waits the usual dwell.
+        let mut hover = Hover::default();
+        hover.update(None, hover_eligible(None, false), frame, dwell);
+        // The frame that changes the target starts its dwell at zero.
+        for _ in 0..4 {
+            hover.update(
+                standing.clone(),
+                hover_eligible(standing.as_ref(), false),
+                frame,
+                dwell,
+            );
+            assert_eq!(hover.visible(), None);
+        }
+        hover.update(
+            standing.clone(),
+            hover_eligible(standing.as_ref(), false),
+            frame,
+            dwell,
+        );
+        assert_eq!(hover.visible(), standing.as_ref());
+        // An open tooltip closes when a popover opens (by the keyboard on a space).
+        hover.update(
+            standing.clone(),
+            hover_eligible(standing.as_ref(), true),
+            frame,
+            dwell,
+        );
+        assert_eq!(hover.visible(), None);
+        for faction in Faction::ALL {
+            let standing = Target::Standing(faction);
+            assert!(!hover_eligible(Some(&standing), true));
+            assert!(hover_eligible(Some(&standing), false));
+        }
+        for other in [
+            Target::Top(top::Item::Aid),
+            Target::Card(cards::Slot::Current),
+            Target::Pile(piles::Pile::Played),
+        ] {
+            assert!(hover_eligible(Some(&other), true), "{other:?}");
+        }
     }
     #[test]
     fn top_display_targets_serialize_as_the_seat_reads_them() {
