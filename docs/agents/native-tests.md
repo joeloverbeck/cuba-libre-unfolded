@@ -139,7 +139,7 @@ scripts/heavy scripts/native --exact main_view::native_main_view_fills_the_windo
 
 ## Card advances and Event decisions
 
-Set `CUBA_TEST_CARDS` as above. Run the checks that reach the changed behavior before integrating the ticket.
+Set `CUBA_TEST_CARDS` to the [private card directory](../../README.md#where-files-live). Run the checks that reach the changed behavior before integrating the ticket.
 
 When extending play past the previous build end, run the seat-state regression on the extended build. It follows mixed human and agent seats through card advance, wakes a waiting agent for its owed placement, and verifies that a held Rally stays open after Directorio spends its last Resource. It stops on card 19, so it does not check the new endpoint: check the seat states there in that endpoint's own regression, as the Twelve regressions do for card 20.
 
@@ -227,7 +227,7 @@ scripts/heavy scripts/native --test-threads=1 --exact \
 
 At normal shutdown, the detached-session harness keeps the session log and fails on any warning or error recorded there. For a software Vulkan run, set `CUBA_NATIVE_SOFTWARE_VULKAN=1` to permit Bevy's exact software-renderer warning. Every other warning and error still fails the check. The retained session logs include the original warning. Keep the command and renderer settings with the result.
 
-Set `CUBA_TEST_CARDS` as above. On a host with Mesa's llvmpipe Vulkan driver at the path below, run the restart regression.
+Set `CUBA_TEST_CARDS` to the [private card directory](../../README.md#where-files-live). On a host with Mesa's llvmpipe Vulkan driver at the path below, run the restart regression.
 
 ```sh
 CUBA_NATIVE_SOFTWARE_VULKAN=1 \
