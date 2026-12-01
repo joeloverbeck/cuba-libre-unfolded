@@ -10,7 +10,8 @@
 # across columns (2.3.4 lost its 2nd Eligible options). The crop also leaves out each page's
 # running header (y below 44 points: "Cuba Libre" and the page number) and its GMT notice
 # (y from 750). Later runs, from any worktree, read the cached text. It needs curl,
-# pdfinfo and pdftotext (poppler). A heading that does not start a line cannot be found; the script says so.
+# pdfinfo and pdftotext (poppler). A heading that does not start a line cannot be found;
+# the script says so.
 set -euo pipefail
 
 for tool in curl pdfinfo pdftotext; do
@@ -38,7 +39,10 @@ fi
 main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
 cache="$main/local/rules"
 pdf="$cache/living-rules-$sha.pdf"
-text="$cache/living-rules-$sha-columns.txt"
+# The extracted text is named for the PDF and for this script, so changing how the
+# script extracts rebuilds it.
+script=$(sha256sum -- "${BASH_SOURCE[0]}" | cut -c1-12)
+text="$cache/living-rules-$sha-$script.txt"
 mkdir -p -- "$cache"
 if [[ ! -f $pdf ]]; then
   part="$pdf.part"
