@@ -50,4 +50,10 @@ The pixel figures are the layout's reference units × 0.625, the scale of every 
 - **Reopening.** Both sources were reopened from this folder after the move. Their exports reproduced the four PNGs and six SVGs byte for byte.
 - **Private material.** No capture or card art is embedded.
 
-None of this is selected. The owner chooses a treatment, or a mix of its parts, when writing the spec that sweeps the app's texts into instruction, result and note. Production follows that spec. The marker exports here are proposal files; the application uses none of them.
+## Selection
+
+On 2026-12-01 the owner selected **D · Ruled headings** ("D is perfect") in the session that drew it, before merging [#352](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/352). A, B and C stay here as unselected alternates.
+
+The owner set the scope for the spec that follows: it applies D's result lists, marks and style to result information throughout the entire interface, wherever warranted, not only to the three places drawn here.
+
+Production follows that spec, which decides how the application obtains these values (foundation 4, "Layout authority"). The marker exports here are proposal files; the application uses none of them yet.
