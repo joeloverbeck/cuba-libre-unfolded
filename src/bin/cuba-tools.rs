@@ -284,7 +284,8 @@ fn layout_record(args: &[String]) -> Result<u8> {
     }
 }
 
-fn native_changes(args: &[String]) -> Result<u8> {
+// Not `native_…`: `scripts/check` reads every `fn native_` in `src/` as a native regression.
+fn changed_regressions(args: &[String]) -> Result<u8> {
     let lines = |path: &str| -> Result<Vec<String>> {
         let text = std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?;
         Ok(text
@@ -353,7 +354,7 @@ fn run() -> Result<u8> {
         }
         "session-costs" if args.len() == 1 => session_costs(Path::new(&args[0])),
         "layout-record" => layout_record(&args),
-        "native-changes" if args.len() == 5 => native_changes(&args),
+        "native-changes" if args.len() == 5 => changed_regressions(&args),
         _ => bail!("{USAGE}"),
     }
 }
