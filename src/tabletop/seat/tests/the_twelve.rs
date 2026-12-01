@@ -75,7 +75,7 @@ fn put_away_report(seat: &mut shared::Seat<Table>, app: &mut App, view: Value) -
 
 /// 26July pins the shaded Event and commits it at the panel's foot, as a player does.
 fn open_event(seat: &mut shared::Seat<Table>, app: &mut App) -> Value {
-    let view = ask(seat, app, json!({"op":"settle"}));
+    let view = settled(seat, app);
     let at = view["observation"]["revision"].as_u64().unwrap();
     let action = |component: &str| json!({"op":"activate","revision":at,"component":component});
     act(seat, app, action("option:event:shaded"));
@@ -191,7 +191,7 @@ fn native_prepared_crowded_twelve_keeps_remove_reachable() {
     // Keyboard: the last group, then the full quota refuses another.
     let key = |name: &str| json!({"op":"key","revision":at,"key":"Enter","focused":name});
     for _ in 0..40 {
-        let view = ask(&mut seat, &mut app, json!({"op":"observe"}));
+        let view = settled(&mut seat, &mut app);
         if view["table"]["choice"]["focus"] == "popover:group:directorio-underground:plus" {
             break;
         }

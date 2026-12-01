@@ -399,7 +399,7 @@ fn native_havana_casino_closes_and_opens_with_both_faces() {
         assert!(!motion_pending(&settled));
         app.capture(&format!("{label}-settled"));
     }
-    let before_reopen = app.observe();
+    let before_reopen = app.table();
     let saved = app.save_bytes();
     app.quit();
     app.launch_size("3840x2160");

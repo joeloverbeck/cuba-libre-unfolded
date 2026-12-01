@@ -80,7 +80,7 @@ fn native_havana_numeric_request_and_public_bargain() {
     app.key(DIRECTORIO);
     let m26 = app.seat_agent(M26, "26july");
     published(&mut app, &m26, revision, 18, ANSWER);
-    assert_eq!(app.settle()["observation"], numeric);
+    assert_eq!(app.settled_table()["observation"], numeric);
     app.capture("public-answer-before-resources-move");
     app.key(M26);
     app.activate(RETURN, revision);
@@ -200,7 +200,7 @@ fn native_havana_draft_resumes_after_consecutive_proclamations() {
     published(&mut app, &m26, revision, 18, ANSWER);
     app.decide(&m26, "authorize:2", "held");
     published(&mut app, &directorio, revision, 18, WITNESS);
-    let first = app.settle();
+    let first = app.settled_table();
     assert_eq!(first["observation"], pending);
     assert_eq!(first["table"]["proclamations"]["open"], 1);
     assert_eq!(first["table"]["proclamations"]["unread"], 2);
@@ -258,7 +258,7 @@ fn native_havana_draft_resumes_after_consecutive_proclamations() {
     assert!(quiet.ended().is_none());
 
     app.activate("proclamation:compose:return", revision);
-    let funded = app.settle();
+    let funded = app.settled_table();
     assert_eq!(funded["observation"]["revision"], revision + 1);
     assert_eq!(funded["observation"]["resources"], json!(FUNDED));
     assert_eq!(seat(&funded, "M26")["holds_choice"], false);

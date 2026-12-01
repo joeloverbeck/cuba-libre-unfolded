@@ -149,6 +149,49 @@ fn a_read_after_a_settled_reply_panics() {
     }
 }
 
+/// #367: a capture's full reply carries the whole settled table, so it is the table
+/// later reads return, and a read after it is refused as one after a settle is. A
+/// request that can change the table, or a capture of an unsettled one, ends that.
+#[test]
+fn a_settled_capture_reply_is_the_table_until_a_real_action() {
+    let evidence = tempfile::tempdir().unwrap();
+    let sockets = tempfile::tempdir().unwrap();
+    let mut app = Native {
+        root: evidence.path().into(),
+        cards: PathBuf::new(),
+        save: PathBuf::new(),
+        socket: sockets.path().join("seat.sock"),
+        step: 0,
+        settled: Some(json!({"table": {"settled": true, "water_frame": 1}})),
+    };
+    let captured = json!({"table": {"settled": true, "water_frame": 2}});
+    app.received("capture", true, captured.clone());
+    assert_eq!(
+        app.table(),
+        captured,
+        "the capture's table, not the settle's"
+    );
+    assert_eq!(app.settled_table(), captured);
+    for op in ["observe", "settle"] {
+        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            app.request(json!({ "op": op }), true);
+        }))
+        .unwrap_err();
+        let message = refused.downcast_ref::<String>().unwrap();
+        assert!(
+            message.starts_with(&format!("#314: `{op}` after")),
+            "{message}"
+        );
+    }
+    assert_eq!(app.step, 0, "nothing was sent");
+    // An unsettled capture leaves no table to reuse, nor does an action.
+    app.received("capture", true, json!({"table": {"settled": false}}));
+    assert_eq!(app.settled, None);
+    app.received("capture", true, captured);
+    app.received("point", true, json!({"table": {"settled": true}}));
+    assert_eq!(app.settled, None, "a point can change the table");
+}
+
 #[test]
 fn a_failing_test_keeps_the_log_of_its_app() {
     let evidence = tempfile::tempdir().unwrap();
@@ -661,6 +704,9 @@ enum Again {
     /// `cuba-tools seat-wait`, or requests a test sends itself, such as typed text.
     /// The app takes them up only while frames run, so a settle is needed.
     OtherDriver,
+    /// Real time passed that the app's seat clocks read, such as a session's silence
+    /// (#367): the table shows it only once frames run.
+    Elapsed,
 }
 
 /// Copy the observed adapter line to this runner invocation's timing directory.
@@ -758,14 +804,20 @@ impl Native {
             );
         }
         let reply = self.send(&request, success);
-        self.settled = (matches!(op.as_str(), "settle" | "advance")
+        self.received(&op, success, reply)
+    }
+    /// Keeps `reply` for the guard while it is a settled table that no request since
+    /// can have changed: a settle's, an advance's or a capture's, whose full reply
+    /// carries the table drawn (#367). Any other request can change the table.
+    fn received(&mut self, op: &str, success: bool, reply: Value) -> Value {
+        self.settled = (matches!(op, "settle" | "advance" | "capture")
             && success
             && reply["table"]["settled"] == true)
             .then(|| reply.clone());
         reply
     }
-    /// The table now, without repeating a request (#314): the reply of the request
-    /// that settled it when the last request did, otherwise an `observe`.
+    /// The table now, without repeating a request (#314): the last reply when it is a
+    /// settled one (a settle's, an advance's or a capture's), otherwise an `observe`.
     #[track_caller]
     fn table(&mut self) -> Value {
         match &self.settled {
@@ -773,8 +825,8 @@ impl Native {
             None => self.observe(),
         }
     }
-    /// The table settled, without repeating a settle (#314): the reply of the request
-    /// that settled it when the last request did, otherwise a settle's reply.
+    /// The table settled, without repeating a settle (#314): the last reply when it is
+    /// a settled one (a settle's, an advance's or a capture's), otherwise a settle's.
     #[track_caller]
     fn settled_table(&mut self) -> Value {
         match &self.settled {
@@ -782,10 +834,10 @@ impl Native {
             None => self.request(json!({"op":"settle"}), true),
         }
     }
-    /// Another driver is to act on the table, which this harness's last reply does
-    /// not show: the next read or settle sends its request.
+    /// Another driver is to act on the table, or time has passed, which this harness's
+    /// last reply does not show: the next read or settle sends its request.
     fn outside(&mut self, why: Again) {
-        let Again::OtherDriver = why;
+        let (Again::OtherDriver | Again::Elapsed) = why;
         self.settled = None;
     }
     /// Settles the table again after a settled reply, for a change no request of this
@@ -1373,7 +1425,7 @@ fn native_responsive_layout_uses_width_and_preserves_picks() {
                 "the sea shows at {at:?}, where the current card lies"
             );
         }
-        assert_eq!(app.observe()["observation"], before["observation"]);
+        assert_eq!(app.table()["observation"], before["observation"]);
         assert_eq!(std::fs::read(&app.save).unwrap(), saved);
         app.quit();
     }
@@ -1639,7 +1691,7 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     // Removal mode is saved before it is shown, and a restart resumes it.
     app.choose("remove");
     app.capture("removal-mode");
-    let mode = app.observe();
+    let mode = app.table();
     assert_eq!(mode["observation"]["map_piece_count"], 29);
     assert_eq!(mode["observation"]["removal"], "Selecting");
     std::fs::copy(&app.save, app.root.join("removal-mode-valid.json")).unwrap();
@@ -1689,13 +1741,13 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     let rev = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("standing:1", rev);
     app.capture("base-and-active-removed");
-    assert_eq!(app.observe()["observation"]["standings"][1]["score"], 7);
+    assert_eq!(app.table()["observation"]["standings"][1]["score"], 7);
     app.choose("remove");
     app.remove("oriente:underground", 1);
     app.choose("done-removal");
     app.choose("end-terror");
     app.capture("all-pieces-after-terror-finished");
-    assert_eq!(app.observe()["observation"]["map_piece_count"], 25);
+    assert_eq!(app.table()["observation"]["map_piece_count"], 25);
     app.quit();
 
     // A fresh zero-space path removes everything and still finishes; Santiago's two
@@ -3009,7 +3061,7 @@ fn native_hover_status_is_transient_without_region_inspection() {
             .any(|r| r[0] == "Oriente" && r[1] == "2 × 2 = 4")
     );
     app.capture("standing-keeps-calculation");
-    let final_state = app.observe()["observation"].clone();
+    let final_state = app.table()["observation"].clone();
     app.quit();
     // The restart resumes the same match. Every tag at the owner's display, with its
     // terrain row (#138).
@@ -3036,7 +3088,7 @@ fn native_hover_status_is_transient_without_region_inspection() {
         assert_status_geometry(&status);
         app.capture(&format!("status-3840-{id}"));
     }
-    assert_eq!(app.observe()["observation"], final_state);
+    assert_eq!(app.table()["observation"], final_state);
     app.quit();
 }
 
@@ -3205,7 +3257,7 @@ fn native_terror_bells_loop_seamlessly_out_of_step_and_hover_their_space() {
     }
     step(&mut app, ahead);
     app.capture("loop-whole");
-    let whole = seeks(&app.observe());
+    let whole = seeks(&app.table());
     assert_eq!(
         start_seeks, whole,
         "at the pinned phase one loop returns each seek exactly"
@@ -3229,7 +3281,7 @@ fn native_terror_bells_loop_seamlessly_out_of_step_and_hover_their_space() {
         let bell = 1 - index;
         let mut shots = vec![];
         for target in [0., 0.225, 0.45, 0.675] {
-            let now = seeks(&app.observe())[bell];
+            let now = seeks(&app.table())[bell];
             let steps = ((target - now).rem_euclid(3.6) * 60.).round() as usize % 216;
             step(&mut app, steps);
             let seek = seeks(&app.table())[bell];
@@ -4121,7 +4173,7 @@ fn native_previews_disabled_targets_and_end_terror() {
     app.activate("option:pass", 0);
     app.choose("terror");
     app.capture("panel-before-terror");
-    let before = app.observe();
+    let before = app.table();
     // Every listed choice, the disabled targets included, has a real control: a step
     // of the panel, or for a Terror target its space on the map (#171).
     let names: Vec<_> = before["observation"]["choices"]
@@ -4187,7 +4239,7 @@ fn native_previews_disabled_targets_and_end_terror() {
     }
     app.choose("terror:santiago");
     app.capture("panel-after-terror");
-    let after = app.observe();
+    let after = app.table();
     assert_eq!(after["observation"]["standings"][1]["score"], 8);
     let only = card(&mut app, "end-terror", "end-terror-after-terror");
     assert!(only.contains("Records Operation Only"), "{only}");
@@ -4206,7 +4258,7 @@ fn native_previews_disabled_targets_and_end_terror() {
     app.choose("end-terror");
     app.capture("ended");
     assert_eq!(
-        app.observe()["observation"]["eligibility"]["m26_box"],
+        app.table()["observation"]["eligibility"]["m26_box"],
         "OperationWithSpecialActivity"
     );
     app.quit();
@@ -4395,8 +4447,7 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
             assert_eq!(std::fs::read(&app.save).unwrap(), bytes);
             app.capture(&format!("face-{die}-restarted"));
         }
-        app.request(json!({"op":"settle"}), true);
-        let landed = app.table();
+        let landed = app.settled_table();
         assert_eq!(landed["table"]["settled"], true, "{landed}");
         let shown = &landed["table"]["die"];
         assert_eq!(shown["landed"], true);
@@ -6015,7 +6066,7 @@ fn assert_removal_map_agrees(view: &Value) {
 /// The seat clock runs at 60 Hz and capture freezes it. Three steps per sample
 /// visits every 16 Hz frame in the three-second loop, including full contraction.
 fn assert_home_base_clearance(app: &mut Native) {
-    let view = app.observe();
+    let view = app.table();
     let at = &view["table"]["markers"]
         .as_array()
         .unwrap()
@@ -6219,7 +6270,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     app.capture("after-base-removal");
 
     // Done leaves the mode: the markers go and Terror targeting returns.
-    app.request(json!({"op":"settle"}), true);
+    app.settled_table();
     app.choose("done-removal");
     let done = app.table();
     assert_eq!(done["observation"]["removal"], Value::Null);

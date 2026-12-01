@@ -257,7 +257,7 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
         }
 
         for (index, space) in [first, second].into_iter().enumerate() {
-            let map = app.observe();
+            let map = app.table();
             if index == 1 {
                 // The space paid first is not involved: no plan is offered there.
                 assert_eq!(target_state(&map, first), "not-involved");
@@ -387,7 +387,7 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
                 assert_eq!(app.observe()["observation"], *after);
             }
         }
-        let before_finish = app.observe()["observation"].clone();
+        let before_finish = app.table()["observation"].clone();
         assert_eq!(before_finish["resources"][0], 2);
         // Every other space stays choosable: its plan that removes nothing is offered.
         assert!(

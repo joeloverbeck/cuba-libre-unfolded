@@ -4,7 +4,7 @@
 //! prepared position is first shown as a reopened one is, with every wad at rest. The
 //! arrival and departure are the presentation of a committed change, given to the
 //! table here as `submit` gives it.
-use super::the_twelve::{act, prepared};
+use super::the_twelve::prepared;
 use super::*;
 use crate::game::cash::fixture::hold;
 use crate::{Faction, Game, Kind, State};
@@ -76,13 +76,16 @@ fn changed(first: &Path, second: &Path, crop: [u32; 4]) -> usize {
 }
 
 fn advance(seat: &mut shared::Seat<Table>, app: &mut App, steps: usize) -> Value {
+    assert!(steps > 0, "advance at least one step");
     let mut left = steps;
+    let mut advanced = Value::Null;
     while left > 0 {
         let now = left.min(32);
-        ask(seat, app, json!({"op":"advance","steps":now}));
+        advanced = ask(seat, app, json!({"op":"advance","steps":now}));
         left -= now;
     }
-    ask(seat, app, json!({"op":"observe"}))
+    // The last advance's reply carries the whole table (#314).
+    advanced
 }
 
 fn capture(seat: &mut shared::Seat<Table>, app: &mut App, root: &Path, name: &str) -> PathBuf {
@@ -105,7 +108,7 @@ fn native_prepared_cash_wads_split_stack_loop_and_hover() {
         hold(game, "havana", TROOPS, 2);
         hold(game, "havana", SYNDICATE, 1);
     });
-    let rest = ask(&mut seat, &mut app, json!({"op":"settle"}));
+    let rest = settled(&mut seat, &mut app);
     assert_eq!(
         rest["table"]["settled"], true,
         "{}",
@@ -264,6 +267,7 @@ fn native_prepared_cash_wads_split_stack_loop_and_hover() {
         .resource_mut::<Interface>()
         .cash
         .committed(&before, &after);
+    table_changed(&mut app);
     let first = ask(&mut seat, &mut app, json!({"op":"settle","steps":1}));
     assert_eq!(first["status"], "unsettled", "{first}");
     let begun = ask(&mut seat, &mut app, json!({"op":"observe"}));
@@ -293,13 +297,13 @@ fn native_prepared_cash_wads_split_stack_loop_and_hover() {
     assert_eq!(landed_wad["motion"], "resting", "{landed_wad}");
     assert_eq!(landed_wad["opacity"], 1.);
     assert_eq!(landed_wad["root"], landed_wad["rest"]);
-    let settled = ask(&mut seat, &mut app, json!({"op":"settle"}));
+    let at_rest = settled(&mut seat, &mut app);
     assert_eq!(
-        settled["table"]["settled"], true,
+        at_rest["table"]["settled"], true,
         "{}",
-        settled["table"]["pending"]
+        at_rest["table"]["pending"]
     );
-    assert_eq!(settled["observation"]["cash_available"], 0);
+    assert_eq!(at_rest["observation"]["cash_available"], 0);
     capture(&mut seat, &mut app, &root, "arrival-landed");
 
     // The Syndicate holder's Cash is gone: its wad rises away as it fades.
@@ -322,6 +326,7 @@ fn native_prepared_cash_wads_split_stack_loop_and_hover() {
         .resource_mut::<Interface>()
         .cash
         .committed(&before, &after);
+    table_changed(&mut app);
     ask(&mut seat, &mut app, json!({"op":"settle","steps":1}));
     let rising = advance(&mut seat, &mut app, 15);
     let leaving = wad(&rising, SYNDICATE_HOLDER);
@@ -336,11 +341,11 @@ fn native_prepared_cash_wads_split_stack_loop_and_hover() {
     capture(&mut seat, &mut app, &root, "departure");
     let gone = advance(&mut seat, &mut app, 30);
     assert!(wads(&gone).iter().all(|w| w["key"] != SYNDICATE_HOLDER));
-    let settled = act(&mut seat, &mut app, json!({"op":"observe"}));
+    let departed = settled(&mut seat, &mut app);
     assert_eq!(
-        settled["table"]["settled"], true,
+        departed["table"]["settled"], true,
         "{}",
-        settled["table"]["pending"]
+        departed["table"]["pending"]
     );
     capture(&mut seat, &mut app, &root, "departed");
 

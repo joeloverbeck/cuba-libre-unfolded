@@ -76,7 +76,7 @@ fn click_with_edit(
         PointerAction::Release(PointerButton::Primary),
     );
     ask(seat, app, json!({"op":"advance","steps":1}));
-    ask(seat, app, json!({"op":"settle"}))
+    settled(seat, app)
 }
 
 fn queue_faction_request(
@@ -91,6 +91,8 @@ fn queue_faction_request(
         .unwrap();
     writeln!(connection, "{request}").unwrap();
     connection.shutdown(Shutdown::Write).unwrap();
+    // The test's own connection acts on the table, which no reply shows yet.
+    table_changed(app);
     let deadline = Instant::now() + Duration::from_secs(10);
     while ask(seat, app, json!({"op":"observe"}))["pending"] != json!(["faction seats"]) {
         assert!(Instant::now() < deadline, "request did not reach the table");
@@ -139,8 +141,7 @@ fn native_dispatch_yields_until_the_presented_kidnap_die_is_closed() {
     let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
     claim_directorio(&mut app, &mut seat, &save.with_extension("sock"), 0);
     roll_kidnap(&mut app, &mut seat);
-    ask(&mut seat, &mut app, json!({"op":"settle"}));
-    let landed = ask(&mut seat, &mut app, json!({"op":"observe"}));
+    let landed = settled(&mut seat, &mut app);
     assert_eq!(landed["table"]["die"]["landed"], true);
     let visible = |view: &Value| {
         view["table"]["controls"]
@@ -173,7 +174,7 @@ fn native_dispatch_yields_until_the_presented_kidnap_die_is_closed() {
         pointer(&mut app, position, action);
         ask(&mut seat, &mut app, json!({"op":"advance","steps":1}));
     }
-    let after_click = ask(&mut seat, &mut app, json!({"op":"settle"}));
+    let after_click = settled(&mut seat, &mut app);
     assert_eq!(
         (
             visible(&landed),
@@ -209,7 +210,7 @@ fn native_dispatch_medallion_and_tooltips_follow_picking_order() {
     drop(session);
     let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
     claim_directorio(&mut app, &mut seat, &save.with_extension("sock"), revision);
-    ask(&mut seat, &mut app, json!({"op":"settle"}));
+    settled(&mut seat, &mut app);
     assert!(
         app.world()
             .resource::<bevy::input_focus::InputFocus>()
@@ -229,7 +230,7 @@ fn native_dispatch_medallion_and_tooltips_follow_picking_order() {
             break;
         }
     }
-    let focused = ask(&mut seat, &mut app, json!({"op":"settle"}));
+    let focused = settled(&mut seat, &mut app);
     assert_eq!(focused["table"]["choice"]["focus"], "proclamation:write");
     assert_eq!(
         focused["table"]["focus_mark"][0]["control"],
@@ -258,7 +259,7 @@ fn native_dispatch_medallion_and_tooltips_follow_picking_order() {
             pointer(app, position, action);
             ask(seat, app, json!({"op":"advance","steps":1}));
         }
-        ask(seat, app, json!({"op":"settle"}))
+        settled(seat, app)
     };
 
     let medallion = Vec2::new(226.875, 514.5);
