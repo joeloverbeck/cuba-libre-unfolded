@@ -8,6 +8,19 @@ const PAYMENT: &str = "paid-rally:";
 const COST: u8 = 1;
 const FACTION: Faction = Faction::Directorio;
 
+impl RallyResolution {
+    /// A paid Rally space as Directorio's DONE item (spec #353): the space, what it
+    /// paid and what Rally did there, such as "Camagüey Province · paid 1 Resource ·
+    /// Place 1 Underground Guerrilla".
+    pub fn paid_done(&self, space_name: &str) -> ResultItem {
+        ResultItem::new(format!(
+            "{space_name} · paid {} · {}",
+            resources(COST),
+            self.action.description()
+        ))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PaidRally {
