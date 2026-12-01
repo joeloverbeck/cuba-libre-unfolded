@@ -760,7 +760,7 @@ pub(super) fn draw(
             let label = l.text(
                 middle,
                 [21., 431. - MIDDLE + extra, 300., 16.],
-                "ON COMMIT",
+                kind.heading().expect("ON COMMIT has a heading"),
                 (13., &bold, QUIET),
                 "popover-results-label:on-commit",
             );

@@ -110,25 +110,46 @@ fn native_shaded_panel_previews_multiple_spaces_and_no_flips() {
         app.choose("end-terror");
         let shown = choose_rally_option(&mut app, "event:shaded");
         // #360: what resolving flips is an ON COMMIT list under the subtitle, one
-        // space per item; with nothing left to flip, a rule note says so.
+        // space per item; with nothing left to flip, a rule note says so. Resolving
+        // it completes card 17, so the list goes on with card 18's Eligibility (R
+        // 2.3.7: 26July executed Terror and Directorio the Event, Government and
+        // Syndicate neither) and the card's "26July Ineligible through next card"
+        // (the final review's W1).
+        let card_end = [
+            "Government · Eligible for card 18 · took no Operation or Event",
+            "26July · Ineligible for card 18 · executed Terror",
+            "Directorio · Ineligible for card 18 · executed the Event",
+            "Syndicate · Eligible for card 18 · took no Operation or Event",
+            "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas",
+        ];
         let lists = &shown["table"]["result_lists"];
         let last = if remove_underground {
-            assert_eq!(*lists, json!([]));
-            let note = choice_part(&shown, "shaded-note:1");
-            assert_eq!(note["text"], "No Underground 26July Guerrillas remain.");
-            assert_eq!(note["line_kind"], "rule-note");
-            note
-        } else {
             assert_eq!(
                 *lists,
                 json!([{
                     "part": "results-label:on-commit",
                     "kind": "on-commit-result",
                     "heading": "ON COMMIT",
-                    "items": [
-                        "Santiago de Cuba: 1 26July Guerrilla Underground → Active",
-                        "Oriente: 1 26July Guerrilla Underground → Active",
-                    ],
+                    "items": card_end,
+                }])
+            );
+            let note = choice_part(&shown, "shaded-note:1");
+            assert_eq!(note["text"], "No Underground 26July Guerrillas remain.");
+            assert_eq!(note["line_kind"], "rule-note");
+            note
+        } else {
+            let mut items = vec![
+                "Santiago de Cuba: 1 26July Guerrilla Underground → Active",
+                "Oriente: 1 26July Guerrilla Underground → Active",
+            ];
+            items.extend(card_end);
+            assert_eq!(
+                *lists,
+                json!([{
+                    "part": "results-label:on-commit",
+                    "kind": "on-commit-result",
+                    "heading": "ON COMMIT",
+                    "items": items,
                 }])
             );
             // The pending panel matches its frame, "AC-B panel · Card 17's shaded
@@ -139,7 +160,7 @@ fn native_shaded_panel_previews_multiple_spaces_and_no_flips() {
                 serde_json::to_vec_pretty(&bounds).unwrap(),
             )
             .unwrap();
-            choice_part(&shown, "shaded-activation:2")
+            choice_part(&shown, "shaded-activation:7")
         };
         let subtitle = choice_part(&shown, "choice-subtitle");
         assert!(!subtitle["text"].as_str().unwrap().contains("Pending"));
@@ -342,7 +363,7 @@ fn native_beneficiary_and_rally_preserve_side_decision_owners() {
     ));
     app.capture("26july-rally-removal");
     app.remove("santiago:active", 1);
-    assert_eq!(available_guerrillas(&app.observe()["observation"]), 13);
+    assert_eq!(available_guerrillas(&app.table()["observation"]), 13);
     choose_rally_option(&mut app, "done-removal");
     let revised = app.table()["observation"].clone();
     assert!(has_action(&revised, "rally:sierra-maestra:place:4"));
@@ -369,7 +390,7 @@ fn native_rally_removing_the_last_base_closes_the_operation() {
     assert!(has_action(&rally, "rally:sierra-maestra:place:4"));
     choose_rally_option(&mut app, "remove");
     app.remove("sierra-maestra:base", 1);
-    let removal = app.observe()["observation"].clone();
+    let removal = app.table()["observation"].clone();
     assert!(
         rally_space(&removal)["pieces"]
             .as_array()

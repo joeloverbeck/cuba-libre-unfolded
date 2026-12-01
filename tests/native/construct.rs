@@ -1035,10 +1035,11 @@ fn compare_casino_layout(native: &Value) {
             }
         }
     }
-    // The seat lists both ON COMMIT lists as the card words them.
+    // The seat lists each action's whole ON COMMIT list as the card words it, and
+    // no list shared by both (the final review's S2).
     let lists = native["table"]["result_lists"].as_array().unwrap();
     for part in [
-        "popover-results-label:on-commit",
+        "popover-casino-close-results-label:on-commit",
         "popover-casino-return-results-label:on-commit",
     ] {
         assert!(
@@ -1046,4 +1047,10 @@ fn compare_casino_layout(native: &Value) {
             "{part}: {lists:?}"
         );
     }
+    assert!(
+        lists
+            .iter()
+            .all(|list| list["part"] != "popover-results-label:on-commit"),
+        "{lists:?}"
+    );
 }
