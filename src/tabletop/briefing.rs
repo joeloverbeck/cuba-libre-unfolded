@@ -714,12 +714,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 /// A Kidnap roll's possible proceeds as a range of Resources, such as "1–6 Resources"
 /// or "0 Resources" once Government has none.
 pub(super) fn proceeds(stakes: &KidnapStakes) -> String {
-    match (stakes.proceeds.first(), stakes.proceeds.last()) {
-        (Some(low), Some(high)) if low != high => format!("{low}–{high} Resources"),
-        (Some(1), _) => "1 Resource".into(),
-        (Some(n), _) => format!("{n} Resources"),
-        _ => "nothing".into(),
-    }
+    stakes.range()
 }
 
 #[cfg(test)]
@@ -824,7 +819,7 @@ mod tests {
             pass.entries[2].items,
             [
                 "26July Resources 0 → 1",
-                "26July records Pass",
+                "Records Pass (R 2.3.3)",
                 "26July stays Eligible for card 18",
             ]
         );
@@ -948,7 +943,7 @@ mod tests {
         assert_eq!(finish.entries[0].kind, LineKind::OnCommitResult);
         assert_eq!(
             finish.entries[0].items,
-            ["Government records Operation Only"]
+            ["Records Operation Only (R 2.3.4)"]
         );
         assert!(
             finish.rules.contains("zero-space Assault"),

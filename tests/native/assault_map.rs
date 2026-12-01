@@ -635,7 +635,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     assert_eq!(briefing_list("done"), json!(items));
     assert_eq!(
         briefing_list("on-commit"),
-        json!(["Government records Operation Only"])
+        json!(["Records Operation Only (R 2.3.4)"])
     );
     shot(&mut app, "10-finish-briefing");
     app.choose("end-assault");

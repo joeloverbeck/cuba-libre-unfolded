@@ -46,9 +46,10 @@ fn resources_item(change: &ResourceChange) -> ResultItem {
     ))
 }
 
-/// The box an action is recorded in, as one item: "Government records Operation Only".
-fn record_item(faction: Faction, record: SequenceBox) -> ResultItem {
-    ResultItem::new(format!("{} records {}", faction.name(), record.name()))
+/// The box the action is recorded in, as one item, worded as the execution panel's
+/// step tags word it (#361): "Records Operation Only (R 2.3.4)".
+fn record_item(record: SequenceBox) -> ResultItem {
+    ResultItem::new(format!("Records {} ({})", record.name(), record.rule()))
 }
 
 impl Game {
@@ -100,7 +101,6 @@ impl Game {
             return;
         };
         let action = choice.action();
-        let actor = choice.owner;
         let next = self.current_card + 1;
         let mut items: Vec<ResultItem> = vec![];
         let mut notes: Vec<String> = vec![];
@@ -109,7 +109,7 @@ impl Game {
         };
         let recorded = |items: &mut Vec<ResultItem>| {
             if let Some(record) = preview.records {
-                items.push(record_item(actor, record));
+                items.push(record_item(record));
             }
         };
         let eligibility = |items: &mut Vec<ResultItem>| {

@@ -389,7 +389,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
         commit["items"],
         json!([
             "Syndicate Resources 16 → 17",
-            "Syndicate records Pass",
+            "Records Pass (R 2.3.3)",
             "Syndicate stays Eligible"
         ])
     );
