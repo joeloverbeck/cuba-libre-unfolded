@@ -114,6 +114,7 @@ fn native_space_tags_say_why_each_space_is_in_its_state() {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Space tag reason evidence: {}", app.root.display());
 
@@ -344,7 +345,7 @@ fn native_space_tags_say_why_each_space_is_in_its_state() {
     let saved = fs::read(&app.save).unwrap();
     let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
     app.activate("space:havana", revision);
-    let opened = app.observe();
+    let opened = app.table();
     assert_eq!(opened["table"]["popover"]["space"], "havana");
     let rows = opened["table"]["popover"]["card"]["rows"]
         .as_array()
@@ -361,9 +362,9 @@ fn native_space_tags_say_why_each_space_is_in_its_state() {
         app.request(json!({"op":"settle"}), true);
     };
     key(&mut app, "Escape");
-    assert_eq!(app.observe()["table"]["popover"], Value::Null);
+    assert_eq!(app.table()["table"]["popover"], Value::Null);
     for _ in 0..12 {
-        if app.observe()["table"]["choice"]["focus"] == "space:havana" {
+        if app.table()["table"]["choice"]["focus"] == "space:havana" {
             break;
         }
         key(&mut app, "Tab");
@@ -373,7 +374,7 @@ fn native_space_tags_say_why_each_space_is_in_its_state() {
         true,
     );
     app.request(json!({"op":"settle"}), true);
-    assert_eq!(app.observe()["table"]["popover"]["space"], "havana");
+    assert_eq!(app.table()["table"]["popover"]["space"], "havana");
     assert_eq!(fs::read(&app.save).unwrap(), saved);
     app.quit();
 }

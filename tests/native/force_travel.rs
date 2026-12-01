@@ -23,7 +23,7 @@ fn preview(app: &mut Native, action: &str) -> Value {
     let revision = app.revision();
     app.activate("space:havana", revision);
     app.activate(&format!("popover:row:{action}"), revision);
-    app.observe()
+    app.table()
 }
 
 fn flights(view: &Value) -> &[Value] {
@@ -101,7 +101,7 @@ fn native_manifesto_keeps_the_resident_base_in_place() {
     app.pick("havana", "manifesto:place:havana:guerrilla-guerrilla");
     let directorio = "havana Directorio Base Ordinary";
     let government = "havana Government Base Ordinary";
-    let before = app.observe();
+    let before = app.table();
     let original = solid_center(&before, directorio).expect("Directorio Base is on the board");
     assert!(solid_center(&before, government).is_none());
 
@@ -339,7 +339,7 @@ fn native_force_travel_draws_partial_and_final_returns_once() {
     let revision = app.revision();
     let saved = app.save_bytes();
     app.activate(&format!("piece:{GUERRILLA}"), revision);
-    let proposed = app.observe();
+    let proposed = app.table();
     let row = &proposed["table"]["popover"]["card"]["rows"][0];
     assert_eq!(
         row["choice"],
@@ -348,7 +348,7 @@ fn native_force_travel_draws_partial_and_final_returns_once() {
     assert_eq!(proposed["observation"], at_rest["observation"]);
     assert!(flights(&proposed).is_empty());
     app.activate("popover:cancel", revision);
-    assert!(flights(&app.observe()).is_empty());
+    assert!(flights(&app.table()).is_empty());
     app.capture("return-cancelled");
     let refreshed = app.advance(24);
     assert!(flights(&refreshed).is_empty());
@@ -357,7 +357,7 @@ fn native_force_travel_draws_partial_and_final_returns_once() {
     assert_eq!(app.save_bytes(), saved);
 
     for left in [1, 0] {
-        let before = app.observe();
+        let before = app.table();
         let map = solid_center(&before, GUERRILLA).unwrap();
         let rev = app.revision();
         let before_bytes = app.save_bytes();
@@ -445,7 +445,7 @@ fn native_force_travel_draws_the_two_casino_faces_at_their_actual_slots() {
     let revision = app.revision();
     app.activate("space:pinar-del-rio", revision);
     app.activate("popover:row:construct:pinar-del-rio:place", revision);
-    let proposed = app.observe();
+    let proposed = app.table();
     assert!(flights(&proposed).is_empty());
     assert_eq!(
         quantity(&proposed, "pinar-del-rio", "Syndicate", "Casino", "Open"),

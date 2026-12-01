@@ -129,6 +129,7 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Card tag native evidence: {}", app.root.display());
     app.launch_size("3840x2160");
@@ -184,20 +185,20 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
     // Escape suppresses the card even if the pointer stays over its face.
     close_card_tag(&mut app);
     app.request(json!({"op":"advance","steps":60}), true);
-    assert!(app.observe()["table"]["card"]["shown"].is_null());
+    assert!(app.table()["table"]["card"]["shown"].is_null());
 
     // Clicking the dismissed card can still pin it. Unpinning with the pointer
     // still on the same face leaves its ordinary hover tag open.
     app.activate("card:preview", 0);
-    assert_eq!(app.observe()["table"]["card"]["shown"]["pinned"], true);
+    assert_eq!(app.table()["table"]["card"]["shown"]["pinned"], true);
     app.activate("card:preview", 0);
-    let unpinned = app.observe();
+    let unpinned = app.table();
     assert_states_the_model(&unpinned, "card:preview");
     assert_eq!(unpinned["table"]["card"]["shown"]["pinned"], false);
 
     close_card_tag(&mut app);
     app.point("card:current");
-    let changed_target = app.observe();
+    let changed_target = app.table();
     assert_states_the_model(&changed_target, "card:current");
     assert_eq!(changed_target["observation"], opening["observation"]);
 
@@ -224,7 +225,7 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
     assert_states_the_model(&focused, "card:current");
     app.request(json!({"op":"key","revision":0,"key":"Tab"}), true);
     app.request(json!({"op":"settle"}), true);
-    let preview = app.observe();
+    let preview = app.table();
     assert_eq!(preview["table"]["choice"]["focus"], "card:preview");
     assert_states_the_model(&preview, "card:preview");
     app.request(
@@ -232,13 +233,13 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
         true,
     );
     app.request(json!({"op":"settle"}), true);
-    let pinned = app.observe();
+    let pinned = app.table();
     assert_eq!(pinned["table"]["card"]["shown"]["pinned"], true);
     app.capture("opening-focus-preview-pinned");
     close_card_tag(&mut app);
     // Escape keeps the focused card's tag closed until focus moves.
     app.request(json!({"op":"advance","steps":60}), true);
-    let dismissed = app.observe();
+    let dismissed = app.table();
     assert_eq!(dismissed["table"]["choice"]["focus"], "card:preview");
     assert!(dismissed["table"]["card"]["shown"].is_null());
     // Tab passes the two piles (#144), the seat cards (#206) and Save · quit (#174), and
@@ -256,13 +257,13 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
         app.request(json!({"op":"key","revision":0,"key":"Tab"}), true);
         // A focused pile's tag waits for the shared dwell, as a card's does.
         app.request(json!({"op":"settle"}), true);
-        assert_eq!(app.observe()["table"]["choice"]["focus"], next);
+        assert_eq!(app.table()["table"]["choice"]["focus"], next);
     }
 
     // A click pins the tag: it stays open after the pointer leaves, until Escape.
     app.activate("card:current", 0);
     app.point("area:propaganda");
-    let kept = app.observe();
+    let kept = app.table();
     assert_eq!(kept["table"]["card"]["shown"]["card"], "card:current");
     assert_eq!(kept["table"]["card"]["shown"]["pinned"], true);
     assert_eq!(kept["observation"], opening["observation"]);
@@ -271,7 +272,7 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
     app.activate("card:preview", 0);
     app.activate("card:preview", 0);
     app.point("area:propaganda");
-    assert!(app.observe()["table"]["card"]["shown"].is_null());
+    assert!(app.table()["table"]["card"]["shown"].is_null());
     let untouched = std::fs::read(&app.save).unwrap();
 
     // Directorio's handoff after Terror with Kidnap: the layout record's state.
@@ -284,7 +285,7 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
     app.choose("kidnap");
     app.roll();
     app.choose("end-terror");
-    let handoff = app.observe();
+    let handoff = app.table();
     assert_eq!(
         handoff["observation"]["cards"]["current"]["words"]["status"],
         "Event open to Directorio as 2nd Eligible"
@@ -294,7 +295,7 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
     assert_ne!(saved, untouched);
     for (slot, frame) in [("card:current", "current"), ("card:preview", "preview")] {
         app.activate(slot, revision);
-        let view = app.observe();
+        let view = app.table();
         assert_states_the_model(&view, slot);
         assert_card_tag_placed(&view, slot);
         assert_matches_layout(&view, frame);
@@ -327,11 +328,11 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
             app.activate(&format!("option:{action}"), revision);
         }
         app.choose(action);
-        let view = app.observe();
+        let view = app.table();
         let revision = view["observation"]["revision"].as_u64().unwrap();
         for (slot, status) in [("card:current", current), ("card:preview", preview)] {
             app.activate(slot, revision);
-            let shown = app.observe();
+            let shown = app.table();
             assert_states_the_model(&shown, slot);
             assert_eq!(shown["table"]["card"]["shown"]["status"], status);
             assert_card_tag_placed(&shown, slot);

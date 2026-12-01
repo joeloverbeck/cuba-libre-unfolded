@@ -20,7 +20,7 @@ fn native_santiago_terror_moves_the_committed_guerrilla() {
     assert!(flips(&before).is_empty());
 
     app.activate("space:santiago", revision);
-    let preview = app.observe();
+    let preview = app.table();
     assert_eq!(super::popover_row(&preview, "Terror")["chosen"], true);
     assert_eq!(preview["observation"], before["observation"]);
     assert_eq!(drawn_count(&preview, UNDERGROUND).as_deref(), Some("2"));
@@ -81,7 +81,7 @@ fn native_santiago_terror_moves_the_committed_guerrilla() {
     app.capture("turn");
 
     app.settle();
-    let settled = app.observe();
+    let settled = app.table();
     assert_eq!(settled["observation"], lifting["observation"]);
     assert_eq!(drawn_count(&settled, UNDERGROUND).as_deref(), Some("1"));
     assert_eq!(drawn_count(&settled, ACTIVE).as_deref(), Some("1"));
@@ -150,7 +150,7 @@ fn native_shaded_event_flips_into_empty_and_occupied_slots() {
     assert!(!motion_pending(&before));
 
     super::rally::choose_rally_option(&mut app, "event:shaded");
-    let awaiting = app.observe();
+    let awaiting = app.table();
     assert_eq!(
         awaiting["observation"]["spaces"],
         before["observation"]["spaces"]
@@ -242,7 +242,7 @@ fn native_shaded_event_flips_into_empty_and_occupied_slots() {
     app.capture("shaded-turn");
 
     app.settle();
-    let settled = app.observe();
+    let settled = app.table();
     assert_eq!(settled["observation"], *committed);
     assert_eq!(drawn_count(&settled, SANTIAGO_ACTIVE).as_deref(), Some("2"));
     assert_eq!(drawn_count(&settled, ORIENTE_ACTIVE).as_deref(), Some("1"));
@@ -266,7 +266,7 @@ fn pan(app: &mut Native, keys_and_steps: &[(&str, u32)]) {
 fn zoom_to(app: &mut Native, space: &str, steps: i32) {
     app.settle();
     app.point(&format!("space:{space}"));
-    let before = app.observe();
+    let before = app.table();
     let revision = before["observation"]["revision"].as_u64().unwrap();
     app.request(
         json!({"op":"scroll","revision":revision,"component":format!("space:{space}"),"y":steps}),
@@ -322,7 +322,7 @@ fn native_havana_casino_closes_and_opens_with_both_faces() {
             app.save_bytes(),
         )
         .unwrap();
-        let before = app.observe();
+        let before = app.table();
         let revision = app.revision();
         assert_eq!(drawn_count(&before, source).as_deref(), Some("1"));
         assert_eq!(drawn_count(&before, destination), None);
@@ -335,7 +335,7 @@ fn native_havana_casino_closes_and_opens_with_both_faces() {
                 .iter()
                 .any(|row| row["choice"] == choice && row["chosen"] == true)
         };
-        if !chosen(&app.observe()) {
+        if !chosen(&app.table()) {
             app.activate(&format!("popover:row:{action}"), revision);
         }
         let preview = app.observe();
@@ -392,7 +392,7 @@ fn native_havana_casino_closes_and_opens_with_both_faces() {
         assert_eq!(drawn_count(&turning, destination), None);
         app.capture(&format!("{label}-turn"));
         app.settle();
-        let settled = app.observe();
+        let settled = app.table();
         assert_eq!(settled["observation"], lifted["observation"]);
         assert_eq!(drawn_count(&settled, source), None);
         assert_eq!(drawn_count(&settled, destination).as_deref(), Some("1"));

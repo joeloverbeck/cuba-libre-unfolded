@@ -70,7 +70,7 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
 
     super::construct::choose_row(&mut app, "remove");
     // Piece management lists the voluntary transfer too (review 3's H3).
-    choice_part(&app.observe(), "option:cash-transfer");
+    choice_part(&app.table(), "option:cash-transfer");
     let at = app.revision();
     // The holder stands as its own group of 1 on the group's slot (#345).
     app.activate("piece:havana Syndicate Guerrilla Underground holder 1", at);

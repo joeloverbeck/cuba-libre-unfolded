@@ -23,6 +23,7 @@ pub(super) fn event_app(prefix: &str, issue: &str) -> NativeRun {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Alberto Bayo evidence: {}", app.root.display());
     NativeRun {
@@ -47,7 +48,7 @@ fn ready_for_event(app: &mut Native, retain_base: bool) {
 
 /// Pins `action`'s row and commits it; returns the reply of the last settle (#314).
 pub(super) fn choose_rally_option(app: &mut Native, action: &str) -> Value {
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate(&format!("option:{action}"), revision);
     app.choose(action)
 }
@@ -147,7 +148,7 @@ fn native_shaded_panel_previews_multiple_spaces_and_no_flips() {
         assert!(last["bounds"][3].as_f64().unwrap() <= resolve["bounds"][1].as_f64().unwrap());
         app.capture("pending");
         choose_rally_option(&mut app, "resolve-shaded");
-        let ended = app.observe();
+        let ended = app.table();
         let flips = ended["observation"]["event"]["Complete"]["Shaded"]["flips"]
             .as_array()
             .unwrap();
@@ -165,9 +166,9 @@ fn native_shaded_panel_previews_multiple_spaces_and_no_flips() {
 fn native_shaded_execution_preserves_directorios_side_decisions() {
     let mut app = event_app("shaded-side-decisions-", "issue-121");
     open_event_handoff(&mut app);
-    let before = app.observe()["observation"].clone();
+    let before = app.table()["observation"].clone();
     choose_rally_option(&mut app, "event:shaded");
-    let shaded = app.observe()["observation"].clone();
+    let shaded = app.table()["observation"].clone();
     assert_eq!(shaded["executing"], "Directorio");
     assert_eq!(shaded["event_executor"], "Directorio");
     assert_eq!(shaded["owner"], "Directorio");
@@ -177,9 +178,9 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
     app.capture("directorio-execution");
 
     choose_rally_option(&mut app, "transfer");
-    assert_eq!(app.observe()["observation"]["transfer"], "Selecting");
+    assert_eq!(app.table()["observation"]["transfer"], "Selecting");
     app.choose("ask:3:2");
-    let asked = app.observe();
+    let asked = app.table();
     assert_eq!(
         asked["table"]["notice"],
         "Transfer request saved: Directorio asks Syndicate for 2. Nothing moves until Syndicate decides."
@@ -189,7 +190,7 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
     assert_eq!(pending["executing"], "Directorio");
     assert_eq!(pending["resources"], before["resources"]);
     app.choose("wait");
-    let waiting = app.observe()["observation"].clone();
+    let waiting = app.table()["observation"].clone();
     let waiting_save = std::fs::read(&app.save).unwrap();
     app.capture("shaded-request-waiting");
     app.quit();
@@ -204,14 +205,14 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
         true,
     );
     app.request(json!({"op":"settle"}), true);
-    let reopened = app.observe();
+    let reopened = app.table();
     assert_eq!(reopened["observation"]["revision"], at + 1);
     assert_eq!(reopened["observation"]["resources"], waiting["resources"]);
     assert_eq!(reopened["observation"]["owner"], "Syndicate");
     assert_eq!(reopened["table"]["transfer"]["state"]["shown"], true);
     app.capture("syndicate-authorizes-directorio-request");
     app.choose("authorize:2");
-    let funded = app.observe()["observation"].clone();
+    let funded = app.table()["observation"].clone();
     let mut balances = before["resources"].clone();
     balances[2] = (balances[2].as_u64().unwrap() + 2).into();
     balances[3] = (balances[3].as_u64().unwrap() - 2).into();
@@ -228,7 +229,7 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
     assert_eq!(std::fs::read(&app.save).unwrap(), funded_bytes);
 
     choose_rally_option(&mut app, "remove");
-    let removal = app.observe();
+    let removal = app.table();
     assert_eq!(
         removal["table"]["notice"],
         "Removal mode: click a corner-marked Directorio piece on the map. Saved."
@@ -247,7 +248,7 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
         "piece:camaguey-province Directorio Guerrilla Underground",
         revision,
     );
-    let card = app.observe()["table"]["popover"]["card"].clone();
+    let card = app.table()["table"]["popover"]["card"].clone();
     assert_eq!(card["title"], "Directorio Guerrilla · Underground");
     assert_eq!(
         card["rows"][0]["choice"],
@@ -266,7 +267,7 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
     );
     choose_rally_option(&mut app, "done-removal");
     choose_rally_option(&mut app, "resolve-shaded");
-    let completed = app.observe()["observation"].clone();
+    let completed = app.table()["observation"].clone();
     assert_eq!(completed["resources"], balances);
     assert_eq!(completed["kidnap"], before["kidnap"]);
     assert_eq!(completed["eligible"], json!([true, false, false, true]));
@@ -290,16 +291,16 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
 fn native_beneficiary_and_rally_preserve_side_decision_owners() {
     let mut app = event_app("unshaded-side-decisions-", "issue-121");
     open_event_handoff(&mut app);
-    let before = app.observe()["observation"].clone();
+    let before = app.table()["observation"].clone();
     choose_rally_option(&mut app, "event:unshaded");
-    let choosing = app.observe()["observation"].clone();
+    let choosing = app.table()["observation"].clone();
     assert_eq!(choosing["owner"], "Directorio");
     assert_eq!(choosing["event_executor"], "Directorio");
     assert_eq!(choosing["executing"], "Directorio");
     app.capture("beneficiary-selection");
     choose_rally_option(&mut app, "transfer");
     app.choose("give:1:1");
-    let funded = app.observe()["observation"].clone();
+    let funded = app.table()["observation"].clone();
     let mut balances = before["resources"].clone();
     balances[1] = (balances[1].as_u64().unwrap() + 1).into();
     balances[2] = (balances[2].as_u64().unwrap() - 1).into();
@@ -307,14 +308,14 @@ fn native_beneficiary_and_rally_preserve_side_decision_owners() {
     assert_eq!(funded["owner"], "Directorio");
     assert!(has_action(&funded, "rally:beneficiary:26july"));
     choose_rally_option(&mut app, "rally:beneficiary:26july");
-    let rally = app.observe()["observation"].clone();
+    let rally = app.table()["observation"].clone();
     assert_eq!(rally["owner"], "M26");
     assert_eq!(rally["executing"], "M26");
     assert_eq!(rally["event_executor"], "Directorio");
     app.capture("26july-rally");
     choose_rally_option(&mut app, "transfer");
     app.choose("ask:2:1");
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     assert_eq!(pending["owner"], "Directorio");
     assert_eq!(pending["executing"], "M26");
     assert_eq!(pending["event_executor"], "Directorio");
@@ -324,13 +325,13 @@ fn native_beneficiary_and_rally_preserve_side_decision_owners() {
     app.launch_size("3840x2160");
     assert_eq!(app.observe()["observation"], pending);
     app.choose("decline");
-    let resumed = app.observe()["observation"].clone();
+    let resumed = app.table()["observation"].clone();
     assert_eq!(resumed["resources"], balances);
     assert_eq!(resumed["owner"], "M26");
     assert!(has_action(&resumed, "rally:sierra-maestra:place:3"));
 
     choose_rally_option(&mut app, "remove");
-    let removal = app.observe();
+    let removal = app.table();
     assert!(!has_action(
         &removal["observation"],
         "remove:camaguey-province:underground:1"
@@ -343,10 +344,10 @@ fn native_beneficiary_and_rally_preserve_side_decision_owners() {
     app.remove("santiago:active", 1);
     assert_eq!(available_guerrillas(&app.observe()["observation"]), 13);
     choose_rally_option(&mut app, "done-removal");
-    let revised = app.observe()["observation"].clone();
+    let revised = app.table()["observation"].clone();
     assert!(has_action(&revised, "rally:sierra-maestra:place:4"));
     choose_rally_option(&mut app, "rally:sierra-maestra:place:3");
-    let card_end = app.observe();
+    let card_end = app.table();
     assert_unshaded_card_end(&revised, &card_end);
     assert_eq!(available_guerrillas(&card_end["observation"]), 10);
     assert_eq!(rally_space(&card_end["observation"])["support"], -2);
@@ -364,7 +365,7 @@ fn native_rally_removing_the_last_base_closes_the_operation() {
     open_event_handoff(&mut app);
     choose_rally_option(&mut app, "event:unshaded");
     choose_rally_option(&mut app, "rally:beneficiary:26july");
-    let rally = app.observe()["observation"].clone();
+    let rally = app.table()["observation"].clone();
     assert!(has_action(&rally, "rally:sierra-maestra:place:4"));
     choose_rally_option(&mut app, "remove");
     app.remove("sierra-maestra:base", 1);
@@ -387,7 +388,7 @@ fn native_rally_removing_the_last_base_closes_the_operation() {
     app.launch_size("3840x2160");
     assert_eq!(app.observe()["observation"], removal);
     choose_rally_option(&mut app, "done-removal");
-    let card_end = app.observe();
+    let card_end = app.table();
     assert_unshaded_card_end(&rally, &card_end);
     assert!(
         card_end["observation"]["event"]["Complete"]["Unshaded"]["resolutions"]
@@ -522,7 +523,7 @@ fn native_free_rally_can_choose_zero_in_a_qualifying_base_space() {
     app.capture("zero-placement-preview");
     choose_rally_option(&mut app, place_zero);
 
-    let completed = app.observe();
+    let completed = app.table();
     let after = &completed["observation"];
     assert_unshaded_card_end(&pending, &completed);
     for field in [
@@ -570,7 +571,7 @@ fn native_free_rally_can_choose_zero_in_a_qualifying_base_space() {
 fn native_free_rally_hands_the_decision_to_the_beneficiary() {
     let mut app = rally_app();
     ready_for_event(&mut app, true);
-    let handoff = app.observe()["observation"].clone();
+    let handoff = app.table()["observation"].clone();
     assert_eq!(handoff["owner"], "Directorio");
     let option = handoff["choices"]
         .as_array()
@@ -583,7 +584,7 @@ fn native_free_rally_hands_the_decision_to_the_beneficiary() {
         panic!("Directorio must be able to choose unshaded: {option}");
     }
     choose_rally_option(&mut app, "event:unshaded");
-    let choose_beneficiary = app.observe()["observation"].clone();
+    let choose_beneficiary = app.table()["observation"].clone();
     assert_eq!(choose_beneficiary["owner"], "Directorio");
     for (beneficiary, reason) in [
         ("26july", "Sierra Maestra"),
@@ -595,7 +596,7 @@ fn native_free_rally_hands_the_decision_to_the_beneficiary() {
     }
     app.capture("02-directorio-chooses-beneficiary");
     choose_rally_option(&mut app, "rally:beneficiary:26july");
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     assert_eq!(pending["owner"], "M26");
     assert_eq!(pending["executing"], "M26");
     for field in ["spaces", "available", "resources", "kidnap"] {
@@ -659,7 +660,7 @@ fn native_free_rally_hands_the_decision_to_the_beneficiary() {
     assert!(tag_text(&shown["table"]["briefing"]).contains("leaves 9 Guerrillas"));
     app.capture("04-rally-after-restart");
     choose_rally_option(&mut app, place_three);
-    let complete = app.observe();
+    let complete = app.table();
     let final_position = &complete["observation"];
     assert_unshaded_card_end(&handoff, &complete);
     assert_eq!(
@@ -709,7 +710,7 @@ fn native_free_rally_without_a_base_finishes_the_event() {
     for (beneficiary, retain_base) in [("26july", false), ("directorio", true)] {
         let mut app = rally_app();
         ready_for_event(&mut app, retain_base);
-        let handoff = app.observe()["observation"].clone();
+        let handoff = app.table()["observation"].clone();
         assert_eq!(
             rally_space(&handoff)["pieces"].as_array().unwrap().len(),
             usize::from(retain_base)
@@ -721,7 +722,7 @@ fn native_free_rally_without_a_base_finishes_the_event() {
         assert!(reason.contains("No qualifying Base spaces"), "{reason}");
         app.capture(&format!("no-base-{beneficiary}-preview"));
         choose_rally_option(&mut app, &action);
-        let complete = app.observe();
+        let complete = app.table();
         assert_unshaded_card_end(&handoff, &complete);
         for field in ["spaces", "available", "standings"] {
             assert_eq!(complete["observation"][field], handoff[field], "{field}");
@@ -747,7 +748,7 @@ fn native_available_forces_follow_a_rally_and_not_its_preview() {
     ready_for_event(&mut app, true);
     choose_rally_option(&mut app, "event:unshaded");
     choose_rally_option(&mut app, "rally:beneficiary:26july");
-    let pending = app.observe();
+    let pending = app.table();
     assert_eq!(pending["observation"]["owner"], "M26");
     assert_eq!(ledger(&pending), prepared());
     let place = "rally:sierra-maestra:place:3";
@@ -757,14 +758,14 @@ fn native_available_forces_follow_a_rally_and_not_its_preview() {
     assert_eq!(drawn_count(&hovered, "26july-guerrilla"), "12");
     let revision = pending["observation"]["revision"].as_u64().unwrap();
     app.activate(&format!("option:{place}"), revision);
-    let pinned = app.observe();
+    let pinned = app.table();
     assert_eq!(pinned["table"]["choice"]["pinned"], place);
     assert_eq!(pinned["observation"], pending["observation"]);
     assert_eq!(ledger(&pinned), prepared());
     assert_eq!(drawn_count(&pinned, "26july-guerrilla"), "12");
     app.capture("rally-pinned-ledger-unchanged");
     app.choose(place);
-    let placed = app.observe();
+    let placed = app.table();
     assert_eq!(available_guerrillas(&placed["observation"]), 9);
     let mut expected = prepared();
     expected[3].2 = 9;

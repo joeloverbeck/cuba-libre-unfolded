@@ -90,12 +90,12 @@ fn shot(app: &mut Native, name: &str) {
 
 /// Pins `action`'s row and returns the reply of the settle that follows (#314).
 fn pin(app: &mut Native, action: &str) -> Value {
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate(&format!("option:{action}"), revision)
 }
 
 fn escape(app: &mut Native) {
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.request(json!({"op":"key","revision":revision,"key":"Escape"}), true);
     app.request(json!({"op":"settle"}), true);
 }
@@ -226,6 +226,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Assault on the map evidence: {}", app.root.display());
     short_of_the_cost(&app.save);
@@ -259,7 +260,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
 
     app.launch_size("3840x2160");
     pin(&mut app, "government:assault");
-    assert_briefing_lines_fit(&app.observe());
+    assert_briefing_lines_fit(&app.table());
     app.capture("0-assault-briefing");
     app.choose("government:assault");
     escape(&mut app);
@@ -267,7 +268,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
 
     // 1. Government has 1 Resource: Havana and Santiago are blocked, and the other 11
     //    spaces, where Assault would remove nothing, are veiled and stay choosable.
-    let opened = app.observe();
+    let opened = app.table();
     assert_eq!(opened["observation"]["resources"], json!([1, 4, 5, 15]));
     assert_eq!(opened["observation"]["executing"], "Government");
     assert_map(&opened, &states("blocked", "blocked", "no-effect"));
@@ -321,7 +322,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     let saved = records(&app);
     let revision = opened["observation"]["revision"].as_u64().unwrap();
     app.activate("space:santiago", revision);
-    let blocked = app.observe();
+    let blocked = app.table();
     assert_eq!(blocked["observation"], opened["observation"]);
     assert_eq!(records(&app), saved);
     assert_eq!(
@@ -362,12 +363,12 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     //    the blocked spaces selectable at once: 26July gives 3, Government has 4.
     pin(&mut app, "transfer");
     app.choose("transfer");
-    assert_eq!(app.observe()["table"]["map_targets"], Value::Null);
+    assert_eq!(app.table()["table"]["map_targets"], Value::Null);
     app.choose("ask:1:3");
-    assert_eq!(app.observe()["table"]["map_targets"], Value::Null);
+    assert_eq!(app.table()["table"]["map_targets"], Value::Null);
     app.choose("authorize:3");
     app.point("area:propaganda");
-    let funded = app.observe();
+    let funded = app.table();
     assert_eq!(funded["observation"]["resources"], json!([4, 1, 5, 15]));
     assert_map(&funded, &states("selectable", "selectable", "no-effect"));
     shot(&mut app, "3-funded-selectable");
@@ -402,13 +403,13 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     // returns to the same map.
     pin(&mut app, "remove");
     app.choose("remove");
-    let removal = app.observe();
+    let removal = app.table();
     assert_eq!(removal["table"]["map_targets"], Value::Null);
     assert!(removal["table"]["removal"].is_object());
     pin(&mut app, "done-removal");
     app.choose("done-removal");
     app.point("area:propaganda");
-    let funded = app.observe();
+    let funded = app.table();
     assert_map(&funded, &states("selectable", "selectable", "no-effect"));
 
     // 4. Santiago's popover: the plan that removes something first and chosen, with
@@ -416,7 +417,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     let saved = records(&app);
     let revision = funded["observation"]["revision"].as_u64().unwrap();
     app.activate("space:santiago", revision);
-    let open = app.observe();
+    let open = app.table();
     assert_eq!(open["observation"], funded["observation"]);
     assert_eq!(records(&app), saved);
     assert_eq!(
@@ -454,7 +455,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     // The plan that removes nothing says so on its button; choosing a row decides
     // nothing.
     app.activate("popover:row:assault:santiago:none", revision);
-    let nothing = app.observe();
+    let nothing = app.table();
     assert_eq!(nothing["observation"], funded["observation"]);
     assert_eq!(
         rows(&nothing)[1],
@@ -472,9 +473,8 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     // 5. The button pays and resolves at once: 4 − 2 = 2, and both Active 26July
     //    Guerrillas return to Available Forces.
     app.activate("popover:commit", revision);
-    app.request(json!({"op":"settle"}), true);
     app.point("area:propaganda");
-    let paid = app.observe();
+    let paid = app.table();
     let after = &paid["observation"];
     assert_eq!(after["revision"].as_u64().unwrap(), revision + 1);
     assert_eq!(after["resources"], json!([2, 1, 5, 15]));
@@ -502,7 +502,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     assert_map(&paid, &states("selectable", "not-involved", "no-effect"));
     assert_eq!(paid["table"]["popover"], Value::Null);
     app.activate("space:santiago", revision + 1);
-    assert_eq!(app.observe()["table"]["popover"], Value::Null);
+    assert_eq!(app.table()["table"]["popover"], Value::Null);
     // The panel's record line, under the cost lines.
     assert_eq!(
         part_text(&paid, "choice-subtitle"),
@@ -517,7 +517,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     // 6. A no-effect space stays choosable: Matanzas is empty Grassland (0 Troops =
     //    0). Its popover holds the one plan, which pays 2 and changes nothing else.
     app.activate("space:matanzas", revision + 1);
-    let quiet = app.observe();
+    let quiet = app.table();
     assert_eq!(
         rows(&quiet),
         [(
@@ -538,9 +538,8 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     }
     shot(&mut app, "7-matanzas-popover");
     app.activate("popover:commit", revision + 1);
-    app.request(json!({"op":"settle"}), true);
     app.point("area:propaganda");
-    let second = app.observe();
+    let second = app.table();
     let settled = &second["observation"];
     assert_eq!(settled["resources"], json!([0, 1, 5, 15]));
     assert_eq!(settled["spaces"], after["spaces"]);
@@ -609,7 +608,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     app.quit();
     app.launch_size("3840x2160");
     app.point("area:propaganda");
-    let resumed = app.observe();
+    let resumed = app.table();
     assert_eq!(resumed["observation"], *settled);
     assert_eq!(records(&app), resumed_from);
     assert_map(&resumed, &states("blocked", "not-involved", "not-involved"));
@@ -654,7 +653,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     );
     shot(&mut app, "10-finish-briefing");
     app.choose("end-assault");
-    let handoff = app.observe();
+    let handoff = app.table();
     assert_eq!(handoff["observation"]["owner"], "Syndicate");
     assert_eq!(handoff["observation"]["next"]["role"], "2nd Eligible");
     assert_eq!(handoff["table"]["map_targets"], Value::Null);

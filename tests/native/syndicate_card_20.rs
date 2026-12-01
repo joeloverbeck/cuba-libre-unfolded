@@ -119,7 +119,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     );
     // Muscle is pinned for inspection and cannot commit.
     app.activate("option:syndicate:muscle", at);
-    let muscle = app.observe();
+    let muscle = app.table();
     assert_eq!(
         choice_part(&muscle, "choice-commit-label")["text"],
         "Inspection only"
@@ -273,7 +273,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert!(stale.to_string().contains("Stale"), "{stale}");
     assert_eq!(app.save_bytes(), paid_bytes);
     assert_eq!(
-        strip_title(&app.observe()).as_deref(),
+        strip_title(&app.table()).as_deref(),
         Some("Syndicate: Thinking")
     );
     app.decide(&syndicate, "construct:havana:place", "applied");

@@ -255,6 +255,7 @@ fn launch(prefix: &str) -> Native {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Pile tags evidence: {}", app.root.display());
     app.launch_size("3840x2160");
@@ -266,7 +267,7 @@ fn launch(prefix: &str) -> Native {
 fn hover(app: &mut Native, pile: &str, before: &Value) -> Value {
     app.point("area:propaganda");
     app.point(pile);
-    let shown = app.observe();
+    let shown = app.table();
     assert_eq!(shown["table"]["hover"], pile);
     assert_eq!(
         shown["table"]["pile_tag"]["shown"]["pile"], pile,
@@ -283,20 +284,19 @@ fn hover(app: &mut Native, pile: &str, before: &Value) -> Value {
 fn focus(app: &mut Native, pile: &str, before: &Value) -> Value {
     let revision = before["observation"]["revision"].as_u64().unwrap();
     app.point("area:propaganda");
-    app.request(json!({"op":"settle"}), true);
     let mut focus = Value::Null;
     for _ in 0..30 {
         app.request(json!({"op":"key","revision":revision,"key":"Tab"}), true);
         // A focused card or pile waits for the shared dwell before its tag opens.
         app.request(json!({"op":"settle"}), true);
-        focus = app.observe()["table"]["choice"]["focus"].clone();
+        focus = app.table()["table"]["choice"]["focus"].clone();
         if focus == pile {
             break;
         }
     }
     assert_eq!(focus, pile);
     app.request(json!({"op":"settle"}), true);
-    let shown = app.observe();
+    let shown = app.table();
     assert_eq!(shown["table"]["pile_tag"]["shown"]["pile"], pile);
     assert_eq!(shown["observation"], before["observation"]);
     assert_placed(&shown);
@@ -308,7 +308,7 @@ fn focus(app: &mut Native, pile: &str, before: &Value) -> Value {
 fn native_pile_tags_match_layout_and_read_the_model() {
     let mut app = launch("pile-tags-");
     app.request(json!({"op":"settle"}), true);
-    let rest = app.observe();
+    let rest = app.table();
     assert!(rest["table"]["pile_tag"]["shown"].is_null());
     assert!(rest["observation"].get("draw_deck").is_none());
 
@@ -346,7 +346,7 @@ fn native_pile_tags_match_layout_and_read_the_model() {
     for _ in 0..5 {
         app.request(json!({"op":"key","revision":revision,"key":"Tab"}), true);
         app.request(json!({"op":"settle"}), true);
-        assert!(app.observe()["table"]["pile_tag"]["shown"].is_null());
+        assert!(app.table()["table"]["pile_tag"]["shown"].is_null());
     }
     assert_eq!(app.observe()["table"]["choice"]["focus"], "quit");
     // Story 35, "hover the played pile": a pile is what the owner sees of it, its
@@ -385,16 +385,15 @@ fn native_pile_tags_match_layout_and_read_the_model() {
                 foot[3] - face[3] > 8.,
                 "{pile}'s side shows: {face:?} {foot:?}"
             );
-            app.point("area:propaganda");
-            app.request(json!({"op":"settle"}), true);
-            assert!(app.observe()["table"]["pile_tag"]["shown"].is_null());
+            let rested = app.point("area:propaganda");
+            assert!(rested["table"]["pile_tag"]["shown"].is_null());
             app.request(
                 json!({"op":"drag","revision":revision,"component":"quit","button":"middle",
                        "x":to[0] - from[0],"y":to[1] - from[1]}),
                 true,
             );
             app.request(json!({"op":"settle"}), true);
-            let shown = app.observe();
+            let shown = app.table();
             assert_eq!(shown["table"]["hover"], pile, "{pile} by its {part}");
             assert_eq!(
                 shown["table"]["pile_tag"]["shown"]["pile"], pile,
@@ -418,9 +417,7 @@ fn native_pile_tags_match_layout_and_read_the_model() {
     card_advance::finish_event(&app.save, "shaded");
     app.launch_size("3840x2160");
     app.request(json!({"op":"settle"}), true);
-    app.choose("advance-card");
-    app.request(json!({"op":"settle"}), true);
-    let advanced = app.observe();
+    let advanced = app.choose("advance-card");
     assert_eq!(advanced["observation"]["current_card"], 18);
     let played = hover(&mut app, "pile:played", &advanced);
     assert_played_states_the_model(&played, 19, 2);

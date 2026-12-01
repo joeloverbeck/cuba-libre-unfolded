@@ -61,8 +61,10 @@ impl Native {
                 .unwrap(),
         )
     }
+    /// Runs the table's frames, in which the app takes up the sessions' commands: an
+    /// agent may have acted since the last reply (#314).
     pub(super) fn settle(&mut self) -> Value {
-        self.request(json!({"op":"settle"}), true)
+        self.again(super::Again::OtherDriver)
     }
     /// The answer to a command, with the table's frames run meanwhile.
     pub(super) fn answered(&mut self, asked: &mut Asked) -> (i32, Value) {
@@ -115,7 +117,7 @@ impl Native {
         self.settle()
     }
     pub(super) fn revision(&mut self) -> u64 {
-        self.observe()["observation"]["revision"].as_u64().unwrap()
+        self.table()["observation"]["revision"].as_u64().unwrap()
     }
     /// Hand a faction over and join as it: the session's identity.
     pub(super) fn seat_agent(&mut self, key: &str, faction: &str) -> String {
@@ -143,7 +145,7 @@ impl Native {
             "popover:commit",
             "transfer:primary",
         ];
-        let view = self.observe();
+        let view = self.table();
         let acting: Vec<&Value> = view["table"]["controls"]
             .as_array()
             .unwrap()
@@ -397,7 +399,7 @@ fn native_closing_the_table_answers_a_queued_player_choice() {
     // Observe runs no frame. With the settled table otherwise unchanged, this
     // pending reason means the transport has admitted the request.
     let end = Instant::now() + Duration::from_secs(10);
-    while app.observe()["pending"] != json!(["faction seats"]) {
+    while app.table()["pending"] != json!(["faction seats"]) {
         assert!(
             Instant::now() < end,
             "the choice did not reach the frame queue"
@@ -475,7 +477,7 @@ fn native_an_agents_choice_waits_for_the_table_and_the_human() {
     app.choose("reopen");
     app.choose("authorize:2");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([4, 2, 5, 15])
     );
 
@@ -638,7 +640,7 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
     );
     // The human plays it again.
     app.choose("kidnap");
-    assert_eq!(app.observe()["observation"]["kidnap_open"], true);
+    assert_eq!(app.table()["observation"]["kidnap_open"], true);
 
     // A seat nobody holds waits, and the human's input does nothing for it. With the die
     // in the air it is still the human's to take back.
@@ -678,7 +680,7 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
         assert!(Instant::now() < end, "a dead client's wait is held");
     }
     app.choose("end-terror");
-    assert_eq!(seat(&app.observe(), "Directorio")["state"], "thinking");
+    assert_eq!(seat(&app.table(), "Directorio")["state"], "thinking");
     let (_, told) = app.ask(&["wait", &directorio]);
     assert_eq!(told["status"], "decision");
     assert_by_hand(&app.save);
@@ -689,6 +691,7 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
+    app.outside(super::Again::OtherDriver);
     for choice in ["event:shaded", "resolve-shaded"] {
         let at = decisions(&app.save).len().to_string();
         let mut asked = app.player(

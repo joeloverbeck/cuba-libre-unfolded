@@ -56,7 +56,7 @@ impl Sessions {
     /// Each decision by whoever it is: an agent's session's, or the human's at the table.
     fn play(&self, app: &mut Native, actions: &[&str]) {
         for action in actions {
-            let view = app.observe();
+            let view = app.table();
             let choice = offered(&view, action);
             let at = view["observation"]["revision"].as_u64().unwrap();
             match self.0.get(choice["owner"].as_str().unwrap()) {
@@ -304,7 +304,7 @@ fn native_the_newspaper_matches_the_selected_layout() {
     let decisions: Vec<String> =
         serde_json::from_value(layout["terror"]["decisions"].clone()).unwrap();
     for action in decisions {
-        let view = app.observe();
+        let view = app.table();
         closed(&view);
         sessions.play(&mut app, &[&action]);
     }
@@ -912,7 +912,7 @@ fn native_an_open_edition_holds_every_decision_until_it_is_put_away() {
     for way in ["Escape", "Enter", "Space"] {
         // Reopened by the keyboard, at the latest.
         for _ in 0..60 {
-            if app.observe()["table"]["choice"]["focus"] == "editions" {
+            if app.table()["table"]["choice"]["focus"] == "editions" {
                 break;
             }
             app.key("Tab");
