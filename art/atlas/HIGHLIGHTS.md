@@ -104,7 +104,7 @@ The frames are A-P5 (a stack, with the quantity stepper), A-P7 (one piece) and A
 - **Card and header:** as the space popover. A-P6 is 300 wide with an `ink` top rule; it informs and nothing on it acts.
 - **Body:** padding 8/14/10/14, gap 6, after one `rule` divider.
   - **Stepper (stacks only):** "Remove" `Popover/Bold 13`, gap 8, then an 80 × 26 frame (`paper`, 1 px `ink` stroke, radius 2) of − (24), the value (30, boxed by a 1 px `rule` stroke) and + (24), glyphs Bold 14 in `ink`, or `rule` where the bound stops them; then "of N" Regular 13.
-  - **Preview:** gap 4. A limit's reason Regular 12.5 in `ink-secondary`; what returns Regular 12.5; Control and what the Operation still offers Bold 12.5; the standing Bold 12.5, or "Standings: unchanged."; the rule note Regular 11 in `ink-secondary`.
+  - **Preview:** gap 4. What the removal does is an ON COMMIT list: what returns, any change of Control, each standing and where a holder's Cash goes, as the rules authority words them; then the rule notes: a limit's reason, Control or standings that stay, what the Operation still offers and the rule's notes ([result lists](#result-lists-d--ruled-headings-362)).
   - **Actions:** gap 8. Remove fills the row (`action/primary`, padding 7/12, radius 2, Bold 14 `paper`); Cancel is outlined (1 px `ink-secondary`, padding 7/12, radius 2, Regular 14 `ink`).
 - **Footer:** "Removal stays open for more pieces until Done.", or A-P6's "Shown on hover; a click opens nothing."
 - **Anchor:** the same dot and leader, on the piece rather than the region's end.
@@ -121,7 +121,7 @@ Clicking a selectable or blocked space opens its popover (#58: "clicking a selec
 - **Selectable** rows first. The chosen row (the first by default) is shaded `desk` and shows its preview above the only button that acts; choosing another row only changes the preview.
 - **Not yet** rows: the reason and the remedies as chips.
 - **Unavailable** rows: the reason, and that nothing in this task can change it.
-- **Done** rows: a resolved Terror there, and the rolled Kidnap with its result.
+- **Done** rows: a resolved Terror there, and the rolled Kidnap with its result as a DONE list.
 
 **During Assault (#169)** the rows are the space's plans, in the authority's order: each plan that removes or closes at least one piece, headed "Target" and the factions it targets, which are only factions with a piece Assault can affect there, with the split when the capacity is short; then the one plan that removes nothing, headed "Removes nothing". Each row's kind is "Assault". The subtitle gives the terrain, "Government executing Assault" and Government's Resources.
 - **The chosen row's preview** is the authority's: the capacity arithmetic (R 3.2.4), the payment, whom the plan can affect and why a faction Assault cannot affect keeps its pieces, what it removes or closes in bold, any change of Control or standing in bold, and, when Government could then pay for no other space, a quiet note that says so.
@@ -140,7 +140,7 @@ The layout is [`atlas-popover.figcraft`](atlas-popover.figcraft), page "Popover 
 - **Header:** padding 9/14/8/14, gap 2. Title `Popover/Bold 15` in `ink`; subtitle Regular 11 in `ink-secondary`.
 - **Rows:** separated by 1 px `rule` dividers. Padding 8/14/8/14 and gap 5; the chosen row 8/14/10/14 and gap 6.
   - **Head:** a 10 px state mark, gap 8, action in `Popover/Bold 13`, kind Regular 11.
-  - **Preview:** indented 18, gap 4, lines `Popover/Regular 12.5`; the outcome line bold, rule notes Regular 11 in `ink-secondary`.
+  - **Preview:** indented 18, gap 4: what the button commits as an ON COMMIT list, then the rule notes ([result lists](#result-lists-d--ruled-headings-362)). A blocked row's reason is a rule note too.
   - **Remedies:** "In this task:" Regular 11, then chips with padding 3/7, a 1 px `action/primary` stroke, radius 2 and Regular 12 labels.
   - **Button:** `action/primary`, radius 2, padding 7/12, label `Popover/Bold 14` in `paper`.
 - **Footer:** padding 6/14/0/14, Regular 11 in `ink-secondary`.
@@ -149,6 +149,21 @@ The layout is [`atlas-popover.figcraft`](atlas-popover.figcraft), page "Popover 
 **Row marks.** The four 10 px state marks are the layout's own nodes, exported from FigCraft at 8x (`atlas-popover-mark-{selectable,not-yet,unavailable,done}.png`, nodes 4901, 4984, 4998 and 4950), so the "not yet" ring is dashed as designed. #72 drew it solid until #73 exported them.
 
 **Emblems.** Since #73 the popover's running text, row heads, chips and footer name factions by #60's inline emblems (story 60); titles, which introduce their subject, keep the names, and on the red Remove or commit button 26July keeps its name (#60's rule, accepted in #68). The seat still reads every name.
+
+### Result lists (D · Ruled headings, #362)
+
+The owner selected **D · Ruled headings** on 2026-12-01 ([#352](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/352), [CHOICE.md](CHOICE.md#result-lists-d--ruled-headings)) for result information throughout the interface (spec #353). A popover row's lines carry their kind (`src/tabletop/results.rs`); nothing reads it from the words. The results are the rules authority's items (`Preview::items`, one effect each: a Resource balance, a piece placed, flipped or returned, the Available Forces a placement takes, a Terror marker, a support shift, a change of Control, a standing, where a returned holder's Cash goes), then what the commit does besides them (`Preview::on_commit`); the rolled Kidnap's DONE item is `Kidnap::done`, the execution panel's (#361). The frame **A-P8 La Habana Construct, ON COMMIT (#362)** on the masters page draws La Habana's popover on card 20 after The Twelve's return, in reference pixels:
+
+- **Order:** the results, DONE before ON COMMIT, then the rule notes, each in the order the authority gives them.
+- **Heading:** 2 above its list, "ON COMMIT" or "DONE" in Lato Bold 10 small capitals, letter spacing 0.8, in `ink-secondary`.
+- **Rule:** 2 wide at the list's left, down its items, in the row owner's faction colour: solid for DONE, and for ON COMMIT the faction's authored dash (`atlas-result-on-commit-dash-<faction>.png`) repeated every 7 reference pixels.
+- **Items:** 2 apart, in `Popover/Regular 12.5` ink, their words 26 from the list's left. Each item's first line carries its mark, 13 square, 8 from the list's left and 1 below the item's top: the tick (`atlas-result-done.png`) or the clock face (`atlas-result-on-commit.png`), the marks CHOICE.md admits.
+- **Rule notes:** Lato Italic 11 in `ink-secondary`, each its own line: a Kidnap's requirement and stakes (opening it rolls nothing), what stays as shown, what a commit leaves unavailable, a Control explanation, a refusal's reason.
+- **The Casino popover** (layout C, [CASINOS.md](CASINOS.md)) gives its lines the same kinds for the seat, and draws a rule note quiet; its own layout has no D frame, so it draws no heading, mark or rule. The paid Rally popover and The Twelve's popover keep their selected designs.
+
+The frame is a copy of A-P1, with La Habana's subtitle and its one row: the ON COMMIT heading, the rule (a rectangle filled with `atlas-result-on-commit-dash-syndicate.png` tiled at 1/27, one 7-unit period per 189-pixel tile), the four items with the production clock (`atlas-result-on-commit.png`), the two rule notes in Lato Italic, the commit and the footer, its parts named as the runtime names them. Its export is `atlas-popover-construct.png`, at 2×. The frame writes faction names out where the runtime draws #60's emblems. FigCraft CLI 0.18.1, the build installed on 2026-11-27 from a clean checkout of `storytold/figcraft@a66bb68f` (reflog and timestamp evidence, not a recorded build); the other frames are unchanged, and the `Atlas` variable export was reproduced byte-identical. A-P1, A-P3 and A-P5 to A-P7 predate the kinds: their preview lines keep the earlier tones, so for a popover line's style A-P8 governs.
+
+The layout record's `construct` section holds the frame's parts, those of the card's chrome relative to the card and those of the row relative to the chosen row, since the header's wrapped subtitle moves the row: images on four edges, the rule and header on left, top and right, the heading and first item on left and top, and the parts below the first item on their left (and right, for marks and the commit), since Bevy's Lato line heights and inline emblems move them. `native_la_habana_s_construct_popover_lists_its_results_on_commit` compares the running popover with it at 3840×2160 within 2 px, and counts the rule's dashes in the capture.
 
 ## Production source and plates (#58 review)
 

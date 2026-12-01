@@ -162,6 +162,8 @@ struct Art {
     bold: Handle<Font>,
     /// Lato Black, the Broadsheet's issuer face.
     black: Handle<Font>,
+    /// Lato Italic, for rule notes after result lists (spec #353, CHOICE.md).
+    italic: Handle<Font>,
     /// Noto Serif Display Bold, the newspaper's headlines and titles.
     headline: Handle<Font>,
     scene: Handle<WorldAsset>,
@@ -472,6 +474,10 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
         .world_mut()
         .resource_mut::<Assets<Font>>()
         .add(Font::from_bytes(verified.files["Lato-Black.ttf"].clone()));
+    let italic = app
+        .world_mut()
+        .resource_mut::<Assets<Font>>()
+        .add(Font::from_bytes(verified.files["Lato-Italic.ttf"].clone()));
     let headline = app
         .world_mut()
         .resource_mut::<Assets<Font>>()
@@ -509,6 +515,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
             font,
             bold,
             black,
+            italic,
             headline,
             scene,
             terror,
@@ -2196,10 +2203,12 @@ mod tests {
             .find(|c| c.action() == "remove:sierra-maestra:base:1")
             .unwrap();
         let (entries, _) = execution::previewed(&view, base.preview.as_ref().unwrap());
+        // An ON COMMIT item since spec #353.
         assert!(
             entries.iter().any(|e| e
-                .text
-                .contains("Sierra Maestra: 1 26July Base returns to Available")),
+                .items
+                .iter()
+                .any(|item| item == "Sierra Maestra: 1 26July Base returns to Available")),
             "{entries:?}"
         );
         assert_eq!(

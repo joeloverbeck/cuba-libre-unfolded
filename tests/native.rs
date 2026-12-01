@@ -989,10 +989,21 @@ fn tag_text(shown: &Value) -> String {
                     .join(" · ")
             })
             .unwrap_or_default();
+        // A result list (spec #353) gives its items, each as the authority words it.
+        let items = entry["items"]
+            .as_array()
+            .map(|i| {
+                i.iter()
+                    .map(|i| i.as_str().unwrap())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
+            .unwrap_or_default();
         words.push(format!(
-            "{}: {}{}",
+            "{}: {}{}{}",
             entry["label"].as_str().unwrap(),
             entry["text"].as_str().unwrap().replace('\n', " "),
+            items,
             chips
         ));
     }
@@ -1843,13 +1854,17 @@ fn native_kidnap_opens_cancels_and_rolls_through_the_panel() {
             .unwrap()
             .contains("nothing rolled")
     );
-    assert!(panel(&opened, "guaranteed minimum 1"), "{opened}");
+    // The roll's proceeds are an ON COMMIT item once Kidnap is open (spec #353).
+    assert!(panel(&opened, "by the die, at least 1"), "{opened}");
     assert_eq!(saved(&app)["payload"]["position"]["random"], random);
     app.capture("kidnap-opened");
     // Opened, the Kidnap step holds the roll's stakes.
     assert_eq!(opened["table"]["choice"]["pinned"], "kidnap");
     let roll = card(&mut app, "kidnap", "kidnap-roll-preview");
-    assert!(roll.contains("guaranteed minimum 1"), "{roll}");
+    assert!(
+        roll.contains("26July takes 1–6 Resources from Government by the die, at least 1"),
+        "{roll}"
+    );
     assert!(
         roll.contains("End Terror is refused until it resolves"),
         "{roll}"
@@ -4001,8 +4016,9 @@ fn native_previews_disabled_targets_and_end_terror() {
     let funded = popover_row(&app.observe(), "Terror")["lines"].to_string();
     app.capture("santiago-preview");
     for fact in [
-        "Pay 1 Resource: 26July 1 → 0.",
-        "Neutral → Passive Opposition: 26July 7 → 8 (margin -8 → -7)",
+        "26July Resources 1 → 0",
+        "Santiago de Cuba: Neutral → Passive Opposition",
+        "26July 7 → 8 (margin -8 → -7)",
     ] {
         assert!(funded.contains(fact), "{fact}: {funded}");
     }
@@ -4011,13 +4027,13 @@ fn native_previews_disabled_targets_and_end_terror() {
     let after = app.observe();
     assert_eq!(after["observation"]["standings"][1]["score"], 8);
     let only = card(&mut app, "end-terror", "end-terror-after-terror");
-    assert!(only.contains("RECORDS: Operation Only"), "{only}");
+    assert!(only.contains("Records Operation Only"), "{only}");
     assert!(!only.contains("No Terror resolved"), "{only}");
     app.choose("kidnap");
     app.roll();
     let special = card(&mut app, "end-terror", "end-terror-after-kidnap");
     assert!(
-        special.contains("RECORDS: Operation with Special Activity"),
+        special.contains("Records Operation with Special Activity"),
         "{special}"
     );
     assert!(
@@ -4620,10 +4636,13 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
     let row = popover_row(&terror, "Terror");
     assert_eq!(row["chosen"], true);
     let preview = row["lines"].to_string();
+    // One effect per ON COMMIT item (spec #353).
     for fact in [
-        "Pay 1 Resource: 26July 1 → 0.",
-        "Flip 1 Underground Guerrilla there to Active.",
-        "Place a Terror marker; Neutral → Passive Opposition: 26July 7 → 8 (margin -8 → -7).",
+        r#"["on-commit-result","26July Resources 1 → 0"]"#,
+        r#"["on-commit-result","Santiago de Cuba: 1 26July Guerrilla Underground → Active"]"#,
+        r#"["on-commit-result","Santiago de Cuba: Terror marker placed"]"#,
+        r#"["on-commit-result","Santiago de Cuba: Neutral → Passive Opposition"]"#,
+        r#"["on-commit-result","26July 7 → 8 (margin -8 → -7)"]"#,
     ] {
         assert!(preview.contains(fact), "{fact}: {preview}");
     }
@@ -5383,8 +5402,8 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     assert_eq!(terror["chosen"], true, "{terror}");
     assert_eq!(terror["button"], "Terror in Oriente · pay 1 Resource");
     for fact in [
-        "Pay 1 Resource: 26July 1 → 0.",
-        "Passive Opposition → Active Opposition",
+        "26July Resources 1 → 0",
+        "Oriente: Passive Opposition → Active Opposition",
         "26July 7 → 9 (margin -8 → -6)",
     ] {
         assert!(
@@ -5397,6 +5416,27 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     let paid = app.observe();
     assert_eq!(paid["observation"]["resources"], json!([6, 0, 5, 14]));
     assert_eq!(records(&paid), ["Terror in Oriente · paid 1 Resource"]);
+    // Spec #353: the map line is an instruction, and the record is the DONE list's
+    // item, in the authority's words, under its heading beside 26July's rule.
+    assert_eq!(part(&paid, "terror-map-line")["line_kind"], "instruction");
+    assert_eq!(
+        part(&paid, "terror-record:oriente")["line_kind"],
+        "done-result"
+    );
+    let done = |view: &Value| -> Value {
+        view["table"]["result_lists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["part"] == "results-label:done")
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(
+        done(&paid)["items"],
+        json!(["Terror in Oriente · paid 1 Resource"])
+    );
+    assert_eq!(done(&paid)["kind"], "done-result");
     app.capture("oriente-recorded");
 
     // Kidnap opened (EX-A state 3): its stakes stay pinned on the held step; Cancel
@@ -5417,12 +5457,44 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     // as broken, its title clear of its rule reference.
     assert_briefing_lines_fit(&opened);
     app.capture("kidnap-opened");
+    // Before the roll its result is an ON COMMIT preview (spec #353): the proceeds
+    // the die can take and what rolling before Santiago's Terror reserves.
+    let commits = opened["table"]["briefing"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["line_kind"] == "on-commit-result")
+        .cloned()
+        .unwrap_or_else(|| panic!("no ON COMMIT list: {}", opened["table"]["briefing"]));
+    assert_eq!(commits["label"], "ON COMMIT");
+    assert_eq!(
+        commits["items"][0],
+        "26July takes 1–6 Resources from Government by the die, at least 1"
+    );
+    assert!(
+        commits["items"][1]
+            .as_str()
+            .unwrap()
+            .contains("reserved for its Terror"),
+        "{commits}"
+    );
+    assert_eq!(done(&opened)["items"].as_array().unwrap().len(), 1);
     // Escape closes the tag; its row reopens it.
     let closed = key(&mut app, "Escape", None);
     assert_eq!(closed["table"]["briefing"], Value::Null);
     app.activate("step:kidnap", rev(&closed));
     assert_eq!(app.observe()["table"]["briefing"]["option"], "kidnap");
-    app.roll();
+    // The die-presented frame (#74), captured before Continue returns to the steps.
+    app.choose("kidnap:roll");
+    app.request(json!({"op":"settle"}), true);
+    let presented = app.observe();
+    assert_eq!(
+        presented["table"]["die"]["landed"], true,
+        "{}",
+        presented["table"]
+    );
+    app.capture("kidnap-die-presented");
+    app.activate("kidnap-die:continue", rev(&presented));
 
     // Santiago owed, End Terror pinned and refused: the layout's 16:9 frame (revision
     // 14 of #75's run, revised in #171). The owed Terror stays on End Terror's pill.
@@ -5441,6 +5513,17 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
         "NOT YET · SANTIAGO OWED"
     );
     assert_eq!(records(&rolled), ["Terror in Oriente · paid 1 Resource"]);
+    // Once rolled, Kidnap is a DONE item: the die and both balances, as the
+    // authority words them (Government 6, 26July 0 after Oriente's Terror).
+    let kidnap = format!(
+        "Kidnap in Santiago de Cuba · rolled {die} · Government Resources 6 → {} · 26July Resources 0 → {die}",
+        6 - die
+    );
+    assert_eq!(
+        done(&rolled)["items"],
+        json!(["Terror in Oriente · paid 1 Resource", kidnap])
+    );
+    assert_eq!(part(&rolled, "kidnap-record")["line_kind"], "done-result");
     let refusal = app.refuse("end-terror");
     assert!(refusal.contains("Resolve Santiago's Terror"), "{refusal}");
     let pinned = app.observe();
@@ -5491,10 +5574,11 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
         terror["button"],
         "Terror in Santiago de Cuba · pay 1 Resource"
     );
-    let cost = format!("Pay 1 Resource: 26July {die} → {}.", die - 1);
+    let cost = format!("26July Resources {die} → {}", die - 1);
     for fact in [
         cost.as_str(),
-        "Neutral → Passive Opposition: 26July 9 → 10 (margin -6 → -5)",
+        "Santiago de Cuba: Neutral → Passive Opposition",
+        "26July 9 → 10 (margin -6 → -5)",
     ] {
         assert!(
             terror["lines"].to_string().contains(fact),
@@ -5550,7 +5634,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     // action panel.
     let end = app.tag("end-terror", "end-terror-after-kidnap");
     for fact in [
-        "RECORDS: Operation with Special Activity (R 2.3.4)",
+        "Records Operation with Special Activity (R 2.3.4)",
         "EVENT FOR DIRECTORIO",
         "Ineligible after this card",
     ] {
@@ -5861,7 +5945,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     assert_popover_placed(&santiago);
     assert!(assert_inline_emblems(&santiago) > 0);
     assert!(
-        emblems_in(&santiago, "Control: unchanged (Government). Then unavailable: Kidnap, going back to the action choice.")
+        emblems_in(&santiago, "Control: unchanged (Government).")
             .contains(&"Government".to_owned())
     );
     app.capture("santiago-popover");
@@ -5874,7 +5958,10 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
         two["table"]["popover"]["card"]["rows"][0]["button"],
         "Remove 2 Guerrillas"
     );
-    assert!(popover_text(&two).contains("2 Underground Guerrillas return to Available."));
+    assert!(
+        popover_text(&two)
+            .contains("Santiago de Cuba: 2 Underground 26July Guerrillas return to Available")
+    );
     app.capture("santiago-popover-two");
     // Back to 1, and Cancel closes it with nothing decided.
     app.activate("popover:quantity:minus", revision);
@@ -5925,7 +6012,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     assert_eq!(base["table"]["popover"]["card"]["stepper"], Value::Null);
     let text = popover_text(&base);
     assert!(
-        text.contains("Control of Sierra Maestra: 26July → none."),
+        text.contains("Sierra Maestra: 26July Control → none"),
         "{text}"
     );
     assert!(text.contains("26July 7 → 6 (margin -8 → -9)"), "{text}");

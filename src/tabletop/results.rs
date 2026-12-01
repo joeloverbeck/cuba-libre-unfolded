@@ -1,14 +1,15 @@
 //! Line kinds and result lists in the selected design **D · Ruled headings** (#352,
 //! spec #353).
 //!
-//! Every line a panel, briefing or popover draws is written with its kind where it is
-//! built: an instruction, a done result, an on-commit result or a rule note. Nothing
-//! reads the kind out of the words, as for notices (#174). Results are grouped in
-//! lists under a small-capital heading, DONE or ON COMMIT; their items are the rules
-//! authority's (`crate::ResultItem`), one effect each.
+//! Each line the decision panel and the briefing tag draw is written with its kind
+//! where it is built: an instruction, a done result, an on-commit result or a rule
+//! note. Nothing reads the kind out of the words, as for notices (#174). Results are
+//! grouped in lists under a small-capital heading, DONE or ON COMMIT; their items are
+//! the rules authority's (`crate::ResultItem`): one step's result, such as a paid
+//! Construct space, or one effect of an outcome, such as "Open Casinos 3 → 0".
 //!
 //! The development seat reports a drawn line's kind as `line_kind` beside its part,
-//! and each drawn list, with its heading's part, kind and items, in
+//! and each drawn list, with its heading's part, kind and the authority's items, in
 //! `table.result_lists` (`docs/agents/seat.md`).
 use super::*;
 
@@ -26,35 +27,54 @@ pub(super) enum LineKind {
     RuleNote,
 }
 
+/// How a list of results is drawn: its heading, its word in part names, and the
+/// admitted VectorCraft mark before each item (`atlas-results.vectorcraft`, CHOICE.md).
+struct ListStyle {
+    heading: &'static str,
+    slug: &'static str,
+    mark: &'static str,
+}
+
 impl LineKind {
-    /// The heading of a list of this kind, in small capitals; none for a line that
-    /// is not a result.
-    pub(super) fn heading(self) -> Option<&'static str> {
+    /// The list style of a result kind; none for a line that is not a result.
+    fn list(self) -> Option<ListStyle> {
         match self {
-            Self::DoneResult => Some("DONE"),
-            Self::OnCommitResult => Some("ON COMMIT"),
+            Self::DoneResult => Some(ListStyle {
+                heading: "DONE",
+                slug: "done",
+                mark: "atlas-result-done.png",
+            }),
+            Self::OnCommitResult => Some(ListStyle {
+                heading: "ON COMMIT",
+                slug: "on-commit",
+                mark: "atlas-result-on-commit.png",
+            }),
             Self::Instruction | Self::RuleNote => None,
         }
+    }
+
+    /// The heading of a list of this kind, in small capitals.
+    pub(super) fn heading(self) -> Option<&'static str> {
+        self.list().map(|l| l.heading)
     }
 
     /// A list's word in its parts' names, as the layouts name them: its heading is
     /// `results-label:<slug>` and its rule `results-rule:<slug>`.
     pub(super) fn slug(self) -> Option<&'static str> {
-        match self {
-            Self::DoneResult => Some("done"),
-            Self::OnCommitResult => Some("on-commit"),
-            Self::Instruction | Self::RuleNote => None,
-        }
+        self.list().map(|l| l.slug)
     }
 
-    /// The admitted VectorCraft mark drawn before each item of a list of this kind:
-    /// the tick for DONE (`atlas-results.vectorcraft`, CHOICE.md). ON COMMIT's clock
-    /// face is #358's.
+    /// The mark drawn before each item's first line: the tick for DONE, the clock
+    /// face for ON COMMIT.
     pub(super) fn mark(self) -> Option<&'static str> {
-        match self {
-            Self::DoneResult => Some("atlas-result-done.png"),
-            Self::OnCommitResult | Self::Instruction | Self::RuleNote => None,
-        }
+        self.list().map(|l| l.mark)
+    }
+
+    /// The image the list's rule repeats along its length in `faction`'s colour: none
+    /// for DONE's solid rule, and one authored dash per faction for ON COMMIT's.
+    pub(super) fn dash(self, faction: Faction) -> Option<String> {
+        (self == Self::OnCommitResult)
+            .then(|| format!("atlas-result-on-commit-dash-{}.png", faction.slug()))
     }
 }
 
@@ -64,7 +84,8 @@ pub(super) struct Listed {
     /// The heading's part name.
     pub part: String,
     pub kind: LineKind,
-    /// The items in the order drawn, each in the authority's words.
+    /// The items in the order drawn, each in the authority's words as it supplied
+    /// them, however the lines break.
     pub items: Vec<String>,
 }
 
@@ -89,7 +110,7 @@ pub(super) fn observe(world: &mut World) -> serde_json::Value {
 mod tests {
     use super::*;
 
-    /// The seat's words for each kind are the glossary's terms in kebab case.
+    /// The seat's words for each kind are the spec's terms ("Kinds") in kebab case.
     #[test]
     fn each_kind_reports_its_term() {
         for (kind, word) in [
@@ -103,5 +124,11 @@ mod tests {
         assert_eq!(LineKind::DoneResult.heading(), Some("DONE"));
         assert_eq!(LineKind::OnCommitResult.heading(), Some("ON COMMIT"));
         assert_eq!(LineKind::RuleNote.heading(), None);
+        assert_eq!(LineKind::OnCommitResult.slug(), Some("on-commit"));
+        assert_eq!(
+            LineKind::OnCommitResult.dash(Faction::M26).as_deref(),
+            Some("atlas-result-on-commit-dash-26july.png")
+        );
+        assert_eq!(LineKind::DoneResult.dash(Faction::Syndicate), None);
     }
 }

@@ -689,6 +689,20 @@ impl Kidnap {
             .saturating_add(self.proceeds)
             .min(RESOURCE_CAP)
     }
+    /// The rolled Kidnap as a DONE item (spec #353), the one wording the execution
+    /// panel's DONE list and Santiago's popover share: the die and both balances, such
+    /// as "Kidnap in Santiago de Cuba · rolled 4 · Government Resources 6 → 2 · 26July
+    /// Resources 0 → 4", with the space's name as the caller shows it.
+    pub fn done(&self, space: &str) -> ResultItem {
+        ResultItem::new(format!(
+            "Kidnap in {space} · rolled {} · Government Resources {} → {} · 26July Resources {} → {}",
+            self.die,
+            self.government_before,
+            self.government_after(),
+            self.m26_before,
+            self.m26_after()
+        ))
+    }
 }
 /// A Resource transfer in progress (R 1.5.1). `Selecting` is the transfer modal open
 /// for 26July's choice of "Give to" or "Ask from"; `Authorizing` is a Transfer request
@@ -968,6 +982,13 @@ pub struct Resolved {
     pub space: String,
     pub paid: u8,
 }
+impl Resolved {
+    /// The resolved Terror as a DONE item (spec #353): "Terror in Oriente · paid 1
+    /// Resource", with the space's name as the caller shows it.
+    pub fn done(&self, space: &str) -> ResultItem {
+        ResultItem::new(format!("Terror in {space} · paid {}", resources(self.paid)))
+    }
+}
 /// The rules authority's statement of where a choice acts on the map (#169).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Site {
@@ -1004,6 +1025,14 @@ pub struct Choice {
     /// The consequences of an irreversible step, computed by applying it to a copy of
     /// the match, including Pass, Terror and Assault effects, and voluntary removal.
     pub preview: Option<Preview>,
+    /// What committing the choice does, one effect per item, in the rules authority's
+    /// words (spec #353), where the authority states it as items: Profit's commit.
+    /// The explanation states the same facts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub on_commit: Vec<ResultItem>,
+    /// The rule notes that follow those items, also stated in the explanation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rule_notes: Vec<String>,
 }
 impl Choice {
     #[cfg(feature = "tabletop")]
@@ -1166,8 +1195,20 @@ pub struct Preview {
     /// Supply and Construct options after the selected piece-management decision.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub management: Option<ManagementPreview>,
+    /// What committing the step does that its computed changes above do not show, one
+    /// effect per item in the rules authority's words (spec #353), such as 26July's
+    /// Ineligibility after End Terror. The step's tag lists them under ON COMMIT after
+    /// the computed changes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub on_commit: Vec<ResultItem>,
     /// Facts with rule references, such as the zero-space warning.
     pub notes: Vec<String>,
+    /// What committing the step does, one effect per item, in the rules authority's
+    /// words (spec #353): the computed changes above (`Game::preview_items`) as the
+    /// space and piece popovers list them under ON COMMIT, before `on_commit`. The
+    /// notes never repeat them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ResultItem>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -1202,6 +1243,16 @@ pub struct KidnapStakes {
     pub minimum: u8,
     /// Whether rolling now owes Santiago Terror (the accepted commitment policy).
     pub commits_santiago: bool,
+}
+impl KidnapStakes {
+    /// The proceeds the die can take: "1–6 Resources", "1 Resource", or "nothing".
+    pub fn range(&self) -> String {
+        match (self.proceeds.first(), self.proceeds.last()) {
+            (Some(low), Some(high)) if low != high => format!("{low}–{high} Resources"),
+            (Some(n), _) => resources(*n),
+            _ => "nothing".into(),
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ResourceChange {
@@ -2167,7 +2218,26 @@ impl Game {
             preview.management = self.management_preview(after, action);
         }
         preview.notes = self.notes(after, action);
+        preview.on_commit = self.on_commit(action);
+        preview.items = self.preview_items(after, action, &preview);
         preview
+    }
+    /// What a step commits besides its computed changes, as items (spec #353): End
+    /// Terror's Ineligibility for 26July (R 2.3.7) and the withdrawal of a pending
+    /// Transfer request (local policy, #58). The notes keep only the explanations.
+    fn on_commit(&self, action: &str) -> Vec<ResultItem> {
+        let mut items = vec![];
+        if action == "end-terror" {
+            items.push(ResultItem::new(
+                "26July becomes Ineligible after this card (R 2.3.7)",
+            ));
+            if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
+                items.push(ResultItem::new(
+                    "The pending Transfer request is withdrawn (local policy, #58)",
+                ));
+            }
+        }
+        items
     }
     /// The notes of Syndicate's Pass and Construct on card 18 or card 20.
     fn syndicate_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
@@ -2200,13 +2270,13 @@ impl Game {
             }
             _ if action == construct::PROFIT_COMMIT => self.profit_notes(after),
             _ if Self::is_construct_action(action) => {
-                self.construct_payment_notes(after, action).unwrap_or_default()
+                self.construct_payment_notes(action).unwrap_or_default()
             }
             _ if self.construct_is_open()
                 && (action.starts_with("remove:") || action.starts_with("close-casino:")) =>
             {
                 let mut notes = vec!["0 Resources · no Profit.".to_owned()];
-                notes.extend(self.holder_return_notes(after, action));
+                notes.extend(self.holder_return_notes(action));
                 notes
             }
             _ => return None,
@@ -2256,16 +2326,12 @@ impl Game {
             } else {
                 notes.push("No Event for Directorio: it follows only an Operation with Special Activity (R 2.3.4).".into());
             }
-            if resolved {
-                notes.push("26July becomes Ineligible after this card (R 2.3.7).".into());
-            } else {
-                notes.push("No Terror resolved: the Operation has no effect, gives no Pass income, and 26July becomes Ineligible after this card (R 2.3.7). Zero-space Operation Only is the accepted local reading of R 3.1, 3.3.4 and 4.1, not a publisher ruling.".into());
+            // 26July's Ineligibility and the withdrawn request are items (`on_commit`).
+            if !resolved {
+                notes.push("No Terror resolved: the Operation has no effect and gives no Pass income. Zero-space Operation Only is the accepted local reading of R 3.1, 3.3.4 and 4.1, not a publisher ruling.".into());
             }
             if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
-                notes.push(
-                    "The pending Transfer request is withdrawn; nothing moves (local policy, #58)."
-                        .into(),
-                );
+                notes.push("Nothing moves: the withdrawn request transfers no Resources.".into());
             }
             if self.may_go_back() {
                 notes.push("Nothing has happened yet: Back to the action choice is still offered instead (local policy, #58).".into());
@@ -2338,10 +2404,23 @@ impl Game {
     /// Opening Kidnap and its roll: the target, the possible proceeds and their
     /// guaranteed minimum from current Resources, the owed Santiago Terror and card 17's
     /// Event for Directorio. Only facts certain before the roll are stated.
+    /// The roll's preview also lists what rolling commits as items (spec #353): the
+    /// proceeds the die can take, and Santiago's reserved Resource and Guerrilla when
+    /// the roll owes its Terror. Opening commits neither, so its notes state them.
     fn kidnap_stakes(&self, action: &str) -> Preview {
         let stakes = self.stakes();
         let (government, commits_santiago) = (stakes.government, stakes.commits_santiago);
+        let roll = action == "kidnap:roll";
         let mut preview = Preview {
+            on_commit: if roll {
+                vec![ResultItem::new(format!(
+                    "26July takes {} from Government by the die, at least {}",
+                    stakes.range(),
+                    stakes.minimum
+                ))]
+            } else {
+                vec![]
+            },
             kidnap: Some(stakes),
             ..Preview::default()
         };
@@ -2354,8 +2433,15 @@ impl Game {
                     .into(),
             );
         }
-        if commits_santiago {
+        if commits_santiago && roll {
+            preview.on_commit.push(ResultItem::new(
+                "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
+            ));
+            notes.push("Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling); End Terror is refused until it resolves.".into());
+        } else if commits_santiago {
             notes.push("Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling): 1 Resource and Santiago's last Underground Guerrilla stay reserved, and End Terror is refused until it resolves.".into());
+        }
+        if commits_santiago {
             preview.unavailable.push(Unavailable {
                 choice: "end-terror".into(),
                 label: "End Terror".into(),
@@ -2794,6 +2880,8 @@ impl Game {
             remedies: vec![],
             site: None,
             preview: None,
+            on_commit: vec![],
+            rule_notes: vec![],
         }
     }
     /// 26July's complete option set as 1st Eligible on card 17 (R 2.3.4): Pass, the

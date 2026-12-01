@@ -27,18 +27,21 @@ use super::emblems::{self, Naming, Segment};
 use std::ops::Range;
 use unfolded_lettering::{Piece, Setting, filled, line};
 
-/// The Atlas's Lato Regular and Bold, which every text broken here is drawn in. The
-/// binary carries the admitted files so that a panel can count its lines wherever it
-/// is laid out; [`tests::the_compiled_faces_are_the_admitted_ones`] holds them to the
-/// launch manifest's hashes, and launch admits no other file under those names.
+/// The Atlas's Lato Regular, Bold and Italic (the rule notes' face, spec #353), which
+/// every text broken here is drawn in. The binary carries the admitted files so that
+/// a panel can count its lines wherever it is laid out;
+/// [`tests::the_compiled_faces_are_the_admitted_ones`] holds them to the launch
+/// manifest's hashes, and launch admits no other file under those names.
 const REGULAR: &[u8] = include_bytes!("../../art/atlas/Lato-Regular.ttf");
 const BOLD: &[u8] = include_bytes!("../../art/atlas/Lato-Bold.ttf");
+const ITALIC: &[u8] = include_bytes!("../../art/atlas/Lato-Italic.ttf");
 
 /// The Lato face a text is set in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Face {
     Regular,
     Bold,
+    Italic,
 }
 
 impl Face {
@@ -52,6 +55,11 @@ impl Face {
             Face::Bold => Setting {
                 file: BOLD,
                 weight: 700,
+                size,
+            },
+            Face::Italic => Setting {
+                file: ITALIC,
+                weight: 400,
                 size,
             },
         }
@@ -137,6 +145,17 @@ impl Column {
             }
         }
         spans.iter().map(joined).collect()
+    }
+}
+
+/// A column of text drawn in Lato Italic, broken as [`Column::lines`] breaks it and
+/// measured in the italic face.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Italic(pub Column);
+
+impl Italic {
+    pub(super) fn lines(self, text: &str, seen: &[bool; 4]) -> Vec<String> {
+        self.0.lines_in(Face::Italic, text, seen)
     }
 }
 
@@ -281,7 +300,11 @@ mod tests {
     #[test]
     fn the_compiled_faces_are_the_admitted_ones() {
         use sha2::{Digest, Sha256};
-        for (file, name) in [(REGULAR, "Lato-Regular.ttf"), (BOLD, "Lato-Bold.ttf")] {
+        for (file, name) in [
+            (REGULAR, "Lato-Regular.ttf"),
+            (BOLD, "Lato-Bold.ttf"),
+            (ITALIC, "Lato-Italic.ttf"),
+        ] {
             let hash = format!("{:x}", Sha256::digest(file));
             assert!(
                 crate::assets::MANIFEST

@@ -44,7 +44,7 @@ pub(super) fn rows(
             } else if choice.supported {
                 vec![]
             } else {
-                vec![(Tone::Plain, reason(&choice.explanation))]
+                vec![note(reason(&choice.explanation))]
             },
             remedies: vec![],
             no_remedy: None,
@@ -64,7 +64,7 @@ pub(super) fn rows(
             chosen: false,
             head: lead.label.clone(),
             kind: "choose who receives its Cash".into(),
-            lines: vec![(Tone::Plain, lead.explanation.clone())],
+            lines: vec![note(lead.explanation.clone())],
             remedies: vec![],
             no_remedy: None,
             button: None,
@@ -155,16 +155,26 @@ mod tests {
             row.choice.as_deref(),
             Some(format!("{}:{troops}", game.revision).as_str())
         );
-        let lines: Vec<&str> = row.lines.iter().map(|(_, l)| l.as_str()).collect();
-        assert!(
-            lines.contains(&"1 Underground Guerrilla returns to Available."),
-            "{lines:?}"
+        // The return and where its Cash goes are ON COMMIT items; the rule is a note.
+        let items: Vec<&str> = row
+            .lines
+            .iter()
+            .filter(|(k, _)| *k == LineKind::OnCommitResult)
+            .map(|(_, l)| l.as_str())
+            .collect();
+        assert_eq!(
+            items,
+            [
+                "Havana: 1 Underground Syndicate Guerrilla returns to Available",
+                "Havana: 1 Cash goes under Government's Troops, Government owns it",
+            ]
         );
         assert!(
-            lines.contains(
-                &"Havana: 1 Cash goes under Government's Troops. Government owns it (R 4.5.2)."
-            ),
-            "{lines:?}"
+            row.lines
+                .iter()
+                .any(|(k, l)| *k == LineKind::RuleNote && l.contains("(R 4.5.2)")),
+            "{:?}",
+            row.lines
         );
     }
 

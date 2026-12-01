@@ -27,8 +27,11 @@ use super::choice::{self, Part, fig as acb, rect, rs, rx, ry, style};
 use super::emblems::{self, Naming, Prose};
 use super::lettering::Column;
 use super::palette::{INK, PAPER, PRIMARY, QUIET};
+use super::results::LineKind;
 use super::*;
-use crate::{ActionChoice, Choice, Observation, Preview, SequenceBox, Transfer, resources};
+use crate::{
+    ActionChoice, Choice, Observation, Preview, ResultItem, SequenceBox, Transfer, resources,
+};
 use bevy::text::{Justify, LetterSpacing, LineHeight};
 use bevy::ui::widget::NodeImageMode;
 
@@ -45,26 +48,28 @@ pub(super) mod fig {
         (
             "section:during",
             "WHILE 26JULY EXECUTES · R 1.5.1, 1.4.1",
-            1350.,
+            1450.8,
         ),
-        ("section:end", "END THE OPERATION · R 2.3.4", 1589.2),
+        ("section:end", "END THE OPERATION · R 2.3.4", 1690.),
     ];
     /// Each step's row top and section, in the panel's fixed order
-    /// ([`StepId::ALL`](super::StepId::ALL)). Kidnap keeps the row it had under the
-    /// two target rows, which left the list in #171.
+    /// ([`StepId::ALL`](super::StepId::ALL)), in the frame's state: two DONE items
+    /// above Kidnap's row. The rows and the later sections follow the first section's
+    /// column after [`acb::ROWS_GAP`](super::acb::ROWS_GAP) (spec #353), so they move
+    /// with it by [`shift`](super::shift).
     pub const ROWS: [(f32, usize); 5] = [
-        (1252.8, 0),
-        (1394.8, 1),
-        (1492., 1),
-        (1634., 2),
-        (1731.2, 2),
+        (1353.6, 0),
+        (1495.6, 1),
+        (1592.8, 1),
+        (1734.8, 2),
+        (1832., 2),
     ];
-    /// The first section's lines where the two target rows were (#171), at the
+    /// The first section's instruction where the two target rows were (#171), at the
     /// section label's left: the line that sends the player to the map, in a step
-    /// note's quiet type (top and size), then each resolved Terror in the ended
-    /// panel's value type (first top, pitch, size and line height).
-    pub const MAP_LINE: [f32; 2] = [1058.4, 36.45];
-    pub const RECORD: [f32; 4] = [1113.2, 64.8, 40.5, 54.];
+    /// note's quiet type (top, size and the height of its one line). The DONE list
+    /// follows it as in the decision panel (D · Ruled headings, spec #353:
+    /// [`acb::LIST_GAP`](super::acb::LIST_GAP) and the record's item type).
+    pub const MAP_LINE: [f32; 3] = [1058.4, 36.45, 44.];
     /// A step offered now: bold label, left and top inside its row.
     pub const LABEL: [f32; 2] = [40.5, 17.2];
     /// A step not offered now: quiet label.
@@ -137,7 +142,7 @@ impl StepId {
             Self::BackToChoice => "back-to-choice",
         }
     }
-    /// The row's top and section in the frame.
+    /// The row's authored top and section in the frame.
     pub fn row(self) -> (f32, usize) {
         fig::ROWS[self as usize]
     }
@@ -170,22 +175,59 @@ pub(super) const MAP_LINE: &str = "Choose a space on the map; its popover pays a
 pub(super) const MAP_LINE_READING: &str =
     "The spaces are on the map; click one to see what it would do.";
 
+/// What 26July's Terror has done, as the DONE list's items in the authority's words
+/// (spec #353): the Operation's spaces, each resolved Terror with what it paid in the
+/// order resolved, then its Special Activity, the rolled Kidnap. The match does not
+/// record whether Kidnap rolled before or after a Terror, so the list does not order
+/// them by time. Each is `(part name, item)`.
+fn done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
+    let resolved = view.resolved.iter().map(|r| {
+        (
+            format!("terror-record:{}", r.space),
+            r.done(space_name(view, &r.space)).text,
+        )
+    });
+    let kidnap = view.kidnap.iter().map(|k| {
+        (
+            "kidnap-record".to_owned(),
+            k.done(space_name(view, crate::KIDNAP_SPACE)).text,
+        )
+    });
+    resolved.chain(kidnap)
+}
+
 /// The first section's lines under its label (#171): the line that sends the player
-/// to the map, then each resolved Terror with what the authority recorded it paid, in
-/// the order resolved. Each is `(part name, words)`.
+/// to the map, then each DONE item ([`done`]). Each is `(part name, words)`.
+#[cfg(test)]
 pub(super) fn lines(view: &Observation) -> Vec<(String, String)> {
     std::iter::once(("terror-map-line".to_owned(), MAP_LINE.to_owned()))
-        .chain(view.resolved.iter().map(|r| {
-            (
-                format!("terror-record:{}", r.space),
-                format!(
-                    "Terror in {} · paid {}",
-                    space_name(view, &r.space),
-                    resources(r.paid)
-                ),
-            )
-        }))
+        .chain(done(view))
         .collect()
+}
+
+/// The first section's column in D · Ruled headings (spec #353): the map line, an
+/// instruction, then DONE with each item, drawn as the decision panel draws its lists.
+pub(super) fn column(view: &Observation) -> choice::PanelText {
+    let [top, _, height] = fig::MAP_LINE;
+    let mut text = choice::PanelText {
+        lines: vec![choice::PanelLine {
+            name: "terror-map-line".into(),
+            kind: LineKind::Instruction,
+            words: MAP_LINE.into(),
+            top,
+        }],
+        lists: vec![],
+        bottom: Some(top + height),
+    };
+    text.list(LineKind::DoneResult, done(view));
+    text
+}
+
+/// How far the steps and the later sections sit below their authored places: the
+/// first row follows the first section's column after the rows' gap (spec #353).
+pub(super) fn shift(view: &Observation) -> f32 {
+    let bottom = column(view).bottom.expect("The column is D's lists");
+    bottom + acb::ROWS_GAP - fig::ROWS[0].0
 }
 
 /// Whether the first section's lines wait, dimmed with the steps, as the two target
@@ -393,8 +435,8 @@ pub(super) fn steps(view: &Observation) -> Vec<Step> {
 }
 
 /// A step row's rectangle in frame units, for the tag's active outline.
-pub(super) fn row(action: &str) -> Option<[f32; 4]> {
-    StepId::of(action).map(|id| [acb::ROW_X, id.row().0, acb::ROW_W, acb::ROW_H])
+pub(super) fn row(view: &Observation, action: &str) -> Option<[f32; 4]> {
+    StepId::of(action).map(|id| [acb::ROW_X, id.row().0 + shift(view), acb::ROW_W, acb::ROW_H])
 }
 
 /// The commit at the panel's foot during Terror: what it reads and does.
@@ -578,6 +620,21 @@ fn fade(commands: &mut Commands, entity: Entity, color: Color, dim: bool, text: 
             .entry::<ImageNode>()
             .and_modify(move |mut image| image.color = color);
     }
+}
+
+/// Dims a drawn list part to a waiting step's opacity: its words, mark or rule.
+fn dim(commands: &mut Commands, entity: Entity) {
+    let faded = |color: Color| color.with_alpha(color.alpha() * fig::DIM);
+    let mut entity = commands.entity(entity);
+    entity
+        .entry::<TextColor>()
+        .and_modify(move |mut c| c.0 = faded(c.0));
+    entity
+        .entry::<ImageNode>()
+        .and_modify(move |mut image| image.color = faded(image.color));
+    entity
+        .entry::<BackgroundColor>()
+        .and_modify(move |mut c| c.0 = faded(c.0));
 }
 
 /// A text in frame units: content, left, top, width and size.
@@ -849,7 +906,11 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
     header(commands, art, Faction::M26, &heading, &subtitle, s, o);
     let steps = steps(view);
     let pinned = ui.choice.pinned.as_deref();
+    let column = column(view);
+    let shift = shift(view);
     for (i, (name, caps, top)) in fig::SECTIONS.iter().enumerate() {
+        // The first section's label heads its column; the others follow the rows.
+        let top = if i == 0 { *top } else { top + shift };
         let dim = steps
             .iter()
             .filter(|step| step.id.row().1 == i)
@@ -858,7 +919,7 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
             commands,
             art,
             Prose::named(*caps),
-            [acb::ROW_X, *top, acb::ROW_W, acb::CAPS_SIZE],
+            [acb::ROW_X, top, acb::ROW_W, acb::CAPS_SIZE],
             QUIET,
             true,
             acb::CAPS_SPACING,
@@ -869,44 +930,43 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
         fade(commands, label, QUIET, dim, true);
         commands.entity(label).insert(Part((*name).into()));
     }
-    // The first section's lines: the map line in a note's quiet type, then each
-    // resolved Terror in the ended panel's value type. They wait with the other steps
-    // while removal mode or a transfer holds the panel.
+    // The first section's column: the map line in a note's quiet type, then the DONE
+    // list in 26July's colour. It waits with the other steps while removal mode or a
+    // transfer holds the panel.
     let wait = lines_wait(mode);
-    let [map_top, map_size] = fig::MAP_LINE;
-    let [record_top, pitch, record_size, record_line] = fig::RECORD;
-    for (i, (name, content)) in lines(view).into_iter().enumerate() {
-        let content = if i == 0 && agent.is_some() {
+    let [_, map_size, _] = fig::MAP_LINE;
+    for line in &column.lines {
+        let content = if agent.is_some() {
             MAP_LINE_READING.to_owned()
         } else {
-            content
+            line.words.clone()
         };
-        let (top, size, ink) = match i {
-            0 => (map_top, map_size, QUIET),
-            n => (record_top + pitch * (n - 1) as f32, record_size, INK),
-        };
-        let line = words(
+        let drawn = words(
             commands,
             art,
             Prose::named(content),
-            [acb::ROW_X, top, acb::ROW_W, size],
-            ink,
+            [acb::ROW_X, line.top, acb::ROW_W, map_size],
+            QUIET,
             false,
             0.,
             s,
             o,
             5,
         );
-        if i > 0 {
-            commands
-                .entity(line)
-                .insert(LineHeight::Px(rs(record_line) * s));
+        fade(commands, drawn, QUIET, wait, true);
+        commands
+            .entity(drawn)
+            .insert((line.kind, Part(line.name.clone())));
+    }
+    for list in &column.lists {
+        for drawn in choice::draw_list(commands, art, list, Faction::M26, s, o) {
+            if wait {
+                dim(commands, drawn);
+            }
         }
-        fade(commands, line, ink, wait, true);
-        commands.entity(line).insert(Part(name));
     }
     for step in &steps {
-        let top = step.id.row().0;
+        let top = step.id.row().0 + shift;
         let name = format!("step:{}", step.action);
         let choice = listed(view, step.action).filter(|c| c.supported);
         let offered = choice.map_or(step.bold && agent.is_none(), |c| ui.can_confirm(c));
@@ -1184,7 +1244,8 @@ pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)>
                     .collect::<Vec<_>>()
                     .join("\n")
             };
-            if let Some(profit) = super::choice::profit_record(view) {
+            // Each item the committed Profit did, on its own line (#358).
+            for (_, profit) in super::choice::profit_done(view) {
                 paid.push('\n');
                 paid.push_str(&profit);
             }
@@ -1479,8 +1540,11 @@ fn reason(explanation: &str) -> String {
     }
 }
 
-/// A preview's lines under their labels: the authority's computed changes, then its
-/// notes. Notes that cite a rule's procedure become the tag's rules line.
+/// A preview's entries in D · Ruled headings (spec #353): the Kidnap stakes' context,
+/// then one ON COMMIT list of what the commit does, one effect per item (the
+/// authority's computed changes, then its own items, `Preview::on_commit`), then the
+/// rule notes under their labels. Notes that cite a rule's procedure become the tag's
+/// rules line. The card 17 Event briefings use it too (`briefing.rs`).
 pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, Vec<String>) {
     let mut entries = vec![];
     let mut rules = vec![];
@@ -1495,104 +1559,20 @@ pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, V
                 resources(stakes.government)
             ),
         ));
-        entries.push(entry(
-            "POSSIBLE PROCEEDS",
-            format!(
-                "{} · guaranteed minimum {}",
-                briefing::proceeds(stakes),
-                stakes.minimum
-            ),
-        ));
+        // Opening commits nothing: what the roll could take is its context. The roll
+        // lists its proceeds among its own items.
+        if preview.on_commit.is_empty() {
+            entries.push(entry(
+                "POSSIBLE PROCEEDS",
+                format!(
+                    "{} · guaranteed minimum {}",
+                    briefing::proceeds(stakes),
+                    stakes.minimum
+                ),
+            ));
+        }
     }
-    let (own, others): (Vec<_>, Vec<_>) = preview
-        .resources
-        .iter()
-        .partition(|r| r.faction == Faction::M26);
-    for r in own {
-        entries.push(entry(
-            "COST",
-            format!("26July Resources: {} → {}", r.from, r.to),
-        ));
-    }
-    if !others.is_empty() {
-        entries.push(entry(
-            "RESOURCES",
-            others
-                .iter()
-                .map(|r| format!("{} Resources: {} → {}", r.faction.name(), r.from, r.to))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ));
-    }
-    let mut map = vec![];
-    let piece = |kind: Kind, state: State| match (kind, state) {
-        (Kind::Guerrilla, State::Underground) => "Underground Guerrilla".to_owned(),
-        (Kind::Guerrilla, State::Active) => "Active Guerrilla".to_owned(),
-        (kind, _) => format!("{kind:?}"),
-    };
-    for f in &preview.flips {
-        map.push(format!(
-            "{}: flip {} {} to {}",
-            name(&f.space),
-            f.count,
-            piece(f.kind, f.from),
-            piece(f.kind, f.to).replace(" Guerrilla", "")
-        ));
-    }
-    for r in &preview.removed {
-        map.push(format!(
-            "{}: {} {} {} returns to Available",
-            name(&r.space),
-            r.count,
-            r.faction.name(),
-            piece(r.kind, r.state)
-        ));
-    }
-    for space in &preview.terror {
-        map.push(format!("{}: Terror marker placed", name(space)));
-    }
-    for shift in &preview.support {
-        map.push(format!("{}: {}", name(&shift.space), shift.label));
-    }
-    let control =
-        |f: Option<Faction>| f.map_or("uncontrolled".into(), |f| format!("{} Control", f.name()));
-    for c in &preview.control {
-        map.push(format!(
-            "{}: {} → {}",
-            name(&c.space),
-            control(c.from),
-            control(c.to)
-        ));
-    }
-    if !map.is_empty() {
-        entries.push(entry("ON THE MAP", map.join("\n")));
-    }
-    if !preview.standings.is_empty() {
-        entries.push(entry(
-            "STANDING",
-            preview
-                .standings
-                .iter()
-                .map(|s| {
-                    format!(
-                        "{} victory standing {} → {} (margin {} → {})",
-                        s.faction.name(),
-                        s.score_from,
-                        s.score_to,
-                        s.margin_from,
-                        s.margin_to
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ));
-    }
-    if let Some(records) = preview.records {
-        entries.push(entry(
-            "RECORDS",
-            format!("{} ({})", records.name(), records.rule()),
-        ));
-    }
+    entries.extend(on_commit(view, preview));
     if let Some(next) = &preview.next {
         entries.push(entry(
             "NEXT",
@@ -1635,9 +1615,7 @@ pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, V
             "ZERO SPACES"
         } else if note.starts_with("Rolling before") {
             "OWES SANTIAGO'S TERROR"
-        } else if note.contains("Ineligible after this card") {
-            "26JULY"
-        } else if note.contains("withdrawn") {
+        } else if note.contains("withdrawn request") {
             "PENDING REQUEST"
         } else {
             rules.push(note.clone());
@@ -1646,6 +1624,81 @@ pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, V
         entries.push(entry(label, note.clone()));
     }
     (entries, rules)
+}
+
+/// What committing a previewed step does, as one ON COMMIT list, or nothing: each
+/// Resource change, each change on the map, each victory standing and the box
+/// recorded, one effect per item, then the authority's own items.
+fn on_commit(view: &Observation, preview: &Preview) -> Option<Entry> {
+    let name = |id: &str| space_name(view, id).to_owned();
+    // 26July's own payment first, as its cost.
+    let (own, others): (Vec<_>, Vec<_>) = preview
+        .resources
+        .iter()
+        .partition(|r| r.faction == Faction::M26);
+    let mut items: Vec<String> = own
+        .into_iter()
+        .chain(others)
+        .map(|r| format!("{} Resources {} → {}", r.faction.name(), r.from, r.to))
+        .collect();
+    let piece = |kind: Kind, state: State| match (kind, state) {
+        (Kind::Guerrilla, State::Underground) => "Underground Guerrilla".to_owned(),
+        (Kind::Guerrilla, State::Active) => "Active Guerrilla".to_owned(),
+        (kind, _) => format!("{kind:?}"),
+    };
+    for f in &preview.flips {
+        items.push(format!(
+            "{}: flip {} {} to {}",
+            name(&f.space),
+            f.count,
+            piece(f.kind, f.from),
+            piece(f.kind, f.to).replace(" Guerrilla", "")
+        ));
+    }
+    for r in &preview.removed {
+        items.push(format!(
+            "{}: {} {} {} returns to Available",
+            name(&r.space),
+            r.count,
+            r.faction.name(),
+            piece(r.kind, r.state)
+        ));
+    }
+    for space in &preview.terror {
+        items.push(format!("{}: Terror marker placed", name(space)));
+    }
+    for shift in &preview.support {
+        items.push(format!("{}: {}", name(&shift.space), shift.label));
+    }
+    let control =
+        |f: Option<Faction>| f.map_or("uncontrolled".into(), |f| format!("{} Control", f.name()));
+    for c in &preview.control {
+        items.push(format!(
+            "{}: {} → {}",
+            name(&c.space),
+            control(c.from),
+            control(c.to)
+        ));
+    }
+    for s in &preview.standings {
+        items.push(format!(
+            "{} victory standing {} → {} (margin {} → {})",
+            s.faction.name(),
+            s.score_from,
+            s.score_to,
+            s.margin_from,
+            s.margin_to
+        ));
+    }
+    if let Some(records) = preview.records {
+        items.push(format!("Records {} ({})", records.name(), records.rule()));
+    }
+    let items: Vec<ResultItem> = items
+        .into_iter()
+        .map(ResultItem::new)
+        .chain(preview.on_commit.iter().cloned())
+        .collect();
+    (!items.is_empty()).then(|| briefing::list(LineKind::OnCommitResult, &items))
 }
 
 /// A step's tag: the rules authority's preview of the step, or its explanation and
@@ -1847,13 +1900,68 @@ mod tests {
         let mut all: Vec<String> = b
             .entries
             .iter()
-            .map(|e| format!("{}: {} {}", e.label, e.text, e.chips.join(" · ")))
+            .map(|e| {
+                format!(
+                    "{}: {}{} {}",
+                    e.label,
+                    e.text,
+                    e.items.join("; "),
+                    e.chips.join(" · ")
+                )
+            })
             .collect();
         all.push(b.rules.clone());
         all.join(" | ")
     }
     fn step<'a>(steps: &'a [Step], action: &str) -> &'a Step {
         steps.iter().find(|s| s.action == action).unwrap()
+    }
+
+    /// The layout's 16:9 frame (revision 14 of #75's run): Oriente's Terror resolved,
+    /// then Kidnap rolled 4 before Santiago's Terror. The first section lists both under
+    /// DONE in the authority's words, the Kidnap item on two lines, and the rows sit at
+    /// their authored places, 43.2 below the list (spec #353).
+    #[test]
+    fn the_frame_state_lists_both_results_under_done() {
+        let mut game = crate::terror_chosen(Game::opening());
+        for (owner, n, id) in [
+            (Faction::M26, 1, "1:transfer"),
+            (Faction::M26, 2, "2:ask:3:1"),
+            (Faction::Syndicate, 3, "3:authorize:1"),
+            (Faction::M26, 4, "4:terror:oriente"),
+            (Faction::M26, 5, "5:kidnap"),
+            (Faction::M26, 6, "6:kidnap:roll"),
+        ] {
+            game.submit(owner, n, id).unwrap();
+        }
+        let view = game.observe();
+        let column = column(&view);
+        assert_eq!(column.lines.len(), 1);
+        assert_eq!(column.lines[0].kind, LineKind::Instruction);
+        let [list] = &column.lists[..] else {
+            panic!("one list: {column:?}")
+        };
+        assert_eq!(list.kind, LineKind::DoneResult);
+        assert_eq!(
+            list.said,
+            [
+                "Terror in Oriente · paid 1 Resource",
+                "Kidnap in Santiago de Cuba · rolled 4 · Government Resources 6 → 2 · 26July Resources 0 → 4",
+            ]
+        );
+        assert_eq!(
+            list.items
+                .iter()
+                .map(|i| i.name.as_str())
+                .collect::<Vec<_>>(),
+            ["terror-record:oriente", "kidnap-record"]
+        );
+        assert_eq!(list.items[1].words.lines().count(), 2);
+        assert!(shift(&view).abs() < 0.01, "{}", shift(&view));
+        assert_eq!(
+            row(&view, "kidnap"),
+            Some([acb::ROW_X, fig::ROWS[0].0, acb::ROW_W, acb::ROW_H])
+        );
     }
 
     /// The layout's sections and rows follow the authored pitch: rows 97.2 frame
@@ -1869,13 +1977,7 @@ mod tests {
         }
         const { assert!(fig::ROWS[0].0 > acb::SUBTITLE[1]) };
         const { assert!(fig::ROWS[4].0 + acb::ROW_H < fig::CANCEL[1]) };
-        // The first section's lines sit between its label and Kidnap's row: the map
-        // line, then room for both resolved Terrors at the record pitch.
-        let [map_top, map_size] = fig::MAP_LINE;
-        let [record_top, pitch, _, record_line] = fig::RECORD;
-        assert!(map_top > fig::SECTIONS[0].2);
-        assert!(map_top + map_size * 1.2 <= record_top);
-        assert!(record_top + pitch + record_line <= fig::ROWS[0].0);
+        assert!(fig::MAP_LINE[0] > fig::SECTIONS[0].2);
         const { assert!(fig::CANCEL[1] + fig::CANCEL[3] < acb::COMMIT[1]) };
     }
 
@@ -2046,7 +2148,7 @@ mod tests {
         let b = tag_of(&crate::terror_chosen(Game::opening()), "end-terror");
         let all = words(&b);
         for fact in [
-            "RECORDS: Operation Only (R 2.3.4)",
+            "ON COMMIT: Records Operation Only (R 2.3.4); 26July becomes Ineligible after this card (R 2.3.7)",
             "NEXT: Directorio, 2nd Eligible, may: Pass (+1 if executed later) · Limited Operation",
             "NO EVENT: No Event for Directorio",
             "ZERO SPACES: No Terror resolved",
@@ -2076,7 +2178,7 @@ mod tests {
         let all = words(&b);
         for fact in [
             "TARGET: Government in Santiago de Cuba, which has 6 Resources",
-            "POSSIBLE PROCEEDS: 1–6 Resources · guaranteed minimum 1",
+            "ON COMMIT: 26July takes 1–6 Resources from Government by the die, at least 1; 1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
             "OWES SANTIAGO'S TERROR: Rolling before Santiago's Terror owes it",
             "EVENT FOR DIRECTORIO",
             "R 4.3.3",
@@ -2084,6 +2186,22 @@ mod tests {
             assert!(all.contains(fact), "{fact}: {all}");
         }
         assert!(!all.contains("No Resources"), "{all}");
+        // The roll's result is previewed under ON COMMIT (spec #353); what the die can
+        // take is no longer a separate context entry.
+        let lists: Vec<_> = b.entries.iter().filter(|e| e.kind.is_some()).collect();
+        assert_eq!(lists.len(), 1);
+        assert_eq!(lists[0].kind, Some(LineKind::OnCommitResult));
+        assert_eq!(lists[0].label, "ON COMMIT");
+        assert!(!all.contains("POSSIBLE PROCEEDS"), "{all}");
+        // Before Kidnap opens, its step previews the opening, which commits nothing:
+        // the stakes are context and no list is drawn.
+        let before = tag_of(&crate::terror_chosen(Game::opening()), "kidnap");
+        assert!(
+            words(&before).contains("POSSIBLE PROCEEDS: 1–6 Resources · guaranteed minimum 1"),
+            "{}",
+            words(&before)
+        );
+        assert!(before.entries.iter().all(|e| e.kind.is_none()));
         let commit = commit(&view, None, &Interface::default());
         assert_eq!(
             (commit.name.as_str(), commit.label.as_str()),
@@ -2184,6 +2302,24 @@ mod tests {
             words(&b)
         );
         assert!(b.rules.starts_with("Waiting for Syndicate"));
+        // End Terror withdraws the request: an item under ON COMMIT, and what does not
+        // move a rule note (spec #353).
+        let end = tag_of(&game, "end-terror");
+        let list = end.entries.iter().find(|e| e.kind.is_some()).unwrap();
+        assert_eq!(list.kind, Some(LineKind::OnCommitResult));
+        assert!(
+            list.items
+                .contains(&"The pending Transfer request is withdrawn (local policy, #58)".into()),
+            "{:?}",
+            list.items
+        );
+        assert!(
+            words(&end).contains(
+                "PENDING REQUEST: Nothing moves: the withdrawn request transfers no Resources."
+            ),
+            "{}",
+            words(&end)
+        );
     }
 
     /// Card 20's ended panel names Syndicate's box as its report does: the glossary's
@@ -2481,8 +2617,22 @@ mod tests {
                 paid: 1
             }]
         );
-        let record = |view: &Observation| lines(view).into_iter().skip(1).collect::<Vec<_>>();
+        let record = |view: &Observation| {
+            lines(view)
+                .into_iter()
+                .filter(|(part, _)| part.starts_with("terror-record:"))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(lines(&view)[0].1, MAP_LINE);
+        // The Operation's spaces first, in the order resolved, then its Special
+        // Activity: the Kidnap rolled before Santiago's Terror is the last item.
+        assert_eq!(
+            lines(&view).last().unwrap(),
+            &(
+                "kidnap-record".to_owned(),
+                view.kidnap.as_ref().unwrap().done("Santiago de Cuba").text
+            )
+        );
         assert_eq!(
             record(&view),
             [(

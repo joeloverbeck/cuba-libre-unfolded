@@ -17,7 +17,7 @@
 use super::briefing::{self, Briefing};
 use super::emblems::{self, Naming};
 use super::highlights::Targeting;
-use super::lettering::{self, Column};
+use super::lettering::{self, Column, Italic};
 use super::palette::{INK, PAPER, QUIET};
 use super::popover::Popover;
 use super::results::{self, LineKind};
@@ -129,13 +129,30 @@ pub(super) mod fig {
     /// The heading's line, in the section labels' small capitals; the first item
     /// starts this far below the heading's top.
     pub const LIST_ITEMS: f32 = 39.4;
-    /// Each item's mark, relative to the item's left (the rows' left) and top.
+    /// Each DONE item's mark, relative to the item's left (the rows' left) and top.
     pub const LIST_MARK: [f32; 4] = [27., 4.5, 40., 40.];
-    /// Each item's words: their left from the rows' left, and their width. Their type
-    /// size, line height and pitch are the record's ([`ASSAULT_RECORD`]).
+    /// Each DONE item's words: their left from the rows' left, and their width. Their
+    /// type size, line height and pitch are the record's ([`ASSAULT_RECORD`]).
     pub const LIST_TEXT: [f32; 2] = [77.8, 1142.6];
+    /// An ON COMMIT item's mark and words, as [`LIST_MARK`] and [`LIST_TEXT`] (#358,
+    /// the frame "AC-B panel · Profit mode, ON COMMIT (#358)").
+    pub const COMMIT_MARK: [f32; 4] = [21.6, 4.5, 40., 40.];
+    pub const COMMIT_TEXT: [f32; 2] = [72.4, 1148.];
+    /// A rule note after the lists, in grey Lato Italic: the gap above it, its type
+    /// size and its line height (#358).
+    pub const NOTE_GAP: f32 = 21.6;
+    pub const NOTE: [f32; 2] = [33.75, 45.];
+    /// The briefing tag's ON COMMIT list (#358, the frame "Briefing · Profit Close, ON
+    /// COMMIT (#358)"): each item's mark and words relative to the tag's text column
+    /// and the item's top, in the value's type ([`VALUE_TEXT_SIZE`], [`VALUE_LINE`]).
+    pub const TAG_COMMIT_MARK: [f32; 4] = [21.6, 7., 40., 40.];
+    pub const TAG_COMMIT_TEXT: [f32; 2] = [72.4, 1061.6];
     /// The rule in the executing faction's colour, at the rows' left, beside the items.
     pub const LIST_RULE_W: f32 = 5.4;
+    /// ON COMMIT's rule repeats one period of its authored dash: a 10.8-unit dash and
+    /// an 8.1-unit gap, exported at 10 pixels per frame unit (CHOICE.md).
+    pub const DASH_PERIOD: f32 = 18.9;
+    pub const DASH_EXPORT: f32 = 10.;
     /// The gap from the last line above the rows to the first row (16 reference px).
     pub const ROWS_GAP: f32 = 43.2;
 }
@@ -149,12 +166,12 @@ pub(super) const VALUES: Column = Column {
     width: TAG_TEXT_W,
     naming: Naming::FirstMention,
 };
-/// The briefing's rules line, which names every faction.
-pub(super) const RULES: Column = Column {
+/// The briefing's rules line, a rule note in Lato Italic, which names every faction.
+pub(super) const RULES: Italic = Italic(Column {
     size: fig::RULES_SIZE,
     width: TAG_TEXT_W,
     naming: Naming::Names,
-};
+});
 /// The column a briefing's title breaks in (#355): the tag's text column, ending a
 /// gap before the drawn width of the rule reference, which keeps its right-aligned
 /// place on the title's first line. A title wider than it wraps to further lines.
@@ -176,11 +193,34 @@ const RECORD: Column = Column {
     width: fig::ROW_W,
     naming: Naming::Names,
 };
-/// A result list's item, in the record's type across the item column (#357).
-const LIST_ITEM: Column = Column {
-    size: fig::ASSAULT_RECORD[2],
-    width: fig::LIST_TEXT[1],
+/// A result list's item of `kind`, in the record's type across its item column.
+fn list_item(kind: LineKind) -> Column {
+    Column {
+        size: fig::ASSAULT_RECORD[2],
+        width: list_place(kind).1[1],
+        naming: Naming::Names,
+    }
+}
+/// A panel list item's mark and words ([`fig::LIST_MARK`], [`fig::COMMIT_MARK`]).
+fn list_place(kind: LineKind) -> ([f32; 4], [f32; 2]) {
+    if kind == LineKind::OnCommitResult {
+        (fig::COMMIT_MARK, fig::COMMIT_TEXT)
+    } else {
+        (fig::LIST_MARK, fig::LIST_TEXT)
+    }
+}
+/// A rule note after the panel's lists, in grey Lato Italic across the rows' width.
+const NOTE: Italic = Italic(Column {
+    size: fig::NOTE[0],
+    width: fig::ROW_W,
     naming: Naming::Names,
+});
+/// An ON COMMIT item in the briefing tag, in the value's type; its faction names
+/// follow the briefing's first mention (#60), as [`VALUES`] do.
+pub(super) const TAG_ITEM: Column = Column {
+    size: fig::VALUE_TEXT_SIZE,
+    width: fig::TAG_COMMIT_TEXT[1],
+    naming: Naming::FirstMention,
 };
 /// The decision panel's map line, which can wrap where The Twelve names a tie.
 const MAP_LINE: Column = Column {
@@ -571,24 +611,26 @@ fn assault_open(view: &Observation) -> bool {
 /// A line the decision panel draws above its rows: a map instruction, a line of the
 /// committed record, a result or a note. Its kind is set where it is built (#357).
 #[derive(Clone, Debug, PartialEq)]
-struct PanelLine {
+pub(super) struct PanelLine {
     /// The part's name, for example `assault-map-line` or `manifesto-record:26july`.
     pub name: String,
     pub kind: LineKind,
-    /// The words; a record's are broken into the lines they draw ([`RECORD`]), and
-    /// a list item's into those of its column ([`LIST_ITEM`]).
+    /// The words; a record's are broken into the lines they draw ([`RECORD`]), a list
+    /// item's into those of its column ([`list_item`]) and a note's into [`NOTE`]'s.
     pub words: String,
     /// The line's top in the FigCraft frame.
     pub top: f32,
 }
 
 /// A result list in D · Ruled headings: the heading's top, then the items, each a
-/// line of the list's kind, one effect each.
+/// line of the list's kind holding one of the authority's items.
 #[derive(Clone, Debug, PartialEq)]
-struct PanelList {
+pub(super) struct PanelList {
     pub kind: LineKind,
     pub top: f32,
     pub items: Vec<PanelLine>,
+    /// Each item as the authority words it, before it is broken into lines.
+    pub said: Vec<String>,
 }
 
 impl PanelList {
@@ -601,13 +643,14 @@ impl PanelList {
 }
 
 /// What the decision panel draws above its rows: its lines and, where the panel is
-/// drawn as D's lists (#357, Construct), the lists and the bottom of the whole column.
+/// drawn as D's lists (Construct and Profit mode), the lists and the bottom of the
+/// whole column.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct PanelText {
+pub(super) struct PanelText {
     pub lines: Vec<PanelLine>,
     pub lists: Vec<PanelList>,
     /// Set for a column of D's lists: the bottom of its last line or list, which the
-    /// rows follow after [`fig::ROWS_GAP`].
+    /// rows follow after [`fig::ROWS_GAP`]. A record column leaves it unset.
     pub bottom: Option<f32>,
 }
 
@@ -632,14 +675,32 @@ impl PanelText {
                 top,
             }],
             lists: vec![],
-            // The instruction is one line, as the map line is in every panel.
+            // The instructions of the panels drawn as lists are each one line.
             bottom: Some(top + fig::SUBTITLE_LINE),
         }
     }
 
+    /// Adds a rule note under the column, after its lists.
+    fn note(&mut self, name: &str, words: &str) {
+        let bottom = self.bottom.expect("Notes follow a column of D's lists");
+        let top = bottom + fig::NOTE_GAP;
+        let words = NOTE.lines(words, &[false; 4]).join("\n");
+        self.bottom = Some(top + fig::NOTE[1] * words.lines().count() as f32);
+        self.lines.push(PanelLine {
+            name: name.into(),
+            kind: LineKind::RuleNote,
+            words,
+            top,
+        });
+    }
+
     /// Adds a list of `kind` under the column, of the authority's `items` each with
     /// its part name. An empty list draws nothing.
-    fn list(&mut self, kind: LineKind, items: impl IntoIterator<Item = (String, String)>) {
+    pub(super) fn list(
+        &mut self,
+        kind: LineKind,
+        items: impl IntoIterator<Item = (String, String)>,
+    ) {
         let bottom = self
             .bottom
             .expect("Lists are drawn in a column of D's lists");
@@ -647,10 +708,12 @@ impl PanelText {
             kind,
             top: bottom + fig::LIST_GAP,
             items: vec![],
+            said: vec![],
         };
         let (mut top, _) = list.items_span();
-        for (name, words) in items {
-            let words = LIST_ITEM.lines(&words, &[false; 4]).join("\n");
+        for (name, said) in items {
+            let words = list_item(kind).lines(&said, &[false; 4]).join("\n");
+            list.said.push(said);
             let lines = words.lines().count();
             list.items.push(PanelLine {
                 name,
@@ -733,9 +796,9 @@ pub(super) fn manifesto_record_words(view: &Observation, outcome: &ManifestoOutc
     }
 }
 
-/// Construct and the Manifesto reuse Assault's record column above the action rows.
-/// Construct draws it as D's lists (#357); the other panels' records keep the record
-/// column until their own conversion (spec #353).
+/// The lines above the action rows. Construct and Profit mode are drawn as D's lists
+/// (#357, #358); The Twelve, paid Rally, the Manifesto and Assault use Assault's
+/// record column.
 fn panel_lines(view: &Observation) -> PanelText {
     // Card 20's Construct keeps its own record: The Twelve's is on the Sequence of Play.
     if let Some(record) = twelve_record(view).filter(|_| view.executing.is_none()) {
@@ -847,44 +910,44 @@ fn panel_lines(view: &Observation) -> PanelText {
         return assault_lines(view).into();
     }
     let profit = view.profit.as_ref();
+    // Each paid space in the order paid: Construct's DONE items.
+    let paid = view.construct_paid.iter().map(|paid| {
+        let space = view
+            .spaces
+            .iter()
+            .find(|space| space.id == paid.space)
+            .unwrap();
+        (
+            format!("construct-record:{}", paid.space),
+            paid.done(&space.name).text,
+        )
+    });
     if let Some(profit) = profit.filter(|profit| profit.mode) {
-        // Profit mode (B+): Construct is paused; the panel holds the mode switch, the
-        // selection, its outcome and one commit (#346, #347).
+        // Profit mode (B+, #346, #347) as D's lists (#358): Construct is paused; the
+        // paid spaces under DONE, what the selection would do under ON COMMIT, then
+        // the rule notes; the rows hold the switch, the selection and one commit.
         let side = match profit.side {
             Some(crate::ProfitSide::Close) => "Close for Resources",
             _ => "Place Cash",
         };
-        let mut lines = vec![PanelLine {
-            name: "profit-map-line".into(),
-            kind: LineKind::Instruction,
-            words: format!("Profit mode · choose on the map · {side}"),
-            top: fig::ASSAULT_MAP_LINE[0],
-        }];
-        let mut top = fig::ASSAULT_RECORD[0];
-        for paid in &view.construct_paid {
-            let space = view.spaces.iter().find(|s| s.id == paid.space).unwrap();
-            lines.push(record_line(
-                format!("construct-record:{}", paid.space),
-                LineKind::DoneResult,
-                &paid.done(&space.name).text,
-                &mut top,
-            ));
+        let mut text = PanelText::instructed(
+            "profit-map-line",
+            format!("Profit mode · choose on the map · {side}"),
+        );
+        text.list(LineKind::DoneResult, paid);
+        text.list(
+            LineKind::OnCommitResult,
+            profit
+                .outcome
+                .iter()
+                .enumerate()
+                .map(|(i, item)| (format!("profit-outcome:{}", i + 1), item.text.clone())),
+        );
+        if let Some(unselected) = &profit.unselected {
+            text.note("profit-unselected", unselected);
         }
-        lines.push(record_line(
-            "profit-sides".into(),
-            LineKind::RuleNote,
-            PROFIT_SIDES,
-            &mut top,
-        ));
-        if let Some(outcome) = &profit.outcome {
-            lines.push(record_line(
-                "profit-outcome".into(),
-                LineKind::OnCommitResult,
-                outcome,
-                &mut top,
-            ));
-        }
-        return lines.into();
+        text.note("profit-sides", PROFIT_SIDES);
+        return text;
     }
     let mut text = PanelText::instructed(
         "construct-map-line",
@@ -910,28 +973,28 @@ fn panel_lines(view: &Observation) -> PanelText {
             "One space paid. Finish to record the Limited Operation.".into()
         },
     );
-    // Each paid space in the order paid, then the committed Profit, under DONE.
-    let paid = view.construct_paid.iter().map(|paid| {
-        let space = view
-            .spaces
-            .iter()
-            .find(|space| space.id == paid.space)
-            .unwrap();
-        (
-            format!("construct-record:{}", paid.space),
-            paid.done(&space.name).text,
-        )
-    });
-    let profit = profit_record(view).map(|record| ("profit-record".to_owned(), record));
-    text.list(LineKind::DoneResult, paid.chain(profit));
+    // Each paid space in the order paid, then each item the committed Profit did,
+    // under DONE.
+    text.list(LineKind::DoneResult, paid.chain(profit_done(view)));
     text
 }
 
-/// What the committed Profit did, as the panel records it: each Cash placed with its
-/// holder and owner, or each Casino closed and Cash removed (R 4.5.1–4.5.2).
-pub(super) fn profit_record(view: &Observation) -> Option<String> {
-    let profit = view.profit.as_ref().filter(|profit| profit.committed)?;
-    Some(format!("Profit · {}", profit.record.join("; ")))
+/// What the committed Profit did, one DONE item each in the authority's words: each
+/// Cash placed with its holder and owner, or each Casino closed and Cash removed
+/// (R 4.5.1–4.5.2). The first is `profit-record`, the rest `profit-record:<n>`.
+pub(super) fn profit_done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
+    let done = view
+        .profit
+        .as_ref()
+        .filter(|profit| profit.committed)
+        .map_or(&[][..], |profit| &profit.done[..]);
+    done.iter().enumerate().map(|(i, item)| {
+        let name = match i {
+            0 => "profit-record".to_owned(),
+            n => format!("profit-record:{}", n + 1),
+        };
+        (name, item.text.clone())
+    })
 }
 
 /// Profit mode's statement of its two sides and of Construct's pause (frame "B+ Profit
@@ -965,20 +1028,22 @@ fn record_rows_top(view: &Observation) -> Option<f32> {
     (!lines.is_empty()).then(|| rows_after_record(record + wrapped))
 }
 
-/// Draws a result list of D · Ruled headings at the rows' left (#357): its heading in
-/// the section labels' small capitals, the rule beside its items in `faction`'s
-/// colour, and each item in ink after its mark, which only an item's first line
-/// carries. The heading carries the list for the seat ([`results::Listed`]).
-fn draw_list(
+/// Draws a result list of D · Ruled headings at the rows' left: its heading in the
+/// section labels' small capitals, the rule beside its items in `faction`'s colour
+/// (solid for DONE, the faction's authored dash repeated for ON COMMIT), and each item
+/// in ink after its mark, which only an item's first line carries. The heading
+/// carries the list for the seat ([`results::Listed`]). Returns every drawn entity,
+/// for a panel that dims its lists (the execution panel's, `execution.rs`).
+pub(super) fn draw_list(
     commands: &mut Commands,
     art: &Art,
     list: &PanelList,
     faction: Faction,
     s: f32,
     o: Vec2,
-) {
+) -> Vec<Entity> {
     let (Some(heading), Some(slug)) = (list.kind.heading(), list.kind.slug()) else {
-        return;
+        return vec![];
     };
     let name = format!("results-label:{slug}");
     let label = text(
@@ -999,11 +1064,7 @@ fn draw_list(
         results::Listed {
             part: name,
             kind: list.kind,
-            items: list
-                .items
-                .iter()
-                .map(|item| item.words.replace('\n', " "))
-                .collect(),
+            items: list.said.clone(),
         },
     ));
     style(
@@ -1016,24 +1077,21 @@ fn draw_list(
         None,
     );
     let (top, bottom) = list.items_span();
-    commands.spawn((
-        UiRoot,
-        BackgroundColor(super::victory::color(faction)),
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(o.x + rx(fig::ROW_X) * s),
-            top: px(o.y + ry(top) * s),
-            width: px(rs(fig::LIST_RULE_W) * s),
-            height: px(rs(bottom - top) * s),
-            ..default()
-        },
-        GlobalZIndex(5),
-        Pickable::IGNORE,
-        Part(format!("results-rule:{slug}")),
-    ));
+    let rule = list_rule(
+        commands,
+        art,
+        list.kind,
+        faction,
+        rect(fig::ROW_X, top, fig::LIST_RULE_W, bottom - top),
+        s,
+        o,
+    );
+    commands
+        .entity(rule)
+        .insert((GlobalZIndex(5), Part(format!("results-rule:{slug}"))));
+    let mut drawn = vec![label, rule];
     let [_, _, size, height] = fig::ASSAULT_RECORD;
-    let [mx, my, mw, mh] = fig::LIST_MARK;
-    let [tx, tw] = fig::LIST_TEXT;
+    let ([mx, my, mw, mh], [tx, tw]) = list_place(list.kind);
     for item in &list.items {
         if let Some(mark) = list.kind.mark() {
             let at = rect(fig::ROW_X + mx, item.top + my, mw, mh);
@@ -1041,6 +1099,7 @@ fn draw_list(
             commands
                 .entity(mark)
                 .insert(Part(format!("results-mark:{}", item.name)));
+            drawn.push(mark);
         }
         let words = text(
             commands,
@@ -1054,7 +1113,7 @@ fn draw_list(
             o,
             5,
         );
-        // Drawn as `LIST_ITEM` broke it (`lettering`).
+        // Drawn as `list_item` broke it (`lettering`).
         commands.entity(words).insert((
             TextColor(INK),
             item.kind,
@@ -1062,6 +1121,56 @@ fn draw_list(
             TextLayout::no_wrap(),
         ));
         style(commands, words, art, false, 0., 0., Some(rs(height) * s));
+        drawn.push(words);
+    }
+    drawn
+}
+
+/// A result list's rule at `place` (reference pixels, as [`rect`] gives): solid in
+/// `faction`'s colour for DONE, or ON COMMIT's authored dash for `faction` repeated
+/// down its length at the dash's own scale (`atlas-results.vectorcraft`). The caller
+/// sets its layer and part.
+fn list_rule(
+    commands: &mut Commands,
+    art: &Art,
+    kind: LineKind,
+    faction: Faction,
+    place: [f32; 4],
+    s: f32,
+    o: Vec2,
+) -> Entity {
+    let [x, y, w, h] = place;
+    let node = Node {
+        position_type: PositionType::Absolute,
+        left: px(o.x + x * s),
+        top: px(o.y + y * s),
+        width: px(w * s),
+        height: px(h * s),
+        ..default()
+    };
+    match kind.dash(faction) {
+        Some(dash) => commands
+            .spawn((
+                UiRoot,
+                ImageNode::new(art.images[&dash].clone()).with_mode(NodeImageMode::Tiled {
+                    tile_x: false,
+                    tile_y: true,
+                    // Bevy repeats a tile of the image's pixel height × this value:
+                    // one period of the dash, 18.9 frame units, at this window's scale.
+                    stretch_value: rs(fig::DASH_PERIOD) * s / (fig::DASH_PERIOD * fig::DASH_EXPORT),
+                }),
+                node,
+                Pickable::IGNORE,
+            ))
+            .id(),
+        None => commands
+            .spawn((
+                UiRoot,
+                BackgroundColor(super::victory::color(faction)),
+                node,
+                Pickable::IGNORE,
+            ))
+            .id(),
     }
 }
 
@@ -1437,12 +1546,16 @@ pub(super) fn panel(
     }
     let column = panel_lines(view);
     for line in column.lines {
-        // An instruction is in the subtitle's quiet type; the rest of a record column
-        // not drawn as D's lists is in ink.
+        // An instruction is in the subtitle's quiet type, a rule note in grey italic;
+        // the rest of a record column not drawn as D's lists is in ink.
         let instruction = line.kind == LineKind::Instruction;
+        let note = line.kind == LineKind::RuleNote;
         let [_, _, size, height] = if instruction {
             let [_, size] = fig::ASSAULT_MAP_LINE;
             [0., 0., size, fig::SUBTITLE_LINE]
+        } else if note {
+            let [size, line] = fig::NOTE;
+            [0., 0., size, line]
         } else {
             fig::ASSAULT_RECORD
         };
@@ -1451,23 +1564,30 @@ pub(super) fn panel(
         } else {
             line.words
         };
-        let words = text(
-            commands,
-            art,
-            Prose::named(content),
-            rx(fig::ROW_X),
-            ry(line.top),
-            rs(fig::ROW_W),
-            rs(size),
-            s,
-            o,
-            5,
-        );
-        commands
-            .entity(words)
-            .insert((TextColor(if instruction { QUIET } else { INK }), line.kind));
+        let place = [rx(fig::ROW_X), ry(line.top), rs(fig::ROW_W), rs(size)];
+        let words = if note {
+            // Every run of a note, its emblems' neighbours included, in grey italic.
+            styled(
+                commands,
+                art,
+                Prose::named(content),
+                &art.italic,
+                QUIET,
+                place,
+                s,
+                o,
+                5,
+            )
+        } else {
+            let [x, y, w, size] = place;
+            text(commands, art, Prose::named(content), x, y, w, size, s, o, 5)
+        };
+        commands.entity(words).insert((
+            TextColor(if instruction || note { QUIET } else { INK }),
+            line.kind,
+        ));
         if !instruction {
-            // Drawn as `RECORD` broke it (`lettering`).
+            // Drawn as `RECORD` or `NOTE` broke it (`lettering`).
             commands.entity(words).insert(TextLayout::no_wrap());
         }
         style(commands, words, art, false, 0., 0., Some(rs(height) * s));
@@ -2446,7 +2566,7 @@ pub(super) fn draw(
     } else if super::execution::held(&view) == Some(option.as_str()) {
         None
     } else {
-        super::execution::row(&option)
+        super::execution::row(&view, &option)
     };
     if !tabs && let Some([x, y, w, h]) = row {
         let plate = picture(
@@ -2606,6 +2726,7 @@ pub(super) fn draw(
     spawned.push((separator, "briefing-separator".into()));
     y += fig::SEPARATOR + fig::GAP;
     let mut seen = [false; 4];
+    let faction = if choosing { view.owner } else { Faction::M26 };
     for entry in &briefing.entries {
         let label = words(
             &mut commands,
@@ -2618,8 +2739,68 @@ pub(super) fn draw(
             true,
             fig::CAPS_SPACING,
         );
-        spawned.push((label, format!("briefing-label:{}", entry.label)));
         y += fig::ENTRY_VALUE_TOP;
+        if let Some(kind) = entry.kind {
+            // A result list (spec #353): its rule at the column's left, beside the
+            // plate's faction bar, and each item after its mark.
+            let slug = kind.slug().unwrap_or_default();
+            let name = format!("briefing-results-label:{slug}");
+            commands.entity(label).insert(results::Listed {
+                part: name.clone(),
+                kind,
+                items: entry.items.clone(),
+            });
+            spawned.push((label, name));
+            let top = y;
+            let [mx, my, mw, mh] = fig::TAG_COMMIT_MARK;
+            let [tx, tw] = fig::TAG_COMMIT_TEXT;
+            for (i, item) in entry.items.iter().enumerate() {
+                let n = i + 1;
+                if let Some(mark) = kind.mark() {
+                    let mark = picture(
+                        &mut commands,
+                        &art,
+                        mark,
+                        rect(left_x + mx, y + my, mw, mh),
+                        s,
+                        o,
+                        6,
+                    );
+                    layers::onto(&mut commands, layer, mark, 6);
+                    spawned.push((mark, format!("briefing-results-mark:{n}")));
+                }
+                let lines = TAG_ITEM.lines(item, &seen);
+                let p = at(left_x + tx, y);
+                let value = run(
+                    &mut commands,
+                    &art,
+                    &lines.join("\n"),
+                    &mut seen,
+                    [p.x, p.y, rs(tw) * s],
+                    rs(fig::VALUE_TEXT_SIZE) * s,
+                    rs(fig::VALUE_LINE) * s,
+                    6,
+                );
+                commands.entity(value).insert(kind);
+                layers::onto(&mut commands, layer, value, 6);
+                spawned.push((value, format!("briefing-result:{n}")));
+                y += fig::VALUE_LINE * lines.len() as f32;
+            }
+            let rule = list_rule(
+                &mut commands,
+                &art,
+                kind,
+                faction,
+                rect(left_x, top, fig::LIST_RULE_W, y - top),
+                s,
+                o,
+            );
+            layers::onto(&mut commands, layer, rule, 6);
+            spawned.push((rule, format!("briefing-results-rule:{slug}")));
+            y += fig::GAP;
+            continue;
+        }
+        spawned.push((label, format!("briefing-label:{}", entry.label)));
         if !entry.text.is_empty() {
             let lines = VALUES.lines(&entry.text, &seen);
             let p = at(left_x, y);
@@ -2648,19 +2829,24 @@ pub(super) fn draw(
     if briefing.rules.is_empty() {
         y += fig::PAD[2] - fig::GAP;
     } else {
+        // The rules line is the tag's rule note, in grey Lato Italic (spec #353).
         let lines = RULES.lines(&briefing.rules, &[false; 4]);
-        let rules = words(
+        let p = at(left_x, y);
+        let rules = styled(
             &mut commands,
-            &lines.join("\n"),
-            left_x,
-            y,
-            width,
-            fig::RULES_SIZE,
+            &art,
+            Prose::named(lines.join("\n")),
+            &art.italic,
             QUIET,
-            false,
-            0.,
+            [p.x, p.y, rs(width) * s, rs(fig::RULES_SIZE) * s],
+            1.,
+            Vec2::ZERO,
+            6,
         );
+        layers::onto(&mut commands, layer, rules, 6);
         commands.entity(rules).insert((
+            Tag,
+            results::LineKind::RuleNote,
             LineHeight::Px(rs(fig::RULES_LINE) * s),
             TextLayout::no_wrap(),
         ));
@@ -2668,7 +2854,6 @@ pub(super) fn draw(
         y += fig::RULES_LINE * lines.len() as f32 + fig::PAD[2];
     }
     let height = y - fig::PANEL[1];
-    let faction = if choosing { view.owner } else { Faction::M26 };
     let plate = picture(
         &mut commands,
         &art,
@@ -3491,10 +3676,12 @@ mod tests {
             near(list.items[0].top, 1116.6);
             near(list.items[1].top, 1165.6);
             near(first_row(&view), 1257.8);
-            // One effect per item: no item is broken across lines or doubled up.
+            // One paid space per item (corrections item 12), each drawn on one line
+            // with no doubled punctuation.
             for item in &list.items {
                 assert!(!item.words.contains('\n') && !item.words.contains(".."));
             }
+            assert_eq!(list.said, [placed(paid[0].1), placed(paid[1].1)]);
         }
     }
 
@@ -3561,10 +3748,9 @@ mod tests {
         near(at("parts", "choice-commit")[1], fig::COMMIT[1]);
     }
 
-    /// #357: once Profit is committed, its record is the last DONE item, after the
-    /// paid spaces (card 20, Las Villas paid, Profit places Cash in Havana).
-    #[test]
-    fn committed_profit_is_the_last_done_item() {
+    /// Card 20's Syndicate decision after the played Havana tie and The Twelve's
+    /// split return (#349), with `then` decided.
+    fn card_20(then: &[&str]) -> Game {
         let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
         for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
             .iter()
@@ -3573,14 +3759,25 @@ mod tests {
                 "event:shaded",
                 "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
                 "syndicate:construct-profit",
-                "construct:las-villas:place",
-                "profit",
-                "profit:place:havana:syndicate:underground",
-                "profit:commit",
             ])
+            .chain(then.iter().copied())
         {
             decide(&mut game, action);
         }
+        game
+    }
+
+    /// #357, and #358 after #357's review: once Profit is committed, each item it did
+    /// is its own DONE item after the paid spaces, in the authority's words (card 20,
+    /// Las Villas paid, then Profit places Cash in Havana, or closes two Casinos).
+    #[test]
+    fn committed_profit_is_the_last_done_item() {
+        let game = card_20(&[
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+            "profit:commit",
+        ]);
         let text = panel_lines(&game.observe());
         let [list] = text.lists.as_slice() else {
             panic!("one list: {:?}", text.lists)
@@ -3605,6 +3802,236 @@ mod tests {
                         .to_owned()
                 ),
             ]
+        );
+
+        let game = card_20(&[
+            "construct:las-villas:place",
+            "profit",
+            "profit:side:close",
+            "profit:close:la-habana:casino:1",
+            "profit:close:havana:casino:1",
+            "profit:commit",
+        ]);
+        let text = panel_lines(&game.observe());
+        let [list] = text.lists.as_slice() else {
+            panic!("one list: {:?}", text.lists)
+        };
+        assert_eq!(
+            list.items
+                .iter()
+                .map(|i| i.name.as_str())
+                .zip(&list.said)
+                .map(|(name, said)| (name, said.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    "construct-record:las-villas",
+                    "Las Villas · paid 5 Resources · placed 1 closed Casino"
+                ),
+                ("profit-record", "Profit · La Habana: 1 open Casino closed"),
+                ("profit-record:2", "Profit · Havana: 1 open Casino closed"),
+            ]
+        );
+    }
+
+    /// #358, D · Ruled headings in Profit mode, at the #349 photographs' position
+    /// (Santiago de Cuba and Pinar del Río paid, Havana's Syndicate Guerrilla selected
+    /// on the Place Cash side): the instruction, DONE with the paid spaces, ON COMMIT
+    /// with the selection's outcome, then the rule note in grey italic, and the rows
+    /// 43.2 frame units (16 reference px) below it. The tops are the frame "AC-B panel
+    /// · Profit mode, ON COMMIT (#358)", D's panel 2: the map line at 1013.6, DONE at
+    /// 1077.2, ON COMMIT at 1236.2, its items at 1275.6 and 1324.6, the note at 1395.2
+    /// on two 45-unit lines, the first row at 1528.4.
+    #[test]
+    fn profit_mode_lists_done_then_on_commit_then_the_rule_note() {
+        let lines = |text: &PanelText| -> Vec<(String, LineKind, String)> {
+            text.lines
+                .iter()
+                .take(1)
+                .chain(text.lists.iter().flat_map(|l| &l.items))
+                .chain(text.lines.iter().skip(1))
+                .map(|l| (l.name.clone(), l.kind, l.words.replace('\n', " ")))
+                .collect()
+        };
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.05, "{a} is not {b}");
+        let placed = |name: &str| format!("{name} · paid 5 Resources · placed 1 closed Casino");
+        let mut game = card_20(&[
+            "construct:santiago:place",
+            "construct:pinar-del-rio:place",
+            "profit",
+        ]);
+        // Nothing selected yet: no ON COMMIT list, and the selection's note first.
+        let text = panel_lines(&game.observe());
+        assert_eq!(
+            text.lists.iter().map(|l| l.kind).collect::<Vec<_>>(),
+            [LineKind::DoneResult]
+        );
+        assert_eq!(
+            text.lines
+                .iter()
+                .map(|l| (l.name.as_str(), l.kind))
+                .collect::<Vec<_>>(),
+            [
+                ("profit-map-line", LineKind::Instruction),
+                ("profit-unselected", LineKind::RuleNote),
+                ("profit-sides", LineKind::RuleNote),
+            ]
+        );
+        decide(&mut game, "profit:place:havana:syndicate:underground");
+        let view = game.observe();
+        let text = panel_lines(&view);
+        assert_eq!(
+            lines(&text),
+            [
+                (
+                    "profit-map-line".to_owned(),
+                    LineKind::Instruction,
+                    "Profit mode · choose on the map · Place Cash".to_owned()
+                ),
+                (
+                    "construct-record:santiago".to_owned(),
+                    LineKind::DoneResult,
+                    placed("Santiago de Cuba")
+                ),
+                (
+                    "construct-record:pinar-del-rio".to_owned(),
+                    LineKind::DoneResult,
+                    placed("Pinar del Río")
+                ),
+                (
+                    "profit-outcome:1".to_owned(),
+                    LineKind::OnCommitResult,
+                    "Syndicate holds 1 Cash in Havana".to_owned()
+                ),
+                (
+                    "profit-outcome:2".to_owned(),
+                    LineKind::OnCommitResult,
+                    "Cash Available 4 → 3".to_owned()
+                ),
+                (
+                    "profit-sides".to_owned(),
+                    LineKind::RuleNote,
+                    PROFIT_SIDES.to_owned()
+                ),
+            ]
+        );
+        let [done, commit] = text.lists.as_slice() else {
+            panic!("two lists: {:?}", text.lists)
+        };
+        assert_eq!(
+            (done.kind, commit.kind),
+            (LineKind::DoneResult, LineKind::OnCommitResult)
+        );
+        near(text.lines[0].top, 1013.6);
+        near(done.top, 1077.2);
+        near(done.items[0].top, 1116.6);
+        near(commit.top, 1236.2);
+        near(commit.items[0].top, 1275.6);
+        near(commit.items[1].top, 1324.6);
+        let note = &text.lines[1];
+        near(note.top, 1395.2);
+        assert_eq!(note.words.lines().count(), 2, "{:?}", note.words);
+        let first_row = panel_rows(&view).next().unwrap();
+        assert_eq!(first_row.0.action(), "profit:side:place");
+        near(first_row.1, 1528.4);
+        // The seat's items are the authority's, whatever the drawn breaks.
+        assert_eq!(
+            commit.said,
+            ["Syndicate holds 1 Cash in Havana", "Cash Available 4 → 3"]
+        );
+    }
+
+    /// The briefing's ON COMMIT constants are the layout record's: the frame
+    /// "Briefing · Profit Close, ON COMMIT (#358)", translated to the tag's place.
+    #[test]
+    fn the_briefing_list_constants_are_the_layout_record_s() {
+        let record: serde_json::Value = serde_json::from_str(include_str!(
+            "../../art/atlas/atlas-action-choice.layout.json"
+        ))
+        .unwrap();
+        let tag = &record["profit_briefing"];
+        let at = |group: &str, part: &str| -> [f32; 4] {
+            let r = tag[group][part]
+                .as_array()
+                .unwrap_or_else(|| panic!("{group} {part}"));
+            std::array::from_fn(|i| r[i].as_f64().unwrap() as f32)
+        };
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.05, "{a} is not {b}");
+        let left = fig::PANEL[0] - fig::TAG_GAP - fig::TAG_W + fig::PAD[3];
+        let [x, label, ..] = at("text", "briefing-results-label:on-commit");
+        near(x, left);
+        let first = label + fig::ENTRY_VALUE_TOP;
+        let pitch = tag["item_line"].as_f64().unwrap() as f32;
+        near(pitch, fig::VALUE_LINE);
+        let [mx, my, mw, mh] = fig::TAG_COMMIT_MARK;
+        let [tx, tw] = fig::TAG_COMMIT_TEXT;
+        for n in 1..=6 {
+            let item = first + pitch * (n - 1) as f32;
+            let [x, y, w, _] = at("text", &format!("briefing-result:{n}"));
+            near(x, left + tx);
+            near(y, item);
+            near(w, tw);
+            let [x, y, w, h] = at("parts", &format!("briefing-results-mark:{n}"));
+            near(x, left + mx);
+            near(y, item + my);
+            near(w, mw);
+            near(h, mh);
+        }
+        let [x, y, w, h] = at("parts", "briefing-results-rule:on-commit");
+        near(x, left);
+        near(y, first);
+        near(w, fig::LIST_RULE_W);
+        near(h, 6. * pitch);
+    }
+
+    /// The Profit-mode constants are the layout record's: the frame "AC-B panel ·
+    /// Profit mode, ON COMMIT (#358)".
+    #[test]
+    fn the_profit_mode_constants_are_the_layout_record_s() {
+        let record: serde_json::Value = serde_json::from_str(include_str!(
+            "../../art/atlas/atlas-action-choice.layout.json"
+        ))
+        .unwrap();
+        let profit = &record["profit"];
+        let at = |group: &str, part: &str| -> [f32; 4] {
+            let r = profit[group][part]
+                .as_array()
+                .unwrap_or_else(|| panic!("{group} {part}"));
+            std::array::from_fn(|i| r[i].as_f64().unwrap() as f32)
+        };
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.05, "{a} is not {b}");
+        let [x, heading, ..] = at("text", "results-label:on-commit");
+        near(x, fig::ROW_X);
+        let first = heading + fig::LIST_ITEMS;
+        let pitch = fig::ASSAULT_RECORD[1];
+        for i in 0..2 {
+            let item = first + pitch * i as f32;
+            let name = format!("profit-outcome:{}", i + 1);
+            let [x, y, w, _] = at("text", &name);
+            let [tx, tw] = fig::COMMIT_TEXT;
+            near(x, fig::ROW_X + tx);
+            near(y, item);
+            near(w, tw);
+            let [x, y, w, h] = at("parts", &format!("results-mark:{name}"));
+            let [mx, my, mw, mh] = fig::COMMIT_MARK;
+            near(x, fig::ROW_X + mx);
+            near(y, item + my);
+            near(w, mw);
+            near(h, mh);
+        }
+        let [x, y, w, h] = at("parts", "results-rule:on-commit");
+        near(x, fig::ROW_X);
+        near(y, first);
+        near(w, fig::LIST_RULE_W);
+        near(h, 2. * pitch);
+        let [x, note, w, h] = at("text", "profit-sides");
+        near(x, fig::ROW_X);
+        near(note, first + 2. * pitch + fig::NOTE_GAP);
+        near(w, fig::ROW_W);
+        near(h, 2. * fig::NOTE[1]);
+        near(
+            at("parts", "option:profit:side:place")[1],
+            note + h + fig::ROWS_GAP,
         );
     }
 

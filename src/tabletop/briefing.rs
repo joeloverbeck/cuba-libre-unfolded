@@ -8,20 +8,27 @@
 //! no province and compute no space's result, which the map popover previews (#72).
 //! Pass keeps its exact numbers, from the rules authority's preview, since it involves
 //! no space. Current Resources come from the observation; the wording only places them.
+use super::results::LineKind;
 use crate::game::CARD_17_UNSHADED;
 use crate::{
-    CARD_17_SHADED, Choice, Faction, Flip, KidnapStakes, Observation, Preview, TERROR_COST,
-    resources,
+    CARD_17_SHADED, Choice, Faction, Flip, KidnapStakes, Observation, Preview, ResultItem,
+    TERROR_COST, resources,
 };
 
 /// One labelled entry: PURPOSE, COST, STEPS, RESULT, STATUS or NEXT, or a step's
-/// preview entry (#84). `chips` are in-task remedies, drawn as HF-A remedy chips.
+/// preview entry (#84). `chips` are in-task remedies, drawn as HF-A remedy chips. A
+/// result list (spec #353) has its kind, its heading as the label and the rules
+/// authority's `items`, drawn as D · Ruled headings' list, and no text.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(super) struct Entry {
     pub label: String,
     pub text: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub chips: Vec<String>,
+    #[serde(rename = "line_kind", skip_serializing_if = "Option::is_none")]
+    pub kind: Option<LineKind>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<String>,
 }
 
 /// A briefing's content. `option` is the choice id without its revision, such as
@@ -40,6 +47,17 @@ pub(super) fn entry(label: impl Into<String>, text: impl Into<String>) -> Entry 
         label: label.into(),
         text: text.into(),
         chips: vec![],
+        kind: None,
+        items: vec![],
+    }
+}
+
+/// A result list of `kind` under its heading, of the authority's `items`.
+pub(super) fn list(kind: LineKind, items: &[ResultItem]) -> Entry {
+    Entry {
+        kind: Some(kind),
+        items: items.iter().map(|item| item.text.clone()).collect(),
+        ..entry(kind.heading().unwrap_or_default(), "")
     }
 }
 
@@ -377,7 +395,14 @@ pub(super) fn activation_lines(view: &Observation, flips: &[Flip]) -> String {
 /// Eligibility for the next card.
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
-    let mut entries = vec![entry("RESULT", &choice.explanation)];
+    // Where the authority states the commit as items (Profit's commit), they are an
+    // ON COMMIT list and its notes the rules line; otherwise the explanation is the
+    // RESULT.
+    let mut entries = vec![if choice.on_commit.is_empty() {
+        entry("RESULT", &choice.explanation)
+    } else {
+        list(LineKind::OnCommitResult, &choice.on_commit)
+    }];
     if let Some(adjusted) = choice
         .preview
         .as_ref()
@@ -399,7 +424,7 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
             "R 2.3.4, 3.3.5"
         },
         entries,
-        rules: String::new(),
+        rules: choice.rule_notes.join(" "),
     })
 }
 
@@ -671,12 +696,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 /// A Kidnap roll's possible proceeds as a range of Resources, such as "1–6 Resources"
 /// or "0 Resources" once Government has none.
 pub(super) fn proceeds(stakes: &KidnapStakes) -> String {
-    match (stakes.proceeds.first(), stakes.proceeds.last()) {
-        (Some(low), Some(high)) if low != high => format!("{low}–{high} Resources"),
-        (Some(1), _) => "1 Resource".into(),
-        (Some(n), _) => format!("{n} Resources"),
-        _ => "nothing".into(),
-    }
+    stakes.range()
 }
 
 #[cfg(test)]
@@ -959,6 +979,103 @@ mod tests {
             }
         }
         out
+    }
+
+    /// #358: the briefings of Profit · Place N Cash and Profit · Close N Casinos (+X)
+    /// list each effect as an ON COMMIT item where RESULT stood, "Profit is then used
+    /// …" last, with no "At once:" and no doubled punctuation. The position is the
+    /// #349 photographs' (Santiago de Cuba and Pinar del Río paid); the photographed
+    /// Close briefing read "At once: Syndicate Resources 6 → 15 · open Casinos 3 → 0 ·
+    /// Pinar del Río: Control → none · La Habana: Control → none · margin -24 →
+    /// -15.. Profit is then used …". A Profit committed before any payment adds the
+    /// rule note on what Construct still owes, as the briefing's rules line.
+    #[test]
+    fn profit_s_commit_briefings_list_each_effect_on_commit() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        let decide = |game: &mut Game, action: &str| {
+            let view = game.observe();
+            let id = format!("{}:{action}", view.revision);
+            let owner = (view.choices.iter().find(|c| c.id == id)).map_or(view.owner, |c| c.owner);
+            game.submit(owner, view.revision, &id)
+                .unwrap_or_else(|e| panic!("{id}: {e}"));
+        };
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS.iter().chain(&[
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "syndicate:construct-profit",
+        ]) {
+            decide(&mut game, action);
+        }
+        let mut early = game.clone();
+        for action in [
+            "construct:santiago:place",
+            "construct:pinar-del-rio:place",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+        ] {
+            decide(&mut game, action);
+        }
+        let used = "Profit is then used for this action (R 4.1, 4.5.1)";
+        let on_commit = |view: &Observation| {
+            let briefing = content(view, "profit:commit").unwrap();
+            let [entry] = briefing.entries.as_slice() else {
+                panic!("{:?}", briefing.entries)
+            };
+            assert_eq!(entry.label, "ON COMMIT");
+            assert_eq!(entry.kind, Some(LineKind::OnCommitResult));
+            assert_eq!(entry.text, "");
+            for item in &entry.items {
+                assert!(!item.contains("..") && !item.contains("At once"), "{item}");
+                assert!(item.starts_with(char::is_uppercase), "{item}");
+            }
+            (briefing.title, entry.items.clone(), briefing.rules)
+        };
+        assert_eq!(
+            on_commit(&game.observe()),
+            (
+                "Profit · Place 1 Cash".to_owned(),
+                vec![
+                    "Syndicate holds 1 Cash in Havana".to_owned(),
+                    "Cash Available 4 → 3".to_owned(),
+                    used.to_owned()
+                ],
+                String::new()
+            )
+        );
+        for action in [
+            "profit:side:close",
+            "profit:close:la-habana:casino:1",
+            "profit:close:pinar-del-rio:casino:1",
+            "profit:close:havana:casino:1",
+        ] {
+            decide(&mut game, action);
+        }
+        assert_eq!(
+            on_commit(&game.observe()),
+            (
+                "Profit · Close 3 Casinos (+9)".to_owned(),
+                [
+                    "Syndicate Resources 6 → 15",
+                    "Open Casinos 3 → 0",
+                    "Pinar del Río: Syndicate Control → none",
+                    "La Habana: Syndicate Control → none",
+                    "Syndicate margin -24 → -15",
+                    used,
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+                String::new()
+            )
+        );
+        // Committed before any payment, the commit notes what Construct still owes.
+        for action in ["profit", "profit:place:havana:syndicate:underground"] {
+            decide(&mut early, action);
+        }
+        let (_, _, rules) = on_commit(&early.observe());
+        assert_eq!(
+            rules,
+            "Construct must then pay for a space before Finish (R 4.1)."
+        );
     }
 
     /// #353 finding 4: in both Construct briefings on card 20, "Government- or" ended
