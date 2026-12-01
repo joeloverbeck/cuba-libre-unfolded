@@ -795,7 +795,8 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
 
     // The Place commit's briefing, pinned: its effects and then that Profit is used.
     let used = "Profit is then used for this action (R 4.1, 4.5.1)";
-    let at = revision_of(&panel);
+    // The captures above ran frames: a hover dwell may have started, so settle first.
+    let at = revision_of(&app.settle());
     let pinned = activated(&mut app, "option:profit:commit", at);
     let briefing = |view: &Value| -> Vec<String> {
         view["table"]["result_lists"]
