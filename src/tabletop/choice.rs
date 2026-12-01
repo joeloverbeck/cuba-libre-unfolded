@@ -4453,7 +4453,7 @@ mod tests {
             })
             .collect();
         let told = format!(
-            "Choosing it commits nothing yet. Resolving it then flips {}, ends card 17 with 26July and Directorio Ineligible and Government and Syndicate Eligible for card 18 (R 2.3.7) and keeps 26July Ineligible through card 18, Pact of Caracas (the card's text).",
+            "Choosing it commits nothing yet. Resolving it then flips {}; ends card 17 with Government and Syndicate Eligible for card 18 (took no Operation or Event), 26July Ineligible (executed Terror) and Directorio Ineligible (executed the Event) (R 2.3.7); and keeps 26July Ineligible through card 18, Pact of Caracas (the card's text).",
             match flips.as_slice() {
                 [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
                 _ => flips.join(""),

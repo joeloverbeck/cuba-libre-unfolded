@@ -229,11 +229,12 @@ impl Game {
     /// What resolving card 17's shaded Event will commit, told when choosing it, in
     /// one sentence that keeps every fact of `resolve`'s list (cleanup R3): the
     /// flips by space, each faction's Eligibility for card 18 (R 2.3.7) and the
-    /// card's restriction. "Choosing it commits nothing yet. Resolving it then flips
-    /// 1 Underground 26July Guerrilla in Santiago de Cuba and 1 in Oriente, ends card
-    /// 17 with 26July and Directorio Ineligible and Government and Syndicate Eligible
-    /// for card 18 (R 2.3.7), and keeps 26July Ineligible through card 18, Pact of
-    /// Caracas (the card's text)."
+    /// card's restriction, each faction with its reason. "Choosing it commits nothing
+    /// yet. Resolving it then flips 1 Underground 26July Guerrilla in Santiago de Cuba
+    /// and 1 in Oriente; ends card 17 with Government and Syndicate Eligible for card
+    /// 18 (took no Operation or Event), 26July Ineligible (executed Terror) and
+    /// Directorio Ineligible (executed the Event) (R 2.3.7); and keeps 26July
+    /// Ineligible through card 18, Pact of Caracas (the card's text)."
     fn shaded_resolve_note(&self, opened: &Game, resolve: &Choice) -> String {
         let Some(preview) = &resolve.preview else {
             return "Choosing it commits nothing yet.".into();
@@ -256,18 +257,36 @@ impl Game {
             then.push(format!("flips {}", either_and(&flips)));
         }
         if let Some(next) = preview.next_card {
-            let named = |eligible: bool| -> Vec<String> {
-                next.iter()
-                    .filter(|r| r.eligible == eligible)
-                    .map(|r| r.faction.name().to_owned())
-                    .collect()
-            };
+            // Factions grouped by status and reason, in the order first met: "Government
+            // and Syndicate Eligible for card 18 (took no Operation or Event)".
+            let mut groups: Vec<(bool, &str, Vec<String>)> = vec![];
+            for r in &next {
+                let reason = r.reason.text();
+                match groups
+                    .iter_mut()
+                    .find(|(eligible, why, _)| *eligible == r.eligible && *why == reason)
+                {
+                    Some((_, _, names)) => names.push(r.faction.name().to_owned()),
+                    None => groups.push((r.eligible, reason, vec![r.faction.name().to_owned()])),
+                }
+            }
+            let said: Vec<String> = groups
+                .iter()
+                .enumerate()
+                .map(|(i, (eligible, why, names))| {
+                    let status = if *eligible { "Eligible" } else { "Ineligible" };
+                    let card = if i == 0 {
+                        format!(" for card {}", self.draw_deck[0])
+                    } else {
+                        String::new()
+                    };
+                    format!("{} {status}{card} ({why})", either_and(names))
+                })
+                .collect();
             then.push(format!(
-                "ends card {} with {} Ineligible and {} Eligible for card {} (R 2.3.7)",
+                "ends card {} with {} (R 2.3.7)",
                 self.current_card,
-                either_and(&named(false)),
-                either_and(&named(true)),
-                self.draw_deck[0]
+                either_and(&said)
             ));
         }
         let mut resolved = opened.clone();
@@ -284,10 +303,13 @@ impl Game {
         if then.is_empty() {
             return "Choosing it commits nothing yet.".into();
         }
-        format!(
-            "Choosing it commits nothing yet. Resolving it then {}.",
-            either_and(&then)
-        )
+        // Its clauses hold commas of their own, so semicolons part them.
+        let joined = match then.as_slice() {
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{}; and {last}", rest.join("; ")),
+            [] => String::new(),
+        };
+        format!("Choosing it commits nothing yet. Resolving it then {joined}.")
     }
 
     /// The rule notes that follow a commit's ON COMMIT list (spec #353), for the
