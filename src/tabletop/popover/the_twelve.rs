@@ -36,9 +36,9 @@ pub(super) struct Quantities {
     pub tied_with: Vec<String>,
     pub groups: Vec<GroupRow>,
     pub selected: u8,
-    /// What committing the complete mix does, the authority's ON COMMIT items (spec
-    /// #353), and what stays, a rule note; none while the selection is incomplete.
-    pub on_commit: Vec<String>,
+    /// What stays once the complete mix is removed, a rule note; none while the
+    /// selection is incomplete. What committing it does is the row's ON COMMIT lines
+    /// ([`on_commit_lines`]).
     pub stays: Option<String>,
 }
 
@@ -55,6 +55,26 @@ pub(super) struct GroupRow {
     pub plus: Option<String>,
 }
 
+/// The chosen mix's ON COMMIT lines, as `OnCommit` made them for the row's commit
+/// (spec #353): what the card draws under ON COMMIT, whole and in order. None while
+/// the selection is incomplete.
+fn on_commit_lines(card: &Card) -> Vec<&Line> {
+    card.rows.first().map_or(vec![], |row| {
+        row.lines
+            .iter()
+            .filter(|(kind, _)| kind.is_on_commit())
+            .collect()
+    })
+}
+
+/// The words of [`on_commit_lines`].
+fn on_commit_words(card: &Card) -> Vec<String> {
+    on_commit_lines(card)
+        .into_iter()
+        .map(|(_, words)| words.clone())
+        .collect()
+}
+
 /// The card's height: the frame's with two groups, one row's pitch more for each
 /// further group or less for a single group, and one line's height for each line a
 /// wrapped sentence adds.
@@ -62,7 +82,7 @@ pub(super) fn height(card: &Card) -> f32 {
     let Some(quantities) = &card.twelve else {
         return HEIGHT;
     };
-    let wraps = Wraps::of(quantities);
+    let wraps = Wraps::of(quantities, &on_commit_words(card));
     HEIGHT + ROW_PITCH * (quantities.groups.len() as f32 - 2.) + wraps.count + wraps.result()
 }
 
@@ -133,11 +153,11 @@ struct Wraps {
 }
 
 impl Wraps {
-    fn of(quantities: &Quantities) -> Self {
+    fn of(quantities: &Quantities, on_commit: &[String]) -> Self {
         let count = 22. * (lines(&count_words(quantities), COUNT).len() as f32 - 1.);
         let mut y = 0.;
         let mut items = vec![];
-        for (drawn, _) in item_lines(&quantities.on_commit) {
+        for (drawn, _) in item_lines(on_commit) {
             items.push(y);
             y += RESULT_LINE * drawn.len() as f32 + ITEM_GAP;
         }
@@ -359,7 +379,6 @@ pub(super) fn content(
             tied_with,
             groups,
             selected: total,
-            on_commit: previewed.map_or(vec![], |c| OnCommit::of(c).texts()),
             stays,
         }),
     })
@@ -611,7 +630,7 @@ pub(super) fn draw(
     // The frame's one-unit ink outer rule, then its paper inside it.
     let rule = l.solid(body, [0., 0., WIDTH, full], "twelve-paper", INK);
     l.solid(rule, [1., 1., WIDTH - 2., full - 2.], "", PAPER);
-    let wraps = Wraps::of(quantities);
+    let wraps = Wraps::of(quantities, &on_commit_words(card));
     let band = l.solid(body, [0., 0., WIDTH, 47.], "twelve-heading", INK);
     l.text(
         band,
@@ -751,11 +770,11 @@ pub(super) fn draw(
         (Some(stays), true) => {
             // D · Ruled headings (#362): ON COMMIT where design A wrote IF YOU REMOVE,
             // the authority's items beside 26July's dashed rule, then what stays.
-            let kind = card.rows[0]
-                .lines
-                .iter()
+            let lines = on_commit_lines(card);
+            let items = on_commit_words(card);
+            let kind = lines
+                .first()
                 .map(|(kind, _)| *kind)
-                .find(|kind| kind.is_on_commit())
                 .expect("a chosen mix lists its commit's ON COMMIT items");
             let label = l.text(
                 middle,
@@ -767,7 +786,7 @@ pub(super) fn draw(
             l.commands.entity(label).insert(results::Listed {
                 part: "popover-results-label:on-commit".into(),
                 kind,
-                items: quantities.on_commit.clone(),
+                items: items.clone(),
             });
             let owner = card.rows[0].owner;
             let rule = l.node(
@@ -784,8 +803,8 @@ pub(super) fn draw(
                     stretch_value: tile,
                 });
             l.commands.entity(rule).insert(image);
-            let drawn = item_lines(&quantities.on_commit);
-            for (n, (item, top)) in quantities.on_commit.iter().zip(&wraps.items).enumerate() {
+            let drawn = item_lines(&items);
+            for (n, (item, top)) in items.iter().zip(&wraps.items).enumerate() {
                 let [x, dy, size] = MARK;
                 let mark = l.node(
                     body,
@@ -976,7 +995,7 @@ mod tests {
             .and_then(|c| c.preview.as_ref())
             .unwrap();
         let items: Vec<String> = preview.on_commit.iter().map(|i| i.text.clone()).collect();
-        assert_eq!(full.on_commit, items);
+        assert_eq!(on_commit_words(&card), items);
         assert!(
             items.contains(&"Matanzas: none → Syndicate Control".to_owned()),
             "{items:?}"

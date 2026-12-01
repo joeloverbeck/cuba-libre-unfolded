@@ -46,8 +46,12 @@ impl serde::Serialize for LineKind {
 
 /// An offered commit's ON COMMIT list: the rules authority's `Preview::on_commit` for
 /// that commit (`Choice::on_commit`), whole and in order. It is the only source of ON
-/// COMMIT lines, so no surface can list anything else under that heading, split one
-/// commit's list or merge two (foundation 2; spec #353).
+/// COMMIT lines, so no line under that heading holds words other than an offered
+/// commit's own item (foundation 2; spec #353). The type does not stop a surface
+/// from dropping, repeating or reordering lines it was given: the tests
+/// `every_drawn_on_commit_list_is_its_offered_commit_s_own` and
+/// `every_on_commit_item_happens_and_every_listed_kind_of_change_is_listed` hold
+/// that each list is drawn whole, in order, and states what its commit makes.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct OnCommit<'a> {
     choice: &'a Choice,
@@ -70,11 +74,6 @@ impl<'a> OnCommit<'a> {
             .on_commit()
             .iter()
             .map(|item| (LineKind::OnCommitResult(Offered(())), item.text.clone()))
-    }
-
-    /// The items' words, in order.
-    pub(super) fn texts(self) -> Vec<String> {
-        self.lines().map(|(_, text)| text).collect()
     }
 }
 
