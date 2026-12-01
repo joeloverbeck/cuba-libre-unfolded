@@ -45,10 +45,11 @@ fn ready_for_event(app: &mut Native, retain_base: bool) {
     app.choose("end-terror");
 }
 
-pub(super) fn choose_rally_option(app: &mut Native, action: &str) {
+/// Pins `action`'s row and commits it; returns the reply of the last settle (#314).
+pub(super) fn choose_rally_option(app: &mut Native, action: &str) -> Value {
     let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
     app.activate(&format!("option:{action}"), revision);
-    app.choose(action);
+    app.choose(action)
 }
 
 /// 26July's funded Terror in Santiago and Oriente with Kidnap, which hands Directorio
@@ -106,8 +107,7 @@ fn native_shaded_panel_previews_multiple_spaces_and_no_flips() {
             app.choose("done-removal");
         }
         app.choose("end-terror");
-        choose_rally_option(&mut app, "event:shaded");
-        let shown = app.observe();
+        let shown = choose_rally_option(&mut app, "event:shaded");
         // #360: what resolving flips is an ON COMMIT list under the subtitle, one
         // space per item; with nothing left to flip, a rule note says so.
         let lists = &shown["table"]["result_lists"];
@@ -130,6 +130,14 @@ fn native_shaded_panel_previews_multiple_spaces_and_no_flips() {
                     ],
                 }])
             );
+            // The pending panel matches its frame, "AC-B panel · Card 17's shaded
+            // Event pending, ON COMMIT (0577 review)", within 2 px.
+            let bounds = super::syndicate_card_20::matches_layout(&shown, "pending_event");
+            std::fs::write(
+                app.root.join("pending-event-bounds.json"),
+                serde_json::to_vec_pretty(&bounds).unwrap(),
+            )
+            .unwrap();
             choice_part(&shown, "shaded-activation:2")
         };
         let subtitle = choice_part(&shown, "choice-subtitle");

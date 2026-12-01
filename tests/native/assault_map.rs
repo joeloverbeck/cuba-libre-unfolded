@@ -622,6 +622,14 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     //    under DONE, then lists what Finish records under ON COMMIT (#360).
     let finish = pin(&mut app, "end-assault");
     assert_briefing_lines_fit(&finish);
+    // The tag matches its frame, "Briefing · Finish Assault, DONE then ON COMMIT (0577
+    // review)", within 2 px: DONE, then ON COMMIT, then the rules line.
+    let bounds = super::syndicate_card_20::matches_layout(&finish, "finish_briefing");
+    fs::write(
+        app.root.join("finish-briefing-bounds.json"),
+        serde_json::to_vec_pretty(&bounds).unwrap(),
+    )
+    .unwrap();
     let lists = &finish["table"]["result_lists"];
     let briefing_list = |slug: &str| {
         lists
