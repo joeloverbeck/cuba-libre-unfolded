@@ -426,14 +426,19 @@ impl SeatGame for Table {
             markers
         };
         let popover = popover::observe(world);
+        let result_lists = results::observe(world);
         let eligibility = eligibility::observe(world);
         let transfer = transfer::observe(world);
         let briefing = world.query::<&choice::Shown>().iter(world).next().cloned();
         let mut choice_parts = world
-            .query::<(&choice::Part, &ComputedNode, &UiGlobalTransform, Option<&emblems::Plain>)>()
+            .query::<(&choice::Part, &ComputedNode, &UiGlobalTransform, Option<&emblems::Plain>, Option<&results::LineKind>)>()
             .iter(world)
-            .map(|(part, node, at, text)| {
-                (part.0.clone(), json!({"part":part.0,"text":text.map(|t| &t.0),"bounds":logical_bounds(node, at)}))
+            .map(|(part, node, at, text, kind)| {
+                let mut entry = json!({"part":part.0,"text":text.map(|t| &t.0),"bounds":logical_bounds(node, at)});
+                if let Some(kind) = kind {
+                    entry["line_kind"] = json!(kind);
+                }
+                (part.0.clone(), entry)
             })
             .collect::<Vec<_>>();
         choice_parts.sort_by(|a, b| a.0.cmp(&b.0));
@@ -547,6 +552,7 @@ impl SeatGame for Table {
         let water_frame = world.get_resource::<Water>().map(|water| water.frame);
         // One more key would pass the macro's recursion limit, so the piles join after.
         let mut table = json!({"controls":controls,"surfaces":surfaces,"standings":standings,"map_viewport":map_viewport,"viewport":size.map(|s| [s.x,s.y]),"status":status,"victory":victory,"victory_count":victory_count,"victory_text":victory_text,"top":top,"briefing":briefing,"choice":choice::observe(ui),"choice_parts":choice_parts,"eligibility":eligibility,"map_targets":map_targets,"highlights":highlights,"removal":removal,"markers":markers,"popover":popover,"transfer":transfer,"top_text":top_text,"inline_text":inline_text,"counts":counts,"top_parts":top_parts,"water_frame":water_frame,"terror":terror,"die":die,"settled":pending.is_empty(),"pending":pending,"card":card,"main_view":main_view,"hover":ui.hover.visible(),"notice":ui.notice.text,"error":play.error,"camera":{"yaw":pose.yaw,"pitch":pose.pitch,"distance":pose.distance,"target":[pose.target.x,pose.target.y,pose.target.z]},"native_limits":"windowless real Bevy input/render path; no physical mouse comfort or owner acceptance"});
+        table["result_lists"] = result_lists;
         if offshore
             .as_object()
             .is_some_and(|stations| !stations.is_empty())

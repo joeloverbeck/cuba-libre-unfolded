@@ -55,6 +55,17 @@ On card 20 the owner selected **B+ · Profit mode** ([design](../proposals/const
 
 The frame's mode band, its two-segment switch (drawn here as two rows), the "SELECTED · 1 OR 2 SPACES" caption, its "No second space qualifies…" note and the close-mode inset's separate box are not drawn. The frame's "Leave Profit mode · nothing placed" reads "Leave Profit mode · nothing done", since the Close side places nothing.
 
+## Result lists (D · Ruled headings)
+
+The owner selected **D · Ruled headings** on 2026-12-01 ([#352](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/352), [proposal](../proposals/result-lists/README.md)) for result information throughout the interface (spec #353). Each line the panel draws is written with its kind: an instruction, a done result, an on-commit result or a rule note (`src/tabletop/results.rs`). #357 draws it in Construct, on card 18 and card 20 (frame "AC-B panel · Construct, DONE (#357)"):
+
+- **The instruction** stays the map line, in the subtitle's quiet type ("Choose another space or finish Construct.").
+- **DONE:** 21.6 layout units below it, the heading in the section labels' small capitals. Its items start 39.4 below the heading's top, one per paid space in the order paid and then the committed Profit's record, in the rules authority's words ("Santiago de Cuba · paid 5 Resources · placed 1 closed Casino"), in ink at the record's 13.5 reference pixels and 49-unit pitch. A tick (`atlas-result-done.png`, 40 units square) stands 27 units in from the rows' left and 4.5 below the item's top; the words start 77.8 in, 1142.6 wide. A longer item wraps at 65 characters, and only its first line carries the tick.
+- **The rule:** a solid rule 5.4 units wide at the rows' left, beside the items, in the executing faction's colour (the `faction/*` variable; Syndicate's in the frame).
+- **The rows** start 43.2 units (16 reference pixels) below the last line above them, in Construct whether or not a space is paid.
+
+The decision panel's other records (Assault, paid Rally, the Manifesto, The Twelve and Profit mode) carry their kinds but keep the record column and its 10.8 gap until their own tickets draw them as lists.
+
 ## Files
 
 - **Layout source:** `atlas-action-choice.figcraft`, copied from the #64 proposal's AC-B frames. It keeps the `Atlas` colour variables and the `Choice/*`, `Briefing/*` and `Tag/*` text styles, and has three frames:
@@ -63,11 +74,13 @@ The frame's mode band, its two-segment switch (drawn here as two rows), the "SEL
   - **Production plates:** the exported plates, with their text removed.
   - **Kidnap die presented (16:9, added at #74's merge):** tray C composed into the AC-B panel while the die is shown. Its export is `atlas-action-choice-die.png`; `KIDNAP.md` describes it and `atlas-kidnap-tray.layout.json` records it.
   - **AC-B panel · Assault (#169):** two panels at the reference ×2.7. The left one shows Santiago and then Matanzas paid, with the map line, the two record lines and the three rows; the right one shows Assault opened with nothing paid. Their parts are named as the runtime names them. Its export is `atlas-action-choice-assault.png`, at half size. The frame was added with FigCraft CLI 0.18.1 (`storytold/figcraft@5c2a3784`); the other frames are unchanged.
+- **AC-B panel · Construct, DONE (#357):** D's first panel from `art/proposals/result-lists/result-lists.figcraft`, copied with FigCraft at card 20's two paid spaces and named as the runtime names its parts. The proposal's tick instances are replaced by the production `atlas-result-done.png`, and its list frame's left stroke by the rectangle `results-rule:done`, bound to `faction/syndicate`. Its export is `atlas-action-choice-construct.png`, at half size. FigCraft CLI 0.18.1, the build installed on 2026-11-27 from a clean checkout of `storytold/figcraft@a66bb68f` (reflog and timestamp evidence, not a recorded build); the other frames are unchanged.
 - **Changes from the proposal:**
   - **Pin:** the tag frames no longer clip their content, so the pushpin is drawn whole above the tag's top edge.
   - **Example text:** the Terror and Kidnap briefings follow the owner's refinement. The Terror tag has no RESULT entry, and the example text names no province.
 - **Graphics source:** `atlas-briefing.vectorcraft`, with the `pin` and `reminder-ribbon` artboards from the proposal's `briefing-eligibility-graphics.vectorcraft`. They are drawn at the reference size and exported at 3×.
-- **Layout record:** `atlas-action-choice.layout.json` records each part's FigCraft `absoluteBounds` in the 16:9 frame. The native regression `native_action_choice_matches_layout_and_briefs_every_option` compares the running app with it at 3840×2160 within 2 px. Its `assault` section records the Assault frame's two panels, translated to the 16:9 panel's place, and a record's line height. `native_assault_is_chosen_on_the_map_by_space_picks_alone` compares both states with it within 2 px, and a unit test holds the runtime's constants to it.
+- **Result marks:** `atlas-results.vectorcraft`, whose `result-done` artboard (40×40 layout units) holds D's tick, copied from the proposal's `result-markers.vectorcraft` (`result-headed-done`) in ink `#203238`, and exported at 2×. VectorCraft CLI 0.24.1, the build installed on 2026-11-27 from a clean checkout of `storytold/vectorcraft@97da102592` (reflog and timestamp evidence, not a recorded build).
+- **Layout record:** `atlas-action-choice.layout.json` records each part's FigCraft `absoluteBounds` in the 16:9 frame. The native regression `native_action_choice_matches_layout_and_briefs_every_option` compares the running app with it at 3840×2160 within 2 px. Its `assault` section records the Assault frame's two panels, translated to the 16:9 panel's place, and a record's line height. Its `construct` section records the Construct DONE frame's panel, translated the same way, and an item's line height; `native_construct_lists_paid_spaces_under_done` compares the running app with it at 3840×2160 within 2 px, and a unit test holds the list constants to it. `native_assault_is_chosen_on_the_map_by_space_picks_alone` compares both states with it within 2 px, and a unit test holds the runtime's constants to it.
 - **Manifest:** `choice.sha256` admits the exports at launch. A missing or changed file refuses launch.
 
 | Export | Source | PNG | Reference size |
@@ -80,6 +93,7 @@ The frame's mode band, its two-segment switch (drawn here as two rows), the "SEL
 | `atlas-briefing-rule.png` | FigCraft separator (also the Special Activity connector) | 1260×3 | 420×1 |
 | `atlas-briefing-pin.png` | VectorCraft `pin` | 72×72 | 30×30 in the tag |
 | `atlas-briefing-ribbon.png` | VectorCraft `reminder-ribbon` | 108×336 | 36×112 |
+| `atlas-result-done.png` | VectorCraft `result-done` | 80×80 | 14.8×14.8 |
 
 Accepted components are reused: the 26July tag plate (`atlas-victory-tag-26july.png`, stretched to content), the emblems, the panel frame and Lato.
 
