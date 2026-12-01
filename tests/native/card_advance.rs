@@ -3921,7 +3921,9 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             );
             assert_briefing_lines_fit(&briefed);
             app.capture("rally-finish-briefing");
-            choose_row(&mut app, "paid-rally:finish");
+            // Finish is pinned already: settle the capture's frames, then commit it.
+            app.settle();
+            app.choose("paid-rally:finish");
         }
         let finished = app.observe();
         let outcome = &finished["observation"];
