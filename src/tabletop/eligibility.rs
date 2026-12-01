@@ -917,6 +917,7 @@ pub(super) fn draw(
     let leader_at = at(lx, box_top + ly);
     commands.spawn((
         Tag,
+        layers::Beneath,
         Part("eligibility-leader".into()),
         ImageNode::new(art.images["atlas-status-leader.png"].clone())
             .with_mode(bevy::ui::widget::NodeImageMode::Stretch),
@@ -928,7 +929,9 @@ pub(super) fn draw(
             height: px(k(lh)),
             ..default()
         },
-        GlobalZIndex(7),
+        // Beneath the tag (7) and every other tag, the lowest being the status tag (6),
+        // and above the panel, whose boxes (5) end left of the leader (#354).
+        GlobalZIndex(5),
         Pickable::IGNORE,
     ));
     let tag_at = at(fig::TAG_X, box_top - fig::TAG_ABOVE_BOX);

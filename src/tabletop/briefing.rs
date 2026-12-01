@@ -706,7 +706,7 @@ pub(super) fn proceeds(stakes: &KidnapStakes) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::choice::VALUES;
+    use super::super::choice::{TAG_TEXT_W, VALUES, fig, title_column};
     use super::super::emblems::{Naming, segments_after};
     use super::super::lettering::width;
     use super::*;
@@ -968,7 +968,6 @@ mod tests {
                     let drawn = width(&line, VALUES.size, VALUES.naming, &seen);
                     assert!(drawn <= VALUES.width, "{line}: {drawn}");
                 }
-                assert!(b.title.chars().count() <= 33, "{}", b.title);
             }
         }
     }
@@ -1126,5 +1125,134 @@ mod tests {
             }
             println!("{option}: {lines:?}");
         }
+    }
+
+    fn play(game: &mut Game, action: &str) {
+        let view = game.observe();
+        let id = format!("{}:{action}", view.revision);
+        let owner = (view.choices.iter().find(|c| c.id == id)).map_or(view.owner, |c| c.owner);
+        game.submit(owner, view.revision, &id)
+            .unwrap_or_else(|e| panic!("{id}: {e}"));
+    }
+
+    /// Card 20's decision: Syndicate, 2nd Eligible after The Twelve's Havana tie.
+    fn card_20() -> Game {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS.iter().chain(&[
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        ]) {
+            play(&mut game, action);
+        }
+        game
+    }
+
+    /// Every briefing of every option listed in played positions: 26July's opening
+    /// choice, its Terror execution tag and tabs, card 20's decision, and Syndicate's
+    /// Construct with Profit, before and in Profit mode.
+    fn played_briefings() -> Vec<Briefing> {
+        let mut views = vec![Game::opening().observe()];
+        let mut game = Game::opening();
+        play(&mut game, "terror");
+        views.push(game.observe());
+        let mut game = card_20();
+        views.push(game.observe());
+        for action in [
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+        ] {
+            play(&mut game, action);
+            views.push(game.observe());
+        }
+        let ui = super::super::Interface::default();
+        let mut out = vec![];
+        for view in &views {
+            let options = (view.choices.iter())
+                .map(|c| c.id.split_once(':').unwrap().1.to_owned())
+                .chain(OPTIONS.map(str::to_owned));
+            for option in options {
+                out.extend(content(view, &option));
+                out.extend(super::super::execution::tag(view, &ui, &option));
+            }
+        }
+        out
+    }
+
+    /// The title's lines as the tag draws them, each with its drawn width.
+    fn title_lines(b: &Briefing) -> Vec<(String, f32)> {
+        let column = title_column(b.rule);
+        (column.lines(&b.title, &[false; 4]).into_iter())
+            .map(|line| {
+                let drawn = width(&line, column.size, column.naming, &[false; 4]);
+                (line, drawn)
+            })
+            .collect()
+    }
+
+    /// #355: a briefing's title never runs over its rule reference. Every line of
+    /// the title ends a gap before the reference's drawn width, which stands
+    /// right-aligned on the first line, and the lines hold the whole title with no
+    /// word alone on one. The longest titles in play are card 20's Construct and the
+    /// Kidnap step's.
+    #[test]
+    fn no_title_crosses_its_rule_reference() {
+        let briefings = played_briefings();
+        for (title, rule) in [
+            (
+                "Construct · without a Special Activity",
+                "Card 20 · R 2.3.4",
+            ),
+            ("Construct · with Profit", "Card 20 · R 2.3.4"),
+            ("Kidnap · Santiago · Special Activity", "R 4.3.3"),
+        ] {
+            assert!(
+                (briefings.iter()).any(|b| b.title == title && b.rule == rule),
+                "{title} | {rule} is not briefed"
+            );
+        }
+        for b in &briefings {
+            let reference = width(b.rule, fig::RULE_REF_SIZE, Naming::Names, &[false; 4]);
+            let lines = title_lines(b);
+            for (line, drawn) in &lines {
+                assert!(
+                    drawn + fig::TITLE_GAP + reference <= TAG_TEXT_W,
+                    "{line:?} ({drawn}) crosses {:?} ({reference})",
+                    b.rule
+                );
+                if lines.len() > 1 {
+                    assert!(line.contains(' '), "{:?} strands {line:?}", b.title);
+                }
+            }
+            let whole: Vec<_> = lines.iter().map(|(line, _)| line.as_str()).collect();
+            assert_eq!(whole.join(" "), b.title);
+            if lines.len() > 1 {
+                println!("{} | {}: {lines:?}", b.title, b.rule);
+            }
+        }
+    }
+
+    /// #355: a title as wide as the tag wraps onto further lines, each with two words
+    /// or more, and its first line still ends before the reference, which stays on it.
+    #[test]
+    fn a_title_as_wide_as_the_tag_wraps_beside_its_reference() {
+        let mut briefing = content(&card_20().observe(), "syndicate:construct").unwrap();
+        briefing.title = format!("{} · Construct · with Profit", briefing.title);
+        let column = title_column(briefing.rule);
+        let whole = width(&briefing.title, column.size, column.naming, &[false; 4]);
+        assert!(whole >= TAG_TEXT_W, "{whole}");
+        let lines = title_lines(&briefing);
+        assert!(lines.len() >= 2, "{lines:?}");
+        let reference = width(
+            briefing.rule,
+            fig::RULE_REF_SIZE,
+            Naming::Names,
+            &[false; 4],
+        );
+        assert!(lines[0].1 + fig::TITLE_GAP + reference <= TAG_TEXT_W);
+        assert!(
+            lines.iter().all(|(line, _)| line.contains(' ')),
+            "{lines:?}"
+        );
     }
 }

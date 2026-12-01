@@ -129,15 +129,29 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
 
     // Both Construct briefings, pinned for inspection (#356): each value is drawn on
     // the lines it was broken into by drawn width, and "Syndicate-controlled" moves
-    // past "Government- or" only where it does not fit after it.
-    for (option, name) in [
-        ("syndicate:construct", "construct-briefing"),
-        ("syndicate:construct-profit", "construct-profit-briefing"),
+    // past "Government- or" only where it does not fit after it. The title ends
+    // before "Card 20 · R 2.3.4" and the longer one wraps below it (#355).
+    for (option, name, title) in [
+        (
+            "syndicate:construct",
+            "construct-briefing",
+            "Construct · without a\nSpecial Activity",
+        ),
+        (
+            "syndicate:construct-profit",
+            "construct-profit-briefing",
+            "Construct · with Profit",
+        ),
     ] {
         app.activate(&format!("option:{option}"), at);
         let pinned = app.observe();
         assert_eq!(pinned["observation"], decision["observation"]);
         assert_briefing_lines_fit(&pinned);
+        assert_eq!(choice_part(&pinned, "briefing-title")["text"], title);
+        assert_eq!(
+            choice_part(&pinned, "briefing-rule-ref")["text"],
+            "Card 20 · R 2.3.4"
+        );
         let values = briefing_values(&pinned);
         assert!(values.contains("Government- or"), "{values}");
         assert!(
@@ -1325,8 +1339,9 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
     app.capture("profit-close-card-20-complete");
 }
 
-/// The open surface `surface` of `table.layers`: its plate and text lines are drawn on
-/// one global layer (#354), so no other tag, popover or panel can draw between them.
+/// The open surface `surface` of `table.layers`: its plate, its other drawn parts and its
+/// text lines are on one global layer (#354), so no other tag, popover or panel can draw
+/// between them.
 fn assert_one_layer(view: &Value, surface: &str) {
     let layers = &view["table"]["layers"];
     let entry = layers
@@ -1338,7 +1353,7 @@ fn assert_one_layer(view: &Value, surface: &str) {
     assert_eq!(
         entry["layers"].as_array().unwrap().len(),
         1,
-        "{surface} draws its plate and text on several layers: {entry}"
+        "{surface} draws its parts on several layers: {entry}"
     );
     assert!(entry["texts"].as_u64().unwrap() > 0, "{entry}");
 }

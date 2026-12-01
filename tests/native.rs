@@ -173,6 +173,41 @@ fn assert_briefing_lines_fit(view: &Value) {
             value["part"]
         );
     }
+    assert_briefing_title_clear(view);
+}
+
+/// The open briefing's title is drawn on the lines it was broken into beside its rule
+/// reference (#355): 71 frame units (26.3 reference px) a line, with the reference on
+/// its first line, still one line high, and the separator a title line lower for each
+/// line the title adds.
+fn assert_briefing_title_clear(view: &Value) {
+    let reference = view["table"]["viewport"][1].as_f64().unwrap() / 1280.;
+    let frame = |part: &str| rect_of(&choice_part(view, part)["bounds"]).map(|v| v / reference);
+    let title = choice_part(view, "briefing-title");
+    let text = title["text"].as_str().unwrap();
+    let lines = text.lines().count() as f64;
+    let [_, top, _, bottom] = frame("briefing-title");
+    let line = 71. / 2.7;
+    assert!(
+        (bottom - top - line * lines).abs() <= 1.,
+        "title {text:?}: {lines} lines drawn {:.1} reference px high",
+        bottom - top
+    );
+    let [_, separator, ..] = frame("briefing-separator");
+    assert!(
+        (separator - top - (line * lines + 27. / 2.7)).abs() <= 1.,
+        "{text:?}: separator {:.1} below the title",
+        separator - top
+    );
+    let refs = view["table"]["choice_parts"].as_array().unwrap();
+    if refs.iter().any(|p| p["part"] == "briefing-rule-ref") {
+        let [_, rule_top, _, rule_bottom] = frame("briefing-rule-ref");
+        assert!((rule_top - top - 13. / 2.7).abs() <= 1., "{text:?}");
+        assert!(
+            rule_bottom - rule_top < 25.,
+            "the reference wraps: {text:?}"
+        );
+    }
 }
 
 const SOFTWARE_RENDERER_WARNING: &str = concat!(

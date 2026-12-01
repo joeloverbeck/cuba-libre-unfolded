@@ -123,7 +123,6 @@ fn span(line: &str) -> Range<usize> {
 /// How wide `words` draw on one line in Lato Regular at `size`: their letters as
 /// `swash` shapes them, and each faction emblem 0.9 × `size` wide. `naming` and
 /// `seen` decide which names draw as emblems, as [`emblems::segments_after`] does.
-#[cfg(test)]
 pub(super) fn width(words: &str, size: f32, naming: Naming, seen: &[bool; 4]) -> f32 {
     width_in(REGULAR, words, size, naming, seen)
 }
