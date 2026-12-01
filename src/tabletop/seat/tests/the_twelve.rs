@@ -208,14 +208,19 @@ fn native_prepared_crowded_twelve_keeps_remove_reachable() {
     );
     let quantities = &full["table"]["popover"]["card"]["twelve"];
     assert_eq!(quantities["selected"], 3);
-    // The result is the authority's ON COMMIT list (#362): each returned group is an
-    // item, then what stays is a rule note.
-    let items: Vec<String> = quantities["on_commit"]
+    // The result is the authority's ON COMMIT list (#362), drawn from the row's own
+    // `on-commit-result` lines: each returned group is an item, then what stays is a
+    // rule note.
+    let rows = full["table"]["popover"]["card"]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "The Twelve's popover has one row");
+    let items: Vec<String> = rows[0]["lines"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|i| i.as_str().unwrap().to_owned())
+        .filter(|line| line[0] == "on-commit-result")
+        .map(|line| line[1].as_str().unwrap().to_owned())
         .collect();
+    assert!(!items.is_empty(), "the complete mix lists ON COMMIT items");
     for returned in [
         "Matanzas: 1 Active 26July Guerrilla returns to Available",
         "Matanzas: 1 Underground Directorio Guerrilla returns to Available",
