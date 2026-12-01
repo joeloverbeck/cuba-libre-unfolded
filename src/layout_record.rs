@@ -108,10 +108,12 @@ impl Derivation {
 pub struct Report {
     /// How many rectangles were compared.
     pub rectangles: usize,
-    /// How many of them are stale or have no node in the design.
+    /// How many of them are stale or have no value in the design: no node,
+    /// several nodes with the name, or a node without `absoluteBounds`.
     pub mismatched: usize,
-    /// Each stale rectangle, missing node, missing section or frame mismatch,
-    /// naming its section and rectangle.
+    /// Those rectangles' problems, each naming its section, group and
+    /// rectangle, and any missing 16:9 frame, panel or section, or a record
+    /// `frame` other than the 16:9 frame's size, each naming its node or section.
     pub problems: Vec<String>,
 }
 
