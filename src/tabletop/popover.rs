@@ -2539,7 +2539,8 @@ pub(super) fn observe(world: &mut World) -> Option<serde_json::Value> {
     // text a part draws, its lines as drawn. The no-break spaces `words` draws read
     // as the spaces they stand for.
     // A line's kind (spec #353) is reported as `line_kind`, beside the row's `kind`.
-    let mut parts: Vec<(String, [f32; 4], Option<String>, Option<LineKind>)> = world
+    type Drawn = (String, [f32; 4], Option<String>, Option<LineKind>);
+    let mut parts: Vec<Drawn> = world
         .query::<(
             &Part,
             &ComputedNode,
