@@ -533,11 +533,11 @@ mod tests {
         ));
         let preview = troops.preview.as_ref().unwrap();
         assert!(
-            preview.items.contains(&ResultItem::new(
+            preview.on_commit.contains(&ResultItem::new(
                 "Havana: 1 Cash goes under Government's Troops, Government owns it"
             )),
             "{:?}",
-            preview.items
+            preview.on_commit
         );
         assert!(
             preview.notes.contains(&CASH_MOVES.to_owned()),
@@ -560,7 +560,7 @@ mod tests {
             available.cash_destination(),
             Some(CashDestination::Available)
         );
-        let items = &available.preview.as_ref().unwrap().items;
+        let items = &available.preview.as_ref().unwrap().on_commit;
         for item in [
             "Havana: 1 Cash goes back to Available",
             "Cash Available 3 → 4",

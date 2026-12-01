@@ -382,7 +382,6 @@ const TOLD: &[&str] = &[
     "held",
     "id",
     "in_effect",
-    "items",
     "kidnap",
     "kidnap_open",
     "kidnap_stakes",

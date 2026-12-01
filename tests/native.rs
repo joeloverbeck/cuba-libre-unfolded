@@ -3956,7 +3956,8 @@ fn native_previews_disabled_targets_and_end_terror() {
     // At the action choice Pass's preview is its pinned briefing (#69).
     app.activate("option:pass", 0);
     let pass = app.observe()["table"]["briefing"].to_string();
-    assert!(pass.contains("+1 Resource (0 → 1)"), "{pass}");
+    // R 2.3.3: Pass gives 26July +1 Resource, an ON COMMIT item since #360.
+    assert!(pass.contains("26July Resources 0 → 1"), "{pass}");
     assert!(pass.contains("Directorio becomes 1st Eligible"), "{pass}");
     app.capture("pass-preview");
     app.activate("option:pass", 0);
@@ -5357,6 +5358,10 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     );
     let map_line = "Choose a space on the map; its popover pays and resolves.";
     assert_eq!(words(&chosen, "terror-map-line"), map_line);
+    // R 3.3.4 for 26July at the opening: Oriente Passive → Active Opposition,
+    // Santiago Neutral → Passive Opposition.
+    let oriente = "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Active Opposition";
+    let santiago = "Terror in Santiago de Cuba · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Passive Opposition";
     // The record lines as drawn, top to bottom.
     let records = |view: &Value| -> Vec<String> {
         let mut lines: Vec<(f64, String)> = parts(view)
@@ -5365,7 +5370,8 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
             .map(|p| {
                 (
                     rect_of(&p["bounds"])[1],
-                    p["text"].as_str().unwrap().to_owned(),
+                    // A long item breaks; its lines rejoin to the item.
+                    p["text"].as_str().unwrap().replace('\n', " "),
                 )
             })
             .collect();
@@ -5428,7 +5434,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     app.choose("terror:oriente");
     let paid = app.observe();
     assert_eq!(paid["observation"]["resources"], json!([6, 0, 5, 14]));
-    assert_eq!(records(&paid), ["Terror in Oriente · paid 1 Resource"]);
+    assert_eq!(records(&paid), [oriente]);
     // Spec #353: the map line is an instruction, and the record is the DONE list's
     // item, in the authority's words, under its heading beside 26July's rule.
     assert_eq!(part(&paid, "terror-map-line")["line_kind"], "instruction");
@@ -5445,10 +5451,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
             .cloned()
             .unwrap_or(Value::Null)
     };
-    assert_eq!(
-        done(&paid)["items"],
-        json!(["Terror in Oriente · paid 1 Resource"])
-    );
+    assert_eq!(done(&paid)["items"], json!([oriente]));
     assert_eq!(done(&paid)["kind"], "done-result");
     app.capture("oriente-recorded");
 
@@ -5499,8 +5502,8 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     assert_eq!(app.observe()["table"]["briefing"]["option"], "kidnap");
     // The die-presented frame (#74), captured before Continue returns to the steps.
     app.choose("kidnap:roll");
-    app.request(json!({"op":"settle"}), true);
-    let presented = app.observe();
+    // The table as the settle's reply gives it (#314).
+    let presented = app.request(json!({"op":"settle"}), true);
     assert_eq!(
         presented["table"]["die"]["landed"], true,
         "{}",
@@ -5525,17 +5528,13 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
         words(&rolled, "step:end-terror-pill-label"),
         "NOT YET · SANTIAGO OWED"
     );
-    assert_eq!(records(&rolled), ["Terror in Oriente · paid 1 Resource"]);
-    // Once rolled, Kidnap is a DONE item: the die and both balances, as the
-    // authority words them (Government 6, 26July 0 after Oriente's Terror).
-    let kidnap = format!(
-        "Kidnap in Santiago de Cuba · rolled {die} · Government Resources 6 → {} · 26July Resources 0 → {die}",
-        6 - die
-    );
-    assert_eq!(
-        done(&rolled)["items"],
-        json!(["Terror in Oriente · paid 1 Resource", kidnap])
-    );
+    assert_eq!(records(&rolled), [oriente]);
+    // Once rolled, Kidnap is a DONE item in the step form: the die and what
+    // Government paid (it had 6, so the die's whole face).
+    let resource = if die == 1 { "Resource" } else { "Resources" };
+    let kidnap =
+        format!("Kidnap in Santiago de Cuba · rolled {die} · Government paid {die} {resource}");
+    assert_eq!(done(&rolled)["items"], json!([oriente, kidnap]));
     assert_eq!(part(&rolled, "kidnap-record")["line_kind"], "done-result");
     let refusal = app.refuse("end-terror");
     assert!(refusal.contains("Resolve Santiago's Terror"), "{refusal}");
@@ -5633,13 +5632,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     assert_eq!(paid["observation"]["owed_terror"], Value::Null);
     assert_eq!(paid["observation"]["resources"][1], die - 1);
     // Each resolved Terror with what it paid, in the order resolved.
-    assert_eq!(
-        records(&paid),
-        [
-            "Terror in Oriente · paid 1 Resource",
-            "Terror in Santiago de Cuba · paid 1 Resource"
-        ]
-    );
+    assert_eq!(records(&paid), [oriente, santiago]);
     assert_eq!(words(&paid, "terror-map-line"), map_line);
     app.capture("both-recorded");
 

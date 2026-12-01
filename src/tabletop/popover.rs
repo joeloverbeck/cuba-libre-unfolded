@@ -468,13 +468,12 @@ fn note(words: impl Into<String>) -> Line {
     (LineKind::RuleNote, words.into())
 }
 
-/// The authority's items for a commit, under ON COMMIT: its computed changes, then
-/// what it commits besides them.
+/// The authority's ON COMMIT list for a commit (`Preview::on_commit`): its computed
+/// changes, then what it commits besides them.
 fn on_commit(preview: &crate::Preview) -> impl Iterator<Item = Line> + '_ {
     preview
-        .items
+        .on_commit
         .iter()
-        .chain(&preview.on_commit)
         .map(|item| (LineKind::OnCommitResult, item.text.clone()))
 }
 
@@ -3203,7 +3202,7 @@ mod tests {
             .find(|c| row.choice.as_deref() == Some(c.id.as_str()))
             .and_then(|c| c.preview.as_ref())
             .unwrap();
-        assert_eq!(preview.items.len(), 4);
+        assert_eq!(preview.on_commit.len(), 4);
         assert!(
             preview.notes.iter().all(|n| !n.contains("→")),
             "{:?}",

@@ -689,18 +689,16 @@ impl Kidnap {
             .saturating_add(self.proceeds)
             .min(RESOURCE_CAP)
     }
-    /// The rolled Kidnap as a DONE item (spec #353), the one wording the execution
-    /// panel's DONE list and Santiago's popover share: the die and both balances, such
-    /// as "Kidnap in Santiago de Cuba · rolled 4 · Government Resources 6 → 2 · 26July
-    /// Resources 0 → 4", with the space's name as the caller shows it.
+    /// The rolled Kidnap as a DONE item (spec #353), in the step form of a paid space
+    /// (#353 corrections item 12): where, the die and what Government paid, such as
+    /// "Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources",
+    /// with the space's name as the caller shows it. The balances are the roll's ON
+    /// COMMIT preview, not its record. The execution panel's DONE list draws it.
     pub fn done(&self, space: &str) -> ResultItem {
         ResultItem::new(format!(
-            "Kidnap in {space} · rolled {} · Government Resources {} → {} · 26July Resources {} → {}",
+            "Kidnap in {space} · rolled {} · Government paid {}",
             self.die,
-            self.government_before,
-            self.government_after(),
-            self.m26_before,
-            self.m26_after()
+            resources(self.proceeds)
         ))
     }
 }
@@ -983,10 +981,21 @@ pub struct Resolved {
     pub paid: u8,
 }
 impl Resolved {
-    /// The resolved Terror as a DONE item (spec #353): "Terror in Oriente · paid 1
-    /// Resource", with the space's name as the caller shows it.
-    pub fn done(&self, space: &str) -> ResultItem {
-        ResultItem::new(format!("Terror in {space} · paid {}", resources(self.paid)))
+    /// The resolved Terror as a DONE item in the step form of a paid space (spec #353,
+    /// corrections item 12): what it paid and what the authority's Terror does in a
+    /// City or Province (R 3.3.4, `resolve_terror`): it Activates 1 Underground
+    /// Guerrilla, places a Terror marker and shifts 1 level toward Active Opposition,
+    /// such as "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror
+    /// marker placed · now Active Opposition". The level is the space's now, which
+    /// nothing else in the Terror task moves; the match does not keep the level before
+    /// (a save would have to), so a space already at Active Opposition reads the same.
+    pub fn done(&self, space: &Space) -> ResultItem {
+        ResultItem::new(format!(
+            "Terror in {} · paid {} · 1 Guerrilla Activated · Terror marker placed · now {}",
+            space.name,
+            resources(self.paid),
+            support_level(space.support)
+        ))
     }
 }
 /// The rules authority's statement of where a choice acts on the map (#169).
@@ -1196,20 +1205,16 @@ pub struct Preview {
     /// Supply and Construct options after the selected piece-management decision.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub management: Option<ManagementPreview>,
-    /// What committing the step does that its computed changes above do not show, one
-    /// effect per item in the rules authority's words (spec #353), such as 26July's
-    /// Ineligibility after End Terror. The step's tag lists them under ON COMMIT after
-    /// the computed changes.
+    /// What committing the step does, the one ON COMMIT list in the rules authority's
+    /// words, one effect per item (spec #353): the changes above worded as items
+    /// (`Game::preview_items`), then what they do not show, such as the box recorded,
+    /// 26July's Ineligibility after End Terror or the proceeds a Kidnap roll can take.
+    /// The step tags, the space and piece popovers and the seats read it, as Profit's
+    /// `Choice::on_commit` is read; the notes never repeat it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub on_commit: Vec<ResultItem>,
     /// Facts with rule references, such as the zero-space warning.
     pub notes: Vec<String>,
-    /// What committing the step does, one effect per item, in the rules authority's
-    /// words (spec #353): the computed changes above (`Game::preview_items`) as the
-    /// space and piece popovers list them under ON COMMIT, before `on_commit`. The
-    /// notes never repeat them.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub items: Vec<ResultItem>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -1246,12 +1251,14 @@ pub struct KidnapStakes {
     pub commits_santiago: bool,
 }
 impl KidnapStakes {
-    /// The proceeds the die can take: "1–6 Resources", "1 Resource", or "nothing".
+    /// The proceeds the die can take, from `min(die, government)` for die 1–6: "1–N
+    /// Resources" while Government has N ≥ 2 (at most 6), "1 Resource" at 1, and
+    /// "0 Resources" at 0.
     pub fn range(&self) -> String {
-        match (self.proceeds.first(), self.proceeds.last()) {
-            (Some(low), Some(high)) if low != high => format!("{low}–{high} Resources"),
-            (Some(n), _) => resources(*n),
-            _ => "nothing".into(),
+        match self.proceeds[..] {
+            [low, .., high] => format!("{low}–{high} Resources"),
+            [only] => resources(only),
+            [] => unreachable!("the stakes map all six faces"),
         }
     }
 }
@@ -2220,15 +2227,24 @@ impl Game {
             preview.management = self.management_preview(after, action);
         }
         preview.notes = self.notes(after, action);
-        preview.on_commit = self.on_commit(action);
-        preview.items = self.preview_items(after, action, &preview);
+        preview.on_commit = self.on_commit(after, &preview, action);
         preview
     }
-    /// What a step commits besides its computed changes, as items (spec #353): End
-    /// Terror's Ineligibility for 26July (R 2.3.7) and the withdrawal of a pending
-    /// Transfer request (local policy, #58). The notes keep only the explanations.
-    fn on_commit(&self, action: &str) -> Vec<ResultItem> {
-        let mut items = vec![];
+    /// What committing a step does, the one ON COMMIT list in the authority's words
+    /// (spec #353), one effect per item: the computed changes (`Game::preview_items`),
+    /// the box recorded, then End Terror's Ineligibility for 26July (R 2.3.7) and the
+    /// withdrawal of a pending Transfer request (local policy, #58). The step tags, the
+    /// space and piece popovers and the seats all read this list; the notes keep only
+    /// the explanations.
+    fn on_commit(&self, after: &Game, preview: &Preview, action: &str) -> Vec<ResultItem> {
+        let mut items = self.preview_items(after, action, preview);
+        if let Some(records) = preview.records {
+            items.push(ResultItem::new(format!(
+                "Records {} ({})",
+                records.name(),
+                records.rule()
+            )));
+        }
         if action == "end-terror" {
             items.push(ResultItem::new(
                 "26July becomes Ineligible after this card (R 2.3.7)",
@@ -2435,15 +2451,16 @@ impl Game {
                     .into(),
             );
         }
-        if commits_santiago && roll {
-            preview.on_commit.push(ResultItem::new(
-                "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
-            ));
-            notes.push("Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling); End Terror is refused until it resolves.".into());
-        } else if commits_santiago {
-            notes.push("Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling): 1 Resource and Santiago's last Underground Guerrilla stay reserved, and End Terror is refused until it resolves.".into());
-        }
         if commits_santiago {
+            // The roll commits the reservation, so it is an item; opening only states it.
+            if roll {
+                preview.on_commit.push(ResultItem::new(
+                    "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
+                ));
+                notes.push("Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling); End Terror is refused until it resolves.".into());
+            } else {
+                notes.push("Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling): 1 Resource and Santiago's last Underground Guerrilla stay reserved, and End Terror is refused until it resolves.".into());
+            }
             preview.unavailable.push(Unavailable {
                 choice: "end-terror".into(),
                 label: "End Terror".into(),
