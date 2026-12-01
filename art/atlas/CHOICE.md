@@ -71,7 +71,7 @@ The owner selected **D · Ruled headings** on 2026-12-01 ([#352](https://github.
 
 The decision panel's other actions use the same lists (#360):
 
-- **Assault and paid Rally:** the map line, then DONE with each paid space ("Camagüey Province · paid 1 Resource · Place 1 Underground Guerrilla"), in the executing faction's colour.
+- **Assault and paid Rally:** the map line, then DONE with each paid space ("Camagüey Province · paid 1 Resource · placed 1 Underground Guerrilla"), in the executing faction's colour.
 - **Card 17's shaded Event, pending:** under the subtitle, ON COMMIT lists what resolving it flips, one space per item ("Santiago de Cuba: 1 26July Guerrilla Underground → Active", as the space popovers word a flip), from the map line's place; with none left, the rule note "No Underground 26July Guerrillas remain." stands there.
 - **The Twelve:** its map line is the instruction, broken by its measured column. With no Guerrilla on the map the line is a rule note, since nothing changes, and its closing "(local policy, #301; R 5.1.3)." stays whole on one line.
 - **Records of an ended action** (#359's Exception 1): while the next faction decides, The Twelve's return and the Manifesto's four outcomes record 26July's Event, not the deciding faction's action. They are rule notes from the map line's place, their words kept, one paragraph each with no gap between them. Under the subtitle, a previous faction's recorded action is a rule note in the subtitle's size on the next line (`choice-subtitle-note`): "Government Passed · +3 Resources (5 → 8)" or "Government recorded Operation Only (R 2.3.4)" on card 18, "Syndicate Passed · +1 (16 → 17) (R 2.3.3)" on card 20, where the subtitle keeps "Government has N Resources".

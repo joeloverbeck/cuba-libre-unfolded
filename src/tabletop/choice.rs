@@ -164,6 +164,9 @@ pub(super) const VALUES: Column = Column {
     width: TAG_TEXT_W,
     naming: Naming::FirstMention,
 };
+/// A labelled rule note's value in a briefing (PURPOSE, COST, NEXT and the like), in
+/// the value's size and Lato Italic, broken where its italic line is full.
+pub(super) const VALUE_NOTES: Italic = Italic(VALUES);
 /// The briefing's rules line, a rule note in Lato Italic, which names every faction.
 pub(super) const RULES: Italic = Italic(Column {
     size: fig::RULES_SIZE,
@@ -923,7 +926,7 @@ fn panel_lines(view: &Observation) -> PanelText {
         text.list(
             LineKind::OnCommitResult,
             resolve
-                .on_commit
+                .on_commit()
                 .iter()
                 .enumerate()
                 .map(|(i, item)| (format!("shaded-activation:{}", i + 1), item.text.clone())),
@@ -2434,7 +2437,7 @@ fn kept(
 
 /// A text run of one briefing: faction names become emblems after the briefing's
 /// first mention of each (`seen`), as #60's rule asks. The words come broken by
-/// [`VALUES`] and are drawn as broken.
+/// [`VALUES`] and are drawn as broken, in ink.
 #[allow(clippy::too_many_arguments)] // Content, layout rectangle and type.
 fn run(
     commands: &mut Commands,
@@ -2446,8 +2449,30 @@ fn run(
     line: f32,
     z: i32,
 ) -> Entity {
+    run_in(commands, art, words, seen, at, [size, line], z, false)
+}
+
+/// A briefing run as [`run`] draws it, or, for a rule note (`note`), in grey Lato
+/// Italic, the words broken by [`VALUE_NOTES`] (spec #353: the kind decides the
+/// style).
+#[allow(clippy::too_many_arguments)] // Content, layout rectangle and type.
+fn run_in(
+    commands: &mut Commands,
+    art: &Art,
+    words: &str,
+    seen: &mut [bool; 4],
+    at: [f32; 3],
+    [size, line]: [f32; 2],
+    z: i32,
+    note: bool,
+) -> Entity {
+    let (face, colour) = if note {
+        (&art.italic, QUIET)
+    } else {
+        (&art.font, INK)
+    };
     let font = TextFont {
-        font: art.font.clone().into(),
+        font: face.clone().into(),
         font_size: size.into(),
         ..default()
     };
@@ -2463,7 +2488,7 @@ fn run(
             TextLayout::no_wrap(),
             emblems::Plain(words.into()),
             font.clone(),
-            TextColor(INK),
+            TextColor(colour),
             LineHeight::Px(line),
             Node {
                 position_type: PositionType::Absolute,
@@ -2482,7 +2507,7 @@ fn run(
         root,
         rest,
         &font,
-        TextColor(INK),
+        TextColor(colour),
         size * emblems::HEIGHT,
     );
     root
@@ -2852,17 +2877,24 @@ pub(super) fn draw(
         }
         spawned.push((label, format!("briefing-label:{}", entry.label)));
         if !entry.text.is_empty() {
-            let lines = VALUES.lines(&entry.text, &seen);
+            // A labelled rule note follows the lists in grey italic; an instruction
+            // stays in ink (spec #353).
+            let note = entry.kind == results::LineKind::RuleNote;
+            let lines = if note {
+                VALUE_NOTES.lines(&entry.text, &seen)
+            } else {
+                VALUES.lines(&entry.text, &seen)
+            };
             let p = at(left_x, y);
-            let value = run(
+            let value = run_in(
                 &mut commands,
                 &art,
                 &lines.join("\n"),
                 &mut seen,
                 [p.x, p.y, rs(width) * s],
-                rs(fig::VALUE_TEXT_SIZE) * s,
-                rs(fig::VALUE_LINE) * s,
+                [rs(fig::VALUE_TEXT_SIZE) * s, rs(fig::VALUE_LINE) * s],
                 6,
+                note,
             );
             layers::onto(&mut commands, layer, value, 6);
             commands.entity(value).insert(entry.kind);
@@ -4258,31 +4290,40 @@ mod tests {
     /// lists the same items where the subtitle's "Pending · …" stood, and the rows
     /// follow 43.2 below. Each item is one space's flip of Underground 26July
     /// Guerrillas to Active (R 5.1, card 17 shaded).
+    ///
+    /// The expected items come from the printed text, "All 26July Guerrillas Active"
+    /// (`CARD_17_SHADED`), and the position: every space holding Underground 26July
+    /// Guerrillas, in map order. 26July's box was recorded at End Terror, so the Event
+    /// records no box of its own here (the 0577 review's item 6).
     #[test]
     fn card_17_s_shaded_event_lists_its_activation_on_commit() {
+        assert!(crate::CARD_17_SHADED.starts_with("All 26July Guerrillas Active."));
         let game = played(5);
         let view = game.observe();
-        let shaded = view
-            .choices
+        let expected: Vec<String> = view
+            .spaces
             .iter()
-            .find(|c| c.action() == "event:shaded")
-            .unwrap();
-        let flips = &shaded.preview.as_ref().unwrap().flips;
-        assert!(!flips.is_empty());
-        let expected: Vec<String> = flips
-            .iter()
-            .map(|flip| {
-                let space = &view
-                    .spaces
+            .filter_map(|space| {
+                let n: u8 = space
+                    .pieces
                     .iter()
-                    .find(|s| s.id == flip.space)
-                    .unwrap()
-                    .name;
-                let n = flip.count;
+                    .filter(|p| {
+                        p.faction == Faction::M26
+                            && p.kind == crate::Kind::Guerrilla
+                            && p.state == crate::State::Underground
+                    })
+                    .map(|p| p.count)
+                    .sum();
                 let s = if n == 1 { "" } else { "s" };
-                format!("{space}: {n} 26July Guerrilla{s} Underground → Active")
+                (n > 0).then(|| {
+                    format!(
+                        "{}: {n} 26July Guerrilla{s} Underground → Active",
+                        space.name
+                    )
+                })
             })
             .collect();
+        assert!(!expected.is_empty());
         let briefing = entries(&view, "event:shaded");
         let commit = briefing
             .iter()
@@ -4305,6 +4346,52 @@ mod tests {
         let (_, bottom) = list.items_span();
         let first_row = panel_rows(&pending).next().unwrap().1;
         assert_eq!(first_row, bottom + fig::ROWS_GAP);
+    }
+
+    /// The 0577 review's item 1: each commit has one ON COMMIT list, built by the
+    /// rules authority. The briefing draws the list the seat reads
+    /// (`preview.on_commit`), for card 17's Pass and shaded Event, card 18's two
+    /// Passes, Finish Rally on card 19, and Finish Construct and Syndicate's Pass on
+    /// card 20.
+    #[test]
+    fn each_commit_s_briefing_draws_the_preview_s_on_commit_list() {
+        let mut card_20_pass = played(crate::game::the_twelve::HAVANA_TIE_ACTIONS.len());
+        decide(&mut card_20_pass, "event:shaded");
+        decide(
+            &mut card_20_pass,
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        );
+        for (game, option) in [
+            (Game::opening(), "pass"),
+            (played(5), "event:shaded"),
+            (played(8), "government:pass"),
+            (played(9), "syndicate:pass"),
+            (played(18), "paid-rally:finish"),
+            (card_20(&["construct:santiago:place"]), "end-construct"),
+            (card_20_pass, "syndicate:pass"),
+        ] {
+            let view = game.observe();
+            let choice = view
+                .choices
+                .iter()
+                .find(|c| c.action() == option)
+                .unwrap_or_else(|| panic!("{option} is not listed"));
+            let seat: Vec<String> = choice
+                .preview
+                .as_ref()
+                .unwrap()
+                .on_commit
+                .iter()
+                .map(|item| item.text.clone())
+                .collect();
+            assert!(!seat.is_empty(), "{option}");
+            let drawn: Vec<Vec<String>> = entries(&view, option)
+                .into_iter()
+                .filter(|e| e.1 == LineKind::OnCommitResult)
+                .map(|e| e.3)
+                .collect();
+            assert_eq!(drawn, [seat], "{option}");
+        }
     }
 
     /// #360, #359's Exception 1: on card 18 Syndicate decides after Government's Pass.
@@ -4335,6 +4422,22 @@ mod tests {
             "{subtitle}"
         );
         let syndicate = view.resources[Faction::Syndicate.index()];
+        assert_eq!(syndicate, 15);
+        // Syndicate's standing is its open Casinos against more than 7, and its margin
+        // the lesser of that and its Resources against more than 30 (R 7.2). With 15
+        // Resources the Resource term binds, so the Pass's +1 moves the margin.
+        let open: u8 = view
+            .spaces
+            .iter()
+            .flat_map(|s| &s.pieces)
+            .filter(|p| {
+                p.faction == Faction::Syndicate
+                    && p.kind == crate::Kind::Casino
+                    && p.state == crate::State::Open
+            })
+            .map(|p| p.count)
+            .sum();
+        assert!(open < 8);
         let pass = entries(&view, "syndicate:pass");
         assert_eq!(pass.len(), 1);
         assert_eq!(
@@ -4344,7 +4447,8 @@ mod tests {
         assert_eq!(
             pass[0].3,
             [
-                format!("Syndicate Resources {syndicate} → {}", syndicate + 1),
+                "Syndicate Resources 15 → 16".to_owned(),
+                format!("Syndicate {open} → {open} (margin -15 → -14)"),
                 "Records Pass (R 2.3.3)".into(),
                 "Government · Eligible for card 19 · Passed".into(),
                 "26July · Eligible for card 19 · took no Operation or Event".into(),
@@ -4407,7 +4511,7 @@ mod tests {
                 (
                     "rally-record:camaguey-province".to_owned(),
                     LineKind::DoneResult,
-                    "Camagüey Province · paid 1 Resource · Place 2 Underground Guerrillas"
+                    "Camagüey Province · paid 1 Resource · placed 2 Underground Guerrillas"
                         .to_owned()
                 ),
             ]
@@ -4444,8 +4548,12 @@ mod tests {
         assert_eq!(pass[0].1, LineKind::OnCommitResult);
         assert_eq!(
             pass[0].3,
+            // Syndicate's margin is the lesser of its open Casinos against more than 7
+            // and its Resources against more than 30 (R 7.2); at 16 Resources the
+            // second binds, so the Pass's +1 moves it from -14 to -13.
             [
                 "Syndicate Resources 16 → 17",
+                "Syndicate 3 → 3 (margin -14 → -13)",
                 "Records Pass (R 2.3.3)",
                 "Syndicate stays Eligible",
             ]
@@ -4571,7 +4679,7 @@ mod tests {
         assert_eq!(
             finish[1].3,
             [
-                "Records Operation with Special Activity (R 2.3.4)",
+                "Records Operation + Special Activity (R 2.3.4)",
                 "Government · Eligible for card 21 · took no Operation or Event",
                 "26July · Ineligible for card 21 · executed the Event",
                 "Directorio · Eligible for card 21 · took no Operation or Event",

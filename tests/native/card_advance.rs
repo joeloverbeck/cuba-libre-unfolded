@@ -3844,7 +3844,7 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             .iter()
             .map(|id| {
                 format!(
-                    "{} · paid 1 Resource · Place 1 Underground Guerrilla",
+                    "{} · paid 1 Resource · placed 1 Underground Guerrilla",
                     name(id)
                 )
             })

@@ -383,6 +383,14 @@ impl SequenceBox {
             Self::OperationWithSpecialActivity => "Operation with Special Activity",
         }
     }
+    /// The box's name as `GLOSSARY.md` gives it, for a result item: "Operation +
+    /// Special Activity" rather than the record's "Operation with Special Activity".
+    pub fn term(self) -> &'static str {
+        match self {
+            Self::OperationWithSpecialActivity => "Operation + Special Activity",
+            other => other.name(),
+        }
+    }
     /// What a Finish records, as its text says: "Operation Only", or, for card 20's
     /// 2nd Eligible Construct, "it in the Operation + Special Activity box (local
     /// policy)", since the rules name no box there and the Operation may have no
@@ -1034,17 +1042,21 @@ pub struct Choice {
     /// The consequences of an irreversible step, computed by applying it to a copy of
     /// the match, including Pass, Terror and Assault effects, and voluntary removal.
     pub preview: Option<Preview>,
-    /// What committing the choice does, one effect per item, in the rules authority's
-    /// words (spec #353), where the authority states it as items: Profit's commit, the
-    /// Passes, Finish Assault, Construct and Rally, and the card 17 shaded Event's
-    /// activation (`Game::state_commit`). The explanation states the same facts.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub on_commit: Vec<ResultItem>,
-    /// The rule notes that follow those items, also stated in the explanation.
+    /// The rule notes that follow the commit's ON COMMIT list (`Preview::on_commit`),
+    /// for Profit's commit, the Passes, Finish Assault, Construct and Rally, and the
+    /// card 17 shaded Event (`Game::commit_notes`). The explanation states the same
+    /// facts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rule_notes: Vec<String>,
 }
 impl Choice {
+    /// What committing the choice does, its preview's ON COMMIT list in the rules
+    /// authority's words (`Preview::on_commit`); empty without a preview.
+    pub fn on_commit(&self) -> &[ResultItem] {
+        self.preview
+            .as_ref()
+            .map_or(&[], |p| p.on_commit.as_slice())
+    }
     #[cfg(feature = "tabletop")]
     pub(crate) fn paid_rally_action(&self) -> Option<RallyAction> {
         paid_rally::payment(self.action()).map(|(_, action)| action)
@@ -1208,9 +1220,11 @@ pub struct Preview {
     /// What committing the step does, the one ON COMMIT list in the rules authority's
     /// words, one effect per item (spec #353): the changes above worded as items
     /// (`Game::preview_items`), then what they do not show, such as the box recorded,
-    /// 26July's Ineligibility after End Terror or the proceeds a Kidnap roll can take.
-    /// The step tags, the space and piece popovers and the seats read it, as Profit's
-    /// `Choice::on_commit` is read; the notes never repeat it.
+    /// the Eligibility the commit settles, 26July's Ineligibility after End Terror or
+    /// the proceeds a Kidnap roll can take; for Profit's commit, its selection's
+    /// outcome (`Game::on_commit`). The decision panel, the briefings, the step tags,
+    /// the space and piece popovers and the seats all read it; the notes never repeat
+    /// it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub on_commit: Vec<ResultItem>,
     /// Facts with rule references, such as the zero-space warning.
@@ -1251,6 +1265,16 @@ pub struct KidnapStakes {
     pub commits_santiago: bool,
 }
 impl KidnapStakes {
+    /// What the roll takes, as its first ON COMMIT item (spec #353): "26July takes
+    /// 1–6 Resources from Government by the die, at least 1" (R 4.3.3).
+    pub fn roll_item(&self) -> ResultItem {
+        ResultItem::new(format!(
+            "26July takes {} from {} by the die, at least {}",
+            self.range(),
+            self.target.name(),
+            self.minimum
+        ))
+    }
     /// The proceeds the die can take, from `min(die, government)` for die 1–6: "1–N
     /// Resources" while Government has N ≥ 2 (at most 6), "1 Resource" at 1, and
     /// "0 Resources" at 0.
@@ -1567,7 +1591,7 @@ impl Game {
             .into_iter()
             .map(|mut choice| {
                 choice.preview = self.preview(&choice);
-                self.state_commit(&mut choice);
+                self.commit_notes(&mut choice);
                 choice
             })
             .collect();
@@ -2177,13 +2201,15 @@ impl Game {
         } else if action == paid_rally::FINISH {
             preview.next_card = after.eligibility().next_card;
         } else if after.m26_action_ended && !action.starts_with("remove:") {
-            if matches!(
-                action,
-                "end-terror" | "pass" | "event:shaded" | "resolve-shaded"
-            ) {
+            if matches!(action, "end-terror" | "pass") {
                 let e = after.eligibility();
                 preview.records = e.m26_box;
                 preview.m26_next_card = e.m26_next_card;
+                preview.next = after.next();
+            } else if matches!(action, "event:shaded" | "resolve-shaded") {
+                // 26July's box and Eligibility were recorded when its action ended;
+                // the Event changes neither. The match keeps no box for Directorio,
+                // so the preview states none.
                 preview.next = after.next();
             }
         } else if self.current_card == 18 && Self::assault_payment_space(action).is_some() {
@@ -2229,33 +2255,6 @@ impl Game {
         preview.notes = self.notes(after, action);
         preview.on_commit = self.on_commit(after, &preview, action);
         preview
-    }
-    /// What committing a step does, the one ON COMMIT list in the authority's words
-    /// (spec #353), one effect per item: the computed changes (`Game::preview_items`),
-    /// the box recorded, then End Terror's Ineligibility for 26July (R 2.3.7) and the
-    /// withdrawal of a pending Transfer request (local policy, #58). The step tags, the
-    /// space and piece popovers and the seats all read this list; the notes keep only
-    /// the explanations.
-    fn on_commit(&self, after: &Game, preview: &Preview, action: &str) -> Vec<ResultItem> {
-        let mut items = self.preview_items(after, action, preview);
-        if let Some(records) = preview.records {
-            items.push(ResultItem::new(format!(
-                "Records {} ({})",
-                records.name(),
-                records.rule()
-            )));
-        }
-        if action == "end-terror" {
-            items.push(ResultItem::new(
-                "26July becomes Ineligible after this card (R 2.3.7)",
-            ));
-            if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
-                items.push(ResultItem::new(
-                    "The pending Transfer request is withdrawn (local policy, #58)",
-                ));
-            }
-        }
-        items
     }
     /// The notes of Syndicate's Pass and Construct on card 18 or card 20.
     fn syndicate_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
@@ -2431,11 +2430,7 @@ impl Game {
         let roll = action == "kidnap:roll";
         let mut preview = Preview {
             on_commit: if roll {
-                vec![ResultItem::new(format!(
-                    "26July takes {} from Government by the die, at least {}",
-                    stakes.range(),
-                    stakes.minimum
-                ))]
+                vec![stakes.roll_item()]
             } else {
                 vec![]
             },
@@ -2899,7 +2894,6 @@ impl Game {
             remedies: vec![],
             site: None,
             preview: None,
-            on_commit: vec![],
             rule_notes: vec![],
         }
     }

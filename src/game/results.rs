@@ -46,20 +46,17 @@ fn resources_item(change: &ResourceChange) -> ResultItem {
     ))
 }
 
-/// The box the action is recorded in, as one item, worded as the execution panel's
-/// step tags word it (#361): "Records Operation Only (R 2.3.4)".
+/// The box the action is recorded in, as one item, named as `GLOSSARY.md` names the
+/// box: "Records Operation Only (R 2.3.4)", "Records Operation + Special Activity
+/// (R 2.3.4)".
 fn record_item(record: SequenceBox) -> ResultItem {
-    ResultItem::new(format!("Records {} ({})", record.name(), record.rule()))
+    ResultItem::new(format!("Records {} ({})", record.term(), record.rule()))
 }
 
 impl Game {
     /// Pieces that change face in place, one item per space and group, as the space
     /// popovers word them (#362): "Havana: 2 26July Guerrillas Underground → Active"
     /// (Activate, R 1.4.3).
-    pub(super) fn flip_items(&self, flips: &[Flip]) -> Vec<ResultItem> {
-        flips.iter().map(|flip| self.flip_item(flip)).collect()
-    }
-
     fn flip_item(&self, f: &Flip) -> ResultItem {
         ResultItem::new(format!(
             "{}: {} {}→ {}",
@@ -70,78 +67,97 @@ impl Game {
         ))
     }
 
-    /// What committing `choice` does, as items, and the rule notes that follow them
-    /// (spec #353), for the choices whose commit ends an action or resolves the card
-    /// 17 Event: the Passes, Finish Assault, Construct and Rally, and the shaded
-    /// Alberto Bayo's activation. The items come from the
-    /// choice's preview, which applies it to a copy of the match. The explanation the
-    /// held seats read states the same facts. Profit's commit states its own items.
-    pub(super) fn state_commit(&self, choice: &mut Choice) {
-        if !choice.on_commit.is_empty() {
+    /// What committing a previewed step does, the one ON COMMIT list in the rules
+    /// authority's words (spec #353), one effect per item. Profit's commit lists its
+    /// selection's outcome and that Profit is then used. Every other step lists its
+    /// computed changes (`Game::preview_items`), the box recorded, the Eligibility the
+    /// commit settles, then End Terror's Ineligibility for 26July (R 2.3.7) and the
+    /// withdrawal of a pending Transfer request (local policy, #58). The panels, the
+    /// briefings, the step tags, the space and piece popovers and the seats all read
+    /// this list (`Preview::on_commit`).
+    pub(super) fn on_commit(
+        &self,
+        after: &Game,
+        preview: &Preview,
+        action: &str,
+    ) -> Vec<ResultItem> {
+        if action == construct::PROFIT_COMMIT {
+            return self.profit_commit_items();
+        }
+        let mut items = self.preview_items(after, action, preview);
+        if let Some(record) = preview.records {
+            items.push(record_item(record));
+        }
+        items.extend(self.eligibility_items(preview, action));
+        if action == "end-terror" {
+            items.push(ResultItem::new(
+                "26July becomes Ineligible after this card (R 2.3.7)",
+            ));
+            if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
+                items.push(ResultItem::new(
+                    "The pending Transfer request is withdrawn (local policy, #58)",
+                ));
+            }
+        }
+        items
+    }
+
+    /// The Eligibility a commit that ends an action settles (R 2.3.3, 2.3.7): 26July's
+    /// for card 18 after its Pass on card 17; each faction's for the next card when
+    /// the commit completes the card; and otherwise the acting faction's, Eligible
+    /// after a Pass and Ineligible after an Operation.
+    fn eligibility_items(&self, preview: &Preview, action: &str) -> Vec<ResultItem> {
+        let next = self.current_card + 1;
+        let card_end: Vec<ResultItem> = preview
+            .next_card
+            .iter()
+            .flatten()
+            .map(|r| r.item(self.draw_deck[0]))
+            .collect();
+        let item = |words: String| vec![ResultItem::new(words)];
+        match action {
+            "pass" if self.current_card == 17 => match preview.m26_next_card {
+                Some(true) => item(format!("26July stays Eligible for card {next}")),
+                Some(false) => item(format!("26July becomes Ineligible for card {next}")),
+                None => vec![],
+            },
+            "syndicate:pass" if self.current_card == 20 => item("Syndicate stays Eligible".into()),
+            "syndicate:pass" | paid_rally::FINISH => card_end,
+            "government:pass" => item("Government stays Eligible for the next card".into()),
+            "end-assault" => item(format!("Government becomes Ineligible for card {next}")),
+            construct::FINISH if card_end.is_empty() => {
+                item(format!("Syndicate becomes Ineligible for card {next}"))
+            }
+            construct::FINISH => card_end,
+            _ => vec![],
+        }
+    }
+
+    /// The rule notes that follow a commit's ON COMMIT list (spec #353), for the
+    /// choices whose commit ends an action: the Passes and Finish Assault, Construct
+    /// and Rally; and for the card 17 shaded Event, whose activation may find no
+    /// Underground Guerrilla. Profit's commit states its own. The explanation the held
+    /// seats read states the same facts.
+    pub(super) fn commit_notes(&self, choice: &mut Choice) {
+        if !choice.rule_notes.is_empty() {
             return;
         }
         let Some(preview) = &choice.preview else {
             return;
         };
-        let action = choice.action();
-        let next = self.current_card + 1;
-        let mut items: Vec<ResultItem> = vec![];
         let mut notes: Vec<String> = vec![];
-        let changes = |items: &mut Vec<ResultItem>| {
-            items.extend(preview.resources.iter().map(resources_item));
-        };
-        let recorded = |items: &mut Vec<ResultItem>| {
-            if let Some(record) = preview.records {
-                items.push(record_item(record));
-            }
-        };
-        let eligibility = |items: &mut Vec<ResultItem>| {
-            if let Some(results) = preview.next_card {
-                items.extend(results.iter().map(|r| r.item(self.draw_deck[0])));
-            }
-        };
-        match action {
-            "pass" if self.current_card == 17 => {
-                changes(&mut items);
-                recorded(&mut items);
-                match preview.m26_next_card {
-                    Some(true) => items.push(ResultItem::new(format!(
-                        "26July stays Eligible for card {next}"
-                    ))),
-                    Some(false) => items.push(ResultItem::new(format!(
-                        "26July becomes Ineligible for card {next}"
-                    ))),
-                    None => {}
-                }
-            }
-            "syndicate:pass" => {
-                changes(&mut items);
-                recorded(&mut items);
-                eligibility(&mut items);
-                if self.current_card == 20 {
-                    items.push(ResultItem::new("Syndicate stays Eligible"));
-                    notes.push(format!(
-                        "Pass gains 1 Resource, up to {RESOURCE_CAP}. Government becomes 2nd Eligible (R 1.8, 2.3.3)."
-                    ));
-                } else {
-                    notes.push(format!(
-                        "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
-                        self.current_card
-                    ));
-                }
-            }
-            "government:pass" => {
-                changes(&mut items);
-                recorded(&mut items);
-                items.push(ResultItem::new(
-                    "Government stays Eligible for the next card",
-                ));
-                notes.push(format!(
-                    "Pass gains {GOVERNMENT_PASS_INCOME} Resources, up to {RESOURCE_CAP}. Syndicate becomes 1st Eligible (R 1.8, 2.3.3)."
-                ));
-            }
+        match choice.action() {
+            "syndicate:pass" if self.current_card == 20 => notes.push(format!(
+                "Pass gains 1 Resource, up to {RESOURCE_CAP}. Government becomes 2nd Eligible (R 1.8, 2.3.3)."
+            )),
+            "syndicate:pass" => notes.push(format!(
+                "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
+                self.current_card
+            )),
+            "government:pass" => notes.push(format!(
+                "Pass gains {GOVERNMENT_PASS_INCOME} Resources, up to {RESOURCE_CAP}. Syndicate becomes 1st Eligible (R 1.8, 2.3.3)."
+            )),
             "end-assault" => {
-                recorded(&mut items);
                 let balance = self.resources[Faction::Government.index()];
                 if self.assault_paid().is_empty() {
                     notes.push("No spaces selected. A zero-space Assault costs nothing and earns no Pass Resources (local policy).".into());
@@ -154,14 +170,6 @@ impl Game {
                 );
             }
             construct::FINISH => {
-                recorded(&mut items);
-                if preview.next_card.is_some() {
-                    eligibility(&mut items);
-                } else {
-                    items.push(ResultItem::new(format!(
-                        "Syndicate becomes Ineligible for card {next}"
-                    )));
-                }
                 if preview.records == Some(SequenceBox::OperationWithSpecialActivity) {
                     notes.push("The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit (local policy; R 2.3.4).".into());
                 }
@@ -169,25 +177,21 @@ impl Game {
                     notes.push(construct::EMPTY_FINISH_POLICY.into());
                 }
             }
-            paid_rally::FINISH => {
-                eligibility(&mut items);
+            paid_rally::FINISH
                 if self
                     .paid_rally
                     .as_ref()
-                    .is_some_and(|r| r.resolutions.is_empty())
-                {
-                    notes.push("Finish without paying for a space. Committed side effects stand (local policy, #285).".into());
-                }
+                    .is_some_and(|r| r.resolutions.is_empty()) =>
+            {
+                notes.push("Finish without paying for a space. Committed side effects stand (local policy, #285).".into());
             }
-            "resolve-shaded" | "event:shaded" if self.current_card == 17 => {
-                items.extend(self.flip_items(&preview.flips));
-                if preview.flips.is_empty() {
-                    notes.push("No Underground 26July Guerrillas remain.".into());
-                }
+            "resolve-shaded" | "event:shaded"
+                if self.current_card == 17 && preview.flips.is_empty() =>
+            {
+                notes.push("No Underground 26July Guerrillas remain.".into());
             }
-            _ => return,
+            _ => {}
         }
-        choice.on_commit = items;
         choice.rule_notes = notes;
     }
 }
@@ -271,7 +275,7 @@ impl Game {
         let mut items: Vec<String> = preview
             .resources
             .iter()
-            .map(|r| format!("{} Resources {} → {}", r.faction.name(), r.from, r.to))
+            .map(|r| resources_item(r).text)
             .collect();
         // Pieces placed: a kind whose number in a space grows, each face that grows.
         let mut placed = vec![];

@@ -48,6 +48,25 @@ impl RallyResolution {
 }
 
 impl RallyAction {
+    /// What the action did, for a DONE item, in the past tense of Construct's
+    /// "placed 1 closed Casino": "placed 2 Underground Guerrillas", "flipped 1
+    /// Guerrilla Underground", "replaced 2 Underground and 1 Active with a Base".
+    pub(crate) fn done(self) -> String {
+        match self {
+            Self::Place(1) => "placed 1 Underground Guerrilla".into(),
+            Self::Place(count) => format!("placed {count} Underground Guerrillas"),
+            Self::FlipUnderground(0) => "no Guerrillas changed face".into(),
+            Self::FlipUnderground(1) => "flipped 1 Guerrilla Underground".into(),
+            Self::FlipUnderground(count) => format!("flipped {count} Guerrillas Underground"),
+            Self::ReplaceWithBase {
+                underground,
+                active,
+            } => {
+                format!("replaced {underground} Underground and {active} Active with a Base")
+            }
+        }
+    }
+
     pub(crate) fn description(self) -> String {
         match self {
             Self::Place(1) => "Place 1 Underground Guerrilla".into(),

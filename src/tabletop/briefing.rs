@@ -76,15 +76,15 @@ fn texts(kind: LineKind, items: Vec<String>) -> Entry {
     }
 }
 
-/// An option's commit, where the authority states it as items (`Choice.on_commit`):
+/// An option's commit, where the authority states it as items (`Choice::on_commit`):
 /// ON COMMIT, with the authority's rule notes for the rules line. Otherwise the
 /// option's explanation under `label`, a rule note.
 fn option_entries(choice: &Choice, label: &str) -> (Vec<Entry>, String) {
-    if choice.on_commit.is_empty() {
+    if choice.on_commit().is_empty() {
         (vec![entry(label, &choice.explanation)], String::new())
     } else {
         (
-            vec![list(LineKind::OnCommitResult, &choice.on_commit)],
+            vec![list(LineKind::OnCommitResult, choice.on_commit())],
             choice.rule_notes.join(" "),
         )
     }
@@ -142,8 +142,8 @@ fn pass(view: &Observation, m26: u8) -> Briefing {
         ),
         entry("COST", format!("None · 26July has {m26}.")),
     ];
-    if let Some(choice) = choice.filter(|c| !c.on_commit.is_empty()) {
-        entries.push(list(LineKind::OnCommitResult, &choice.on_commit));
+    if let Some(choice) = choice.filter(|c| !c.on_commit().is_empty()) {
+        entries.push(list(LineKind::OnCommitResult, choice.on_commit()));
     }
     let mut notes = vec![];
     if preview.is_some_and(|p| p.standings.is_empty() && p.control.is_empty()) {
@@ -364,9 +364,9 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
                 ),
             ));
         }
-        if option == "event:shaded" && !choice.on_commit.is_empty() {
+        if option == "event:shaded" && !choice.on_commit().is_empty() {
             // What resolving the Event flips, in the authority's items (#360).
-            entries.push(list(LineKind::OnCommitResult, &choice.on_commit));
+            entries.push(list(LineKind::OnCommitResult, choice.on_commit()));
         }
     }
     if choice.supported {
@@ -410,7 +410,7 @@ pub(super) fn activation_lines(view: &Observation, flips: &[Flip]) -> String {
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
     let mut entries = vec![];
-    if option == "end-construct" && !choice.on_commit.is_empty() {
+    if option == "end-construct" && !choice.on_commit().is_empty() {
         // Finish repeats what Construct has done, as the panel lists it.
         let done: Vec<String> = super::choice::construct_done(view)
             .map(|(_, item)| item)
@@ -423,8 +423,8 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     // are an ON COMMIT list and its notes the rules line. Profit mode's other rows
     // change only the selection: their explanation says what to do. Otherwise the
     // explanation describes the option.
-    entries.push(if !choice.on_commit.is_empty() {
-        list(LineKind::OnCommitResult, &choice.on_commit)
+    entries.push(if !choice.on_commit().is_empty() {
+        list(LineKind::OnCommitResult, choice.on_commit())
     } else if view.profit.as_ref().is_some_and(|profit| profit.mode) {
         instruction("SELECTION", &choice.explanation)
     } else {
@@ -446,8 +446,23 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
 }
 
 /// The briefing for one option at the action choice, or for the Terror and Kidnap
-/// tabs during execution. `option` is the choice id without its revision.
+/// tabs during execution. `option` is the choice id without its revision. Its
+/// entries come in the order of their kinds (spec #353, "Placement"): an
+/// instruction, then the result lists, DONE before ON COMMIT, then the labelled rule
+/// notes, as D · Ruled headings and the step tags place them.
 pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
+    let mut briefing = entries_of(view, option)?;
+    briefing.entries.sort_by_key(|entry| match entry.kind {
+        LineKind::Instruction => 0,
+        LineKind::DoneResult => 1,
+        LineKind::OnCommitResult => 2,
+        LineKind::RuleNote => 3,
+    });
+    Some(briefing)
+}
+
+/// A briefing's entries, each in the place its builder gives it.
+fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if view.executing == Some(Faction::Syndicate) {
         return construct_content(view, option);
     }
@@ -483,7 +498,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
             .strip_prefix(rule)
             .and_then(|rest| rest.strip_prefix(". "))
             .unwrap_or(&choice.explanation);
-        let (entries, rules) = if choice.on_commit.is_empty() {
+        let (entries, rules) = if choice.on_commit().is_empty() {
             (vec![entry("OPTION", explanation)], String::new())
         } else {
             option_entries(choice, "OPTION")
@@ -555,7 +570,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
             // then what Finish records under ON COMMIT (#360). An Assault plan is no
             // panel option: its space's popover previews it (#169).
             let mut entries = vec![];
-            if option == "end-assault" && !choice.on_commit.is_empty() {
+            if option == "end-assault" && !choice.on_commit().is_empty() {
                 let done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
                 if !done.is_empty() {
                     entries.push(texts(LineKind::DoneResult, done));
@@ -721,7 +736,7 @@ pub(super) fn proceeds(stakes: &KidnapStakes) -> String {
 mod tests {
     use super::super::choice::{TAG_TEXT_W, VALUES, fig, title_column};
     use super::super::emblems::{Naming, segments_after};
-    use super::super::lettering::width;
+    use super::super::lettering::{Face, width};
     use super::*;
     use crate::Game;
 
@@ -809,14 +824,14 @@ mod tests {
         assert_eq!(
             kinds,
             [
+                ("ON COMMIT", LineKind::OnCommitResult),
                 ("PURPOSE", LineKind::RuleNote),
                 ("COST", LineKind::RuleNote),
-                ("ON COMMIT", LineKind::OnCommitResult),
             ]
         );
         // 26July starts with 0 Resources; Pass records it in the Pass box (R 2.3.3).
         assert_eq!(
-            pass.entries[2].items,
+            pass.entries[0].items,
             [
                 "26July Resources 0 → 1",
                 "Records Pass (R 2.3.3)",
@@ -846,7 +861,6 @@ mod tests {
             .find(|c| c.action() == "pass")
             .unwrap();
         pass.preview = None;
-        pass.on_commit.clear();
         let without_preview = content(&changed, "pass").unwrap();
         assert!(
             without_preview
@@ -937,13 +951,18 @@ mod tests {
             assert_eq!(briefing.rule, rule);
             assert_eq!(briefing.entries[0].label, label);
         }
-        // Nothing paid yet: no DONE list; Finish records Operation Only (R 2.3.4).
+        // Nothing paid yet: no DONE list. Finish records Operation Only (R 2.3.4), and
+        // Government, having executed an Operation, becomes Ineligible for card 19
+        // (R 2.3.7), as Finish Construct states Syndicate's.
         let finish = content(&view, "end-assault").unwrap();
         assert_eq!(finish.rule, "R 2.3.4");
         assert_eq!(finish.entries[0].kind, LineKind::OnCommitResult);
         assert_eq!(
             finish.entries[0].items,
-            ["Records Operation Only (R 2.3.4)"]
+            [
+                "Records Operation Only (R 2.3.4)",
+                "Government becomes Ineligible for card 19"
+            ]
         );
         assert!(
             finish.rules.contains("zero-space Assault"),
@@ -1012,8 +1031,8 @@ mod tests {
         for view in &views {
             for option in OPTIONS {
                 let b = content(view, option).unwrap();
-                for (line, seen) in value_lines(&b) {
-                    let drawn = VALUES.width(&line, &seen);
+                for (line, seen, face) in value_lines(&b) {
+                    let drawn = VALUES.width_in(face, &line, &seen);
                     assert!(drawn <= VALUES.width, "{line}: {drawn}");
                 }
             }
@@ -1021,13 +1040,19 @@ mod tests {
     }
 
     /// Each value line of a briefing as the tag breaks it, with the factions
-    /// mentioned before the line (#60's first mention), in drawing order.
-    fn value_lines(briefing: &Briefing) -> Vec<(String, [bool; 4])> {
+    /// mentioned before the line (#60's first mention) and the face it draws in: a
+    /// rule note in Lato Italic, an instruction in Regular. In drawing order.
+    fn value_lines(briefing: &Briefing) -> Vec<(String, [bool; 4], Face)> {
         let mut seen = [false; 4];
         let mut out = vec![];
         for e in &briefing.entries {
-            for line in VALUES.lines(&e.text, &seen) {
-                out.push((line.clone(), seen));
+            let face = if e.kind == LineKind::RuleNote {
+                Face::Italic
+            } else {
+                Face::Regular
+            };
+            for line in VALUES.lines_in(face, &e.text, &seen) {
+                out.push((line.clone(), seen, face));
                 segments_after(&line, Naming::FirstMention, false, &mut seen);
             }
         }
@@ -1190,10 +1215,11 @@ mod tests {
             let lines = value_lines(&briefing);
             let at = lines
                 .iter()
-                .position(|(line, _)| line.contains("Government- or"))
+                .position(|(line, _, _)| line.contains("Government- or"))
                 .unwrap_or_else(|| panic!("{option}: {lines:?}"));
-            let (line, seen) = &lines[at];
-            let fits = |more: &str| VALUES.width(&format!("{line}{more}"), seen) <= VALUES.width;
+            let (line, seen, face) = &lines[at];
+            let fits =
+                |more: &str| VALUES.width_in(*face, &format!("{line}{more}"), seen) <= VALUES.width;
             assert!(fits(""), "{line}");
             let next = &lines[at + 1].0;
             if line.ends_with("Government- or Syndicate-") {

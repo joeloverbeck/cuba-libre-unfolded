@@ -956,10 +956,10 @@ impl Game {
         let Some(refusal) = refusal else {
             // What the commit does, one effect per item, then that Profit is used; a
             // commit before Construct's first payment notes what it still owes.
-            let mut on_commit = self.selection_items(selection);
-            let effects: Vec<&str> = on_commit.iter().map(|item| item.text.as_str()).collect();
+            // The items are the preview's ON COMMIT list (`Game::profit_commit_items`).
+            let items = self.selection_items(selection);
+            let effects: Vec<&str> = items.iter().map(|item| item.text.as_str()).collect();
             let explanation = format!("At once: {}. {USED}.", effects.join("; "));
-            on_commit.push(ResultItem::new(USED));
             let notes: Vec<String> = self
                 .construct_paid()
                 .is_empty()
@@ -976,7 +976,6 @@ impl Game {
                     .collect::<Vec<_>>()
                     .join(" "),
             );
-            choice.on_commit = on_commit;
             choice.rule_notes = notes;
             return choice;
         };
@@ -996,6 +995,20 @@ impl Game {
     /// (spec #353): who would hold each Cash and the Cash left Available, or
     /// Syndicate's Resources (and the cap), open Casinos, Cash Available, Control and
     /// standings. Margins print with an ASCII "-", as the standings do.
+    /// What Profit's commit does, its preview's ON COMMIT list (`Game::on_commit`):
+    /// the selection's outcome, one effect per item, then that Profit is then used.
+    /// Empty outside Profit mode.
+    pub(in crate::game) fn profit_commit_items(&self) -> Vec<ResultItem> {
+        let Some(selection) = self.profit_selection() else {
+            return vec![];
+        };
+        let mut items = self.selection_items(selection);
+        if !items.is_empty() {
+            items.push(ResultItem::new(USED));
+        }
+        items
+    }
+
     fn selection_items(&self, selection: &Selection) -> Vec<ResultItem> {
         if selection.is_empty() {
             return vec![];
@@ -1400,6 +1413,17 @@ mod tests {
             .unwrap_or_else(|| panic!("{action} is not offered"))
     }
 
+    /// The commit's ON COMMIT list as the observation states it: its preview's.
+    fn commit_items(game: &Game) -> Vec<ResultItem> {
+        game.observe()
+            .choices
+            .into_iter()
+            .find(|c| c.action() == COMMIT)
+            .and_then(|c| c.preview)
+            .map(|p| p.on_commit)
+            .unwrap_or_default()
+    }
+
     fn submit(game: &mut Game, owner: Faction, revision: u64, action: &str) -> Result<(), String> {
         game.submit(owner, revision, &format!("{revision}:{action}"))
             .map(|_| ())
@@ -1671,7 +1695,7 @@ mod tests {
             "Cash Available 4 → 2",
             USED,
         ];
-        assert_eq!(texts(&commit.on_commit), items);
+        assert_eq!(texts(&commit_items(&game)), items);
         assert_eq!(commit.rule_notes, [OWED]);
         assert_eq!(
             commit.explanation,
@@ -1725,7 +1749,7 @@ mod tests {
         assert_eq!(texts(&game.observe().profit.unwrap().outcome), place);
         let commit = offered(&game, COMMIT);
         assert_eq!(commit.label, "Profit · Place 1 Cash");
-        assert_eq!(texts(&commit.on_commit), [place[0], place[1], USED]);
+        assert_eq!(texts(&commit_items(&game)), [place[0], place[1], USED]);
         assert!(commit.rule_notes.is_empty());
         assert_eq!(
             commit.explanation,
@@ -1750,8 +1774,8 @@ mod tests {
         assert_eq!(texts(&game.observe().profit.unwrap().outcome), close);
         let commit = offered(&game, COMMIT);
         assert_eq!(commit.label, "Profit · Close 3 Casinos (+9)");
-        assert_eq!(texts(&commit.on_commit)[..5], close);
-        assert_eq!(texts(&commit.on_commit)[5], USED);
+        assert_eq!(texts(&commit_items(&game))[..5], close);
+        assert_eq!(texts(&commit_items(&game))[5], USED);
         // The held seats' explanation keeps every fact, with no doubled punctuation.
         for item in close {
             assert!(commit.explanation.contains(item), "{}", commit.explanation);
