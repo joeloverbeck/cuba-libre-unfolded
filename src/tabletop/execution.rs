@@ -822,6 +822,19 @@ fn header(
         .insert(Part("execution-subtitle".into()));
 }
 
+/// Whether the operation panel draws the decision panel (AC-B), whose plate grows with
+/// its rows, rather than the execution or ended panel.
+pub(super) fn decision_panel(view: &Observation) -> bool {
+    !view.card_complete()
+        && (view.current_card == 18
+            || view.eligibility.directorio_handoff()
+            || view
+                .event
+                .as_ref()
+                .is_some_and(crate::EventProgress::pending)
+            || (!view.finished && matches!(view.action, ActionChoice::Open)))
+}
+
 /// The operation panel: AC-B at the action choice, EX-A during Terror, and the ended
 /// panel once the Operation is recorded. `offset` is the right-anchored letterbox
 /// offset, so wide windows keep the panel at the right edge.
@@ -833,14 +846,7 @@ pub(super) fn panel(
     s: f32,
     o: Vec2,
 ) {
-    let decision = !view.card_complete()
-        && (view.current_card == 18
-            || view.eligibility.directorio_handoff()
-            || view
-                .event
-                .as_ref()
-                .is_some_and(crate::EventProgress::pending)
-            || (!view.finished && matches!(view.action, ActionChoice::Open)));
+    let decision = decision_panel(view);
     // The decision panel's plate grows with its rows (`choice::panel_growth`); the
     // others keep the authored size.
     let [x, y, w, h] = PANEL;
