@@ -1,5 +1,6 @@
 //! Layout C · Separate actions, from atlas-casino-actions.figcraft (see CASINOS.md).
 
+use super::super::lettering::Column;
 use super::*;
 
 pub(super) const WIDTH: f32 = 354.;
@@ -84,10 +85,10 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
         (Tone::Plain, count.unwrap_or_default()),
     ];
     if let Some(reason) = same_refusal {
-        shared = wrapped(Tone::Secondary, reason);
+        shared = vec![(Tone::Secondary, reason.to_owned())];
     }
     if let Some(options) = same_options {
-        shared.extend(options.iter().flat_map(|note| wrapped(Tone::Plain, note)));
+        shared.extend(options.iter().map(|note| (Tone::Plain, note.clone())));
     }
     let mut rows = vec![Row {
         choice: None,
@@ -127,11 +128,11 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
                     change
                         .construct_options
                         .iter()
-                        .flat_map(|note| wrapped(Tone::Plain, note)),
+                        .map(|note| (Tone::Plain, note.clone())),
                 );
             }
         } else if same_refusal.is_none() {
-            lines = wrapped(Tone::Secondary, &action.explanation);
+            lines = vec![(Tone::Secondary, action.explanation.clone())];
         }
         rows.push(Row {
             choice: Some(action.id.clone()),
@@ -183,10 +184,25 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
     })
 }
 
-fn wrapped(tone: Tone, words: &str) -> Vec<(Tone, String)> {
-    super::super::briefing::wrap(words, 49)
-        .into_iter()
-        .map(|line| (tone, line))
+/// A caption's regular lines: Lato 13 across the card's inner width, broken where
+/// the drawn line is full (#356) and drawn as broken.
+const CAPTION: Column = Column {
+    size: 13.,
+    width: INNER,
+    naming: Naming::Names,
+};
+
+/// The lines `lines` draw, one sentence after another: each regular sentence broken
+/// by [`CAPTION`]. The bold control line is drawn whole.
+fn drawn(lines: &[(Tone, String)]) -> Vec<(Tone, String)> {
+    lines
+        .iter()
+        .flat_map(|(tone, words)| match tone {
+            Tone::Strong => vec![(*tone, words.clone())],
+            _ => (CAPTION.lines(words, &[false; 4]).into_iter())
+                .map(|line| (*tone, line))
+                .collect(),
+        })
         .collect()
 }
 
@@ -202,7 +218,8 @@ pub(super) fn controls(card: &Card) -> impl Iterator<Item = (String, Action)> + 
 }
 
 struct Layout<'a> {
-    shared: &'a [(Tone, String)],
+    /// The lines the shared row draws ([`drawn`]).
+    shared: Vec<(Tone, String)>,
     close: Option<&'a Row>,
     returned: &'a Row,
     stepper: f32,
@@ -214,7 +231,7 @@ impl<'a> Layout<'a> {
         let first = actions.next().expect("Casino card has a return action");
         let (close, returned) = actions.next().map_or((None, first), |r| (Some(first), r));
         Self {
-            shared: &card.rows[0].lines,
+            shared: drawn(&card.rows[0].lines),
             close,
             returned,
             stepper: if card.stepper.is_some() {
@@ -230,7 +247,7 @@ impl<'a> Layout<'a> {
     }
 
     fn row_extra(row: &Row) -> f32 {
-        row.lines.len().saturating_sub(1) as f32 * LINE
+        drawn(&row.lines).len().saturating_sub(1) as f32 * LINE
     }
 
     fn offset(&self) -> f32 {
@@ -275,7 +292,7 @@ fn caption(
     font: &Handle<Font>,
     size: f32,
     color: Color,
-) {
+) -> Entity {
     let [x, y, w] = at;
     let node = slot(commands, parent, s, [x, y, w, 0.]);
     words(
@@ -289,7 +306,14 @@ fn caption(
         size * s,
         color,
         true,
-    );
+    )
+}
+
+/// A line [`drawn`] broke, drawn as broken: Bevy breaks none of them again.
+fn measured(commands: &mut Commands, words: Entity, tone: Tone) {
+    if tone != Tone::Strong {
+        commands.entity(words).insert(TextLayout::no_wrap());
+    }
 }
 
 fn divider(commands: &mut Commands, ink: &Ink, body: Entity, s: f32, y: f32) {
@@ -312,18 +336,19 @@ fn action(
 ) {
     divider(commands, ink, body, s, rule_y);
     let regular = &ink.art.font;
-    for (at, (tone, line)) in row.lines.iter().enumerate() {
-        caption(
+    for (at, (tone, line)) in drawn(&row.lines).into_iter().enumerate() {
+        let words = caption(
             commands,
             ink,
             body,
             s,
-            line,
+            &line,
             [INSET, copy_y + at as f32 * LINE, INNER],
             regular,
             13.,
-            if *tone == Tone::Secondary { QUIET } else { INK },
+            if tone == Tone::Secondary { QUIET } else { INK },
         );
+        measured(commands, words, tone);
     }
     let button = slot(
         commands,
@@ -443,7 +468,7 @@ pub(super) fn draw(
             Tone::Secondary => (regular, QUIET),
             _ => (regular, INK),
         };
-        caption(
+        let words = caption(
             commands,
             ink,
             body,
@@ -454,6 +479,7 @@ pub(super) fn draw(
             13.,
             color,
         );
+        measured(commands, words, *tone);
     }
     let offset = layout.offset();
     if let Some(close) = layout.close {
