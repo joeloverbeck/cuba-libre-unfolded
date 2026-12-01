@@ -1293,8 +1293,9 @@ fn hover_disclosures(
 }
 
 /// Whether `target`'s tag may open now. An open space or piece popover wins over a
-/// score tooltip (#354), as it wins over the briefing and step tags (#58): the
-/// tooltip stays closed while the popover is open and opens on hover once it closes.
+/// score tooltip (#354), as it wins over the briefing tag (#58) and the step tags
+/// (#83): the tooltip stays closed while the popover is open and opens on hover once
+/// it closes.
 fn hover_eligible(target: Option<&Target>, popover_open: bool) -> bool {
     !(popover_open && matches!(target, Some(Target::Standing(_))))
 }
@@ -2425,6 +2426,34 @@ mod tests {
         ] {
             assert!(hover_eligible(Some(&other), true), "{other:?}");
         }
+    }
+    /// #354: a piece popover wins over a score tooltip as a space popover does. In
+    /// removal mode a click on a 26July group opens its popover, and hovering a score
+    /// opens nothing until Cancel closes it.
+    #[test]
+    fn a_piece_popover_also_keeps_the_score_tooltip_closed() {
+        let mut terror = crate::terror_chosen(Game::opening());
+        terror.apply("remove").unwrap();
+        let view = terror.observe();
+        let mut targeting = highlights::Targeting::default();
+        targeting.removal = crate::targets::removal_targets(&view);
+        targeting.view = Some(view);
+        let mut popover = popover::Popover::default();
+        popover.click_piece("santiago:underground", &targeting);
+        assert!(popover.pinned_space().is_none(), "no space popover is open");
+        assert!(popover.open(), "the piece popover did not open");
+        let (dwell, frame) = (Duration::from_millis(400), Duration::from_millis(100));
+        let standing = Some(Target::Standing(Faction::Government));
+        let mut hover = Hover::default();
+        for _ in 0..10 {
+            let eligible = hover_eligible(standing.as_ref(), popover.open());
+            hover.update(standing.clone(), eligible, frame, dwell);
+        }
+        assert_eq!(hover.visible(), None, "the tooltip opened over the popover");
+        popover.close();
+        let eligible = hover_eligible(standing.as_ref(), popover.open());
+        hover.update(standing.clone(), eligible, frame, dwell);
+        assert_eq!(hover.visible(), standing.as_ref());
     }
     #[test]
     fn top_display_targets_serialize_as_the_seat_reads_them() {

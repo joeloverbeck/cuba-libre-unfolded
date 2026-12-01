@@ -917,6 +917,7 @@ pub(super) fn draw(
     let leader_at = at(lx, box_top + ly);
     commands.spawn((
         Tag,
+        layers::Beneath,
         Part("eligibility-leader".into()),
         ImageNode::new(art.images["atlas-status-leader.png"].clone())
             .with_mode(bevy::ui::widget::NodeImageMode::Stretch),

@@ -40,36 +40,42 @@ pub(super) fn onto(commands: &mut Commands, layer: Entity, part: Entity, order: 
         .insert((ChildOf(layer), ZIndex(order)));
 }
 
+/// A mark of a tag drawn outside its layer on purpose, beneath it: the victory tag's
+/// hover cue, the status tag's leader and anchor, the eligibility tag's leader and the
+/// briefing's active-row outline. `table.layers` does not count it.
+#[derive(Component)]
+pub(super) struct Beneath;
+
+/// `entity` and its ancestors, nearest first.
+fn lineage(world: &World, entity: Entity) -> impl Iterator<Item = Entity> + '_ {
+    std::iter::successors(Some(entity), |e| {
+        world.get::<ChildOf>(*e).map(ChildOf::parent)
+    })
+}
+
 /// The stack root `entity` is drawn in: itself or its nearest ancestor with a
 /// `GlobalZIndex`, or its topmost ancestor.
-fn stack_root(world: &World, mut entity: Entity) -> Entity {
-    loop {
-        if world.get::<GlobalZIndex>(entity).is_some() {
-            return entity;
+fn stack_root(world: &World, entity: Entity) -> Entity {
+    let mut topmost = entity;
+    for e in lineage(world, entity) {
+        if world.get::<GlobalZIndex>(e).is_some() {
+            return e;
         }
-        match world.get::<ChildOf>(entity) {
-            Some(parent) => entity = parent.parent(),
-            None => return entity,
-        }
+        topmost = e;
     }
+    topmost
 }
 
 /// Whether `entity` or one of its ancestors carries `M`.
-fn within<M: Component>(world: &World, mut entity: Entity) -> bool {
-    loop {
-        if world.get::<M>(entity).is_some() {
-            return true;
-        }
-        match world.get::<ChildOf>(entity) {
-            Some(parent) => entity = parent.parent(),
-            None => return false,
-        }
-    }
+fn within<M: Component>(world: &World, entity: Entity) -> bool {
+    lineage(world, entity).any(|e| world.get::<M>(e).is_some())
 }
 
-/// An open surface's layers: the `GlobalZIndex` of each stack root its plate (the
-/// node holding its `Shown`) and its text lines are drawn in, plate first. One entry
-/// means one layer. None while the surface is closed.
+/// An open surface's layers: the `GlobalZIndex` of each stack root its drawn parts are
+/// in, plate (the node holding its `Shown`) first. Its parts are every UI node that
+/// carries `M` or lies under one, such as its plates, rules, pictures, tabs, pin and
+/// text lines, except the marks [`Beneath`] it. One entry means one layer. None while
+/// the surface is closed.
 fn surface<M: Component, S: Component>(world: &mut World, name: &str) -> Option<Value> {
     let plates: Vec<Entity> = world
         .query_filtered::<Entity, With<S>>()
@@ -78,13 +84,17 @@ fn surface<M: Component, S: Component>(world: &mut World, name: &str) -> Option<
     if plates.is_empty() {
         return None;
     }
-    let texts: Vec<Entity> = world
-        .query_filtered::<Entity, With<Text>>()
+    let parts: Vec<Entity> = world
+        .query_filtered::<Entity, With<Node>>()
         .iter(world)
-        .filter(|e| within::<M>(world, *e))
+        .filter(|e| within::<M>(world, *e) && !within::<Beneath>(world, *e))
         .collect();
+    let texts = parts
+        .iter()
+        .filter(|e| world.get::<Text>(**e).is_some())
+        .count();
     let mut roots: Vec<Entity> = vec![];
-    for entity in plates.iter().chain(&texts) {
+    for entity in plates.iter().chain(&parts) {
         let root = stack_root(world, *entity);
         if !roots.contains(&root) {
             roots.push(root);
@@ -94,7 +104,7 @@ fn surface<M: Component, S: Component>(world: &mut World, name: &str) -> Option<
         .iter()
         .map(|r| world.get::<GlobalZIndex>(*r).map_or(0, |z| z.0))
         .collect();
-    Some(json!({"surface": name, "layers": layers, "texts": texts.len()}))
+    Some(json!({"surface": name, "layers": layers, "texts": texts}))
 }
 
 /// `table.layers`: each open hover tag's and popover's layers.
@@ -112,4 +122,32 @@ pub(super) fn observe(world: &mut World) -> Value {
     .into_iter()
     .flatten()
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Component)]
+    struct Tag;
+    #[derive(Component)]
+    struct Shown;
+
+    fn layers(world: &mut World) -> Value {
+        surface::<Tag, Shown>(world, "tag").unwrap()["layers"].clone()
+    }
+
+    /// #354 review: every drawn part of a tag counts, not only its plate and text.
+    /// A rule left as a root of its own is a second layer; a mark beneath is not.
+    #[test]
+    fn every_part_of_a_tag_counts_toward_its_layers() {
+        let mut world = World::new();
+        let layer = world.spawn((Tag, Node::default(), GlobalZIndex(9))).id();
+        world.spawn((Shown, Node::default(), ZIndex(7), ChildOf(layer)));
+        world.spawn((Text::new("Government"), ZIndex(9), ChildOf(layer)));
+        world.spawn((Tag, Node::default(), GlobalZIndex(1), Beneath));
+        assert_eq!(layers(&mut world), json!([9]));
+        world.spawn((Tag, Node::default(), GlobalZIndex(8)));
+        assert_eq!(layers(&mut world), json!([9, 8]));
+    }
 }
