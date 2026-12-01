@@ -204,11 +204,12 @@ pub(super) fn controls(card: &Card) -> impl Iterator<Item = (String, Action)> + 
 }
 
 /// The words of an item in a list, Lato 13 in ink after its mark: broken where the
-/// drawn line is full (#356) and drawn as broken.
+/// drawn line is full (#356) and drawn as broken. A faction's first mention in a list
+/// keeps its name, followed by its emblem; later ones are emblems (#60).
 const ITEM: Column = Column {
     size: 13.,
     width: INNER - TEXT_X,
-    naming: Naming::Names,
+    naming: Naming::FirstMention,
 };
 /// A rule note, grey Lato Italic 13 across the card's inner width, measured in the
 /// italic face and drawn as broken.
@@ -232,7 +233,9 @@ const RULE_W: f32 = 2.;
 /// heading (each item's drawn lines), then the rule notes' drawn lines.
 struct Block {
     kind: Option<LineKind>,
-    items: Vec<(String, Vec<String>)>,
+    /// Each item's words, then its drawn lines, each with the factions the list
+    /// mentioned before it (#60).
+    items: Vec<(String, Vec<(String, [bool; 4])>)>,
     notes: Vec<Vec<String>>,
 }
 
@@ -242,10 +245,22 @@ impl Block {
             .iter()
             .map(|(kind, _)| *kind)
             .find(|kind| kind.heading().is_some());
+        let mut seen = [false; 4];
         let items = lines
             .iter()
             .filter(|(k, _)| Some(*k) == kind)
-            .map(|(_, words)| (words.clone(), ITEM.lines(words, &[false; 4])))
+            .map(|(_, words)| {
+                let drawn = ITEM
+                    .lines(words, &seen)
+                    .into_iter()
+                    .map(|line| {
+                        let before = seen;
+                        emblems::segments_after(&line, Naming::FirstMention, false, &mut seen);
+                        (line, before)
+                    })
+                    .collect();
+                (words.clone(), drawn)
+            })
             .collect();
         let notes = lines
             .iter()
@@ -447,17 +462,20 @@ fn block(
                 ImageNode::new(ink.art.images[mark].clone()),
                 Part(format!("{prefix}-results-mark:{slug}:{n}")),
             ));
-            for (k, line) in lines.iter().enumerate() {
-                let words = caption(
+            for (k, (line, before)) in lines.iter().enumerate() {
+                let node = slot(commands, body, s, [INSET + TEXT_X, y, INNER - TEXT_X, 0.]);
+                let words = words_after(
                     commands,
                     ink,
-                    body,
-                    s,
+                    node,
                     line,
-                    [INSET + TEXT_X, y, INNER - TEXT_X],
+                    (Naming::FirstMention, before),
+                    false,
                     &ink.art.font,
-                    13.,
+                    13. * s,
                     INK,
+                    true,
+                    None,
                 );
                 commands.entity(words).insert((TextLayout::no_wrap(), kind));
                 if k == 0 {

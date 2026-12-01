@@ -1959,7 +1959,12 @@ fn styled(
         ..default()
     };
     let ink = TextColor(color);
-    let segments = emblems::segments(&content.text, content.naming, content.red);
+    let segments = emblems::segments_after(
+        &content.text,
+        content.naming,
+        content.red,
+        &mut content.before.clone(),
+    );
     let (first, rest) = match segments.split_first() {
         Some((emblems::Segment::Words(words), rest)) => (words.clone(), rest),
         _ => (String::new(), &segments[..]),

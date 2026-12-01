@@ -1070,6 +1070,7 @@ pub(super) fn draw(
             text: shown.body.clone(),
             naming: Naming::FirstMention,
             red: false,
+            before: [false; 4],
         },
         fig::TAG_BODY_SIZE,
         Some(fig::TAG_BODY_LINE),

@@ -137,9 +137,9 @@ impl Wraps {
         let count = 22. * (lines(&count_words(quantities), COUNT).len() as f32 - 1.);
         let mut y = 0.;
         let mut items = vec![];
-        for item in &quantities.on_commit {
+        for (drawn, _) in item_lines(&quantities.on_commit) {
             items.push(y);
-            y += RESULT_LINE * lines(item, ITEM).len() as f32 + ITEM_GAP;
+            y += RESULT_LINE * drawn.len() as f32 + ITEM_GAP;
         }
         let note = y - ITEM_GAP + NOTE_GAP;
         let end = quantities.stays.as_deref().map_or(RESULT, |stays| {
@@ -171,6 +171,26 @@ fn lines(words: &str, column_and_face: ColumnAndFace) -> Vec<String> {
     column_and_face
         .column
         .lines_in(column_and_face.face, words, &[false; 4])
+}
+
+/// Each ON COMMIT item's drawn lines with the factions the list named before it:
+/// a faction's first mention keeps its name, followed by its emblem, and later ones
+/// are emblems (#60), as in every result list.
+fn item_lines(items: &[String]) -> Vec<(Vec<String>, [bool; 4])> {
+    let column = Column {
+        naming: Naming::FirstMention,
+        ..ITEM.column
+    };
+    let mut seen = [false; 4];
+    items
+        .iter()
+        .map(|item| {
+            let before = seen;
+            let drawn = column.lines_in(ITEM.face, item, &seen);
+            super::emblems::segments_after(item, Naming::FirstMention, false, &mut seen);
+            (drawn, before)
+        })
+        .collect()
 }
 
 /// "4 Guerrillas here  ·  Tied with Camagüey Province", as the frame words it.
@@ -742,6 +762,7 @@ pub(super) fn draw(
                     stretch_value: tile,
                 });
             l.commands.entity(rule).insert(image);
+            let drawn = item_lines(&quantities.on_commit);
             for (n, (item, top)) in quantities.on_commit.iter().zip(&wraps.items).enumerate() {
                 let [x, dy, size] = MARK;
                 let mark = l.node(
@@ -753,17 +774,28 @@ pub(super) fn draw(
                 l.commands
                     .entity(mark)
                     .insert(ImageNode::new(l.art.images[file].clone()));
-                let height = RESULT_LINE * lines(item, ITEM).len() as f32;
-                let words = l.measured(
-                    body,
-                    [ITEM_X, below + top, ITEM_WIDTH, height],
+                let (broken, before) = &drawn[n];
+                let height = RESULT_LINE * broken.len() as f32;
+                let node = l.node(body, [ITEM_X, below + top, ITEM_WIDTH, height], "");
+                let scale = l.scale;
+                let words = super::words_after(
+                    l.commands,
+                    &super::Ink { art: l.art },
+                    node,
                     item,
-                    (ITEM, &regular, INK),
-                    &format!("popover-result:on-commit:{n}"),
+                    (Naming::FirstMention, before),
+                    false,
+                    &regular,
+                    ITEM.column.size * scale,
+                    INK,
+                    true,
+                    Some(ITEM_WIDTH * scale),
                 );
-                l.commands
-                    .entity(words)
-                    .insert((kind, LineHeight::Px(RESULT_LINE * l.scale)));
+                l.commands.entity(words).insert((
+                    kind,
+                    LineHeight::Px(RESULT_LINE * scale),
+                    Part(format!("popover-result:on-commit:{n}")),
+                ));
             }
             let note = l.measured(
                 body,

@@ -188,12 +188,13 @@ pub(super) fn title_column(rule: &str) -> Column {
         naming: Naming::Names,
     }
 }
-/// A result list's item of `kind`, in the record's type across its item column.
+/// A result list's item of `kind`, in the record's type across its item column. Its
+/// faction names follow the column's first mention (#60), as a briefing's do.
 fn list_item(kind: LineKind) -> Column {
     Column {
         size: fig::ASSAULT_RECORD[2],
         width: list_place(kind).1[1],
-        naming: Naming::Names,
+        naming: Naming::FirstMention,
     }
 }
 /// A panel list item's mark and words ([`fig::LIST_MARK`], [`fig::COMMIT_MARK`]).
@@ -626,6 +627,9 @@ pub(super) struct PanelList {
     pub items: Vec<PanelLine>,
     /// Each item as the authority words it, before it is broken into lines.
     pub said: Vec<String>,
+    /// The factions each item's column mentioned before it, in its lists' order, so
+    /// that a faction's first mention keeps its name and later ones are emblems (#60).
+    pub before: Vec<[bool; 4]>,
 }
 
 impl PanelList {
@@ -735,15 +739,24 @@ impl PanelText {
         let bottom = self
             .bottom
             .expect("Lists are drawn in a column of D's lists");
+        // The column's lists are read together: a faction named in an earlier item
+        // is an emblem here (#60).
+        let mut seen = [false; 4];
+        for said in self.lists.iter().flat_map(|l| &l.said) {
+            emblems::segments_after(said, Naming::FirstMention, false, &mut seen);
+        }
         let mut list = PanelList {
             kind,
             top: bottom + fig::LIST_GAP,
             items: vec![],
             said: vec![],
+            before: vec![],
         };
         let (mut top, _) = list.items_span();
         for (name, said) in items {
-            let words = list_item(kind).lines(&said, &[false; 4]).join("\n");
+            let words = list_item(kind).lines(&said, &seen).join("\n");
+            list.before.push(seen);
+            emblems::segments_after(&said, Naming::FirstMention, false, &mut seen);
             list.said.push(said);
             let lines = words.lines().count();
             list.items.push(PanelLine {
@@ -1144,7 +1157,7 @@ pub(super) fn draw_list(
     let mut drawn = vec![label, rule];
     let [_, _, size, height] = fig::ASSAULT_RECORD;
     let ([mx, my, mw, mh], [tx, tw]) = list_place(list.kind);
-    for item in &list.items {
+    for (item, before) in list.items.iter().zip(&list.before) {
         if let Some(mark) = list.kind.mark() {
             let at = rect(fig::ROW_X + mx, item.top + my, mw, mh);
             let mark = picture(commands, art, mark, at, s, o, 5);
@@ -1156,7 +1169,7 @@ pub(super) fn draw_list(
         let words = text(
             commands,
             art,
-            Prose::named(item.words.clone()),
+            Prose::first_mention(item.words.clone(), *before),
             rx(fig::ROW_X + tx),
             ry(item.top),
             rs(tw),
@@ -4683,6 +4696,53 @@ mod tests {
             "{lines:?}"
         );
         assert_eq!(lines.join(" "), TWELVE_NONE);
+    }
+
+    /// #60's first mention in a panel's result lists: the column's lists are read
+    /// together, so a faction named in an earlier item, of this list or an earlier
+    /// one, draws as its emblem; its first mention keeps its name.
+    #[test]
+    fn panel_lists_name_each_faction_once_then_draw_its_emblem() {
+        let mut text = PanelText::instructed("assault-map-line", "Choose a space.".into());
+        text.list(
+            LineKind::DoneResult,
+            [
+                (
+                    "a".to_owned(),
+                    "Santiago de Cuba · returned 2 26July Guerrillas".to_owned(),
+                ),
+                (
+                    "b".to_owned(),
+                    "Oriente · returned 1 26July Guerrilla".to_owned(),
+                ),
+            ],
+        );
+        text.list(
+            LineKind::OnCommitResult,
+            [(
+                "c".to_owned(),
+                "Government becomes Ineligible for card 19".to_owned(),
+            )],
+        );
+        let m26 = Faction::M26.index();
+        let government = Faction::Government.index();
+        let done = &text.lists[0].before;
+        assert!(!done[0][m26]);
+        assert!(done[1][m26]);
+        let commit = &text.lists[1].before;
+        assert!(commit[0][m26] && !commit[0][government]);
+        // The second mention is an emblem, the first its name and emblem.
+        let second = emblems::segments_after(
+            &text.lists[0].items[1].words,
+            Naming::FirstMention,
+            false,
+            &mut done[1].clone(),
+        );
+        assert!(
+            !second
+                .iter()
+                .any(|s| matches!(s, emblems::Segment::Words(w) if w.contains("26July")))
+        );
     }
 
     /// #360: the instructions break with the measured column, so Bevy decides no

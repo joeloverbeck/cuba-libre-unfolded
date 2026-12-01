@@ -148,7 +148,7 @@ The layout is [`atlas-popover.figcraft`](atlas-popover.figcraft), page "Popover 
 
 **Row marks.** The four 10 px state marks are the layout's own nodes, exported from FigCraft at 8x (`atlas-popover-mark-{selectable,not-yet,unavailable,done}.png`, nodes 4901, 4984, 4998 and 4950), so the "not yet" ring is dashed as designed. #72 drew it solid until #73 exported them.
 
-**Emblems.** Since #73 the popover's running text, row heads, chips and footer name factions by #60's inline emblems (story 60); titles, which introduce their subject, keep the names, and on the red Remove or commit button 26July keeps its name (#60's rule, accepted in #68). The seat still reads every name.
+**Emblems.** Since #73 the popover's running text, row heads, chips and footer name factions by #60's inline emblems (story 60); a row's DONE and ON COMMIT items follow #60's first mention instead, as every result list does ([CHOICE.md](CHOICE.md#result-lists-d--ruled-headings)); titles, which introduce their subject, keep the names, and on the red Remove or commit button 26July keeps its name (#60's rule, accepted in #68). The seat still reads every name.
 
 ### Result lists (D · Ruled headings, #362)
 

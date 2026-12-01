@@ -1258,6 +1258,37 @@ pub(super) fn words_in(
     grow: bool,
     width: Option<f32>,
 ) -> Entity {
+    words_after(
+        commands,
+        ink,
+        parent,
+        text,
+        (naming, &[false; 4]),
+        red,
+        font,
+        size,
+        color,
+        grow,
+        width,
+    )
+}
+
+/// As [`words_in`], for one of several texts read together: `before` holds the
+/// factions mentioned in the earlier ones, for [`Naming::FirstMention`] (#60).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn words_after(
+    commands: &mut Commands,
+    ink: &Ink,
+    parent: Entity,
+    text: &str,
+    (naming, before): (Naming, &[bool; 4]),
+    red: bool,
+    font: &Handle<Font>,
+    size: f32,
+    color: Color,
+    grow: bool,
+    width: Option<f32>,
+) -> Entity {
     let face = if *font == ink.art.italic {
         super::lettering::Face::Italic
     } else if *font == ink.art.font {
@@ -1271,7 +1302,7 @@ pub(super) fn words_in(
             width,
             naming,
         }
-        .lines_in(face, text, &[false; 4])
+        .lines_in(face, text, before)
         .join("\n"),
         None => text.to_owned(),
     };
@@ -1280,7 +1311,7 @@ pub(super) fn words_in(
         font_size: size.into(),
         ..default()
     };
-    let segments = emblems::segments(&drawn, naming, red);
+    let segments = emblems::segments_after(&drawn, naming, red, &mut before.clone());
     let (first, rest) = match segments.split_first() {
         Some((emblems::Segment::Words(words), rest)) => (words.clone(), rest),
         _ => (String::new(), &segments[..]),
@@ -1589,6 +1620,9 @@ fn lines(
 ) {
     let regular = ink.art.font.clone();
     let mut notes = 0;
+    // The row's lists are read together: a faction's first mention in them keeps its
+    // name, later ones are emblems (#60).
+    let mut seen = [false; 4];
     let mut i = 0;
     while i < lines.len() {
         let (kind, words_of) = &lines[i];
@@ -1603,8 +1637,7 @@ fn lines(
                 commands,
                 ink,
                 parent,
-                *kind,
-                &items,
+                (*kind, &items, &mut seen),
                 faction,
                 named,
                 bold,
@@ -1649,8 +1682,7 @@ fn list(
     commands: &mut Commands,
     ink: &Ink,
     parent: Entity,
-    kind: LineKind,
-    items: &[String],
+    (kind, items, seen): (LineKind, &[String], &mut [bool; 4]),
     faction: Faction,
     named: bool,
     bold: &Handle<Font>,
@@ -1778,12 +1810,12 @@ fn list(
                 ChildOf(row),
             ))
             .id();
-        let line = words_in(
+        let line = words_after(
             commands,
             ink,
             row,
             item,
-            Naming::Emblems,
+            (Naming::FirstMention, seen),
             false,
             &ink.art.font,
             frame::LINE_SIZE * s,
@@ -1791,6 +1823,7 @@ fn list(
             true,
             Some((width - frame::TEXT_X) * s),
         );
+        emblems::segments_after(item, Naming::FirstMention, false, seen);
         commands.entity(line).insert(kind);
         if named {
             commands
