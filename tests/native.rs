@@ -489,13 +489,13 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
     assert_eq!(committed["observation"]["finished"], true);
     assert!(committed["observation"]["eligibility"]["next_card"].is_null());
     assert!(committed["observation"]["eligibility"]["event_restriction"].is_null());
-    let subtitle = choice_part(&committed, "choice-subtitle")["text"]
-        .as_str()
-        .unwrap();
-    assert!(
-        subtitle.contains("Santiago de Cuba · 1 Underground Guerrilla → Active"),
-        "missing pending flip on the panel: {subtitle}"
+    // The pending flips are the panel's ON COMMIT items (#360).
+    let flip = choice_part(&committed, "shaded-activation:1");
+    assert_eq!(
+        flip["text"], "Santiago de Cuba: 1 26July Guerrilla Underground → Active",
+        "missing pending flip on the panel"
     );
+    assert_eq!(flip["line_kind"], "on-commit-result");
     app.capture("shaded-chosen");
     app.activate("option:resolve-shaded", revision + 1);
     app.choose("resolve-shaded");
@@ -4020,8 +4020,9 @@ fn native_previews_disabled_targets_and_end_terror() {
     let funded = popover_row(&app.observe(), "Terror")["lines"].to_string();
     app.capture("santiago-preview");
     for fact in [
-        "Pay 1 Resource: 26July 1 → 0.",
-        "Neutral → Passive Opposition: 26July 7 → 8 (margin -8 → -7)",
+        "26July Resources 1 → 0",
+        "Santiago de Cuba: Neutral → Passive Opposition",
+        "26July 7 → 8 (margin -8 → -7)",
     ] {
         assert!(funded.contains(fact), "{fact}: {funded}");
     }
@@ -4639,10 +4640,13 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
     let row = popover_row(&terror, "Terror");
     assert_eq!(row["chosen"], true);
     let preview = row["lines"].to_string();
+    // One effect per ON COMMIT item (spec #353).
     for fact in [
-        "Pay 1 Resource: 26July 1 → 0.",
-        "Flip 1 Underground Guerrilla there to Active.",
-        "Place a Terror marker; Neutral → Passive Opposition: 26July 7 → 8 (margin -8 → -7).",
+        r#"["on-commit-result","26July Resources 1 → 0"]"#,
+        r#"["on-commit-result","Santiago de Cuba: 1 26July Guerrilla Underground → Active"]"#,
+        r#"["on-commit-result","Santiago de Cuba: Terror marker placed"]"#,
+        r#"["on-commit-result","Santiago de Cuba: Neutral → Passive Opposition"]"#,
+        r#"["on-commit-result","26July 7 → 8 (margin -8 → -7)"]"#,
     ] {
         assert!(preview.contains(fact), "{fact}: {preview}");
     }
@@ -5411,8 +5415,8 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     assert_eq!(terror["chosen"], true, "{terror}");
     assert_eq!(terror["button"], "Terror in Oriente · pay 1 Resource");
     for fact in [
-        "Pay 1 Resource: 26July 1 → 0.",
-        "Passive Opposition → Active Opposition",
+        "26July Resources 1 → 0",
+        "Oriente: Passive Opposition → Active Opposition",
         "26July 7 → 9 (margin -8 → -6)",
     ] {
         assert!(
@@ -5583,10 +5587,11 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
         terror["button"],
         "Terror in Santiago de Cuba · pay 1 Resource"
     );
-    let cost = format!("Pay 1 Resource: 26July {die} → {}.", die - 1);
+    let cost = format!("26July Resources {die} → {}", die - 1);
     for fact in [
         cost.as_str(),
-        "Neutral → Passive Opposition: 26July 9 → 10 (margin -6 → -5)",
+        "Santiago de Cuba: Neutral → Passive Opposition",
+        "26July 9 → 10 (margin -6 → -5)",
     ] {
         assert!(
             terror["lines"].to_string().contains(fact),
@@ -5953,7 +5958,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     assert_popover_placed(&santiago);
     assert!(assert_inline_emblems(&santiago) > 0);
     assert!(
-        emblems_in(&santiago, "Control: unchanged (Government). Then unavailable: Kidnap, going back to the action choice.")
+        emblems_in(&santiago, "Control: unchanged (Government).")
             .contains(&"Government".to_owned())
     );
     app.capture("santiago-popover");
@@ -5966,7 +5971,10 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
         two["table"]["popover"]["card"]["rows"][0]["button"],
         "Remove 2 Guerrillas"
     );
-    assert!(popover_text(&two).contains("2 Underground Guerrillas return to Available."));
+    assert!(
+        popover_text(&two)
+            .contains("Santiago de Cuba: 2 Underground 26July Guerrillas return to Available")
+    );
     app.capture("santiago-popover-two");
     // Back to 1, and Cancel closes it with nothing decided.
     app.activate("popover:quantity:minus", revision);
@@ -6017,7 +6025,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     assert_eq!(base["table"]["popover"]["card"]["stepper"], Value::Null);
     let text = popover_text(&base);
     assert!(
-        text.contains("Control of Sierra Maestra: 26July → none."),
+        text.contains("Sierra Maestra: 26July Control → none"),
         "{text}"
     );
     assert!(text.contains("26July 7 → 6 (margin -8 → -9)"), "{text}");

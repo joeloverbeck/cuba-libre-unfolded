@@ -1204,6 +1204,12 @@ pub struct Preview {
     pub on_commit: Vec<ResultItem>,
     /// Facts with rule references, such as the zero-space warning.
     pub notes: Vec<String>,
+    /// What committing the step does, one effect per item, in the rules authority's
+    /// words (spec #353): the computed changes above (`Game::preview_items`) as the
+    /// space and piece popovers list them under ON COMMIT, before `on_commit`. The
+    /// notes never repeat them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ResultItem>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -2215,6 +2221,7 @@ impl Game {
         }
         preview.notes = self.notes(after, action);
         preview.on_commit = self.on_commit(action);
+        preview.items = self.preview_items(after, action, &preview);
         preview
     }
     /// What a step commits besides its computed changes, as items (spec #353): End
@@ -2265,13 +2272,13 @@ impl Game {
             }
             _ if action == construct::PROFIT_COMMIT => self.profit_notes(after),
             _ if Self::is_construct_action(action) => {
-                self.construct_payment_notes(after, action).unwrap_or_default()
+                self.construct_payment_notes(action).unwrap_or_default()
             }
             _ if self.construct_is_open()
                 && (action.starts_with("remove:") || action.starts_with("close-casino:")) =>
             {
                 let mut notes = vec!["0 Resources · no Profit.".to_owned()];
-                notes.extend(self.holder_return_notes(after, action));
+                notes.extend(self.holder_return_notes(action));
                 notes
             }
             _ => return None,

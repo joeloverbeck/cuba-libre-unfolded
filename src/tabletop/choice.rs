@@ -4280,7 +4280,7 @@ mod tests {
                     .name;
                 let n = flip.count;
                 let s = if n == 1 { "" } else { "s" };
-                format!("{space} · {n} Underground Guerrilla{s} → Active")
+                format!("{space}: {n} 26July Guerrilla{s} Underground → Active")
             })
             .collect();
         let briefing = entries(&view, "event:shaded");

@@ -442,9 +442,9 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     let preview = row_text(&open, 0);
     for fact in [
         "2 Troops + 1 Police = 3 in a City (R 3.2.4).",
-        "Pay 2 Resources: Government 4 → 2.",
+        "Government Resources 4 → 2",
         "26July: 2 Active, 0 Underground.",
-        "R 3.2.4: Return 2 26July Active Guerrillas to Available Forces.",
+        "Santiago de Cuba: 2 Active 26July Guerrillas return to Available",
     ] {
         assert!(preview.contains(fact), "{fact}: {preview}");
     }
@@ -529,7 +529,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     let preview = row_text(&quiet, 0);
     for fact in [
         "0 Troops = 0 in Grassland. 0 Police do not count (R 3.2.4).",
-        "Pay 2 Resources: Government 2 → 0.",
+        "Government Resources 2 → 0",
         "No enemy pieces are there.",
         "R 3.2.4: No pieces affected.",
     ] {

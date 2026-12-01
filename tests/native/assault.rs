@@ -76,7 +76,7 @@ fn native_funded_santiago_assault_carries_each_event_and_restarts() {
         let preview = popover_text(&opened);
         for required in [
             "2 Troops + 1 Police = 3",
-            "Pay 2 Resources: Government 2 → 0.",
+            "Government Resources 2 → 0",
             &format!("{returned} Active, {left_underground} Underground"),
         ] {
             assert!(

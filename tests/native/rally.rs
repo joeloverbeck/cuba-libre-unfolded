@@ -125,8 +125,8 @@ fn native_shaded_panel_previews_multiple_spaces_and_no_flips() {
                     "kind": "on-commit-result",
                     "heading": "ON COMMIT",
                     "items": [
-                        "Santiago de Cuba · 1 Underground Guerrilla → Active",
-                        "Oriente · 1 Underground Guerrilla → Active",
+                        "Santiago de Cuba: 1 26July Guerrilla Underground → Active",
+                        "Oriente: 1 26July Guerrilla Underground → Active",
                     ],
                 }])
             );
