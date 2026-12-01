@@ -202,6 +202,20 @@ impl Game {
                 vec![next_card_item(Faction::Syndicate, true, next)]
             }
             "syndicate:pass" | paid_rally::FINISH | "resolve-shaded" => card_end,
+            // The free Rally's last step completes card 17's unshaded Event.
+            a if a.starts_with("rally:") => card_end,
+            // 26July's Event ends with The Twelve's return or the Manifesto's last
+            // placement: 26July's Eligibility for the next card (R 2.3.7; the
+            // Manifesto keeps its executor Eligible).
+            a if the_twelve::resolves(a)
+                || manifesto::is_placement(a)
+                || a == MANIFESTO_DECLINE =>
+            {
+                preview
+                    .m26_next_card
+                    .map(|eligible| vec![next_card_item(Faction::M26, eligible, next)])
+                    .unwrap_or_default()
+            }
             "government:pass" => vec![next_card_item(Faction::Government, true, next)],
             "end-assault" => item(format!("Government becomes Ineligible for card {next}")),
             construct::FINISH if card_end.is_empty() => {
