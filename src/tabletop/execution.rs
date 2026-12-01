@@ -24,7 +24,8 @@
 //! Cancel, submit a decision, through the same checked seam as every other control.
 use super::briefing::{self, Briefing, Entry, entry};
 use super::choice::{self, Part, fig as acb, rect, rs, rx, ry, style};
-use super::emblems::{self, Prose};
+use super::emblems::{self, Naming, Prose};
+use super::lettering::Column;
 use super::palette::{INK, PAPER, PRIMARY, QUIET};
 use super::*;
 use crate::{ActionChoice, Choice, Observation, Preview, SequenceBox, Transfer, resources};
@@ -92,10 +93,15 @@ pub(super) mod fig {
     pub const CHIP_SIZE: f32 = 36.45;
     /// The opacity of a step that waits on an open step.
     pub const DIM: f32 = 0.4;
-    /// Panel value lines are broken by hand at this many characters: the 1220 frame
-    /// unit column holds about 64 at 40.5 (the tag's 1134 hold 58).
-    pub const CHARS: usize = 62;
 }
+
+/// An ended panel's value, broken where its drawn line is full across the rows'
+/// width (#356). Every faction name draws as its emblem.
+const ENDED_VALUES: Column = Column {
+    size: acb::VALUE_TEXT_SIZE,
+    width: acb::ROW_W,
+    naming: Naming::Emblems,
+};
 
 /// The panel's steps during Terror, in its fixed order: one table for each step's
 /// action, row, name and rule. A Terror target is a map space, so it is no step: it
@@ -1411,7 +1417,7 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
         commands
             .entity(label)
             .insert(Part(format!("ended-label:{}", e.label)));
-        let lines = briefing::lines(&e.text, fig::CHARS);
+        let lines = ENDED_VALUES.lines(&e.text, &[false; 4]);
         let value = words(
             commands,
             art,
@@ -1431,6 +1437,7 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
         );
         commands.entity(value).insert((
             LineHeight::Px(rs(acb::VALUE_LINE) * s),
+            TextLayout::no_wrap(),
             Part(format!("ended-value:{}", e.label)),
         ));
         y += acb::ENTRY_VALUE_TOP + acb::VALUE_LINE * lines.len() as f32 + acb::GAP;
@@ -2239,8 +2246,14 @@ mod tests {
         assert!(entries[0].text.starts_with("No Terror resolved"));
         assert_eq!(entries[3].label, "NO EVENT");
         for e in entries {
-            for line in briefing::lines(&e.text, fig::CHARS) {
-                assert!(line.chars().count() <= fig::CHARS, "{line}");
+            for line in ENDED_VALUES.lines(&e.text, &[false; 4]) {
+                let drawn = super::super::lettering::width(
+                    &line,
+                    ENDED_VALUES.size,
+                    ENDED_VALUES.naming,
+                    &[false; 4],
+                );
+                assert!(drawn <= ENDED_VALUES.width, "{line}: {drawn}");
             }
         }
     }
