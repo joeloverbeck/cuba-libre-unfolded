@@ -582,17 +582,19 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
         assert_eq!(line["text"].as_str().unwrap().replace('\n', " "), words);
     }
     // No item wraps beyond the lines the panel planned for it: each item here is one
-    // line, and its drawn height follows.
+    // line, and its drawn height follows. A line with an inline emblem (Santiago's
+    // first mention of 26July, #60) draws 18 of the 20 a plain line takes, since the
+    // emblem spans do not carry the text's line height, as in the briefing tag.
     let line = layout["assault"]["item_line"].as_f64().unwrap() * ratio;
     for (name, lines) in [
         ("assault-record:santiago", 1.),
         ("assault-record:matanzas", 1.),
     ] {
         let [_, top, _, bottom] = part(&second, name);
+        let drawn = bottom - top;
         assert!(
-            ((bottom - top) - lines * line).abs() <= 2.,
-            "{name}: {} px tall, {lines} lines of {line}",
-            bottom - top
+            (lines * line * 0.9 - 2.0..=lines * line + 2.0).contains(&drawn),
+            "{name}: {drawn} px tall, {lines} lines of {line}"
         );
     }
     // The items sit in the order paid, under their heading and above the rows.
