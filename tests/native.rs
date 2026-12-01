@@ -5164,16 +5164,16 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     compare(&reopened, &layout["execution"]["parts"], &[0, 1, 2, 3]);
     compare(&reopened, &layout["execution"]["text"], &[0, 1]);
     app.capture("ribbon-terror");
-    app.activate("briefing-tab:kidnap", 1);
-    let kidnap = app.observe();
+    let kidnap = app.activate("briefing-tab:kidnap", 1);
     assert_eq!(kidnap["table"]["briefing"]["option"], "terror:kidnap");
     let words = briefing(&kidnap);
-    assert!(
-        // What the roll would take is ON COMMIT, in the authority's words (R 4.3.3).
-        words.contains(
-            "ON COMMIT: 26July takes 1–6 Resources from Government by the die, at least 1"
-        ),
-        "{words}"
+    // What the roll would take is ON COMMIT, the tag's first entry, in the
+    // authority's words (R 4.3.3: a die 1–6 against Government's 6).
+    let first = &kidnap["table"]["briefing"]["entries"][0];
+    assert_eq!(first["label"], "ON COMMIT", "{words}");
+    assert_eq!(
+        first["items"],
+        json!(["26July takes 1–6 Resources from Government by the die, at least 1"])
     );
     no_advice(&words);
     app.capture("ribbon-kidnap");
