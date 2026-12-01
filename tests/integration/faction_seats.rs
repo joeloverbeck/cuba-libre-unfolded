@@ -1170,14 +1170,16 @@ fn a_view_is_whole_and_says_where_the_match_stands() {
         .find(|c| c["id"] == "5:event:shaded")
         .unwrap();
     // Two Guerrillas stand in Santiago, one flipped by Terror, and one in Oriente: two
-    // are Underground still (R 5.1).
-    let flipped: u64 = shaded["preview"]["flips"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| f["count"].as_u64().unwrap())
-        .sum();
-    assert_eq!(flipped, 2);
+    // are Underground still (R 5.1). Choosing the Event flips none of them: Resolve
+    // shaded Event does, and the preview says so in a note (OPS-4 resume, item 1).
+    assert_eq!(shaded["preview"]["flips"], json!([]));
+    let notes = shaded["preview"]["notes"].to_string();
+    for flip in [
+        "Santiago de Cuba: 1 26July Guerrilla Underground → Active",
+        "Oriente: 1 26July Guerrilla Underground → Active",
+    ] {
+        assert!(notes.contains(flip), "{notes}");
+    }
 }
 
 /// What each text of a face-up card's Event does can be read in every view, in the
@@ -1316,9 +1318,16 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
         notes(&view, "event:unshaded"),
         json!([texts[0]["statement"]])
     );
-    // The shaded option has its own preview, as the authority computes it.
-    let flips = &option(&view, "event:shaded")["preview"]["flips"];
-    assert_eq!(flips.as_array().unwrap().len(), 2);
+    // The shaded option has its own preview, as the authority computes it: choosing
+    // it flips nothing; its note says what resolving it will flip (OPS-4 resume).
+    let preview = &option(&view, "event:shaded")["preview"];
+    assert_eq!(preview["flips"], json!([]));
+    assert!(
+        preview["notes"]
+            .to_string()
+            .contains("Resolve shaded Event then commits"),
+        "{preview}"
+    );
 
     // The Government, on card 18.
     s.applied(&players[Directorio.index()], "event:shaded");

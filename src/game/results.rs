@@ -225,6 +225,8 @@ impl Game {
             return;
         };
         let mut notes: Vec<String> = vec![];
+        // A note a held seat reads in the preview too.
+        let mut told_to_seats: Option<String> = None;
         match choice.action() {
             "syndicate:pass" if self.current_card == 20 => notes.push(format!(
                 "Pass gains 1 Resource, up to {RESOURCE_CAP}. Government becomes 2nd Eligible (R 1.8, 2.3.3)."
@@ -282,14 +284,21 @@ impl Game {
                 {
                     let then: Vec<&str> =
                         resolve.on_commit().iter().map(|i| i.text.as_str()).collect();
-                    notes.push(format!(
+                    let told = format!(
                         "Choosing it commits nothing yet: Resolve shaded Event then commits {}.",
                         then.join("; ")
-                    ));
+                    );
+                    // A held seat reads the preview, not the rule notes: the same
+                    // sentence goes in its notes, so both read the same facts.
+                    told_to_seats = Some(told.clone());
+                    notes.push(told);
                     notes.extend(resolve.rule_notes.iter().cloned());
                 }
             }
             _ => {}
+        }
+        if let (Some(told), Some(preview)) = (told_to_seats, choice.preview.as_mut()) {
+            preview.notes.push(told);
         }
         choice.rule_notes = notes;
     }
