@@ -11,6 +11,7 @@ mod paid_rally;
 mod pile_facts;
 mod played;
 mod rally;
+mod results;
 pub(crate) mod the_twelve;
 mod titles;
 pub use assault::AssaultResolution;
@@ -39,6 +40,7 @@ pub use pile_facts::{
 };
 pub use played::Played;
 pub use rally::{Rally, RallyAction, RallyResolution};
+pub use results::ResultItem;
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
 

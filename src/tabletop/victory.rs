@@ -25,7 +25,7 @@ fn signed(value: i16) -> String {
         value.to_string()
     }
 }
-fn color(faction: Faction) -> Color {
+pub(super) fn color(faction: Faction) -> Color {
     // The selected faction identity palette never signals winning/losing.
     match faction {
         Faction::Government => palette::GOVERNMENT,

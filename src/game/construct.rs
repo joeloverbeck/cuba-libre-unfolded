@@ -259,6 +259,12 @@ pub struct ConstructResolution {
 }
 
 impl ConstructResolution {
+    /// The payment as the DONE list states it (#357): one item, the space, what it
+    /// paid and what Construct did there. `space` is the space's name.
+    pub fn done(&self, space: &str) -> ResultItem {
+        ResultItem::new(self.summary(space))
+    }
+
     pub(crate) fn summary(&self, space: &str) -> String {
         format!(
             "{space} · paid {} · {}",
@@ -1042,5 +1048,78 @@ mod tests {
         assert_eq!(casinos(&game.spaces[havana], State::Open), 1);
         assert_eq!(casinos(&game.spaces[havana], State::Closed), 1);
         assert_eq!(game.casino_inventory(), 0);
+    }
+
+    /// #357: each committed payment is one DONE item in the authority's words, in the
+    /// order paid. Construct costs 5 per space (R 3.3.5) and places a closed Casino
+    /// where it builds. Card 20 is the played Havana tie (#349's photographs), card 18
+    /// Syndicate's Operation Only after Government's Pass (`tests/native/construct.rs`).
+    #[test]
+    fn each_committed_payment_is_one_done_item() {
+        let done = |game: &Game| -> Vec<ResultItem> {
+            let view = game.observe();
+            view.construct_paid
+                .iter()
+                .map(|paid| {
+                    let space = view.spaces.iter().find(|s| s.id == paid.space).unwrap();
+                    paid.done(&space.name)
+                })
+                .collect()
+        };
+        let mut card_20 = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+            .iter()
+            .copied()
+            .chain([
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                "syndicate:construct-profit",
+                "construct:santiago:place",
+            ])
+        {
+            card_20.apply(action).unwrap();
+        }
+        assert_eq!(
+            done(&card_20),
+            [ResultItem::new(
+                "Santiago de Cuba · paid 5 Resources · placed 1 closed Casino"
+            )]
+        );
+        card_20.apply("construct:pinar-del-rio:place").unwrap();
+        assert_eq!(card_20.observe().resources[SYNDICATE.index()], 16 - 2 * 5);
+        assert_eq!(
+            done(&card_20),
+            [
+                ResultItem::new("Santiago de Cuba · paid 5 Resources · placed 1 closed Casino"),
+                ResultItem::new("Pinar del Río · paid 5 Resources · placed 1 closed Casino"),
+            ]
+        );
+
+        let mut card_18 = Game::opening_with_seed(2);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:pass",
+            "syndicate:construct",
+            "construct:camaguey-city:place",
+            "construct:havana:place",
+        ] {
+            card_18
+                .apply(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        assert_eq!(
+            done(&card_18),
+            [
+                ResultItem::new("Camagüey City · paid 5 Resources · placed 1 closed Casino"),
+                ResultItem::new("Havana · paid 5 Resources · placed 1 closed Casino"),
+            ]
+        );
     }
 }
