@@ -300,8 +300,13 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
             .iter()
             .all(|p| !p["part"].as_str().unwrap().starts_with("assault-record:"))
     );
-    // With nothing paid the rows stand right under the map line, as the layout
-    // record's "nothing paid" panel has them.
+    // With nothing paid the rows stand 16 reference px (27 px at 3840×2160) under the
+    // map line, as the layout record's "nothing paid" panel has them (#360).
+    assert_eq!(
+        choice_part(&opened, "assault-map-line")["line_kind"],
+        "instruction"
+    );
+    assert_eq!(opened["table"]["result_lists"], json!([]));
     compare(
         &opened,
         &layout["assault"]["opened"]["parts"],
@@ -548,13 +553,36 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     );
     shot(&mut app, "8-matanzas-paid");
 
-    // 7. The panel matches its layout record's Assault frame, which shows this state:
-    //    the map line, the two records in the order paid, and the three rows under them.
+    // 7. The panel matches its layout record's Assault frame (D's lists, #360), which
+    //    shows this state: the map line, DONE with the two paid spaces in the order
+    //    paid, each after its tick beside Government's solid rule, and the three rows
+    //    16 reference px under them. The seat reports the list and each line's kind.
     compare(&second, &layout["assault"]["parts"], &[0, 1, 2, 3]);
     compare(&second, &layout["assault"]["text"], &[0, 1]);
-    // No record wraps beyond the lines the panel planned for it: each record here
-    // is one line, and its drawn height follows.
-    let line = layout["assault"]["record_line"].as_f64().unwrap() * ratio;
+    let items = [
+        "Santiago de Cuba · paid 2 Resources · returned 2 26July Guerrillas",
+        "Matanzas · paid 2 Resources · removed nothing",
+    ];
+    assert_eq!(
+        second["table"]["result_lists"],
+        json!([{
+            "part": "results-label:done",
+            "kind": "done-result",
+            "heading": "DONE",
+            "items": items,
+        }])
+    );
+    for (name, words) in ["assault-record:santiago", "assault-record:matanzas"]
+        .into_iter()
+        .zip(items)
+    {
+        let line = choice_part(&second, name);
+        assert_eq!(line["line_kind"], "done-result");
+        assert_eq!(line["text"].as_str().unwrap().replace('\n', " "), words);
+    }
+    // No item wraps beyond the lines the panel planned for it: each item here is one
+    // line, and its drawn height follows.
+    let line = layout["assault"]["item_line"].as_f64().unwrap() * ratio;
     for (name, lines) in [
         ("assault-record:santiago", 1.),
         ("assault-record:matanzas", 1.),
@@ -566,9 +594,10 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
             bottom - top
         );
     }
-    // The records sit in the order paid, above the rows.
+    // The items sit in the order paid, under their heading and above the rows.
     let top = |name: &str| part(&second, name)[1];
-    assert!(top("assault-map-line") < top("assault-record:santiago"));
+    assert!(top("assault-map-line") < top("results-label:done"));
+    assert!(part(&second, "results-label:done")[3] <= top("assault-record:santiago"));
     assert!(top("assault-record:santiago") < top("assault-record:matanzas"));
     assert!(top("assault-record:matanzas") < top("option:end-assault"));
 
@@ -588,13 +617,37 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     assert!(has_part(&resumed, "assault-record:matanzas"));
     shot(&mut app, "9-resumed");
 
-    // 9. Finish Assault stays a row of the panel.
+    // 9. Finish Assault stays a row of the panel. Its briefing repeats the paid spaces
+    //    under DONE, then lists what Finish records under ON COMMIT (#360).
     pin(&mut app, "end-assault");
+    let finish = app.observe();
+    assert_briefing_lines_fit(&finish);
+    let lists = &finish["table"]["result_lists"];
+    let briefing_list = |slug: &str| {
+        lists
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["part"] == format!("briefing-results-label:{slug}"))
+            .unwrap_or_else(|| panic!("{slug}: {lists}"))["items"]
+            .clone()
+    };
+    assert_eq!(briefing_list("done"), json!(items));
+    assert_eq!(
+        briefing_list("on-commit"),
+        json!(["Government records Operation Only"])
+    );
+    shot(&mut app, "10-finish-briefing");
     app.choose("end-assault");
     let handoff = app.observe();
     assert_eq!(handoff["observation"]["owner"], "Syndicate");
     assert_eq!(handoff["observation"]["next"]["role"], "2nd Eligible");
     assert_eq!(handoff["table"]["map_targets"], Value::Null);
-    shot(&mut app, "10-finished");
+    // Government's recorded action is a rule note under Syndicate's subtitle (#359's
+    // Exception 1).
+    let note = choice_part(&handoff, "choice-subtitle-note");
+    assert_eq!(note["text"], "Government recorded Operation Only (R 2.3.4)");
+    assert_eq!(note["line_kind"], "rule-note");
+    shot(&mut app, "11-finished");
     app.quit();
 }

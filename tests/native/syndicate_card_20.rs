@@ -374,9 +374,31 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], decision["observation"]);
     let at = decision["observation"]["revision"].as_u64().unwrap();
-    app.press_by_keyboard("option:syndicate:pass");
-    let pinned = app.observe();
+    let pinned = app.press_by_keyboard("option:syndicate:pass");
     assert_eq!(pinned["table"]["choice"]["pinned"], "syndicate:pass");
+    // #360: the Pass briefing lists its commit under ON COMMIT, in the authority's
+    // items, and its rule notes after them.
+    let commit = pinned["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["part"] == "briefing-results-label:on-commit")
+        .unwrap_or_else(|| panic!("{}", pinned["table"]["result_lists"]))
+        .clone();
+    assert_eq!(
+        commit["items"],
+        json!([
+            "Syndicate Resources 16 → 17",
+            "Syndicate records Pass",
+            "Syndicate stays Eligible"
+        ])
+    );
+    assert_eq!(
+        choice_part(&pinned, "briefing-rules")["line_kind"],
+        "rule-note"
+    );
+    assert_briefing_lines_fit(&pinned);
+    app.capture("syndicate-pass-briefing");
     let pass_preview = pinned["observation"]["choices"]
         .as_array()
         .unwrap()
@@ -412,12 +434,20 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     // Syndicate's Pass leaves Government's balance as it was.
     let government_resources = &decision["observation"]["resources"][0];
     assert_eq!(view["resources"][0], *government_resources);
+    // Syndicate's Pass and The Twelve's return record earlier actions: rule notes
+    // under the subtitle and at the map line's place (#360, #359's Exception 1).
     assert_eq!(
         choice_part(&passed, "choice-subtitle")["text"],
-        format!(
-            "Syndicate Passed · +1 (16 → 17) (R 2.3.3)\nGovernment has {government_resources} Resources"
-        )
+        format!("Government has {government_resources} Resources")
     );
+    let note = choice_part(&passed, "choice-subtitle-note");
+    assert_eq!(note["text"], "Syndicate Passed · +1 (16 → 17) (R 2.3.3)");
+    assert_eq!(note["line_kind"], "rule-note");
+    let record = choice_part(&passed, "twelve-record");
+    assert_eq!(record["line_kind"], "rule-note");
+    assert_eq!(passed["table"]["result_lists"], json!([]));
+    matches_layout(&passed, "twelve");
+    app.capture("government-decides-after-pass");
     let track = &passed["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], false);
     assert_eq!(track["occupied"], "eligibility:pass");
@@ -611,7 +641,7 @@ fn native_construct_lists_paid_spaces_under_done() {
 /// within 2 px: images on all four edges, stretched plates on left, top and right,
 /// text on left and top, right-aligned text on top and right. Returns the measured
 /// bounds for the evidence file.
-fn matches_layout(view: &Value, section: &str) -> Vec<Value> {
+pub(super) fn matches_layout(view: &Value, section: &str) -> Vec<Value> {
     let layout: Value = serde_json::from_str(include_str!(
         "../../art/atlas/atlas-action-choice.layout.json"
     ))

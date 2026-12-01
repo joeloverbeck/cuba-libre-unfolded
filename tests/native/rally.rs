@@ -108,23 +108,35 @@ fn native_shaded_panel_previews_multiple_spaces_and_no_flips() {
         app.choose("end-terror");
         choose_rally_option(&mut app, "event:shaded");
         let shown = app.observe();
-        let subtitle = choice_part(&shown, "choice-subtitle");
-        let text = subtitle["text"].as_str().unwrap();
-        if remove_underground {
-            assert!(
-                text.contains("No Underground 26July Guerrillas remain."),
-                "{text}"
-            );
+        // #360: what resolving flips is an ON COMMIT list under the subtitle, one
+        // space per item; with nothing left to flip, a rule note says so.
+        let lists = &shown["table"]["result_lists"];
+        let last = if remove_underground {
+            assert_eq!(*lists, json!([]));
+            let note = choice_part(&shown, "shaded-note:1");
+            assert_eq!(note["text"], "No Underground 26July Guerrillas remain.");
+            assert_eq!(note["line_kind"], "rule-note");
+            note
         } else {
-            for space in ["Santiago de Cuba", "Oriente"] {
-                assert!(
-                    text.contains(&format!("{space} · 1 Underground Guerrilla → Active")),
-                    "{text}"
-                );
-            }
-        }
+            assert_eq!(
+                *lists,
+                json!([{
+                    "part": "results-label:on-commit",
+                    "kind": "on-commit-result",
+                    "heading": "ON COMMIT",
+                    "items": [
+                        "Santiago de Cuba · 1 Underground Guerrilla → Active",
+                        "Oriente · 1 Underground Guerrilla → Active",
+                    ],
+                }])
+            );
+            choice_part(&shown, "shaded-activation:2")
+        };
+        let subtitle = choice_part(&shown, "choice-subtitle");
+        assert!(!subtitle["text"].as_str().unwrap().contains("Pending"));
         let resolve = choice_part(&shown, "option:resolve-shaded");
-        assert!(subtitle["bounds"][3].as_f64().unwrap() <= resolve["bounds"][1].as_f64().unwrap());
+        assert!(subtitle["bounds"][3].as_f64().unwrap() <= last["bounds"][1].as_f64().unwrap());
+        assert!(last["bounds"][3].as_f64().unwrap() <= resolve["bounds"][1].as_f64().unwrap());
         app.capture("pending");
         choose_rally_option(&mut app, "resolve-shaded");
         let ended = app.observe();
