@@ -833,23 +833,31 @@ pub(super) fn panel(
     s: f32,
     o: Vec2,
 ) {
-    picture(commands, art, "atlas-panel.png", PANEL, s, o, 2);
-    if view.card_complete() {
-        return ended(commands, art, view, ui, s, o);
-    }
-    if view.current_card == 18
-        || view.eligibility.directorio_handoff()
-        || view
-            .event
-            .as_ref()
-            .is_some_and(crate::EventProgress::pending)
-    {
+    let decision = !view.card_complete()
+        && (view.current_card == 18
+            || view.eligibility.directorio_handoff()
+            || view
+                .event
+                .as_ref()
+                .is_some_and(crate::EventProgress::pending)
+            || (!view.finished && matches!(view.action, ActionChoice::Open)));
+    // The decision panel's plate grows with its rows (`choice::panel_growth`); the
+    // others keep the authored size.
+    let [x, y, w, h] = PANEL;
+    let grown = if decision {
+        h + choice::panel_growth(view, ui)
+    } else {
+        h
+    };
+    picture(commands, art, "atlas-panel.png", [x, y, w, grown], s, o, 2);
+    if decision {
         return choice::panel(commands, art, view, ui, s, o);
     }
-    if view.finished {
+    if view.card_complete() || view.finished {
         return ended(commands, art, view, ui, s, o);
     }
     match view.action {
+        // An open action choice is `decision` above; the arm keeps the match whole.
         ActionChoice::Open => choice::panel(commands, art, view, ui, s, o),
         ActionChoice::Terror => terror(commands, art, view, ui, s, o),
         ActionChoice::Pass => ended(commands, art, view, ui, s, o),
@@ -1087,7 +1095,7 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
     }
     if let Some(strip) = super::seat_cards::strip(view, ui) {
         let hint = strip_hint(view, ui, strip.0);
-        return super::seat_cards::panel_strip(commands, art, strip, Some(&hint), s, o);
+        return super::seat_cards::panel_strip(commands, art, strip, Some(&hint), 0., s, o);
     }
     if let Some(c) = cancel(view, ui) {
         let [x, y, w, h] = fig::CANCEL;
@@ -1158,6 +1166,7 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
         commit.enabled,
         &commit.plate,
         "execution-commit",
+        0.,
         s,
         o,
     );
@@ -1574,7 +1583,7 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
         choice::draw_list(commands, art, list, ended.faction, s, o);
     }
     if let Some(strip) = super::seat_cards::strip(view, ui) {
-        super::seat_cards::panel_strip(commands, art, strip, None, s, o);
+        super::seat_cards::panel_strip(commands, art, strip, None, 0., s, o);
     }
     if let Some(advance) = view
         .choices
@@ -1592,6 +1601,7 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
             &advance.label,
             true,
             "advance-card",
+            0.,
             s,
             o,
         );

@@ -596,6 +596,38 @@ fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
     panel_options(view).zip(tops)
 }
 
+/// The bottom of the panel's last option row (frame units), the pending withdrawal's
+/// included, or None when it draws none.
+fn last_row_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
+    let withdrawal =
+        pending_withdrawal(view, ui).map(|_| record_rows_top(view).unwrap_or(fig::ROWS[0]));
+    panel_rows(view)
+        .map(|(_, top)| top)
+        .chain(withdrawal)
+        .map(|top| top + fig::ROW_H)
+        .reduce(f32::max)
+}
+
+/// How far the decision panel grows below its authored foot, in reference px. When the
+/// result lists push the rows down, the panel keeps 16 reference px ([`fig::ROWS_GAP`])
+/// between its last row and what is drawn beneath them: the commit, or while an agent
+/// decides (#206) the inert strip's hint. The strip draws its hint whenever the panel
+/// lists options; with the pending withdrawal as its only row it draws none, and the
+/// panel still keeps the hint's place, so it may grow up to 26 reference px more than
+/// its plate needs. The plate extends and that element moves down by this much (the
+/// owner's ruling on the #363 playtest, 2026-12-01). A panel whose rows fit does not grow.
+pub(super) fn panel_growth(view: &Observation, ui: &Interface) -> f32 {
+    let Some(last) = last_row_bottom(view, ui) else {
+        return 0.;
+    };
+    let foot = if super::seat_cards::strip(view, ui).is_some() {
+        super::seat_cards::hint_top()
+    } else {
+        ry(fig::COMMIT[1])
+    };
+    (ry(last) + rs(fig::ROWS_GAP) - foot).max(0.)
+}
+
 /// Whether the panel shows Assault's own steps: Government executes it, and neither
 /// a Resource transfer nor removal mode holds the panel.
 fn assault_open(view: &Observation) -> bool {
@@ -1932,7 +1964,8 @@ pub(super) fn panel(
                 super::seat_cards::hint(strip.0)
             }
         });
-        return super::seat_cards::panel_strip(commands, art, strip, hint.as_deref(), s, o);
+        let down = panel_growth(view, ui);
+        return super::seat_cards::panel_strip(commands, art, strip, hint.as_deref(), down, s, o);
     }
     let commit = commit(view, ui);
     primary(
@@ -1946,6 +1979,7 @@ pub(super) fn panel(
         &commit.label,
         commit.enabled,
         "choice-commit",
+        panel_growth(view, ui) * fig::SCALE,
         s,
         o,
     );
@@ -1953,7 +1987,8 @@ pub(super) fn panel(
 
 /// The full-width primary action at the panel's foot (FigCraft `choice-commit`): the
 /// action choice's commit, and Continue Terror on the presented Kidnap die (#74, the
-/// die-presented frame). Its parts are `part_name` and `part_name-label`.
+/// die-presented frame). Its parts are `part_name` and `part_name-label`. `down` moves
+/// it below its authored place when the panel grows ([`panel_growth`], in frame units).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn primary(
     commands: &mut Commands,
@@ -1962,6 +1997,7 @@ pub(super) fn primary(
     label: &str,
     enabled: bool,
     part_name: &str,
+    down: f32,
     s: f32,
     o: Vec2,
 ) {
@@ -1977,6 +2013,7 @@ pub(super) fn primary(
             "atlas-choice-commit-disabled.png"
         },
         part_name,
+        down,
         s,
         o,
     );
@@ -1993,10 +2030,12 @@ pub(super) fn primary_with(
     enabled: bool,
     plate: &str,
     part_name: &str,
+    down: f32,
     s: f32,
     o: Vec2,
 ) {
-    let [x, y, w, h] = fig::COMMIT;
+    let [x, top, w, h] = fig::COMMIT;
+    let y = top + down;
     let node = picture(commands, art, plate, rect(x, y, w, h), s, o, 3);
     commands
         .entity(node)
@@ -4246,6 +4285,61 @@ mod tests {
         let pitch = fig::ROWS[2] - fig::ROWS[1];
         let last = bottom + fig::ROWS_GAP + 2. * pitch;
         assert!(last + fig::ROW_H < fig::COMMIT[1], "{last}");
+    }
+
+    /// The owner's #363 playtest: with Santiago de Cuba and Pinar del Río paid and three
+    /// Casinos selected on Profit's Close side, the lists push the rows past the commit's
+    /// place. The panel grows so that the commit sits 16 reference px below the last row
+    /// (the owner's ruling, 2026-12-01), and while an agent holds Syndicate the inert
+    /// strip's hint does (#206); a panel whose rows fit does not grow.
+    #[test]
+    fn a_long_profit_close_grows_the_panel_below_its_last_row() {
+        let game = card_20(&[
+            "construct:santiago:place",
+            "construct:pinar-del-rio:place",
+            "profit",
+            "profit:side:close",
+            "profit:close:la-habana:casino:1",
+            "profit:close:pinar-del-rio:casino:1",
+            "profit:close:havana:casino:1",
+        ]);
+        let view = game.observe();
+        let last =
+            ry(last_row_bottom(&view, &Interface::default()).expect("Profit mode draws rows"));
+        let gap = rs(fig::ROWS_GAP);
+        assert!(
+            (gap - 16.).abs() < 1e-3,
+            "16 reference px is {gap} reference px"
+        );
+        let commit = ry(fig::COMMIT[1]);
+        assert!(
+            last + gap > commit,
+            "the position must overflow the fixed commit: {last}"
+        );
+        let mut ui = Interface::default();
+        let growth = panel_growth(&view, &ui);
+        assert!(
+            (commit + growth - (last + gap)).abs() < 0.05,
+            "commit at {} for a last row ending at {last}",
+            commit + growth
+        );
+        // While an agent holds Syndicate, the strip's hint stands above the commit's
+        // place, so the panel grows further to keep it 16 reference px below the rows.
+        ui.seats[Faction::Syndicate.index()] = crate::faction_seats::SeatState::Thinking;
+        assert!(super::super::seat_cards::strip(&view, &ui).is_some());
+        let hint = super::super::seat_cards::hint_top();
+        assert!(
+            hint < commit,
+            "the hint at {hint} sits above the commit at {commit}"
+        );
+        let strip_growth = panel_growth(&view, &ui);
+        assert!(
+            (hint + strip_growth - (last + gap)).abs() < 0.05,
+            "hint at {} for a last row ending at {last}",
+            hint + strip_growth
+        );
+        let paid = card_20(&["construct:santiago:place"]);
+        assert_eq!(panel_growth(&paid.observe(), &Interface::default()), 0.);
     }
 
     #[test]

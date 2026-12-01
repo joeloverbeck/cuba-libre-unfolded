@@ -674,13 +674,23 @@ fn sheet(commands: &mut Commands, art: &Art, line: &Line, row: Place, window: &W
     ));
 }
 
+/// The top of the inert strip's hint, the first line it draws beneath a panel's rows, in
+/// reference px from the window's top. The decision panel keeps its rows above it
+/// ([`super::choice::panel_growth`]).
+pub(super) fn hint_top() -> f32 {
+    fig::HINT[1] * HEIGHT / fig::FRAME[1]
+}
+
 /// Draws the strip where the panel's commit stands, with the line above it, for the
-/// agent's faction that decides. `s` and `o` are the panel's reference pixel and offset.
+/// agent's faction that decides. `s` and `o` are the panel's reference pixel and offset;
+/// `down` moves it below its authored place, in reference px, when the decision panel
+/// grows ([`super::choice::panel_growth`]).
 pub(super) fn panel_strip(
     commands: &mut Commands,
     art: &Art,
     (faction, state): (Faction, SeatState),
     hint: Option<&str>,
+    down: f32,
     s: f32,
     o: Vec2,
 ) {
@@ -688,7 +698,8 @@ pub(super) fn panel_strip(
     let place = Place {
         unit,
         // The panel's place, measured from the window's right edge.
-        origin: o + Vec2::new(WIDTH * s - fig::FRAME[0] * unit, 0.),
+        // Moved down by `down` reference px when the decision panel grows.
+        origin: o + Vec2::new(WIDTH * s - fig::FRAME[0] * unit, down * s),
         z: 0,
     };
     let part = |commands: &mut Commands, entity: Entity, name: &str, words: Option<&str>| {
