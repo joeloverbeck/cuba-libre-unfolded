@@ -231,6 +231,50 @@ fn native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order
             .unwrap()
             .contains("Havana · paid 5 Resources")
     );
+    // #357: card 18's Construct lists both payments under DONE, as card 20's does,
+    // and the rows start 16 reference px (27 px at 3840×2160) below the last item.
+    let items = [
+        "Camagüey City · paid 5 Resources · placed 1 closed Casino",
+        "Havana · paid 5 Resources · placed 1 closed Casino",
+    ];
+    assert_eq!(
+        after_second["table"]["result_lists"],
+        json!([{
+            "part": "results-label:done",
+            "kind": "done-result",
+            "heading": "DONE",
+            "items": items,
+        }])
+    );
+    assert_eq!(
+        choice_part(&after_second, "construct-map-line")["line_kind"],
+        "instruction"
+    );
+    for (part, words) in [first, second].into_iter().zip(items) {
+        assert_eq!(part["text"], words);
+        assert_eq!(part["line_kind"], "done-result");
+    }
+    let bounds = |name: &str| rect_of(&choice_part(&after_second, name)["bounds"]);
+    let heading = bounds("results-label:done");
+    assert!(bounds("construct-map-line")[3] < heading[1]);
+    assert!(heading[3] <= bounds("construct-record:camaguey-city")[1]);
+    for space in ["camaguey-city", "havana"] {
+        let mark = bounds(&format!("results-mark:construct-record:{space}"));
+        let item = bounds(&format!("construct-record:{space}"));
+        assert!(mark[2] <= item[0] && mark[1] >= item[1] && mark[3] <= item[3]);
+    }
+    let first_row = after_second["table"]["choice_parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| {
+            let name = p["part"].as_str().unwrap();
+            name.starts_with("option:") && !name.ends_with("-label")
+        })
+        .map(|p| rect_of(&p["bounds"])[1])
+        .fold(f64::INFINITY, f64::min);
+    let gap = first_row - bounds("construct-record:havana")[3];
+    assert!((gap - 27.).abs() <= 2., "gap {gap} px");
     let pre_finish = app.save_bytes();
     fs::write(app.root.join("before-finish.json"), &pre_finish).unwrap();
     app.capture("two-payments-in-order");
