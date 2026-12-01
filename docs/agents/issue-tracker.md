@@ -69,6 +69,13 @@ From the PR checkout, set `pr` to its number. Keep the checkout fixed while the 
 )
 ```
 
+The service sends no completion notice. To be notified when it ends, run this wait as a background command in a client that reports command completion, with `service` and `log` set from the launch output:
+
+```bash
+while systemctl --user is-active --quiet "$service"; do sleep 15; done
+tail -n 3 -- "$log"
+```
+
 After reconnecting to the repository, find the run by PR number and read `start` to identify the revision and launch time.
 
 ```bash

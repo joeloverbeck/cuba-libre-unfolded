@@ -8,6 +8,11 @@ FigCraft authors **layouts** and VectorCraft authors **graphics**; [the art foun
 
 - **Opening without the tree:** when you only export or run commands, open the document with `run_command` `file.open` `{path}`, which returns a short summary (name, pages, layers, images). The `open_file` tool returns the whole current page's layer tree and every style; in #53 that was hundreds of lines per layout. Pass the path as `document` to later `run_command` calls.
 
+- **Reading geometry headlessly:** `figcraft-cli run --in <design> <script.json>` runs `node.get` and `node.find` steps and prints one JSON line per step; page-space bounds are `node.get` `{id, fields: ["absoluteBounds"]}`. Every file it reads, the script included, must sit under an `--automation-read-root`. A layout record's rectangles come from `absoluteBounds`, never from summed `x`/`y`, which differ under rotation; the execution record's `layout-record` command does this ([EXECUTION.md](../../art/atlas/EXECUTION.md), Layout record). With FigCraft CLI 0.18.1, `figcraft-cli commands` documents that `node.find` matches names as case-insensitive substrings, so keep exact names yourself. Three behaviours were observed in #366's probes on 2026-12-01, run on `art/atlas/atlas-execution.figcraft`:
+  - `node.get` with id 999999 returned `null` and the script went on;
+  - `node.find` with root 999999 failed with "no such node", and the script was rolled back with exit 1;
+  - a script file outside every `--automation-read-root` was refused with "automation path rejected".
+
 ## VectorCraft pitfalls
 
 - **Masters:**

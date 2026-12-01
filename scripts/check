@@ -127,6 +127,15 @@ timed "clippy without tabletop" cargo clippy --locked --all-targets -- -D warnin
 timed "clippy with tabletop" cargo clippy --locked --all-targets --features tabletop -- -D warnings
 timed "test build" cargo test --locked --features tabletop --no-run
 timed "tests" cargo test --locked --features tabletop
+# The execution record's ended panels against their saved FigCraft design (#366). With
+# `tabletop` the test build above already built `cuba-tools`. CI has no FigCraft, so it
+# says the check did not run rather than pass it.
+if command -v figcraft-cli >/dev/null; then
+  timed "layout record" cargo run --locked --quiet --features tabletop --bin cuba-tools -- \
+    layout-record check
+else
+  echo "layout record: not run, figcraft-cli is absent (art/atlas/EXECUTION.md, Layout record)"
+fi
 began=$SECONDS
 # Exercise focused native discovery in CI with the real libtest binaries.
 # Listing needs neither the private card faces nor a renderer.
