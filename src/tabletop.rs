@@ -89,6 +89,7 @@ mod popover;
 mod proclamation_composer;
 mod proclamation_reader;
 mod profit_tags;
+mod results;
 mod roundel;
 mod save_quit;
 pub mod seat;

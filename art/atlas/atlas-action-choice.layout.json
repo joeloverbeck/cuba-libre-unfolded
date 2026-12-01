@@ -1,6 +1,6 @@
 {
   "source": "atlas-action-choice.figcraft",
-  "note": "absoluteBounds [x, y, width, height] read from FigCraft get_node in the 16:9 frame 'AC-B Briefing tag (selected in #68)' (node 147), minus the frame's page origin (6244, 0). Images are compared on all four edges; 'stretched' on left, top and right (the runtime stretches the tag plate to its content, as the top display's tags); 'text' on left and top; 'right_text' on top and right; 'centered_text' on top and horizontal centre (line height is the renderer's). 'execution' parts come from the states frame (node 917), translated from the 'AC-B panel · during Terror' panel (13080.4, 3997) and the Kidnap tag (11795.2, 3997) to the 16:9 panel (4686, 756) and tag (3400.8, 756). The 16:9 frame shows Terror pinned at the action choice. 'assault' parts (#169) come from the frame 'AC-B panel · Assault (#169)' (node 2266), translated from its panels 'Assault, two spaces paid' (6308.8, 10897) and, under 'opened', 'Assault, nothing paid' (7723.6, 10897) to the 16:9 panel; 'record_line' is a record's line height.",
+  "note": "absoluteBounds [x, y, width, height] read from FigCraft get_node in the 16:9 frame 'AC-B Briefing tag (selected in #68)' (node 147), minus the frame's page origin (6244, 0). Images are compared on all four edges; 'stretched' on left, top and right (the runtime stretches the tag plate to its content, as the top display's tags); 'text' on left and top; 'right_text' on top and right; 'centered_text' on top and horizontal centre (line height is the renderer's). 'execution' parts come from the states frame (node 917), translated from the 'AC-B panel · during Terror' panel (13080.4, 3997) and the Kidnap tag (11795.2, 3997) to the 16:9 panel (4686, 756) and tag (3400.8, 756). The 16:9 frame shows Terror pinned at the action choice. 'assault' parts (#169) come from the frame 'AC-B panel · Assault (#169)' (node 2266), translated from its panels 'Assault, two spaces paid' (6308.8, 10897) and, under 'opened', 'Assault, nothing paid' (7723.6, 10897) to the 16:9 panel; 'record_line' is a record's line height. 'construct' parts (#357) come from the frame 'AC-B panel · Construct, DONE (#357)' (node 2357): its panel 'AC-B panel · Construct, two spaces paid (card 20)' (6308.8, 13297) translated to the 16:9 panel; 'item_line' is a DONE item's line height.",
   "frame": [
     6144,
     3456
@@ -435,5 +435,126 @@
         ]
       }
     }
+  },
+  "construct": {
+    "parts": {
+      "choice-heading-emblem": [
+        4750.8,
+        821.2,
+        59.4,
+        59.4
+      ],
+      "results-rule:done": [
+        4750.8,
+        1116.6,
+        5.4,
+        98.0
+      ],
+      "results-mark:construct-record:santiago": [
+        4777.8,
+        1121.1,
+        40.0,
+        40.0
+      ],
+      "results-mark:construct-record:pinar-del-rio": [
+        4777.8,
+        1170.1,
+        40.0,
+        40.0
+      ],
+      "option:profit": [
+        4750.8,
+        1257.8,
+        1220.4,
+        86.4
+      ],
+      "option:end-construct": [
+        4750.8,
+        1355.0,
+        1220.4,
+        86.4
+      ],
+      "option:transfer": [
+        4750.8,
+        1452.2,
+        1220.4,
+        86.4
+      ],
+      "option:remove": [
+        4750.8,
+        1549.4,
+        1220.4,
+        86.4
+      ],
+      "choice-commit": [
+        4750.8,
+        2354.4,
+        1220.4,
+        140.4
+      ]
+    },
+    "text": {
+      "choice-heading": [
+        4831.8,
+        815.4,
+        1139.4,
+        71.0
+      ],
+      "choice-subtitle": [
+        4750.8,
+        897.2,
+        1220.4,
+        84.0
+      ],
+      "construct-map-line": [
+        4750.8,
+        1013.6,
+        1220.4,
+        42.0
+      ],
+      "results-label:done": [
+        4750.8,
+        1077.2,
+        90.0,
+        34.0
+      ],
+      "construct-record:santiago": [
+        4828.6,
+        1116.6,
+        1142.6,
+        49.0
+      ],
+      "construct-record:pinar-del-rio": [
+        4828.6,
+        1165.6,
+        1142.6,
+        49.0
+      ],
+      "option:profit-label": [
+        4791.3,
+        1275.0,
+        1150.2,
+        52.0
+      ],
+      "option:end-construct-label": [
+        4791.3,
+        1372.2,
+        1150.2,
+        52.0
+      ],
+      "option:transfer-label": [
+        4791.3,
+        1469.4,
+        1150.2,
+        52.0
+      ],
+      "option:remove-label": [
+        4791.3,
+        1566.6,
+        1150.2,
+        52.0
+      ]
+    },
+    "item_line": 49.0
   }
 }

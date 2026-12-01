@@ -486,6 +486,98 @@ pub(super) fn wads(view: &Value) -> Vec<(String, String, String, u64, f64, Strin
         .collect()
 }
 
+/// #357, D · Ruled headings: after paying Santiago de Cuba and Pinar del Río in
+/// Construct with Profit (the #349 photographs' position), the panel shows the
+/// instruction, then DONE with a ticked item for each paid space beside a solid rule
+/// in Syndicate's colour, then the rows 16 reference px (27 px at 3840×2160) below the
+/// last item. The panel matches the frame "AC-B panel · Construct, DONE (#357)" within
+/// 2 px, and the seat reports each line's kind and the list's items.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; Construct's DONE list at 4K"]
+fn native_construct_lists_paid_spaces_under_done() {
+    let mut app = super::available_forces::unlaunched("construct-done-", "issue-357");
+    reach_syndicate_decision(&app.save);
+    app.launch_size("3840x2160");
+    choose_row(&mut app, "syndicate:construct-profit");
+    for space in ["santiago", "pinar-del-rio"] {
+        let at = app.revision();
+        app.activate(&format!("space:{space}"), at);
+        app.activate("popover:commit", at);
+    }
+    let paid = app.settle();
+    assert_eq!(paid["observation"]["resources"][3], 6);
+
+    // The seat: each line's kind, and the list with the authority's items in order.
+    let items = [
+        "Santiago de Cuba · paid 5 Resources · placed 1 closed Casino",
+        "Pinar del Río · paid 5 Resources · placed 1 closed Casino",
+    ];
+    assert_eq!(
+        paid["table"]["result_lists"],
+        json!([{
+            "part": "results-label:done",
+            "kind": "done-result",
+            "heading": "DONE",
+            "items": items,
+        }])
+    );
+    let line = choice_part(&paid, "construct-map-line");
+    assert_eq!(line["text"], "Choose another space or finish Construct.");
+    assert_eq!(line["line_kind"], "instruction");
+    assert_eq!(choice_part(&paid, "results-label:done")["text"], "DONE");
+    for (space, words) in ["santiago", "pinar-del-rio"].into_iter().zip(items) {
+        let item = choice_part(&paid, &format!("construct-record:{space}"));
+        assert_eq!(item["text"], words);
+        assert_eq!(item["line_kind"], "done-result");
+    }
+
+    // The panel against the layout record, within 2 px at 3840×2160.
+    let layout: Value = serde_json::from_str(include_str!(
+        "../../art/atlas/atlas-action-choice.layout.json"
+    ))
+    .unwrap();
+    let ratio = 3840. / layout["frame"][0].as_f64().unwrap();
+    let part = |name: &str| rect_of(&choice_part(&paid, name)["bounds"]);
+    let mut measured = vec![];
+    for (group, edges) in [("parts", &[0, 1, 2, 3][..]), ("text", &[0, 1][..])] {
+        for (name, r) in layout["construct"][group].as_object().unwrap() {
+            let r: Vec<f64> = r
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap() * ratio)
+                .collect();
+            let expected = [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+            let native = part(name);
+            measured.push(json!({"part": name, "native": native, "layout": expected}));
+            for &edge in edges {
+                assert!(
+                    (native[edge] - expected[edge]).abs() <= 2.,
+                    "{name} edge {edge}: native {native:?} differs from layout {expected:?} by more than 2 px"
+                );
+            }
+        }
+    }
+    fs::write(
+        app.root.join("construct-done-bounds.json"),
+        serde_json::to_vec_pretty(&measured).unwrap(),
+    )
+    .unwrap();
+    // Each item is one drawn line, and the rows start 16 reference px below the last.
+    let line = layout["construct"]["item_line"].as_f64().unwrap() * ratio;
+    for space in ["santiago", "pinar-del-rio"] {
+        let [_, top, _, bottom] = part(&format!("construct-record:{space}"));
+        assert!(
+            ((bottom - top) - line).abs() <= 2.,
+            "{space}: {}",
+            bottom - top
+        );
+    }
+    let gap = part("option:profit")[1] - part("construct-record:pinar-del-rio")[3];
+    assert!((gap - 16. * 2.7 * ratio).abs() <= 2., "gap {gap} px");
+    app.capture("construct-done");
+}
+
 /// Construct with Profit (#346), from Syndicate's played card 20 decision: Las Villas
 /// is paid (16 → 11), then B+ Profit mode places Syndicate's Cash under its Guerrilla
 /// in Havana, the only space where it can. Pointer and keyboard reach the same space,
@@ -732,8 +824,13 @@ fn native_construct_with_profit_places_cash_in_havana() {
             .contains("Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it."),
         "{report}"
     );
+    // The record is the last DONE item (#357), broken to the item column if it is
+    // wider.
     assert_eq!(
-        choice_part(&placed, "profit-record")["text"],
+        choice_part(&placed, "profit-record")["text"]
+            .as_str()
+            .unwrap()
+            .replace('\n', " "),
         "Profit · Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it"
     );
     app.capture("profit-placed");
