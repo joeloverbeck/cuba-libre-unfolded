@@ -94,7 +94,7 @@ impl Column {
 fn span(line: &str) -> Range<usize> {
     let mut places = line.split(' ').map(|place| place.parse::<usize>().unwrap());
     let first = places.next().unwrap();
-    first..places.last().unwrap_or(first) + 1
+    first..places.next_back().unwrap_or(first) + 1
 }
 
 /// How wide `words` draw on one line in Lato Regular at `size`: their letters as
