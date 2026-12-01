@@ -544,12 +544,24 @@ mod tests {
         c.map_or("none".to_owned(), |f| format!("{} Control", f.name()))
     }
 
-    /// Whether `item` happened between `before` and `after`, for the commit `action`,
+    /// The box `faction` is recorded in on this card, as the observation holds it.
+    fn box_of(view: &Observation, faction: Faction) -> Option<crate::SequenceBox> {
+        let e = &view.eligibility;
+        match faction {
+            Faction::M26 => e.m26_box,
+            Faction::Government => e.government_box,
+            Faction::Syndicate => e.syndicate_box,
+            Faction::Directorio => None,
+        }
+    }
+
+    /// Whether `item` happened between `before` and `after`, for a commit in `actor`'s
+    /// action (whose box it records),
     /// or `None` when the item is of a form this oracle does not read.
     fn happened(
         before: &Observation,
         after: &Observation,
-        action: &str,
+        actor: Faction,
         item: &str,
     ) -> Option<bool> {
         use crate::{Kind, State};
@@ -642,14 +654,12 @@ mod tests {
             );
         }
         // "Records Operation Only (R 2.3.4)", "Records Event (R 2.3.4)".
+        // The acting faction's box, recorded by this commit.
         if let Some(rest) = item.strip_prefix("Records ") {
             let term = rest.split(" (").next().unwrap_or(rest);
-            let e = &after.eligibility;
             return Some(
-                [e.m26_box, e.government_box, e.syndicate_box]
-                    .into_iter()
-                    .flatten()
-                    .any(|b| b.term() == term),
+                box_of(before, actor) != box_of(after, actor)
+                    && box_of(after, actor).is_some_and(|b| b.term() == term),
             );
         }
         // "Directorio · Ineligible for card 18 · executed the Event".
@@ -709,7 +719,15 @@ mod tests {
         }
         // Kidnap's roll before Santiago's Terror reserves what that Terror needs.
         if item.contains(" reserved for its Terror ") {
-            return Some(after.owed_terror.is_some());
+            let space = item.split(" and ").nth(1)?.split("'s ").next()?;
+            return Some(
+                before.owed_terror.is_none()
+                    && after
+                        .owed_terror
+                        .as_deref()
+                        .and_then(|id| after.spaces.iter().find(|s| s.id == id))
+                        .is_some_and(|s| s.name.starts_with(space)),
+            );
         }
         if item == "Profit is then used for this action (R 4.1, 4.5.1)" {
             return Some(after.profit.as_ref().is_some_and(|p| p.committed));
@@ -783,7 +801,6 @@ mod tests {
         let (n, words) = rest.split_once(' ')?;
         let n = num(n)?;
         let f = words.split(' ').find_map(faction_named)?;
-        let _ = action;
         // The kind and, before the faction, the face the item names.
         let kind = words.split(' ').find_map(|w| match w {
             "Troop" | "Troops" => Some(Kind::Troops),
@@ -824,42 +841,135 @@ mod tests {
                 _ => return None,
             };
             let faced = |s: &crate::Space| i16::from(pieces_of(s, f, Some(state)));
-            return Some(faced(a) - faced(b) >= n);
+            return Some(faced(a) - faced(b) == n);
         }
         None
     }
 
-    /// The changes of the kinds a list states, from `before` to `after`, as the
+    /// One change, and the words some item must hold to name it: any of the
+    /// alternatives, each a set of words one item holds together.
+    type Change = (String, Vec<Vec<String>>);
+
+    fn words(alternatives: &[&[&str]]) -> Vec<Vec<String>> {
+        alternatives
+            .iter()
+            .map(|all| all.iter().map(|w| (*w).to_owned()).collect())
+            .collect()
+    }
+
+    /// The changes of the kinds a list states, from `before` to `after`, with the
     /// words that must appear in some item: each Resource balance, each standing,
-    /// each Control change, each Terror marker, and each space whose pieces changed.
-    fn listed_kind_changes(
-        before: &Observation,
-        after: &Observation,
-    ) -> Vec<(String, Vec<String>)> {
-        let mut out = vec![];
+    /// each Control change, each Terror marker, each space whose pieces or Cash
+    /// changed, the Cash and Available Forces counts, each box recorded, the
+    /// card-end Eligibility, 26July's own Eligibility and an Event's restriction.
+    ///
+    /// Not covered: the current card's `eligible` and `passed` flags, which change
+    /// with the card advance the oracle leaves out, and 26July's Eligibility recorded
+    /// by a Pass on card 17 is read through `m26_next_card` only.
+    fn listed_kind_changes(before: &Observation, after: &Observation) -> Vec<Change> {
+        let mut out: Vec<Change> = vec![];
         for f in Faction::ALL {
             let (b, a) = (before.resources[f.index()], after.resources[f.index()]);
             if b != a {
+                let name = f.name();
                 out.push((
-                    format!("{} Resources {b} → {a}", f.name()),
-                    vec![
-                        format!("{} Resources {b} → {a}", f.name()),
-                        format!("{} takes ", f.name()),
-                        "takes ".to_owned(),
-                    ],
+                    format!("{name} Resources {b} → {a}"),
+                    words(&[
+                        &[&format!("{name} Resources {b} → {a}")],
+                        // Kidnap's roll names the taker and the payer of its range.
+                        &[&format!("{name} takes "), " by the die"],
+                        &[" takes ", &format!(" Resources from {name} by the die")],
+                    ]),
                 ));
             }
             let (b, a) = (standing(before, f), standing(after, f));
             if b != a {
                 out.push((
                     format!("{} standing {b:?} → {a:?}", f.name()),
-                    vec![
-                        format!("{} {} → {} (margin {} → {})", f.name(), b.0, a.0, b.1, a.1),
-                        format!("Open Casinos {} → {}", b.0, a.0),
-                        format!("{} margin {} → {}", f.name(), b.1, a.1),
-                    ],
+                    words(&[
+                        &[&format!(
+                            "{} {} → {} (margin {} → {})",
+                            f.name(),
+                            b.0,
+                            a.0,
+                            b.1,
+                            a.1
+                        )],
+                        &[&format!("Open Casinos {} → {}", b.0, a.0)],
+                        &[&format!("{} margin {} → {}", f.name(), b.1, a.1)],
+                    ]),
                 ));
             }
+            // A box this commit records.
+            if box_of(before, f) != box_of(after, f)
+                && let Some(recorded) = box_of(after, f)
+            {
+                let item = format!("Records {} (", recorded.term());
+                out.push((format!("{} box {item}", f.name()), words(&[&[&item]])));
+            }
+            // Available Forces, by kind: an Available item, or a return to Available
+            // naming the faction and kind (a returned piece adds to Available).
+            for (kind, plural, one) in [
+                (crate::Kind::Guerrilla, "Guerrillas", "Guerrilla"),
+                (crate::Kind::Troops, "Troops", "Troop"),
+                (crate::Kind::Police, "Police cubes", "Police"),
+                (crate::Kind::Base, "Bases", "Base"),
+                (crate::Kind::Casino, "Casinos", "Casino"),
+            ] {
+                let (b, a) = (available_of(before, f, kind), available_of(after, f, kind));
+                if b != a {
+                    let name = f.name();
+                    out.push((
+                        format!("{name} {plural} Available {b} → {a}"),
+                        words(&[
+                            &[&format!("{name} {plural} Available {b} → {a}")],
+                            &[name, one, "to Available"],
+                        ]),
+                    ));
+                }
+            }
+        }
+        // Cash Available.
+        if before.cash_available != after.cash_available {
+            let item = format!(
+                "Cash Available {} → {}",
+                before.cash_available, after.cash_available
+            );
+            out.push((item.clone(), words(&[&[&item]])));
+        }
+        // The card-end Eligibility, once this commit ends the card (R 2.3.7).
+        if before.eligibility.next_card.is_none()
+            && let Some(next) = after.eligibility.next_card
+        {
+            for r in next {
+                let status = if r.eligible { "Eligible" } else { "Ineligible" };
+                let item = format!(
+                    "{} · {status} for card {} · ",
+                    r.faction.name(),
+                    after.preview_card
+                );
+                out.push((item.clone(), words(&[&[&item]])));
+            }
+        }
+        // 26July's own Eligibility for the next card, recorded when its action ends.
+        if before.eligibility.m26_next_card != after.eligibility.m26_next_card
+            && let Some(eligible) = after.eligibility.m26_next_card
+        {
+            let item = if eligible {
+                "26July stays Eligible for card "
+            } else {
+                "26July becomes Ineligible for card "
+            };
+            out.push((item.to_owned(), words(&[&[item], &[" · 26July"]])));
+        }
+        // An Event's restriction (card 17's shaded text).
+        if before.eligibility.event_restriction.is_none()
+            && after.eligibility.event_restriction.is_some()
+        {
+            out.push((
+                "the Event's restriction".into(),
+                words(&[&["Ineligible through card "]]),
+            ));
         }
         for (b, a) in before.spaces.iter().zip(&after.spaces) {
             if b.control() != a.control() {
@@ -869,14 +979,27 @@ mod tests {
                     control_words(b.control()),
                     control_words(a.control())
                 );
-                out.push((words.clone(), vec![words]));
+                out.push((words.clone(), vec![vec![words]]));
             }
             if a.terror > b.terror {
                 let words = format!("{}: Terror marker placed", b.name);
-                out.push((words.clone(), vec![words]));
+                out.push((words.clone(), vec![vec![words]]));
             }
             if a.pieces != b.pieces {
-                out.push((format!("{}: pieces", b.name), vec![format!("{}: ", b.name)]));
+                out.push((
+                    format!("{}: pieces", b.name),
+                    words(&[&[&format!("{}: ", b.name)]]),
+                ));
+            }
+            // Cash moved onto or off a holder in this space.
+            if a.cash != b.cash {
+                out.push((
+                    format!("{}: Cash", b.name),
+                    words(&[
+                        &[&format!("{}: ", b.name), " Cash "],
+                        &[&format!("Cash in {}", b.name)],
+                    ]),
+                ));
             }
         }
         out
@@ -915,10 +1038,9 @@ mod tests {
                     continue;
                 }
                 let mut copy = game.clone();
-                if copy
-                    .submit(choice.owner, before.revision, &choice.id)
-                    .is_err()
-                {
+                if let Err(refusal) = copy.submit(choice.owner, before.revision, &choice.id) {
+                    // A supported commit the authority refuses is a finding itself.
+                    failures.push(format!("{at}: {action}: refused on submit: {refusal}"));
                     continue;
                 }
                 let after = copy.observe();
@@ -952,7 +1074,10 @@ mod tests {
                     }
                 }
                 for item in &items {
-                    match happened(&before, &after, action, item) {
+                    // The faction whose action the commit records: the Event's
+                    // executor during the Manifesto, else the deciding faction.
+                    let actor = before.executing.unwrap_or(choice.owner);
+                    match happened(&before, &after, actor, item) {
                         Some(true) => {}
                         Some(false) => {
                             failures.push(format!("{at}: {action}: \"{item}\" did not happen"))
@@ -962,11 +1087,11 @@ mod tests {
                         }
                     }
                 }
-                for (change, words) in listed_kind_changes(&before, &after) {
+                for (change, alternatives) in listed_kind_changes(&before, &after) {
                     if !items.iter().any(|item| {
-                        words
+                        alternatives
                             .iter()
-                            .any(|w| item.starts_with(w.as_str()) || item.contains(w.as_str()))
+                            .any(|all| all.iter().all(|w| item.contains(w.as_str())))
                     }) {
                         failures.push(format!(
                             "{at}: {action}: {change} is not listed ({items:?})"
