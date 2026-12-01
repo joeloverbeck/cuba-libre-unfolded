@@ -836,7 +836,7 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             app.activate("popover:cancel", revision);
             assert!(app.table()["table"]["popover"].is_null());
             assert_eq!(app.save_bytes(), saved);
-            assert_eq!(app.observe()["observation"], before["observation"]);
+            assert_eq!(app.table()["observation"], before["observation"]);
         }
         app.activate(OPEN_PIECE, revision);
 
