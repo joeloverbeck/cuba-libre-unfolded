@@ -251,11 +251,14 @@ mod tests {
             ],
             &mut out,
         );
+        // 26July gives Government 4 of the Kidnap's 5 back, so Government can pay.
         let mut assault = crate::terror_chosen(Game::opening_with_seed(2));
         for action in [
             "kidnap",
             "kidnap:roll",
             "terror:santiago",
+            "transfer",
+            "give:0:4",
             "end-terror",
             "event:shaded",
             "resolve-shaded",
@@ -280,6 +283,31 @@ mod tests {
         }
         decide(&mut assault, "end-assault");
         out.push(("end-assault".to_owned(), assault));
+        // The native Casino regression's route (#219): Havana's Syndicate pieces
+        // assaulted, then Syndicate's Limited Construct and removal mode, where the
+        // Casino piece popover offers closing and returning.
+        let pinar = crate::terror_chosen(Game::opening_with_seed(2));
+        walk(
+            pinar,
+            &[
+                "kidnap",
+                "kidnap:roll",
+                "terror:santiago",
+                "transfer",
+                "give:0:4",
+                "end-terror",
+                "event:shaded",
+                "resolve-shaded",
+                "advance-card",
+                "government:assault",
+                "assault:havana:syndicate",
+                "end-assault",
+                "syndicate:limited-operation",
+                "construct:havana:open",
+                "remove",
+            ],
+            &mut out,
+        );
         out
     }
 
@@ -408,6 +436,8 @@ mod tests {
             ("kidnap:roll", "a briefing"),
             ("end-terror", "a step tag"),
             ("terror:santiago", "space popover"),
+            ("close-casino:pinar-del-rio:open-casino:1", "piece popover"),
+            ("remove:pinar-del-rio:open-casino:1", "piece popover"),
             ("syndicate:pass", "a briefing"),
             ("end-construct", "a briefing"),
             ("paid-rally:finish", "a briefing"),
@@ -419,6 +449,13 @@ mod tests {
                 drawn_for.get(action)
             );
         }
+        assert!(
+            drawn_for
+                .iter()
+                .any(|(action, surfaces)| action.starts_with("assault:")
+                    && surfaces.contains(&"space popover")),
+            "no Assault plan drawn: {drawn_for:?}"
+        );
         eprintln!("checked: {drawn_for:?}");
     }
 }
