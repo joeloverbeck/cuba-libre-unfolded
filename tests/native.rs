@@ -149,6 +149,49 @@ fn a_read_after_a_settled_reply_panics() {
     }
 }
 
+/// #367: a capture's full reply carries the whole settled table, so it is the table
+/// later reads return, and a read after it is refused as one after a settle is. A
+/// request that can change the table, or a capture of an unsettled one, ends that.
+#[test]
+fn a_settled_capture_reply_is_the_table_until_a_real_action() {
+    let evidence = tempfile::tempdir().unwrap();
+    let sockets = tempfile::tempdir().unwrap();
+    let mut app = Native {
+        root: evidence.path().into(),
+        cards: PathBuf::new(),
+        save: PathBuf::new(),
+        socket: sockets.path().join("seat.sock"),
+        step: 0,
+        settled: Some(json!({"table": {"settled": true, "water_frame": 1}})),
+    };
+    let captured = json!({"table": {"settled": true, "water_frame": 2}});
+    app.received("capture", true, captured.clone());
+    assert_eq!(
+        app.table(),
+        captured,
+        "the capture's table, not the settle's"
+    );
+    assert_eq!(app.settled_table(), captured);
+    for op in ["observe", "settle"] {
+        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            app.request(json!({ "op": op }), true);
+        }))
+        .unwrap_err();
+        let message = refused.downcast_ref::<String>().unwrap();
+        assert!(
+            message.starts_with(&format!("#314: `{op}` after")),
+            "{message}"
+        );
+    }
+    assert_eq!(app.step, 0, "nothing was sent");
+    // An unsettled capture leaves no table to reuse, nor does an action.
+    app.received("capture", true, json!({"table": {"settled": false}}));
+    assert_eq!(app.settled, None);
+    app.received("capture", true, captured);
+    app.received("point", true, json!({"table": {"settled": true}}));
+    assert_eq!(app.settled, None, "a point can change the table");
+}
+
 #[test]
 fn a_failing_test_keeps_the_log_of_its_app() {
     let evidence = tempfile::tempdir().unwrap();
@@ -758,7 +801,13 @@ impl Native {
             );
         }
         let reply = self.send(&request, success);
-        self.settled = (matches!(op.as_str(), "settle" | "advance")
+        self.received(&op, success, reply)
+    }
+    /// Keeps `reply` for the guard while it is a settled table that no request since
+    /// can have changed: a settle's, an advance's or a capture's, whose full reply
+    /// carries the table drawn (#367). Any other request can change the table.
+    fn received(&mut self, op: &str, success: bool, reply: Value) -> Value {
+        self.settled = (matches!(op, "settle" | "advance" | "capture")
             && success
             && reply["table"]["settled"] == true)
             .then(|| reply.clone());

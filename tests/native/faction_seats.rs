@@ -61,16 +61,24 @@ impl Native {
                 .unwrap(),
         )
     }
+    /// Settles the table after a request of this harness, under the #314 guard: a
+    /// settle straight after a settled reply panics (#367). After a session's command,
+    /// which the app takes up only while frames run, use [`Native::agents`].
+    #[track_caller]
+    pub(super) fn settle(&mut self) -> Value {
+        self.request(json!({"op":"settle"}), true)
+    }
     /// Runs the table's frames, in which the app takes up the sessions' commands: an
     /// agent may have acted since the last reply (#314).
-    pub(super) fn settle(&mut self) -> Value {
+    #[track_caller]
+    pub(super) fn agents(&mut self) -> Value {
         self.again(super::Again::OtherDriver)
     }
     /// The answer to a command, with the table's frames run meanwhile.
     pub(super) fn answered(&mut self, asked: &mut Asked) -> (i32, Value) {
         let end = Instant::now() + Duration::from_secs(60);
         loop {
-            self.settle();
+            self.agents();
             if let Some(ended) = asked.ended() {
                 return ended;
             }
@@ -103,7 +111,7 @@ impl Native {
     pub(super) fn until_waiting(&mut self, faction: &str) {
         let end = Instant::now() + Duration::from_secs(30);
         loop {
-            let view = self.settle();
+            let view = self.agents();
             if seat(&view, faction)["waits"] == true {
                 return;
             }

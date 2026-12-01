@@ -829,6 +829,46 @@ mod tests {
     };
     use serde_json::Value;
 
+    /// #367: once an in-process reply is a settled table, an `observe` or `settle` is
+    /// refused before it reaches the seat. Frames the test runs itself, or a declared
+    /// change to the table in process, let the next one through.
+    #[test]
+    fn a_read_after_a_settled_in_process_reply_is_refused() {
+        let refused = |app: &App, op: &str| {
+            let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                guard(app, &json!({ "op": op }));
+            }))
+            .unwrap_err();
+            let message = refused.downcast_ref::<String>().unwrap().clone();
+            assert!(
+                message.starts_with(&format!("#314: `{op}` after")),
+                "{message}"
+            );
+        };
+        let settled = json!({"table": {"settled": true}});
+        let mut app = App::new();
+        received(&mut app, "capture", &settled);
+        refused(&app, "observe");
+        refused(&app, "settle");
+        guard(&app, &json!({"op": "point"}));
+
+        app.update();
+        guard(&app, &json!({"op": "observe"}));
+
+        received(&mut app, "settle", &settled);
+        refused(&app, "observe");
+        changed(&mut app);
+        guard(&app, &json!({"op": "settle"}));
+
+        received(&mut app, "advance", &settled);
+        refused(&app, "settle");
+        received(&mut app, "settle", &json!({"table": {"settled": false}}));
+        guard(&app, &json!({"op": "settle"}));
+        received(&mut app, "capture", &settled);
+        received(&mut app, "point", &settled);
+        guard(&app, &json!({"op": "observe"}));
+    }
+
     fn key(app: &mut App, key_code: KeyCode, logical_key: Key, text: Option<&str>) {
         let world = app.world_mut();
         let window = world
@@ -869,9 +909,59 @@ mod tests {
 
     /// One seat request. A table that has exited fails the test here, with its reason,
     /// rather than answering every later request as if it were still being played.
+    ///
+    /// The #314 guard holds for in-process replies (#315, #367): see [`guard`].
+    #[track_caller]
     fn ask(seat: &mut shared::Seat<Table>, app: &mut App, request: Value) -> Value {
-        seat.respond(app, &request.to_string())
-            .unwrap_or_else(|exited| panic!("{request}: {exited}"))
+        guard(app, &request);
+        let reply = seat
+            .respond(app, &request.to_string())
+            .unwrap_or_else(|exited| panic!("{request}: {exited}"));
+        received(app, request["op"].as_str().unwrap_or_default(), &reply);
+        reply
+    }
+
+    /// Present while the last in-process reply is a settled table that nothing since
+    /// can have changed; it holds the world's change tick when that reply came, which
+    /// frames the test runs itself (`app.update()`) advance.
+    #[derive(Resource)]
+    struct SettledReply(bevy::ecs::change_detection::Tick);
+
+    /// Every full reply carries the whole observation and table, so once a reply is a
+    /// settled table, an `observe` or another `settle` only repeats it (#314). Read the
+    /// table from the reply of the request that settled it, run frames, or declare a
+    /// change made to the table in process with [`changed`].
+    #[track_caller]
+    fn guard(app: &App, request: &Value) {
+        let op = request["op"].as_str().unwrap_or_default();
+        if matches!(op, "observe" | "settle")
+            && let Some(SettledReply(tick)) = app.world().get_resource::<SettledReply>()
+            && *tick == app.world().read_change_tick()
+        {
+            panic!(
+                "#314: `{op}` after a settled reply with no request between only repeats \
+                 that reply; read the table from the reply of the request that settled it, \
+                 or call `changed` after changing the table in process"
+            );
+        }
+    }
+
+    /// Keeps the guard's record of `reply`: a settle's, an advance's or a capture's
+    /// settled table. Any other request can change the table.
+    fn received(app: &mut App, op: &str, reply: &Value) {
+        let world = app.world_mut();
+        if matches!(op, "settle" | "advance" | "capture") && reply["table"]["settled"] == true {
+            let tick = world.read_change_tick();
+            world.insert_resource(SettledReply(tick));
+        } else {
+            world.remove_resource::<SettledReply>();
+        }
+    }
+
+    /// The test changed the table in process, such as a fixture's count or the window's
+    /// size, which no reply shows: the next read or settle sends its request.
+    fn changed(app: &mut App) {
+        app.world_mut().remove_resource::<SettledReply>();
     }
 
     /// An admitted table of `size` in process, on a save of a known die when there is
@@ -1593,10 +1683,6 @@ mod tests {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
         capture::install::<Camera2d>(&mut app, size);
         let mut seat = shared::Seat::open(Table, &mut app).unwrap();
-        let ask = |seat: &mut shared::Seat<Table>, app: &mut App, request: Value| -> Value {
-            seat.respond(app, &request.to_string())
-                .unwrap_or_else(|exited| panic!("{request}: {exited}"))
-        };
 
         // The slip stands where the main view's record puts it: its width, right edge
         // and foot; it grows upward with its lines.
