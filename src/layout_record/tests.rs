@@ -114,6 +114,7 @@ fn a_stale_rectangle_fails_naming_its_section_and_both_values() {
         ["ended.text 'results-label:done': stale: the record gives \
           [4750.8, 1013.6, 91.0, 34.0], FigCraft gives [4750.8, 1013.6, 90.0, 34.0]"]
     );
+    assert_eq!(report.mismatched, 1);
 }
 
 #[test]
@@ -128,6 +129,7 @@ fn a_missing_node_fails_naming_its_section_and_frame_and_the_rest_are_still_chec
         ]
     );
     assert_eq!(report.rectangles, 2);
+    assert_eq!(report.mismatched, 1);
 }
 
 #[test]
@@ -140,6 +142,7 @@ fn a_missing_section_frame_fails_naming_the_section() {
         ["passed: its panel frame (node 4147) is missing"]
     );
     assert_eq!(report.rectangles, 2);
+    assert_eq!(report.mismatched, 0);
 }
 
 #[test]
@@ -151,6 +154,8 @@ fn a_record_frame_other_than_the_designs_fails() {
         report.problems,
         ["frame: the record gives [3840,2160], FigCraft's 16:9 frame (node 2266) is [6144, 3456]"]
     );
+    // The frame is not one of the rectangles.
+    assert_eq!(report.mismatched, 0);
 }
 
 #[test]

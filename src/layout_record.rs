@@ -3,7 +3,8 @@
 //!
 //! FigCraft owns the geometry: each part's page-space `absoluteBounds` comes
 //! from FigCraft's own inspection (`node.get`), never from summed offsets, so
-//! scaled or rotated layers report what FigCraft draws. A section's panel is
+//! a rotated layer, or one inside a rotated frame, reports what FigCraft draws
+//! (#366's transformed-frame comparison). A section's panel is
 //! translated from its page place to the record's panel in the 16:9 frame, as
 //! the record's `note` documents, and rounded to hundredths. Only the pilot's
 //! record and sections are covered ([`EXECUTION`]).
@@ -15,7 +16,9 @@ use std::{
     process::Command,
 };
 
-/// The FigCraft build whose inspection the pilot was checked against.
+/// The FigCraft version whose inspection the pilot was checked against. Only
+/// the version string is compared; several builds report it
+/// (docs/agents/art-tools.md, "Installed tools and recovery").
 pub const FIGCRAFT_VERSION: &str = "figcraft-cli 0.18.1";
 
 /// Runs a script of FigCraft commands on the saved design and returns each
@@ -36,9 +39,10 @@ pub struct Pilot {
     pub sections: &'static [(&'static str, u64)],
 }
 
-/// `atlas-execution.layout.json`'s two ended panels: 'EX-A panel · Terror
-/// ended' and 'EX-A panel · passed', placed at the panel 'EX-A panel' of the
-/// 16:9 frame 'EX-A Pinned step tag'.
+/// `atlas-execution.layout.json`'s two ended panels, the frames 4093 ('EX-A
+/// panel · Terror ended, …') and 4147 ('EX-A panel · passed, …'), placed at
+/// the panel 2268 ('EX-A panel (AC-B panel place and size; …)') of the 16:9
+/// frame 2266 ('EX-A Pinned step tag …').
 pub const EXECUTION: Pilot = Pilot {
     record: "art/atlas/atlas-execution.layout.json",
     frame: 2266,
@@ -52,10 +56,22 @@ pub struct Part {
     pub section: String,
     pub group: String,
     pub name: String,
-    /// `[x, y, width, height]` as the record gives it.
-    pub recorded: [f64; 4],
-    /// `[x, y, width, height]` in the record's coordinates, or why it has none.
-    pub derived: Result<[f64; 4], String>,
+    /// As the record gives it.
+    pub recorded: Bounds,
+    /// In the record's coordinates, or why the design gives none.
+    pub derived: Result<Bounds, String>,
+}
+
+impl Part {
+    /// Why the design gives this rectangle no value, naming its section, group and name.
+    pub fn unfound(&self) -> Option<String> {
+        let why = self.derived.as_ref().err()?;
+        Some(format!("{}: {why}", self.place()))
+    }
+
+    fn place(&self) -> String {
+        format!("{}.{} '{}'", self.section, self.group, self.name)
+    }
 }
 
 /// The record's rectangles as the design gives them.
@@ -92,11 +108,15 @@ impl Derivation {
 pub struct Report {
     /// How many rectangles were compared.
     pub rectangles: usize,
-    /// Each mismatch or missing node, naming its section and rectangle.
+    /// How many of them are stale or have no node in the design.
+    pub mismatched: usize,
+    /// Each stale rectangle, missing node, missing section or frame mismatch,
+    /// naming its section and rectangle.
     pub problems: Vec<String>,
 }
 
-type Bounds = [f64; 4];
+/// `[x, y, width, height]`.
+pub type Bounds = [f64; 4];
 
 fn bounds(node: &Value) -> Option<Bounds> {
     let b = &node["absoluteBounds"];
@@ -257,22 +277,26 @@ pub fn check(pilot: &Pilot, record: &Value, figcraft: &mut impl FigCraft) -> Res
             ));
         }
     }
+    let mut mismatched = 0;
     for part in &derivation.parts {
         let recorded = part.recorded;
-        let place = format!("{}.{} '{}'", part.section, part.group, part.name);
-        match part.derived {
-            Err(ref why) => problems.push(format!("{place}: {why}")),
-            Ok(derived) => {
-                if recorded.map(hundredths) != derived.map(hundredths) {
-                    problems.push(format!(
-                        "{place}: stale: the record gives {recorded:?}, FigCraft gives {derived:?}"
-                    ));
-                }
-            }
+        let problem = match part.derived {
+            Err(_) => part.unfound(),
+            Ok(derived) => (recorded.map(hundredths) != derived.map(hundredths)).then(|| {
+                format!(
+                    "{}: stale: the record gives {recorded:?}, FigCraft gives {derived:?}",
+                    part.place()
+                )
+            }),
+        };
+        if let Some(problem) = problem {
+            mismatched += 1;
+            problems.push(problem);
         }
     }
     Ok(Report {
         rectangles: derivation.parts.len(),
+        mismatched,
         problems,
     })
 }
@@ -283,7 +307,7 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// Refuses a missing design or a FigCraft build other than [`FIGCRAFT_VERSION`].
+    /// Refuses a missing design or a FigCraft version other than [`FIGCRAFT_VERSION`].
     pub fn new(source: &Path) -> Result<Cli> {
         let source = source
             .canonicalize()

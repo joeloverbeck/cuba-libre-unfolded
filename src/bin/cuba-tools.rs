@@ -240,14 +240,7 @@ fn layout_record(args: &[String]) -> Result<u8> {
             let derivation = layout_record::derive(pilot, &json, &mut figcraft)?;
             println!("{:#}", derivation.sections());
             let mut problems = derivation.problems;
-            for part in &derivation.parts {
-                if let Err(why) = &part.derived {
-                    problems.push(format!(
-                        "{}.{} '{}': {why}",
-                        part.section, part.group, part.name
-                    ));
-                }
-            }
+            problems.extend(derivation.parts.iter().filter_map(|part| part.unfound()));
             for problem in &problems {
                 eprintln!("{problem}");
             }
@@ -268,12 +261,18 @@ fn layout_record(args: &[String]) -> Result<u8> {
                 );
                 Ok(0)
             } else {
+                let others = report.problems.len() - report.mismatched;
                 println!(
-                    "{} of {} rectangles in {sections} of {} do not match {}",
-                    report.problems.len(),
+                    "{} of {} rectangles in {sections} of {} do not match {}{}",
+                    report.mismatched,
                     report.rectangles,
                     record.display(),
-                    source.display()
+                    source.display(),
+                    if others == 0 {
+                        String::new()
+                    } else {
+                        format!("; {others} other problem(s) above")
+                    }
                 );
                 Ok(1)
             }
