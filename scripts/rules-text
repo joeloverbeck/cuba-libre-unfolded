@@ -7,11 +7,18 @@
 # docs/research/rules-baseline-and-candidates.md. The first run downloads the PDF into the
 # main checkout's local/rules/ and refuses a file whose hash differs. Each page is extracted
 # as its left column, then its right one: pdftotext's own reading order runs some passages
-# across columns (2.3.4 lost its 2nd Eligible options). The pages' running lines (the GMT
-# notice, "Cuba", "Libre", page numbers) are dropped. Later runs, from any worktree, read
-# the cached text. A heading that does not start a line cannot be found; the script says so.
+# across columns (2.3.4 lost its 2nd Eligible options). The crop also leaves out each page's
+# running header (y below 44 points: "Cuba Libre" and the page number) and its GMT notice
+# (y from 750). Later runs, from any worktree, read the cached text. It needs curl,
+# pdfinfo and pdftotext (poppler). A heading that does not start a line cannot be found; the script says so.
 set -euo pipefail
 
+for tool in curl pdfinfo pdftotext; do
+  command -v "$tool" >/dev/null || {
+    echo "scripts/rules-text: needs $tool (pdfinfo and pdftotext come with poppler)" >&2
+    exit 1
+  }
+done
 if (($# == 0)); then
   echo "usage: scripts/rules-text SECTION [SECTION ...]   (for example 4.5.2)" >&2
   exit 2
@@ -45,14 +52,14 @@ if [[ ! -f $pdf ]]; then
   mv -- "$part" "$pdf"
 fi
 if [[ ! -f $text ]]; then
-  read -r width height < <(pdfinfo -- "$pdf" | awk '/^Page size:/ { print int($3), int($5) }')
+  width=$(pdfinfo -- "$pdf" | awk '/^Page size:/ { print int($3) }')
   pages=$(pdfinfo -- "$pdf" | awk '/^Pages:/ { print $2 }')
   half=$((width / 2))
   for ((page = 1; page <= pages; page++)); do
     for x in 0 "$half"; do
-      pdftotext -f "$page" -l "$page" -r 72 -x "$x" -y 0 -W "$half" -H "$height" -- "$pdf" -
+      pdftotext -f "$page" -l "$page" -r 72 -x "$x" -y 44 -W "$half" -H 706 -- "$pdf" -
     done
-  done | tr -d '\f' | grep -v -x -E '© [0-9]{4} GMT|T Games, LLC|Cuba|a Libre|Libre|[0-9]{1,2}' >"$text.part"
+  done | tr -d '\f' >"$text.part"
   mv -- "$text.part" "$text"
 fi
 

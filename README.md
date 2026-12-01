@@ -63,7 +63,7 @@ The development seat drives the same scene, UI and input path without opening a 
 | The private card directory for `--cards` and `CUBA_TEST_CARDS` | `~/.local/share/cuba-libre-unfolded/cards/` |
 | The launcher's remembered private source path | `~/.local/share/cuba-libre-unfolded/card-source` |
 | Handoff notes | `local/handoffs/`; the durable state belongs in an issue comment |
-| The pinned Living Rules and their extracted text, which `scripts/rules-text` downloads (with `curl`) and extracts (with `pdftotext`) | `local/rules/` |
+| The pinned Living Rules and their extracted text, which `scripts/rules-text` downloads with `curl` and extracts with poppler's `pdfinfo` and `pdftotext` | `local/rules/` |
 
 `local/` is ignored by Git and survives reboots, but not `git clean -x` or deleting the checkout; it is no backup. Existing saves and retained evidence are never migrated, overwritten or cleaned up. Saves, imports and verification evidence stay outside Git.
 
