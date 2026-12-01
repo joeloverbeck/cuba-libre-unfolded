@@ -2292,10 +2292,13 @@ mod tests {
         );
     }
 
+    /// A drawn line's part name and words.
+    type Named = (String, String);
+
     /// An ended panel's DONE items and rule notes, each `(part, words)`. Checks the
     /// kinds and the order: one DONE list where the steps start, its items all done
     /// results, then the rule notes below it (spec #353, #365).
-    fn read(ended: &Ended) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    fn read(ended: &Ended) -> (Vec<Named>, Vec<Named>) {
         let [list] = ended.column.lists.as_slice() else {
             panic!("one DONE list: {:?}", ended.column);
         };
