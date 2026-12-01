@@ -2868,7 +2868,15 @@ pub(super) fn draw(
         }
         y += fig::GAP;
     }
-    if briefing.rules.is_empty() {
+    let list_last = briefing
+        .entries
+        .last()
+        .is_some_and(|entry| entry.kind.heading().is_some());
+    if briefing.rules.is_empty() && list_last {
+        // A result list keeps the gap below it, as the frame "Briefing · Profit Close,
+        // ON COMMIT (#358)" draws the plate 75.6 units below its last item.
+        y += fig::PAD[2];
+    } else if briefing.rules.is_empty() {
         y += fig::PAD[2] - fig::GAP;
     } else {
         // The rules line is the tag's rule note, in grey Lato Italic (spec #353).

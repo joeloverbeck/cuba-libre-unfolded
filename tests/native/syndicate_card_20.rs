@@ -637,8 +637,23 @@ fn native_construct_lists_paid_spaces_under_done() {
     assert_eq!(rule_runs(&app, "construct-done", rule, [65, 117, 87]), 1);
 }
 
+/// Activates `component` at `revision` and returns the reply of the request that
+/// settled it, which carries the whole table (#314).
+fn activated(app: &mut Native, component: &str, revision: u64) -> Value {
+    app.request(
+        json!({"op":"activate","revision":revision,"component":component}),
+        true,
+    );
+    app.settle()
+}
+
+/// The observation's revision in a seat reply.
+fn revision_of(view: &Value) -> u64 {
+    view["observation"]["revision"].as_u64().unwrap()
+}
+
 /// Compares the parts of `view` with the layout record's `section` at 3840×2160,
-/// within 2 px: images on all four edges, stretched plates on left, top and right,
+/// within 2 px: images and stretched plates on all four edges,
 /// text on left and top, right-aligned text on top and right. Returns the measured
 /// bounds for the evidence file.
 pub(super) fn matches_layout(view: &Value, section: &str) -> Vec<Value> {
@@ -650,7 +665,9 @@ pub(super) fn matches_layout(view: &Value, section: &str) -> Vec<Value> {
     let mut measured = vec![];
     for (group, edges) in [
         ("parts", &[0, 1, 2, 3][..]),
-        ("stretched", &[0, 1, 2][..]),
+        // The tag's plate grows with its content: the frames show the content they
+        // hold, so the bottom is compared too (#358 review, item 6).
+        ("stretched", &[0, 1, 2, 3][..]),
         ("text", &[0, 1][..]),
         ("right_text", &[1, 2][..]),
     ] {
@@ -722,8 +739,7 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
     let at = app.revision();
     app.activate("space:havana", at);
     app.activate("popover:row:profit:place:havana:syndicate:underground", at);
-    app.activate("popover:commit", at);
-    let panel = app.settle();
+    let panel = activated(&mut app, "popover:commit", at);
     assert_eq!(panel["observation"]["resources"][3], 6);
 
     // The seat: each line's kind, and DONE then ON COMMIT with the authority's items.
@@ -779,10 +795,8 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
 
     // The Place commit's briefing, pinned: its effects and then that Profit is used.
     let used = "Profit is then used for this action (R 4.1, 4.5.1)";
-    app.settle();
-    let at = app.revision();
-    app.activate("option:profit:commit", at);
-    let pinned = app.observe();
+    let at = revision_of(&panel);
+    let pinned = activated(&mut app, "option:profit:commit", at);
     let briefing = |view: &Value| -> Vec<String> {
         view["table"]["result_lists"]
             .as_array()
@@ -809,15 +823,16 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
 
     // The Close side with La Habana's, Pinar del Río's and Havana's Casinos.
     choose_row(&mut app, "profit:side:close");
+    let mut at = app.revision();
     for space in ["la-habana", "pinar-del-rio", "havana"] {
-        let at = app.revision();
-        app.activate(&format!("profit-tag:profit:close:{space}:casino:1"), at);
-        app.settle();
+        let tagged = activated(
+            &mut app,
+            &format!("profit-tag:profit:close:{space}:casino:1"),
+            at,
+        );
+        at = revision_of(&tagged);
     }
-    app.settle();
-    let at = app.revision();
-    app.activate("option:profit:commit", at);
-    let close = app.observe();
+    let close = activated(&mut app, "option:profit:commit", at);
     let items = [
         "Syndicate Resources 6 → 15",
         "Open Casinos 3 → 0",

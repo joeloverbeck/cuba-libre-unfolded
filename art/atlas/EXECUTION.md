@@ -79,7 +79,7 @@ The runtime nine-slices the pills, chips and Cancel. A pill's rounded ends scale
 
 ## Limits
 
-- **Italic:** the rules line is drawn in Lato Regular, because no italic face is admitted (as in AC-B).
+- **Italic:** a step tag's rules line is a rule note, drawn in Lato Italic as every briefing's is since #358 (`Lato-Italic.ttf`, [CHOICE.md](CHOICE.md#result-lists-d--ruled-headings)).
 - **Dimming** is runtime opacity (40 %), as the layout sets it on the waiting rows.
 - **Pill words** are short wordings of observed facts, such as "SANTIAGO OWED". The rules authority's full reason is in the tag.
 - **Display:** legibility is judged at the owner's display, as [the seat reference](../../docs/agents/seat.md#the-owners-display) describes.

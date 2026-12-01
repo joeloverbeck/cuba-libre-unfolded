@@ -1141,6 +1141,52 @@ mod tests {
     /// by drawn width, the line holding "Government- or" takes "Syndicate-controlled"
     /// where it fits, and otherwise "Syndicate-", breaking after the compound's hyphen
     /// as UAX #14 allows (corrections item 11), where that fits.
+    /// #358 review, item 1: in Profit mode the side switch, a selected item and Leave
+    /// change only the selection, so their briefings are no results: each is an
+    /// instruction under SELECTION, and only the commit lists ON COMMIT (card 20, the
+    /// #349 position, Havana's Syndicate Guerrilla selected on the Place Cash side).
+    #[test]
+    fn profit_mode_s_selection_rows_are_instructions() {
+        let mut game = card_20();
+        for action in [
+            "syndicate:construct-profit",
+            "construct:santiago:place",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+        ] {
+            play(&mut game, action);
+        }
+        let view = game.observe();
+        let rows: Vec<&str> = view
+            .choices
+            .iter()
+            .filter(|c| c.site.is_none())
+            .map(|c| c.action())
+            .collect();
+        for row in ["profit:side:close", "profit:leave"] {
+            assert!(rows.contains(&row), "{rows:?}");
+        }
+        for row in rows {
+            let briefing = content(&view, row).unwrap();
+            assert!(
+                briefing.entries.iter().all(|e| e.label != "RESULT"),
+                "{row}"
+            );
+            let [entry] = briefing.entries.as_slice() else {
+                panic!("{row}: {:?}", briefing.entries)
+            };
+            if row == "profit:commit" {
+                assert_eq!(entry.kind, LineKind::OnCommitResult, "{row}");
+            } else {
+                assert_eq!(
+                    (entry.label.as_str(), entry.kind),
+                    ("SELECTION", LineKind::Instruction),
+                    "{row}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn card_20_s_construct_briefings_fill_the_line_after_government_or() {
         let view = card_20().observe();
