@@ -664,3 +664,132 @@ pub(super) fn draw(
         QUIET,
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Game;
+
+    /// The played route of the native Casino regression (#219): seed 2's card 17
+    /// with 4 Resources given to Government, the shaded Event, Government's Assault
+    /// on Havana's Syndicate pieces, then Syndicate's Limited Construct opening
+    /// Havana and removal mode on Pinar del Río.
+    fn pinar() -> Game {
+        let mut game = Game::opening_with_seed(2);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "transfer",
+            "give:0:4",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:assault",
+            "assault:havana:syndicate",
+            "end-assault",
+            "syndicate:limited-operation",
+            "construct:havana:open",
+            "remove",
+        ] {
+            let view = game.observe();
+            let id = format!("{}:{action}", view.revision);
+            let owner = view
+                .choices
+                .iter()
+                .find(|c| c.id == id)
+                .map_or(view.owner, |c| c.owner);
+            game.submit(owner, view.revision, &id)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        game
+    }
+
+    /// #362's criterion 3 for the Casino popover, from that real position: each
+    /// action's row lists its own commit's ON COMMIT items, whole and in order (the
+    /// final review's S2), then its rule notes; the shared row holds rule notes only.
+    /// Pinar del Río's only Syndicate piece is its open Casino, so closing it or
+    /// returning it ends Syndicate's Control there: Casinos count only if open, and
+    /// no other faction's pieces are there (R 1.7). Returning it sends it to
+    /// Available (R 1.4.1); closing it in place leaves Available as it is.
+    #[test]
+    fn the_casino_popover_lists_each_action_s_items_then_its_notes() {
+        let view = pinar().observe();
+        let pinar = view
+            .spaces
+            .iter()
+            .find(|s| s.id == "pinar-del-rio")
+            .unwrap();
+        let pieces: Vec<_> = pinar.pieces.iter().filter(|p| p.count > 0).collect();
+        assert_eq!(pieces.len(), 1, "{pieces:?}");
+        assert_eq!(
+            (
+                pieces[0].faction,
+                pieces[0].kind,
+                pieces[0].state,
+                pieces[0].count
+            ),
+            (Faction::Syndicate, Kind::Casino, State::Open, 1)
+        );
+        let targets = crate::targets::removal_targets(&view).unwrap();
+        let target = targets
+            .pieces
+            .iter()
+            .find(|t| t.space == "pinar-del-rio" && t.kind == Kind::Casino)
+            .unwrap();
+        let card = content(&view, target, 1).unwrap();
+        let [shared, close, returned] = card.rows.as_slice() else {
+            panic!("{:?}", card.rows)
+        };
+        assert!(shared.choice.is_none());
+        assert!(
+            shared
+                .lines
+                .iter()
+                .all(|(kind, _)| *kind == LineKind::RuleNote),
+            "{:?}",
+            shared.lines
+        );
+        let control = "Pinar del Río: Syndicate Control → none";
+        for (row, action, own) in [
+            (close, "close-casino:pinar-del-rio:open-casino:1", None),
+            (
+                returned,
+                "remove:pinar-del-rio:open-casino:1",
+                Some("Pinar del Río: 1 open Syndicate Casino returns to Available"),
+            ),
+        ] {
+            let id = row.choice.as_deref().unwrap();
+            assert!(id.ends_with(action), "{id}");
+            let choice = view.choices.iter().find(|c| c.id == id).unwrap();
+            let items: Vec<&str> = row
+                .lines
+                .iter()
+                .take_while(|(kind, _)| kind.is_on_commit())
+                .map(|(_, text)| text.as_str())
+                .collect();
+            let own_list: Vec<&str> = choice.on_commit().iter().map(|i| i.text.as_str()).collect();
+            assert_eq!(items, own_list, "{action}");
+            assert!(items.contains(&control), "{action}: {items:?}");
+            if let Some(own) = own {
+                assert!(items.contains(&own), "{action}: {items:?}");
+            }
+            let rest = &row.lines[items.len()..];
+            assert!(
+                rest.iter().all(|(kind, _)| *kind == LineKind::RuleNote),
+                "{action}: {rest:?}"
+            );
+        }
+        assert!(
+            close
+                .lines
+                .iter()
+                .any(|(_, text)| text.starts_with("Closed piece stays here. Available stays at ")),
+            "{:?}",
+            close.lines
+        );
+        assert_eq!(card.footer, "0 Resources · no Profit");
+    }
+}
