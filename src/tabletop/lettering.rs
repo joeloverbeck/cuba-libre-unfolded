@@ -278,7 +278,11 @@ fn glued(pieces: &[Piece]) -> Vec<bool> {
             continue;
         }
         for start in 0..=pieces.len() - title.len() {
-            if title.iter().enumerate().all(|(k, w)| words[start + k] == *w) {
+            if title
+                .iter()
+                .enumerate()
+                .all(|(k, w)| words[start + k] == *w)
+            {
                 glued[start + 1..start + title.len()].fill(true);
             }
         }
@@ -331,29 +335,39 @@ mod tests {
     /// stays"). An arrow after a numeral may still start a line.
     #[test]
     fn a_line_never_parts_a_numeral_a_title_or_an_emblem_from_its_noun() {
-        let units = |text: &str| -> Vec<String> {
-            texts(text).into_iter().map(|(unit, _)| unit).collect()
-        };
+        let units =
+            |text: &str| -> Vec<String> { texts(text).into_iter().map(|(unit, _)| unit).collect() };
         assert!(
             units("Santiago de Cuba · returned 2 26July Guerrillas")
                 .contains(&"2 26July Guerrillas".to_owned())
         );
         assert!(
-            units("Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas")
-                .contains(&"Pact of Caracas".to_owned())
+            units(
+                "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas"
+            )
+            .contains(&"Pact of Caracas".to_owned())
         );
-        assert!(units("No Syndicate Guerrilla stays in Havana.").contains(&"Syndicate Guerrilla".to_owned()));
+        assert!(
+            units("No Syndicate Guerrilla stays in Havana.")
+                .contains(&"Syndicate Guerrilla".to_owned())
+        );
         assert!(units("Syndicate Resources 6 → 15").contains(&"→".to_owned()));
         // Drawn in a column one word too narrow for each, the line breaks before the
         // kept run, not inside it.
         for (text, kept) in [
-            ("Santiago de Cuba · returned 2 26July Guerrillas", "2 26July Guerrillas"),
+            (
+                "Santiago de Cuba · returned 2 26July Guerrillas",
+                "2 26July Guerrillas",
+            ),
             ("through card 18, Pact of Caracas", "Pact of Caracas"),
             ("No Syndicate Guerrilla stays", "Syndicate Guerrilla"),
         ] {
             let lines = column(drawn(text) - 1.).lines(text, &[false; 4]);
             assert!(lines.len() > 1, "{lines:?}");
-            assert!(lines.iter().any(|line| line.contains(kept)), "{text}: {lines:?}");
+            assert!(
+                lines.iter().any(|line| line.contains(kept)),
+                "{text}: {lines:?}"
+            );
         }
     }
 
