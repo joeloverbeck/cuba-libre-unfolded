@@ -39,6 +39,7 @@ impl ManifestoOutcome {
     /// The outcome as a DONE item while the Event is in progress (spec #353,
     /// corrections item 13), one step each: "Santiago de Cuba · 26July placed 1
     /// Underground Guerrilla + 1 Base", or "Government declined its placement".
+    #[cfg(feature = "tabletop")]
     pub(crate) fn done(&self, spaces: &[Space]) -> ResultItem {
         ResultItem::new(match self {
             Self::Placed(placement) => {
