@@ -696,12 +696,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 /// A Kidnap roll's possible proceeds as a range of Resources, such as "1–6 Resources"
 /// or "0 Resources" once Government has none.
 pub(super) fn proceeds(stakes: &KidnapStakes) -> String {
-    match (stakes.proceeds.first(), stakes.proceeds.last()) {
-        (Some(low), Some(high)) if low != high => format!("{low}–{high} Resources"),
-        (Some(1), _) => "1 Resource".into(),
-        (Some(n), _) => format!("{n} Resources"),
-        _ => "nothing".into(),
-    }
+    stakes.range()
 }
 
 #[cfg(test)]

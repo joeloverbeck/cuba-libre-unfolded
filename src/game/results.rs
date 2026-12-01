@@ -1,7 +1,7 @@
 //! Results as items (spec #353): the rules authority states what an action has done,
 //! or what a commit will do, as items in its own words. The interface lists the items
 //! under DONE or ON COMMIT; it never splits a sentence into items.
-use super::{Faction, Game, Kidnap, Kind, Preview, State, total};
+use super::{Faction, Game, Kind, Preview, State, total};
 use serde::Serialize;
 
 /// One result of an action, worded by the rules authority: one step's result, such as
@@ -198,24 +198,5 @@ impl Game {
         let mut items: Vec<ResultItem> = items.into_iter().map(ResultItem::new).collect();
         items.extend(self.holder_return_items(after, action));
         items
-    }
-}
-
-impl Kidnap {
-    /// What the rolled Kidnap did, one Resource balance per item (R 4.3.3): the
-    /// proceeds taken from Government and given to 26July.
-    pub fn done(&self) -> Vec<ResultItem> {
-        vec![
-            ResultItem::new(format!(
-                "Government Resources {} → {}",
-                self.government_before,
-                self.government_after()
-            )),
-            ResultItem::new(format!(
-                "26July Resources {} → {}",
-                self.m26_before,
-                self.m26_after()
-            )),
-        ]
     }
 }

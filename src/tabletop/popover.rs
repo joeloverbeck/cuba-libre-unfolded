@@ -468,11 +468,13 @@ fn note(words: impl Into<String>) -> Line {
     (LineKind::RuleNote, words.into())
 }
 
-/// The authority's items for a commit, under ON COMMIT.
+/// The authority's items for a commit, under ON COMMIT: its computed changes, then
+/// what it commits besides them.
 fn on_commit(preview: &crate::Preview) -> impl Iterator<Item = Line> + '_ {
     preview
         .items
         .iter()
+        .chain(&preview.on_commit)
         .map(|item| (LineKind::OnCommitResult, item.text.clone()))
 }
 
@@ -738,13 +740,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             chosen: false,
             head: format!("Kidnap · rolled {}", kidnap.die),
             kind: "done".into(),
-            // What the roll did, as the authority's items, and that it stays.
-            lines: kidnap
-                .done()
-                .into_iter()
-                .map(|item| (LineKind::DoneResult, item.text))
-                .chain([note("The result stays.")])
-                .collect(),
+            // What the roll did, as the authority's one Kidnap item (shared with the
+            // execution panel's DONE list, #361), and that it stays.
+            lines: vec![
+                (LineKind::DoneResult, kidnap.done(&place.name).text),
+                note("The result stays."),
+            ],
             remedies: vec![],
             no_remedy: None,
             button: None,
@@ -2671,7 +2672,8 @@ mod tests {
     }
 
     /// Spec #353's checks on a row's lines: results before rule notes, DONE before ON
-    /// COMMIT, one effect per item (no "·"-joined effects) and no doubled stop.
+    /// COMMIT, one effect per ON COMMIT item (no "·"-joined effects; a DONE item may be
+    /// one step's result, corrections item 12) and no doubled stop.
     fn assert_placed(row: &Row) {
         let rank = |k: &LineKind| match k {
             LineKind::Instruction => 0,
@@ -2686,8 +2688,10 @@ mod tests {
         );
         for (kind, words) in &row.lines {
             assert!(!words.contains(".."), "{words}");
-            if matches!(kind, LineKind::DoneResult | LineKind::OnCommitResult) {
+            if *kind == LineKind::OnCommitResult {
                 assert!(!words.contains(" · "), "{words}");
+            }
+            if matches!(kind, LineKind::DoneResult | LineKind::OnCommitResult) {
                 assert!(!words.ends_with('.'), "{words}");
                 assert!(
                     words.starts_with(char::is_uppercase) || words.starts_with(char::is_numeric),
@@ -2812,12 +2816,10 @@ mod tests {
         assert_eq!(history.mark, Mark::Done);
         assert_eq!(history.head, format!("Kidnap · rolled {}", kidnap.die));
         assert_placed(history);
+        // The shared builder's one DONE item, as the execution panel lists it (#361).
         assert_eq!(
             of(history, LineKind::DoneResult),
-            [
-                format!("Government Resources 6 → {}", 6 - kidnap.proceeds),
-                format!("26July Resources 0 → {}", kidnap.proceeds),
-            ]
+            [kidnap.done("Santiago de Cuba").text]
         );
         assert_eq!(of(history, LineKind::RuleNote), ["The result stays."]);
     }

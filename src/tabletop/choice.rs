@@ -611,7 +611,7 @@ fn assault_open(view: &Observation) -> bool {
 /// A line the decision panel draws above its rows: a map instruction, a line of the
 /// committed record, a result or a note. Its kind is set where it is built (#357).
 #[derive(Clone, Debug, PartialEq)]
-struct PanelLine {
+pub(super) struct PanelLine {
     /// The part's name, for example `assault-map-line` or `manifesto-record:26july`.
     pub name: String,
     pub kind: LineKind,
@@ -625,7 +625,7 @@ struct PanelLine {
 /// A result list in D · Ruled headings: the heading's top, then the items, each a
 /// line of the list's kind holding one of the authority's items.
 #[derive(Clone, Debug, PartialEq)]
-struct PanelList {
+pub(super) struct PanelList {
     pub kind: LineKind,
     pub top: f32,
     pub items: Vec<PanelLine>,
@@ -646,7 +646,7 @@ impl PanelList {
 /// drawn as D's lists (Construct and Profit mode), the lists and the bottom of the
 /// whole column.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct PanelText {
+pub(super) struct PanelText {
     pub lines: Vec<PanelLine>,
     pub lists: Vec<PanelList>,
     /// Set for a column of D's lists: the bottom of its last line or list, which the
@@ -696,7 +696,11 @@ impl PanelText {
 
     /// Adds a list of `kind` under the column, of the authority's `items` each with
     /// its part name. An empty list draws nothing.
-    fn list(&mut self, kind: LineKind, items: impl IntoIterator<Item = (String, String)>) {
+    pub(super) fn list(
+        &mut self,
+        kind: LineKind,
+        items: impl IntoIterator<Item = (String, String)>,
+    ) {
         let bottom = self
             .bottom
             .expect("Lists are drawn in a column of D's lists");
@@ -1028,17 +1032,18 @@ fn record_rows_top(view: &Observation) -> Option<f32> {
 /// section labels' small capitals, the rule beside its items in `faction`'s colour
 /// (solid for DONE, the faction's authored dash repeated for ON COMMIT), and each item
 /// in ink after its mark, which only an item's first line carries. The heading
-/// carries the list for the seat ([`results::Listed`]).
-fn draw_list(
+/// carries the list for the seat ([`results::Listed`]). Returns every drawn entity,
+/// for a panel that dims its lists (the execution panel's, `execution.rs`).
+pub(super) fn draw_list(
     commands: &mut Commands,
     art: &Art,
     list: &PanelList,
     faction: Faction,
     s: f32,
     o: Vec2,
-) {
+) -> Vec<Entity> {
     let (Some(heading), Some(slug)) = (list.kind.heading(), list.kind.slug()) else {
-        return;
+        return vec![];
     };
     let name = format!("results-label:{slug}");
     let label = text(
@@ -1084,6 +1089,7 @@ fn draw_list(
     commands
         .entity(rule)
         .insert((GlobalZIndex(5), Part(format!("results-rule:{slug}"))));
+    let mut drawn = vec![label, rule];
     let [_, _, size, height] = fig::ASSAULT_RECORD;
     let ([mx, my, mw, mh], [tx, tw]) = list_place(list.kind);
     for item in &list.items {
@@ -1093,6 +1099,7 @@ fn draw_list(
             commands
                 .entity(mark)
                 .insert(Part(format!("results-mark:{}", item.name)));
+            drawn.push(mark);
         }
         let words = text(
             commands,
@@ -1114,7 +1121,9 @@ fn draw_list(
             TextLayout::no_wrap(),
         ));
         style(commands, words, art, false, 0., 0., Some(rs(height) * s));
+        drawn.push(words);
     }
+    drawn
 }
 
 /// A result list's rule at `place` (reference pixels, as [`rect`] gives): solid in
@@ -2557,7 +2566,7 @@ pub(super) fn draw(
     } else if super::execution::held(&view) == Some(option.as_str()) {
         None
     } else {
-        super::execution::row(&option)
+        super::execution::row(&view, &option)
     };
     if !tabs && let Some([x, y, w, h]) = row {
         let plate = picture(
