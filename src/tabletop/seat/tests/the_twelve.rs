@@ -314,9 +314,24 @@ fn native_prepared_twelve_with_no_guerrilla_resolves_without_a_space() {
             .unwrap_or_else(|| panic!("{name} missing"))["text"]
             .clone()
     };
+    // Nothing changes, so the line is a rule note (#360), broken by its measured
+    // column with its closing citation whole.
     assert_eq!(
-        text("twelve-map-line"),
+        text("twelve-map-line").as_str().unwrap().replace('\n', " "),
         "No Guerrilla is on the map, so the Event removes none (local policy, #301; R 5.1.3)."
+    );
+    let note = lines
+        .iter()
+        .find(|p| p["part"] == "twelve-map-line")
+        .unwrap();
+    assert_eq!(note["line_kind"], "rule-note");
+    assert!(
+        note["text"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .any(|l| l.ends_with("(local policy, #301; R 5.1.3).")),
+        "{note}"
     );
     ask(
         &mut seat,
@@ -344,6 +359,7 @@ fn native_prepared_twelve_with_no_guerrilla_resolves_without_a_space() {
     assert_eq!(after["owner"], "Syndicate");
     let lines = done["table"]["choice_parts"].as_array().unwrap();
     assert!(lines.iter().any(|p| p["part"] == "twelve-record"
+        && p["line_kind"] == "rule-note"
         && p["text"] == "26July · The Twelve · no Guerrilla on the map · none returned"));
     ask(
         &mut seat,
