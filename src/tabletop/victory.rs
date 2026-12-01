@@ -288,7 +288,10 @@ pub(super) fn draw(
         offset,
         1,
     );
-    commands.entity(cue).remove::<UiRoot>().insert(Tag);
+    commands
+        .entity(cue)
+        .remove::<UiRoot>()
+        .insert((Tag, layers::Beneath));
     let plate = picture(
         &mut commands,
         &art,

@@ -2458,10 +2458,11 @@ pub(super) fn draw(
             o,
             4,
         );
-        commands
-            .entity(plate)
-            .remove::<UiRoot>()
-            .insert((Tag, Part("option-active".into())));
+        commands.entity(plate).remove::<UiRoot>().insert((
+            Tag,
+            layers::Beneath,
+            Part("option-active".into()),
+        ));
     }
     // The tag's plate, text, tabs and pin on one layer, so nothing draws between them
     // (#354); the active row's outline stays on the panel's.
