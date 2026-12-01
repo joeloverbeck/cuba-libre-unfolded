@@ -4445,7 +4445,14 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         "Havana: 1 Underground Syndicate Guerrilla returns to Available",
         "Records Event (R 2.3.4)",
     ];
-    assert_eq!(card["twelve"]["on_commit"], json!(split_items));
+    let drawn: Vec<&Value> = card["rows"][0]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|line| line[0] == "on-commit-result")
+        .map(|line| &line[1])
+        .collect();
+    assert_eq!(json!(drawn), json!(split_items));
     assert_eq!(
         card["twelve"]["stays"],
         "1 of each stays here. Government keeps Control."

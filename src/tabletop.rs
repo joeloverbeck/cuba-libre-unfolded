@@ -1815,7 +1815,7 @@ fn notice(
         }
         "back-to-choice" => "Back at the action choice. Nothing had happened; any pending request is withdrawn. Saved.".into(),
         "end-terror" => match after.eligibility.m26_box {
-            Some(record) => format!("Terror ended: {} recorded. Saved.", record.name()),
+            Some(record) => format!("Terror ended: {} recorded. Saved.", record.term()),
             None => "Terror ended. Saved.".into(),
         },
         "event:shaded" => format!(

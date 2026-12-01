@@ -508,10 +508,15 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
         .find(|c| c["id"] == format!("{revision}:event:shaded"))
         .unwrap();
     assert_eq!(choice["supported"], true);
-    assert_eq!(
-        choice["preview"]["flips"],
-        json!([{"space":"santiago","faction":"M26","kind":"Guerrilla",
-            "from":"Underground","to":"Active","count":1}])
+    // Choosing the Event flips nothing; its preview's note tells what Resolve shaded
+    // Event will flip (OPS-4 resume, item 1).
+    assert_eq!(choice["preview"]["flips"], json!([]));
+    assert!(
+        choice["preview"]["notes"]
+            .to_string()
+            .contains("Resolve shaded Event then commits Santiago de Cuba: 1 26July Guerrilla Underground → Active"),
+        "{}",
+        choice["preview"]
     );
     app.activate("option:event:shaded", revision);
     let preview = app.table();
