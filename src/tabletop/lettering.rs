@@ -251,7 +251,9 @@ const NOUNS: [&str; 12] = [
 /// - a faction's name, or its emblem drawn for it, and the noun of its pieces or
 ///   Resources after it: "No ● Guerrilla stays", never "●" alone at a line's end;
 /// - a card's printed title, such as "Pact of Caracas" or "Sierra Maestra
-///   Manifesto", which names a card or Capability whole.
+///   Manifesto", which names a card or Capability whole;
+/// - a card's number and the word "card" before it: "through card 18, Pact of
+///   Caracas" never ends a line with "card" (OPS-4 resume, item 6).
 fn glued(pieces: &[Piece]) -> Vec<bool> {
     let word = |piece: &Piece| -> String {
         piece
@@ -269,8 +271,13 @@ fn glued(pieces: &[Piece]) -> Vec<bool> {
             let name = faction.name();
             words[i - 1] == name || words[i - 1] == format!("{name}'s")
         }) && before.text == words[i - 1];
+        // A card's number stays with the word "card" before it: "card 18".
+        let card = matches!(words[i - 1].as_str(), "card" | "Card")
+            && after.chars().all(|c| c.is_ascii_digit())
+            && !after.is_empty();
         glued[i] = (numeral && after.starts_with(char::is_alphanumeric))
-            || (named && NOUNS.contains(&after.as_str()));
+            || (named && NOUNS.contains(&after.as_str()))
+            || card;
     }
     for card in 1..=52 {
         let title: Vec<&str> = crate::game::title(card).split(' ').collect();
@@ -348,6 +355,10 @@ mod tests {
             .contains(&"Pact of Caracas".to_owned())
         );
         assert!(
+            units("keeps 26July Ineligible through card 18, Pact of Caracas")
+                .contains(&"card 18,".to_owned())
+        );
+        assert!(
             units("No Syndicate Guerrilla stays in Havana.")
                 .contains(&"Syndicate Guerrilla".to_owned())
         );
@@ -361,6 +372,10 @@ mod tests {
             ),
             ("through card 18, Pact of Caracas", "Pact of Caracas"),
             ("No Syndicate Guerrilla stays", "Syndicate Guerrilla"),
+            (
+                "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas",
+                "card 18,",
+            ),
         ] {
             let lines = column(drawn(text) - 1.).lines(text, &[false; 4]);
             assert!(lines.len() > 1, "{lines:?}");
