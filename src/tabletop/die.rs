@@ -688,6 +688,7 @@ pub(super) fn panel(
         CONTINUE_LABEL,
         true,
         CONTINUE,
+        0.,
         s,
         o,
     );

@@ -681,6 +681,7 @@ pub(super) fn panel_strip(
     art: &Art,
     (faction, state): (Faction, SeatState),
     hint: Option<&str>,
+    down: f32,
     s: f32,
     o: Vec2,
 ) {
@@ -688,7 +689,8 @@ pub(super) fn panel_strip(
     let place = Place {
         unit,
         // The panel's place, measured from the window's right edge.
-        origin: o + Vec2::new(WIDTH * s - fig::FRAME[0] * unit, 0.),
+        // Moved down by `down` reference px when the decision panel grows.
+        origin: o + Vec2::new(WIDTH * s - fig::FRAME[0] * unit, down * s),
         z: 0,
     };
     let part = |commands: &mut Commands, entity: Entity, name: &str, words: Option<&str>| {

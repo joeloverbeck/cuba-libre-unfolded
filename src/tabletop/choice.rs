@@ -596,6 +596,22 @@ fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
     panel_options(view).zip(tops)
 }
 
+/// The bottom of the panel's last option row (frame units), or None when it draws none.
+fn last_row_bottom(view: &Observation) -> Option<f32> {
+    panel_rows(view)
+        .map(|(_, top)| top + fig::ROW_H)
+        .reduce(f32::max)
+}
+
+/// How far the decision panel grows below its authored foot (frame units): when its
+/// rows would come within 16 reference px ([`fig::ROWS_GAP`]) of the commit's place,
+/// the plate extends and the commit (or the inert strip, #206) moves down to keep that
+/// gap below the last row (the owner's ruling on the #363 playtest, 2026-12-01). A
+/// panel whose rows fit does not grow.
+pub(super) fn panel_drop(view: &Observation) -> f32 {
+    last_row_bottom(view).map_or(0., |last| (last + fig::ROWS_GAP - fig::COMMIT[1]).max(0.))
+}
+
 /// Whether the panel shows Assault's own steps: Government executes it, and neither
 /// a Resource transfer nor removal mode holds the panel.
 fn assault_open(view: &Observation) -> bool {
@@ -1932,7 +1948,8 @@ pub(super) fn panel(
                 super::seat_cards::hint(strip.0)
             }
         });
-        return super::seat_cards::panel_strip(commands, art, strip, hint.as_deref(), s, o);
+        let down = panel_drop(view) / fig::SCALE;
+        return super::seat_cards::panel_strip(commands, art, strip, hint.as_deref(), down, s, o);
     }
     let commit = commit(view, ui);
     primary(
@@ -1946,6 +1963,7 @@ pub(super) fn panel(
         &commit.label,
         commit.enabled,
         "choice-commit",
+        panel_drop(view),
         s,
         o,
     );
@@ -1953,7 +1971,8 @@ pub(super) fn panel(
 
 /// The full-width primary action at the panel's foot (FigCraft `choice-commit`): the
 /// action choice's commit, and Continue Terror on the presented Kidnap die (#74, the
-/// die-presented frame). Its parts are `part_name` and `part_name-label`.
+/// die-presented frame). Its parts are `part_name` and `part_name-label`. `down` moves
+/// it below its authored place when the panel grows ([`panel_drop`], frame units).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn primary(
     commands: &mut Commands,
@@ -1962,6 +1981,7 @@ pub(super) fn primary(
     label: &str,
     enabled: bool,
     part_name: &str,
+    down: f32,
     s: f32,
     o: Vec2,
 ) {
@@ -1977,6 +1997,7 @@ pub(super) fn primary(
             "atlas-choice-commit-disabled.png"
         },
         part_name,
+        down,
         s,
         o,
     );
@@ -1993,10 +2014,12 @@ pub(super) fn primary_with(
     enabled: bool,
     plate: &str,
     part_name: &str,
+    down: f32,
     s: f32,
     o: Vec2,
 ) {
-    let [x, y, w, h] = fig::COMMIT;
+    let [x, top, w, h] = fig::COMMIT;
+    let y = top + down;
     let node = picture(commands, art, plate, rect(x, y, w, h), s, o, 3);
     commands
         .entity(node)
@@ -4246,6 +4269,37 @@ mod tests {
         let pitch = fig::ROWS[2] - fig::ROWS[1];
         let last = bottom + fig::ROWS_GAP + 2. * pitch;
         assert!(last + fig::ROW_H < fig::COMMIT[1], "{last}");
+    }
+
+    /// The owner's #363 playtest: with Santiago de Cuba and Pinar del Río paid and three
+    /// Casinos selected on Profit's Close side, the lists push the rows past the commit's
+    /// place. The panel grows so that the commit sits 16 reference px below the last row
+    /// (the owner's ruling, 2026-12-01); a panel whose rows fit does not grow.
+    #[test]
+    fn a_long_profit_close_grows_the_panel_below_its_last_row() {
+        let game = card_20(&[
+            "construct:santiago:place",
+            "construct:pinar-del-rio:place",
+            "profit",
+            "profit:side:close",
+            "profit:close:la-habana:casino:1",
+            "profit:close:pinar-del-rio:casino:1",
+            "profit:close:havana:casino:1",
+        ]);
+        let view = game.observe();
+        let last = last_row_bottom(&view).expect("Profit mode draws rows");
+        assert!(
+            last + fig::ROWS_GAP > fig::COMMIT[1],
+            "the position must overflow the fixed commit: {last}"
+        );
+        let drop = panel_drop(&view);
+        assert!(
+            (fig::COMMIT[1] + drop - (last + fig::ROWS_GAP)).abs() < 0.05,
+            "commit at {} for a last row ending at {last}",
+            fig::COMMIT[1] + drop
+        );
+        let paid = card_20(&["construct:santiago:place"]);
+        assert_eq!(panel_drop(&paid.observe()), 0.);
     }
 
     #[test]

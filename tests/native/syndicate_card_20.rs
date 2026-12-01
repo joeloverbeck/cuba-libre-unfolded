@@ -843,6 +843,27 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
         at = revision_of(&tagged);
     }
     let close = activated(&mut app, "option:profit:commit", at);
+    // The owner's #363 playtest: here the lists push the rows past the commit's
+    // authored place, so the panel grows and the commit sits 16 reference px below
+    // the last option row instead of over it.
+    let last_row = close["table"]["choice_parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| {
+            p["part"].as_str().is_some_and(|name| {
+                name.starts_with("option:")
+                    && !name.ends_with("-label")
+                    && !name.ends_with("-value")
+            })
+        })
+        .map(|p| rect_of(&p["bounds"])[3])
+        .fold(f64::MIN, f64::max);
+    let below = part(&close, "choice-commit")[1] - last_row;
+    assert!(
+        (below - 16. * 2.7 * 0.625).abs() <= 2.,
+        "commit {below} px below the last row"
+    );
     let items = [
         "Syndicate Resources 6 → 15",
         "Open Casinos 3 → 0",
