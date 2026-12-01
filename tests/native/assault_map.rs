@@ -88,9 +88,10 @@ fn shot(app: &mut Native, name: &str) {
         .unwrap();
 }
 
-fn pin(app: &mut Native, action: &str) {
+/// Pins `action`'s row and returns the reply of the settle that follows (#314).
+fn pin(app: &mut Native, action: &str) -> Value {
     let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
-    app.activate(&format!("option:{action}"), revision);
+    app.activate(&format!("option:{action}"), revision)
 }
 
 fn escape(app: &mut Native) {
@@ -619,8 +620,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
 
     // 9. Finish Assault stays a row of the panel. Its briefing repeats the paid spaces
     //    under DONE, then lists what Finish records under ON COMMIT (#360).
-    pin(&mut app, "end-assault");
-    let finish = app.observe();
+    let finish = pin(&mut app, "end-assault");
     assert_briefing_lines_fit(&finish);
     let lists = &finish["table"]["result_lists"];
     let briefing_list = |slug: &str| {
@@ -633,9 +633,14 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
             .clone()
     };
     assert_eq!(briefing_list("done"), json!(items));
+    // Finish records Operation Only, and Government, having executed an Operation,
+    // becomes Ineligible for card 19 (R 2.3.4, 2.3.7).
     assert_eq!(
         briefing_list("on-commit"),
-        json!(["Records Operation Only (R 2.3.4)"])
+        json!([
+            "Records Operation Only (R 2.3.4)",
+            "Government becomes Ineligible for card 19"
+        ])
     );
     shot(&mut app, "10-finish-briefing");
     app.choose("end-assault");

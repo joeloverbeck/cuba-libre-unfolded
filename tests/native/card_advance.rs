@@ -3874,7 +3874,7 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             choice_part(&two_paid, "rally-map-line")["line_kind"],
             "instruction"
         );
-        if let Some(ref player) = player {
+        let finished = if let Some(ref player) = player {
             let (status, seen) = app.ask(&["observe", player]);
             assert_eq!(status, 0);
             assert_eq!(seen["view"]["state"]["paid_rally"], paid["paid_rally"]);
@@ -3902,13 +3902,17 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
                 seen["view"]["state"]["eligibility"]["eligible"],
                 json!([true, true, false, true])
             );
-            assert_eq!(seat(&app.observe(), "Directorio")["state"], "at-table");
+            // The held seat acted through its own client: observe the table it left.
+            let finished = app.observe();
+            assert_eq!(seat(&finished, "Directorio")["state"], "at-table");
+            finished
         } else {
             super::syndicate_card_20::matches_layout(&two_paid, "rally");
             app.capture("rally-two-spaces-paid");
             // Finish Rally's briefing lists card 20's Eligibility under ON COMMIT: the
-            // Manifesto keeps 26July Eligible, Directorio executed Rally (R 2.3.7).
-            let at = app.revision();
+            // Manifesto keeps 26July Eligible, Directorio executed Rally (R 2.3.7). A
+            // capture changes no revision.
+            let at = two_paid["observation"]["revision"].as_u64().unwrap();
             app.request(
                 json!({"op":"activate","revision":at,"component":"option:paid-rally:finish"}),
                 true,
@@ -3932,11 +3936,12 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             );
             assert_briefing_lines_fit(&briefed);
             app.capture("rally-finish-briefing");
-            // Finish is pinned already: settle the capture's frames, then commit it.
+            // Finish is pinned already: settle the capture's frames, then commit it. A
+            // capture runs frames and can start a hover dwell, which this settle ends
+            // (#360's runs found a commit refused "table busy" after a capture).
             app.settle();
-            app.choose("paid-rally:finish");
-        }
-        let finished = app.observe();
+            app.choose("paid-rally:finish")
+        };
         let outcome = &finished["observation"];
         let recorded_actions = |view: &Value| {
             view["table"]["eligibility"]["parts"]
