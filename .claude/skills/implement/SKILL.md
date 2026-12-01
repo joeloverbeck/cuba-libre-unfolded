@@ -18,7 +18,7 @@ For a native ticket, choose the [worktree's Cargo target](../../../docs/agents/p
 
 Call the Skill tool with "tdd" where possible, at pre-agreed seams.
 
-When the ticket promises *every* or *never* over an input space, write its **inventory** before implementing: each input dimension and its cases, such as a source analysis's item kinds crossed with file states (added, changed, deleted, moved, binary). Each row gets a test or a documented limit, and the handoff carries the table. In #369, four review passes found the missing rows one at a time. After any change to such a tool, rerun it on the ticket's recorded real input before requesting review: a test over in-memory text missed #369's crash on a changed image.
+When the ticket promises *every* or *never* over an input space, write its **inventory** before implementing: each input dimension and its cases, such as a source analysis's item kinds crossed with file states (added, changed, deleted, moved, binary). Each row gets a test or a documented limit, and the handoff carries the table; #369's reviewers otherwise found the rows one pass at a time. After each change to the code that keeps the promise, rerun it on the ticket's recorded real input before requesting review. Tests over substitute inputs, such as in-memory text, miss failures of the real reader.
 
 Before exact review of a workflow change, follow the [workflow walkthrough](../../../docs/agents/issue-tracker.md#workflow-change-walkthroughs).
 
