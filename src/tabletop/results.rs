@@ -193,6 +193,62 @@ mod tests {
         assert_eq!(LineKind::DoneResult.dash(Faction::Syndicate), None);
     }
 
+    /// The window's height in reference px: every reference layout is 1280 high, and
+    /// interface sizes are authored in reference px (ADR 0002).
+    const WINDOW_HEIGHT: f32 = 1280.;
+    /// The least space between the decision panel's last row and what stands beneath
+    /// it, in reference px (the owner's ruling on the #363 playtest, 2026-12-01).
+    const ROWS_CLEARANCE: f32 = 16.;
+
+    /// The decision panel states checked, and its largest growth with where it was reached.
+    #[derive(Default)]
+    struct PanelLayouts {
+        checked: usize,
+        largest: (f32, String),
+    }
+
+    /// Checks the decision panel's layout invariants at `view` (#370) while the human
+    /// decides and while the deciding faction's agent thinks, which draws the inert strip
+    /// where the commit stands: the last option row ends at least [`ROWS_CLEARANCE`] above
+    /// the commit, or above the strip's hint; and the grown plate, the commit and the strip
+    /// end inside the window. A state that draws another panel is not checked.
+    fn check_panel_layout(
+        at: &str,
+        view: &Observation,
+        layouts: &mut PanelLayouts,
+        failures: &mut Vec<String>,
+    ) {
+        if !crate::tabletop::execution::decision_panel(view) {
+            return;
+        }
+        let human = crate::tabletop::Interface::default();
+        let mut agent = crate::tabletop::Interface::default();
+        agent.seats[view.owner.index()] = crate::faction_seats::SeatState::Thinking;
+        for (who, ui) in [("the human", human), ("an agent", agent)] {
+            let extents = crate::tabletop::choice::panel_extents(view, &ui);
+            layouts.checked += 1;
+            if let Some(last) = extents.last_row
+                && last + ROWS_CLEARANCE > extents.beneath + 1e-3
+            {
+                failures.push(format!(
+                    "{at}, {who} deciding: the last row ends at {last:.1}, less than \
+                     {ROWS_CLEARANCE} reference px above {:.1}",
+                    extents.beneath
+                ));
+            }
+            if extents.bottom > WINDOW_HEIGHT {
+                failures.push(format!(
+                    "{at}, {who} deciding: the panel grows {:.1} reference px and ends at \
+                     {:.1}, past the window's {WINDOW_HEIGHT}",
+                    extents.growth, extents.bottom
+                ));
+            }
+            if extents.growth > layouts.largest.0 {
+                layouts.largest = (extents.growth, format!("{at}, {who} deciding"));
+            }
+        }
+    }
+
     fn decide(game: &mut Game, action: &str) {
         let view = game.observe();
         let id = format!("{}:{action}", view.revision);
@@ -1063,6 +1119,10 @@ mod tests {
     /// kind a list states (Resources, standings, Control, Terror markers, pieces in a
     /// space) must be named by an item.
     ///
+    /// At each position and each applied commit's state, the decision panel's layout
+    /// invariants must hold ([`check_panel_layout`], #370), and the output reports its
+    /// largest growth: a bound over the states reached, not over all play.
+    ///
     /// Not checked: commits that state their results elsewhere by the owner's ruling
     /// (the Resource transfer modal's give, ask and authorize, S2; the paid Rally
     /// popover's grid, S1, whose commit still lists its items and is checked), and
@@ -1074,9 +1134,11 @@ mod tests {
         let mut cases: std::collections::BTreeMap<&str, usize> = Default::default();
         let mut forms: std::collections::BTreeSet<String> = Default::default();
         let mut failures: Vec<String> = vec![];
+        let mut layouts = PanelLayouts::default();
         for (at, game) in positions() {
             let before = game.observe();
             let at = format!("card {} after {at}", before.current_card);
+            check_panel_layout(&at, &before, &mut layouts, &mut failures);
             for choice in before.choices.iter().filter(|c| c.supported) {
                 let action = choice.action();
                 if action == "advance-card"
@@ -1094,6 +1156,12 @@ mod tests {
                 }
                 let after = copy.observe();
                 checked += 1;
+                check_panel_layout(
+                    &format!("{at} + {action}"),
+                    &after,
+                    &mut layouts,
+                    &mut failures,
+                );
                 let items: Vec<&str> = choice.on_commit().iter().map(|i| i.text.as_str()).collect();
                 let has = |words: &str| items.iter().any(|i| i.contains(words));
                 for (case, applies) in [
@@ -1157,5 +1225,10 @@ mod tests {
             "items of a form the oracle does not read: {forms:?}"
         );
         eprintln!("commits checked: {checked}");
+        let (growth, at) = &layouts.largest;
+        eprintln!(
+            "decision panel layouts checked: {}; largest growth {growth:.1} reference px, at {at}",
+            layouts.checked
+        );
     }
 }

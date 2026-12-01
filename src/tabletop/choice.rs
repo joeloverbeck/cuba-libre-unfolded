@@ -628,6 +628,45 @@ pub(super) fn panel_growth(view: &Observation, ui: &Interface) -> f32 {
     (ry(last) + rs(fig::ROWS_GAP) - foot).max(0.)
 }
 
+/// Where the decision panel's parts end once it has grown by [`panel_growth`], in
+/// reference px from the window's top, for the layout invariants the commit oracle
+/// checks at every state it reaches (#370).
+#[cfg(test)]
+#[derive(Debug)]
+pub(super) struct PanelExtents {
+    /// How far the panel grew.
+    pub growth: f32,
+    /// The bottom of its last option row, or `None` when it draws none.
+    pub last_row: Option<f32>,
+    /// The top of what is drawn beneath the rows: the commit, or while an agent decides
+    /// the inert strip's hint.
+    pub beneath: f32,
+    /// The lowest of the plate's, the commit's and the strip's bottoms.
+    pub bottom: f32,
+}
+
+/// The decision panel's [`PanelExtents`] at `view`, as `ui` draws it.
+#[cfg(test)]
+pub(super) fn panel_extents(view: &Observation, ui: &Interface) -> PanelExtents {
+    let growth = panel_growth(view, ui);
+    let [_, top, _, height] = super::PANEL;
+    let plate = top + height + growth;
+    let (beneath, foot) = if super::seat_cards::strip(view, ui).is_some() {
+        (
+            super::seat_cards::hint_top(),
+            super::seat_cards::strip_bottom(),
+        )
+    } else {
+        (ry(fig::COMMIT[1]), ry(fig::COMMIT[1] + fig::COMMIT[3]))
+    };
+    PanelExtents {
+        growth,
+        last_row: last_row_bottom(view, ui).map(ry),
+        beneath: beneath + growth,
+        bottom: plate.max(foot + growth),
+    }
+}
+
 /// Whether the panel shows Assault's own steps: Government executes it, and neither
 /// a Resource transfer nor removal mode holds the panel.
 fn assault_open(view: &Observation) -> bool {

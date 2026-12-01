@@ -681,6 +681,13 @@ pub(super) fn hint_top() -> f32 {
     fig::HINT[1] * HEIGHT / fig::FRAME[1]
 }
 
+/// The bottom of the inert strip's plate at its authored place, in reference px from the
+/// window's top.
+#[cfg(test)]
+pub(super) fn strip_bottom() -> f32 {
+    (fig::STRIP[1] + fig::STRIP[3]) * HEIGHT / fig::FRAME[1]
+}
+
 /// Draws the strip where the panel's commit stands, with the line above it, for the
 /// agent's faction that decides. `s` and `o` are the panel's reference pixel and offset;
 /// `down` moves it below its authored place, in reference px, when the decision panel
