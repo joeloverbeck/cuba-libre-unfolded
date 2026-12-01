@@ -289,7 +289,6 @@ fn layout_record(args: &[String]) -> Result<u8> {
     }
 }
 
-// Not `native_…`: `scripts/check` reads every `fn native_` in `src/` as a native regression.
 fn changed_regressions(args: &[String]) -> Result<u8> {
     let lines = |path: &str| -> Result<Vec<String>> {
         let text = std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?;
