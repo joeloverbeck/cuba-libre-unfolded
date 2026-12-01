@@ -31,6 +31,8 @@ The frame "Havana A · ON COMMIT (#362)", beside Map A in `the-twelve.figcraft` 
 
 `native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate` compares the drawn list, Remove and the card with the frame within 2 pixels.
 
+The final review of spec #353 broke the two returned groups' items as the runtime breaks them, "… returns / to Available" (G4), with FigCraft CLI 0.18.1, the build installed on 2026-11-27 from a clean checkout of `storytold/figcraft@a66bb68f` (reflog and timestamp evidence, not a recorded build). The source was saved under the main checkout's `art/`, moved here and reopened from here; `havana-on-commit.png` re-exported `cmp`-equal. No part moved, so the layout comparison is unchanged.
+
 ## Reproduce the figures
 
 [`design.jsonl`](design.jsonl) holds the FigCraft commands of the selected frames, as #298 records them. From a scratch directory, with `repo` set to the checkout:

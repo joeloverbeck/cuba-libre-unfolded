@@ -1883,7 +1883,6 @@ impl Game {
             },
         )
     }
-    /// Balance changes from Passes recorded on the current card, in play order.
     /// The standings the recorded Passes changed: each faction's standing with the
     /// recorded balances as they were before, against now (R 7.2).
     fn recorded_standings(&self) -> Vec<StandingChange> {
@@ -1909,6 +1908,7 @@ impl Game {
             })
             .collect()
     }
+    /// Balance changes from Passes recorded on the current card, in play order.
     fn recorded_resources(&self) -> Vec<ResourceChange> {
         let change = |faction, from, to| ResourceChange { faction, from, to };
         if self.current_card == 20 {
