@@ -1941,9 +1941,17 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
         choice_part(&preview, "choice-subtitle")["text"],
         "26July executes the Event.\nGovernment decides whether to place."
     );
-    assert!(tag_text(&preview["table"]["briefing"]).contains(
-        "The Event ends. 26July stays Eligible. Directorio has the 2nd Eligible choices."
-    ));
+    // The decline that ends the Event lists what it records (cleanup R1): 26July's
+    // Event box and its Eligibility for card 20; the rest is a rule note.
+    let told = tag_text(&preview["table"]["briefing"]);
+    for words in [
+        "Records Event (R 2.3.4)",
+        "26July stays Eligible for card 20",
+        "Government places no pieces and spends no Resources.",
+        "The Event ends. Directorio has the 2nd Eligible choices.",
+    ] {
+        assert!(told.contains(words), "{words}: {told}");
+    }
     assert_briefing_lines_fit(&preview);
     app.capture("manifesto-government-decline-preview");
     app.choose("manifesto:decline");

@@ -344,6 +344,15 @@ impl Game {
             {
                 notes.push("Finish without paying for a space. Committed side effects stand (local policy, #285).".into());
             }
+            // The decline that ends the Manifesto lists its box and 26July's
+            // Eligibility; what its explanation says besides them stays a note.
+            MANIFESTO_DECLINE if preview.records.is_some() => {
+                notes.push(format!(
+                    "{} places no pieces and spends no Resources.",
+                    choice.owner.name()
+                ));
+                notes.push("The Event ends. Directorio has the 2nd Eligible choices.".into());
+            }
             "resolve-shaded" if self.current_card == 17 && preview.flips.is_empty() => {
                 notes.push("No Underground 26July Guerrillas remain.".into());
             }
