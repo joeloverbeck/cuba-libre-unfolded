@@ -510,11 +510,15 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
                 .unwrap();
             assert_eq!(choice["supported"], true);
             assert_eq!(choice["preview"]["resources"][0]["to"], 10);
+            // The held seat keeps the fact, as the authority's item (spec #353).
             assert!(
-                choice["preview"]["notes"][0]
-                    .as_str()
+                choice["preview"]["items"]
+                    .as_array()
                     .unwrap()
-                    .contains(count_line)
+                    .iter()
+                    .any(|item| item == count_line),
+                "{}",
+                choice["preview"]
             );
             app.offers_nothing();
             app.decide(&player, &action, "applied");
