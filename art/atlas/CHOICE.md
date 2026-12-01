@@ -36,7 +36,7 @@ On card 18 the same panel, header, rows, tag and commit serve Government. While 
 - **The heading:** Government's emblem and "Government · Assault".
 - **The cost lines,** in the subtitle's type: Government's Resources with the US Alliance, and the cost per space (R 6.3.1).
 - **The map line,** in the same quiet type: "Choose a space on the map; its popover pays and resolves." It is the line the execution panel carries during Terror ([EXECUTION.md](EXECUTION.md)).
-- **The record:** one line for each space already paid, in the order paid, in ink at 13.5 reference pixels with an 18.15 line height. The words are the rules authority's summary: the space, what it paid and what was removed or closed, such as "Santiago de Cuba · paid 2 Resources · returned 2 26July Guerrillas" or "Matanzas · paid 2 Resources · removed nothing". A record longer than 70 characters breaks at a space onto a second line.
+- **The record:** one line for each space already paid, in the order paid, in ink at 13.5 reference pixels with an 18.15 line height. The words are the rules authority's summary: the space, what it paid and what was removed or closed, such as "Santiago de Cuba · paid 2 Resources · returned 2 26July Guerrillas" or "Matanzas · paid 2 Resources · removed nothing". A record wider than the rows breaks at a space where its drawn line is full, measured in its face and size (#356).
 - **The rows:** Finish Assault, Resource transfer and Remove own pieces, at the pitch of rows within a section. They follow the record: with nothing paid they stand where the record would start, and each record line moves them down by one line height. With all 13 spaces paid they still end above the commit.
 - **The commit,** which commits the pinned row as before.
 

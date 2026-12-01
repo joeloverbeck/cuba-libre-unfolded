@@ -68,6 +68,7 @@ mod focus_mark;
 mod force_travel;
 mod gltf_loop;
 mod highlights;
+mod lettering;
 mod map;
 mod marker_travel;
 mod newspaper;
