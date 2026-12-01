@@ -1,6 +1,6 @@
 {
   "source": "atlas-execution.figcraft",
-  "note": "absoluteBounds [x, y, width, height] read from FigCraft get_node in the 16:9 frame 'EX-A Pinned step tag (selected in #83's round)' (node 2266), minus the frame's page origin (0, 12000). The frame shows revision 14 of #75's run as #171 revised it: Oriente's Terror resolved (its record line under the map line), Kidnap rolled 4, Santiago's Terror owed, End Terror pinned and refused while it is owed (its tag and the disabled commit), Back no longer offered. Terror's targets are no rows: they are chosen on the map. 'images' are compared on all four edges; 'stretched' on left, top and right (the tag plate is stretched to its content); 'pills' on top, right and bottom (a pill hugs its words, so its left edge follows the renderer's text width); 'text' on left and top; 'right_text' on top and right; 'centered_text' on top and horizontal centre (line height is the renderer's). 'kidnap' comes from the states frame panel 'EX-A panel · Kidnap opened' (node 2489), translated from (6985.2, 16120) to the 16:9 panel (4686, 756). 'ended' comes from 'EX-A panel · Terror ended' (node 4093), translated from (700, 20400) to the 16:9 panel.",
+  "note": "absoluteBounds [x, y, width, height] read from FigCraft get_node in the 16:9 frame 'EX-A Pinned step tag (selected in #83's round)' (node 2266), minus the frame's page origin (0, 12000). The frame shows revision 14 of #75's run as #171 revised it: Oriente's Terror resolved and Kidnap rolled 4, both listed under DONE after the map line in D · Ruled headings (#361: heading, 26July's solid rule, a tick per item; the Kidnap item on two lines; the rows follow 43.2 below), Santiago's Terror owed, End Terror pinned and refused while it is owed (its tag and the disabled commit), Back no longer offered. Terror's targets are no rows: they are chosen on the map. 'images' are compared on all four edges; 'stretched' on left, top and right (the tag plate is stretched to its content); 'pills' on top, right and bottom (a pill hugs its words, so its left edge follows the renderer's text width); 'text' on left and top; 'right_text' on top and right; 'centered_text' on top and horizontal centre (line height is the renderer's). 'kidnap' comes from the states frame panel 'EX-A panel · Kidnap opened' (node 2489, with Oriente's Terror under DONE), translated from (6985.2, 16120) to the 16:9 panel (4686, 756). 'ended' comes from 'EX-A panel · Terror ended' (node 4093), translated from (700, 20400) to the 16:9 panel.",
   "frame": [
     6144,
     3456
@@ -14,37 +14,37 @@
     ],
     "step:kidnap": [
       4750.8,
-      1252.8,
+      1353.6,
       1220.4,
       86.4
     ],
     "step:kidnap-connector": [
       4788.6,
-      1294.65,
+      1395.45,
       27.0,
       2.7
     ],
     "step:transfer": [
       4750.8,
-      1394.8,
+      1495.6,
       1220.4,
       86.4
     ],
     "step:remove": [
       4750.8,
-      1492.0,
+      1592.8,
       1220.4,
       86.4
     ],
     "step:end-terror": [
       4750.8,
-      1634.0,
+      1734.8,
       1220.4,
       86.4
     ],
     "step:back-to-choice": [
       4750.8,
-      1731.2,
+      1832.0,
       1220.4,
       86.4
     ],
@@ -71,24 +71,42 @@
       897.2,
       1134.0,
       2.7
+    ],
+    "results-rule:done": [
+      4750.8,
+      1163.4,
+      5.4,
+      147.0
+    ],
+    "results-mark:terror-record:oriente": [
+      4777.8,
+      1167.9,
+      40.0,
+      40.0
+    ],
+    "results-mark:kidnap-record": [
+      4777.8,
+      1216.9,
+      40.0,
+      40.0
     ]
   },
   "pills": {
     "step:kidnap-pill": [
       5775.4,
-      1269.0,
+      1369.8,
       168.8,
       54.0
     ],
     "step:end-terror-pill": [
       5516.95,
-      1650.2,
+      1751.0,
       423.2,
       54.0
     ],
     "step:back-to-choice-pill": [
       5603.0,
-      1747.4,
+      1848.2,
       341.2,
       54.0
     ]
@@ -122,43 +140,43 @@
     ],
     "section:during": [
       4750.8,
-      1350.0,
+      1450.8,
       606.0,
       34.0
     ],
     "section:end": [
       4750.8,
-      1589.2,
+      1690.0,
       457.0,
       34.0
     ],
     "step:kidnap-label": [
       4837.2,
-      1271.5,
+      1372.3,
       916.6,
       49.0
     ],
     "step:transfer-label": [
       4791.3,
-      1412.0,
+      1512.8,
       835.6,
       52.0
     ],
     "step:remove-label": [
       4791.3,
-      1509.2,
+      1610.0,
       711.6,
       52.0
     ],
     "step:end-terror-label": [
       4788.6,
-      1652.7,
+      1753.5,
       710.8,
       49.0
     ],
     "step:back-to-choice-label": [
       4788.6,
-      1749.9,
+      1850.7,
       792.8,
       49.0
     ],
@@ -181,10 +199,10 @@
       44.0
     ],
     "terror-record:oriente": [
-      4750.8,
-      1113.2,
-      609.0,
-      54.0
+      4828.6,
+      1163.4,
+      1142.6,
+      49.0
     ],
     "briefing-label:NOT YET": [
       3471.0,
@@ -209,18 +227,30 @@
       1140.7,
       440.2,
       65.6
+    ],
+    "results-label:done": [
+      4750.8,
+      1124.0,
+      90.0,
+      34.0
+    ],
+    "kidnap-record": [
+      4828.6,
+      1212.4,
+      1142.6,
+      98.0
     ]
   },
   "right_text": {
     "step:transfer-note": [
       5648.5,
-      1416.0,
+      1516.8,
       293.0,
       44.0
     ],
     "step:remove-note": [
       5524.5,
-      1513.2,
+      1614.0,
       417.0,
       44.0
     ],
@@ -232,19 +262,19 @@
     ],
     "step:kidnap-pill-label": [
       5794.3,
-      1280.5,
+      1381.3,
       131.0,
       31.0
     ],
     "step:end-terror-pill-label": [
       5538.55,
-      1661.7,
+      1762.5,
       380.0,
       31.0
     ],
     "step:back-to-choice-pill-label": [
       5624.6,
-      1758.9,
+      1859.7,
       298.0,
       31.0
     ]
@@ -273,9 +303,21 @@
       ],
       "step:kidnap": [
         4750.8,
-        1252.8,
+        1255.6,
         1220.4,
         86.4
+      ],
+      "results-rule:done": [
+        4750.8,
+        1163.4,
+        5.4,
+        49.0
+      ],
+      "results-mark:terror-record:oriente": [
+        4777.8,
+        1167.9,
+        40.0,
+        40.0
       ]
     },
     "centered_text": {
@@ -301,15 +343,27 @@
       ],
       "step:kidnap-label": [
         4841.25,
-        1270.0,
+        1272.8,
         685.1,
         52.0
+      ],
+      "terror-record:oriente": [
+        4828.6,
+        1163.4,
+        1142.6,
+        49.0
+      ],
+      "results-label:done": [
+        4750.8,
+        1124.0,
+        90.0,
+        34.0
       ]
     },
     "right": {
       "step:kidnap-pill": [
         5547.95,
-        1269.0,
+        1271.8,
         392.2,
         54.0
       ]
