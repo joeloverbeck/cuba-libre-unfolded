@@ -865,9 +865,9 @@ mod tests {
     /// changed, the Cash and Available Forces counts, each box recorded, the
     /// card-end Eligibility, 26July's own Eligibility and an Event's restriction.
     ///
-    /// Not covered: the current card's `eligible` and `passed` flags, which change
-    /// with the card advance the oracle leaves out, and 26July's Eligibility recorded
-    /// by a Pass on card 17 is read through `m26_next_card` only.
+    /// The current card's `passed` flag changes at the Pass commit itself and must be
+    /// named by its box item ("Records Pass"); its `eligible` flags change when the card
+    /// ends, with the card-end Eligibility above. Nothing of these kinds is left out.
     fn listed_kind_changes(before: &Observation, after: &Observation) -> Vec<Change> {
         let mut out: Vec<Change> = vec![];
         for f in Faction::ALL {
@@ -931,6 +931,23 @@ mod tests {
                 }
             }
         }
+        for f in Faction::ALL {
+            // A Pass on this card (R 2.3.3).
+            if !before.passed[f.index()] && after.passed[f.index()] {
+                out.push((
+                    format!("{} passed", f.name()),
+                    words(&[&["Records Pass ("]]),
+                ));
+            }
+            // The current card's Eligibility flags, set when the card ends.
+            if before.eligible[f.index()] != after.eligible[f.index()] {
+                let item = format!("{} · ", f.name());
+                out.push((
+                    format!("{} eligible flag", f.name()),
+                    words(&[&[&item, " for card "]]),
+                ));
+            }
+        }
         // Cash Available.
         if before.cash_available != after.cash_available {
             let item = format!(
@@ -962,7 +979,7 @@ mod tests {
             } else {
                 "26July becomes Ineligible for card "
             };
-            out.push((item.to_owned(), words(&[&[item], &[" · 26July"]])));
+            out.push((item.to_owned(), words(&[&[item]])));
         }
         // An Event's restriction (card 17's shaded text).
         if before.eligibility.event_restriction.is_none()
@@ -987,11 +1004,41 @@ mod tests {
                 let words = format!("{}: Terror marker placed", b.name);
                 out.push((words.clone(), vec![vec![words]]));
             }
-            if a.pieces != b.pieces {
-                out.push((
-                    format!("{}: pieces", b.name),
-                    words(&[&[&format!("{}: ", b.name)]]),
-                ));
+            // Each faction's pieces of a kind that changed in number or face here: an
+            // item naming the space, the faction and the kind.
+            for f in Faction::ALL {
+                for (kind, word) in [
+                    (crate::Kind::Guerrilla, "Guerrilla"),
+                    (crate::Kind::Troops, "Troop"),
+                    (crate::Kind::Police, "Police"),
+                    (crate::Kind::Base, "Base"),
+                    (crate::Kind::Casino, "Casino"),
+                ] {
+                    let faces = |s: &crate::Space| -> Vec<(crate::State, u8)> {
+                        let mut faces: Vec<_> = s
+                            .pieces
+                            .iter()
+                            .filter(|p| p.faction == f && p.kind == kind && p.count > 0)
+                            .map(|p| (p.state, p.count))
+                            .collect();
+                        faces.sort_by_key(|(state, _)| *state as u8);
+                        faces
+                    };
+                    if faces(a) != faces(b) {
+                        let space = format!("{}: ", b.name);
+                        // Profit's Close side, as the owner selected it (#358), counts
+                        // the Casinos it closes ("Open Casinos 3 → 1") and names each
+                        // space by its Control change and its selection row, not by a
+                        // flip item: a closed Casino is named by that count.
+                        let profit_count = kind == crate::Kind::Casino && f == Faction::Syndicate;
+                        let mut alternatives =
+                            vec![vec![space.clone(), f.name().to_owned(), word.to_owned()]];
+                        if profit_count {
+                            alternatives.push(vec!["Open Casinos ".to_owned()]);
+                        }
+                        out.push((format!("{space}{} {word}", f.name()), alternatives));
+                    }
+                }
             }
             // Cash moved onto or off a holder in this space.
             if a.cash != b.cash {
