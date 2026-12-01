@@ -17,7 +17,7 @@
 use super::briefing::{self, Briefing};
 use super::emblems::{self, Naming};
 use super::highlights::Targeting;
-use super::lettering::Column;
+use super::lettering::{self, Column};
 use super::palette::{INK, PAPER, QUIET};
 use super::popover::Popover;
 use super::*;
@@ -89,6 +89,10 @@ pub(super) mod fig {
     pub const TITLE_LINE: f32 = 71.;
     pub const RULE_REF_SIZE: f32 = 37.8;
     pub const RULE_REF_TOP: f32 = 13.;
+    /// Between a title's column and the rule reference's drawn width (#355): 8
+    /// reference px, where the layout's title box (994.4 wide from 3471) ends before
+    /// the reference (from 4487).
+    pub const TITLE_GAP: f32 = 21.6;
     pub const SEPARATOR: f32 = 2.7;
     pub const ENTRY_VALUE_TOP: f32 = 39.4;
     pub const VALUE_TEXT_SIZE: f32 = 40.5;
@@ -134,6 +138,21 @@ pub(super) const RULES: Column = Column {
     width: TAG_TEXT_W,
     naming: Naming::Names,
 };
+/// The column a briefing's title breaks in (#355): the tag's text column, ending a
+/// gap before the drawn width of the rule reference, which keeps its right-aligned
+/// place on the title's first line. A title wider than it wraps to further lines.
+pub(super) fn title_column(rule: &str) -> Column {
+    let reference = if rule.is_empty() {
+        0.
+    } else {
+        lettering::width(rule, fig::RULE_REF_SIZE, Naming::Names, &[false; 4]) + fig::TITLE_GAP
+    };
+    Column {
+        size: fig::TITLE_SIZE,
+        width: TAG_TEXT_W - reference,
+        naming: Naming::Names,
+    }
+}
 /// A line of the decision panel's record, across the rows' width.
 const RECORD: Column = Column {
     size: fig::ASSAULT_RECORD[2],
@@ -2279,17 +2298,24 @@ pub(super) fn draw(
         }
         y += fig::TAB_H + fig::GAP;
     }
+    // The title ends a gap before the reference and wraps below it (#355).
+    let column = title_column(briefing.rule);
+    let lines = column.lines(&briefing.title, &[false; 4]);
     let title = words(
         &mut commands,
-        &briefing.title,
+        &lines.join("\n"),
         left_x,
         y,
-        width,
+        column.width,
         fig::TITLE_SIZE,
         INK,
         false,
         0.,
     );
+    commands.entity(title).insert((
+        LineHeight::Px(rs(fig::TITLE_LINE) * s),
+        TextLayout::no_wrap(),
+    ));
     spawned.push((title, "briefing-title".into()));
     if !briefing.rule.is_empty() {
         let rule = words(
@@ -2308,7 +2334,7 @@ pub(super) fn draw(
             .insert(TextLayout::justify(Justify::Right));
         spawned.push((rule, "briefing-rule-ref".into()));
     }
-    y += fig::TITLE_LINE + fig::GAP;
+    y += fig::TITLE_LINE * lines.len() as f32 + fig::GAP;
     let separator = picture(
         &mut commands,
         &art,
