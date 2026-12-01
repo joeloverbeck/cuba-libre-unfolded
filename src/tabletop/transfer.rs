@@ -1083,14 +1083,18 @@ fn account(
     card
 }
 
-/// The modal itself: header, accounts, amount and footer, centred in the window.
+/// The faction whose account leads the modal: the one executing, or else the
+/// decision's owner.
+fn executor(view: &Observation) -> Faction {
+    view.executing.unwrap_or(view.owner)
+}
+
 /// The Operation, Special Activity or Event whose execution opens the transfer
 /// (R 1.5.1), as the header and the executing account name it.
 fn activity(view: &Observation) -> &'static str {
-    let executor = view.executing.unwrap_or(view.owner);
     // Syndicate executes only Construct on cards 18 and 20 (the game's `executing`).
     match (view.current_card, &view.event) {
-        (18 | 20, _) if executor == Faction::Syndicate => "Construct",
+        (18 | 20, _) if executor(view) == Faction::Syndicate => "Construct",
         (20, _) => "The Twelve",
         (19, _) if view.paid_rally.is_some() => "Rally",
         (19, _) => "the Manifesto",
@@ -1115,13 +1119,14 @@ fn header_text(view: &Observation) -> (String, String) {
             "RESOURCE TRANSFER".into(),
             format!(
                 "Open while {} executes {}  ·  R 1.5.1",
-                view.executing.unwrap_or(view.owner).name(),
+                executor(view).name(),
                 activity(view)
             ),
         ),
     }
 }
 
+/// The modal itself: header, accounts, amount and footer, centred in the window.
 fn modal(
     commands: &mut Commands,
     art: &Art,
@@ -1167,7 +1172,7 @@ fn modal(
         .id();
     part(commands, root, "transfer-modal");
     // Header band, in the deciding faction's colour.
-    let executor = view.executing.unwrap_or(view.owner);
+    let executor = executor(view);
     let activity = activity(view);
     let header = commands
         .spawn((
@@ -2439,8 +2444,10 @@ mod tests {
     /// faction's own Operation or Event (R 1.5.1).
     #[test]
     fn every_route_names_its_executing_activity() {
-        const CARD_17: &[&str] = &["terror", "kidnap", "kidnap:roll", "terror:santiago"];
-        const CARD_18: &[&str] = &[
+        // 26July's Terror in Santiago on card 17; then Alberto Bayo's shaded Event and
+        // the advance to card 18.
+        const TERROR_IN_SANTIAGO: &[&str] = &["terror", "kidnap", "kidnap:roll", "terror:santiago"];
+        const TO_CARD_18: &[&str] = &[
             "end-terror",
             "event:shaded",
             "resolve-shaded",
@@ -2452,24 +2459,24 @@ mod tests {
         let routes: [(&[&[&str]], &str); 8] = [
             (&[&["terror"]], "26July executes Terror"),
             (
-                &[CARD_17, &["end-terror", "event:shaded"]],
+                &[TERROR_IN_SANTIAGO, &["end-terror", "event:shaded"]],
                 "Directorio executes Alberto Bayo",
             ),
             (
                 &[
-                    CARD_17,
+                    TERROR_IN_SANTIAGO,
                     &["end-terror", "event:unshaded", "rally:beneficiary:26july"],
                 ],
                 "26July executes the free Rally",
             ),
             (
-                &[CARD_17, CARD_18, &["government:assault"]],
+                &[TERROR_IN_SANTIAGO, TO_CARD_18, &["government:assault"]],
                 "Government executes Assault",
             ),
             (
                 &[
-                    CARD_17,
-                    CARD_18,
+                    TERROR_IN_SANTIAGO,
+                    TO_CARD_18,
                     &[
                         "government:assault",
                         "end-assault",
