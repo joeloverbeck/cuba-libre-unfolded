@@ -11,7 +11,7 @@ fn inspect_mix(app: &mut Native, action: &str) -> Value {
     let revision = app.revision();
     app.activate("space:havana", revision);
     app.activate(&format!("popover:row:{action}"), revision);
-    app.observe()
+    app.table()
 }
 
 #[test]
@@ -26,7 +26,7 @@ fn native_manifesto_havana_restarts_with_both_base_slots_filled() {
         app.activate(&format!("option:{action}"), revision);
         app.choose(action);
     }
-    let ready = app.observe();
+    let ready = app.table();
     assert_eq!(
         ready["observation"]["passed"],
         json!([true, false, false, true])
@@ -97,7 +97,7 @@ fn native_manifesto_havana_restarts_with_both_base_slots_filled() {
     let client = &awake["view"];
     assert_eq!(client["decision"]["faction"], "Government");
     assert_eq!(client["decision"]["yours"], true);
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     assert_eq!(pending["owner"], "Government");
     assert_eq!(client["state"]["manifesto"], pending["manifesto"]);
     assert_eq!(client["state"]["available"], pending["available"]);
@@ -184,7 +184,7 @@ fn native_manifesto_havana_restarts_with_both_base_slots_filled() {
     assert_eq!(popover_row(&held, CUBE_LABEL)["lines"], row["lines"]);
     app.offers_nothing();
     let queued = app.decide(&government, CUBE_MIX, "held");
-    let held = app.observe();
+    let held = app.table();
     assert_eq!(
         faction_seats::seat(&held, "Government")["holds_choice"],
         true
@@ -200,7 +200,7 @@ fn native_manifesto_havana_restarts_with_both_base_slots_filled() {
     let at = revision.to_string();
     let (_, closed) = app.ask(&["choose", &government, &at, &format!("{at}:{CUBE_MIX}")]);
     assert_eq!(closed["status"], "closed", "{closed}");
-    assert_eq!(app.observe()["observation"], pending);
+    assert_eq!(app.table()["observation"], pending);
     assert_eq!(app.save_bytes(), saved);
     assert_eq!(fs::read(previous_path(&app.save)).unwrap(), previous);
     let human = inspect_mix(&mut app, CUBE_MIX);
@@ -221,13 +221,13 @@ fn native_manifesto_havana_restarts_with_both_base_slots_filled() {
     let old = (revision - 1).to_string();
     let (code, stale) = app.ask(&["choose", &government, &old, &format!("{old}:{CUBE_MIX}")]);
     assert_eq!((code, &stale["status"]), (1, &json!("refused")), "{stale}");
-    assert_eq!(app.observe()["observation"], pending);
+    assert_eq!(app.table()["observation"], pending);
     assert_eq!(app.save_bytes(), saved);
     assert_eq!(fs::read(previous_path(&app.save)).unwrap(), previous);
 
     app.decide(&government, CUBE_MIX, "applied");
     assert_eq!(fs::read(previous_path(&app.save)).unwrap(), saved);
-    let final_table = app.observe();
+    let final_table = app.table();
     let finished = &final_table["observation"];
     assert_eq!(finished["revision"], revision + 1);
     assert_eq!(finished["standings"], pending["standings"]);

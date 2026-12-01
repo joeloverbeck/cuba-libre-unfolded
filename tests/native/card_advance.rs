@@ -27,6 +27,7 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            settled: None,
         };
         eprintln!("{text} card advance evidence: {}", app.root.display());
         finish_event(&app.save, text);
@@ -59,7 +60,7 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
         // Both cards read through their tags (#139).
         for (slot, number) in [("card:current", 17), ("card:preview", 18)] {
             app.activate(slot, revision);
-            let tag = app.observe();
+            let tag = app.table();
             assert_card_tag_placed(&tag, slot);
             assert_eq!(tag["table"]["card"]["shown"]["number"], number);
             app.capture(&format!("card-17-tag-{number}"));
@@ -71,12 +72,10 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
         assert_eq!(app.observe()["observation"], end);
         // A restart before the advance shows the same piles.
         app.request(json!({"op":"settle"}), true);
-        let restarted = app.observe();
+        let restarted = app.table();
         card_piles::assert_piles(&restarted, 18, 34, 17, 18);
         assert_eq!(restarted["table"]["piles"], resting["table"]["piles"]);
-        app.choose("advance-card");
-        app.request(json!({"op":"settle"}), true);
-        let opening = app.observe();
+        let opening = app.choose("advance-card");
         // The advance shows the new resting state: 19 and 33.
         card_piles::assert_piles(&opening, 19, 33, 18, 19);
         let after = &opening["observation"];
@@ -127,7 +126,7 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
         app.capture("card-18-government-opening");
         card_piles::assert_piles_drawn(&app, "card-18-government-opening", &opening);
         app.activate("option:government:assault", revision + 1);
-        let briefing = app.observe();
+        let briefing = app.table();
         let briefing_text = tag_text(&briefing["table"]["briefing"]);
         assert!(
             briefing_text.contains("2 Resources per space"),
@@ -141,7 +140,7 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
         app.capture("card-18-assault-briefing");
         for (slot, number) in [("card:current", 18), ("card:preview", 19)] {
             app.activate(slot, revision + 1);
-            let tag = app.observe();
+            let tag = app.table();
             assert_card_tag_placed(&tag, slot);
             assert_eq!(tag["table"]["card"]["shown"]["number"], number);
             app.capture(&format!("card-18-tag-{number}"));
@@ -163,7 +162,7 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
         assert_eq!(fs::read(previous_path(&app.save)).unwrap(), saved);
         // A restart after the advance shows the saved cards at rest.
         app.request(json!({"op":"settle"}), true);
-        let resumed = app.observe();
+        let resumed = app.table();
         card_piles::assert_piles(&resumed, 19, 33, 18, 19);
         assert_eq!(resumed["table"]["piles"], opening["table"]["piles"]);
         app.capture("card-18-restarted");
@@ -177,12 +176,12 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
         // Government has 1 Resource and a space costs 2: Santiago is blocked on the
         // map (#169). Its popover gives the reason and offers no button, and the
         // payment itself is refused with nothing changed.
-        let pending = app.observe()["observation"].clone();
+        let pending = app.table()["observation"].clone();
         let payment_revision = pending["revision"].as_u64().unwrap();
         let active = fs::read(&app.save).unwrap();
         let previous = fs::read(previous_path(&app.save)).unwrap();
         app.activate("space:santiago", payment_revision);
-        let blocked = app.observe();
+        let blocked = app.table();
         let row = &blocked["table"]["popover"]["card"]["rows"][0];
         assert_eq!(row["mark"], "not-yet", "{row}");
         assert!(row["button"].is_null(), "{row}");
@@ -209,9 +208,9 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
         app.request(json!({"op":"settle"}), true);
 
         let action = "end-assault";
-        let current = app.observe()["observation"]["revision"].as_u64().unwrap();
+        let current = app.table()["observation"]["revision"].as_u64().unwrap();
         app.activate(&format!("option:{action}"), current);
-        let view = app.observe();
+        let view = app.table();
         let explanation = tag_text(&view["table"]["briefing"]);
         assert!(explanation.contains("earns no Pass Resources (local policy)"));
         let notes = preview_notes(&view, action);
@@ -219,7 +218,7 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
         assert!(!notes.contains("Available"), "{notes}");
         app.capture("zero-space-assault-preview");
         app.choose(action);
-        let handoff = app.observe()["observation"].clone();
+        let handoff = app.table()["observation"].clone();
         assert_eq!(handoff["current_card"], 18);
         assert_eq!(handoff["resources"], after["resources"]);
         assert_eq!(handoff["spaces"], after["spaces"]);
@@ -257,13 +256,14 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            settled: None,
         };
         eprintln!("{text} Government Pass evidence: {}", app.root.display());
         finish_event(&app.save, text);
 
         app.launch_size("3840x2160");
         app.choose("advance-card");
-        let opening = app.observe()["observation"].clone();
+        let opening = app.table()["observation"].clone();
         let revision = opening["revision"].as_u64().unwrap();
         let from = opening["resources"][0].as_u64().unwrap();
         assert_eq!(opening["kidnap"]["die"], 5);
@@ -288,7 +288,7 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
         app.capture("government-opening");
         if from == 1 {
             app.activate("option:government:assault", revision);
-            let refusal = tag_text(&app.observe()["table"]["briefing"]);
+            let refusal = tag_text(&app.table()["table"]["briefing"]);
             assert!(refusal.contains("2 Resources per space"), "{refusal}");
             assert!(refusal.contains("1 Resource and cannot pay"), "{refusal}");
             assert!(
@@ -296,7 +296,7 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
                 "{refusal}"
             );
             app.activate("option:government:transport", revision);
-            let briefing = tag_text(&app.observe()["table"]["briefing"]);
+            let briefing = tag_text(&app.table()["table"]["briefing"]);
             assert!(
                 briefing.contains("Operation in at least one space (R 4.1)"),
                 "{briefing}"
@@ -308,7 +308,7 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
             app.capture("government-special-activity-briefing");
         }
         app.activate("option:government:pass", revision);
-        let preview = app.observe();
+        let preview = app.table();
         let briefing = tag_text(&preview["table"]["briefing"]);
         assert!(briefing.contains("Pass gains 3 Resources"), "{briefing}");
         assert!(briefing.contains(&format!("{from} → {to}")), "{briefing}");
@@ -330,7 +330,7 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
         );
         assert_eq!(app.observe()["observation"], opening);
         app.choose("government:pass");
-        let handoff = app.observe();
+        let handoff = app.table();
         let after = &handoff["observation"];
         assert_eq!(after["resources"], balances);
         assert_eq!(after["revision"], revision + 1);
@@ -404,12 +404,12 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
         let committed = fs::read(&app.save).unwrap();
         app.capture("syndicate-opening");
         app.point("eligibility:pass");
-        let result = app.observe();
+        let result = app.table();
         let tag = &result["table"]["eligibility"]["tag"];
         assert!(tag["body"].as_str().unwrap().contains("Government Passed"));
         app.capture("government-pass-record");
         app.activate("option:syndicate:terror", revision + 1);
-        let briefing = tag_text(&app.observe()["table"]["briefing"]);
+        let briefing = tag_text(&app.table()["table"]["briefing"]);
         assert!(
             briefing.contains("No space has an Underground Syndicate Guerrilla"),
             "{briefing}"
@@ -417,7 +417,7 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
         assert!(briefing.contains("inspection only"), "{briefing}");
         app.capture("syndicate-terror-briefing");
         app.activate("option:syndicate:construct", revision + 1);
-        let inspection = app.observe();
+        let inspection = app.table();
         let briefing = tag_text(&inspection["table"]["briefing"]);
         assert!(
             briefing.contains("next Eligible faction in card order"),
@@ -472,6 +472,7 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            settled: None,
         };
         eprintln!("Syndicate Pass evidence: {}", app.root.display());
         match (assault, agent) {
@@ -512,7 +513,7 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
                 app.launch_as_is("3840x2160");
             }
         }
-        let before = app.observe()["observation"].clone();
+        let before = app.table()["observation"].clone();
         let revision = before["revision"].as_u64().unwrap();
         let pass_id = format!("{revision}:syndicate:pass");
         let saved = fs::read(&app.save).unwrap();
@@ -525,7 +526,7 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
         assert_eq!(before["resources"][3], 15);
         if assault && !agent {
             app.point("eligibility:operation-only");
-            let observed = app.observe();
+            let observed = app.table();
             let parts = observed["table"]["eligibility"]["parts"]
                 .as_array()
                 .unwrap();
@@ -545,7 +546,7 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
             app.capture("government-action");
 
             app.activate("option:syndicate:limited-operation", revision);
-            let observed = app.observe();
+            let observed = app.table();
             assert_briefing_lines_fit(&observed);
             let options = choice_part(&observed, "briefing-value:2ND ELIGIBLE");
             assert_eq!(
@@ -560,7 +561,7 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
             .unwrap();
         }
         app.activate("option:syndicate:pass", revision);
-        let inspected = app.observe();
+        let inspected = app.table();
         let briefing = tag_text(&inspected["table"]["briefing"]);
         assert!(
             briefing.contains("Syndicate Resources 15 → 16"),
@@ -599,7 +600,7 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
             assert_eq!(report["role"], role);
             assert_eq!(report["complete"], true);
             assert_eq!(report["summary"], "Syndicate receives 1 Resource, 15 → 16.");
-            let edition = app.observe();
+            let edition = app.table();
             assert_eq!(edition["table"]["newspaper"]["open"]["report"], *report);
             fs::write(
                 app.root.join("faction-client-after-pass.json"),
@@ -613,7 +614,7 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
             let committed = app.press_by_keyboard(&pass_id);
             assert!(committed["table"]["newspaper"]["open"].is_null());
         }
-        let table = app.observe();
+        let table = app.table();
         let after = &table["observation"];
         assert_eq!(after["revision"], revision + 1);
         assert_eq!(after["resources"][3], 16);
@@ -627,11 +628,20 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
             choice_part(&table, "execution-heading")["text"],
             "Syndicate · passed"
         );
-        // #365: Syndicate's Pass income and box under DONE, its note after.
+        // #365: Syndicate's Pass income, the standing it moved and its box under
+        // DONE, its note after. Its score is its open Casinos (3, or 2 once the
+        // Assault closed Havana's), and its margin the lesser of open Casinos − 7
+        // and Resources − 30 (R 7.2): the Resource term binds, so 15 → 16 Resources
+        // moves it −15 → −14 (W4).
+        let open = if assault { 2 } else { 3 };
         let done = done_items(&table);
         assert_eq!(
-            done[..2],
-            ["Syndicate Resources 15 → 16", "Recorded Pass (R 2.3.3)"]
+            done[..3],
+            [
+                "Syndicate Resources 15 → 16".to_owned(),
+                format!("Syndicate {open} → {open} (margin -15 → -14)"),
+                "Recorded Pass (R 2.3.3)".to_owned()
+            ]
         );
         assert_eq!(
             note_words(&table, "ended-note:pact"),
@@ -764,7 +774,7 @@ fn native_manifesto_advance_lands_the_cards_and_reopens_the_same_decision() {
     pointer.launch_size("3840x2160");
     commit_advance(&mut pointer, revision);
     pointer.request(json!({"op":"settle"}), true);
-    let clicked = pointer.observe();
+    let clicked = pointer.table();
     card_piles::assert_piles(&clicked, 20, 32, 19, 20);
     pointer.quit();
 
@@ -772,8 +782,7 @@ fn native_manifesto_advance_lands_the_cards_and_reopens_the_same_decision() {
     let advanced = app.press_by_keyboard(&format!("{revision}:advance-card"));
     assert_eq!(advanced["observation"]["revision"], revision + 1);
     assert_eq!(fs::read(previous_path(&app.save)).unwrap(), saved);
-    app.request(json!({"op":"settle"}), true);
-    let landed = app.observe();
+    let landed = app.table();
     assert_eq!(landed["observation"], clicked["observation"]);
     card_piles::assert_piles(&landed, 20, 32, 19, 20);
     assert_eq!(landed["observation"]["owner"], "M26");
@@ -815,7 +824,7 @@ fn native_manifesto_advance_lands_the_cards_and_reopens_the_same_decision() {
         ),
     ] {
         app.activate(slot, revision + 1);
-        let tagged = app.observe();
+        let tagged = app.table();
         assert_card_tag_placed(&tagged, slot);
         let shown = &tagged["table"]["card"]["shown"];
         assert_eq!(shown["number"], number);
@@ -837,7 +846,7 @@ fn native_manifesto_advance_lands_the_cards_and_reopens_the_same_decision() {
     assert_eq!(landed["observation"]["deck"]["face_down"], 31);
 
     app.point("pile:played");
-    let shown = app.observe();
+    let shown = app.table();
     let played = &shown["table"]["pile_tag"]["shown"];
     assert_eq!(played["ledger"][0][1], "20 · current card on top");
     let columns = played["columns"].as_array().unwrap();
@@ -853,7 +862,7 @@ fn native_manifesto_advance_lands_the_cards_and_reopens_the_same_decision() {
     app.capture("manifesto-played-history");
 
     app.point("pile:deck");
-    let shown = app.observe();
+    let shown = app.table();
     let deck = &shown["table"]["pile_tag"]["shown"];
     assert_eq!(deck["ledger"][0][1], "32 · counts the preview");
     assert_eq!(deck["ledger"][1][1], "31");
@@ -862,7 +871,7 @@ fn native_manifesto_advance_lands_the_cards_and_reopens_the_same_decision() {
     let saved_after = app.save_bytes();
     for action in ["m26:event", "pass", "terror"] {
         app.activate(&format!("option:{action}"), revision + 1);
-        let inspect = app.observe();
+        let inspect = app.table();
         assert_eq!(inspect["table"]["choice"]["pinned"], action);
         assert_eq!(inspect["observation"], landed["observation"]);
         assert_briefing_lines_fit(&inspect);
@@ -879,7 +888,7 @@ fn native_manifesto_advance_lands_the_cards_and_reopens_the_same_decision() {
     }
     app.key("Escape");
     app.key("KeyR");
-    let read = app.observe();
+    let read = app.table();
     let history = &read["table"]["proclamations"];
     assert_eq!(history["documents"][0]["card"], 18);
     assert_eq!(
@@ -903,7 +912,7 @@ fn native_manifesto_advance_lands_the_cards_and_reopens_the_same_decision() {
     app.capture("manifesto-resumed-at-rest");
     app.activate("option:m26:event", revision + 1);
     app.choose("m26:event");
-    let pending = app.observe();
+    let pending = app.table();
     assert_eq!(pending["observation"]["owner"], "M26");
     assert_eq!(pending["observation"]["executing"], "M26");
     assert_eq!(pending["observation"]["event_executor"], "M26");
@@ -1049,6 +1058,7 @@ fn advance_run(root: &Path, name: &str, saved: &[u8], prior: &[u8]) -> NativeRun
         socket: socket.path().join("seat.sock"),
         root: root.join(name),
         step: 0,
+        settled: None,
     };
     fs::create_dir_all(&app.root).unwrap();
     fs::write(&app.save, saved).unwrap();
@@ -1220,7 +1230,7 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
     // Step 1: at rest on card 17.
     app.launch_size("3840x2160");
     app.request(json!({"op":"settle"}), true);
-    let before = app.observe();
+    let before = app.table();
     let revision = before["observation"]["revision"].as_u64().unwrap();
     card_piles::assert_piles(&before, 18, 34, 17, 18);
     assert_eq!(before["table"]["piles"]["advance"], Value::Null);
@@ -1373,7 +1383,7 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
 
     // Step 4: at rest on card 18. Nothing was saved after the commit.
     app.request(json!({"op":"settle"}), true);
-    let rest = app.observe();
+    let rest = app.table();
     card_piles::assert_piles(&rest, 19, 33, 18, 19);
     assert_eq!(rest["table"]["piles"]["advance"], Value::Null);
     assert_eq!(rest["observation"], after);
@@ -1438,7 +1448,7 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
         }
         assert_eq!(landed["observation"], after, "{by}");
         app.request(json!({"op":"settle"}), true);
-        let landed = app.observe();
+        let landed = app.table();
         card_piles::assert_piles(&landed, 19, 33, 18, 19);
         assert_eq!(landed["table"]["piles"], rest["table"]["piles"], "{by}");
         assert_eq!(landed["observation"], after, "{by}: a skip decides nothing");
@@ -1461,7 +1471,7 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
     app.request(json!({"op":"settle"}), true);
     app.activate("card:preview", revision);
     app.point("area:propaganda");
-    let pinned = app.observe();
+    let pinned = app.table();
     let tag = &pinned["table"]["card"]["shown"];
     assert_eq!(
         (tag["card"].clone(), tag["pinned"].clone()),
@@ -1477,7 +1487,7 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
     }
     app.capture("no-card-tag-in-the-air");
     app.request(json!({"op":"settle"}), true);
-    let landed = app.observe();
+    let landed = app.table();
     card_piles::assert_piles(&landed, 19, 33, 18, 19);
     let tag = &landed["table"]["card"]["shown"];
     assert_eq!(
@@ -1498,7 +1508,7 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
     app.launch_size("3840x2160");
     app.request(json!({"op":"settle"}), true);
     app.point("pile:deck");
-    let open = app.observe();
+    let open = app.table();
     let tag = &open["table"]["pile_tag"]["shown"];
     assert_eq!(tag["pile"], "pile:deck", "{tag}");
     assert_eq!(
@@ -1513,7 +1523,7 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
     let advance = format!("{revision}:advance-card");
     app.request(json!({"op":"key","revision":revision,"key":"Tab"}), true);
     app.request(json!({"op":"settle"}), true);
-    assert_eq!(app.observe()["table"]["choice"]["focus"], advance);
+    assert_eq!(app.table()["table"]["choice"]["focus"], advance);
     let pressed = app.request(
         json!({"op":"key","revision":revision,"key":"Enter","focused":advance}),
         true,
@@ -1540,13 +1550,13 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
         "{tag}"
     );
     app.request(json!({"op":"settle"}), true);
-    let landed = app.observe();
+    let landed = app.table();
     card_piles::assert_piles(&landed, 19, 33, 18, 19);
     assert_eq!(landed["observation"], after);
     app.capture("deck-tag-landed");
     // And the played pile's: 19 cards and one of four Propaganda cards played.
     app.point("pile:played");
-    let shown = app.observe();
+    let shown = app.table();
     let tag = &shown["table"]["pile_tag"]["shown"];
     assert_eq!(tag["pile"], "pile:played", "{tag}");
     assert!(
@@ -1581,7 +1591,7 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
         resumed["table"]["pending"]
     );
     app.request(json!({"op":"settle"}), true);
-    let resumed = app.observe();
+    let resumed = app.table();
     card_piles::assert_piles(&resumed, 19, 33, 18, 19);
     assert_eq!(resumed["table"]["piles"], rest["table"]["piles"]);
     assert!(
@@ -1690,7 +1700,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
     app.launch_size("3840x2160");
     app.choose("advance-card");
     let m26 = app.seat_agent(M26, "26july");
-    let before = app.observe()["observation"].clone();
+    let before = app.table()["observation"].clone();
     let at = before["revision"].as_u64().unwrap().to_string();
     let (code, fresh) = app.ask(&["observe", &m26]);
     assert_eq!(
@@ -1705,16 +1715,16 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
         "{published}"
     );
     assert_eq!(published["view"]["proclamations"]["can_publish"], false);
-    assert_eq!(app.observe()["observation"], before);
+    assert_eq!(app.table()["observation"], before);
     let words = published["view"]["proclamations"]["published"].clone();
     assert_eq!(words[1]["card"], 19);
     assert_eq!(words[1]["author"], "M26");
-    assert_eq!(app.observe()["table"]["proclamations"]["open"], 2);
+    assert_eq!(app.table()["table"]["proclamations"]["open"], 2);
     app.capture("manifesto-publication-on-card-19");
     app.key("Escape");
 
     app.decide(&m26, "m26:event", "applied");
-    let m26_turn = app.observe();
+    let m26_turn = app.table();
     assert_eq!(m26_turn["observation"]["owner"], "M26");
     assert_eq!(m26_turn["observation"]["event_executor"], "M26");
     assert_eq!(
@@ -1730,7 +1740,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
     app.capture("manifesto-26july-decision");
     app.decide(&m26, "manifesto:decline", "applied");
 
-    let directorio_turn = app.observe();
+    let directorio_turn = app.table();
     assert_eq!(directorio_turn["observation"]["owner"], "Directorio");
     let first_edition = &directorio_turn["table"]["newspaper"]["open"]["report"];
     assert_eq!(first_edition["faction"], "M26");
@@ -1745,7 +1755,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
     let saved = app.save_bytes();
     for action in ["transfer", "remove"] {
         app.activate(&format!("option:{action}"), revision);
-        let pinned = app.observe();
+        let pinned = app.table();
         assert_eq!(pinned["table"]["choice"]["pinned"], action);
         assert_eq!(
             choice_part(&pinned, "choice-commit-label")["text"],
@@ -1763,7 +1773,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
                 .any(|control| control["name"] == format!("{revision}:{action}"))
         );
         app.activate("choice-commit", revision);
-        let mut focus = app.observe();
+        let mut focus = app.table();
         for _ in 0..48 {
             if focus["table"]["choice"]["focus"] == "choice-commit" {
                 break;
@@ -1785,7 +1795,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
         app.capture(&format!("manifesto-held-{action}-inspection"));
     }
     app.key("Escape");
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     let pending_bytes = app.save_bytes();
     let previous_bytes = fs::read(previous_path(&app.save)).unwrap();
     app.quit();
@@ -1831,7 +1841,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
     assert!(waiting.ended().is_none());
     assert_eq!(returned["observation"]["eligible"][3], false);
     app.activate("space:camaguey-province", prior_revision);
-    let inspect = app.observe();
+    let inspect = app.table();
     assert!(
         inspect["table"]["popover"]["card"]["subtitle"]
             .as_str()
@@ -1843,7 +1853,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
     assert!(waiting.ended().is_none());
     app.key("Escape");
     app.activate("option:manifesto:decline", prior_revision);
-    let preview = app.observe();
+    let preview = app.table();
     assert_eq!(
         choice_part(&preview, "choice-subtitle")["text"],
         "26July executes the Event.\nDirectorio decides whether to place."
@@ -1910,7 +1920,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
     assert_eq!(fs::read(previous_path(&app.save)).unwrap(), prior);
     app.decide(&syndicate, "manifesto:decline", "applied");
 
-    let government_turn = app.observe();
+    let government_turn = app.table();
     assert_eq!(government_turn["observation"]["owner"], "Government");
     let middle_edition = &government_turn["table"]["newspaper"]["open"]["report"];
     assert_eq!(middle_edition["faction"], "M26");
@@ -1926,7 +1936,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
     app.key("Escape");
     let at = app.revision();
     app.activate("option:manifesto:decline", at);
-    let preview = app.observe();
+    let preview = app.table();
     assert_eq!(
         choice_part(&preview, "choice-subtitle")["text"],
         "26July executes the Event.\nGovernment decides whether to place."
@@ -1938,7 +1948,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
     app.capture("manifesto-government-decline-preview");
     app.choose("manifesto:decline");
 
-    let finish = app.observe();
+    let finish = app.table();
     let last_edition = &finish["table"]["newspaper"]["open"]["report"];
     assert_eq!(last_edition["complete"], true);
     assert_eq!(last_edition["faction"], "M26");
@@ -1949,7 +1959,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
     );
     app.capture("manifesto-edition-at-completion");
     app.key("Escape");
-    let final_view = app.observe();
+    let final_view = app.table();
     assert_manifesto_result(
         &final_view,
         [
@@ -2015,7 +2025,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
         ),
     ] {
         app.activate(&format!("option:{action}"), at);
-        let inspected = app.observe();
+        let inspected = app.table();
         let offered = inspected["observation"]["choices"]
             .as_array()
             .unwrap()
@@ -2104,13 +2114,13 @@ fn native_manifesto_placements_use_the_map_and_held_faction() {
     let revision = app.revision();
     app.activate("option:m26:event", revision);
     app.choose("m26:event");
-    let owner = app.observe();
+    let owner = app.table();
     let revision = owner["observation"]["revision"].as_u64().unwrap();
     let before = app.save_bytes();
     let mixed = "manifesto:place:santiago:guerrilla-base";
     app.activate("space:santiago", revision);
     app.activate(&format!("popover:row:{mixed}"), revision);
-    let inspection = app.observe();
+    let inspection = app.table();
     let popover = &inspection["table"]["popover"];
     assert!(
         popover["card"]["subtitle"]
@@ -2141,7 +2151,7 @@ fn native_manifesto_placements_use_the_map_and_held_faction() {
     assert_eq!(inspection["observation"], owner["observation"]);
     app.capture("manifesto-mixed-preview");
     app.activate("popover:commit", revision);
-    let placed = app.observe();
+    let placed = app.table();
     assert_eq!(placed["observation"]["owner"], "Directorio");
     assert_eq!(placed["observation"]["standings"][1]["score"], 9);
     assert_eq!(
@@ -2205,7 +2215,7 @@ fn native_manifesto_placements_use_the_map_and_held_faction() {
     assert_eq!(offered["preview"]["placement_available_forces"][0]["to"], 4);
     assert_eq!(offered["preview"]["control"], json!([]));
     assert_eq!(offered["preview"]["standings"], json!([]));
-    let human = app.observe();
+    let human = app.table();
     assert!(
         human["observation"]["choices"]
             .as_array()
@@ -2214,7 +2224,7 @@ fn native_manifesto_placements_use_the_map_and_held_faction() {
             .any(|c| { c["id"] == offered["id"] && c["preview"] == offered["preview"] })
     );
     app.activate("space:camaguey-city", at);
-    let inspection = app.observe();
+    let inspection = app.table();
     assert!(
         inspection["table"]["popover"]["card"]["subtitle"]
             .as_str()
@@ -2236,7 +2246,7 @@ fn native_manifesto_placements_use_the_map_and_held_faction() {
     assert_eq!((code, &stale["status"]), (1, &json!("refused")));
     assert_eq!(app.save_bytes(), before);
     app.decide(&syndicate, casino_placement, "applied");
-    let government = app.observe();
+    let government = app.table();
     assert_eq!(government["observation"]["owner"], "Government");
     assert_eq!(government["observation"]["standings"][3]["score"], 3);
     assert_eq!(
@@ -2271,14 +2281,14 @@ fn native_manifesto_placements_use_the_map_and_held_faction() {
     let before = app.save_bytes();
 
     let key = |app: &mut Native, key: &str, focused: Option<&str>| {
-        let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+        let revision = app.table()["observation"]["revision"].as_u64().unwrap();
         let mut request = json!({"op":"key","revision":revision,"key":key});
         if let Some(focused) = focused {
             request["focused"] = json!(focused);
         }
         app.request(request, true);
         app.request(json!({"op":"settle"}), true);
-        app.observe()
+        app.table()
     };
     let tab_to = |app: &mut Native, wanted: &str| {
         for _ in 0..20 {
@@ -2458,7 +2468,7 @@ fn native_manifesto_records_four_placements_and_restores_the_result() {
         "Syndicate · 2 Underground Guerrillas · Santiago de Cuba",
         "Government · 1 Troop + 1 Police cube · Santiago de Cuba",
     ];
-    let finished = app.observe();
+    let finished = app.table();
     app.capture("manifesto-four-placements");
     assert_manifesto_result(&finished, expected);
     let saved = app.save_bytes();
@@ -2484,10 +2494,33 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     app.launch_size("3840x2160");
     choose_row(&mut app, "m26:event");
     choose_row(&mut app, "manifesto:decline");
-    app.pick(
+    let progress = app.pick(
         "camaguey-province",
         "manifesto:place:camaguey-province:guerrilla-base",
     );
+    // Corrections item 13 and the final review's G1 and W3: while the Manifesto is in
+    // progress, Directorio's placement is DONE and 26July's decline, which changes
+    // nothing, a rule note, at the frame "AC-B panel · Manifesto in progress, DONE
+    // (final review)" within 2 px.
+    assert_eq!(
+        progress["table"]["result_lists"],
+        json!([{
+            "part": "results-label:done",
+            "kind": "done-result",
+            "heading": "DONE",
+            "items": ["Camagüey Province · Directorio placed 1 Underground Guerrilla + 1 Base"],
+        }])
+    );
+    assert_eq!(
+        choice_part(&progress, "manifesto-declined:26july")["line_kind"],
+        "rule-note"
+    );
+    assert_eq!(
+        choice_part(&progress, "manifesto-declined:26july")["text"],
+        "26July declined its placement."
+    );
+    super::syndicate_card_20::matches_layout(&progress, "manifesto_progress");
+    app.capture("manifesto-in-progress");
     app.pick("havana", "manifesto:place:havana:guerrilla-guerrilla");
     choose_row(&mut app, "manifesto:decline");
     choose_row(&mut app, "directorio:rally");
@@ -2503,7 +2536,7 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     app.activate("proclamation:return", paid);
     app.decide(&directorio, "paid-rally:finish", "applied");
     assert_eq!(
-        app.observe()["table"]["newspaper"]["open"]["report"]["faction"],
+        app.table()["table"]["newspaper"]["open"]["report"]["faction"],
         "Directorio"
     );
     app.key("Escape");
@@ -2513,7 +2546,7 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     assert_eq!(waiting["choices"], json!([]));
     assert_eq!(waiting["proclamations"]["can_publish"], false);
 
-    let finished = app.observe();
+    let finished = app.table();
     card_piles::assert_piles(&finished, 20, 32, 19, 20);
     let before = &finished["observation"];
     assert_card_advance_is_the_only_choice(before);
@@ -2568,7 +2601,7 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
         ("event:shaded", "rounded up"),
     ] {
         app.activate(&format!("option:{action}"), revision + 1);
-        let inspected = app.observe();
+        let inspected = app.table();
         assert!(tag_text(&inspected["table"]["briefing"]).contains(words));
         app.capture(action.replace(':', "-").as_str());
     }
@@ -2665,7 +2698,7 @@ fn native_manifesto_records_alternating_outcomes_in_printed_order() {
     super::construct::choose_row(&mut app, "manifesto:decline");
     app.pick("havana", "manifesto:place:havana:troops-police");
 
-    let finished = app.observe();
+    let finished = app.table();
     assert_manifesto_result(
         &finished,
         [
@@ -2706,17 +2739,17 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     let at = app.revision();
     app.activate("space:oriente", at);
     assert_eq!(
-        popover_row(&app.observe(), "2 Guerrillas")["choice"],
+        popover_row(&app.table(), "2 Guerrillas")["choice"],
         format!("{at}:{oriente_placement}")
     );
     app.key("Escape");
 
     choose_row(&mut app, "remove");
-    let mode = app.observe();
+    let mode = app.table();
     assert_removal_map_agrees(&mode);
     let revision = app.revision();
     app.activate(&format!("piece:{}", piece("oriente:active")), revision);
-    let preview = app.observe();
+    let preview = app.table();
     let text = popover_text(&preview);
     for fact in [
         "Oriente: 1 Active 26July Guerrilla returns to Available",
@@ -2736,7 +2769,7 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     app.activate("popover:commit", revision);
     choose_row(&mut app, "done-removal");
 
-    let returned = app.observe();
+    let returned = app.table();
     let target = returned["table"]["map_targets"]
         .as_array()
         .unwrap()
@@ -2813,7 +2846,7 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
 
     // The existing native panel still lets the human play the side choice
     // owned by 26July while Directorio's placement is the agent's.
-    let waiting = app.observe();
+    let waiting = app.table();
     let parts = waiting["table"]["seat_cards"]["parts"].as_array().unwrap();
     let hint = parts
         .iter()
@@ -2825,7 +2858,7 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     );
     app.capture("manifesto-held-placement-with-human-side-choices");
     choose_row(&mut app, "transfer");
-    let selecting = app.observe();
+    let selecting = app.table();
     let part = |view: &Value, name: &str| {
         view["table"]["transfer"]["parts"]
             .as_array()
@@ -2843,7 +2876,7 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     );
     app.capture("manifesto-resource-transfer");
     app.choose("ask:0:2");
-    let pending = app.observe();
+    let pending = app.table();
     assert_eq!(pending["observation"]["owner"], "Government");
     assert_eq!(pending["observation"]["resources"], json!([8, 0, 5, 16]));
     assert_eq!(pending["table"]["transfer"]["state"]["limit"], 8);
@@ -2860,7 +2893,7 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     );
     app.capture("manifesto-government-giver");
     app.choose("wait");
-    let aside = app.observe();
+    let aside = app.table();
     let saved = app.save_bytes();
     app.capture("manifesto-government-giver-set-aside");
     app.quit();
@@ -2870,7 +2903,7 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     assert_eq!(app.save_bytes(), saved);
     app.choose("reopen");
     app.choose("authorize:3");
-    let placed = app.observe();
+    let placed = app.table();
     assert_eq!(placed["observation"]["owner"], "Directorio");
     assert_eq!(placed["observation"]["resources"], json!([5, 3, 5, 16]));
     assert_eq!(
@@ -2895,7 +2928,7 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     }
     app.decide(&m26, "transfer", "applied");
     app.decide(&m26, "ask:3:1", "applied");
-    let requested = app.observe();
+    let requested = app.table();
     assert_eq!(requested["observation"]["owner"], "Syndicate");
     let edition = &requested["table"]["newspaper"]["open"]["report"];
     assert_eq!(edition["faction"], "M26");
@@ -2904,7 +2937,7 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     app.key("Escape");
     app.capture("manifesto-syndicate-giver");
     app.choose("decline");
-    let refused = app.observe();
+    let refused = app.table();
     assert_eq!(refused["observation"]["owner"], "Directorio");
     assert_eq!(
         refused["observation"]["resources"],
@@ -2918,7 +2951,7 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     for _ in 0..3 {
         choose_row(&mut app, "manifesto:decline");
     }
-    let final_table = app.observe();
+    let final_table = app.table();
     let finished = &final_table["observation"];
     assert_eq!(
         finished["manifesto"]["placements"]
@@ -2987,7 +3020,7 @@ fn native_paid_rally_previews_and_pays_for_camaguey_on_both_routes() {
     choose_row(&mut app, "manifesto:decline");
     choose_row(&mut app, "manifesto:decline");
     choose_row(&mut app, "directorio:rally");
-    let before = app.observe()["observation"].clone();
+    let before = app.table()["observation"].clone();
     let at = app.revision();
     let checkpoint = app.save_bytes();
     hover(
@@ -3012,10 +3045,10 @@ fn native_paid_rally_previews_and_pays_for_camaguey_on_both_routes() {
         "rally-active-support-hover",
     );
     app.point(SPACE);
-    assert!(app.observe()["table"]["popover"].is_null());
+    assert!(app.table()["table"]["popover"].is_null());
     app.activate(SPACE, at);
     app.activate("popover:quantity:2", at);
-    let two = app.observe();
+    let two = app.table();
     let two_pay = rally_popover_part(&two, "popover-commit");
     assert_eq!(
         two["table"]["popover"]["card"]["rally"]["preview"]["here"],
@@ -3037,7 +3070,7 @@ fn native_paid_rally_previews_and_pays_for_camaguey_on_both_routes() {
     app.capture("rally-recruit-two-preview");
 
     app.activate("popover:quantity:0", at);
-    let zero = app.observe();
+    let zero = app.table();
     assert_eq!(
         zero["table"]["popover"]["card"]["rows"][0]["choice"],
         format!("{at}:{ZERO}")
@@ -3048,7 +3081,7 @@ fn native_paid_rally_previews_and_pays_for_camaguey_on_both_routes() {
     assert_eq!(zero["observation"], before);
     app.activate("popover:quantity:2", at);
     app.activate("popover:commit", at);
-    let two_paid = app.observe();
+    let two_paid = app.table();
     assert_rally_payment(&two_paid["observation"], 4, 9, 2);
     assert_eq!(two_paid["observation"]["standings"], before["standings"]);
     assert!(two_paid["table"]["popover"].is_null());
@@ -3075,14 +3108,14 @@ fn native_paid_rally_previews_and_pays_for_camaguey_on_both_routes() {
     press(&mut app, "Enter", SPACE);
     tab_to(&mut app, "popover:quantity:0");
     press(&mut app, "Enter", "popover:quantity:0");
-    let key_preview = app.observe();
+    let key_preview = app.table();
     assert_eq!(
         key_preview["table"]["popover"]["card"]["rows"][0]["choice"],
         format!("{at}:{ZERO}")
     );
     tab_to(&mut app, "popover:commit");
     press(&mut app, "Enter", "popover:commit");
-    let zero_paid = app.observe();
+    let zero_paid = app.table();
     assert_rally_payment(&zero_paid["observation"], 2, 11, 0);
     assert_eq!(zero_paid["observation"]["spaces"], before["spaces"]);
     assert_eq!(zero_paid["observation"]["standings"], before["standings"]);
@@ -3095,7 +3128,7 @@ fn native_paid_rally_previews_and_pays_for_camaguey_on_both_routes() {
     app.activate(SPACE, at);
     app.activate("popover:quantity:0", at);
     let directorio = app.seat_agent("F3", "directorio");
-    let held = app.observe();
+    let held = app.table();
     assert_eq!(
         held["table"]["popover"]["card"]["rows"][0]["choice"],
         format!("{at}:{ZERO}")
@@ -3112,7 +3145,7 @@ fn native_paid_rally_previews_and_pays_for_camaguey_on_both_routes() {
     );
     app.key("Escape");
     app.decide(&directorio, ZERO, "applied");
-    assert_eq!(app.observe()["observation"], zero_paid["observation"]);
+    assert_eq!(app.table()["observation"], zero_paid["observation"]);
     let (status, told) = app.ask(&["observe", &directorio]);
     assert_eq!(status, 0);
     assert_eq!(
@@ -3127,7 +3160,7 @@ fn native_paid_rally_previews_and_pays_for_camaguey_on_both_routes() {
         &format!("{at}:{ZERO}"),
     ]);
     assert_eq!((status, &refused["status"]), (1, &json!("refused")));
-    assert_eq!(app.observe()["observation"], zero_paid["observation"]);
+    assert_eq!(app.table()["observation"], zero_paid["observation"]);
     app.quit();
 
     app.launch_size("3840x2160");
@@ -3156,15 +3189,15 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
     choose_row(&mut app, "manifesto:decline");
     choose_row(&mut app, "manifesto:decline");
     choose_row(&mut app, "directorio:rally");
-    let before = app.observe()["observation"].clone();
+    let before = app.table()["observation"].clone();
     let revision = app.revision();
     let checkpoint = app.save_bytes();
 
     app.activate(SPACE, revision);
-    let recruit_pay = rally_popover_part(&app.observe(), "popover-commit");
+    let recruit_pay = rally_popover_part(&app.table(), "popover-commit");
     tab_to(&mut app, "popover:row:recover");
     press(&mut app, "Enter", "popover:row:recover");
-    let recovery = app.observe();
+    let recovery = app.table();
     assert_eq!(
         recovery["table"]["popover"]["card"]["rows"][0]["choice"],
         format!("{revision}:{RECOVER}")
@@ -3173,7 +3206,7 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
     app.capture("rally-recovery-preview-no-flip");
 
     app.activate("popover:row:exchange", revision);
-    let exchange = app.observe();
+    let exchange = app.table();
     let card = &exchange["table"]["popover"]["card"];
     assert_eq!(card["rows"][0]["choice"], format!("{revision}:{EXCHANGE}"));
     let preview = &card["rally"]["preview"];
@@ -3292,7 +3325,7 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
     };
     assert_eq!(offer(&seen["view"]), offer(&before));
     app.decide(&directorio, EXCHANGE, "applied");
-    assert_eq!(&app.observe()["observation"], after);
+    assert_eq!(&app.table()["observation"], after);
     let (status, told) = app.ask(&["observe", &directorio]);
     assert_eq!(status, 0);
     for field in ["paid_rally", "available", "resources", "standings"] {
@@ -3338,7 +3371,7 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
         assert_eq!(choice["preview"]["resources"][0]["to"], 4);
     }
     app.decide(&directorio, RECOVER, "applied");
-    let recovered = app.observe()["observation"].clone();
+    let recovered = app.table()["observation"].clone();
     assert_eq!(recovered["spaces"], before["spaces"]);
     assert_eq!(recovered["available"], before["available"]);
     assert_eq!(recovered["resources"][2], 4);
@@ -3484,7 +3517,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     choose_row(&mut app, "manifesto:decline");
     choose_row(&mut app, "directorio:rally");
 
-    let unfunded = app.observe()["observation"].clone();
+    let unfunded = app.table()["observation"].clone();
     assert_eq!(unfunded["resources"], json!([8, 5, 0, 16]));
     super::space_reason::hover(
         &mut app,
@@ -3495,7 +3528,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     );
     let revision = app.revision();
     app.activate(&format!("space:{SPACE}"), revision);
-    let popover = app.observe()["table"]["popover"]["card"].clone();
+    let popover = app.table()["table"]["popover"]["card"].clone();
     assert_eq!(popover["rows"][0]["mark"], "unavailable");
     assert!(popover["rows"][0]["button"].is_null());
     app.capture("rally-unaffordable-recruitment");
@@ -3504,7 +3537,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     app.activate("option:back-to-choice", revision);
     app.capture("rally-uncommitted-back-to-choice");
     choose_row(&mut app, "transfer");
-    let transfer = app.observe()["table"]["transfer"].clone();
+    let transfer = app.table()["table"]["transfer"].clone();
     let header = transfer["parts"]
         .as_array()
         .unwrap()
@@ -3520,12 +3553,12 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     app.capture("rally-transfer-composer");
     app.choose("ask:0:1");
     app.choose("wait");
-    let waiting = app.observe();
+    let waiting = app.table();
     assert_eq!(waiting["table"]["transfer"]["state"]["pending"], true);
     assert_eq!(waiting["observation"]["resources"], unfunded["resources"]);
     app.capture("rally-uncommitted-pending-withdrawal");
     app.choose("back-to-choice");
-    assert!(app.observe()["observation"]["paid_rally"].is_null());
+    assert!(app.table()["observation"]["paid_rally"].is_null());
     choose_row(&mut app, "directorio:rally");
 
     let government = app.seat_agent(GOVERNMENT, "government");
@@ -3536,7 +3569,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     let (status, wake) = app.answered(&mut waiting);
     assert_eq!((status, &wake["status"]), (0, &json!("decision")), "{wake}");
     assert_eq!(wake["view"]["decision"]["faction"], "Government");
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     assert_eq!(pending["owner"], "Government");
     assert_eq!(pending["resources"], unfunded["resources"]);
     assert_eq!(pending["transfer"]["Authorizing"]["amount"], 1);
@@ -3548,7 +3581,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
         19,
         "Government may send two Resources to Directorio.",
     );
-    let public = app.observe();
+    let public = app.table();
     assert_eq!(public["observation"], pending);
     assert_eq!(
         public["table"]["proclamations"]["documents"][0]["author"],
@@ -3580,9 +3613,9 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     );
 
     app.decide(&directorio, "authorize:2", "refused");
-    assert_eq!(app.observe()["observation"], pending);
+    assert_eq!(app.table()["observation"], pending);
     app.decide(&government, "authorize:2", "applied");
-    let funded = app.observe();
+    let funded = app.table();
     assert_eq!(funded["observation"]["resources"], json!([6, 5, 2, 16]));
     let (status, stale) = app.ask(&[
         "choose",
@@ -3595,12 +3628,12 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
         (1, &json!("refused")),
         "{stale}"
     );
-    assert_eq!(app.observe()["observation"], funded["observation"]);
+    assert_eq!(app.table()["observation"], funded["observation"]);
     app.key("F3");
     let funded_at = app.revision();
     app.activate(&format!("space:{SPACE}"), funded_at);
     app.activate("popover:quantity:2", funded_at);
-    let opened = app.observe();
+    let opened = app.table();
     assert_eq!(
         opened["table"]["popover"]["card"]["rally"]["preview"]["resources"],
         json!([2, 1])
@@ -3610,12 +3643,12 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
 
     choose_row(&mut app, "transfer");
     let at = app.revision();
-    let selecting = app.observe()["observation"].clone();
+    let selecting = app.table()["observation"].clone();
     let before = app.save_bytes();
     app.activate("transfer:tab:government", at);
     app.activate("transfer:direction:give", at);
     app.type_amount("3");
-    let overspend = app.observe();
+    let overspend = app.table();
     assert!(
         overspend["table"]["transfer"]["state"]["refusal"]
             .as_str()
@@ -3627,10 +3660,10 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     app.capture("rally-outgoing-overspend-refused");
     app.choose("give:0:1");
 
-    let after_give = app.observe()["observation"].clone();
+    let after_give = app.table()["observation"].clone();
     choose_row(&mut app, "transfer");
     app.choose("ask:0:1");
-    let pending = app.observe();
+    let pending = app.table();
     assert_eq!(pending["observation"]["owner"], "Government");
     assert_eq!(pending["observation"]["effected"], true);
     assert_eq!(pending["table"]["transfer"]["state"]["pending"], true);
@@ -3638,7 +3671,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     let old_revision = app.revision();
     app.capture("rally-committed-pending-withdrawal");
     app.choose("paid-rally:withdraw");
-    let after_withdrawal = app.observe()["observation"].clone();
+    let after_withdrawal = app.table()["observation"].clone();
     assert_eq!(after_withdrawal["resources"], json!([7, 5, 1, 16]));
     assert_eq!(after_withdrawal["paid_rally"], after_give["paid_rally"]);
     assert!(after_withdrawal["transfer"].is_null());
@@ -3654,10 +3687,10 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
         "{stale}"
     );
     assert!(stale["error"].as_str().unwrap().contains("Stale"));
-    assert_eq!(app.observe()["observation"], after_withdrawal);
+    assert_eq!(app.table()["observation"], after_withdrawal);
 
     choose_row(&mut app, "remove");
-    assert_removal_map_agrees(&app.observe());
+    assert_removal_map_agrees(&app.table());
     let at = app.revision();
     app.activate(
         &format!("piece:{SPACE} Directorio Guerrilla Underground"),
@@ -3667,12 +3700,12 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     app.activate("popover:commit", at);
     let at = app.revision();
     app.activate(&format!("piece:{SPACE} Directorio Base Ordinary"), at);
-    let preview = app.observe();
+    let preview = app.table();
     assert!(popover_text(&preview).contains("Camagüey Province: Directorio Control → none"));
     app.capture("rally-removal-loses-control");
     app.activate("popover:commit", at);
     choose_row(&mut app, "done-removal");
-    let returned = app.observe();
+    let returned = app.table();
     assert_eq!(returned["observation"]["resources"], json!([7, 5, 1, 16]));
     assert_eq!(
         super::available_forces::drawn_count(&returned, "directorio-base"),
@@ -3690,7 +3723,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
         (1, &json!("refused")),
         "{refused}"
     );
-    assert_eq!(app.observe()["observation"], returned["observation"]);
+    assert_eq!(app.table()["observation"], returned["observation"]);
 
     let (status, reply) = app.ask(&["observe", &directorio]);
     assert_eq!(status, 0, "{reply}");
@@ -3716,7 +3749,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     );
     app.capture("rally-recomputed-after-base-removal");
     app.decide(&directorio, ONE, "applied");
-    let recruited = app.observe()["observation"].clone();
+    let recruited = app.table()["observation"].clone();
     assert_eq!(recruited["resources"], json!([7, 5, 0, 16]));
     assert_eq!(
         recruited["paid_rally"]["resolutions"],
@@ -3731,7 +3764,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     app.key(GOVERNMENT);
     app.decide(&directorio, "transfer", "applied");
     app.decide(&directorio, "ask:0:1", "applied");
-    let handoff = app.observe();
+    let handoff = app.table();
     let edition = &handoff["table"]["newspaper"]["open"]["report"];
     assert_eq!(edition["faction"], "Directorio");
     assert_eq!(edition["action"], "paid-rally");
@@ -3752,7 +3785,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     app.capture("rally-payment-and-request-edition");
     app.key("Escape");
     app.choose("decline");
-    let after_decline = app.observe()["observation"].clone();
+    let after_decline = app.table()["observation"].clone();
     assert_eq!(after_decline["resources"], recruited["resources"]);
     assert_eq!(after_decline["paid_rally"], recruited["paid_rally"]);
     app.quit();
@@ -3780,7 +3813,7 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
     choose_row(&mut app, "manifesto:decline");
     choose_row(&mut app, "manifesto:decline");
     choose_row(&mut app, "directorio:rally");
-    let opening = app.observe()["observation"].clone();
+    let opening = app.table()["observation"].clone();
     let checkpoint = app.save_bytes();
 
     for (first, second, held) in [(PROVINCE, CITY, false), (CITY, PROVINCE, true)] {
@@ -3796,7 +3829,7 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             app.activate("popover:quantity:1", at);
         }
         app.activate("popover:commit", at);
-        let middle = app.observe()["observation"].clone();
+        let middle = app.table()["observation"].clone();
         assert_eq!(middle["revision"], at + 1);
         assert_eq!(middle["resources"][2], 4);
         assert_eq!(middle["paid_rally"]["resolutions"][0]["space"], first);
@@ -3829,7 +3862,7 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             press(&mut app, "Enter", "popover:commit");
             None
         };
-        let two_paid = app.observe();
+        let two_paid = app.table();
         let paid = &two_paid["observation"];
         assert_eq!(paid["resources"][2], 3);
         assert_eq!(
@@ -3880,7 +3913,7 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             assert_eq!(seen["view"]["state"]["paid_rally"], paid["paid_rally"]);
             assert_eq!(seen["view"]["state"]["resources"][2], 3);
             app.decide(player, "paid-rally:finish", "applied");
-            let finished = app.observe();
+            let finished = app.table();
             let edition = &finished["table"]["newspaper"]["open"]["report"];
             assert_eq!(edition["faction"], "Directorio");
             assert_eq!(edition["complete"], true);
@@ -3903,7 +3936,7 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
                 json!([true, true, false, true])
             );
             // The held seat acted through its own client: observe the table it left.
-            let finished = app.observe();
+            let finished = app.table();
             assert_eq!(seat(&finished, "Directorio")["state"], "at-table");
             finished
         } else {
@@ -4050,7 +4083,7 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             "applied",
         );
     }
-    let exhausted = app.observe();
+    let exhausted = app.table();
     let view = &exhausted["observation"];
     assert_eq!(view["resources"][2], 0);
     assert_eq!(
@@ -4124,6 +4157,17 @@ const SYNDICATE_CARD_20: [&str; 8] = [
 
 fn twelve_card(view: &Value) -> &Value {
     &view["table"]["popover"]["card"]
+}
+
+/// The chosen mix's ON COMMIT items: its row's on-commit-result lines (spec #353).
+fn twelve_items(card: &Value) -> Vec<String> {
+    card["rows"][0]["lines"].as_array().map_or(vec![], |lines| {
+        lines
+            .iter()
+            .filter(|line| line[0] == "on-commit-result")
+            .map(|line| line[1].as_str().unwrap().to_owned())
+            .collect()
+    })
 }
 
 /// Map A's callouts (#303): each tied target carries "<space>   ·   <count>", the one
@@ -4307,7 +4351,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
             tab_to(app, control);
             press(app, "Enter", control);
         }
-        let seen = app.observe();
+        let seen = app.table();
         assert_eq!(
             twelve_card(&seen)["rows"][0]["choice"],
             format!("{at}:{mix}"),
@@ -4379,7 +4423,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
 
     // Pointer: an empty selection cannot commit; one of each previews the split.
     app.activate(HAVANA, at);
-    let empty = app.observe();
+    let empty = app.table();
     let card = twelve_card(&empty);
     assert_eq!(card["kind"], "the-twelve", "{card}");
     assert_eq!(card["twelve"]["quota"], 2);
@@ -4387,7 +4431,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     assert_eq!(card["twelve"]["selected"], 0);
     assert!(card["rows"][0]["choice"].is_null());
     app.activate("popover:commit", at);
-    let refused = app.observe();
+    let refused = app.table();
     assert_eq!(
         refused["table"]["notice"],
         "Select 2 Guerrillas to return: 0 of 2 selected."
@@ -4395,7 +4439,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     assert_eq!(refused["observation"], open["observation"]);
     app.activate(DIRECTORIO_PLUS, at);
     app.activate(SYNDICATE_PLUS, at);
-    let split = app.observe();
+    let split = app.table();
     // The refusal described the empty selection: a step puts its slip away, so the
     // complete selection is not shown beside "0 of 2 selected" (#301).
     assert_eq!(split["table"]["slip"]["shown"], false);
@@ -4412,7 +4456,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         "Havana: 1 Underground Syndicate Guerrilla returns to Available",
         "Records Event (R 2.3.4)",
     ];
-    assert_eq!(card["twelve"]["on_commit"], json!(split_items));
+    assert_eq!(twelve_items(card), split_items);
     assert_eq!(
         card["twelve"]["stays"],
         "1 of each stays here. Government keeps Control."
@@ -4527,7 +4571,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     assert_twelve_frame_drawn(&app, "the-twelve-havana-split", [left, top, right, bottom]);
     // The quota is full: no group can rise.
     app.activate(DIRECTORIO_PLUS, at);
-    let full = app.observe();
+    let full = app.table();
     assert_eq!(
         full["table"]["notice"],
         "2 of 2 already selected. Lower another group first."
@@ -4535,13 +4579,13 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     assert_eq!(twelve_card(&full)["twelve"]["selected"], 2);
     app.activate("popover:group:syndicate-underground:minus", at);
     app.activate(DIRECTORIO_PLUS, at);
-    let two = app.observe();
+    let two = app.table();
     assert_eq!(
         twelve_card(&two)["rows"][0]["choice"],
         format!("{at}:{TWO}")
     );
     assert_eq!(
-        twelve_card(&two)["twelve"]["on_commit"][0],
+        twelve_items(twelve_card(&two))[0],
         "Havana: 2 Underground Directorio Guerrillas return to Available"
     );
     assert_eq!(
@@ -4558,11 +4602,11 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     ] {
         app.activate(control, at);
     }
-    let two_syndicate = app.observe();
+    let two_syndicate = app.table();
     let card = twelve_card(&two_syndicate);
     assert_eq!(card["rows"][0]["choice"], format!("{at}:{TWO_SYNDICATE}"));
     assert_eq!(
-        card["twelve"]["on_commit"][0],
+        twelve_items(card)[0],
         "Havana: 2 Underground Syndicate Guerrillas return to Available"
     );
     assert_eq!(
@@ -4580,7 +4624,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     app.capture("the-twelve-havana-two-syndicate");
     // Back discards the selection and decides nothing.
     app.activate("popover:back", at);
-    let back = app.observe();
+    let back = app.table();
     assert!(back["table"]["popover"].is_null());
     assert_eq!(back["observation"], open["observation"]);
     assert_eq!(app.save_bytes(), opened);
@@ -4626,7 +4670,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         "the-twelve:remove:santiago:26july-active-1",
         "refused",
     );
-    assert_eq!(app.observe()["observation"], open["observation"]);
+    assert_eq!(app.table()["observation"], open["observation"]);
     assert_eq!(app.save_bytes(), opened);
     let back = app.revision();
     app.activate("seat:26july:take-back", back);
@@ -4635,7 +4679,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     // changed to two Directorio, and Remove commits that selection without Back.
     tab_to(&mut app, HAVANA);
     press(&mut app, "Enter", HAVANA);
-    assert_eq!(twelve_card(&app.observe())["twelve"]["selected"], 0);
+    assert_eq!(twelve_card(&app.table())["twelve"]["selected"], 0);
     keyed(&mut app, at, &[DIRECTORIO_PLUS, SYNDICATE_PLUS], SPLIT);
     keyed(
         &mut app,
@@ -4772,13 +4816,13 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     app.activate(DIRECTORIO_PLUS, at);
     app.activate(SYNDICATE_PLUS, at);
     assert_eq!(
-        twelve_card(&app.observe())["rows"][0]["choice"],
+        twelve_card(&app.table())["rows"][0]["choice"],
         format!("{at}:{SPLIT}")
     );
     app.activate(SYNDICATE_MINUS, at);
     app.activate(DIRECTORIO_PLUS, at);
     assert_eq!(
-        twelve_card(&app.observe())["rows"][0]["choice"],
+        twelve_card(&app.table())["rows"][0]["choice"],
         format!("{at}:{TWO}")
     );
     app.activate("popover:commit", at);
@@ -4866,7 +4910,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     app.activate("space:santiago", at);
     app.activate("popover:group:26july-active:plus", at);
     app.activate("popover:group:26july-active:plus", at);
-    let chosen = app.observe();
+    let chosen = app.table();
     assert_eq!(
         twelve_card(&chosen)["rows"][0]["choice"],
         format!("{at}:{OBSOLETE}")
@@ -4889,13 +4933,11 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     );
     assert_eq!(card["twelve"]["stays"], "2 26July Underground stay here.");
     assert!(
-        card["twelve"]["on_commit"]
-            .as_array()
-            .unwrap()
+        twelve_items(card)
             .iter()
             .any(|i| i == "Santiago de Cuba: 26July Control → Government Control"),
-        "{}",
-        card["twelve"]["on_commit"]
+        "{:?}",
+        twelve_items(card)
     );
     let order = [
         "twelve-title",
@@ -4917,7 +4959,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
 
     // 26July returns one of its own Santiago Guerrillas (R 1.4.1).
     choose_row(&mut app, "remove");
-    let mode = app.observe();
+    let mode = app.table();
     // Removal mode holds the panel: no map line, and no map choice to commit.
     let parts = mode["table"]["choice_parts"].as_array().unwrap();
     assert!(!parts.iter().any(|p| p["part"] == "twelve-map-line"));
@@ -4927,7 +4969,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     );
     let revision = app.revision();
     app.activate(&format!("piece:{}", piece("santiago:active")), revision);
-    let preview = app.observe();
+    let preview = app.table();
     let text = popover_text(&preview);
     for fact in [
         "This is not the Event's return, which is still owed.",
@@ -5025,7 +5067,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     // A request goes to its giver; only the giver answers, at the current revision.
     app.decide(&player, "transfer", "applied");
     app.decide(&player, "ask:0:2", "applied");
-    let asked = app.observe();
+    let asked = app.table();
     assert_eq!(asked["observation"]["owner"], "Government");
     let (_, giver) = app.ask(&["observe", &government]);
     assert_eq!(giver["view"]["decision"]["yours"], true);
@@ -5041,7 +5083,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
         "{refused}"
     );
     app.decide(&government, "decline", "applied");
-    let declined = app.observe();
+    let declined = app.table();
     assert_eq!(declined["observation"]["owner"], "M26");
     assert_eq!(
         declined["observation"]["resources"],
@@ -5051,7 +5093,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     // A request pending across a restart returns to its giver, answered once.
     app.decide(&player, "transfer", "applied");
     app.decide(&player, "ask:3:2", "applied");
-    let pending = app.observe();
+    let pending = app.table();
     assert_eq!(pending["observation"]["owner"], "Syndicate");
     app.capture("the-twelve-side-syndicate-giver");
     let saved = app.save_bytes();
@@ -5061,7 +5103,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     assert_eq!(app.save_bytes(), saved);
     let asked_at = app.revision();
     app.choose("authorize:2");
-    let funded = app.observe();
+    let funded = app.table();
     assert_eq!(funded["observation"]["owner"], "M26");
     let before = &refreshed["observation"]["resources"];
     let after = &funded["observation"]["resources"];
@@ -5076,7 +5118,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
 
     // The human 26July's transfer modal names the Event it executes; Cancel moves nothing.
     choose_row(&mut app, "transfer");
-    let selecting = app.observe();
+    let selecting = app.table();
     let note = selecting["table"]["transfer"]["parts"]
         .as_array()
         .unwrap()
@@ -5088,7 +5130,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     app.capture("the-twelve-side-transfer-modal");
     app.choose("back");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         funded["observation"]["resources"]
     );
 
@@ -5098,7 +5140,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     app.activate("popover:group:directorio-underground:plus", at);
     app.activate("popover:group:syndicate-underground:plus", at);
     assert_eq!(
-        twelve_card(&app.observe())["rows"][0]["choice"],
+        twelve_card(&app.table())["rows"][0]["choice"],
         format!("{at}:{SPLIT}")
     );
     app.activate("popover:commit", at);

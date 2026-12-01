@@ -49,7 +49,7 @@ One change of the game state that the action on the table has already committed,
 _Avoid_: Record, record line
 
 **On-commit result**:
-One change of the game state that committing the offered choice will make, listed under ON COMMIT before anything is committed. An option's preview holds its on-commit results and its rule notes.
+One change of the game state that committing the offered choice will make, listed under ON COMMIT before that commit is made, beside any done results of the action under way. An option's preview holds its on-commit results, whole and in order, and its rule notes.
 _Avoid_: Preview line, pending result, outcome line
 
 **Rule note**:

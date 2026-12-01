@@ -23,13 +23,15 @@ Map A places the popover below the selected space with both callouts in view. At
 
 ## Result list (#362)
 
-The frame "Havana A · ON COMMIT (#362)", beside Map A in `the-twelve.figcraft` and exported as [`havana-on-commit.png`](havana-on-commit.png) at 1.5×, draws Havana A's result as D · Ruled headings ([HIGHLIGHTS.md](../HIGHLIGHTS.md#result-lists-d--ruled-headings-362)). It was edited in FigCraft CLI 0.18.1 (`storytold/figcraft@a66bb68f`, the build installed on 2026-11-27), not by `design.jsonl`, which still reproduces Map A and Havana A:
+The frame "Havana A · ON COMMIT (#362)", beside Map A in `the-twelve.figcraft` and exported as [`havana-on-commit.png`](havana-on-commit.png) at 1.5×, draws Havana A's result as D · Ruled headings ([HIGHLIGHTS.md](../HIGHLIGHTS.md#result-lists-d--ruled-headings-362)). It was edited in FigCraft CLI 0.18.1, the build installed on 2026-11-27 from a clean checkout of `storytold/figcraft@a66bb68f` (reflog and timestamp evidence, not a recorded build), not by `design.jsonl`, which still reproduces Map A and Havana A:
 
 - "ON COMMIT" stands where IF YOU REMOVE stood (431). The rules authority's items for the mix (`Preview.on_commit`: each returned group, any change of Control or standing, the box the Event records) follow from 454, each in Lato 16 ink 53 units in, 405 wide, on 20-unit lines, 4 apart, with a 16-unit clock mark 29 in and 2 below its top, beside 26July's dashed rule, 2 wide at 21 (one dash every 6 units).
 - What stays is a rule note 6 below the list, Lato Italic 16 in `ink-secondary`: the remainder, and who keeps Control when it does not change.
 - Back and Remove stand 13 below the note. Until the selection is complete the card shows no list, only "Select N more to see the result." at 454.
 
 `native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate` compares the drawn list, Remove and the card with the frame within 2 pixels.
+
+The final review of spec #353 broke the two returned groups' items as the runtime breaks them, "… returns / to Available" (G4), with FigCraft CLI 0.18.1, the build installed on 2026-11-27 from a clean checkout of `storytold/figcraft@a66bb68f` (reflog and timestamp evidence, not a recorded build). The source was saved under the main checkout's `art/`, moved here and reopened from here; `havana-on-commit.png` re-exported `cmp`-equal. No part moved, so the layout comparison is unchanged.
 
 ## Reproduce the figures
 

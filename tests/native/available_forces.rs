@@ -129,7 +129,7 @@ fn native_available_forces_ledger_matches_layout_and_follows_a_removal() {
     app.choose("remove");
     app.remove("sierra-maestra:base", 1);
     app.choose("done-removal");
-    let removed = app.observe();
+    let removed = app.table();
     let mut expected = prepared();
     expected[4].2 = 4;
     assert_eq!(ledger(&removed), expected);
@@ -291,6 +291,7 @@ pub(super) fn unlaunched(prefix: &str, issue: &str) -> NativeRun {
             save: root.join("task.json"),
             root,
             step: 0,
+            settled: None,
         },
         _socket: socket,
     };
@@ -300,7 +301,7 @@ pub(super) fn unlaunched(prefix: &str, issue: &str) -> NativeRun {
 
 /// Tab until `name` has focus, then waits out the shared dwell.
 pub(super) fn focus(app: &mut Native, name: &str) -> Value {
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     let mut focus = Value::Null;
     for _ in 0..30 {
         app.request(json!({"op":"key","revision":revision,"key":"Tab"}), true);
@@ -314,7 +315,7 @@ pub(super) fn focus(app: &mut Native, name: &str) -> Value {
     }
     assert_eq!(focus, name);
     app.request(json!({"op":"settle"}), true);
-    app.observe()
+    app.table()
 }
 
 #[test]

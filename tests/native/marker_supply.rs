@@ -118,15 +118,15 @@ fn native_marker_supply_matches_layout_and_follows_each_terror() {
     app.choose("transfer");
     app.choose("ask:2:2");
     app.choose("authorize:2");
-    let funded = app.observe();
+    let funded = app.table();
     assert_eq!(number(&funded), ("20".into(), 20));
     let mut expected = 20;
     for space in ["santiago", "oriente"] {
-        let view = app.observe();
+        let view = app.table();
         let revision = view["observation"]["revision"].as_u64().unwrap();
         // The space's popover pins the Terror's preview: it changes nothing.
         app.activate(&format!("space:{space}"), revision);
-        let pinned = app.observe();
+        let pinned = app.table();
         assert_eq!(pinned["table"]["popover"]["pinned"], true, "{pinned}");
         assert_eq!(pinned["observation"], view["observation"]);
         assert_eq!(number(&pinned), (expected.to_string(), expected));
@@ -141,7 +141,7 @@ fn native_marker_supply_matches_layout_and_follows_each_terror() {
         app.activate("popover:commit", revision);
         // R 3.3.4: the Terror marker comes from the shared supply.
         expected -= 1;
-        let after = app.observe();
+        let after = app.table();
         assert_eq!(
             after["observation"]["marker_supply"],
             json!({"available": expected, "terror_on_map": 20 - expected, "sabotage_on_map": 0})
@@ -162,7 +162,7 @@ fn native_terror_leaves_the_supply_after_commit_and_reopens_settled() {
     for action in ["terror", "transfer", "ask:2:2", "authorize:2"] {
         app.choose(action);
     }
-    let before = app.observe();
+    let before = app.table();
     let revision = before["observation"]["revision"].as_u64().unwrap();
     let save = std::fs::read(&app.save).unwrap();
     std::fs::write(app.root.join("before-santiago.json"), &save).unwrap();
@@ -196,7 +196,7 @@ fn native_terror_leaves_the_supply_after_commit_and_reopens_settled() {
     };
 
     app.activate("space:santiago", revision);
-    let preview = app.observe();
+    let preview = app.table();
     assert_eq!(preview["observation"], before["observation"]);
     assert_eq!(std::fs::read(&app.save).unwrap(), save);
     assert_eq!(number(&preview), ("20".into(), 20));
@@ -306,7 +306,7 @@ fn native_terror_leaves_the_supply_after_commit_and_reopens_settled() {
     app.capture("4-santiago-approaching");
 
     app.request(json!({"op":"settle"}), true);
-    let arrived = app.observe();
+    let arrived = app.table();
     assert_eq!(arrived["table"]["marker_travel"], json!([]));
     assert_eq!(arrived["table"]["piece_flips"], json!([]));
     assert_eq!(arrived["observation"], committed["observation"]);
@@ -322,7 +322,7 @@ fn native_terror_leaves_the_supply_after_commit_and_reopens_settled() {
     app.capture("5-santiago-arrived");
 
     app.choose("terror:oriente");
-    let second = app.observe();
+    let second = app.table();
     let oriente = rule_space(&second, "oriente");
     assert_eq!(oriente["terror"], 1);
     assert_eq!(oriente["support"], -2);
@@ -461,11 +461,11 @@ fn native_marker_supply_tag_opens_on_hover_and_focus_and_follows_a_terror() {
     app.choose("transfer");
     app.choose("ask:2:2");
     app.choose("authorize:2");
-    let view = app.observe();
+    let view = app.table();
     let revision = view["observation"]["revision"].as_u64().unwrap();
     app.activate("space:santiago", revision);
     app.activate("popover:commit", revision);
-    let after = app.observe();
+    let after = app.table();
     assert_eq!(
         after["observation"]["marker_supply"],
         json!({"available": 19, "terror_on_map": 1, "sabotage_on_map": 0})

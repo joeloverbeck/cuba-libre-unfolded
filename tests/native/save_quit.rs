@@ -81,13 +81,13 @@ fn plate(view: &Value) -> [f64; 4] {
 
 /// Tab until Save · quit has focus, then waits out the shared dwell.
 fn focus_save_quit(app: &mut Native) -> Value {
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     for _ in 0..40 {
         app.request(json!({"op":"key","revision":revision,"key":"Tab"}), true);
         // A stop whose tag focus opens holds the table until its dwell is out.
         let settled = app.request(json!({"op":"settle"}), true);
         if settled["table"]["choice"]["focus"] == "quit" {
-            return app.observe();
+            return app.table();
         }
     }
     panic!("Tab never reached Save · quit");
@@ -101,7 +101,7 @@ pub(super) fn save_quit_and_resume(app: &mut Native, by_enter: bool) -> Value {
         event::{PollFd, PollFlags, Timespec, poll},
         fs::inotify::{self, CreateFlags, WatchFlags},
     };
-    let before = app.observe();
+    let before = app.table();
     let revision = before["observation"]["revision"].as_u64().unwrap();
     let saved = std::fs::read(&app.save).unwrap();
     let request = if by_enter {
@@ -191,7 +191,7 @@ fn native_save_quit_and_the_notice_slip_match_layout_and_resume_the_save() {
     // for word, as a refusal, above the plate with their right edges aligned.
     app.activate("option:rally", 0);
     app.activate("choice-commit", 0);
-    let refused = app.observe();
+    let refused = app.table();
     assert_eq!(refused["observation"]["revision"], 0);
     let notice = refused["table"]["notice"].as_str().unwrap().to_owned();
     assert!(notice.contains("not in this task"), "{notice}");
@@ -228,7 +228,7 @@ fn native_save_quit_and_the_notice_slip_match_layout_and_resume_the_save() {
 
     // A click on the slip dismisses it; the seat still reads the notice.
     app.activate("notice-slip", 0);
-    let dismissed = app.observe();
+    let dismissed = app.table();
     assert_eq!(dismissed["table"]["slip"]["shown"], false);
     assert_eq!(dismissed["table"]["notice"], notice.as_str());
     corner(&mut app, "dismissed");
@@ -236,9 +236,9 @@ fn native_save_quit_and_the_notice_slip_match_layout_and_resume_the_save() {
     // The next refusal shows again; then 26July commits Terror, whose notice the seat
     // reads while no slip is drawn: its result is on the table.
     app.activate("choice-commit", 0);
-    assert_eq!(app.observe()["table"]["slip"]["shown"], true);
+    assert_eq!(app.table()["table"]["slip"]["shown"], true);
     app.choose("terror");
-    let committed = app.observe();
+    let committed = app.table();
     assert_eq!(committed["observation"]["revision"], 1);
     let success = committed["table"]["notice"].as_str().unwrap();
     assert!(!success.is_empty() && success != notice, "{success}");
@@ -289,7 +289,6 @@ fn native_save_quit_and_the_notice_slip_match_layout_and_resume_the_save() {
 
     // A click ends it once the die has landed; the roll is resumed, not rolled again.
     app.choose("kidnap:roll");
-    app.request(json!({"op":"settle"}), true);
     let landed = save_quit_and_resume(&mut app, false);
     assert!(
         landed["observation"]["kidnap"]["die"].is_u64(),
@@ -313,7 +312,7 @@ fn native_save_quit_and_the_notice_slip_match_layout_and_resume_the_save() {
     app.choose("transfer");
     app.choose("ask:3:1");
     app.choose("wait");
-    let asked = app.observe();
+    let asked = app.table();
     assert_eq!(
         asked["observation"]["transfer"]["Authorizing"]["waited"],
         true

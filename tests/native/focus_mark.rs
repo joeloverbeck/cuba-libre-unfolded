@@ -65,7 +65,7 @@ fn assert_line(app: &Native, view: &Value, capture: &str) {
 
 /// Only `control` carries the mark, and the capture shows it there.
 pub(super) fn assert_marked(app: &mut Native, control: &str, capture: &str) -> Value {
-    let view = app.request(json!({"op":"settle"}), true);
+    let view = app.settled_table();
     assert_eq!(
         marks(&view),
         [(control.to_owned(), "full".to_owned())],
@@ -78,7 +78,7 @@ pub(super) fn assert_marked(app: &mut Native, control: &str, capture: &str) -> V
 
 /// Nothing carries the mark.
 fn assert_unmarked(app: &mut Native, when: &str) {
-    assert_eq!(marks(&app.observe()), [], "{when}");
+    assert_eq!(marks(&app.table()), [], "{when}");
 }
 
 /// Whether the control of this name carries the mark while it is a stop: not a space, a
@@ -102,7 +102,7 @@ fn focus_of(view: &Value) -> String {
 
 /// The current match revision.
 fn revision(app: &mut Native) -> u64 {
-    app.observe()["observation"]["revision"].as_u64().unwrap()
+    app.table()["observation"]["revision"].as_u64().unwrap()
 }
 
 /// Presses Tab round every stop, and compares the mark with each.
@@ -272,7 +272,7 @@ fn native_focus_mark_is_on_what_enter_presses() {
 
     // The modal: the primary at rest, while blocked and while it can commit.
     app.choose("transfer");
-    let at = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let at = app.table()["observation"]["revision"].as_u64().unwrap();
     assert_marked(app, "transfer:primary", "modal-opened");
     let order = assert_round(app, "modal");
     assert_eq!(order.len(), 11, "{order:?}");
@@ -339,14 +339,14 @@ fn native_focus_mark_is_on_a_pending_request_and_the_card_advance() {
     rally::choose_rally_option(app, "transfer");
     app.choose("ask:3:2");
     app.choose("wait");
-    let at = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let at = app.table()["observation"]["revision"].as_u64().unwrap();
     let open = format!("{at}:reopen");
     map_keys::tab_to(app, &open);
     assert_marked(app, &open, "pending-open");
     map_keys::press(app, "Enter", &open);
     app.choose("authorize:2");
     rally::choose_rally_option(app, "resolve-shaded");
-    let at = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let at = app.table()["observation"]["revision"].as_u64().unwrap();
     let advance = format!("{at}:advance-card");
     map_keys::tab_to(app, &advance);
     assert_marked(app, &advance, "advance-card");

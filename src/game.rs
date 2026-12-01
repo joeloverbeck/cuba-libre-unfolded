@@ -934,6 +934,10 @@ pub struct Observation {
     pub effected: bool,
     /// The balance before and after a recorded Pass on this card (R 2.3.3, 1.8).
     pub recorded_resources: Vec<ResourceChange>,
+    /// The standings those recorded Passes changed through their Resources, such as
+    /// Syndicate's margin (R 7.2): what each Pass's ON COMMIT list promised.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recorded_standings: Vec<StandingChange>,
     /// Each space where 26July's Terror resolved, in the order resolved (#171), at the
     /// fixed per-space cost [`TERROR_COST`] it paid (R 3.3.4).
     pub resolved: Vec<Resolved>,
@@ -1734,7 +1738,7 @@ impl Game {
                 ActionChoice::Open => "1st Eligible: choose an action",
                 ActionChoice::Pass => "Passed: +1 Resource, stays Eligible",
                 ActionChoice::Terror if self.m26_action_ended && self.kidnap.is_some() => {
-                    "Terror ended: Operation with Special Activity recorded"
+                    "Terror ended: Operation + Special Activity recorded"
                 }
                 ActionChoice::Terror if self.m26_action_ended => {
                     "Terror ended: Operation Only recorded"
@@ -1773,6 +1777,7 @@ impl Game {
                 !after_card_18 && self.effect
             },
             recorded_resources: self.recorded_resources(),
+            recorded_standings: self.recorded_standings(),
             resolved: self
                 .terror_resolved
                 .iter()
@@ -1877,6 +1882,31 @@ impl Game {
                 format!("26July cannot pay {cost}")
             },
         )
+    }
+    /// The standings the recorded Passes changed: each faction's standing with the
+    /// recorded balances as they were before, against now (R 7.2).
+    fn recorded_standings(&self) -> Vec<StandingChange> {
+        let recorded = self.recorded_resources();
+        if recorded.is_empty() {
+            return vec![];
+        }
+        let mut before = self.clone();
+        for change in &recorded {
+            before.resources[change.faction.index()] = change.from;
+        }
+        before
+            .standings()
+            .into_iter()
+            .zip(self.standings())
+            .filter(|(was, is)| (was.score, was.margin) != (is.score, is.margin))
+            .map(|(was, is)| StandingChange {
+                faction: was.faction,
+                score_from: was.score,
+                score_to: is.score,
+                margin_from: was.margin,
+                margin_to: is.margin,
+            })
+            .collect()
     }
     /// Balance changes from Passes recorded on the current card, in play order.
     fn recorded_resources(&self) -> Vec<ResourceChange> {
@@ -2045,10 +2075,10 @@ impl Game {
             // Opening The Twelve's Event changes nothing: its mixes preview each return.
             "event:shaded" if self.current_card == 20 => return None,
             _ if the_twelve::resolves(action) => &[action],
-            "event:shaded" => &[action, "resolve-shaded"],
-            "pass" | "government:pass" | "syndicate:pass" | "end-terror" | "resolve-shaded" => {
-                &[action]
-            }
+            // Choosing card 17's shaded Event only opens it: Resolve shaded Event
+            // is the commit that flips and ends the card (OPS-4 resume, item 1).
+            "pass" | "government:pass" | "syndicate:pass" | "end-terror" | "resolve-shaded"
+            | "event:shaded" => &[action],
             _ if action.starts_with("terror:")
                 || (action.starts_with("rally:")
                     && matches!(self.event, Some(EventProgress::Rally(_))))
@@ -2210,7 +2240,9 @@ impl Game {
             } else if matches!(action, "event:shaded" | "resolve-shaded") {
                 // 26July's box and Eligibility were recorded when its action ended;
                 // the Event changes neither. The match keeps no box for Directorio,
-                // so the preview states none.
+                // so the preview states none. A commit that completes the Event ends
+                // card 17: the Eligibility adjusted for card 18 (R 2.3.7).
+                preview.next_card = after.eligibility().next_card;
                 preview.next = after.next();
             }
         } else if self.current_card == 18 && Self::assault_payment_space(action).is_some() {
@@ -2463,7 +2495,7 @@ impl Game {
                 reason: SANTIAGO_OWED.into(),
             });
         }
-        notes.push(format!("End Terror then records Operation with Special Activity: Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\""));
+        notes.push(format!("End Terror then records Operation + Special Activity: Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\""));
         if !self.effect {
             notes.push("The roll is the first effect: going back to the action choice ends (local policy, #58).".into());
             preview.unavailable.push(Unavailable {
@@ -3480,7 +3512,7 @@ impl Game {
             if self.owes_santiago() {
                 SANTIAGO_OWED
             } else if self.kidnap.is_some() {
-                "Ends 26July's Terror and records Operation with Special Activity (R 2.3.4)."
+                "Ends 26July's Terror and records Operation + Special Activity (R 2.3.4)."
             } else {
                 "Ends 26July's Terror and records Operation Only (R 2.3.4)."
             },

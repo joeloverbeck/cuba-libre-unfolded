@@ -34,7 +34,7 @@ fn native_havana_numeric_request_and_public_bargain() {
     app.capture("owner-start");
 
     ask_for_two(&mut app);
-    let numeric = app.observe()["observation"].clone();
+    let numeric = app.table()["observation"].clone();
     let revision = app.revision();
     assert_eq!(numeric["owner"], "M26");
     assert_eq!(numeric["transfer"]["Authorizing"]["amount"], 2);
@@ -44,9 +44,9 @@ fn native_havana_numeric_request_and_public_bargain() {
     let quiet = all_views(&mut app, "numeric", &json!([]), START, "Closed");
     let m26 = app.seat_agent(M26, "26july");
     app.decide(&m26, "authorize:2", "applied");
-    let funded = app.observe()["observation"].clone();
+    let funded = app.table()["observation"].clone();
     commit_payment(&mut app, None);
-    let paid = app.observe()["observation"].clone();
+    let paid = app.table()["observation"].clone();
     let silent_report = finish_and_read_report(&mut app, &m26, "silent-construct");
     assert_eq!(
         silent_report["articles"][0]["title"],
@@ -74,7 +74,7 @@ fn native_havana_numeric_request_and_public_bargain() {
     let _directorio = app.seat_agent(DIRECTORIO, "directorio");
     app.key("KeyP");
     app.activate("proclamation:author:syndicate", revision);
-    type_text(&app, revision, OFFER);
+    type_text(&mut app, revision, OFFER);
     app.capture("own-explanation-in-composer");
     app.activate("proclamation:publish", revision);
     app.key(DIRECTORIO);
@@ -94,7 +94,7 @@ fn native_havana_numeric_request_and_public_bargain() {
             assert_eq!(bare[facts], with_words[facts], "{facts}");
         }
     }
-    assert_eq!(app.observe()["observation"], numeric);
+    assert_eq!(app.table()["observation"], numeric);
 
     let before_answer = app.save_bytes();
     let m26 = app.seat_agent(M26, "26july");
@@ -109,7 +109,7 @@ fn native_havana_numeric_request_and_public_bargain() {
     let refused_report = refused["results"].as_array().unwrap().last().unwrap();
     assert_eq!(refused_report["articles"][0]["title"], "No Resources moved");
     assert_eq!(refused_report["articles"].as_array().unwrap().len(), 1);
-    let blocked = app.observe()["observation"].clone();
+    let blocked = app.table()["observation"].clone();
     assert_eq!(blocked["construct_funding"]["shortfall"], 2);
     for action in ["construct:havana:open", "end-construct"] {
         let choice = blocked["choices"]
@@ -145,18 +145,18 @@ fn native_havana_numeric_request_and_public_bargain() {
 
     let m26 = app.seat_agent(M26, "26july");
     app.decide(&m26, "authorize:2", "applied");
-    assert_eq!(app.observe()["observation"], funded);
+    assert_eq!(app.table()["observation"], funded);
     app.key(M26);
     all_views(&mut app, "authorized", &documents, FUNDED, "Closed");
     app.capture("authorized-but-casino-still-closed");
     commit_payment(&mut app, Some("havana-payment-preview"));
-    assert_eq!(app.observe()["observation"], paid);
+    assert_eq!(app.table()["observation"], paid);
     all_views(&mut app, "paid", &documents, PAID, "Open");
     app.capture("casino-open-after-separate-payment");
     let m26 = app.seat_agent(M26, "26july");
     let committed = finish_and_read_report(&mut app, &m26, "bargain-funded");
     assert_eq!(committed, silent_report);
-    let before_quit = app.observe();
+    let before_quit = app.table();
     let resumed = super::save_quit::save_quit_and_resume(&mut app, false);
     assert_eq!(
         resumed["table"]["proclamations"],
@@ -180,15 +180,15 @@ fn native_havana_draft_resumes_after_consecutive_proclamations() {
     let mut quiet = app.player("quiet-government", &["wait", &government]);
     app.until_waiting("Government");
 
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     let revision = app.revision();
     app.key("KeyP");
     assert_eq!(
-        app.observe()["table"]["proclamation_composer"]["author"],
+        app.table()["table"]["proclamation_composer"]["author"],
         "Syndicate"
     );
     const DRAFT: &str = "Havana needs two.";
-    type_text(&app, revision, DRAFT);
+    type_text(&mut app, revision, DRAFT);
     // The short line ends above and to the left of the field's center. Drag
     // from that blank area to the leading edge of the line to select all its words.
     app.request(
@@ -214,7 +214,7 @@ fn native_havana_draft_resumes_after_consecutive_proclamations() {
     app.capture("first-proclamation-interrupts-draft");
 
     app.activate("proclamation:next", revision);
-    let second = app.observe();
+    let second = app.table();
     assert_eq!(second["observation"], pending);
     assert_eq!(second["table"]["proclamations"]["open"], 2);
     assert_eq!(
@@ -231,7 +231,7 @@ fn native_havana_draft_resumes_after_consecutive_proclamations() {
     // Reclaiming a seat invalidates its queued authorization. The new controller
     // has the same decision but can submit it only under its own identity.
     app.key(M26);
-    assert_eq!(seat(&app.observe(), "M26")["holds_choice"], false);
+    assert_eq!(seat(&app.table(), "M26")["holds_choice"], false);
     let (_, ended) = app.ask(&["observe", &m26]);
     assert_eq!(ended["status"], "closed");
     let replacement = app.seat_agent(M26, "26july");
@@ -242,7 +242,7 @@ fn native_havana_draft_resumes_after_consecutive_proclamations() {
     assert_eq!(restored["table"]["proclamation_composer"]["draft"], DRAFT);
     assert_eq!(restored["table"]["proclamation_composer"]["focus"], FIELD);
     app.capture("restored-syndicate-draft");
-    type_text(&app, revision, "Y");
+    type_text(&mut app, revision, "Y");
     assert_eq!(
         app.observe()["table"]["proclamation_composer"]["draft"],
         "Y"
@@ -263,7 +263,7 @@ fn native_havana_draft_resumes_after_consecutive_proclamations() {
     assert_eq!(funded["observation"]["resources"], json!(FUNDED));
     assert_eq!(seat(&funded, "M26")["holds_choice"], false);
     app.decide(&replacement, "authorize:2", "refused");
-    assert_eq!(app.observe()["observation"], funded["observation"]);
+    assert_eq!(app.table()["observation"], funded["observation"]);
     app.key(GOVERNMENT);
     let (_, closed) = app.answered(&mut quiet);
     assert_eq!(closed["status"], "closed");
@@ -331,7 +331,7 @@ fn assert_client_position(
 fn commit_payment(app: &mut Native, capture: Option<&str>) {
     let revision = app.revision();
     app.press_by_keyboard("space:havana");
-    let popup = app.observe();
+    let popup = app.table();
     let row = &popup["table"]["popover"]["card"]["rows"][0];
     assert!(row["button"].as_str().unwrap().contains("Pay 5"), "{row}");
     if let Some(name) = capture {

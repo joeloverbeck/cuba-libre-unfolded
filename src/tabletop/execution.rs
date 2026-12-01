@@ -27,7 +27,7 @@ use super::choice::{self, Part, fig as acb, rect, rs, rx, ry, style};
 use super::emblems::{self, Naming, Prose};
 use super::lettering::{Column, Italic};
 use super::palette::{INK, PAPER, PRIMARY, QUIET};
-use super::results::LineKind;
+use super::results::{LineKind, OnCommit};
 use super::*;
 use crate::{ActionChoice, Choice, Observation, Preview, SequenceBox, Transfer, resources};
 use bevy::text::{Justify, LetterSpacing};
@@ -205,7 +205,7 @@ pub(super) fn column(view: &Observation) -> choice::PanelText {
         lists: vec![],
         bottom: Some(top + height),
     };
-    text.list(LineKind::DoneResult, done(view));
+    text.done(done(view));
     text
 }
 
@@ -379,7 +379,7 @@ pub(super) fn steps(view: &Observation) -> Vec<Step> {
                         note("withdraws the request")
                     }
                     Some(c) if c.supported => match c.preview.as_ref().and_then(|p| p.records) {
-                        Some(record) => note(&format!("records {}", record.name())),
+                        Some(record) => note(&format!("records {}", record.term())),
                         None => note("ends the Operation"),
                     },
                     _ if owed.is_some() => {
@@ -550,7 +550,7 @@ pub(super) fn commit(view: &Observation, pinned: Option<&str>, ui: &Interface) -
                 StepId::Remove => "Remove own pieces · removal mode".into(),
                 StepId::EndTerror => match c.preview.as_ref().and_then(|p| p.records) {
                     Some(SequenceBox::OperationWithSpecialActivity) => {
-                        "End Terror · Operation with Special Activity".into()
+                        "End Terror · Operation + Special Activity".into()
                     }
                     Some(record) => format!("End Terror · records {}", record.name()),
                     None => "End Terror".into(),
@@ -1203,7 +1203,7 @@ impl Ended {
         notes: Vec<(String, String)>,
     ) -> Self {
         let mut column = choice::PanelText::uninstructed();
-        column.list(LineKind::DoneResult, done);
+        column.done(done);
         column.notes_in(ENDED_NOTE, notes);
         Self {
             heading: heading.into(),
@@ -1253,6 +1253,12 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         let mut notes = vec![];
         if rally.resolutions.is_empty() {
             notes.push(note("none-paid", "No spaces paid."));
+        }
+        // A paid space whose Rally moved nothing (OPS-4 resume, item 7).
+        for step in &rally.resolutions {
+            if let Some(words) = step.paid_note(space_name(view, &step.space)) {
+                notes.push(note(&format!("rally-none:{}", step.space), words));
+            }
         }
         notes.push(note(
             "left",
@@ -1330,6 +1336,19 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                     r.item().text,
                 )
             })
+            // The standing the Pass changed through its Resources, as its ON COMMIT
+            // list said (the final review's W4).
+            .chain(
+                view.recorded_standings
+                    .iter()
+                    .filter(|s| s.faction == Faction::Syndicate)
+                    .map(|s| {
+                        (
+                            format!("standing-record:{}", s.faction.slug()),
+                            s.item().text,
+                        )
+                    }),
+            )
             .chain(
                 e.syndicate_box
                     .map(|record| ("box-record".to_owned(), record.recorded().text)),
@@ -1383,14 +1402,23 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                         "No qualifying Base spaces. No Rally effect (R 5.1.3).",
                     ));
                 }
+                // A space where the free Rally changed nothing is a rule note (W3).
+                for step in &rally.resolutions {
+                    if let Some(words) =
+                        step.free_note(space_name(view, &step.space), rally.beneficiary)
+                    {
+                        notes.push(note(&format!("rally-none:{}", step.space), words));
+                    }
+                }
                 rally
                     .resolutions
                     .iter()
-                    .map(|step| {
-                        (
+                    .filter_map(|step| {
+                        Some((
                             format!("rally-record:{}", step.space),
-                            step.free_done(space_name(view, &step.space)).text,
-                        )
+                            step.free_done(space_name(view, &step.space), rally.beneficiary)?
+                                .text,
+                        ))
                     })
                     .collect()
             }
@@ -1582,17 +1610,20 @@ fn reason(explanation: &str) -> String {
     }
 }
 
-/// A preview's entries in D · Ruled headings (spec #353): the ON COMMIT list of the
-/// authority's items (`Preview::on_commit`), then the rule notes under their labels:
+/// A previewed choice's entries in D · Ruled headings (spec #353): the commit's ON
+/// COMMIT list ([`OnCommit`]), then the rule notes under their labels:
 /// the Kidnap stakes' context, the next decision, what becomes unavailable and the
 /// authority's notes. Notes that cite a rule's procedure become the tag's rules line.
 /// The card 17 Event briefings use it too (`briefing.rs`).
-pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, Vec<String>) {
-    let mut entries = vec![];
+pub(super) fn previewed(
+    view: &Observation,
+    choice: &Choice,
+    preview: &Preview,
+) -> (Vec<Entry>, Vec<String>) {
+    let mut entries: Vec<Entry> = briefing::on_commit(OnCommit::of(choice))
+        .into_iter()
+        .collect();
     let mut rules = vec![];
-    if !preview.on_commit.is_empty() {
-        entries.push(briefing::list(LineKind::OnCommitResult, &preview.on_commit));
-    }
     if let Some(stakes) = &preview.kidnap {
         entries.push(entry(
             "TARGET",
@@ -1693,7 +1724,7 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
                     String::new(),
                 ));
             };
-            let (entries, rules) = previewed(view, preview);
+            let (entries, rules) = previewed(view, roll, preview);
             return Some(briefing(
                 "Kidnap · Santiago de Cuba".into(),
                 entries,
@@ -1818,7 +1849,7 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
     }
     match &choice.preview {
         Some(preview) => {
-            let (entries, rules) = previewed(view, preview);
+            let (entries, rules) = previewed(view, choice, preview);
             let rules = if rules.is_empty() {
                 choice.explanation.clone()
             } else {
@@ -2114,7 +2145,7 @@ mod tests {
         let b = tag_of(&crate::terror_chosen(Game::opening()), "end-terror");
         let all = words(&b);
         for fact in [
-            "ON COMMIT: Records Operation Only (R 2.3.4); 26July becomes Ineligible after this card (R 2.3.7)",
+            "ON COMMIT: Records Operation Only (R 2.3.4); 26July becomes Ineligible for card 18",
             "NEXT: Directorio, 2nd Eligible, may: Pass (+1 if executed later) · Limited Operation",
             "NO EVENT: No Event for Directorio",
             "ZERO SPACES: No Terror resolved",
@@ -2162,9 +2193,9 @@ mod tests {
         assert_eq!(lists.len(), 1);
         // Rule notes follow the list (spec #353, "Placement"): the list comes first and
         // TARGET, a rule note, after it.
-        assert_eq!(b.entries[0].kind, LineKind::OnCommitResult);
+        assert_eq!(b.entries[0].kind, LineKind::ON_COMMIT);
         assert_eq!(b.entries[1].label, "TARGET");
-        assert_eq!(lists[0].kind, LineKind::OnCommitResult);
+        assert_eq!(lists[0].kind, LineKind::ON_COMMIT);
         assert_eq!(lists[0].label, "ON COMMIT");
         assert!(!all.contains("POSSIBLE PROCEEDS"), "{all}");
         // Before Kidnap opens, its step previews the opening, which commits nothing:
@@ -2284,7 +2315,7 @@ mod tests {
             .iter()
             .find(|e| e.kind.heading().is_some())
             .unwrap();
-        assert_eq!(list.kind, LineKind::OnCommitResult);
+        assert_eq!(list.kind, LineKind::ON_COMMIT);
         assert!(
             list.items
                 .contains(&"The pending Transfer request is withdrawn (local policy, #58)".into()),
@@ -2477,34 +2508,38 @@ mod tests {
     /// restriction (R 5.1), all DONE in Directorio's list.
     #[test]
     fn card_17_s_ended_panel_lists_the_event_eligibility_and_restriction() {
-        // The shaded text Activates every Underground 26July Guerrilla: the flips the
-        // commit previewed.
+        // The shaded text, "All 26July Guerrillas Active." (`CARD_17_SHADED`), flips
+        // every Underground 26July Guerrilla the position holds before it resolves, in
+        // map order: read from the position, not from the preview (the final review's
+        // G3).
+        assert!(crate::CARD_17_SHADED.starts_with("All 26July Guerrillas Active."));
         let before = played(6).observe();
-        let flips = before
-            .choices
+        let mut expected: Vec<(String, String)> = before
+            .spaces
             .iter()
-            .find(|c| c.action() == "resolve-shaded")
-            .and_then(|c| c.preview.clone())
-            .unwrap()
-            .flips;
-        assert!(!flips.is_empty());
-        let mut expected: Vec<(String, String)> = flips
-            .iter()
-            .enumerate()
-            .map(|(i, flip)| {
-                let space = &before
-                    .spaces
+            .filter_map(|space| {
+                let n: u8 = space
+                    .pieces
                     .iter()
-                    .find(|s| s.id == flip.space)
-                    .unwrap()
-                    .name;
-                let (n, s) = (flip.count, if flip.count == 1 { "" } else { "s" });
-                (
-                    format!("shaded-activation:{}", i + 1),
-                    format!("{space}: {n} 26July Guerrilla{s} Underground → Active"),
-                )
+                    .filter(|p| {
+                        p.faction == Faction::M26
+                            && p.kind == crate::Kind::Guerrilla
+                            && p.state == crate::State::Underground
+                    })
+                    .map(|p| p.count)
+                    .sum();
+                let s = if n == 1 { "" } else { "s" };
+                (n > 0).then(|| {
+                    format!(
+                        "{}: {n} 26July Guerrilla{s} Underground → Active",
+                        space.name
+                    )
+                })
             })
+            .enumerate()
+            .map(|(i, item)| (format!("shaded-activation:{}", i + 1), item))
             .collect();
+        assert!(!expected.is_empty());
         let eligibility = pairs(&[
             (
                 "eligibility-record:government",
@@ -2539,8 +2574,9 @@ mod tests {
         assert_eq!(done, expected);
         assert!(notes.is_empty(), "{notes:?}");
 
-        // The unshaded free Rally for 26July, placing none in Sierra Maestra: the step
-        // is DONE, its cost and penalty a rule note (R 5.5), and no restriction.
+        // The unshaded free Rally for 26July, placing none in Sierra Maestra: nothing
+        // changed there, so the step is a rule note, not DONE (the final review's W3),
+        // as are its cost and penalty (R 5.5); no restriction.
         let mut game = crate::terror_chosen(Game::opening_with_seed(5));
         for action in [
             "kidnap",
@@ -2554,18 +2590,45 @@ mod tests {
             game.apply(action).unwrap();
         }
         let (done, notes) = read(&ending(&game.observe()).unwrap());
-        let mut expected = pairs(&[(
-            "rally-record:sierra-maestra",
-            "Sierra Maestra · chose to place 0 Guerrillas · no pieces moved",
-        )]);
-        expected.extend(eligibility);
-        assert_eq!(done, expected);
+        assert_eq!(done, eligibility);
         assert_eq!(
             notes,
-            pairs(&[(
-                "ended-note:free-rally",
-                "26July's free Rally costs 0 Resources and adds no eligibility penalty (R 5.5)."
-            )])
+            pairs(&[
+                (
+                    "ended-note:free-rally",
+                    "26July's free Rally costs 0 Resources and adds no eligibility penalty (R 5.5)."
+                ),
+                (
+                    "ended-note:rally-none:sierra-maestra",
+                    "Sierra Maestra: 26July chose to place 0 Guerrillas, so no piece moved."
+                ),
+            ])
+        );
+
+        // Placing 4 there changes the map: a DONE item in Directorio's list, since the
+        // Event is Directorio's action, naming whose Guerrillas they are, which Rally
+        // places Underground (R 3.3.1; the final review's W2).
+        let mut game = crate::terror_chosen(Game::opening_with_seed(5));
+        for action in [
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:4",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let ended = ending(&game.observe()).unwrap();
+        assert_eq!(ended.faction, Faction::Directorio);
+        let (done, _) = read(&ended);
+        assert_eq!(
+            done[0],
+            (
+                "rally-record:sierra-maestra".to_owned(),
+                "Sierra Maestra · placed 4 Underground 26July Guerrillas".to_owned()
+            )
         );
     }
 
@@ -2586,6 +2649,12 @@ mod tests {
                 (
                     "resources-record:syndicate",
                     &format!("Syndicate Resources {syndicate} → {}", syndicate + 1),
+                ),
+                // Its margin is the lesser of open Casinos − 7 and Resources − 30 (R 7.2):
+                // 3 open Casinos give −4, so the Resource term binds, −15 → −14 (W4).
+                (
+                    "standing-record:syndicate",
+                    "Syndicate 3 → 3 (margin -15 → -14)"
                 ),
                 ("box-record", "Recorded Pass (R 2.3.3)"),
                 (
@@ -3002,7 +3071,7 @@ mod tests {
         );
         assert_eq!(
             step(&steps(&view), "end-terror").status,
-            Status::Note("records Operation with Special Activity".into(), false)
+            Status::Note("records Operation + Special Activity".into(), false)
         );
         // What it paid is the authority's record, not the cost of a Terror.
         view.resolved[0].paid = 2;

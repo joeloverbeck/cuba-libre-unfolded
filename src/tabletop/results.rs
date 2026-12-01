@@ -14,17 +14,67 @@
 use super::*;
 
 /// What a drawn line is (spec #353, "Kinds").
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LineKind {
     /// What to do now.
     Instruction,
     /// A change this action has already committed.
     DoneResult,
-    /// A change the offered commit will make.
-    OnCommitResult,
+    /// A change the offered commit will make. Only [`OnCommit::lines`] makes one, from
+    /// an offered commit's own list.
+    OnCommitResult(Offered),
     /// An explanation or rule reference.
     RuleNote,
+}
+
+/// The proof an ON COMMIT line carries that its words are an offered commit's own
+/// list: its field is private to this module, so only [`OnCommit`] makes one, with
+/// that commit's items (spec #353, "one list"; the final review's S2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Offered(());
+
+impl serde::Serialize for LineKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(match self {
+            Self::Instruction => "instruction",
+            Self::DoneResult => "done-result",
+            Self::OnCommitResult(_) => "on-commit-result",
+            Self::RuleNote => "rule-note",
+        })
+    }
+}
+
+/// An offered commit's ON COMMIT list: the rules authority's `Preview::on_commit` for
+/// that commit (`Choice::on_commit`), whole and in order. It is the only source of ON
+/// COMMIT lines, so no line under that heading holds words other than an offered
+/// commit's own item (foundation 2; spec #353). The type does not stop a surface
+/// from dropping, repeating or reordering lines it was given: the tests
+/// `every_drawn_on_commit_list_is_its_offered_commit_s_own` and
+/// `every_on_commit_item_happens_and_every_listed_kind_of_change_is_listed` hold
+/// that each list is drawn whole, in order, and states what its commit makes.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct OnCommit<'a> {
+    choice: &'a Choice,
+}
+
+impl<'a> OnCommit<'a> {
+    /// `choice`'s list.
+    pub(super) fn of(choice: &'a Choice) -> Self {
+        Self { choice }
+    }
+
+    /// The commit whose list it is.
+    pub(super) fn choice(self) -> &'a Choice {
+        self.choice
+    }
+
+    /// Each item as an ON COMMIT line, in the authority's order.
+    pub(super) fn lines(self) -> impl Iterator<Item = (LineKind, String)> + 'a {
+        self.choice
+            .on_commit()
+            .iter()
+            .map(|item| (LineKind::OnCommitResult(Offered(())), item.text.clone()))
+    }
 }
 
 /// How a list of results is drawn: its heading, its word in part names, and the
@@ -36,6 +86,15 @@ struct ListStyle {
 }
 
 impl LineKind {
+    /// An ON COMMIT line's kind, for tests to compare with.
+    #[cfg(test)]
+    pub(super) const ON_COMMIT: Self = Self::OnCommitResult(Offered(()));
+
+    /// Whether the line is an ON COMMIT item.
+    pub(super) fn is_on_commit(self) -> bool {
+        matches!(self, Self::OnCommitResult(_))
+    }
+
     /// The list style of a result kind; none for a line that is not a result.
     fn list(self) -> Option<ListStyle> {
         match self {
@@ -44,7 +103,7 @@ impl LineKind {
                 slug: "done",
                 mark: "atlas-result-done.png",
             }),
-            Self::OnCommitResult => Some(ListStyle {
+            Self::OnCommitResult(_) => Some(ListStyle {
                 heading: "ON COMMIT",
                 slug: "on-commit",
                 mark: "atlas-result-on-commit.png",
@@ -73,7 +132,7 @@ impl LineKind {
     /// The image the list's rule repeats along its length in `faction`'s colour: none
     /// for DONE's solid rule, and one authored dash per faction for ON COMMIT's.
     pub(super) fn dash(self, faction: Faction) -> Option<String> {
-        (self == Self::OnCommitResult)
+        matches!(self, Self::OnCommitResult(_))
             .then(|| format!("atlas-result-on-commit-dash-{}.png", faction.slug()))
     }
 }
@@ -116,19 +175,813 @@ mod tests {
         for (kind, word) in [
             (LineKind::Instruction, "instruction"),
             (LineKind::DoneResult, "done-result"),
-            (LineKind::OnCommitResult, "on-commit-result"),
+            (LineKind::ON_COMMIT, "on-commit-result"),
             (LineKind::RuleNote, "rule-note"),
         ] {
             assert_eq!(serde_json::to_value(kind).unwrap(), word);
         }
         assert_eq!(LineKind::DoneResult.heading(), Some("DONE"));
-        assert_eq!(LineKind::OnCommitResult.heading(), Some("ON COMMIT"));
+        assert_eq!(LineKind::ON_COMMIT.heading(), Some("ON COMMIT"));
         assert_eq!(LineKind::RuleNote.heading(), None);
-        assert_eq!(LineKind::OnCommitResult.slug(), Some("on-commit"));
+        assert_eq!(LineKind::ON_COMMIT.slug(), Some("on-commit"));
         assert_eq!(
-            LineKind::OnCommitResult.dash(Faction::M26).as_deref(),
+            LineKind::ON_COMMIT.dash(Faction::M26).as_deref(),
             Some("atlas-result-on-commit-dash-26july.png")
         );
         assert_eq!(LineKind::DoneResult.dash(Faction::Syndicate), None);
+    }
+
+    fn decide(game: &mut Game, action: &str) {
+        let view = game.observe();
+        let id = format!("{}:{action}", view.revision);
+        let owner = view
+            .choices
+            .iter()
+            .find(|c| c.id == id)
+            .map_or(view.owner, |c| c.owner);
+        game.submit(owner, view.revision, &id)
+            .unwrap_or_else(|e| panic!("{action}: {e}"));
+    }
+
+    /// The real positions the tests reach on cards 17 to 20, each after the actions
+    /// that lead to it:
+    /// - the played Havana tie (seed `KIDNAP_ROLLS_1`, #300): card 17's Terror with
+    ///   Kidnap and the shaded Event, card 18's Passes, card 19's Manifesto and paid
+    ///   Rally; then card 20's Event, The Twelve's split return, and either
+    ///   Syndicate's Pass or Construct with Profit, both Profit sides and Finish;
+    /// - card 18's Assault (seed 2, as `choice.rs`'s Assault tests reach it), each
+    ///   offered Assault plan paid in turn, and Finish.
+    fn positions() -> Vec<(String, Game)> {
+        let mut out = vec![];
+        let walk = |mut game: Game, route: &[&str], out: &mut Vec<(String, Game)>| {
+            out.push(("start".to_owned(), game.clone()));
+            for action in route {
+                decide(&mut game, action);
+                out.push(((*action).to_owned(), game.clone()));
+            }
+            game
+        };
+        let tie = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        let card_20 = walk(
+            tie,
+            &[
+                crate::game::the_twelve::HAVANA_TIE_ACTIONS,
+                &[
+                    "event:shaded",
+                    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                ],
+            ]
+            .concat(),
+            &mut out,
+        );
+        walk(card_20.clone(), &["syndicate:pass"], &mut out);
+        walk(
+            card_20,
+            &[
+                "syndicate:construct-profit",
+                "construct:santiago:place",
+                "profit",
+                "profit:place:havana:syndicate:underground",
+                "profit:side:close",
+                "profit:close:la-habana:casino:1",
+                "profit:close:pinar-del-rio:casino:1",
+                "profit:commit",
+                "end-construct",
+            ],
+            &mut out,
+        );
+        // 26July gives Government 4 of the Kidnap's 5 back, so Government can pay.
+        let mut assault = crate::terror_chosen(Game::opening_with_seed(2));
+        for action in [
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "transfer",
+            "give:0:4",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:assault",
+        ] {
+            decide(&mut assault, action);
+            out.push((action.to_owned(), assault.clone()));
+        }
+        loop {
+            let view = assault.observe();
+            let Some(plan) = view
+                .choices
+                .iter()
+                .find(|c| c.supported && c.action().starts_with("assault:"))
+            else {
+                break;
+            };
+            let action = plan.action().to_owned();
+            decide(&mut assault, &action);
+            out.push((action, assault.clone()));
+        }
+        decide(&mut assault, "end-assault");
+        out.push(("end-assault".to_owned(), assault));
+        // The native Casino regression's route (#219): Havana's Syndicate pieces
+        // assaulted, then Syndicate's Limited Construct and removal mode, where the
+        // Casino piece popover offers closing and returning.
+        let pinar = crate::terror_chosen(Game::opening_with_seed(2));
+        walk(
+            pinar,
+            &[
+                "kidnap",
+                "kidnap:roll",
+                "terror:santiago",
+                "transfer",
+                "give:0:4",
+                "end-terror",
+                "event:shaded",
+                "resolve-shaded",
+                "advance-card",
+                "government:assault",
+                "assault:havana:syndicate",
+                "end-assault",
+                "syndicate:limited-operation",
+                "construct:havana:open",
+                "remove",
+            ],
+            &mut out,
+        );
+        // Card 17's unshaded Event (seed 5): Directorio gives 26July the free Rally,
+        // whose spaces offer the Rally procedures.
+        walk(
+            crate::terror_chosen(Game::opening_with_seed(5)),
+            &[
+                "kidnap",
+                "kidnap:roll",
+                "terror:santiago",
+                "end-terror",
+                "event:unshaded",
+                "rally:beneficiary:26july",
+            ],
+            &mut out,
+        );
+        // 26July's own removal during Terror: plain returns of Guerrillas and a Base.
+        walk(crate::terror_chosen(Game::opening()), &["remove"], &mut out);
+        // A Resource request awaiting Government: End Terror withdraws it (local
+        // policy, #58).
+        walk(
+            crate::terror_chosen(Game::opening()),
+            &["transfer", "ask:0:2"],
+            &mut out,
+        );
+        // The Havana tie's Profit Cash under Syndicate's Guerrilla, then removal
+        // mode: the holder's return and its Cash destinations (#348).
+        out.push((
+            "holder route".to_owned(),
+            crate::game::the_twelve::fixture::holder_route(
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            ),
+        ));
+        out
+    }
+
+    /// The items of an ON COMMIT list drawn for `commit`, which must be an offered
+    /// choice: they are its `Preview::on_commit`, whole and in order.
+    fn check(view: &Observation, at: &str, surface: &str, commit: &str, drawn: &[String]) {
+        let choice = view
+            .choices
+            .iter()
+            .find(|c| c.id == commit)
+            .unwrap_or_else(|| panic!("{at}: {surface} lists ON COMMIT for {commit}, not offered"));
+        let own: Vec<&str> = choice.on_commit().iter().map(|i| i.text.as_str()).collect();
+        assert!(
+            !own.is_empty(),
+            "{at}: {surface} draws an empty list for {commit}"
+        );
+        assert_eq!(drawn, own.as_slice(), "{at}: {surface} for {commit}");
+    }
+
+    /// The final review's S2: for every choice offered in the real positions of cards
+    /// 17 to 20 the tests reach, each ON COMMIT list the decision panel, a briefing, a
+    /// step tag, a space popover or a piece popover draws is that choice's own
+    /// `Preview::on_commit`, whole and in order; and each choice whose list is not
+    /// empty has it drawn whole in its briefing or popover.
+    #[test]
+    fn every_drawn_on_commit_list_is_its_offered_commit_s_own() {
+        let mut drawn_for: std::collections::BTreeMap<String, Vec<&str>> = Default::default();
+        let mut offered = std::collections::BTreeSet::new();
+        for (at, game) in positions() {
+            let view = game.observe();
+            let at = format!("card {} after {at}", view.current_card);
+            let mut seen = |id: &str, surface: &'static str| {
+                let action = id.split_once(':').map_or(id, |(_, a)| a).to_owned();
+                drawn_for.entry(action).or_default().push(surface);
+            };
+            let panel = choice::panel_lines(&view);
+            for list in panel.lists.iter().filter(|l| l.kind.is_on_commit()) {
+                let id = list
+                    .commit
+                    .as_deref()
+                    .expect("an ON COMMIT list names its commit");
+                check(&view, &at, "the decision panel", id, &list.said);
+                seen(id, "panel");
+            }
+            // Each offered choice's briefing and step tag, and the tabs and steps that
+            // brief a choice they do not name (the Kidnap tab briefs the roll).
+            let options = view
+                .choices
+                .iter()
+                .map(|c| c.action().to_owned())
+                .chain(["terror:kidnap", "kidnap", "terror", "pass"].map(String::from));
+            for option in options {
+                let briefings = [
+                    briefing::content(&view, &option),
+                    execution::tag(&view, &Interface::default(), &option),
+                ];
+                for (surface, shown) in ["a briefing", "a step tag"].into_iter().zip(briefings) {
+                    for e in shown.iter().flat_map(|b| &b.entries) {
+                        if e.kind.is_on_commit() {
+                            let id = e
+                                .commit
+                                .as_deref()
+                                .expect("an ON COMMIT list names its commit");
+                            check(&view, &at, surface, id, &e.items);
+                            seen(id, surface);
+                        }
+                    }
+                }
+            }
+            for choice in &view.choices {
+                if !choice.on_commit().is_empty() {
+                    offered.insert(choice.action().to_owned());
+                }
+                let selected = popover::twelve_selected(&view, choice)
+                    .unwrap_or_else(|| choice.action().to_owned());
+                let card = choice
+                    .space()
+                    .and_then(|space| popover::content(&view, space, Some(&selected)));
+                for row in card.iter().flat_map(|card| &card.rows) {
+                    let items: Vec<String> = row
+                        .lines
+                        .iter()
+                        .filter(|(kind, _)| kind.is_on_commit())
+                        .map(|(_, text)| text.clone())
+                        .collect();
+                    if !items.is_empty() {
+                        let id = row.choice.as_deref().expect("an ON COMMIT list is a row's");
+                        check(&view, &at, "a space popover", id, &items);
+                        seen(id, "space popover");
+                    }
+                }
+            }
+            for target in crate::targets::removal_targets(&view)
+                .iter()
+                .flat_map(|t| &t.pieces)
+            {
+                // Each row draws its ON COMMIT list once chosen (a holder's Cash
+                // destinations), so the card is drawn with each of its commits chosen.
+                let chosen = std::iter::once(None).chain(
+                    view.choices
+                        .iter()
+                        .filter(|c| {
+                            c.space() == Some(target.space.as_str()) || c.removal().is_some()
+                        })
+                        .map(|c| Some(c.action())),
+                );
+                let cards: Vec<_> = chosen
+                    .flat_map(|selected| {
+                        (1..=target.count).map(move |quantity| (quantity, selected))
+                    })
+                    .collect();
+                for (quantity, selected) in cards {
+                    let card = popover::piece_content(&view, target, quantity, selected);
+                    for row in card.iter().flat_map(|card| &card.rows) {
+                        let items: Vec<String> = row
+                            .lines
+                            .iter()
+                            .filter(|(kind, _)| kind.is_on_commit())
+                            .map(|(_, text)| text.clone())
+                            .collect();
+                        if !items.is_empty() {
+                            let id = row.choice.as_deref().expect("an ON COMMIT list is a row's");
+                            check(&view, &at, "a piece popover", id, &items);
+                            seen(id, "piece popover");
+                        }
+                    }
+                }
+            }
+        }
+        // Every offered choice with a list has it drawn somewhere.
+        let undrawn: Vec<&String> = offered
+            .iter()
+            .filter(|a| !drawn_for.contains_key(*a))
+            .collect();
+        assert!(undrawn.is_empty(), "never drawn: {undrawn:?}");
+        // The surfaces the review named are among those checked.
+        for (action, surface) in [
+            ("profit:commit", "panel"),
+            ("resolve-shaded", "panel"),
+            ("pass", "a briefing"),
+            ("kidnap:roll", "a briefing"),
+            ("end-terror", "a step tag"),
+            ("terror:santiago", "space popover"),
+            ("close-casino:pinar-del-rio:open-casino:1", "piece popover"),
+            ("remove:pinar-del-rio:open-casino:1", "piece popover"),
+            ("syndicate:pass", "a briefing"),
+            ("end-construct", "a briefing"),
+            ("paid-rally:finish", "a briefing"),
+            ("end-assault", "a briefing"),
+        ] {
+            assert!(
+                drawn_for.get(action).is_some_and(|s| s.contains(&surface)),
+                "{action} on {surface}: {:?}",
+                drawn_for.get(action)
+            );
+        }
+        assert!(
+            drawn_for
+                .iter()
+                .any(|(action, surfaces)| action.starts_with("assault:")
+                    && surfaces.contains(&"space popover")),
+            "no Assault plan drawn: {drawn_for:?}"
+        );
+        eprintln!("checked: {drawn_for:?}");
+    }
+
+    // The oracle that closes family (b) (OPS-4 resume, item 2): what a commit lists
+    // ON COMMIT happens when it is committed, and what it changes of the kinds a list
+    // states is listed. Each check reads the match as the seat observes it before and
+    // after the real commit (`Game::submit`), not the preview that built the list.
+
+    fn faction_named(name: &str) -> Option<Faction> {
+        Faction::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    fn space_named<'a>(view: &'a Observation, name: &str) -> Option<&'a crate::Space> {
+        view.spaces.iter().find(|s| s.name == name)
+    }
+
+    /// The pieces of `faction` in `space`, of one face or all.
+    fn pieces_of(space: &crate::Space, faction: Faction, state: Option<crate::State>) -> u8 {
+        space
+            .pieces
+            .iter()
+            .filter(|p| p.faction == faction && state.is_none_or(|s| s == p.state))
+            .map(|p| p.count)
+            .sum()
+    }
+
+    fn standing(view: &Observation, faction: Faction) -> (i16, i16) {
+        let s = &view.standings[faction.index()];
+        (s.score, s.margin)
+    }
+
+    fn available_of(view: &Observation, faction: Faction, kind: crate::Kind) -> u8 {
+        view.available
+            .iter()
+            .filter(|g| g.faction == faction && g.kind == kind)
+            .map(|g| g.count)
+            .sum()
+    }
+
+    fn control_words(c: Option<Faction>) -> String {
+        c.map_or("none".to_owned(), |f| format!("{} Control", f.name()))
+    }
+
+    /// Whether `item` happened between `before` and `after`, for the commit `action`,
+    /// or `None` when the item is of a form this oracle does not read.
+    fn happened(
+        before: &Observation,
+        after: &Observation,
+        action: &str,
+        item: &str,
+    ) -> Option<bool> {
+        use crate::{Kind, State};
+        let num = |s: &str| s.trim().parse::<i16>().ok();
+        // "Syndicate Resources 16 → 11", with Profit's cap note after it.
+        if let Some((who, rest)) = item.split_once(" Resources ")
+            && let Some(f) = faction_named(who)
+            && let Some((a, b)) = rest.split_once(" → ")
+        {
+            let b = b.split(" (").next().unwrap_or(b);
+            return Some(
+                num(a) == Some(before.resources[f.index()].into())
+                    && num(b) == Some(after.resources[f.index()].into()),
+            );
+        }
+        // "26July takes 1–6 Resources from Government by the die, at least 1".
+        if let Some((who, rest)) = item.split_once(" takes ")
+            && let Some(f) = faction_named(who)
+            && let Some((range, rest)) = rest.split_once(" Resources from ")
+            && let Some(from) = faction_named(rest.split(" by ").next().unwrap_or(""))
+            && let Some((lo, hi)) = range.split_once('–')
+        {
+            let took =
+                i16::from(after.resources[f.index()]) - i16::from(before.resources[f.index()]);
+            let gave = i16::from(before.resources[from.index()])
+                - i16::from(after.resources[from.index()]);
+            return Some(
+                took == gave
+                    && num(lo).is_some_and(|l| took >= l)
+                    && num(hi).is_some_and(|h| took <= h),
+            );
+        }
+        // "Syndicate 3 → 2 (margin -20 → -20)".
+        if let Some((head, margin)) = item.split_once(" (margin ")
+            && let Some((who, scores)) = head.split_once(' ')
+            && let Some(f) = faction_named(who)
+            && let Some((s0, s1)) = scores.split_once(" → ")
+            && let Some((m0, m1)) = margin.trim_end_matches(')').split_once(" → ")
+        {
+            return Some(
+                (num(s0), num(m0)) == (Some(standing(before, f).0), Some(standing(before, f).1))
+                    && (num(s1), num(m1))
+                        == (Some(standing(after, f).0), Some(standing(after, f).1)),
+            );
+        }
+        // Profit's wording of the same standing: "Open Casinos 3 → 0", "Syndicate
+        // margin -24 → -15".
+        if let Some(rest) = item.strip_prefix("Open Casinos ")
+            && let Some((a, b)) = rest.split_once(" → ")
+        {
+            let f = Faction::Syndicate;
+            return Some(
+                num(a) == Some(standing(before, f).0) && num(b) == Some(standing(after, f).0),
+            );
+        }
+        if let Some((who, rest)) = item.split_once(" margin ")
+            && let Some(f) = faction_named(who)
+            && let Some((a, b)) = rest.split_once(" → ")
+        {
+            return Some(
+                num(a) == Some(standing(before, f).1) && num(b) == Some(standing(after, f).1),
+            );
+        }
+        // "Cash Available 4 → 3".
+        if let Some(rest) = item.strip_prefix("Cash Available ")
+            && let Some((a, b)) = rest.split_once(" → ")
+        {
+            return Some(
+                num(a) == Some(before.cash_available.into())
+                    && num(b) == Some(after.cash_available.into()),
+            );
+        }
+        // "26July Guerrillas Available 13 → 11".
+        if let Some((head, counts)) = item.split_once(" Available ")
+            && let Some((who, kind)) = head.split_once(' ')
+            && let Some(f) = faction_named(who)
+            && let Some((a, b)) = counts.split_once(" → ")
+        {
+            let kind = match kind {
+                "Guerrillas" => Kind::Guerrilla,
+                "Troops" => Kind::Troops,
+                "Police" | "Police cubes" => Kind::Police,
+                "Bases" => Kind::Base,
+                "Casinos" => Kind::Casino,
+                _ => return None,
+            };
+            return Some(
+                num(a) == Some(available_of(before, f, kind).into())
+                    && num(b) == Some(available_of(after, f, kind).into()),
+            );
+        }
+        // "Records Operation Only (R 2.3.4)", "Records Event (R 2.3.4)".
+        if let Some(rest) = item.strip_prefix("Records ") {
+            let term = rest.split(" (").next().unwrap_or(rest);
+            let e = &after.eligibility;
+            return Some(
+                [e.m26_box, e.government_box, e.syndicate_box]
+                    .into_iter()
+                    .flatten()
+                    .any(|b| b.term() == term),
+            );
+        }
+        // "Directorio · Ineligible for card 18 · executed the Event".
+        if let Some((who, rest)) = item.split_once(" · ")
+            && let Some(f) = faction_named(who)
+            && let Some((status, rest)) = rest.split_once(" for card ")
+        {
+            let card = rest.split(" · ").next().and_then(num);
+            let Some(next) = after.eligibility.next_card else {
+                return Some(false);
+            };
+            return Some(
+                card == Some(after.preview_card.into())
+                    && next[f.index()].eligible == (status == "Eligible"),
+            );
+        }
+        // "26July becomes Ineligible for card 18", "Government stays Eligible for
+        // card 19": the faction's recorded box decides it (R 2.3.3, 2.3.7).
+        for (verb, eligible) in [
+            (" stays Eligible for card ", true),
+            (" becomes Ineligible for card ", false),
+        ] {
+            if let Some((who, card)) = item.split_once(verb)
+                && let Some(f) = faction_named(who)
+            {
+                let e = &after.eligibility;
+                let recorded = match f {
+                    Faction::M26 => e.m26_box,
+                    Faction::Government => e.government_box,
+                    Faction::Syndicate => e.syndicate_box,
+                    Faction::Directorio => None,
+                };
+                let by_box = recorded.map(|b| (b == crate::SequenceBox::Pass) == eligible);
+                let by_card = e.next_card.map(|n| n[f.index()].eligible == eligible);
+                let by_m26 = (f == Faction::M26)
+                    .then_some(e.m26_next_card)
+                    .flatten()
+                    .map(|n| n == eligible);
+                return Some(
+                    num(card) == Some(i16::from(before.current_card) + 1)
+                        && by_card.or(by_m26).or(by_box) == Some(true),
+                );
+            }
+        }
+        // "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas".
+        if item.starts_with("Card ") && item.contains(" Ineligible through card ") {
+            return Some(
+                after.eligibility.event_restriction.is_some()
+                    && before.eligibility.event_restriction.is_none(),
+            );
+        }
+        if item == "The pending Transfer request is withdrawn (local policy, #58)" {
+            return Some(
+                matches!(before.transfer, Some(crate::Transfer::Authorizing { .. }))
+                    && after.transfer.is_none(),
+            );
+        }
+        // Kidnap's roll before Santiago's Terror reserves what that Terror needs.
+        if item.contains(" reserved for its Terror ") {
+            return Some(after.owed_terror.is_some());
+        }
+        if item == "Profit is then used for this action (R 4.1, 4.5.1)" {
+            return Some(after.profit.as_ref().is_some_and(|p| p.committed));
+        }
+        // "Syndicate holds 1 Cash in Havana".
+        if let Some((who, space)) = item.split_once(" holds 1 Cash in ")
+            && let Some(f) = faction_named(who)
+        {
+            let held = |v: &Observation| -> u8 {
+                space_named(v, space).map_or(0, |s| {
+                    s.cash
+                        .iter()
+                        .filter(|c| c.faction == f)
+                        .map(|c| c.cash)
+                        .sum()
+                })
+            };
+            return Some(held(after) == held(before) + 1);
+        }
+        // Space items: "Havana: …".
+        let (place, rest) = item.split_once(": ")?;
+        let (b, a) = (space_named(before, place)?, space_named(after, place)?);
+        if rest == "Terror marker placed" {
+            return Some(a.terror == b.terror + 1);
+        }
+        if let Some((from, to)) = rest.split_once(" → ") {
+            // A change of Control, or of support.
+            if (from == "none" || from.ends_with(" Control"))
+                && (to == "none" || to.ends_with(" Control"))
+            {
+                return Some(
+                    control_words(b.control()) == from && control_words(a.control()) == to,
+                );
+            }
+            let levels = |l: i8| crate::game::support_level(l);
+            if levels(b.support) == from && levels(a.support) == to {
+                return Some(true);
+            }
+        }
+        // Cash that moves with a returned holder: "Havana: 1 Cash goes back to
+        // Available", "Havana: 1 Cash goes under Government's Troops, Government
+        // owns it".
+        if let Some((cash, dest)) = rest.split_once(" Cash goes ") {
+            let n = num(cash)?;
+            let total = |v: &Observation, s: &crate::Space| -> i16 {
+                let _ = v;
+                s.cash.iter().map(|c| i16::from(c.cash)).sum()
+            };
+            return Some(if dest.starts_with("back to Available") {
+                total(after, a) == total(before, b) - n
+                    && after.cash_available > before.cash_available
+            } else {
+                let owner = dest
+                    .rsplit(", ")
+                    .next()
+                    .and_then(|o| o.strip_suffix(" owns it"))
+                    .and_then(faction_named)?;
+                let owned = |s: &crate::Space| -> i16 {
+                    s.cash
+                        .iter()
+                        .filter(|c| c.faction == owner)
+                        .map(|c| i16::from(c.cash))
+                        .sum()
+                };
+                owned(a) == owned(b) + n
+            });
+        }
+        // Pieces: "2 Underground 26July Guerrillas placed", "1 26July Base returns to
+        // Available", "1 Syndicate Casino open → closed", "1 26July Guerrilla
+        // Underground → Active".
+        let (n, words) = rest.split_once(' ')?;
+        let n = num(n)?;
+        let f = words.split(' ').find_map(faction_named)?;
+        let _ = action;
+        // The kind and, before the faction, the face the item names.
+        let kind = words.split(' ').find_map(|w| match w {
+            "Troop" | "Troops" => Some(Kind::Troops),
+            "Police" => Some(Kind::Police),
+            "Guerrilla" | "Guerrillas" => Some(Kind::Guerrilla),
+            "Base" | "Bases" => Some(Kind::Base),
+            "Casino" | "Casinos" => Some(Kind::Casino),
+            _ => None,
+        })?;
+        let face = match words.split(' ').next() {
+            Some("Underground") => Some(State::Underground),
+            Some("Active") => Some(State::Active),
+            Some("open") => Some(State::Open),
+            Some("closed") => Some(State::Closed),
+            _ => None,
+        };
+        let of_kind = |s: &crate::Space, state: Option<State>| -> i16 {
+            s.pieces
+                .iter()
+                .filter(|p| {
+                    p.faction == f && p.kind == kind && state.is_none_or(|st| st == p.state)
+                })
+                .map(|p| i16::from(p.count))
+                .sum()
+        };
+        if words.ends_with(" placed") {
+            return Some(of_kind(a, face) - of_kind(b, face) == n);
+        }
+        if words.ends_with(" to Available") {
+            return Some(of_kind(b, face) - of_kind(a, face) == n);
+        }
+        if let Some((_, to)) = words.rsplit_once(" → ") {
+            let state = match to {
+                "Active" => State::Active,
+                "Underground" => State::Underground,
+                "closed" => State::Closed,
+                "open" => State::Open,
+                _ => return None,
+            };
+            let faced = |s: &crate::Space| i16::from(pieces_of(s, f, Some(state)));
+            return Some(faced(a) - faced(b) >= n);
+        }
+        None
+    }
+
+    /// The changes of the kinds a list states, from `before` to `after`, as the
+    /// words that must appear in some item: each Resource balance, each standing,
+    /// each Control change, each Terror marker, and each space whose pieces changed.
+    fn listed_kind_changes(
+        before: &Observation,
+        after: &Observation,
+    ) -> Vec<(String, Vec<String>)> {
+        let mut out = vec![];
+        for f in Faction::ALL {
+            let (b, a) = (before.resources[f.index()], after.resources[f.index()]);
+            if b != a {
+                out.push((
+                    format!("{} Resources {b} → {a}", f.name()),
+                    vec![
+                        format!("{} Resources {b} → {a}", f.name()),
+                        format!("{} takes ", f.name()),
+                        "takes ".to_owned(),
+                    ],
+                ));
+            }
+            let (b, a) = (standing(before, f), standing(after, f));
+            if b != a {
+                out.push((
+                    format!("{} standing {b:?} → {a:?}", f.name()),
+                    vec![
+                        format!("{} {} → {} (margin {} → {})", f.name(), b.0, a.0, b.1, a.1),
+                        format!("Open Casinos {} → {}", b.0, a.0),
+                        format!("{} margin {} → {}", f.name(), b.1, a.1),
+                    ],
+                ));
+            }
+        }
+        for (b, a) in before.spaces.iter().zip(&after.spaces) {
+            if b.control() != a.control() {
+                let words = format!(
+                    "{}: {} → {}",
+                    b.name,
+                    control_words(b.control()),
+                    control_words(a.control())
+                );
+                out.push((words.clone(), vec![words]));
+            }
+            if a.terror > b.terror {
+                let words = format!("{}: Terror marker placed", b.name);
+                out.push((words.clone(), vec![words]));
+            }
+            if a.pieces != b.pieces {
+                out.push((format!("{}: pieces", b.name), vec![format!("{}: ", b.name)]));
+            }
+        }
+        out
+    }
+
+    /// The final review's close (OPS-4 resume, item 2): for every commit offered in
+    /// the real positions the tests reach, `positions()` with the free Rally after
+    /// the unshaded Event, 26July's plain removal, End Terror's withdrawal of a
+    /// pending request, zero-space End Terror (after the Havana tie's "terror") and
+    /// the Profit holder's return with its Cash destinations, the commit is applied
+    /// to a copy and each ON COMMIT item must have happened; and every change of a
+    /// kind a list states (Resources, standings, Control, Terror markers, pieces in a
+    /// space) must be named by an item.
+    ///
+    /// Not checked: commits that state their results elsewhere by the owner's ruling
+    /// (the Resource transfer modal's give, ask and authorize, S2; the paid Rally
+    /// popover's grid, S1, whose commit still lists its items and is checked), and
+    /// the card advance, which commits no action's result.
+    #[test]
+    fn every_on_commit_item_happens_and_every_listed_kind_of_change_is_listed() {
+        let mut checked = 0;
+        // What each case the 94-commit test missed was checked with.
+        let mut cases: std::collections::BTreeMap<&str, usize> = Default::default();
+        let mut forms: std::collections::BTreeSet<String> = Default::default();
+        let mut failures: Vec<String> = vec![];
+        for (at, game) in positions() {
+            let before = game.observe();
+            let at = format!("card {} after {at}", before.current_card);
+            for choice in before.choices.iter().filter(|c| c.supported) {
+                let action = choice.action();
+                if action == "advance-card"
+                    || choice.transfer().is_some()
+                    || matches!(action, "transfer" | "authorize")
+                    || action.starts_with("authorize:")
+                {
+                    continue;
+                }
+                let mut copy = game.clone();
+                if copy
+                    .submit(choice.owner, before.revision, &choice.id)
+                    .is_err()
+                {
+                    continue;
+                }
+                let after = copy.observe();
+                checked += 1;
+                let items: Vec<&str> = choice.on_commit().iter().map(|i| i.text.as_str()).collect();
+                let has = |words: &str| items.iter().any(|i| i.contains(words));
+                for (case, applies) in [
+                    (
+                        "free Rally after the unshaded Event",
+                        action.starts_with("rally:") && !items.is_empty(),
+                    ),
+                    (
+                        "holder return with its Cash destination",
+                        action.contains(":holder:") && has(" Cash goes "),
+                    ),
+                    (
+                        "plain removal",
+                        action.starts_with("remove:") && has("to Available") && !has("Cash"),
+                    ),
+                    (
+                        "End Terror withdrawing a pending request",
+                        action == "end-terror" && has("request is withdrawn"),
+                    ),
+                    (
+                        "zero-space End Terror",
+                        action == "end-terror" && before.resolved.is_empty(),
+                    ),
+                ] {
+                    if applies {
+                        *cases.entry(case).or_default() += 1;
+                    }
+                }
+                for item in &items {
+                    match happened(&before, &after, action, item) {
+                        Some(true) => {}
+                        Some(false) => {
+                            failures.push(format!("{at}: {action}: \"{item}\" did not happen"))
+                        }
+                        None => {
+                            forms.insert(item.to_string());
+                        }
+                    }
+                }
+                for (change, words) in listed_kind_changes(&before, &after) {
+                    if !items.iter().any(|item| {
+                        words
+                            .iter()
+                            .any(|w| item.starts_with(w.as_str()) || item.contains(w.as_str()))
+                    }) {
+                        failures.push(format!(
+                            "{at}: {action}: {change} is not listed ({items:?})"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        assert_eq!(cases.len(), 5, "cases checked: {cases:?}");
+        eprintln!("cases: {cases:?}");
+        assert!(
+            forms.is_empty(),
+            "items of a form the oracle does not read: {forms:?}"
+        );
+        eprintln!("commits checked: {checked}");
     }
 }

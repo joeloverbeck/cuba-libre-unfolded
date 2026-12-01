@@ -20,7 +20,7 @@ use super::highlights::Targeting;
 use super::lettering::{self, Column, Italic};
 use super::palette::{INK, PAPER, QUIET};
 use super::popover::Popover;
-use super::results::{self, LineKind};
+use super::results::{self, LineKind, OnCommit};
 use super::*;
 use crate::game::manifesto::ManifestoOutcome;
 use crate::{ActionChoice, Choice, EventProgress, Observation, Transfer, resources};
@@ -200,7 +200,7 @@ fn list_item(kind: LineKind) -> Column {
 }
 /// A panel list item's mark and words ([`fig::LIST_MARK`], [`fig::COMMIT_MARK`]).
 fn list_place(kind: LineKind) -> ([f32; 4], [f32; 2]) {
-    if kind == LineKind::OnCommitResult {
+    if kind.is_on_commit() {
         (fig::COMMIT_MARK, fig::COMMIT_TEXT)
     } else {
         (fig::LIST_MARK, fig::LIST_TEXT)
@@ -631,6 +631,8 @@ pub(super) struct PanelList {
     /// The factions each item's column mentioned before it, in its lists' order, so
     /// that a faction's first mention keeps its name and later ones are emblems (#60).
     pub before: Vec<[bool; 4]>,
+    /// For an ON COMMIT list, the id of the offered commit whose list it is.
+    pub commit: Option<String>,
 }
 
 impl PanelList {
@@ -730,11 +732,35 @@ impl PanelText {
         }
     }
 
+    /// Adds a DONE list under the column, of the authority's `items` each with its
+    /// part name. An empty list draws nothing.
+    pub(super) fn done(&mut self, items: impl IntoIterator<Item = (String, String)>) {
+        self.list(LineKind::DoneResult, None, items);
+    }
+
+    /// Adds an offered commit's ON COMMIT list under the column ([`OnCommit`]), its
+    /// items named `<part>:1`, `<part>:2`, …. An empty list draws nothing.
+    pub(super) fn on_commit(&mut self, part: &str, list: OnCommit) {
+        let lines: Vec<(LineKind, String)> = list.lines().collect();
+        let Some(&(kind, _)) = lines.first() else {
+            return;
+        };
+        self.list(
+            kind,
+            Some(list.choice().id.clone()),
+            lines
+                .into_iter()
+                .enumerate()
+                .map(|(i, (_, said))| (format!("{part}:{}", i + 1), said)),
+        );
+    }
+
     /// Adds a list of `kind` under the column, of the authority's `items` each with
     /// its part name. An empty list draws nothing.
-    pub(super) fn list(
+    fn list(
         &mut self,
         kind: LineKind,
+        commit: Option<String>,
         items: impl IntoIterator<Item = (String, String)>,
     ) {
         let bottom = self
@@ -752,6 +778,7 @@ impl PanelText {
             items: vec![],
             said: vec![],
             before: vec![],
+            commit,
         };
         let (mut top, _) = list.items_span();
         for (name, said) in items {
@@ -811,8 +838,7 @@ fn assault_lines(view: &Observation) -> PanelText {
         return PanelText::default();
     }
     let mut text = PanelText::instructed("assault-map-line", super::execution::MAP_LINE.into());
-    text.list(
-        LineKind::DoneResult,
+    text.done(
         view.assault_paid
             .iter()
             .map(|paid| (format!("assault-record:{}", paid.space), paid.summary())),
@@ -849,7 +875,7 @@ const TWELVE_NONE: &str =
 /// instruction, then DONE, then ON COMMIT, then the rule notes. The Twelve's and the
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
-fn panel_lines(view: &Observation) -> PanelText {
+pub(super) fn panel_lines(view: &Observation) -> PanelText {
     // Card 20's Construct keeps its own record: The Twelve's is on the Sequence of Play.
     if let Some(record) = twelve_record(view).filter(|_| view.executing.is_none()) {
         let mut text = PanelText::uninstructed();
@@ -902,20 +928,25 @@ fn panel_lines(view: &Observation) -> PanelText {
         } else {
             PanelText::uninstructed()
         };
-        text.list(
-            LineKind::DoneResult,
-            rally.resolutions.iter().map(|step| {
-                let space = view
-                    .spaces
-                    .iter()
-                    .find(|space| space.id == step.space)
-                    .expect("A committed Rally uses a map space");
-                (
-                    format!("rally-record:{}", step.space),
-                    step.paid_done(&space.name).text,
-                )
-            }),
-        );
+        text.done(rally.resolutions.iter().map(|step| {
+            let space = view
+                .spaces
+                .iter()
+                .find(|space| space.id == step.space)
+                .expect("A committed Rally uses a map space");
+            (
+                format!("rally-record:{}", step.space),
+                step.paid_done(&space.name).text,
+            )
+        }));
+        // A paid space whose Rally moved nothing is a rule note (OPS-4 resume, item 7).
+        text.notes(rally.resolutions.iter().filter_map(|step| {
+            let space = view.spaces.iter().find(|space| space.id == step.space)?;
+            Some((
+                format!("rally-none:{}", step.space),
+                step.paid_note(&space.name)?,
+            ))
+        }));
         return text;
     }
     if let Some(event) = view.manifesto.as_ref().filter(|event| event.complete()) {
@@ -929,8 +960,9 @@ fn panel_lines(view: &Observation) -> PanelText {
         return text;
     }
     if let Some(event) = view.manifesto.as_ref().filter(|event| !event.complete()) {
-        // While the Event is in progress, each placement or decline made so far is a
-        // DONE item in the authority's words (corrections item 13).
+        // While the Event is in progress, each placement made so far is a DONE item in
+        // the authority's words (corrections item 13); a decline changes nothing, so it
+        // is a rule note (the final review's W3).
         let mut text = if view.choices.iter().any(|c| c.supported && c.site.is_some()) {
             PanelText::instructed(
                 "manifesto-map-line",
@@ -939,15 +971,18 @@ fn panel_lines(view: &Observation) -> PanelText {
         } else {
             PanelText::uninstructed()
         };
-        text.list(
-            LineKind::DoneResult,
-            event.outcomes().iter().map(|outcome| {
-                (
-                    format!("manifesto-done:{}", outcome.faction().slug()),
-                    outcome.done(&view.spaces).text,
-                )
-            }),
-        );
+        text.done(event.outcomes().iter().filter_map(|outcome| {
+            Some((
+                format!("manifesto-done:{}", outcome.faction().slug()),
+                outcome.done(&view.spaces)?.text,
+            ))
+        }));
+        text.notes(event.outcomes().iter().filter_map(|outcome| {
+            Some((
+                format!("manifesto-declined:{}", outcome.faction().slug()),
+                outcome.declined_note()?,
+            ))
+        }));
         if !text.is_empty() {
             return text;
         }
@@ -960,14 +995,7 @@ fn panel_lines(view: &Observation) -> PanelText {
     {
         // Card 17's shaded Event, pending: what resolving it flips (#360).
         let mut text = PanelText::uninstructed();
-        text.list(
-            LineKind::OnCommitResult,
-            resolve
-                .on_commit()
-                .iter()
-                .enumerate()
-                .map(|(i, item)| (format!("shaded-activation:{}", i + 1), item.text.clone())),
-        );
+        text.on_commit("shaded-activation", OnCommit::of(resolve));
         text.notes(
             resolve
                 .rule_notes
@@ -997,15 +1025,12 @@ fn panel_lines(view: &Observation) -> PanelText {
             "profit-map-line",
             format!("Profit mode · choose on the map · {side}"),
         );
-        text.list(LineKind::DoneResult, paid);
-        text.list(
-            LineKind::OnCommitResult,
-            profit
-                .outcome
-                .iter()
-                .enumerate()
-                .map(|(i, item)| (format!("profit-outcome:{}", i + 1), item.text.clone())),
-        );
+        text.done(paid);
+        // What the selection would do is the Profit commit's own list, whole (the
+        // final review's S2): its outcome, then that Profit is then used.
+        if let Some(commit) = view.choices.iter().find(|c| c.action() == PROFIT_COMMIT) {
+            text.on_commit("profit-outcome", OnCommit::of(commit));
+        }
         if let Some(unselected) = &profit.unselected {
             text.note("profit-unselected", unselected);
         }
@@ -1036,7 +1061,7 @@ fn panel_lines(view: &Observation) -> PanelText {
             "One space paid. Finish to record the Limited Operation.".into()
         },
     );
-    text.list(LineKind::DoneResult, construct_done(view));
+    text.done(construct_done(view));
     text
 }
 
@@ -1082,6 +1107,8 @@ pub(super) fn profit_done(view: &Observation) -> impl Iterator<Item = (String, S
 
 /// Profit mode's statement of its two sides and of Construct's pause (frame "B+ Profit
 /// mode merged").
+/// The Profit commit's action (`profit:commit`).
+const PROFIT_COMMIT: &str = "profit:commit";
 const PROFIT_SIDES: &str = "Profit takes one side or the other, not both (R 4.5.1). Construct resumes when Profit is done.";
 
 /// The rows follow the column of D's lists after [`fig::ROWS_GAP`] (16 reference px,
@@ -4059,13 +4086,20 @@ mod tests {
                 ),
                 (
                     "profit-outcome:1".to_owned(),
-                    LineKind::OnCommitResult,
+                    LineKind::ON_COMMIT,
                     "Syndicate holds 1 Cash in Havana".to_owned()
                 ),
                 (
                     "profit-outcome:2".to_owned(),
-                    LineKind::OnCommitResult,
+                    LineKind::ON_COMMIT,
                     "Cash Available 4 → 3".to_owned()
+                ),
+                // The commit's own list, whole: Profit is then used (R 4.1, 4.5.1;
+                // the final review's S2).
+                (
+                    "profit-outcome:3".to_owned(),
+                    LineKind::ON_COMMIT,
+                    "Profit is then used for this action (R 4.1, 4.5.1)".to_owned()
                 ),
                 (
                     "profit-sides".to_owned(),
@@ -4079,7 +4113,7 @@ mod tests {
         };
         assert_eq!(
             (done.kind, commit.kind),
-            (LineKind::DoneResult, LineKind::OnCommitResult)
+            (LineKind::DoneResult, LineKind::ON_COMMIT)
         );
         near(text.lines[0].top, 1013.6);
         near(done.top, 1077.2);
@@ -4087,16 +4121,21 @@ mod tests {
         near(commit.top, 1236.2);
         near(commit.items[0].top, 1275.6);
         near(commit.items[1].top, 1324.6);
+        near(commit.items[2].top, 1373.6);
         let note = &text.lines[1];
-        near(note.top, 1395.2);
+        near(note.top, 1444.2);
         assert_eq!(note.words.lines().count(), 2, "{:?}", note.words);
         let first_row = panel_rows(&view).next().unwrap();
         assert_eq!(first_row.0.action(), "profit:side:place");
-        near(first_row.1, 1528.4);
+        near(first_row.1, 1577.4);
         // The seat's items are the authority's, whatever the drawn breaks.
         assert_eq!(
             commit.said,
-            ["Syndicate holds 1 Cash in Havana", "Cash Available 4 → 3"]
+            [
+                "Syndicate holds 1 Cash in Havana",
+                "Cash Available 4 → 3",
+                "Profit is then used for this action (R 4.1, 4.5.1)"
+            ]
         );
     }
 
@@ -4163,7 +4202,9 @@ mod tests {
         near(x, fig::ROW_X);
         let first = heading + fig::LIST_ITEMS;
         let pitch = fig::ASSAULT_RECORD[1];
-        for i in 0..2 {
+        // The Profit commit's three items, its outcome and that Profit is then used
+        // (the final review's S2).
+        for i in 0..3 {
             let item = first + pitch * i as f32;
             let name = format!("profit-outcome:{}", i + 1);
             let [x, y, w, _] = at("text", &name);
@@ -4182,10 +4223,10 @@ mod tests {
         near(x, fig::ROW_X);
         near(y, first);
         near(w, fig::LIST_RULE_W);
-        near(h, 2. * pitch);
+        near(h, 3. * pitch);
         let [x, note, w, h] = at("text", "profit-sides");
         near(x, fig::ROW_X);
-        near(note, first + 2. * pitch + fig::NOTE_GAP);
+        near(note, first + 3. * pitch + fig::NOTE_GAP);
         near(w, fig::ROW_W);
         near(h, 2. * fig::NOTE[1]);
         near(
@@ -4199,10 +4240,7 @@ mod tests {
     #[test]
     fn thirteen_recorded_spaces_leave_the_rows_above_the_commit() {
         let mut text = PanelText::instructed("assault-map-line", "Choose.".into());
-        text.list(
-            LineKind::DoneResult,
-            (0..13).map(|i| (format!("assault-record:{i}"), "Havana".to_owned())),
-        );
+        text.done((0..13).map(|i| (format!("assault-record:{i}"), "Havana".to_owned())));
         let lines = 13 + 5;
         let bottom = text.lists[0].top + fig::LIST_ITEMS + fig::ASSAULT_RECORD[1] * lines as f32;
         let pitch = fig::ROWS[2] - fig::ROWS[1];
@@ -4322,9 +4360,9 @@ mod tests {
             .collect()
     }
 
-    /// #360: card 17's shaded Event. Directorio's briefing lists what resolving it
-    /// flips under ON COMMIT, in the authority's items; once chosen, the pending panel
-    /// lists the same items where the subtitle's "Pending · …" stood, and the rows
+    /// #360: card 17's shaded Event. Choosing it commits nothing, so Directorio's
+    /// briefing tells what resolving it does in a rule note; once chosen, the pending
+    /// panel lists those items ON COMMIT where the subtitle's "Pending · …" stood, and the rows
     /// follow 43.2 below. Each item is one space's flip of Underground 26July
     /// Guerrillas to Active (R 5.1, card 17 shaded).
     ///
@@ -4361,14 +4399,39 @@ mod tests {
             })
             .collect();
         assert!(!expected.is_empty());
+        // The Event resolved completes card 17 (the final review's W1): after the flips, the
+        // Eligibility R 2.3.7 adjusts for card 18 (26July executed Terror and
+        // Directorio the Event, so both are Ineligible; Government and Syndicate took
+        // no Operation or Event, so both are Eligible), then the card's own "26July
+        // Ineligible through next card".
+        let mut on_resolve = expected.clone();
+        on_resolve.extend(
+            [
+                "Government · Eligible for card 18 · took no Operation or Event",
+                "26July · Ineligible for card 18 · executed Terror",
+                "Directorio · Ineligible for card 18 · executed the Event",
+                "Syndicate · Eligible for card 18 · took no Operation or Event",
+                "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas",
+            ]
+            .map(String::from),
+        );
+        // Choosing the Event only opens it, so its briefing lists nothing ON COMMIT;
+        // its rules line tells what Resolve shaded Event, the next commit, will do
+        // (OPS-4 resume, item 1).
         let briefing = entries(&view, "event:shaded");
-        let commit = briefing
-            .iter()
-            .find(|e| e.1 == LineKind::OnCommitResult)
-            .expect("ON COMMIT");
-        assert_eq!(commit.0, "ON COMMIT");
-        assert_eq!(commit.3, expected);
+        assert!(
+            briefing.iter().all(|e| e.1 != LineKind::ON_COMMIT),
+            "{briefing:?}"
+        );
         assert!(briefing.iter().all(|e| e.0 != "ACTIVATE"));
+        let rules = briefing::content(&view, "event:shaded").unwrap().rules;
+        assert!(
+            rules.contains(&format!(
+                "Choosing it commits nothing yet: Resolve shaded Event then commits {}.",
+                on_resolve.join("; ")
+            )),
+            "{rules}"
+        );
 
         let pending = played(6).observe();
         assert!(!panel_subtitle(&pending, Faction::Directorio, true, false).contains("Pending"),);
@@ -4376,8 +4439,8 @@ mod tests {
         let [list] = text.lists.as_slice() else {
             panic!("one ON COMMIT list: {text:?}");
         };
-        assert_eq!(list.kind, LineKind::OnCommitResult);
-        assert_eq!(list.said, expected);
+        assert_eq!(list.kind, LineKind::ON_COMMIT);
+        assert_eq!(list.said, on_resolve);
         assert_eq!(list.top, fig::ASSAULT_MAP_LINE[0]);
         assert!(text.lines.is_empty());
         let (_, bottom) = list.items_span();
@@ -4400,7 +4463,7 @@ mod tests {
         );
         for (game, option) in [
             (Game::opening(), "pass"),
-            (played(5), "event:shaded"),
+            (played(6), "resolve-shaded"),
             (played(8), "government:pass"),
             (played(9), "syndicate:pass"),
             (played(18), "paid-rally:finish"),
@@ -4424,7 +4487,7 @@ mod tests {
             assert!(!seat.is_empty(), "{option}");
             let drawn: Vec<Vec<String>> = entries(&view, option)
                 .into_iter()
-                .filter(|e| e.1 == LineKind::OnCommitResult)
+                .filter(|e| e.1 == LineKind::ON_COMMIT)
                 .map(|e| e.3)
                 .collect();
             assert_eq!(drawn, [seat], "{option}");
@@ -4479,7 +4542,7 @@ mod tests {
         assert_eq!(pass.len(), 1);
         assert_eq!(
             (pass[0].0.as_str(), pass[0].1),
-            ("ON COMMIT", LineKind::OnCommitResult)
+            ("ON COMMIT", LineKind::ON_COMMIT)
         );
         assert_eq!(
             pass[0].3,
@@ -4529,38 +4592,73 @@ mod tests {
         assert_eq!(first_row, text.bottom.unwrap() + fig::ROWS_GAP);
     }
 
-    /// Corrections item 13: while the Manifesto is in progress, each placement or
-    /// decline made so far is a DONE item in the authority's words, after the map line
-    /// (played: the Havana tie route to card 19, a decline and Camagüey Province's
-    /// Guerrilla and Base, with the next faction deciding).
+    /// Corrections item 13: while the Manifesto is in progress, each placement made so
+    /// far is a DONE item, after the map line; a decline changes nothing, so it is a
+    /// rule note (the final review's W3). Played: the Havana tie route to card 19,
+    /// where the Manifesto asks each faction in card 19's order, 26July first, then
+    /// Directorio. 26July declined (`manifesto:decline`) and Directorio placed a
+    /// Guerrilla and a Base in Camagüey Province (`…:camaguey-province:guerrilla-base`);
+    /// a placed Guerrilla is Underground (R 1.4.3). The expectations come from those
+    /// decisions and the space's name, not from the authority's builder (G3).
     #[test]
-    fn the_manifesto_in_progress_lists_its_outcomes_under_done() {
+    fn the_manifesto_in_progress_lists_its_placements_under_done() {
+        assert_eq!(
+            &crate::game::the_twelve::HAVANA_TIE_ACTIONS[11..14],
+            [
+                "m26:event",
+                "manifesto:decline",
+                "manifesto:place:camaguey-province:guerrilla-base"
+            ]
+        );
         let view = played(14).observe();
-        let event = view.manifesto.as_ref().unwrap();
-        assert!(!event.complete());
+        assert!(!view.manifesto.as_ref().unwrap().complete());
         let text = panel_lines(&view);
         assert_eq!(text.lists.len(), 1);
         let list = &text.lists[0];
         assert_eq!(list.kind, LineKind::DoneResult);
-        let expected: Vec<String> = event
-            .outcomes()
-            .iter()
-            .map(|outcome| outcome.done(&view.spaces).text)
-            .collect();
-        assert_eq!(list.said, expected);
-        assert_eq!(expected.len(), 2);
-        assert!(
-            expected[0].ends_with(" declined its placement"),
-            "{expected:?}"
+        assert_eq!(
+            list.said,
+            ["Camagüey Province · Directorio placed 1 Underground Guerrilla + 1 Base"]
         );
+        let notes: Vec<(&str, &str)> = text
+            .lines
+            .iter()
+            .filter(|l| l.kind == LineKind::RuleNote)
+            .map(|l| (l.name.as_str(), l.words.as_str()))
+            .collect();
         assert!(
-            expected[1].starts_with("Camagüey Province · ")
-                && expected[1].contains(" placed 1 Underground Guerrilla + 1 Base"),
-            "{expected:?}"
+            notes
+                .iter()
+                .any(|(name, words)| *name == "manifesto-declined:26july"
+                    && words.replace('\n', " ") == "26July declined its placement."),
+            "{notes:?}"
         );
         // The rows follow the list 16 reference px below.
         let first_row = panel_rows(&view).next().unwrap().1;
         assert_eq!(first_row, text.bottom.unwrap() + fig::ROWS_GAP);
+    }
+
+    /// OPS-4 resume, item 7: a paid Rally space where Directorio placed none (R 3.3.1
+    /// lets the procedure place 0) changed only its payment, 1 Resource (R 3.3.1). DONE
+    /// states the payment alone; that nothing was placed is a rule note.
+    #[test]
+    fn a_paid_space_that_placed_none_is_its_payment_and_a_note() {
+        let mut game = played(17);
+        decide(&mut game, "paid-rally:camaguey-province:place:0");
+        let text = panel_lines(&game.observe());
+        let [list] = text.lists.as_slice() else {
+            panic!("one DONE list: {text:?}");
+        };
+        assert_eq!(list.said, ["Camagüey Province · paid 1 Resource"]);
+        assert!(
+            kinds(&text)
+                .iter()
+                .any(|(name, kind, words)| name == "rally-none:camaguey-province"
+                    && *kind == LineKind::RuleNote
+                    && words == "Camagüey Province: Rally placed no Guerrillas."),
+            "{:?}",
+            kinds(&text)
+        );
     }
 
     /// #360: paid Rally lists each paid space under DONE in the authority's words, and
@@ -4589,7 +4687,7 @@ mod tests {
         );
         let finish = entries(&view, "paid-rally:finish");
         assert_eq!(finish.len(), 1);
-        assert_eq!(finish[0].1, LineKind::OnCommitResult);
+        assert_eq!(finish[0].1, LineKind::ON_COMMIT);
         assert_eq!(
             finish[0].3,
             [
@@ -4616,7 +4714,7 @@ mod tests {
         assert_eq!(view.owner, Faction::Syndicate);
         let pass = entries(&view, "syndicate:pass");
         assert_eq!(pass.len(), 1);
-        assert_eq!(pass[0].1, LineKind::OnCommitResult);
+        assert_eq!(pass[0].1, LineKind::ON_COMMIT);
         assert_eq!(
             pass[0].3,
             // Syndicate's margin is the lesser of its open Casinos against more than 7
@@ -4626,7 +4724,7 @@ mod tests {
                 "Syndicate Resources 16 → 17",
                 "Syndicate 3 → 3 (margin -14 → -13)",
                 "Records Pass (R 2.3.3)",
-                "Syndicate stays Eligible",
+                "Syndicate stays Eligible for card 21",
             ]
         );
         assert!(
@@ -4705,21 +4803,19 @@ mod tests {
     #[test]
     fn panel_lists_name_each_faction_once_then_draw_its_emblem() {
         let mut text = PanelText::instructed("assault-map-line", "Choose a space.".into());
+        text.done([
+            (
+                "a".to_owned(),
+                "Santiago de Cuba · returned 2 26July Guerrillas".to_owned(),
+            ),
+            (
+                "b".to_owned(),
+                "Oriente · returned 1 26July Guerrilla".to_owned(),
+            ),
+        ]);
         text.list(
-            LineKind::DoneResult,
-            [
-                (
-                    "a".to_owned(),
-                    "Santiago de Cuba · returned 2 26July Guerrillas".to_owned(),
-                ),
-                (
-                    "b".to_owned(),
-                    "Oriente · returned 1 26July Guerrilla".to_owned(),
-                ),
-            ],
-        );
-        text.list(
-            LineKind::OnCommitResult,
+            LineKind::ON_COMMIT,
+            None,
             [(
                 "c".to_owned(),
                 "Government becomes Ineligible for card 19".to_owned(),
@@ -4781,7 +4877,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 ("DONE", LineKind::DoneResult),
-                ("ON COMMIT", LineKind::OnCommitResult)
+                ("ON COMMIT", LineKind::ON_COMMIT)
             ]
         );
         assert_eq!(

@@ -180,7 +180,8 @@ fn measured(face: Face, words: &str, size: f32, naming: Naming, seen: &[bool; 4]
 /// and with its hyphen), but for a rule citation, "R" and the section numbers that
 /// follow it, such as "(R 2.3.4, 3.3.5)." or "R 5.1.3)", held as one. A faction's
 /// name, its emblem and the hyphen after it are one piece, so none of them starts a
-/// line without the others. Units are numbered from 0, as [`filled`] numbers them.
+/// line without the others. Some words also stay on the line of the word before
+/// ([`glued`]). Units are numbered from 0, as [`filled`] numbers them.
 struct Units<'a> {
     pieces: Vec<Piece<'a>>,
     /// Each unit's range of `pieces`.
@@ -190,16 +191,17 @@ struct Units<'a> {
 impl<'a> Units<'a> {
     fn of(paragraph: &'a str) -> Self {
         let pieces = unfolded_lettering::pieces(paragraph);
+        let glued = glued(&pieces);
         let mut runs: Vec<Range<usize>> = vec![];
         // The last unit is a citation whose list may go on after a comma.
         let mut citing = false;
-        // The word this piece belongs to joins the citation before it.
+        // The word this piece belongs to joins the unit before it.
         let mut joins = false;
         for (i, piece) in pieces.iter().enumerate() {
             if i == 0 || piece.spaces > 0 {
-                joins = (runs.last())
+                citing = (runs.last())
                     .is_some_and(|last| cites(&line(&pieces[last.clone()]), piece.text, citing));
-                citing = joins;
+                joins = citing || glued[i];
             }
             match runs.last_mut() {
                 Some(last) if joins => last.end = i + 1,
@@ -223,6 +225,76 @@ impl<'a> Units<'a> {
     fn follows_without_space(&self, i: usize) -> bool {
         self.pieces[self.runs[i].start].spaces == 0
     }
+}
+
+/// The nouns of pieces and Resources, which stay with the faction named or drawn as
+/// its emblem before them.
+const NOUNS: [&str; 12] = [
+    "Guerrilla",
+    "Guerrillas",
+    "Troop",
+    "Troops",
+    "Police",
+    "Base",
+    "Bases",
+    "Casino",
+    "Casinos",
+    "Cash",
+    "Resource",
+    "Resources",
+];
+
+/// Whether each piece stays on the line of the piece before (the final review's G5),
+/// for the words a line must not part:
+/// - a numeral and the word after it: "returned 2 26July Guerrillas", never "2" at a
+///   line's end (an arrow or a bracket after it may start a line);
+/// - a faction's name, or its emblem drawn for it, and the noun of its pieces or
+///   Resources after it: "No ● Guerrilla stays", never "●" alone at a line's end;
+/// - a card's printed title, such as "Pact of Caracas" or "Sierra Maestra
+///   Manifesto", which names a card or Capability whole;
+/// - a card's number and the word "card" before it: "through card 18, Pact of
+///   Caracas" never ends a line with "card" (OPS-4 resume, item 6).
+fn glued(pieces: &[Piece]) -> Vec<bool> {
+    let word = |piece: &Piece| -> String {
+        piece
+            .text
+            .trim_start_matches(['(', '"'])
+            .trim_end_matches([',', '.', ';', ':', ')', '"'])
+            .to_owned()
+    };
+    let words: Vec<String> = pieces.iter().map(word).collect();
+    let mut glued = vec![false; pieces.len()];
+    for i in 1..pieces.len() {
+        let (before, after) = (&pieces[i - 1], &words[i]);
+        let numeral = !before.text.is_empty() && before.text.chars().all(|c| c.is_ascii_digit());
+        let named = crate::Faction::ALL.into_iter().any(|faction| {
+            let name = faction.name();
+            words[i - 1] == name || words[i - 1] == format!("{name}'s")
+        }) && before.text == words[i - 1];
+        // A card's number stays with the word "card" before it: "card 18".
+        let card = matches!(words[i - 1].as_str(), "card" | "Card")
+            && after.chars().all(|c| c.is_ascii_digit())
+            && !after.is_empty();
+        glued[i] = (numeral && after.starts_with(char::is_alphanumeric))
+            || (named && NOUNS.contains(&after.as_str()))
+            || card;
+    }
+    for card in 1..=52 {
+        let title: Vec<&str> = crate::game::title(card).split(' ').collect();
+        if title.len() < 2 || title.len() > pieces.len() {
+            continue;
+        }
+        for start in 0..=pieces.len() - title.len() {
+            if title
+                .iter()
+                .enumerate()
+                .all(|(k, w)| words[start + k] == *w)
+            {
+                glued[start + 1..start + title.len()].fill(true);
+            }
+        }
+    }
+    glued
 }
 
 /// Whether the space between `previous` and `next` lies inside a rule citation: after
@@ -262,6 +334,56 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    /// The final review's G5, on the captured breaks it names: a numeral keeps the
+    /// word after it ("returned 2 / 26July Guerrillas"), a card's title is whole
+    /// ("Pact / of Caracas"), and an emblem keeps its noun ("No ● / Guerrilla
+    /// stays"). An arrow after a numeral may still start a line.
+    #[test]
+    fn a_line_never_parts_a_numeral_a_title_or_an_emblem_from_its_noun() {
+        let units =
+            |text: &str| -> Vec<String> { texts(text).into_iter().map(|(unit, _)| unit).collect() };
+        assert!(
+            units("Santiago de Cuba · returned 2 26July Guerrillas")
+                .contains(&"2 26July Guerrillas".to_owned())
+        );
+        assert!(
+            units(
+                "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas"
+            )
+            .contains(&"Pact of Caracas".to_owned())
+        );
+        assert!(
+            units("keeps 26July Ineligible through card 18, Pact of Caracas")
+                .contains(&"card 18,".to_owned())
+        );
+        assert!(
+            units("No Syndicate Guerrilla stays in Havana.")
+                .contains(&"Syndicate Guerrilla".to_owned())
+        );
+        assert!(units("Syndicate Resources 6 → 15").contains(&"→".to_owned()));
+        // Drawn in a column one word too narrow for each, the line breaks before the
+        // kept run, not inside it.
+        for (text, kept) in [
+            (
+                "Santiago de Cuba · returned 2 26July Guerrillas",
+                "2 26July Guerrillas",
+            ),
+            ("through card 18, Pact of Caracas", "Pact of Caracas"),
+            ("No Syndicate Guerrilla stays", "Syndicate Guerrilla"),
+            (
+                "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas",
+                "card 18,",
+            ),
+        ] {
+            let lines = column(drawn(text) - 1.).lines(text, &[false; 4]);
+            assert!(lines.len() > 1, "{lines:?}");
+            assert!(
+                lines.iter().any(|line| line.contains(kept)),
+                "{text}: {lines:?}"
+            );
+        }
     }
 
     #[test]

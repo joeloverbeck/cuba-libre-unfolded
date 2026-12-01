@@ -1815,7 +1815,7 @@ fn notice(
         }
         "back-to-choice" => "Back at the action choice. Nothing had happened; any pending request is withdrawn. Saved.".into(),
         "end-terror" => match after.eligibility.m26_box {
-            Some(record) => format!("Terror ended: {} recorded. Saved.", record.name()),
+            Some(record) => format!("Terror ended: {} recorded. Saved.", record.term()),
             None => "Terror ended. Saved.".into(),
         },
         "event:shaded" => format!(
@@ -2207,7 +2207,7 @@ mod tests {
             .iter()
             .find(|c| c.action() == "remove:sierra-maestra:base:1")
             .unwrap();
-        let (entries, _) = execution::previewed(&view, base.preview.as_ref().unwrap());
+        let (entries, _) = execution::previewed(&view, base, base.preview.as_ref().unwrap());
         // An ON COMMIT item since spec #353.
         assert!(
             entries.iter().any(|e| e

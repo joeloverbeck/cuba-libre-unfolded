@@ -86,6 +86,21 @@ pub fn next_card_item(faction: Faction, eligible: bool, card: u8) -> ResultItem 
     ResultItem::new(format!("{} {becomes} for card {card}", faction.name()))
 }
 
+impl StandingChange {
+    /// A standing and its margin that changed, as one item: "Syndicate 3 → 3 (margin
+    /// -15 → -14)" (R 7.2).
+    pub fn item(&self) -> ResultItem {
+        ResultItem::new(format!(
+            "{} {} → {} (margin {} → {})",
+            self.faction.name(),
+            self.score_from,
+            self.score_to,
+            self.margin_from,
+            self.margin_to
+        ))
+    }
+}
+
 impl Flip {
     /// Pieces that changed face in `space_name`, as one item, worded as the space
     /// popovers word them (#362): "Havana: 2 26July Guerrillas Underground → Active".
@@ -125,7 +140,8 @@ impl Game {
     /// authority's words (spec #353), one effect per item. Profit's commit lists its
     /// selection's outcome and that Profit is then used. Every other step lists its
     /// computed changes (`Game::preview_items`), the box recorded, the Eligibility the
-    /// commit settles, then End Terror's Ineligibility for 26July (R 2.3.7) and the
+    /// commit settles, the restriction an Event that ends the card records (card 17's
+    /// shaded text), then End Terror's Ineligibility for 26July (R 2.3.7) and the
     /// withdrawal of a pending Transfer request (local policy, #58). The panels, the
     /// briefings, the step tags, the space and piece popovers and the seats all read
     /// this list (`Preview::on_commit`).
@@ -143,10 +159,16 @@ impl Game {
             items.push(record_item(record));
         }
         items.extend(self.eligibility_items(preview, action));
+        if action == "resolve-shaded"
+            && preview.next_card.is_some()
+            && let Some(restriction) = after.eligibility().event_restriction
+        {
+            // Card 17's shaded text: "26July Ineligible through next card" (R 5.1).
+            items.push(restriction.item(self.current_card));
+        }
         if action == "end-terror" {
-            items.push(ResultItem::new(
-                "26July becomes Ineligible after this card (R 2.3.7)",
-            ));
+            // The wording the ended panel's DONE item uses (the final review's W4).
+            items.push(next_card_item(Faction::M26, false, self.current_card + 1));
             if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
                 items.push(ResultItem::new(
                     "The pending Transfer request is withdrawn (local policy, #58)",
@@ -174,9 +196,13 @@ impl Game {
                 .m26_next_card
                 .map(|eligible| vec![next_card_item(Faction::M26, eligible, next)])
                 .unwrap_or_default(),
-            "syndicate:pass" if self.current_card == 20 => item("Syndicate stays Eligible".into()),
-            "syndicate:pass" | paid_rally::FINISH => card_end,
-            "government:pass" => item("Government stays Eligible for the next card".into()),
+            // A Pass keeps its faction Eligible (R 2.3.3), for the next card, named as
+            // every other Eligibility item names it (OPS-4 resume, item 8).
+            "syndicate:pass" if self.current_card == 20 => {
+                vec![next_card_item(Faction::Syndicate, true, next)]
+            }
+            "syndicate:pass" | paid_rally::FINISH | "resolve-shaded" => card_end,
+            "government:pass" => vec![next_card_item(Faction::Government, true, next)],
             "end-assault" => item(format!("Government becomes Ineligible for card {next}")),
             construct::FINISH if card_end.is_empty() => {
                 item(format!("Syndicate becomes Ineligible for card {next}"))
@@ -199,6 +225,8 @@ impl Game {
             return;
         };
         let mut notes: Vec<String> = vec![];
+        // A note a held seat reads in the preview too.
+        let mut told_to_seats: Option<String> = None;
         match choice.action() {
             "syndicate:pass" if self.current_card == 20 => notes.push(format!(
                 "Pass gains 1 Resource, up to {RESOURCE_CAP}. Government becomes 2nd Eligible (R 1.8, 2.3.3)."
@@ -238,12 +266,39 @@ impl Game {
             {
                 notes.push("Finish without paying for a space. Committed side effects stand (local policy, #285).".into());
             }
-            "resolve-shaded" | "event:shaded"
-                if self.current_card == 17 && preview.flips.is_empty() =>
-            {
+            "resolve-shaded" if self.current_card == 17 && preview.flips.is_empty() => {
                 notes.push("No Underground 26July Guerrillas remain.".into());
             }
+            "event:shaded" if self.current_card == 17 => {
+                // Choosing the Event opens it and commits nothing of its own: its
+                // results are Resolve shaded Event's, the next commit (the OPS-4
+                // resume's item 1). They are told here as a rule note, in that
+                // commit's own items.
+                let mut opened = self.clone();
+                if opened.apply("event:shaded").is_ok()
+                    && let Some(resolve) = opened
+                        .observe()
+                        .choices
+                        .into_iter()
+                        .find(|c| c.action() == "resolve-shaded")
+                {
+                    let then: Vec<&str> =
+                        resolve.on_commit().iter().map(|i| i.text.as_str()).collect();
+                    let told = format!(
+                        "Choosing it commits nothing yet: Resolve shaded Event then commits {}.",
+                        then.join("; ")
+                    );
+                    // A held seat reads the preview, not the rule notes: the same
+                    // sentence goes in its notes, so both read the same facts.
+                    told_to_seats = Some(told.clone());
+                    notes.push(told);
+                    notes.extend(resolve.rule_notes.iter().cloned());
+                }
+            }
             _ => {}
+        }
+        if let (Some(told), Some(preview)) = (told_to_seats, choice.preview.as_mut()) {
+            preview.notes.push(told);
         }
         choice.rule_notes = notes;
     }
@@ -407,16 +462,7 @@ impl Game {
                 control(c.to)
             )
         }));
-        items.extend(preview.standings.iter().map(|s| {
-            format!(
-                "{} {} → {} (margin {} → {})",
-                s.faction.name(),
-                s.score_from,
-                s.score_to,
-                s.margin_from,
-                s.margin_to
-            )
-        }));
+        items.extend(preview.standings.iter().map(|s| s.item().text));
         let mut items: Vec<ResultItem> = items.into_iter().map(ResultItem::new).collect();
         items.extend(self.holder_return_items(after, action));
         items

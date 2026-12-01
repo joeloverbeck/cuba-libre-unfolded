@@ -119,7 +119,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     );
     // Muscle is pinned for inspection and cannot commit.
     app.activate("option:syndicate:muscle", at);
-    let muscle = app.observe();
+    let muscle = app.table();
     assert_eq!(
         choice_part(&muscle, "choice-commit-label")["text"],
         "Inspection only"
@@ -273,7 +273,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert!(stale.to_string().contains("Stale"), "{stale}");
     assert_eq!(app.save_bytes(), paid_bytes);
     assert_eq!(
-        strip_title(&app.observe()).as_deref(),
+        strip_title(&app.table()).as_deref(),
         Some("Syndicate: Thinking")
     );
     app.decide(&syndicate, "construct:havana:place", "applied");
@@ -392,7 +392,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
             "Syndicate Resources 16 → 17",
             "Syndicate 3 → 3 (margin -14 → -13)",
             "Records Pass (R 2.3.3)",
-            "Syndicate stays Eligible"
+            "Syndicate stays Eligible for card 21"
         ])
     );
     assert_eq!(
@@ -749,7 +749,13 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
         "Santiago de Cuba · paid 5 Resources · placed 1 closed Casino",
         "Pinar del Río · paid 5 Resources · placed 1 closed Casino",
     ];
-    let place = ["Syndicate holds 1 Cash in Havana", "Cash Available 4 → 3"];
+    // ON COMMIT is the Profit commit's whole list: the outcome, then that Profit is
+    // then used (R 4.1, 4.5.1; the final review's S2).
+    let place = [
+        "Syndicate holds 1 Cash in Havana",
+        "Cash Available 4 → 3",
+        "Profit is then used for this action (R 4.1, 4.5.1)",
+    ];
     assert_eq!(
         panel["table"]["result_lists"],
         json!([
@@ -762,6 +768,7 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
         ("construct-record:santiago", "done-result"),
         ("profit-outcome:1", "on-commit-result"),
         ("profit-outcome:2", "on-commit-result"),
+        ("profit-outcome:3", "on-commit-result"),
         ("profit-sides", "rule-note"),
     ] {
         assert_eq!(choice_part(&panel, name)["line_kind"], kind, "{name}");
@@ -792,8 +799,9 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
         part(&panel, "results-rule:on-commit"),
         SYNDICATE_RGB,
     );
-    // 98 frame units of a 18.9-unit period: five dashes and a part of a sixth.
-    assert!((5..=6).contains(&dashes), "{dashes} dashes");
+    // 147 frame units (three items) of a 18.9-unit period: seven dashes and a part
+    // of an eighth.
+    assert!((7..=8).contains(&dashes), "{dashes} dashes");
 
     // The Place commit's briefing, pinned: its effects and then that Profit is used.
     let used = "Profit is then used for this action (R 4.1, 4.5.1)";
