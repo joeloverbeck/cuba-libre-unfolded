@@ -1083,6 +1083,49 @@ fn account(
     card
 }
 
+/// The faction whose account leads the modal: the one executing, or else the
+/// decision's owner.
+fn executor(view: &Observation) -> Faction {
+    view.executing.unwrap_or(view.owner)
+}
+
+/// The Operation, Special Activity or Event whose execution opens the transfer
+/// (R 1.5.1), as the header and the executing account name it.
+fn activity(view: &Observation) -> &'static str {
+    // Syndicate executes only Construct on cards 18 and 20 (the game's `executing`).
+    match (view.current_card, &view.event) {
+        (18 | 20, _) if executor(view) == Faction::Syndicate => "Construct",
+        (20, _) => "The Twelve",
+        (19, _) if view.paid_rally.is_some() => "Rally",
+        (19, _) => "the Manifesto",
+        (18, _) => "Assault",
+        (_, Some(crate::EventProgress::Rally(_))) => "the free Rally",
+        (_, Some(_)) => "Alberto Bayo",
+        (_, None) => "Terror",
+    }
+}
+
+/// The header's title and note: the giver's decision on a request, or the
+/// transfer opened while a faction executes its activity (R 1.5.1).
+fn header_text(view: &Observation) -> (String, String) {
+    match view.transfer {
+        Some(Transfer::Authorizing {
+            giver, recipient, ..
+        }) => (
+            format!("{} DECIDES", giver.name().to_uppercase()),
+            format!("Transfer request from {}  ·  R 1.5.1", recipient.name()),
+        ),
+        _ => (
+            "RESOURCE TRANSFER".into(),
+            format!(
+                "Open while {} executes {}  ·  R 1.5.1",
+                executor(view).name(),
+                activity(view)
+            ),
+        ),
+    }
+}
+
 /// The modal itself: header, accounts, amount and footer, centred in the window.
 fn modal(
     commands: &mut Commands,
@@ -1129,17 +1172,8 @@ fn modal(
         .id();
     part(commands, root, "transfer-modal");
     // Header band, in the deciding faction's colour.
-    let executor = view.executing.unwrap_or(view.owner);
-    let activity = match (view.current_card, &view.event) {
-        (20, _) => "The Twelve",
-        (19, _) if view.paid_rally.is_some() => "Rally",
-        (19, _) => "the Manifesto",
-        (18, _) if executor == Faction::Syndicate => "Construct",
-        (18, _) => "Assault",
-        (_, Some(crate::EventProgress::Rally(_))) => "the free Rally",
-        (_, Some(_)) => "Alberto Bayo",
-        (_, None) => "Terror",
-    };
+    let executor = executor(view);
+    let activity = activity(view);
     let header = commands
         .spawn((
             plate(art, &format!("atlas-transfer-header-{tone}.png")),
@@ -1154,22 +1188,7 @@ fn modal(
         ))
         .id();
     part(commands, header, "header");
-    let (title, note) = match view.transfer {
-        Some(Transfer::Authorizing {
-            giver, recipient, ..
-        }) => (
-            format!("{} DECIDES", giver.name().to_uppercase()),
-            format!("Transfer request from {}  ·  R 1.5.1", recipient.name()),
-        ),
-        _ => (
-            "RESOURCE TRANSFER".into(),
-            format!(
-                "Open while {} executes {}  ·  R 1.5.1",
-                executor.name(),
-                activity
-            ),
-        ),
-    };
+    let (title, note) = header_text(view);
     let t = words(
         commands,
         art,
@@ -2394,6 +2413,88 @@ mod tests {
         let mut game = crate::terror_chosen(Game::opening());
         game.submit(Faction::M26, 1, "1:transfer").unwrap();
         game
+    }
+
+    /// The header note once the executing faction opens its transfer after `played`.
+    fn header_note_after(played: &[&[&str]]) -> String {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in played.iter().copied().flatten().chain(&["transfer"]) {
+            game.apply(action)
+                .unwrap_or_else(|e| panic!("{action} after {played:?}: {e}"));
+        }
+        header_text(&game.observe()).1
+    }
+
+    /// #368: once The Twelve is resolved, Syndicate's transfer on card 20 is open
+    /// while it executes Construct, not the Event 26July executed.
+    #[test]
+    fn card_20_s_construct_names_construct() {
+        let note = header_note_after(&[
+            crate::game::the_twelve::HAVANA_TIE_ACTIONS,
+            &[
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                "syndicate:construct",
+            ],
+        ]);
+        assert_eq!(note, "Open while Syndicate executes Construct  ·  R 1.5.1");
+    }
+
+    /// #368: every other route that opens the transfer names the executing
+    /// faction's own Operation or Event (R 1.5.1).
+    #[test]
+    fn every_route_names_its_executing_activity() {
+        // 26July's Terror in Santiago on card 17; then Alberto Bayo's shaded Event and
+        // the advance to card 18.
+        const TERROR_IN_SANTIAGO: &[&str] = &["terror", "kidnap", "kidnap:roll", "terror:santiago"];
+        const TO_CARD_18: &[&str] = &[
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+        ];
+        let tie = crate::game::the_twelve::HAVANA_TIE_ACTIONS;
+        let paid_rally = tie.iter().position(|a| *a == "directorio:rally").unwrap();
+        let manifesto = tie.iter().position(|a| *a == "m26:event").unwrap();
+        let routes: [(&[&[&str]], &str); 8] = [
+            (&[&["terror"]], "26July executes Terror"),
+            (
+                &[TERROR_IN_SANTIAGO, &["end-terror", "event:shaded"]],
+                "Directorio executes Alberto Bayo",
+            ),
+            (
+                &[
+                    TERROR_IN_SANTIAGO,
+                    &["end-terror", "event:unshaded", "rally:beneficiary:26july"],
+                ],
+                "26July executes the free Rally",
+            ),
+            (
+                &[TERROR_IN_SANTIAGO, TO_CARD_18, &["government:assault"]],
+                "Government executes Assault",
+            ),
+            (
+                &[
+                    TERROR_IN_SANTIAGO,
+                    TO_CARD_18,
+                    &[
+                        "government:assault",
+                        "end-assault",
+                        "syndicate:limited-operation",
+                    ],
+                ],
+                "Syndicate executes Construct",
+            ),
+            (&[&tie[..=manifesto]], "26July executes the Manifesto"),
+            (&[&tie[..=paid_rally]], "Directorio executes Rally"),
+            (&[tie, &["event:shaded"]], "26July executes The Twelve"),
+        ];
+        for (played, expected) in routes {
+            assert_eq!(
+                header_note_after(played),
+                format!("Open while {expected}  ·  R 1.5.1")
+            );
+        }
     }
 
     /// #174: activating the primary button while it is blocked writes its reason as a

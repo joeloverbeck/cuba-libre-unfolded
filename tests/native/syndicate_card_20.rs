@@ -4,6 +4,7 @@
 //! Directorio and one Syndicate Guerrilla returned); every later step is played at the
 //! 4K table or by a held Syndicate client.
 use super::construct::choose_row;
+use super::construct_transfers::transfer_part;
 use super::faction_seats::{GOVERNMENT, SYNDICATE};
 use super::*;
 use cuba_libre_unfolded::save::Session;
@@ -250,6 +251,24 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     let resumed = app.settle();
     assert_eq!(resumed["observation"], paid["observation"]);
     assert_eq!(app.save_bytes(), paid_bytes);
+
+    // Syndicate's transfer modal names the Operation it executes, not the Event 26July
+    // executed on this card (#368); Cancel moves nothing.
+    choose_row(&mut app, "transfer");
+    assert_eq!(
+        transfer_part(&app.table(), "header-note"),
+        "Open while Syndicate executes Construct  ·  R 1.5.1"
+    );
+    app.capture("construct-transfer-modal");
+    app.choose("back");
+    let cancelled = app.table();
+    assert_eq!(
+        cancelled["observation"]["resources"],
+        paid["observation"]["resources"]
+    );
+    assert_eq!(cancelled["observation"]["transfer"], Value::Null);
+    // The held clients below meet Construct at the cancelled transfer's revision.
+    let paid_bytes = app.save_bytes();
 
     // Held clients: a wrong seat, a duplicate and a stale identity change nothing,
     // and the held Syndicate pays by its revision-bound choice.

@@ -1047,7 +1047,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     app.quit();
 }
 
-fn transfer_part<'a>(seen: &'a Value, name: &str) -> &'a str {
+pub(super) fn transfer_part<'a>(seen: &'a Value, name: &str) -> &'a str {
     drawn_transfer_part(seen, name)["text"].as_str().unwrap()
 }
 
