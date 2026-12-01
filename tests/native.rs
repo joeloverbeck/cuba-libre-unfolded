@@ -3956,7 +3956,8 @@ fn native_previews_disabled_targets_and_end_terror() {
     // At the action choice Pass's preview is its pinned briefing (#69).
     app.activate("option:pass", 0);
     let pass = app.observe()["table"]["briefing"].to_string();
-    assert!(pass.contains("+1 Resource (0 → 1)"), "{pass}");
+    // R 2.3.3: Pass gives 26July +1 Resource, an ON COMMIT item since #360.
+    assert!(pass.contains("26July Resources 0 → 1"), "{pass}");
     assert!(pass.contains("Directorio becomes 1st Eligible"), "{pass}");
     app.capture("pass-preview");
     app.activate("option:pass", 0);
