@@ -696,10 +696,20 @@ impl PanelText {
     /// Adds rule notes under the column, after its lists, one paragraph each, with
     /// the notes' gap above the first only.
     pub(super) fn notes(&mut self, notes: impl IntoIterator<Item = (String, String)>) {
+        self.notes_in(NOTE, notes);
+    }
+
+    /// Adds rule notes as [`notes`](Self::notes) does, each broken in `column`, whose
+    /// naming is the one the notes are drawn with.
+    pub(super) fn notes_in(
+        &mut self,
+        column: Italic,
+        notes: impl IntoIterator<Item = (String, String)>,
+    ) {
         let bottom = self.bottom.expect("Notes follow a column of D's lists");
         let mut top = bottom + fig::NOTE_GAP;
         for (name, words) in notes {
-            let words = note_lines(NOTE, &words).join("\n");
+            let words = note_lines(column, &words).join("\n");
             let next = top + fig::NOTE[1] * words.lines().count() as f32;
             self.lines.push(PanelLine {
                 name,

@@ -24,7 +24,8 @@
 //! Cancel, submit a decision, through the same checked seam as every other control.
 use super::briefing::{self, Briefing, Entry, entry};
 use super::choice::{self, Part, fig as acb, rect, rs, rx, ry, style};
-use super::emblems::{self, Prose};
+use super::emblems::{self, Naming, Prose};
+use super::lettering::{Column, Italic};
 use super::palette::{INK, PAPER, PRIMARY, QUIET};
 use super::results::LineKind;
 use super::*;
@@ -1203,7 +1204,7 @@ impl Ended {
     ) -> Self {
         let mut column = choice::PanelText::uninstructed();
         column.list(LineKind::DoneResult, done);
-        column.notes(notes);
+        column.notes_in(ENDED_NOTE, notes);
         Self {
             heading: heading.into(),
             subtitle: subtitle.into(),
@@ -1212,6 +1213,15 @@ impl Ended {
         }
     }
 }
+
+/// An ended panel's rule note, in the decision panel's note type across the rows'
+/// width and broken where its drawn line is full. It is running text: every faction
+/// name draws as its emblem, as the ended panel's values did before D.
+const ENDED_NOTE: Italic = Italic(Column {
+    size: acb::NOTE[0],
+    width: acb::ROW_W,
+    naming: Naming::Emblems,
+});
 
 /// A rule note of an ended panel, as `(part name, words)`.
 fn note(slug: &str, words: impl Into<String>) -> (String, String) {
@@ -1514,7 +1524,9 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
         let words = styled(
             commands,
             art,
-            Prose::named(line.words.clone()),
+            // Running text: every faction name is its emblem, as the ended panel
+            // drew its values before D (`ENDED_NOTE`).
+            line.words.clone(),
             &art.italic,
             QUIET,
             place,
