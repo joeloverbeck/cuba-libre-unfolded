@@ -541,9 +541,24 @@ fn native_free_rally_can_choose_zero_in_a_qualifying_base_space() {
         after["event"]["Complete"]["Unshaded"]["resolutions"],
         json!([{"space":"sierra-maestra","action":{"Place":0}}])
     );
+    // Placing none changes nothing, so it is a rule note, not DONE (final review W3).
+    assert!(
+        done_items(&completed)
+            .iter()
+            .all(|item| !item.starts_with("Sierra Maestra")),
+        "{:?}",
+        done_items(&completed)
+    );
+    let none = completed["table"]["choice_parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["part"] == "ended-note:rally-none:sierra-maestra")
+        .cloned()
+        .unwrap_or_else(|| panic!("{}", completed["table"]["choice_parts"]));
     assert_eq!(
-        done_items(&completed)[0],
-        "Sierra Maestra · chose to place 0 Guerrillas · no pieces moved"
+        none["text"].as_str().unwrap().replace('\n', " "),
+        "Sierra Maestra: 26July chose to place 0 Guerrillas, so no piece moved."
     );
     assert!(
         !completed["table"]["choice_parts"]

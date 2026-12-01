@@ -822,7 +822,7 @@ fn native_an_open_edition_holds_every_decision_until_it_is_put_away() {
     let revision = app.revision();
     let saved = app.save_bytes();
     let camera = |view: &Value| view["table"]["camera"].clone();
-    let at_rest = camera(&app.observe());
+    let at_rest = camera(&app.table());
     app.decide(&directorio, "event:shaded", "held");
     let view = app.settle();
     assert_eq!(holding(&view), ["an edition"]);

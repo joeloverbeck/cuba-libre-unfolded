@@ -289,7 +289,6 @@ fn native_save_quit_and_the_notice_slip_match_layout_and_resume_the_save() {
 
     // A click ends it once the die has landed; the roll is resumed, not rolled again.
     app.choose("kidnap:roll");
-    app.request(json!({"op":"settle"}), true);
     let landed = save_quit_and_resume(&mut app, false);
     assert!(
         landed["observation"]["kidnap"]["die"].is_u64(),

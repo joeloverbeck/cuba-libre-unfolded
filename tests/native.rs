@@ -921,7 +921,7 @@ impl Native {
                 "execution-commit"
             });
         }
-        let view = self.observe();
+        let view = self.table();
         assert!(
             view["table"]["briefing"].is_null(),
             "{}",
@@ -1647,7 +1647,7 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.choose("remove");
     let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.remove("santiago:underground", 1);
-    let removed = app.observe();
+    let removed = app.table();
     assert_eq!(removed["observation"]["map_piece_count"], 28);
     assert_eq!(removed["observation"]["removal"], "Selecting");
     assert!(
@@ -1700,7 +1700,7 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.choose("terror");
     app.choose("remove");
     app.remove("sierra-maestra:base", 1);
-    let rev = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let rev = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("standing:1", rev);
     assert_eq!(app.table()["observation"]["standings"][1]["score"], 6);
     app.capture("base-removed-standing-six");
@@ -1725,12 +1725,12 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.remove("santiago:underground", 1);
     // The last Santiago Underground Guerrilla is protected: a click on it opens
     // nothing and changes nothing.
-    let owed = app.observe();
+    let owed = app.table();
     let saved = std::fs::read(&app.save).unwrap();
     let rev = owed["observation"]["revision"].as_u64().unwrap();
     app.activate(&format!("piece:{}", piece("santiago:underground")), rev);
     assert_eq!(app.table()["observation"], owed["observation"]);
-    assert_eq!(app.observe()["table"]["popover"], Value::Null);
+    assert_eq!(app.table()["table"]["popover"], Value::Null);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
     app.capture("owed-removal-protected");
     std::fs::copy(&app.save, app.root.join("owed-valid.json")).unwrap();
@@ -1753,7 +1753,7 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.choose("end-terror");
     assert_eq!(app.table()["observation"]["resources"][1], 0);
     assert!(
-        app.observe()["observation"]["next"]["options"]
+        app.table()["observation"]["next"]["options"]
             .as_array()
             .unwrap()
             .contains(&json!("Event"))
@@ -1776,7 +1776,7 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     }
     app.capture("split-active-underground-removal");
     app.remove("santiago:active", 1);
-    let split = app.observe();
+    let split = app.table();
     assert_eq!(
         split["observation"]["spaces"][2]["pieces"]
             .as_array()
@@ -1792,7 +1792,7 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.choose("done-removal");
     app.choose("end-terror");
     assert_eq!(app.table()["observation"]["standings"][1]["score"], 9);
-    assert_eq!(app.observe()["observation"]["map_piece_count"], 25);
+    assert_eq!(app.table()["observation"]["map_piece_count"], 25);
     app.capture("both-terrors-remain-after-all-removal");
     app.quit();
 }
@@ -1860,7 +1860,7 @@ fn native_kidnap_owed_terror_restart_and_next_permissions() {
     // Reading a card changes nothing (#139).
     app.activate("card:preview", rev);
     close_card_tag(&mut app);
-    assert_eq!(app.observe()["observation"], rolled["observation"]);
+    assert_eq!(app.table()["observation"], rolled["observation"]);
     app.choose("terror:santiago");
     let after = app.table();
     assert_eq!(after["observation"]["standings"][1]["score"], 8);
@@ -2641,7 +2641,7 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
     app.activate("transfer:tab:directorio", revision);
     app.activate("transfer:direction:give", revision);
     app.type_amount("9");
-    let refused = app.observe();
+    let refused = app.table();
     assert_eq!(
         modal(&refused)["refusal"],
         "9 is more than 5: 26July has 5 Resources."
@@ -2714,7 +2714,7 @@ fn native_transfer_modal_matches_layout() {
     app.activate("transfer:tab:syndicate", revision);
     app.activate("transfer:direction:ask", revision);
     app.type_amount("2");
-    let view = app.observe();
+    let view = app.table();
     app.capture("ask-syndicate-3840");
     let record: Value =
         serde_json::from_str(include_str!("../art/atlas/atlas-transfer.layout.json")).unwrap();
@@ -5148,7 +5148,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
         }
     };
     let key = |app: &mut Native, key: &str, focused: Option<&str>| -> Value {
-        let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+        let revision = app.table()["observation"]["revision"].as_u64().unwrap();
         let mut request = json!({"op":"key","revision":revision,"key":key});
         if let Some(focused) = focused {
             request["focused"] = json!(focused);
@@ -5300,13 +5300,19 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     let kidnap = app.activate("briefing-tab:kidnap", 1);
     assert_eq!(kidnap["table"]["briefing"]["option"], "terror:kidnap");
     let words = briefing(&kidnap);
-    // What the roll would take is ON COMMIT, the tag's first entry, in the
-    // authority's words (R 4.3.3: a die 1–6 against Government's 6).
-    let first = &kidnap["table"]["briefing"]["entries"][0];
-    assert_eq!(first["label"], "ON COMMIT", "{words}");
+    // Before Kidnap opens, what the roll would take is a rule note under ROLL, in
+    // the authority's words (R 4.3.3: a die 1–6 against Government's 6): opening
+    // Kidnap commits no roll, so the tab lists nothing ON COMMIT (final review S2).
+    let entries = kidnap["table"]["briefing"]["entries"].as_array().unwrap();
+    assert!(
+        entries.iter().all(|e| e["line_kind"] != "on-commit-result"),
+        "{words}"
+    );
+    let roll = entries.iter().find(|e| e["label"] == "ROLL").unwrap();
+    assert_eq!(roll["line_kind"], "rule-note", "{words}");
     assert_eq!(
-        first["items"],
-        json!(["26July takes 1–6 Resources from Government by the die, at least 1"])
+        roll["text"],
+        "26July takes 1–6 Resources from Government by the die, at least 1"
     );
     no_advice(&words);
     app.capture("ribbon-kidnap");
@@ -5348,11 +5354,16 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     let rev = after["observation"]["revision"].as_u64().unwrap();
     let shown = app.activate("briefing-tab:kidnap", rev);
     // A die 1–6 against Government's 4 takes 1–4 (R 4.3.3).
+    let roll = shown["table"]["briefing"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["label"] == "ROLL")
+        .cloned()
+        .unwrap_or_else(|| panic!("{}", briefing(&shown)));
     assert_eq!(
-        shown["table"]["briefing"]["entries"][0]["items"],
-        json!(["26July takes 1–4 Resources from Government by the die, at least 1"]),
-        "{}",
-        briefing(&shown)
+        roll["text"],
+        "26July takes 1–4 Resources from Government by the die, at least 1"
     );
     app.capture("after-transfer-kidnap");
     // After a Terror: 26July paid 1 (2 → 1).
@@ -5480,7 +5491,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
             .to_owned()
     };
     let key = |app: &mut Native, key: &str, focused: Option<&str>| -> Value {
-        let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+        let revision = app.table()["observation"]["revision"].as_u64().unwrap();
         let mut request = json!({"op":"key","revision":revision,"key":key});
         if let Some(focused) = focused {
             request["focused"] = json!(focused);
@@ -5704,7 +5715,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     assert_eq!(part(&rolled, "kidnap-record")["line_kind"], "done-result");
     let refusal = app.refuse("end-terror");
     assert!(refusal.contains("Resolve Santiago's Terror"), "{refusal}");
-    let pinned = app.observe();
+    let pinned = app.table();
     assert_eq!(pinned["table"]["briefing"]["option"], "end-terror");
     assert_eq!(pinned["table"]["briefing"]["pinned"], true);
     assert_eq!(
@@ -5808,7 +5819,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     for fact in [
         "Records Operation + Special Activity (R 2.3.4)",
         "EVENT FOR DIRECTORIO",
-        "Ineligible after this card",
+        "26July becomes Ineligible for card 18",
     ] {
         assert!(end.contains(fact), "{fact}: {end}");
     }
@@ -5857,7 +5868,6 @@ fn native_space_popover_closes_the_briefing_tag() {
     app.launch_size("3840x2160");
     app.choose("terror");
     let rev = app.table()["observation"]["revision"].as_u64().unwrap();
-    app.request(json!({"op":"settle"}), true);
     for _ in 0..2 {
         app.request(json!({"op":"key","revision":rev,"key":"KeyW"}), true);
     }
@@ -6164,7 +6174,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
 
     // Removing a Santiago Guerrilla: Kidnap becomes unavailable, the mode stays open.
     app.remove("santiago:underground", 1);
-    let one = app.observe();
+    let one = app.table();
     assert_eq!(one["observation"]["removal"], "Selecting");
     assert_eq!(one["observation"]["map_piece_count"], 28);
     assert_eq!(one["table"]["popover"], Value::Null);
@@ -6491,7 +6501,7 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
     // Hovering each box opens its tag beside the panel, at the layout's offset from
     // that box, without changing the match; pointing away dismisses it.
     let hover_all = |app: &mut Native, state: &str| {
-        let before = app.observe();
+        let before = app.table();
         let tag = &layout["tag"];
         let anchor = scaled(
             &layout["states"]["operation-special-activity"]["images"]["eligibility:operation-special-activity"],
@@ -6631,7 +6641,7 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
         }
         agree(&app.table());
     }
-    let special = app.observe();
+    let special = app.table();
     assert_eq!(
         special["observation"]["eligibility"]["m26_box"],
         "OperationWithSpecialActivity"
@@ -6735,7 +6745,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
         refusal.contains(&format!("In this task: {remedy}.")),
         "{refusal}"
     );
-    let refused = app.observe();
+    let refused = app.table();
     assert_eq!(
         refused["observation"]["revision"], revision,
         "nothing submitted"

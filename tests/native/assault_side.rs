@@ -65,7 +65,7 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
         app.table()["observation"]["resources"],
         json!([0, m26, directorio, 17])
     );
-    let after_give = app.observe()["observation"].clone();
+    let after_give = app.table()["observation"].clone();
     let (gave, before_giving) = records(&app);
     choose_row(&mut app, "transfer");
     app.choose("ask:1:1");

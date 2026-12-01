@@ -324,7 +324,7 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
     ] {
         // Directorio's options are committed by pinning the row, then its commit.
         if action != "advance-card" {
-            let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+            let revision = app.table()["observation"]["revision"].as_u64().unwrap();
             app.activate(&format!("option:{action}"), revision);
         }
         app.choose(action);
@@ -345,7 +345,7 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
             close_card_tag(&mut app);
         }
     }
-    let card_18 = app.observe();
+    let card_18 = app.table();
     assert_eq!(
         card_18["observation"]["cards"]["current"]["title"],
         "Pact of Caracas"

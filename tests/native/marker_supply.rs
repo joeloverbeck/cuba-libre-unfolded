@@ -122,7 +122,7 @@ fn native_marker_supply_matches_layout_and_follows_each_terror() {
     assert_eq!(number(&funded), ("20".into(), 20));
     let mut expected = 20;
     for space in ["santiago", "oriente"] {
-        let view = app.observe();
+        let view = app.table();
         let revision = view["observation"]["revision"].as_u64().unwrap();
         // The space's popover pins the Terror's preview: it changes nothing.
         app.activate(&format!("space:{space}"), revision);

@@ -407,7 +407,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     app.activate("transfer:tab:26july", revision);
     app.activate("transfer:direction:ask", revision);
     app.type_amount("2");
-    let before = app.observe();
+    let before = app.table();
     assert_eq!(
         before["table"]["transfer"]["state"]["commit"],
         format!("{revision}:ask:1:2")
@@ -476,7 +476,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     assert_eq!(app.observe()["table"]["transfer"]["state"]["pending"], true);
     app.choose("reopen");
     app.type_amount("3");
-    let preview = app.observe();
+    let preview = app.table();
     assert_eq!(
         preview["table"]["transfer"]["state"]["label"],
         "26July authorizes 3"
@@ -500,7 +500,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
         app.table()["observation"]["resources"],
         json!([11, 1, 5, 6])
     );
-    assert_eq!(app.observe()["observation"]["owner"], "Syndicate");
+    assert_eq!(app.table()["observation"]["owner"], "Syndicate");
     let authorized_bytes = app.save_bytes();
     let (code, refused) = app.ask(&["choose", &giver, &stale, &choice]);
     assert_eq!(code, 1, "{refused}");
@@ -520,7 +520,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     app.activate("transfer:tab:26july", revision);
     app.activate("transfer:direction:give", revision);
     app.type_amount("2");
-    let blocked = app.observe();
+    let blocked = app.table();
     let state = &blocked["table"]["transfer"]["state"];
     assert_eq!(state["limit"], 1);
     assert_eq!(state["commit"], Value::Null);
@@ -746,7 +746,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     app.activate("transfer:tab:26july", revision);
     app.activate("transfer:direction:ask", revision);
     app.type_amount("2");
-    let draft = app.observe();
+    let draft = app.table();
     let condition = "Resources move only when authorizations fund a legal payment.";
     let modal_condition = "Resources move if authorizations fund a legal\u{a0}payment.";
     assert!(transfer_part(&draft, "construct-funding").contains(modal_condition));
@@ -757,7 +757,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     app.capture("syndicate-conditional-request");
     app.choose("ask:1:2");
     app.type_amount("1");
-    let first = app.observe();
+    let first = app.table();
     assert_eq!(first["observation"]["owner"], "M26");
     assert_eq!(
         first["table"]["transfer"]["state"]["label"],
@@ -810,7 +810,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     assert_eq!(refusing["observation"]["transfer_terms"][0]["limit"], 3);
     app.key("Escape"); // Close the interrupted edition and answer as 26July.
     app.type_amount("5");
-    let refused = app.observe();
+    let refused = app.table();
     let transfer = &refused["table"]["transfer"]["state"];
     assert!(transfer["commit"].is_null());
     assert_eq!(refused["observation"]["owner"], "M26");

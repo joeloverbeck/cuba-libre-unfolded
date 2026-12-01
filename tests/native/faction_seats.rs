@@ -399,7 +399,11 @@ fn native_closing_the_table_answers_a_queued_player_choice() {
     // Observe runs no frame. With the settled table otherwise unchanged, this
     // pending reason means the transport has admitted the request.
     let end = Instant::now() + Duration::from_secs(10);
-    while app.table()["pending"] != json!(["faction seats"]) {
+    // The session's request reaches the table from another driver (#314).
+    while {
+        app.outside(super::Again::OtherDriver);
+        app.observe()["pending"] != json!(["faction seats"])
+    } {
         assert!(
             Instant::now() < end,
             "the choice did not reach the frame queue"

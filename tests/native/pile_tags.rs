@@ -295,7 +295,6 @@ fn focus(app: &mut Native, pile: &str, before: &Value) -> Value {
         }
     }
     assert_eq!(focus, pile);
-    app.request(json!({"op":"settle"}), true);
     let shown = app.table();
     assert_eq!(shown["table"]["pile_tag"]["shown"]["pile"], pile);
     assert_eq!(shown["observation"], before["observation"]);
@@ -348,7 +347,7 @@ fn native_pile_tags_match_layout_and_read_the_model() {
         app.request(json!({"op":"settle"}), true);
         assert!(app.table()["table"]["pile_tag"]["shown"].is_null());
     }
-    assert_eq!(app.observe()["table"]["choice"]["focus"], "quit");
+    assert_eq!(app.table()["table"]["choice"]["focus"], "quit");
     // Story 35, "hover the played pile": a pile is what the owner sees of it, its
     // visible side and its caption as well as its disc. The pointer comes to rest on
     // each from Save · quit, carried there by a middle-button drag,

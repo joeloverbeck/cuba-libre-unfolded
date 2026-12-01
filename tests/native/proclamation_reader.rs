@@ -160,7 +160,11 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
         // request queued for the table, then let the second client reach the same
         // inbox before running one frame.
         let deadline = Instant::now() + Duration::from_secs(10);
-        while app.observe()["pending"] != json!(["faction seats"]) {
+        // The sessions' requests reach the table from another driver (#314).
+        while {
+            app.outside(super::Again::OtherDriver);
+            app.observe()["pending"] != json!(["faction seats"])
+        } {
             assert!(
                 Instant::now() < deadline,
                 "publication did not reach the table"

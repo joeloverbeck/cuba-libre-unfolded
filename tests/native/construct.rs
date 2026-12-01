@@ -798,12 +798,18 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             let preview = map_keys::press(&mut app, "Enter", OPEN);
             let card = &preview["table"]["popover"]["card"];
             assert_eq!(card["kind"], "open-casino");
-            assert!(
-                card["rows"][0]["lines"]
-                    .to_string()
-                    .contains("Pinar del Río: Syndicate Control → none")
-            );
-            assert!(card["rows"][0]["lines"].to_string().contains("3 → 2"));
+            // Each action lists its own commit's whole ON COMMIT list (the final
+            // review's S2): both end Syndicate's Control, since an open Casino is its
+            // only piece there (R 1.7), and both take an open Casino off the score.
+            assert_eq!(card["rows"][0]["lines"], json!([]));
+            for row in [1, 2] {
+                let lines = card["rows"][row]["lines"].to_string();
+                assert!(
+                    lines.contains("Pinar del Río: Syndicate Control → none"),
+                    "{lines}"
+                );
+                assert!(lines.contains("Syndicate 3 → 2"), "{lines}");
+            }
             assert_eq!(card["rows"][1]["button"], "Close 1 Casino in place");
             assert_eq!(card["rows"][2]["button"], "Return 1 Casino to Available");
             assert!(

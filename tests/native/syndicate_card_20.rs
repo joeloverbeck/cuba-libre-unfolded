@@ -749,7 +749,13 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
         "Santiago de Cuba · paid 5 Resources · placed 1 closed Casino",
         "Pinar del Río · paid 5 Resources · placed 1 closed Casino",
     ];
-    let place = ["Syndicate holds 1 Cash in Havana", "Cash Available 4 → 3"];
+    // ON COMMIT is the Profit commit's whole list: the outcome, then that Profit is
+    // then used (R 4.1, 4.5.1; the final review's S2).
+    let place = [
+        "Syndicate holds 1 Cash in Havana",
+        "Cash Available 4 → 3",
+        "Profit is then used for this action (R 4.1, 4.5.1)",
+    ];
     assert_eq!(
         panel["table"]["result_lists"],
         json!([
@@ -762,6 +768,7 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
         ("construct-record:santiago", "done-result"),
         ("profit-outcome:1", "on-commit-result"),
         ("profit-outcome:2", "on-commit-result"),
+        ("profit-outcome:3", "on-commit-result"),
         ("profit-sides", "rule-note"),
     ] {
         assert_eq!(choice_part(&panel, name)["line_kind"], kind, "{name}");
@@ -792,8 +799,9 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
         part(&panel, "results-rule:on-commit"),
         SYNDICATE_RGB,
     );
-    // 98 frame units of a 18.9-unit period: five dashes and a part of a sixth.
-    assert!((5..=6).contains(&dashes), "{dashes} dashes");
+    // 147 frame units (three items) of a 18.9-unit period: seven dashes and a part
+    // of an eighth.
+    assert!((7..=8).contains(&dashes), "{dashes} dashes");
 
     // The Place commit's briefing, pinned: its effects and then that Profit is used.
     let used = "Profit is then used for this action (R 4.1, 4.5.1)";

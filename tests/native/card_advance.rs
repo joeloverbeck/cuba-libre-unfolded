@@ -628,11 +628,20 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
             choice_part(&table, "execution-heading")["text"],
             "Syndicate · passed"
         );
-        // #365: Syndicate's Pass income and box under DONE, its note after.
+        // #365: Syndicate's Pass income, the standing it moved and its box under
+        // DONE, its note after. Its score is its open Casinos (3, or 2 once the
+        // Assault closed Havana's), and its margin the lesser of open Casinos − 7
+        // and Resources − 30 (R 7.2): the Resource term binds, so 15 → 16 Resources
+        // moves it −15 → −14 (W4).
+        let open = if assault { 2 } else { 3 };
         let done = done_items(&table);
         assert_eq!(
-            done[..2],
-            ["Syndicate Resources 15 → 16", "Recorded Pass (R 2.3.3)"]
+            done[..3],
+            [
+                "Syndicate Resources 15 → 16".to_owned(),
+                format!("Syndicate {open} → {open} (margin -15 → -14)"),
+                "Recorded Pass (R 2.3.3)".to_owned()
+            ]
         );
         assert_eq!(
             note_words(&table, "ended-note:pact"),
@@ -1710,7 +1719,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
     let words = published["view"]["proclamations"]["published"].clone();
     assert_eq!(words[1]["card"], 19);
     assert_eq!(words[1]["author"], "M26");
-    assert_eq!(app.observe()["table"]["proclamations"]["open"], 2);
+    assert_eq!(app.table()["table"]["proclamations"]["open"], 2);
     app.capture("manifesto-publication-on-card-19");
     app.key("Escape");
 
@@ -2485,10 +2494,33 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     app.launch_size("3840x2160");
     choose_row(&mut app, "m26:event");
     choose_row(&mut app, "manifesto:decline");
-    app.pick(
+    let progress = app.pick(
         "camaguey-province",
         "manifesto:place:camaguey-province:guerrilla-base",
     );
+    // Corrections item 13 and the final review's G1 and W3: while the Manifesto is in
+    // progress, Directorio's placement is DONE and 26July's decline, which changes
+    // nothing, a rule note, at the frame "AC-B panel · Manifesto in progress, DONE
+    // (final review)" within 2 px.
+    assert_eq!(
+        progress["table"]["result_lists"],
+        json!([{
+            "part": "results-label:done",
+            "kind": "done-result",
+            "heading": "DONE",
+            "items": ["Camagüey Province · Directorio placed 1 Underground Guerrilla + 1 Base"],
+        }])
+    );
+    assert_eq!(
+        choice_part(&progress, "manifesto-declined:26july")["line_kind"],
+        "rule-note"
+    );
+    assert_eq!(
+        choice_part(&progress, "manifesto-declined:26july")["text"],
+        "26July declined its placement."
+    );
+    super::syndicate_card_20::matches_layout(&progress, "manifesto_progress");
+    app.capture("manifesto-in-progress");
     app.pick("havana", "manifesto:place:havana:guerrilla-guerrilla");
     choose_row(&mut app, "manifesto:decline");
     choose_row(&mut app, "directorio:rally");
@@ -2814,7 +2846,7 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
 
     // The existing native panel still lets the human play the side choice
     // owned by 26July while Directorio's placement is the agent's.
-    let waiting = app.observe();
+    let waiting = app.table();
     let parts = waiting["table"]["seat_cards"]["parts"].as_array().unwrap();
     let hint = parts
         .iter()
@@ -3611,12 +3643,12 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
 
     choose_row(&mut app, "transfer");
     let at = app.revision();
-    let selecting = app.observe()["observation"].clone();
+    let selecting = app.table()["observation"].clone();
     let before = app.save_bytes();
     app.activate("transfer:tab:government", at);
     app.activate("transfer:direction:give", at);
     app.type_amount("3");
-    let overspend = app.observe();
+    let overspend = app.table();
     assert!(
         overspend["table"]["transfer"]["state"]["refusal"]
             .as_str()

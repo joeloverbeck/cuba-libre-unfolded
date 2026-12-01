@@ -12,7 +12,7 @@ fn native_santiago_terror_moves_the_committed_guerrilla() {
     pan(&mut app, &[("KeyD", 32), ("KeyS", 14)]);
     zoom_to(&mut app, "santiago", 22);
     let revision = app.revision();
-    let before = app.observe();
+    let before = app.table();
     let checkpoint = app.save_bytes();
     std::fs::write(app.root.join("before-terror.json"), &checkpoint).unwrap();
     assert_eq!(drawn_count(&before, UNDERGROUND).as_deref(), Some("2"));
@@ -338,7 +338,7 @@ fn native_havana_casino_closes_and_opens_with_both_faces() {
         if !chosen(&app.table()) {
             app.activate(&format!("popover:row:{action}"), revision);
         }
-        let preview = app.observe();
+        let preview = app.table();
         assert!(chosen(&preview));
         assert_eq!(preview["observation"], before["observation"]);
         assert_eq!(drawn_count(&preview, source).as_deref(), Some("1"));

@@ -46,7 +46,7 @@ fn native_havana_numeric_request_and_public_bargain() {
     app.decide(&m26, "authorize:2", "applied");
     let funded = app.table()["observation"].clone();
     commit_payment(&mut app, None);
-    let paid = app.observe()["observation"].clone();
+    let paid = app.table()["observation"].clone();
     let silent_report = finish_and_read_report(&mut app, &m26, "silent-construct");
     assert_eq!(
         silent_report["articles"][0]["title"],
@@ -150,7 +150,7 @@ fn native_havana_numeric_request_and_public_bargain() {
     all_views(&mut app, "authorized", &documents, FUNDED, "Closed");
     app.capture("authorized-but-casino-still-closed");
     commit_payment(&mut app, Some("havana-payment-preview"));
-    assert_eq!(app.observe()["observation"], paid);
+    assert_eq!(app.table()["observation"], paid);
     all_views(&mut app, "paid", &documents, PAID, "Open");
     app.capture("casino-open-after-separate-payment");
     let m26 = app.seat_agent(M26, "26july");
