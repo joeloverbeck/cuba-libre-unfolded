@@ -401,5 +401,144 @@
         ]
       }
     }
+  },
+  "holder_return": {
+    "frame": "A-P9 Havana holder's return, ON COMMIT (#362): Government's Troops chosen (card 20, Construct's piece management)",
+    "frame_node": 6275,
+    "note": "As `construct`: FigCraft absoluteBounds in reference pixels, 'card' parts relative to the card and 'row' parts to the chosen row. The frame writes faction names out, so its Directorio row wraps and the rows below it and the card's bottom move; those are compared on their left and right only.",
+    "card": {
+      "parts": {
+        "popover-rule": [
+          1.0,
+          1.0,
+          338,
+          3
+        ]
+      },
+      "stretched": {
+        "popover-header": [
+          1.0,
+          4.0,
+          338,
+          50
+        ]
+      },
+      "column": {
+        "popover-card": [
+          0.0,
+          0.0,
+          340,
+          625
+        ],
+        "popover-divider:0": [
+          1.0,
+          54.0,
+          338,
+          1
+        ],
+        "popover-divider:1": [
+          1.0,
+          176.0,
+          338,
+          1
+        ],
+        "popover-row-chosen": [
+          1.0,
+          177.0,
+          338,
+          264
+        ],
+        "popover-footer": [
+          1.0,
+          595.0,
+          338,
+          19
+        ]
+      }
+    },
+    "row": {
+      "parts": {
+        "popover-results-mark:on-commit:0": [
+          40.0,
+          45.0,
+          13,
+          13
+        ]
+      },
+      "stretched": {
+        "popover-results-rule:on-commit": [
+          32.0,
+          44.0,
+          2,
+          62
+        ]
+      },
+      "text": {
+        "popover-results-label:on-commit": [
+          32.0,
+          30.0,
+          68,
+          12
+        ],
+        "popover-result:on-commit:0": [
+          58.0,
+          44.0,
+          266,
+          30
+        ]
+      },
+      "column": {
+        "popover-results-mark:on-commit:1": [
+          40.0,
+          77.0,
+          13,
+          13
+        ],
+        "popover-commit": [
+          14.0,
+          223.0,
+          310,
+          31
+        ]
+      },
+      "column_text": {
+        "popover-result:on-commit:1": [
+          58.0,
+          76.0,
+          266,
+          30
+        ],
+        "popover-note:0": [
+          32.0,
+          110.0,
+          292,
+          13
+        ],
+        "popover-note:1": [
+          32.0,
+          127.0,
+          292,
+          13
+        ],
+        "popover-note:2": [
+          32.0,
+          144.0,
+          292,
+          13
+        ],
+        "popover-note:3": [
+          32.0,
+          161.0,
+          292,
+          26
+        ],
+        "popover-note:4": [
+          32.0,
+          191.0,
+          292,
+          26
+        ]
+      }
+    }
   }
 }

@@ -1,6 +1,6 @@
 {
   "source": "atlas-casino-actions.figcraft",
-  "frame": "C · Separate actions",
+  "frame": "C · Separate actions, D lists (#362): Pinar del Río's open Casino",
   "scale": 1.6875,
   "tolerance": 2,
   "anchor_from_top": 43.875,
@@ -9,19 +9,116 @@
       0,
       0,
       597.375,
-      506.25
+      634.5
     ],
     "popover:casino-close": [
       23.625,
-      249.75,
+      325.6875,
       550.125,
-      54
+      54.0
     ],
     "popover:casino-return": [
       23.625,
-      379.6875,
+      507.9375,
       550.125,
-      54
+      54.0
     ]
+  },
+  "lists": {
+    "note": "FigCraft bounds [x, y, width, height] in the frame's reference units, relative to the card, of D's lists in layout C (#362). Compared at 3840x2160 (x scale) within the tolerance: parts on all four edges, stretched on left, top and right, text on left and top.",
+    "parts": {
+      "popover-results-mark:on-commit:0": [
+        22,
+        81.5,
+        13,
+        13
+      ],
+      "popover-results-mark:on-commit:1": [
+        22,
+        98.5,
+        13,
+        13
+      ],
+      "popover-casino-close-results-mark:on-commit:0": [
+        22,
+        153.5,
+        13,
+        13
+      ],
+      "popover-casino-return-results-mark:on-commit:0": [
+        22,
+        262.5,
+        13,
+        13
+      ],
+      "popover-results-rule:on-commit": [
+        14,
+        80,
+        2,
+        33
+      ],
+      "popover-casino-close-results-rule:on-commit": [
+        14,
+        152,
+        2,
+        16
+      ],
+      "popover-casino-return-results-rule:on-commit": [
+        14,
+        261,
+        2,
+        33
+      ]
+    },
+    "text": {
+      "popover-results-label:on-commit": [
+        14,
+        66,
+        68,
+        12
+      ],
+      "popover-result:on-commit:0": [
+        40,
+        80,
+        220,
+        16
+      ],
+      "popover-result:on-commit:1": [
+        40,
+        97,
+        200,
+        16
+      ],
+      "popover-casino-close-results-label:on-commit": [
+        14,
+        138,
+        68,
+        12
+      ],
+      "popover-casino-close-result:on-commit:0": [
+        40,
+        152,
+        250,
+        16
+      ],
+      "popover-casino-close-note:0": [
+        14,
+        169,
+        251,
+        16
+      ],
+      "popover-casino-return-results-label:on-commit": [
+        14,
+        247,
+        68,
+        12
+      ],
+      "popover-casino-return-result:on-commit:0": [
+        40,
+        261,
+        277,
+        16
+      ]
+    }
   }
 }

@@ -4250,8 +4250,10 @@ fn assert_twelve_frame_drawn(app: &Native, capture: &str, [left, top, right, bot
         ("Directorio value", [662, 520, 88, 64], [689, 534, 707, 564]),
         ("Directorio +", [760, 524, 60, 56], [775, 541, 792, 558]),
         ("Syndicate value", [662, 654, 88, 64], [689, 668, 707, 698]),
-        ("Back", [44, 1034, 180, 64], [96, 1052, 168, 1078]),
-        ("Remove", [252, 1034, 660, 64], [426, 1052, 726, 1078]),
+        // Back and Remove stand 86 frame units lower in "Havana A · ON COMMIT (#362)",
+        // below the result list.
+        ("Back", [44, 1206, 180, 64], [96, 1224, 168, 1250]),
+        ("Remove", [252, 1206, 660, 64], [426, 1224, 726, 1250]),
     ] {
         let drawn = glyphs(region);
         let close = drawn.is_some_and(|d| d.iter().zip(exported).all(|(a, b)| a.abs_diff(b) <= 2));
@@ -4403,44 +4405,122 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     );
     let card = twelve_card(&split);
     assert_eq!(card["rows"][0]["choice"], format!("{at}:{SPLIT}"));
-    assert_eq!(
-        card["twelve"]["leaves"],
-        "1 Directorio and 1 Syndicate go to Available."
-    );
+    // The result is the authority's ON COMMIT list (#362), then what stays as a rule
+    // note.
+    let split_items = [
+        "Havana: 1 Underground Directorio Guerrilla returns to Available",
+        "Havana: 1 Underground Syndicate Guerrilla returns to Available",
+        "Records Event (R 2.3.4)",
+    ];
+    assert_eq!(card["twelve"]["on_commit"], json!(split_items));
     assert_eq!(
         card["twelve"]["stays"],
         "1 of each stays here. Government keeps Control."
     );
-    // Design A's sentences each draw on one line (#335).
+    assert_eq!(
+        split["table"]["result_lists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["part"] == "popover-results-label:on-commit")
+            .unwrap()["items"],
+        json!(split_items)
+    );
+    // The count and the note each draw on one line (#335); each item on its measured
+    // lines, which read as the item.
     for (part, words) in [
         (
             "twelve-count",
             "4 Guerrillas here  ·  Tied with Camagüey Province",
         ),
         (
-            "twelve-leaves",
-            "1 Directorio and 1 Syndicate go to Available.",
-        ),
-        (
-            "twelve-stays",
+            "popover-note:0",
             "1 of each stays here. Government keeps Control.",
         ),
     ] {
         assert_twelve_drawn(&split, part, words, true);
     }
+    for (n, item) in split_items.iter().enumerate() {
+        let lines = popover_lines(&split, &format!("popover-result:on-commit:{n}"));
+        let read: Vec<&str> = lines.iter().flat_map(|l| l.split_whitespace()).collect();
+        assert_eq!(read, item.split_whitespace().collect::<Vec<_>>());
+    }
+    // The frame "Havana A · ON COMMIT (#362)" of `the-twelve.figcraft`, at 2 window
+    // pixels per frame unit, within 2 px: the card, Remove, and the list's heading,
+    // rule, marks, items and note (text on its left and top).
     let [left, top, right, bottom] = rect_of(&split["table"]["popover"]["bounds"]);
-    for (actual, expected) in [(right - left, 956.), (bottom - top, 1132.)] {
+    for (actual, expected) in [(right - left, 956.), (bottom - top, 1304.)] {
         assert!((actual - expected).abs() <= 2., "{actual} {expected}");
     }
     let remove = rally_popover_part(&split, "popover-commit");
     for (actual, expected) in [
         (remove[0] - left, 248.),
-        (remove[1] - top, 1030.),
+        (remove[1] - top, 1202.),
         (remove[2] - remove[0], 668.),
         (remove[3] - remove[1], 72.),
     ] {
         assert!((actual - expected).abs() <= 2., "{actual} {expected}");
     }
+    let mut measured = vec![];
+    for (part, frame, edges) in [
+        (
+            "popover-results-label:on-commit",
+            [21., 431., 0., 0.],
+            &[0, 1][..],
+        ),
+        (
+            "popover-results-rule:on-commit",
+            [21., 454., 2., 108.],
+            &[0, 1, 2, 3][..],
+        ),
+        (
+            "popover-results-mark:on-commit:0",
+            [29., 456., 16., 16.],
+            &[0, 1, 2, 3][..],
+        ),
+        (
+            "popover-results-mark:on-commit:1",
+            [29., 500., 16., 16.],
+            &[0, 1, 2, 3][..],
+        ),
+        (
+            "popover-results-mark:on-commit:2",
+            [29., 544., 16., 16.],
+            &[0, 1, 2, 3][..],
+        ),
+        (
+            "popover-result:on-commit:0",
+            [53., 454., 0., 0.],
+            &[0, 1][..],
+        ),
+        (
+            "popover-result:on-commit:1",
+            [53., 498., 0., 0.],
+            &[0, 1][..],
+        ),
+        (
+            "popover-result:on-commit:2",
+            [53., 542., 0., 0.],
+            &[0, 1][..],
+        ),
+        ("popover-note:0", [21., 568., 0., 0.], &[0, 1][..]),
+    ] {
+        let [x, y, w, h] = frame.map(|v| v * 2.);
+        let expected = [left + x, top + y, left + x + w, top + y + h];
+        let native = rally_popover_part(&split, part);
+        measured.push(json!({"part": part, "native": native, "layout": expected}));
+        for &edge in edges {
+            assert!(
+                (native[edge] - expected[edge]).abs() <= 2.,
+                "{part} edge {edge}: {native:?} vs {expected:?}"
+            );
+        }
+    }
+    std::fs::write(
+        app.root.join("the-twelve-on-commit-bounds.json"),
+        serde_json::to_vec_pretty(&measured).unwrap(),
+    )
+    .unwrap();
     assert_twelve_callouts(&split, Some("havana"));
     app.capture("the-twelve-havana-split");
     assert_twelve_callouts_drawn(&app, "the-twelve-havana-split", &split, &["havana"]);
@@ -4461,8 +4541,8 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         format!("{at}:{TWO}")
     );
     assert_eq!(
-        twelve_card(&two)["twelve"]["leaves"],
-        "2 Directorio go to Available."
+        twelve_card(&two)["twelve"]["on_commit"][0],
+        "Havana: 2 Underground Directorio Guerrillas return to Available"
     );
     assert_eq!(
         twelve_card(&two)["twelve"]["stays"],
@@ -4481,7 +4561,10 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     let two_syndicate = app.observe();
     let card = twelve_card(&two_syndicate);
     assert_eq!(card["rows"][0]["choice"], format!("{at}:{TWO_SYNDICATE}"));
-    assert_eq!(card["twelve"]["leaves"], "2 Syndicate go to Available.");
+    assert_eq!(
+        card["twelve"]["on_commit"][0],
+        "Havana: 2 Underground Syndicate Guerrillas return to Available"
+    );
     assert_eq!(
         card["twelve"]["stays"],
         "2 Directorio stay here. Government keeps Control."
@@ -4490,7 +4573,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     // and draws on one line (#335).
     assert_twelve_drawn(
         &two_syndicate,
-        "twelve-stays",
+        "popover-note:0",
         "2 Directorio stay here. Government keeps Control.",
         true,
     );
@@ -4795,31 +4878,32 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
         card["twelve"]["tied_with"],
         json!(["Havana", "Camagüey Province"])
     );
-    // The count and the Control change in what stays are wider than the text area
-    // and draw on more than one line (#335).
+    // The count is wider than the text area and draws on more than one line (#335).
+    // The change of Control is an ON COMMIT item (#362), so what stays names only the
+    // remainder.
     assert_twelve_drawn(
         &chosen,
         "twelve-count",
         "4 Guerrillas here  ·  Tied with Havana and Camagüey Province",
         false,
     );
-    assert_eq!(
-        card["twelve"]["stays"],
-        "2 26July Underground stay here. Control: 26July → Government."
-    );
-    assert_twelve_drawn(
-        &chosen,
-        "twelve-stays",
-        "2 26July Underground stay here. Control: 26July → Government.",
-        false,
+    assert_eq!(card["twelve"]["stays"], "2 26July Underground stay here.");
+    assert!(
+        card["twelve"]["on_commit"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i == "Santiago de Cuba: 26July Control → Government Control"),
+        "{}",
+        card["twelve"]["on_commit"]
     );
     let order = [
         "twelve-title",
         "twelve-count",
         "twelve-quota",
         "twelve-selected",
-        "twelve-leaves",
-        "twelve-stays",
+        "popover-results-label:on-commit",
+        "popover-note:0",
         "popover-commit",
     ]
     .map(|part| rally_popover_part(&chosen, part));

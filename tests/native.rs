@@ -3767,16 +3767,25 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         let notice = passed["table"]["notice"].as_str().unwrap().to_owned();
         assert!(notice.starts_with("26July passed"), "{notice}");
         assert_eq!(passed["table"]["slip"]["shown"], false);
-        assert!(
-            passed["table"]["inline_text"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|t| t["text"]
+        // The ended panel's note of what Directorio may do (#365: "Next: …") draws
+        // Directorio as its emblem, on its baseline (`assert_inline_emblems` above).
+        let next = passed["table"]["inline_text"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| {
+                t["text"]
                     .as_str()
                     .unwrap()
-                    .starts_with("Directorio, 1st Eligible, may:"))
-        );
+                    .starts_with("Next: Directorio, 1st Eligible, may:")
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "no inline text for Next: {}",
+                    passed["table"]["inline_text"]
+                )
+            });
+        assert_eq!(next["emblems"][0]["faction"], "Directorio", "{next}");
         app.capture("after-pass");
         assert!(checked >= 20, "checked {checked} emblems");
         app.quit();
