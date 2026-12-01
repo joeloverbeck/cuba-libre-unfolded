@@ -683,7 +683,6 @@ pub(super) fn hint_top() -> f32 {
 
 /// The bottom of the inert strip's plate at its authored place, in reference px from the
 /// window's top.
-#[cfg(test)]
 pub(super) fn strip_bottom() -> f32 {
     (fig::STRIP[1] + fig::STRIP[3]) * HEIGHT / fig::FRAME[1]
 }

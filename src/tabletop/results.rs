@@ -193,40 +193,62 @@ mod tests {
         assert_eq!(LineKind::DoneResult.dash(Faction::Syndicate), None);
     }
 
-    /// The window's height in reference px: every reference layout is 1280 high, and
-    /// interface sizes are authored in reference px (ADR 0002).
+    /// The least height of a window in reference px: a reference pixel is the smaller of
+    /// the window's width over 1920 and its height over 1280, so no window is less than
+    /// 1280 reference px high (`nothing_is_letterboxed`; ADR 0002).
     const WINDOW_HEIGHT: f32 = 1280.;
     /// The least space between the decision panel's last row and what stands beneath
     /// it, in reference px (the owner's ruling on the #363 playtest, 2026-12-01).
     const ROWS_CLEARANCE: f32 = 16.;
 
-    /// The decision panel states checked, and its largest growth with where it was reached.
+    /// What [`check_panel_layout`] saw across the commit oracle's states.
     #[derive(Default)]
     struct PanelLayouts {
-        checked: usize,
-        largest: (f32, String),
+        /// The states offered to the check: route positions and applied commits' states.
+        states: usize,
+        /// Of those, the states that draw the decision panel.
+        decision: usize,
+        /// The distinct layouts checked: each decision panel state with the human
+        /// deciding, and again with an agent seated for the deciding faction when that
+        /// places the panel differently.
+        layouts: usize,
+        /// The largest growth reached, and where.
+        largest: Option<(f32, String)>,
     }
 
-    /// Checks the decision panel's layout invariants at `view` (#370) while the human
-    /// decides and while the deciding faction's agent thinks, which draws the inert strip
-    /// where the commit stands: the last option row ends at least [`ROWS_CLEARANCE`] above
-    /// the commit, or above the strip's hint; and the grown plate, the commit and the strip
-    /// end inside the window. A state that draws another panel is not checked.
+    /// Checks the decision panel's layout invariants at `view` (#370), with the human
+    /// deciding and with the deciding faction's agent thinking, which draws the inert strip
+    /// where the commit stands. The last option row must end at least [`ROWS_CLEARANCE`]
+    /// above the commit, or above the strip's hint place; and the grown plate and the
+    /// commit or strip must end inside [`WINDOW_HEIGHT`]. A state that draws another panel
+    /// is not checked.
+    ///
+    /// Which of the commit or the strip stands beneath the rows comes from
+    /// `seat_cards::strip`, as it does for the renderer and for `panel_growth`, so the
+    /// clearance check guards the amount the panel grows, not that choice.
     fn check_panel_layout(
         at: &str,
         view: &Observation,
         layouts: &mut PanelLayouts,
         failures: &mut Vec<String>,
     ) {
+        layouts.states += 1;
         if !crate::tabletop::execution::decision_panel(view) {
             return;
         }
+        layouts.decision += 1;
         let human = crate::tabletop::Interface::default();
         let mut agent = crate::tabletop::Interface::default();
         agent.seats[view.owner.index()] = crate::faction_seats::SeatState::Thinking;
-        for (who, ui) in [("the human", human), ("an agent", agent)] {
-            let extents = crate::tabletop::choice::panel_extents(view, &ui);
-            layouts.checked += 1;
+        let human = crate::tabletop::choice::panel_extents(view, &human);
+        let agent = crate::tabletop::choice::panel_extents(view, &agent);
+        let distinct = if agent == human {
+            vec![("the human", human)]
+        } else {
+            vec![("the human", human), ("an agent", agent)]
+        };
+        for (who, extents) in distinct {
+            layouts.layouts += 1;
             if let Some(last) = extents.last_row
                 && last + ROWS_CLEARANCE > extents.beneath + 1e-3
             {
@@ -243,8 +265,8 @@ mod tests {
                     extents.growth, extents.bottom
                 ));
             }
-            if extents.growth > layouts.largest.0 {
-                layouts.largest = (extents.growth, format!("{at}, {who} deciding"));
+            if extents.growth > layouts.largest.as_ref().map_or(0., |(g, _)| *g) {
+                layouts.largest = Some((extents.growth, format!("{at}, {who} deciding")));
             }
         }
     }
@@ -1119,9 +1141,10 @@ mod tests {
     /// kind a list states (Resources, standings, Control, Terror markers, pieces in a
     /// space) must be named by an item.
     ///
-    /// At each position and each applied commit's state, the decision panel's layout
-    /// invariants must hold ([`check_panel_layout`], #370), and the output reports its
-    /// largest growth: a bound over the states reached, not over all play.
+    /// At each position and each applied commit's state, the decision panel's layout is
+    /// checked ([`check_panel_layout`], #370): its rows' clearance, which guards how far
+    /// it grows, and its fit in the window. The output reports its largest growth, a
+    /// bound over the states reached, not over all play.
     ///
     /// Not checked: commits that state their results elsewhere by the owner's ruling
     /// (the Resource transfer modal's give, ask and authorize, S2; the paid Rally
@@ -1225,10 +1248,19 @@ mod tests {
             "items of a form the oracle does not read: {forms:?}"
         );
         eprintln!("commits checked: {checked}");
-        let (growth, at) = &layouts.largest;
         eprintln!(
-            "decision panel layouts checked: {}; largest growth {growth:.1} reference px, at {at}",
-            layouts.checked
+            "decision panel: {} states ({} route positions, {checked} applied commits), {} \
+             draw the decision panel, {} distinct layouts checked",
+            layouts.states,
+            layouts.states - checked,
+            layouts.decision,
+            layouts.layouts
         );
+        match &layouts.largest {
+            Some((growth, at)) => {
+                eprintln!("largest growth {growth:.1} reference px, at {at}")
+            }
+            None => eprintln!("largest growth: the panel never grows"),
+        }
     }
 }

@@ -620,50 +620,57 @@ pub(super) fn panel_growth(view: &Observation, ui: &Interface) -> f32 {
     let Some(last) = last_row_bottom(view, ui) else {
         return 0.;
     };
-    let foot = if super::seat_cards::strip(view, ui).is_some() {
-        super::seat_cards::hint_top()
-    } else {
-        ry(fig::COMMIT[1])
-    };
+    let (foot, _) = beneath_rows(view, ui);
     (ry(last) + rs(fig::ROWS_GAP) - foot).max(0.)
 }
 
-/// Where the decision panel's parts end once it has grown by [`panel_growth`], in
-/// reference px from the window's top, for the layout invariants the commit oracle
-/// checks at every state it reaches (#370).
-#[cfg(test)]
-#[derive(Debug)]
-pub(super) struct PanelExtents {
-    /// How far the panel grew.
-    pub growth: f32,
-    /// The bottom of its last option row, or `None` when it draws none.
-    pub last_row: Option<f32>,
-    /// The top of what is drawn beneath the rows: the commit, or while an agent decides
-    /// the inert strip's hint.
-    pub beneath: f32,
-    /// The lowest of the plate's, the commit's and the strip's bottoms.
-    pub bottom: f32,
-}
-
-/// The decision panel's [`PanelExtents`] at `view`, as `ui` draws it.
-#[cfg(test)]
-pub(super) fn panel_extents(view: &Observation, ui: &Interface) -> PanelExtents {
-    let growth = panel_growth(view, ui);
-    let [_, top, _, height] = super::PANEL;
-    let plate = top + height + growth;
-    let (beneath, foot) = if super::seat_cards::strip(view, ui).is_some() {
+/// The top and bottom of what stands beneath the decision panel's rows at its authored
+/// place, in reference px from the window's top: the commit, or while an agent decides
+/// the inert strip, from its hint's place ([`super::seat_cards::strip`], which
+/// [`panel`] also reads to choose between them).
+fn beneath_rows(view: &Observation, ui: &Interface) -> (f32, f32) {
+    if super::seat_cards::strip(view, ui).is_some() {
         (
             super::seat_cards::hint_top(),
             super::seat_cards::strip_bottom(),
         )
     } else {
         (ry(fig::COMMIT[1]), ry(fig::COMMIT[1] + fig::COMMIT[3]))
-    };
+    }
+}
+
+/// Where the decision panel's parts are placed once it has grown by [`panel_growth`], in
+/// reference px from the window's top, recomputed from the places the renderer uses
+/// (`execution::panel`'s plate, [`primary`]'s `down`, `seat_cards::panel_strip`'s
+/// `down`), for the layout invariants the commit oracle checks at every state it
+/// reaches (#370).
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+pub(super) struct PanelExtents {
+    /// How far the panel grew.
+    pub growth: f32,
+    /// The bottom of its last option row, or `None` when it draws none.
+    pub last_row: Option<f32>,
+    /// The top of what stands beneath the rows: the commit, or while an agent decides
+    /// the place of the inert strip's hint, which it keeps even when the hint is not
+    /// drawn.
+    pub beneath: f32,
+    /// The lower of the plate's bottom and the bottom of the commit or the strip,
+    /// whichever is drawn.
+    pub bottom: f32,
+}
+
+/// The decision panel's [`PanelExtents`] at `view` with `ui`.
+#[cfg(test)]
+pub(super) fn panel_extents(view: &Observation, ui: &Interface) -> PanelExtents {
+    let growth = panel_growth(view, ui);
+    let [_, top, _, height] = super::PANEL;
+    let (beneath, foot) = beneath_rows(view, ui);
     PanelExtents {
         growth,
         last_row: last_row_bottom(view, ui).map(ry),
         beneath: beneath + growth,
-        bottom: plate.max(foot + growth),
+        bottom: (top + height).max(foot) + growth,
     }
 }
 
