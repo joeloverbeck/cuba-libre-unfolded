@@ -362,10 +362,13 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
             .as_str()
             .unwrap();
         assert!(subtitle.contains("1st Eligible on card 18"), "{subtitle}");
-        assert!(
-            subtitle.contains(&format!("+3 Resources ({from} → {to})")),
-            "{subtitle}"
+        // Government's Pass is the subtitle's rule note (#360, #359's Exception 1).
+        let note = choice_part(&handoff, "choice-subtitle-note");
+        assert_eq!(
+            note["text"],
+            format!("Government Passed · +3 Resources ({from} → {to})")
         );
+        assert_eq!(note["line_kind"], "rule-note");
         let track = &handoff["table"]["eligibility"]["track"];
         assert_eq!(track["occupied"], "eligibility:pass");
         assert_eq!(track["occupant"], "Government");
@@ -559,8 +562,15 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
         app.activate("option:syndicate:pass", revision);
         let inspected = app.observe();
         let briefing = tag_text(&inspected["table"]["briefing"]);
-        assert!(briefing.contains("15 → 16"), "{briefing}");
-        assert!(briefing.contains("ELIGIBILITY FOR CARD 19"), "{briefing}");
+        assert!(
+            briefing.contains("Syndicate Resources 15 → 16"),
+            "{briefing}"
+        );
+        // Card 19's Eligibility is listed ON COMMIT, one item per faction (#360).
+        assert!(
+            briefing.contains("Syndicate · Eligible for card 19 · Passed"),
+            "{briefing}"
+        );
         assert_eq!(inspected["observation"], before);
         assert_eq!(fs::read(&app.save).unwrap(), saved);
         app.capture("syndicate-pass-preview");
