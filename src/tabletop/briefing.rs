@@ -1051,6 +1051,11 @@ mod tests {
         out
     }
 
+    /// How wide a rule reference draws beside its title.
+    fn reference_width(rule: &str) -> f32 {
+        width(rule, fig::RULE_REF_SIZE, Naming::Names, &[false; 4])
+    }
+
     /// The title's lines as the tag draws them, each with its drawn width.
     fn title_lines(b: &Briefing) -> Vec<(String, f32)> {
         let column = title_column(b.rule);
@@ -1084,7 +1089,7 @@ mod tests {
             );
         }
         for b in &briefings {
-            let reference = width(b.rule, fig::RULE_REF_SIZE, Naming::Names, &[false; 4]);
+            let reference = reference_width(b.rule);
             let lines = title_lines(b);
             for (line, drawn) in &lines {
                 assert!(
@@ -1098,9 +1103,6 @@ mod tests {
             }
             let whole: Vec<_> = lines.iter().map(|(line, _)| line.as_str()).collect();
             assert_eq!(whole.join(" "), b.title);
-            if lines.len() > 1 {
-                println!("{} | {}: {lines:?}", b.title, b.rule);
-            }
         }
     }
 
@@ -1115,12 +1117,7 @@ mod tests {
         assert!(whole >= TAG_TEXT_W, "{whole}");
         let lines = title_lines(&briefing);
         assert!(lines.len() >= 2, "{lines:?}");
-        let reference = width(
-            briefing.rule,
-            fig::RULE_REF_SIZE,
-            Naming::Names,
-            &[false; 4],
-        );
+        let reference = reference_width(briefing.rule);
         assert!(lines[0].1 + fig::TITLE_GAP + reference <= TAG_TEXT_W);
         assert!(
             lines.iter().all(|(line, _)| line.contains(' ')),

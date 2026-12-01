@@ -131,25 +131,37 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     // the lines it was broken into by drawn width, and the line holding
     // "Government- or" goes on with "Syndicate-", breaking after the compound's
     // hyphen (corrections item 11), or with the whole "Syndicate-controlled" where it
-    // fits. The title ends before "Card 20 · R 2.3.4" and the longer one wraps below
-    // it (#355).
-    for (option, name, title) in [
+    // fits. The title ends before "Card 20 · R 2.3.4", and "Construct · without a
+    // Special Activity", wider than its column beside the reference (the unit test
+    // `no_title_crosses_its_rule_reference`), wraps below it with no word alone on a
+    // line (#355).
+    for (option, name, title, wraps) in [
         (
             "syndicate:construct",
             "construct-briefing",
-            "Construct · without a\nSpecial Activity",
+            "Construct · without a Special Activity",
+            true,
         ),
         (
             "syndicate:construct-profit",
             "construct-profit-briefing",
             "Construct · with Profit",
+            false,
         ),
     ] {
         app.activate(&format!("option:{option}"), at);
         let pinned = app.observe();
         assert_eq!(pinned["observation"], decision["observation"]);
         assert_briefing_lines_fit(&pinned);
-        assert_eq!(choice_part(&pinned, "briefing-title")["text"], title);
+        let drawn = choice_part(&pinned, "briefing-title")["text"]
+            .as_str()
+            .unwrap();
+        let lines: Vec<&str> = drawn.lines().collect();
+        assert_eq!(lines.join(" "), title);
+        assert_eq!(lines.len() > 1, wraps, "{drawn:?}");
+        if wraps {
+            assert!(lines.iter().all(|line| line.contains(' ')), "{drawn:?}");
+        }
         assert_eq!(
             choice_part(&pinned, "briefing-rule-ref")["text"],
             "Card 20 · R 2.3.4"

@@ -147,12 +147,20 @@ fn choice_part<'a>(view: &'a Value, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("missing choice panel part: {name}"))
 }
 
+/// The open briefing tag is drawn on the lines it was broken into: its values
+/// ([`assert_briefing_values_fit`]) and its title beside its rule reference
+/// ([`assert_briefing_title_clear`]).
+fn assert_briefing_lines_fit(view: &Value) {
+    assert_briefing_values_fit(view);
+    assert_briefing_title_clear(view);
+}
+
 /// No value of the open AC-B briefing is drawn on more lines than it was broken into:
 /// a line too wide for its box would wrap again and strand a word (#166's playtest).
 /// A line of plain text is 20 reference pixels and one with emblems 18 (the emblem
 /// spans do not carry the text's line height), so fewer than nine broken lines cannot
 /// take as much height as one more drawn line.
-fn assert_briefing_lines_fit(view: &Value) {
+fn assert_briefing_values_fit(view: &Value) {
     let reference = view["table"]["viewport"][1].as_f64().unwrap() / 1280.;
     let values: Vec<_> = view["table"]["choice_parts"]
         .as_array()
@@ -173,13 +181,32 @@ fn assert_briefing_lines_fit(view: &Value) {
             value["part"]
         );
     }
-    assert_briefing_title_clear(view);
 }
 
+/// The briefing tag's frame units per reference pixel (`choice::fig::SCALE`: the
+/// FigCraft frame is the 1920 × 1280 reference × 2.7).
+const BRIEFING_FRAME: f64 = 2.7;
+/// A title line, `fig::TITLE_LINE` (71 frame units).
+const TITLE_LINE: f64 = 71. / BRIEFING_FRAME;
+/// From the title's last line to the separator, `fig::GAP` (27 frame units).
+const TITLE_TO_SEPARATOR: f64 = 27. / BRIEFING_FRAME;
+/// The reference's top below the title's, `fig::RULE_REF_TOP` (13 frame units).
+const RULE_REF_TOP: f64 = 13. / BRIEFING_FRAME;
+/// The title's column ends this far before the reference, `fig::TITLE_GAP` (21.6
+/// frame units, 8 reference px).
+const TITLE_GAP: f64 = 21.6 / BRIEFING_FRAME;
+/// The reference is set at `fig::RULE_REF_SIZE`, 37.8 frame units (14 reference px),
+/// in Bevy's default line height of 1.2 × the size: one line is 16.8 reference px
+/// high and two 33.6. A box under 25 holds one line.
+const RULE_REF_ONE_LINE: f64 = 25.;
+
 /// The open briefing's title is drawn on the lines it was broken into beside its rule
-/// reference (#355): 71 frame units (26.3 reference px) a line, with the reference on
-/// its first line, still one line high, and the separator a title line lower for each
-/// line the title adds.
+/// reference (#355): [`TITLE_LINE`] a line, with the reference on its first line,
+/// still one line high, the separator a title line lower for each line the title
+/// adds, and every title letter at least [`TITLE_GAP`] left of the reference's first
+/// letter. The letters' extents are the parts' `ink`; a letter's ink lies inside its
+/// advance, so the drawn gap can exceed the measured one by a side bearing, and the
+/// check allows one pixel for rounding.
 fn assert_briefing_title_clear(view: &Value) {
     let reference = view["table"]["viewport"][1].as_f64().unwrap() / 1280.;
     let frame = |part: &str| rect_of(&choice_part(view, part)["bounds"]).map(|v| v / reference);
@@ -187,7 +214,7 @@ fn assert_briefing_title_clear(view: &Value) {
     let text = title["text"].as_str().unwrap();
     let lines = text.lines().count() as f64;
     let [_, top, _, bottom] = frame("briefing-title");
-    let line = 71. / 2.7;
+    let line = TITLE_LINE;
     assert!(
         (bottom - top - line * lines).abs() <= 1.,
         "title {text:?}: {lines} lines drawn {:.1} reference px high",
@@ -195,17 +222,25 @@ fn assert_briefing_title_clear(view: &Value) {
     );
     let [_, separator, ..] = frame("briefing-separator");
     assert!(
-        (separator - top - (line * lines + 27. / 2.7)).abs() <= 1.,
+        (separator - top - (line * lines + TITLE_TO_SEPARATOR)).abs() <= 1.,
         "{text:?}: separator {:.1} below the title",
         separator - top
     );
-    let refs = view["table"]["choice_parts"].as_array().unwrap();
-    if refs.iter().any(|p| p["part"] == "briefing-rule-ref") {
+    let parts = view["table"]["choice_parts"].as_array().unwrap();
+    if parts.iter().any(|p| p["part"] == "briefing-rule-ref") {
         let [_, rule_top, _, rule_bottom] = frame("briefing-rule-ref");
-        assert!((rule_top - top - 13. / 2.7).abs() <= 1., "{text:?}");
+        assert!((rule_top - top - RULE_REF_TOP).abs() <= 1., "{text:?}");
         assert!(
-            rule_bottom - rule_top < 25.,
+            rule_bottom - rule_top < RULE_REF_ONE_LINE,
             "the reference wraps: {text:?}"
+        );
+        let ink = |part: &str| rect_of(&choice_part(view, part)["ink"]).map(|v| v / reference);
+        let [.., title_right, _] = ink("briefing-title");
+        let [rule_left, ..] = ink("briefing-rule-ref");
+        assert!(
+            title_right + TITLE_GAP <= rule_left + 1.,
+            "{text:?} ends at {title_right:.1}, {:.1} reference px before its reference",
+            rule_left - title_right
         );
     }
 }
@@ -5378,6 +5413,9 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     compare(&opened, &layout["kidnap"]["text"], &[0, 1]);
     compare(&opened, &layout["kidnap"]["right"], &[1, 2, 3]);
     compare(&opened, &layout["kidnap"]["centered_text"], &[1, 4]);
+    // The execution panel's tag is drawn as every briefing tag is (#355): its lines
+    // as broken, its title clear of its rule reference.
+    assert_briefing_lines_fit(&opened);
     app.capture("kidnap-opened");
     // Escape closes the tag; its row reopens it.
     let closed = key(&mut app, "Escape", None);
