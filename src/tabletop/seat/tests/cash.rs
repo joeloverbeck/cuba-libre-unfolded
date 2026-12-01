@@ -297,13 +297,13 @@ fn native_prepared_cash_wads_split_stack_loop_and_hover() {
     assert_eq!(landed_wad["motion"], "resting", "{landed_wad}");
     assert_eq!(landed_wad["opacity"], 1.);
     assert_eq!(landed_wad["root"], landed_wad["rest"]);
-    let settled = ask(&mut seat, &mut app, json!({"op":"settle"}));
+    let at_rest = settled(&mut seat, &mut app);
     assert_eq!(
-        settled["table"]["settled"], true,
+        at_rest["table"]["settled"], true,
         "{}",
-        settled["table"]["pending"]
+        at_rest["table"]["pending"]
     );
-    assert_eq!(settled["observation"]["cash_available"], 0);
+    assert_eq!(at_rest["observation"]["cash_available"], 0);
     capture(&mut seat, &mut app, &root, "arrival-landed");
 
     // The Syndicate holder's Cash is gone: its wad rises away as it fades.
@@ -341,11 +341,11 @@ fn native_prepared_cash_wads_split_stack_loop_and_hover() {
     capture(&mut seat, &mut app, &root, "departure");
     let gone = advance(&mut seat, &mut app, 30);
     assert!(wads(&gone).iter().all(|w| w["key"] != SYNDICATE_HOLDER));
-    let settled = act(&mut seat, &mut app, json!({"op":"observe"}));
+    let departed = settled(&mut seat, &mut app);
     assert_eq!(
-        settled["table"]["settled"], true,
+        departed["table"]["settled"], true,
         "{}",
-        settled["table"]["pending"]
+        departed["table"]["pending"]
     );
     capture(&mut seat, &mut app, &root, "departed");
 

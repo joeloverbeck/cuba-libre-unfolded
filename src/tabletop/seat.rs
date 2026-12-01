@@ -1095,8 +1095,7 @@ mod tests {
         };
 
         let mut before = set_fixture_count(app.world_mut(), 1);
-        ask(&mut seat, &mut app, json!({"op":"settle"}));
-        let initial = ask(&mut seat, &mut app, json!({"op":"observe"}));
+        let initial = ask(&mut seat, &mut app, json!({"op":"settle"}));
         assert_eq!(read_count(&initial), Some("1".into()));
         assert_eq!(initial["table"]["marker_supply"]["shown"]["available"], 19);
         assert_eq!(initial["table"]["marker_travel"], json!([]));
@@ -1169,6 +1168,7 @@ mod tests {
                 .resource_mut::<Interface>()
                 .marker_travel
                 .committed(&before, &after);
+            table_changed(&mut app);
             let first = ask(&mut seat, &mut app, json!({"op":"settle","steps":1}));
             assert_eq!(first["status"], "unsettled", "{first}");
             let departure = ask(&mut seat, &mut app, json!({"op":"observe"}));
@@ -1234,8 +1234,7 @@ mod tests {
             assert_eq!(read_count(&middle), resident);
             capture(&mut seat, &mut app, &format!("{name}-travelling"));
 
-            ask(&mut seat, &mut app, json!({"op":"settle"}));
-            let arrived = ask(&mut seat, &mut app, json!({"op":"observe"}));
+            let arrived = ask(&mut seat, &mut app, json!({"op":"settle"}));
             assert_eq!(arrived["table"]["marker_travel"], json!([]));
             assert_eq!(arrived["table"]["settled"], true);
             assert_eq!(
