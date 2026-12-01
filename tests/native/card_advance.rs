@@ -3977,10 +3977,10 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             );
             assert_briefing_lines_fit(&briefed);
             app.capture("rally-finish-briefing");
-            // Finish is pinned already: settle the capture's frames, then commit it. A
-            // capture runs frames and can start a hover dwell, which this settle ends
-            // (#360's runs found a commit refused "table busy" after a capture); a
-            // capture whose reply is settled is reused instead (#367).
+            // Finish is pinned already: the table must be settled before the commit. A
+            // capture runs frames and can start a hover dwell, whose reply is then
+            // unsettled and gets a settle here (#360's runs found a commit refused
+            // "table busy" after a capture); a settled capture reply is reused (#367).
             app.settled_table();
             app.choose("paid-rally:finish")
         };

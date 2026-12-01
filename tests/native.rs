@@ -816,8 +816,8 @@ impl Native {
             .then(|| reply.clone());
         reply
     }
-    /// The table now, without repeating a request (#314): the reply of the request
-    /// that settled it when the last request did, otherwise an `observe`.
+    /// The table now, without repeating a request (#314): the last reply when it is a
+    /// settled one (a settle's, an advance's or a capture's), otherwise an `observe`.
     #[track_caller]
     fn table(&mut self) -> Value {
         match &self.settled {
@@ -825,8 +825,8 @@ impl Native {
             None => self.observe(),
         }
     }
-    /// The table settled, without repeating a settle (#314): the reply of the request
-    /// that settled it when the last request did, otherwise a settle's reply.
+    /// The table settled, without repeating a settle (#314): the last reply when it is
+    /// a settled one (a settle's, an advance's or a capture's), otherwise a settle's.
     #[track_caller]
     fn settled_table(&mut self) -> Value {
         match &self.settled {

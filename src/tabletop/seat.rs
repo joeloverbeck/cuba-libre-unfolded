@@ -931,7 +931,8 @@ mod tests {
         tick: bevy::ecs::change_detection::Tick,
     }
 
-    /// The settled reply nothing since can have changed, if the last reply was one.
+    /// The last reply, if it was a settled table and no frames have run since. A change
+    /// made in process moves no tick: [`table_changed`] declares it.
     fn kept(app: &App) -> Option<&Value> {
         let world = app.world();
         world
@@ -1396,10 +1397,10 @@ mod tests {
         // Landed: to 2560x1080.
         ask(&mut seat, &mut app, json!({"op":"settle"}));
         resize(&mut app, sizes[2]);
-        // The table was settled, so it is stepped to see the new size; the steps settle it.
-        let landed = ask(&mut seat, &mut app, json!({"op":"advance","steps":8}));
-        assert_eq!(landed["status"], "advanced", "{landed}");
-        assert_eq!(landed["table"]["settled"], true, "{landed}");
+        // The table was settled, so it is stepped to see the new size before it settles.
+        let stepped = ask(&mut seat, &mut app, json!({"op":"advance","steps":8}));
+        assert_eq!(stepped["status"], "advanced", "{stepped}");
+        let landed = settled(&mut seat, &mut app);
         assert_eq!(landed["table"]["die"]["landed"], true, "{landed}");
         let at_landing = count_bounds(&landed);
         assert_counts_at(&at_landing, &opened[2], "resized after landing");

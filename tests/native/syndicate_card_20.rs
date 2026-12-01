@@ -482,7 +482,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
         "You are 2nd Eligible after Syndicate's Pass. Inspect the action options. This build stops at your decision."
     );
     // The seat's command ran in its own client, which the table answers between
-    // frames: settle the table it leaves.
+    // frames: `ask` settled the table it leaves, and that reply is read here.
     let shown = app.settled_table();
     assert_eq!(
         strip_title(&shown).as_deref(),
@@ -967,8 +967,9 @@ fn native_construct_with_profit_places_cash_in_havana() {
         choice_part(&mode, "option:profit:side:close-label")["text"],
         "Close · up to +9"
     );
-    // Review W2: a settled reply reports the callouts where the next one draws them.
-    let again = app.settled_table();
+    // Review W2: a settled reply reports the callouts where the next frame draws them.
+    // A settle would only repeat the settled reply (#314); one more step draws a frame.
+    let again = app.advance(1);
     assert_eq!(
         mode["table"]["profit_callouts"], again["table"]["profit_callouts"],
         "the settled callouts moved"
@@ -1289,7 +1290,8 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
             ),
         ]
     );
-    let again = app.settled_table();
+    // The tags stay where they are drawn a frame later.
+    let again = app.advance(1);
     assert_eq!(
         close["table"]["profit_tags"], again["table"]["profit_tags"],
         "the settled tags moved"

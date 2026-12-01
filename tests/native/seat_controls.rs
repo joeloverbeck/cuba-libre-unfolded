@@ -509,7 +509,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     dead.0.kill().unwrap();
     dead.0.wait().unwrap();
     let end = Instant::now() + Duration::from_secs(10);
-    while seat(&app.agents(), "Directorio")["waits"] == true {
+    while seat(&app.settle_for_agents(), "Directorio")["waits"] == true {
         assert!(Instant::now() < end, "a dead client's wait is held");
     }
     let since = Instant::now();

@@ -63,7 +63,7 @@ impl Native {
     }
     /// Settles the table after a request of this harness, under the #314 guard: a
     /// settle straight after a settled reply panics (#367). After a session's command,
-    /// which the app takes up only while frames run, use [`Native::agents`].
+    /// which the app takes up only while frames run, use [`Native::settle_for_agents`].
     #[track_caller]
     pub(super) fn settle(&mut self) -> Value {
         self.request(json!({"op":"settle"}), true)
@@ -71,14 +71,14 @@ impl Native {
     /// Runs the table's frames, in which the app takes up the sessions' commands: an
     /// agent may have acted since the last reply (#314).
     #[track_caller]
-    pub(super) fn agents(&mut self) -> Value {
+    pub(super) fn settle_for_agents(&mut self) -> Value {
         self.again(super::Again::OtherDriver)
     }
     /// The answer to a command, with the table's frames run meanwhile.
     pub(super) fn answered(&mut self, asked: &mut Asked) -> (i32, Value) {
         let end = Instant::now() + Duration::from_secs(60);
         loop {
-            self.agents();
+            self.settle_for_agents();
             if let Some(ended) = asked.ended() {
                 return ended;
             }
@@ -111,7 +111,7 @@ impl Native {
     pub(super) fn until_waiting(&mut self, faction: &str) {
         let end = Instant::now() + Duration::from_secs(30);
         loop {
-            let view = self.agents();
+            let view = self.settle_for_agents();
             if seat(&view, faction)["waits"] == true {
                 return;
             }
@@ -692,7 +692,7 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
     dead.0.kill().unwrap();
     dead.0.wait().unwrap();
     let end = Instant::now() + Duration::from_secs(10);
-    while seat(&app.agents(), "Directorio")["waits"] == true {
+    while seat(&app.settle_for_agents(), "Directorio")["waits"] == true {
         assert!(Instant::now() < end, "a dead client's wait is held");
     }
     app.choose("end-terror");

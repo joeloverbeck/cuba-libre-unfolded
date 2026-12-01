@@ -105,7 +105,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
     );
     let end = Instant::now() + Duration::from_secs(30);
     while app.save_bytes() == saved {
-        app.agents();
+        app.settle_for_agents();
         assert!(Instant::now() < end, "publication never reached the save");
         std::thread::sleep(Duration::from_millis(20));
     }
