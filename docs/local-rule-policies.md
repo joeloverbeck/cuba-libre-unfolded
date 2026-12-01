@@ -2,7 +2,7 @@
 
 This record lists each [local policy](../GLOSSARY.md) the app applies. The app labels each one as local policy where it explains a choice or refusal (foundation 2, `AUTH-3`).
 
-Each entry gives the rule or case it interprets, the policy, and where it was decided. Add a policy here when a change adopts one; README and the [play guide](playing.md) link here rather than restating them.
+Each entry gives the rule or case it interprets, the **Policy**, and where it was decided. An entry that narrows what the rules allow also gives **Narrowing and scope**, naming in backticks the tests or runs that recheck it (`EVID-9`), and **Decided**, saying who decided: the owner, a ticket, or the agent that adopted it. An agent's own adoption always gives **Decided**. `scripts/check-rule-policies` checks that every entry gives a **Policy**, that a narrowing names its recheck and gives **Decided**, and that an agent's own adoption gives **Decided**. Review judges the rest of the form and whether the fields are accurate. Add a policy here when a change adopts one; README and the [play guide](playing.md) link here rather than restating them.
 
 ## Accepted by the owner
 

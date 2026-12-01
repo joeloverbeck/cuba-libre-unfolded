@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Prints numbered sections of the pinned Living Rules, each with its subsections, up to the
+# next heading outside it: `scripts/rules-text 4.5.2 1.5.1`. Quote rules from this output, not
+# from memory or notes: spec #343 carried a misquote of R 4.5.2 into its criteria.
+#
+# The source and its SHA-256 come from row R of the source table in
+# docs/research/rules-baseline-and-candidates.md. The first run downloads the PDF into the
+# main checkout's local/rules/ and refuses a file whose hash differs. Each page is extracted
+# as its left column, then its right one: pdftotext's own reading order runs some passages
+# across columns (2.3.4 lost its 2nd Eligible options). The crop also leaves out each page's
+# running header (y below 44 points: "Cuba Libre" and the page number) and its GMT notice
+# (y from 750). Later runs, from any worktree, read the cached text. It needs curl,
+# pdfinfo and pdftotext (poppler). A heading that does not start a line cannot be found;
+# the script says so.
+set -euo pipefail
+
+for tool in curl pdfinfo pdftotext; do
+  command -v "$tool" >/dev/null || {
+    echo "scripts/rules-text: needs $tool (pdfinfo and pdftotext come with poppler)" >&2
+    exit 1
+  }
+done
+if (($# == 0)); then
+  echo "usage: scripts/rules-text SECTION [SECTION ...]   (for example 4.5.2)" >&2
+  exit 2
+fi
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+row=$(grep -m1 '^| R |' docs/research/rules-baseline-and-candidates.md) || {
+  echo "scripts/rules-text: no row R in docs/research/rules-baseline-and-candidates.md" >&2
+  exit 1
+}
+url=$(grep -oE 'https://[^)]+\.pdf' <<<"$row" || true)
+sha=$(grep -oE '[0-9a-f]{64}' <<<"$row" || true)
+title=$(sed -E 's/^[^[]*\[([^]]+)\].*/\1/' <<<"$row")
+if [[ -z $url || -z $sha ]]; then
+  echo "scripts/rules-text: row R gives no PDF link or SHA-256" >&2
+  exit 1
+fi
+main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+cache="$main/local/rules"
+pdf="$cache/living-rules-$sha.pdf"
+# The extracted text is named for the PDF and for this script, so changing how the
+# script extracts rebuilds it.
+script=$(sha256sum -- scripts/rules-text | cut -c1-12)
+text="$cache/living-rules-$sha-$script.txt"
+mkdir -p -- "$cache"
+if [[ ! -f $pdf ]]; then
+  part="$pdf.part"
+  curl -fsSL -o "$part" -- "$url"
+  got=$(sha256sum -- "$part" | cut -d' ' -f1)
+  if [[ $got != "$sha" ]]; then
+    rm -f -- "${part:?}"
+    echo "scripts/rules-text: $url has SHA-256 $got, not the pinned $sha" >&2
+    exit 1
+  fi
+  mv -- "$part" "$pdf"
+fi
+if [[ ! -f $text ]]; then
+  width=$(pdfinfo -- "$pdf" | awk '/^Page size:/ { print int($3) }')
+  pages=$(pdfinfo -- "$pdf" | awk '/^Pages:/ { print $2 }')
+  half=$((width / 2))
+  for ((page = 1; page <= pages; page++)); do
+    for x in 0 "$half"; do
+      pdftotext -f "$page" -l "$page" -r 72 -x "$x" -y 44 -W "$half" -H 706 -- "$pdf" -
+    done
+  done | tr -d '\f' >"$text.part"
+  mv -- "$text.part" "$text"
+  # Text extracted by earlier versions of this script is no longer read.
+  find "${cache:?}" -maxdepth 1 -name "living-rules-${sha:?}-*.txt" ! -name "${text##*/}" -delete
+fi
+
+failed=0
+for section in "$@"; do
+  if [[ ! $section =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+    echo "scripts/rules-text: '$section' is not a section number such as 4.5.2" >&2
+    failed=1
+    continue
+  fi
+  # A heading is a section number, an optional trailing dot, a space and a capital.
+  status=0
+  awk -v want="$section" '
+    /^[0-9]+(\.[0-9]+)+\.? [A-Z]/ {
+      number = $1
+      sub(/\.$/, "", number)
+      if (found && index(number, want ".") != 1) exit
+      if (number == want) found = 1
+    }
+    found { print }
+    END { exit !found }
+  ' "$text" || status=$?
+  if ((status == 1)); then
+    echo "scripts/rules-text: no heading '$section' at a line start in the pinned rules" >&2
+    failed=1
+  elif ((status > 1)); then
+    echo "scripts/rules-text: reading $text failed (awk exited $status)" >&2
+    exit "$status"
+  fi
+  echo
+done
+echo "($title, SHA-256 ${sha:0:12}…)"
+exit "$failed"

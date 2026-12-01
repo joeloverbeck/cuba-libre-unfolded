@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Checks the fields docs/local-rule-policies.md's header says this script checks (#343,
+# where five review passes found entries missing them). An optional argument names another
+# copy of the file, such as a negative control.
+set -euo pipefail
+if (($# > 0)); then
+  file=$(realpath -- "$1")
+fi
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+file=${file:-docs/local-rule-policies.md}
+
+awk '
+  function finish() {
+    if (entry == "") return
+    if (!policy) fail("gives no **Policy**")
+    if (narrowing && !decided) fail("narrows a rule but gives no **Decided**")
+    if (narrowing && !named) fail("narrows a rule but names no recheck test or run in backticks")
+    if (adopted && !decided) fail("is an agent adoption but gives no **Decided**")
+  }
+  function fail(why) {
+    printf "%s:%d: \"%s\" %s\n", FILENAME, line, entry, why > "/dev/stderr"
+    bad = 1
+  }
+  /^## / { finish(); entry = ""; adopted = ($0 ~ /^## Adopted by an implementing agent/); next }
+  /^### / {
+    finish()
+    entry = substr($0, 5); line = NR
+    policy = narrowing = decided = named = 0
+    next
+  }
+  entry == "" { next }
+  /^\*\*Policy[:.]\*\*/ { policy = 1 }
+  /^\*\*Narrowing and scope/ { narrowing = 1 }
+  /^\*\*Decided[:.]\*\*/ { decided = 1 }
+  narrowing && !/^\*\*Decided[:.]\*\*/ {
+    text = $0
+    sub(/^\*\*[^*]+\*\*/, "", text)
+    gsub(/`[A-Z]+-[0-9]+`/, "", text)
+    if (text ~ /`[^`]+`/) named = 1
+  }
+  END { finish(); exit bad }
+' "$file"
+echo "rule policies: every entry gives its Policy; narrowings name their recheck and who decided"
