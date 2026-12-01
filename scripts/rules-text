@@ -41,7 +41,7 @@ cache="$main/local/rules"
 pdf="$cache/living-rules-$sha.pdf"
 # The extracted text is named for the PDF and for this script, so changing how the
 # script extracts rebuilds it.
-script=$(sha256sum -- "${BASH_SOURCE[0]}" | cut -c1-12)
+script=$(sha256sum -- scripts/rules-text | cut -c1-12)
 text="$cache/living-rules-$sha-$script.txt"
 mkdir -p -- "$cache"
 if [[ ! -f $pdf ]]; then
@@ -65,6 +65,8 @@ if [[ ! -f $text ]]; then
     done
   done | tr -d '\f' >"$text.part"
   mv -- "$text.part" "$text"
+  # Text extracted by earlier versions of this script is no longer read.
+  find "${cache:?}" -maxdepth 1 -name "living-rules-${sha:?}-*.txt" ! -name "${text##*/}" -delete
 fi
 
 failed=0
