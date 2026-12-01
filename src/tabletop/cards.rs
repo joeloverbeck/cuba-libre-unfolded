@@ -245,9 +245,11 @@ fn caps(
     entity
 }
 
+/// A picture of the tag on its `layer`, where `z` orders it among the tag's parts.
 fn image(
     commands: &mut Commands,
     art: &Art,
+    layer: Entity,
     key: &str,
     node: Node,
     z: i32,
@@ -260,7 +262,8 @@ fn image(
             ImageNode::new(art.images[key].clone())
                 .with_mode(bevy::ui::widget::NodeImageMode::Stretch),
             node,
-            GlobalZIndex(z),
+            ZIndex(z),
+            ChildOf(layer),
             Pickable::IGNORE,
         ))
         .id()
@@ -319,9 +322,12 @@ pub(super) fn draw(
             ..default()
         }
     };
+    // The whole tag on one layer, so nothing draws between its plate and text (#354).
+    let layer = layers::layer(&mut commands, 22, Tag);
     let plate = image(
         &mut commands,
         &art,
+        layer,
         "atlas-top-tag.png",
         absolute(0., 0., fig::PLATE[0], Some(fig::PLATE[1])),
         20,
@@ -332,6 +338,7 @@ pub(super) fn draw(
     image(
         &mut commands,
         &art,
+        layer,
         "atlas-victory-rule.png",
         absolute(rx, ry, rw, Some(rh)),
         21,
@@ -346,6 +353,7 @@ pub(super) fn draw(
     image(
         &mut commands,
         &art,
+        layer,
         plate_key,
         absolute(mark_x, fig::MARK_TOP, mark_w, Some(fig::MARK_H)),
         21,
@@ -365,7 +373,8 @@ pub(super) fn draw(
     commands.entity(label).insert((
         LetterSpacing::Px(r(fig::CAPS_SPACING) * s),
         TextLayout::justify(Justify::Center),
-        GlobalZIndex(22),
+        ZIndex(22),
+        ChildOf(layer),
     ));
     let [tx, ty, tw] = fig::TITLE;
     let title = words(
@@ -379,7 +388,7 @@ pub(super) fn draw(
         absolute(tx, ty, tw, None),
         "title",
     );
-    commands.entity(title).insert(GlobalZIndex(22));
+    commands.entity(title).insert((ZIndex(22), ChildOf(layer)));
     let number = if slot == Slot::Current {
         view.current_card
     } else {
@@ -391,6 +400,7 @@ pub(super) fn draw(
     image(
         &mut commands,
         &art,
+        layer,
         assets::card_face(number).name,
         face_node,
         21,
@@ -405,7 +415,8 @@ pub(super) fn draw(
                 flex_direction: FlexDirection::Column,
                 ..absolute(cx, cy, cw, None)
             },
-            GlobalZIndex(22),
+            ZIndex(22),
+            ChildOf(layer),
             Pickable::IGNORE,
         ))
         .id();
@@ -437,6 +448,7 @@ pub(super) fn draw(
         let emblem = image(
             &mut commands,
             &art,
+            layer,
             &format!("atlas-victory-icon-{}.png", faction.slug()),
             Node {
                 width: px(r(fig::EMBLEM) * s),
@@ -497,7 +509,7 @@ pub(super) fn draw(
         absolute(hx, hy, hw, None),
         "hint",
     );
-    commands.entity(hint).insert(GlobalZIndex(22));
+    commands.entity(hint).insert((ZIndex(22), ChildOf(layer)));
 }
 
 /// The open tag, each of its drawn parts and each card's bounds, in logical window
