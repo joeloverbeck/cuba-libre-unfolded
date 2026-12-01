@@ -10,6 +10,8 @@ Choose the cheapest interface that can expose the failure. A permanent native re
 | Standalone native-changing PR to main | Run `scripts/heavy scripts/check`, the required hosted Rust check and a full private-card hardware suite on the reviewed delivery head. Record the native evidence in the PR. |
 | Reviewed native-changing integration branch to main | Run the same delivery checks on the reviewed integration head. The PR links the child handoffs and records the complete hardware result. |
 
+A change is **native-changing** when it changes what the game app or `tests/native.rs` builds, runs or reads, such as game code, Atlas assets, layout records or the native harness. A change to code that neither reaches, such as a `cuba-tools` subcommand the app never calls, is not native-changing ([#366](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/366#issuecomment-7311935783)). Its PR still alters the `scripts/native --inputs` fingerprint, so it claims no earlier hardware run for its head.
+
 Hosted Rust checks run on every PR, including an internal ticket PR. Keep the private cards and raw hardware evidence on the equipped machine. Report the verified revision, selection and result in the PR. Identify the retained run in the private handoff.
 
 Use the [native suite reuse conditions](parallel-work.md#builds) for matching fingerprints, cards, renderer and environment, and the [narrow wording-follow-up procedure](../../.claude/skills/implement-spec/SKILL.md#small-follow-up) where it applies. Recompare evidence when the candidate changes. Keep a failed delivery pending, reproduce the failed selector, isolate the change, review the fix and verify the replacement head.
