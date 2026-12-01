@@ -111,8 +111,8 @@ struct Wraps {
 
 impl Wraps {
     fn of(quantities: &Quantities) -> Self {
-        let added = |words: Option<&str>, setting: ColumnAndFace, line: f32| {
-            words.map_or(0., |w| line * (lines(w, setting).len() as f32 - 1.))
+        let added = |words: Option<&str>, column_and_face: ColumnAndFace, line: f32| {
+            words.map_or(0., |w| line * (lines(w, column_and_face).len() as f32 - 1.))
         };
         Self {
             count: added(Some(&count_words(quantities)), COUNT, 22.),
@@ -134,8 +134,10 @@ const TEXT_WIDTH: f32 = 440.;
 /// broken as every measured text is ([`Column::lines`]): with the spacing within a
 /// line kept and two words on a broken sentence's last line where they fit. The
 /// lines are drawn as broken, so the card's height counts the drawn lines.
-fn lines(words: &str, setting: ColumnAndFace) -> Vec<String> {
-    setting.column.lines_in(setting.face, words, &[false; 4])
+fn lines(words: &str, column_and_face: ColumnAndFace) -> Vec<String> {
+    column_and_face
+        .column
+        .lines_in(column_and_face.face, words, &[false; 4])
 }
 
 /// "4 Guerrillas here  ·  Tied with Camagüey Province", as the frame words it.
@@ -516,15 +518,15 @@ impl Layout<'_, '_, '_> {
         parent: Entity,
         bounds: Bounds,
         words: &str,
-        (setting, font, color): (ColumnAndFace, &Handle<Font>, Color),
+        (column_and_face, font, color): (ColumnAndFace, &Handle<Font>, Color),
         part: &str,
     ) -> Entity {
-        let broken = lines(words, setting).join("\n");
+        let broken = lines(words, column_and_face).join("\n");
         let node = self.text(
             parent,
             bounds,
             broken,
-            (setting.column.size, font, color),
+            (column_and_face.column.size, font, color),
             part,
         );
         self.commands.entity(node).insert(TextLayout::no_wrap());
@@ -866,13 +868,13 @@ mod tests {
     /// budgets broke after "Government" (#303), each keep one line with their spacing.
     #[test]
     fn sentences_that_fit_the_text_width_keep_one_line() {
-        for (words, setting) in [
+        for (words, column_and_face) in [
             ("4 Guerrillas here  ·  Tied with Camagüey Province", COUNT),
             ("1 Directorio and 1 Syndicate go to Available.", LEAVES),
             ("1 of each stays here. Government keeps Control.", STAYS),
             ("2 Directorio stay here. Government keeps Control.", STAYS),
         ] {
-            assert_eq!(lines(words, setting), [words]);
+            assert_eq!(lines(words, column_and_face), [words]);
         }
     }
 
@@ -881,7 +883,7 @@ mod tests {
     /// every line within the width, every word kept in order.
     #[test]
     fn sentences_wider_than_the_text_width_break_within_it() {
-        for (words, setting) in [
+        for (words, column_and_face) in [
             (
                 "4 Guerrillas here  ·  Tied with Havana and Camagüey Province",
                 COUNT,
@@ -895,9 +897,13 @@ mod tests {
                 STAYS,
             ),
         ] {
-            let width = |line: &str| setting.column.width_in(setting.face, line, &[false; 4]);
+            let width = |line: &str| {
+                column_and_face
+                    .column
+                    .width_in(column_and_face.face, line, &[false; 4])
+            };
             assert!(width(words) > TEXT_WIDTH, "{words}");
-            let broken = lines(words, setting);
+            let broken = lines(words, column_and_face);
             assert!(broken.len() > 1, "{broken:?}");
             for line in &broken {
                 assert!(width(line) <= TEXT_WIDTH, "{line}: {}", width(line));

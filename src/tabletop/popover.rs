@@ -1225,8 +1225,9 @@ pub(super) fn words(
         ..default()
     };
     // Bevy breaks the line by its drawn width in the card; it splits no citation and
-    // leaves no word, compound's part or citation alone on the last line (#356).
-    let segments = emblems::segments(&super::lettering::with_no_break_spaces(text), naming, red);
+    // leaves no word, compound's part or citation alone on the last line (#356), but
+    // for a break after an inline emblem, which it always allows (`with_held_breaks`).
+    let segments = emblems::segments(&super::lettering::with_held_breaks(text), naming, red);
     let (first, rest) = match segments.split_first() {
         Some((emblems::Segment::Words(words), rest)) => (words.clone(), rest),
         _ => (String::new(), &segments[..]),
