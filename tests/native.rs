@@ -5213,9 +5213,14 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
         briefing(&after)
     );
     let rev = after["observation"]["revision"].as_u64().unwrap();
-    app.activate("briefing-tab:kidnap", rev);
-    let words = briefing(&app.observe());
-    assert!(words.contains("while Government has 4;"), "{words}");
+    let shown = app.activate("briefing-tab:kidnap", rev);
+    // A die 1–6 against Government's 4 takes 1–4 (R 4.3.3).
+    assert_eq!(
+        shown["table"]["briefing"]["entries"][0]["items"],
+        json!(["26July takes 1–4 Resources from Government by the die, at least 1"]),
+        "{}",
+        briefing(&shown)
+    );
     app.capture("after-transfer-kidnap");
     // After a Terror: 26July paid 1 (2 → 1).
     app.choose("terror:oriente");
@@ -5264,7 +5269,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     assert!(reason.starts_with("1 Underground Guerrilla vs 1 Police; must outnumber."));
     assert!(
         words.contains(
-            "RESULT: Unavailable now. 1 Underground Guerrilla vs 1 Police; must outnumber."
+            "STATUS: Unavailable now. 1 Underground Guerrilla vs 1 Police; must outnumber."
         ),
         "{words}"
     );
