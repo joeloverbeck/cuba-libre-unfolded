@@ -34,7 +34,15 @@ When a briefing infers several choices from board state, play a qualifying posit
 
 ## Evidence for exact review
 
-Run a new or changed native regression alone with `scripts/heavy scripts/native --test-threads=1 --exact MODULE::TEST` before the broader focused selectors. Read the table from the reply of the request that settled it: every full seat reply carries the whole observation and table, so an `observe` after a `settle` only repeats a request (#314). Give each launch probe its own socket. For a new held-client assertion, inspect the field in an actual retained reply before relying on its JSON path.
+Run every new or changed native regression alone before the broader focused selectors. Let the runner choose them: `scripts/heavy scripts/native --changed-since REV` lists them in both test binaries, the library tests under the seat module included, and runs them one at a time; `--changed-since REV --list` only prints the list.
+
+REV is the work's base, such as `git merge-base HEAD origin/main` or the integration branch the ticket started from. A regression is listed when it is new, its own code changed, or its code names a changed or removed item of the native test sources, an import included, directly or through other test items. Names are matched without type or trait resolution, so a same-named item elsewhere can add regressions to the list. The runner also prints what it cannot tell: a changed or removed trait-impl item such as `Drop::drop`, which the compiler calls where no code names it, a changed glob import, a changed or removed module declaration, and a changed item no regression names.
+
+It neither compares nor reports a deleted file, so an item removed with one goes unreported unless its module's declaration changed or was removed. A module file moved under an unchanged declaration, from `x.rs` to `x/mod.rs`, is such a case. Write `--changed-since` first on the line, after `--test-threads=1` if that is given.
+
+It prints changed regressions it does not select (those that require `occupancy-review`), a harness change, and the changed paths outside the native tests. The list holds no regression that only game code reaches, as when #365's change broke `native_inline_emblems_sit_on_their_baseline_inside_their_text`: choose the wider focused selectors for those paths. With nothing to run it says so and exits 0.
+
+To run one regression alone, use `scripts/heavy scripts/native --test-threads=1 --exact MODULE::TEST`. Read the table from the reply of the request that settled it: every full seat reply carries the whole observation and table, so an `observe` after a `settle` only repeats a request (#314). Give each launch probe its own socket. For a new held-client assertion, inspect the field in an actual retained reply before relying on its JSON path.
 
 When a change touches most regressions, such as a harness change, a complete one-worker run with the [detached shard launcher](parallel-work.md#detached-native-shards) stands in for those runs, since it runs the regressions one at a time. A change that reaches a regression marked "requires `occupancy-review`" also runs that regression with its catalogue command, since `scripts/native` does not select it. A change to the harness (`tests/native.rs`, or the library harness in `src/tabletop/seat.rs`) needs both kinds of run.
 

@@ -1,3 +1,8 @@
+// In a directory beside the binary, not directly in `src/bin/`, where Cargo would take the
+// file for another binary.
+#[path = "cuba-tools/native_changes.rs"]
+mod native_changes;
+
 use anyhow::{Context, Result, anyhow, bail};
 use cuba_libre_unfolded::{
     assets::{inspect, prepare_play_cards},
@@ -24,6 +29,7 @@ const USAGE: &str = "Usage: cuba-tools seat [--brief] SOCKET [JSON_REQUEST ...]
        cuba-tools play-save SAVE_DIRECTORY [EXPLICIT_SAVE]
        cuba-tools session-costs FILE
        cuba-tools layout-record check|derive [--record RECORD] [--source FIGCRAFT]
+       cuba-tools native-changes REVISION CHANGED_PATHS APP_LIST LIBRARY_LIST NAMES_OUT
 
 seat: Without requests, reads JSON lines from stdin. Exits nonzero for refused/missed/skipped/malformed or missing replies.
 --brief prints each reply as one short JSON line: its status, revision, settled and error, and each rules choice's id, label and supported, with the explanation of an unsupported one.
@@ -40,7 +46,9 @@ play-save: prints the default save path this build can use. With EXPLICIT_SAVE, 
 
 session-costs: reports observed model calls against this session's limits from a JSON file (docs/agents/seat.md, Reporting a real session's call limits). Exits 0 for a pass, 1 for failure or invalid input, 3 for incomplete evidence.
 
-layout-record: derives the execution record's ended and passed rectangles from FigCraft's absoluteBounds in the saved design, through the installed figcraft-cli at the version src/layout_record.rs pins (art/atlas/EXECUTION.md, Layout record). check compares them with the committed record; derive prints them as record sections. Reads both files and writes neither. RECORD defaults to art/atlas/atlas-execution.layout.json and FIGCRAFT to the record's source beside it. Run from the checkout root. Exits 0 when every rectangle matches, 1 otherwise, naming each stale rectangle or missing node.";
+layout-record: derives the execution record's ended and passed rectangles from FigCraft's absoluteBounds in the saved design, through the installed figcraft-cli at the version src/layout_record.rs pins (art/atlas/EXECUTION.md, Layout record). check compares them with the committed record; derive prints them as record sections. Reads both files and writes neither. RECORD defaults to art/atlas/atlas-execution.layout.json and FIGCRAFT to the record's source beside it. Run from the checkout root. Exits 0 when every rectangle matches, 1 otherwise, naming each stale rectangle or missing node.
+
+native-changes: for scripts/native --changed-since (docs/agents/native-tests.md, \"Evidence for exact review\"). Reads the repository paths that differ from REVISION and the runner's app and library listings, one name per line in each file. Prints which native regressions changed since REVISION, by their own code or a test-source item they name, and what it cannot tell. Writes a TARGET<TAB>NAME line to NAMES_OUT for each listed one. Run from the checkout root.";
 
 /// How long past its time a seat that stopped answering is waited for.
 const GRACE: Duration = Duration::from_secs(10);
@@ -281,6 +289,32 @@ fn layout_record(args: &[String]) -> Result<u8> {
     }
 }
 
+// Not `native_…`: `scripts/check` reads every `fn native_` in `src/` as a native regression.
+fn changed_regressions(args: &[String]) -> Result<u8> {
+    let lines = |path: &str| -> Result<Vec<String>> {
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?;
+        Ok(text
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(String::from)
+            .collect())
+    };
+    let revision = &args[0];
+    let report = native_changes::analyse(
+        &native_changes::Git {
+            root: Path::new("."),
+            revision,
+        },
+        &lines(&args[1])?,
+        &lines(&args[2])?,
+        &lines(&args[3])?,
+    )?;
+    print!("{}", native_changes::render(&report, revision));
+    std::fs::write(&args[4], native_changes::names(&report))
+        .with_context(|| format!("writing {}", args[4]))?;
+    Ok(0)
+}
+
 fn run() -> Result<u8> {
     let mut args = std::env::args().skip(1);
     let Some(command) = args.next() else {
@@ -319,6 +353,7 @@ fn run() -> Result<u8> {
         }
         "session-costs" if args.len() == 1 => session_costs(Path::new(&args[0])),
         "layout-record" => layout_record(&args),
+        "native-changes" if args.len() == 5 => changed_regressions(&args),
         _ => bail!("{USAGE}"),
     }
 }
