@@ -128,9 +128,11 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     app.capture("syndicate-decision");
 
     // Both Construct briefings, pinned for inspection (#356): each value is drawn on
-    // the lines it was broken into by drawn width, and "Syndicate-controlled" moves
-    // past "Government- or" only where it does not fit after it. The title ends
-    // before "Card 20 · R 2.3.4" and the longer one wraps below it (#355).
+    // the lines it was broken into by drawn width, and the line holding
+    // "Government- or" goes on with "Syndicate-", breaking after the compound's
+    // hyphen (corrections item 11), or with the whole "Syndicate-controlled" where it
+    // fits. The title ends before "Card 20 · R 2.3.4" and the longer one wraps below
+    // it (#355).
     for (option, name, title) in [
         (
             "syndicate:construct",
@@ -153,11 +155,23 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
             "Card 20 · R 2.3.4"
         );
         let values = briefing_values(&pinned);
-        assert!(values.contains("Government- or"), "{values}");
+        assert!(
+            values.contains("Government- or Syndicate-\ncontrolled City or Province")
+                || values.contains("Government- or Syndicate-controlled"),
+            "{values}"
+        );
         assert!(
             !values.contains("(R\n") && !values.contains(" R\n"),
             "{values}"
         );
+        if option == "syndicate:construct" {
+            // The owner's photograph showed this first line ending "Government- or".
+            assert!(
+                (values.lines())
+                    .any(|line| line == "Pay 5 Resources per distinct Government- or Syndicate-"),
+                "{values}"
+            );
+        }
         app.capture(name);
     }
 

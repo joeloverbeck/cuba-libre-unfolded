@@ -940,7 +940,7 @@ mod tests {
             for option in OPTIONS {
                 let b = content(view, option).unwrap();
                 for (line, seen) in value_lines(&b) {
-                    let drawn = width(&line, VALUES.size, VALUES.naming, &seen);
+                    let drawn = VALUES.width(&line, &seen);
                     assert!(drawn <= VALUES.width, "{line}: {drawn}");
                 }
             }
@@ -963,46 +963,40 @@ mod tests {
 
     /// #353 finding 4: in both Construct briefings on card 20, "Government- or" ended
     /// a line with room to spare and "Syndicate-controlled" started the next. Broken
-    /// by drawn width, the line holding "Government-" holds "Syndicate-controlled"
-    /// whenever it fits there: it moves to the next line only when the line would
-    /// otherwise be wider than the column.
+    /// by drawn width, the line holding "Government- or" takes "Syndicate-controlled"
+    /// where it fits, and otherwise "Syndicate-", breaking after the compound's hyphen
+    /// as UAX #14 allows (corrections item 11), where that fits.
     #[test]
-    fn card_20_s_construct_briefings_keep_syndicate_controlled_on_its_line() {
-        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
-        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS.iter().chain(&[
-            "event:shaded",
-            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-        ]) {
-            let view = game.observe();
-            let id = format!("{}:{action}", view.revision);
-            let owner = (view.choices.iter().find(|c| c.id == id)).map_or(view.owner, |c| c.owner);
-            game.submit(owner, view.revision, &id)
-                .unwrap_or_else(|e| panic!("{id}: {e}"));
-        }
-        let view = game.observe();
+    fn card_20_s_construct_briefings_fill_the_line_after_government_or() {
+        let view = card_20().observe();
         for option in ["syndicate:construct", "syndicate:construct-profit"] {
             let briefing = content(&view, option).unwrap();
             let lines = value_lines(&briefing);
             let at = lines
                 .iter()
-                .position(|(line, _)| line.contains("Government-"))
+                .position(|(line, _)| line.contains("Government- or"))
                 .unwrap_or_else(|| panic!("{option}: {lines:?}"));
             let (line, seen) = &lines[at];
-            let drawn = width(line, VALUES.size, VALUES.naming, seen);
-            assert!(drawn <= VALUES.width, "{line}: {drawn}");
-            if line.ends_with("Government- or") {
-                let filled = format!("{line} Syndicate-controlled");
-                let wider = width(&filled, VALUES.size, VALUES.naming, seen);
-                assert!(wider > VALUES.width, "{option}: {filled} fits ({wider})");
-                assert!(lines[at + 1].0.starts_with("Syndicate-controlled"));
+            let fits = |more: &str| VALUES.width(&format!("{line}{more}"), seen) <= VALUES.width;
+            assert!(fits(""), "{line}");
+            let next = &lines[at + 1].0;
+            if line.ends_with("Government- or Syndicate-") {
+                assert!(next.starts_with("controlled City or Province"), "{next}");
+                assert!(!fits("controlled"), "{option}: {line}controlled fits");
             } else {
                 assert!(
                     line.contains("Government- or Syndicate-controlled"),
-                    "{lines:?}"
+                    "{option}: {lines:?}"
                 );
             }
-            println!("{option}: {lines:?}");
         }
+        // The owner's photograph: the Construct briefing's first line ended at
+        // "Government- or" with room to spare. It now ends with "Syndicate-".
+        let construct = content(&view, "syndicate:construct").unwrap();
+        assert_eq!(
+            value_lines(&construct)[0].0,
+            "Pay 5 Resources per distinct Government- or Syndicate-"
+        );
     }
 
     fn play(game: &mut Game, action: &str) {
@@ -1062,7 +1056,7 @@ mod tests {
         let column = title_column(b.rule);
         (column.lines(&b.title, &[false; 4]).into_iter())
             .map(|line| {
-                let drawn = width(&line, column.size, column.naming, &[false; 4]);
+                let drawn = column.width(&line, &[false; 4]);
                 (line, drawn)
             })
             .collect()
@@ -1117,7 +1111,7 @@ mod tests {
         let mut briefing = content(&card_20().observe(), "syndicate:construct").unwrap();
         briefing.title = format!("{} · Construct · with Profit", briefing.title);
         let column = title_column(briefing.rule);
-        let whole = width(&briefing.title, column.size, column.naming, &[false; 4]);
+        let whole = column.width(&briefing.title, &[false; 4]);
         assert!(whole >= TAG_TEXT_W, "{whole}");
         let lines = title_lines(&briefing);
         assert!(lines.len() >= 2, "{lines:?}");

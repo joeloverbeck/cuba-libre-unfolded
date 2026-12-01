@@ -1,34 +1,63 @@
 //! Text broken into lines where the drawn line is full (#356): measured in the face
 //! and size it is drawn in, with each inline faction emblem at its drawn width.
 //!
-//! The measuring and the greedy break are the shared `unfolded-lettering`'s
-//! ([`Setting::shaped_width`], [`broken`]). Three things stay this game's own: an
-//! emblem is as wide as it is high, 0.9 × the type size ([`emblems::HEIGHT`], from
-//! the square 88 × 88 exports); a briefing names a faction on its first mention and
-//! draws its emblem alone after that (#60), settled word by word before the break;
-//! and a rule citation such as "(R 2.3.4, 3.3.5)" is never split across lines.
+//! The measuring is the shared `unfolded-lettering`'s ([`Setting::shaped_width`]).
+//! The break is this game's own, since it breaks inside a word as well as at its
+//! spaces. A line breaks where its next unit does not fit, at a space or after a
+//! compound's hyphen, the break UAX #14 allows there ("Syndicate-" | "controlled").
+//! An emblem is as wide as it is high, 0.9 × the type size ([`emblems::HEIGHT`], from
+//! the square 88 × 88 exports), and stays with its name and the hyphen after it; a
+//! briefing names a faction on its first mention and draws its emblem alone after
+//! that (#60), settled unit by unit before the break; a rule citation such as
+//! "(R 2.3.4, 3.3.5)" is one unit, never split; and the last line of a broken
+//! paragraph holds two words, a citation counting as one, where they fit.
 //!
 //! A text broken here is drawn as broken, in a node that does not wrap again
-//! (`TextLayout::no_wrap`): `swash` and Bevy shape a full line within a unit or two of
-//! each other, so a node of the column's width could otherwise break a measured
-//! line once more and leave a word alone on a line.
+//! (`TextLayout::no_wrap`), so a node of the column's width cannot break a measured
+//! line once more, whatever Bevy's shaping makes of its last fraction of a unit.
 //!
 //! A text whose width is not known before layout, such as a popover's line in its
 //! flex card, is left to Bevy to break by drawn width, with no-break spaces drawn
-//! where the same two rules hold ([`bound`]).
+//! where the citation and last-line rules hold ([`with_no_break_spaces`]).
 use super::emblems::{self, Naming, Segment};
 use std::ops::Range;
-use unfolded_lettering::{Setting, broken};
+use unfolded_lettering::Setting;
 
-/// The Atlas's Lato Regular, which every text broken here is drawn in. The binary
-/// carries the admitted file so that a panel can count its lines wherever it is
-/// laid out; [`tests::the_compiled_face_is_the_admitted_one`] holds it to the
-/// launch manifest's hash, and launch admits no other file under that name.
+/// The Atlas's Lato Regular and Bold, which every text broken here is drawn in. The
+/// binary carries the admitted files so that a panel can count its lines wherever it
+/// is laid out; [`tests::the_compiled_faces_are_the_admitted_ones`] holds them to the
+/// launch manifest's hashes, and launch admits no other file under those names.
 const REGULAR: &[u8] = include_bytes!("../../art/atlas/Lato-Regular.ttf");
+const BOLD: &[u8] = include_bytes!("../../art/atlas/Lato-Bold.ttf");
 
-/// A column of text in Lato Regular: its type size, its width, and how its faction
-/// names are drawn. The size and width are in the same units, such as a FigCraft
-/// frame's, since widths scale with the size.
+/// The Lato face a text is set in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Face {
+    Regular,
+    Bold,
+}
+
+impl Face {
+    fn setting(self, size: f32) -> Setting<'static> {
+        match self {
+            Face::Regular => Setting {
+                file: REGULAR,
+                weight: 400,
+                size,
+            },
+            Face::Bold => Setting {
+                file: BOLD,
+                weight: 700,
+                size,
+            },
+        }
+    }
+}
+
+/// A column of text in Lato: its type size, its width, and how its faction names are
+/// drawn. The size and width are in the same units, such as a FigCraft frame's,
+/// since widths scale with the size. [`Column::lines`] measures in Lato Regular,
+/// [`Column::lines_in`] in the face it is given.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Column {
     pub size: f32,
@@ -37,79 +66,90 @@ pub(super) struct Column {
 }
 
 impl Column {
-    /// Breaks `text` into the lines it draws in this column. A newline in the text
-    /// always starts a line. Each line holds as many words as fit, a word wider than
-    /// the column stands alone on its own line, and a rule citation stays whole. A
-    /// paragraph broken over lines keeps two words on its last line where they fit
-    /// together, since a single word there reads as a fragment (the precedent of
-    /// The Twelve's popover). `seen` holds the factions already mentioned in the
-    /// texts drawn before this one, for [`Naming::FirstMention`].
+    /// Breaks `text` into the lines it draws in this column in Lato Regular. A newline
+    /// in the text always starts a line. Each line holds as many units as fit: a
+    /// line breaks at a space, or after the hyphen inside a compound such as
+    /// "Syndicate-controlled", where its next unit would be wider than the column; a
+    /// unit wider than the column stands alone on its own line; a rule citation is
+    /// one unit. A paragraph broken over lines keeps two words on its last line,
+    /// where they fit together, since a single word or citation there reads as a
+    /// fragment (the precedent of The Twelve's popover). Runs of spaces inside a line
+    /// are kept. `seen` holds the factions already mentioned in the texts drawn
+    /// before this one, for [`Naming::FirstMention`].
     pub(super) fn lines(self, text: &str, seen: &[bool; 4]) -> Vec<String> {
+        self.lines_in(Face::Regular, text, seen)
+    }
+
+    /// [`Column::lines`] measured in `face`.
+    pub(super) fn lines_in(self, face: Face, text: &str, seen: &[bool; 4]) -> Vec<String> {
         let mut seen = *seen;
         text.split('\n')
-            .flat_map(|paragraph| self.paragraph(paragraph, &mut seen))
+            .flat_map(|paragraph| self.paragraph(face, paragraph, &mut seen))
             .collect()
     }
 
-    fn paragraph(self, text: &str, seen: &mut [bool; 4]) -> Vec<String> {
-        let words = words(text);
-        // The factions mentioned before each word, so that any run of words is
+    /// How wide `line` draws in this column in Lato Regular, after the factions in
+    /// `seen` were mentioned.
+    pub(super) fn width(self, line: &str, seen: &[bool; 4]) -> f32 {
+        self.width_in(Face::Regular, line, seen)
+    }
+
+    /// [`Column::width`] measured in `face`.
+    pub(super) fn width_in(self, face: Face, line: &str, seen: &[bool; 4]) -> f32 {
+        measured(face, line, self.size, self.naming, seen)
+    }
+
+    fn paragraph(self, face: Face, text: &str, seen: &mut [bool; 4]) -> Vec<String> {
+        let units = units(text);
+        // The factions mentioned before each unit, so that any run of units is
         // measured as it draws wherever a line starts.
-        let before: Vec<[bool; 4]> = (words.iter())
-            .map(|word| {
+        let before: Vec<[bool; 4]> = (units.iter())
+            .map(|unit| {
                 let at = *seen;
-                emblems::segments_after(word, self.naming, false, seen);
+                emblems::segments_after(&unit.text, self.naming, false, seen);
                 at
             })
             .collect();
         let drawn = |span: Range<usize>| {
-            width(
-                &words[span.clone()].join(" "),
-                self.size,
-                self.naming,
-                &before[span.start],
-            )
+            self.width_in(face, &joined(&units[span.clone()]), &before[span.start])
         };
-        // The shared break, over the words' places: each line it tries is measured
-        // as the words it holds.
-        let places = (0..words.len()).map(|i| i.to_string()).collect::<Vec<_>>();
-        let mut spans: Vec<Range<usize>> =
-            broken(&places.join(" "), |_| self.width, |line| drawn(span(line)))
-                .iter()
-                .map(|line| span(line))
-                .collect();
-        if let [.., previous, last] = spans.as_mut_slice()
-            && last.len() == 1
-            && !words[last.start].contains(' ')
-            && previous.len() > 1
-            && drawn(previous.end - 1..last.end) <= self.width
-        {
-            previous.end -= 1;
-            last.start -= 1;
+        // Greedy: a line takes units until the next one would not fit.
+        let mut spans: Vec<Range<usize>> = vec![];
+        let mut start = 0;
+        for end in 1..=units.len() {
+            if end - start > 1 && drawn(start..end) > self.width {
+                spans.push(start..end - 1);
+                start = end - 1;
+            }
         }
-        spans
-            .into_iter()
-            .map(|span| words[span].join(" "))
-            .collect()
+        if start < units.len() {
+            spans.push(start..units.len());
+        }
+        // A last line of one word takes units from the line before until it holds
+        // two words, while they fit and the line before keeps one.
+        let one_word = |span: &Range<usize>| (span.start + 1..span.end).all(|i| units[i].gap == 0);
+        if let [.., previous, last] = spans.as_mut_slice() {
+            while one_word(last)
+                && previous.len() > 1
+                && drawn(last.start - 1..last.end) <= self.width
+            {
+                previous.end -= 1;
+                last.start -= 1;
+            }
+        }
+        spans.into_iter().map(|span| joined(&units[span])).collect()
     }
-}
-
-/// The places of the words a line holds, from the line of places [`broken`] gives.
-fn span(line: &str) -> Range<usize> {
-    let mut places = line.split(' ').map(|place| place.parse::<usize>().unwrap());
-    let first = places.next().unwrap();
-    first..places.next_back().unwrap_or(first) + 1
 }
 
 /// How wide `words` draw on one line in Lato Regular at `size`: their letters as
 /// `swash` shapes them, and each faction emblem 0.9 × `size` wide. `naming` and
 /// `seen` decide which names draw as emblems, as [`emblems::segments_after`] does.
 pub(super) fn width(words: &str, size: f32, naming: Naming, seen: &[bool; 4]) -> f32 {
-    let setting = Setting {
-        file: REGULAR,
-        weight: 400,
-        size,
-    };
+    measured(Face::Regular, words, size, naming, seen)
+}
+
+fn measured(face: Face, words: &str, size: f32, naming: Naming, seen: &[bool; 4]) -> f32 {
+    let setting = face.setting(size);
     emblems::segments_after(words, naming, false, &mut seen.clone())
         .iter()
         .map(|segment| match segment {
@@ -119,26 +159,89 @@ pub(super) fn width(words: &str, size: f32, naming: Naming, seen: &[bool; 4]) ->
         .sum()
 }
 
-/// The words of `text` at its spaces, with each rule citation held as one: "R" and
-/// the section numbers that follow it, such as "(R 2.3.4, 3.3.5)." or "R 5.1.3)".
-fn words(text: &str) -> Vec<String> {
-    let mut words: Vec<String> = vec![];
-    // The last word is a citation whose list may go on after a comma.
+/// The smallest piece of a paragraph a line holds: a word, a part of a compound up
+/// to and with its hyphen, or a whole rule citation, with the spaces before it (0
+/// after a compound's hyphen).
+#[derive(Debug, PartialEq)]
+struct Unit {
+    text: String,
+    gap: usize,
+}
+
+/// `units` as one line: each unit after the first behind its own spaces.
+fn joined(units: &[Unit]) -> String {
+    let mut line = String::new();
+    for (i, unit) in units.iter().enumerate() {
+        if i > 0 {
+            line.push_str(&" ".repeat(unit.gap));
+        }
+        line.push_str(&unit.text);
+    }
+    line
+}
+
+/// The units of `text`: its words at its spaces, each compound broken after its
+/// hyphens ([`compound`]), and each rule citation held as one: "R" and the section
+/// numbers that follow it, such as "(R 2.3.4, 3.3.5)." or "R 5.1.3)".
+fn units(text: &str) -> Vec<Unit> {
+    let mut units: Vec<Unit> = vec![];
+    // The last unit is a citation whose list may go on after a comma.
     let mut citing = false;
-    for word in text.split(' ').filter(|word| !word.is_empty()) {
-        match words.last_mut() {
-            Some(last) if cites(last, word, citing) => {
-                last.push(' ');
-                last.push_str(word);
+    let mut gap = 0;
+    for (i, word) in text.split(' ').enumerate() {
+        if i > 0 {
+            gap += 1;
+        }
+        if word.is_empty() {
+            continue;
+        }
+        match units.last_mut() {
+            Some(last) if cites(&last.text, word, citing) => {
+                last.text.push_str(&" ".repeat(gap));
+                last.text.push_str(word);
                 citing = true;
             }
             _ => {
-                words.push(word.to_owned());
+                units.extend(
+                    compound(word)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(j, part)| Unit {
+                            text: part.to_owned(),
+                            gap: if j == 0 { gap } else { 0 },
+                        }),
+                );
                 citing = false;
             }
         }
+        gap = 0;
     }
-    words
+    units
+}
+
+/// `word` in the parts a line may break between: after each hyphen-minus that joins
+/// a letter or digit to a letter, as UAX #14 allows ("Syndicate-" | "controlled").
+/// No break follows a hyphen that starts a word or comes before a digit, such as the
+/// sign of "-24" or the range "16-20". A faction's name, its emblem and the hyphen
+/// after it are one part, so none of them starts a line without the others.
+fn compound(word: &str) -> Vec<&str> {
+    let mut parts = vec![];
+    let mut start = 0;
+    let mut previous: Option<char> = None;
+    let mut chars = word.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        let next = chars.peek().map(|&(_, next)| next);
+        if c == '-'
+            && previous.is_some_and(char::is_alphanumeric)
+            && next.is_some_and(char::is_alphabetic)
+        {
+            parts.push(&word[start..=i]);
+            start = i + 1;
+        }
+        previous = Some(c);
+    }
+    parts.push(&word[start..]);
+    parts
 }
 
 /// Whether the space between `previous` and `next` lies inside a rule citation: after
@@ -149,20 +252,34 @@ fn cites(previous: &str, next: &str, citing: bool) -> bool {
 }
 
 /// `text` for Bevy to break by drawn width, with a no-break space (U+00A0) inside
-/// each rule citation and between each paragraph's last two words, so that Bevy
-/// splits no citation and leaves no word alone on a last line. Only the drawn
-/// spans take it; the words a seat reads keep their spaces.
-pub(super) fn bound(text: &str) -> String {
+/// each rule citation and before each paragraph's last word or citation, so that
+/// Bevy splits no citation and leaves no word or citation alone on a last line.
+/// Only the drawn spans take it; the words a seat reads keep their spaces.
+pub(super) fn with_no_break_spaces(text: &str) -> String {
     let paragraphs = text.split('\n').map(|paragraph| {
         let parts: Vec<&str> = paragraph.split(' ').collect();
-        let last = parts.iter().rposition(|part| !part.is_empty());
-        let mut out = String::from(parts[0]);
+        // Whether the space before each part lies inside a citation.
+        let mut inside = vec![false; parts.len()];
         let mut citing = false;
+        for i in 1..parts.len() {
+            let between = !parts[i - 1].is_empty() && !parts[i].is_empty();
+            citing = between && cites(parts[i - 1], parts[i], citing);
+            inside[i] = citing;
+        }
+        // The paragraph's last word, or the start of the citation that ends it.
+        let last = parts
+            .iter()
+            .rposition(|part| !part.is_empty())
+            .map(|mut i| {
+                while inside[i] {
+                    i -= 1;
+                }
+                i
+            });
+        let mut out = String::from(parts[0]);
         for (i, part) in parts.iter().enumerate().skip(1) {
-            let previous = parts[i - 1];
-            let between = !previous.is_empty() && !part.is_empty();
-            citing = between && cites(previous, part, citing);
-            out.push(if citing || between && Some(i) == last {
+            let between = !parts[i - 1].is_empty() && !part.is_empty();
+            out.push(if inside[i] || between && Some(i) == last {
                 '\u{a0}'
             } else {
                 ' '
@@ -193,16 +310,22 @@ mod tests {
         width(words, SIZE, Naming::Emblems, &[false; 4])
     }
 
+    fn texts(text: &str) -> Vec<String> {
+        units(text).into_iter().map(|unit| unit.text).collect()
+    }
+
     #[test]
-    fn the_compiled_face_is_the_admitted_one() {
+    fn the_compiled_faces_are_the_admitted_ones() {
         use sha2::{Digest, Sha256};
-        let hash = format!("{:x}", Sha256::digest(REGULAR));
-        assert!(
-            crate::assets::MANIFEST
-                .lines()
-                .any(|line| line == format!("{hash}  art/atlas/Lato-Regular.ttf")),
-            "{hash}"
-        );
+        for (file, name) in [(REGULAR, "Lato-Regular.ttf"), (BOLD, "Lato-Bold.ttf")] {
+            let hash = format!("{:x}", Sha256::digest(file));
+            assert!(
+                crate::assets::MANIFEST
+                    .lines()
+                    .any(|line| line == format!("{hash}  art/atlas/{name}")),
+                "{name}: {hash}"
+            );
+        }
     }
 
     /// A line exactly as wide as the column fits; a column a little narrower breaks
@@ -246,10 +369,13 @@ mod tests {
     /// it keep their own lines.
     #[test]
     fn a_word_longer_than_the_line_stands_alone() {
-        let long = "Government-or-Syndicate-controlled";
+        let long = "Government_or_Syndicate_controlled";
         let text = format!("Pay in {long} spaces now");
         let lines = column(drawn(long) - 10.).lines(&text, &[false; 4]);
         assert_eq!(lines, ["Pay in", long, "spaces now"]);
+        // A last word that does not fit beside the word before it stays alone.
+        let lines = column(drawn(long)).lines(&format!("Pay in {long}"), &[false; 4]);
+        assert_eq!(lines, ["Pay in", long]);
     }
 
     #[test]
@@ -259,6 +385,15 @@ mod tests {
             column(1000.).lines("One\n\nTwo", &[false; 4]),
             ["One", "Two"]
         );
+    }
+
+    /// A run of spaces inside a line is a deliberate gap and is drawn as written.
+    #[test]
+    fn runs_of_spaces_stay_inside_a_line() {
+        let text = "4 Guerrillas here  ·  Tied with Havana";
+        assert_eq!(column(10_000.).lines(text, &[false; 4]), [text]);
+        let lines = column(drawn("4 Guerrillas here  ·  Tied")).lines(text, &[false; 4]);
+        assert_eq!(lines, ["4 Guerrillas here  ·  Tied", "with Havana"]);
     }
 
     /// "Government- or" ended a line with room to spare (#353 finding 4): measured,
@@ -273,24 +408,124 @@ mod tests {
         );
     }
 
-    /// Text Bevy breaks keeps its citations whole and two words on its last line;
-    /// runs of spaces and newlines stay as they are.
+    /// A compound breaks after its hyphen, as UAX #14 allows (corrections item 11):
+    /// where "Syndicate-controlled" does not fit after "Government- or" but
+    /// "Syndicate-" does, the line ends with "Syndicate-".
     #[test]
-    fn bound_text_glues_citations_and_the_last_two_words() {
+    fn a_compound_breaks_after_its_hyphen_where_the_rest_does_not_fit() {
+        let named = |width| Column {
+            naming: Naming::Names,
+            ..column(width)
+        };
+        let text = "Government- or Syndicate-controlled City";
+        let room = named(0.).width("Government- or Syndicate-", &[false; 4]);
+        assert!(room < named(0.).width("Government- or Syndicate-controlled", &[false; 4]));
         assert_eq!(
-            bound("Control stays (R 1.4.4, 1.7). Then 4, 5 here"),
-            "Control stays (R\u{a0}1.4.4,\u{a0}1.7). Then 4, 5\u{a0}here"
+            named(room).lines(text, &[false; 4]),
+            ["Government- or Syndicate-", "controlled City"]
         );
-        // A run of spaces is a deliberate gap: it stays a place to break.
-        assert_eq!(bound("4 here  ·  Tied\nOne"), "4 here  ·  Tied\nOne");
-        assert_eq!(bound(""), "");
+        // A hyphen that starts a word, comes before a digit or ends a word is no
+        // place to break inside the word.
+        assert_eq!(
+            compound("Syndicate-controlled"),
+            ["Syndicate-", "controlled"]
+        );
+        assert_eq!(compound("a-b-c"), ["a-", "b-", "c"]);
+        for whole in ["-24", "16-20", "Government-", "-", "→"] {
+            assert_eq!(compound(whole), [whole]);
+        }
+        assert_eq!(
+            units("Government- or Syndicate-controlled"),
+            [
+                ("Government-", 0),
+                ("or", 1),
+                ("Syndicate-", 1),
+                ("controlled", 0)
+            ]
+            .map(|(text, gap)| Unit {
+                text: text.to_owned(),
+                gap
+            })
+        );
     }
 
-    /// A citation's "R" and its section numbers stay on one line.
+    /// A faction's name, its emblem and its hyphen are one unit: drawn on first
+    /// mention as "Syndicate ●-", they move to the next line together when the
+    /// three do not fit, and a line never ends with the name and starts with "●-".
     #[test]
-    fn a_citation_is_never_split() {
+    fn an_emblem_stays_with_its_name_and_hyphen() {
+        let first = |width| Column {
+            size: SIZE,
+            width,
+            naming: Naming::FirstMention,
+        };
+        let text = "Government- or Syndicate-controlled City";
+        let named = width(
+            "Government- or Syndicate-",
+            SIZE,
+            Naming::FirstMention,
+            &[false; 4],
+        );
+        // The name and emblem both count on the line that holds the hyphen.
+        let with = width("or Syndicate", SIZE, Naming::FirstMention, &[false; 4]);
+        let without = width("or", SIZE, Naming::FirstMention, &[false; 4]);
+        assert!(with - without > width(" Syndicate ", SIZE, Naming::Names, &[false; 4]));
         assert_eq!(
-            words("No Special Activity (R 2.3.4, 3.3.5). Then R 5.1.3) and 4, 5"),
+            first(named).lines(text, &[false; 4]),
+            ["Government- or Syndicate-", "controlled City"]
+        );
+        // A little narrower, all three move: no line ends "Syndicate" or starts "-".
+        let lines = first(named - 1.).lines(text, &[false; 4]);
+        assert_eq!(lines[0], "Government- or");
+        assert!(lines[1].starts_with("Syndicate-"), "{lines:?}");
+    }
+
+    /// A last line of one word, or of the part after a compound's hyphen, takes the
+    /// units before it until it holds two words, where they fit.
+    #[test]
+    fn a_last_line_after_a_hyphen_break_holds_two_words() {
+        let text = "Pay per Government- or Syndicate-controlled";
+        let room = drawn("Pay per Government- or Syndicate-");
+        let lines = column(room).lines(text, &[false; 4]);
+        assert_eq!(
+            lines.concat().len() + lines.len() - 1,
+            text.len(),
+            "{lines:?}"
+        );
+        let last = lines.last().unwrap();
+        assert!(
+            last.ends_with("Syndicate-controlled") && last.contains(' '),
+            "{lines:?}"
+        );
+    }
+
+    /// Text Bevy breaks keeps its citations whole and two words on its last line,
+    /// a closing citation counting as one; runs of spaces and newlines stay.
+    #[test]
+    fn bevy_text_glues_citations_and_the_last_two_words() {
+        assert_eq!(
+            with_no_break_spaces("Control stays (R 1.4.4, 1.7). Then 4, 5 here"),
+            "Control stays (R\u{a0}1.4.4,\u{a0}1.7). Then 4, 5\u{a0}here"
+        );
+        assert_eq!(
+            with_no_break_spaces("Control stays here (R 1.4.4, 1.7)."),
+            "Control stays here\u{a0}(R\u{a0}1.4.4,\u{a0}1.7)."
+        );
+        // A run of spaces is a deliberate gap: it stays a place to break.
+        assert_eq!(
+            with_no_break_spaces("4 here  ·  Tied\nOne"),
+            "4 here  ·  Tied\nOne"
+        );
+        assert_eq!(with_no_break_spaces("(R 1.7)."), "(R\u{a0}1.7).");
+        assert_eq!(with_no_break_spaces(""), "");
+    }
+
+    /// A citation's "R" and its section numbers stay on one line, and a citation
+    /// that would end a paragraph alone takes the word before it.
+    #[test]
+    fn a_citation_is_never_split_nor_alone_on_a_last_line() {
+        assert_eq!(
+            texts("No Special Activity (R 2.3.4, 3.3.5). Then R 5.1.3) and 4, 5"),
             [
                 "No",
                 "Special",
@@ -303,11 +538,18 @@ mod tests {
                 "5"
             ]
         );
-        let text = "No Special Activity (R 2.3.4, 3.3.5).";
+        let text = "No Special Activity (R 2.3.4, 3.3.5). Then more";
         let room = drawn("No Special Activity (R 2.3.4,");
         assert_eq!(
             column(room).lines(text, &[false; 4]),
-            ["No Special Activity", "(R 2.3.4, 3.3.5)."]
+            ["No Special Activity", "(R 2.3.4, 3.3.5). Then more"]
+        );
+        let text = "Control stays here (R 1.4.4, 1.7).";
+        let room = drawn("Control stays here").max(drawn("here (R 1.4.4, 1.7)."));
+        assert!(drawn(text) > room);
+        assert_eq!(
+            column(room).lines(text, &[false; 4]),
+            ["Control stays", "here (R 1.4.4, 1.7)."]
         );
     }
 }
