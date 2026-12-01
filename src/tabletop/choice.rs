@@ -4194,7 +4194,9 @@ mod tests {
         near(x, fig::ROW_X);
         let first = heading + fig::LIST_ITEMS;
         let pitch = fig::ASSAULT_RECORD[1];
-        for i in 0..2 {
+        // The Profit commit's three items, its outcome and that Profit is then used
+        // (the final review's S2).
+        for i in 0..3 {
             let item = first + pitch * i as f32;
             let name = format!("profit-outcome:{}", i + 1);
             let [x, y, w, _] = at("text", &name);
@@ -4213,10 +4215,10 @@ mod tests {
         near(x, fig::ROW_X);
         near(y, first);
         near(w, fig::LIST_RULE_W);
-        near(h, 2. * pitch);
+        near(h, 3. * pitch);
         let [x, note, w, h] = at("text", "profit-sides");
         near(x, fig::ROW_X);
-        near(note, first + 2. * pitch + fig::NOTE_GAP);
+        near(note, first + 3. * pitch + fig::NOTE_GAP);
         near(w, fig::ROW_W);
         near(h, 2. * fig::NOTE[1]);
         near(
