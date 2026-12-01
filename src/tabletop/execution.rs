@@ -841,11 +841,11 @@ pub(super) fn panel(
                 .as_ref()
                 .is_some_and(crate::EventProgress::pending)
             || (!view.finished && matches!(view.action, ActionChoice::Open)));
-    // The decision panel's plate grows with its rows (`choice::panel_drop`); the
+    // The decision panel's plate grows with its rows (`choice::panel_growth`); the
     // others keep the authored size.
     let [x, y, w, h] = PANEL;
     let grown = if decision {
-        h + choice::panel_drop(view) / acb::SCALE
+        h + choice::panel_growth(view, ui)
     } else {
         h
     };
@@ -857,6 +857,7 @@ pub(super) fn panel(
         return ended(commands, art, view, ui, s, o);
     }
     match view.action {
+        // An open action choice is `decision` above; the arm keeps the match whole.
         ActionChoice::Open => choice::panel(commands, art, view, ui, s, o),
         ActionChoice::Terror => terror(commands, art, view, ui, s, o),
         ActionChoice::Pass => ended(commands, art, view, ui, s, o),

@@ -603,13 +603,22 @@ fn last_row_bottom(view: &Observation) -> Option<f32> {
         .reduce(f32::max)
 }
 
-/// How far the decision panel grows below its authored foot (frame units): when its
-/// rows would come within 16 reference px ([`fig::ROWS_GAP`]) of the commit's place,
-/// the plate extends and the commit (or the inert strip, #206) moves down to keep that
-/// gap below the last row (the owner's ruling on the #363 playtest, 2026-12-01). A
-/// panel whose rows fit does not grow.
-pub(super) fn panel_drop(view: &Observation) -> f32 {
-    last_row_bottom(view).map_or(0., |last| (last + fig::ROWS_GAP - fig::COMMIT[1]).max(0.))
+/// How far the decision panel grows below its authored foot, in reference px. When the
+/// result lists push the rows down, the panel keeps 16 reference px ([`fig::ROWS_GAP`])
+/// between its last row and what is drawn beneath them: the commit, or while an agent
+/// decides (#206) the inert strip's first line (its hint, or its plate when the panel
+/// lists no option). The plate extends and that element moves down by this much (the
+/// owner's ruling on the #363 playtest, 2026-12-01). A panel whose rows fit does not grow.
+pub(super) fn panel_growth(view: &Observation, ui: &Interface) -> f32 {
+    let Some(last) = last_row_bottom(view) else {
+        return 0.;
+    };
+    let foot = if super::seat_cards::strip(view, ui).is_some() {
+        super::seat_cards::strip_top(panel_options(view).next().is_some())
+    } else {
+        ry(fig::COMMIT[1])
+    };
+    (ry(last) + rs(fig::ROWS_GAP) - foot).max(0.)
 }
 
 /// Whether the panel shows Assault's own steps: Government executes it, and neither
@@ -1948,7 +1957,7 @@ pub(super) fn panel(
                 super::seat_cards::hint(strip.0)
             }
         });
-        let down = panel_drop(view) / fig::SCALE;
+        let down = panel_growth(view, ui);
         return super::seat_cards::panel_strip(commands, art, strip, hint.as_deref(), down, s, o);
     }
     let commit = commit(view, ui);
@@ -1963,7 +1972,7 @@ pub(super) fn panel(
         &commit.label,
         commit.enabled,
         "choice-commit",
-        panel_drop(view),
+        panel_growth(view, ui) * fig::SCALE,
         s,
         o,
     );
@@ -1972,7 +1981,7 @@ pub(super) fn panel(
 /// The full-width primary action at the panel's foot (FigCraft `choice-commit`): the
 /// action choice's commit, and Continue Terror on the presented Kidnap die (#74, the
 /// die-presented frame). Its parts are `part_name` and `part_name-label`. `down` moves
-/// it below its authored place when the panel grows ([`panel_drop`], frame units).
+/// it below its authored place when the panel grows ([`panel_growth`], in frame units).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn primary(
     commands: &mut Commands,
@@ -4274,7 +4283,8 @@ mod tests {
     /// The owner's #363 playtest: with Santiago de Cuba and Pinar del Río paid and three
     /// Casinos selected on Profit's Close side, the lists push the rows past the commit's
     /// place. The panel grows so that the commit sits 16 reference px below the last row
-    /// (the owner's ruling, 2026-12-01); a panel whose rows fit does not grow.
+    /// (the owner's ruling, 2026-12-01), and while an agent holds Syndicate the inert
+    /// strip's hint does (#206); a panel whose rows fit does not grow.
     #[test]
     fn a_long_profit_close_grows_the_panel_below_its_last_row() {
         let game = card_20(&[
@@ -4287,19 +4297,41 @@ mod tests {
             "profit:close:havana:casino:1",
         ]);
         let view = game.observe();
-        let last = last_row_bottom(&view).expect("Profit mode draws rows");
+        let last = ry(last_row_bottom(&view).expect("Profit mode draws rows"));
+        let gap = rs(fig::ROWS_GAP);
         assert!(
-            last + fig::ROWS_GAP > fig::COMMIT[1],
+            (gap - 16.).abs() < 1e-3,
+            "16 reference px is {gap} reference px"
+        );
+        let commit = ry(fig::COMMIT[1]);
+        assert!(
+            last + gap > commit,
             "the position must overflow the fixed commit: {last}"
         );
-        let drop = panel_drop(&view);
+        let mut ui = Interface::default();
+        let growth = panel_growth(&view, &ui);
         assert!(
-            (fig::COMMIT[1] + drop - (last + fig::ROWS_GAP)).abs() < 0.05,
+            (commit + growth - (last + gap)).abs() < 0.05,
             "commit at {} for a last row ending at {last}",
-            fig::COMMIT[1] + drop
+            commit + growth
+        );
+        // While an agent holds Syndicate, the strip's hint stands above the commit's
+        // place, so the panel grows further to keep it 16 reference px below the rows.
+        ui.seats[Faction::Syndicate.index()] = crate::faction_seats::SeatState::Thinking;
+        assert!(super::super::seat_cards::strip(&view, &ui).is_some());
+        let hint = super::super::seat_cards::strip_top(true);
+        assert!(
+            hint < commit,
+            "the hint at {hint} sits above the commit at {commit}"
+        );
+        let strip_growth = panel_growth(&view, &ui);
+        assert!(
+            (hint + strip_growth - (last + gap)).abs() < 0.05,
+            "hint at {} for a last row ending at {last}",
+            hint + strip_growth
         );
         let paid = card_20(&["construct:santiago:place"]);
-        assert_eq!(panel_drop(&paid.observe()), 0.);
+        assert_eq!(panel_growth(&paid.observe(), &Interface::default()), 0.);
     }
 
     #[test]
