@@ -2082,6 +2082,10 @@ impl Game {
             _ if action.starts_with("terror:")
                 || (action.starts_with("rally:")
                     && matches!(self.event, Some(EventProgress::Rally(_))))
+                // Choosing a beneficiary with no qualifying space, or the last
+                // decline, completes the Event: its card-end results are listed.
+                || (action.starts_with("rally:beneficiary:") && self.current_card == 17)
+                || action == MANIFESTO_DECLINE
                 || Self::assault_payment_space(action).is_some()
                 || action == "end-assault"
                 || Self::is_construct_action(action)
@@ -2210,14 +2214,28 @@ impl Game {
                 });
             }
         }
-        if manifesto::is_placement(action) {
-            preview.placement_available_forces = self.manifesto_available_forces_preview(after);
+        if manifesto::is_placement(action) || action == MANIFESTO_DECLINE {
+            if manifesto::is_placement(action) {
+                preview.placement_available_forces = self.manifesto_available_forces_preview(after);
+            }
             preview.next = after.next();
+            // The placement that completes the Manifesto records 26July's Event and
+            // 26July's Eligibility for the next card (the cleanup's oracle found them
+            // missing from its list).
+            let (was, is) = (self.eligibility(), after.eligibility());
+            if was.m26_box != is.m26_box {
+                preview.records = is.m26_box;
+                preview.m26_next_card = is.m26_next_card;
+            }
         } else if the_twelve::resolves(action) {
             let e = after.eligibility();
             preview.records = e.m26_box;
             preview.m26_next_card = e.m26_next_card;
             preview.next = after.next();
+        } else if action.starts_with("rally:") && self.current_card == 17 {
+            // The free Rally's step that completes the unshaded Event ends card 17:
+            // the Eligibility adjusted for card 18 (R 2.3.7).
+            preview.next_card = after.eligibility().next_card;
         } else if let Some((_, rally_action)) = paid_rally::payment(action) {
             preview.placement_available_forces = self.paid_rally_placement(after, rally_action);
         } else if matches!(action, "government:pass" | "end-assault") {

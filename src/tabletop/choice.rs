@@ -4424,14 +4424,53 @@ mod tests {
             "{briefing:?}"
         );
         assert!(briefing.iter().all(|e| e.0 != "ACTIVATE"));
-        let rules = briefing::content(&view, "event:shaded").unwrap().rules;
-        assert!(
-            rules.contains(&format!(
-                "Choosing it commits nothing yet: Resolve shaded Event then commits {}.",
-                on_resolve.join("; ")
-            )),
-            "{rules}"
+        // The note keeps each fact of that list in one sentence (cleanup R3): the
+        // flips by space, from the position, R 2.3.7's Eligibility and the card's text.
+        let flips: Vec<String> = view
+            .spaces
+            .iter()
+            .filter_map(|space| {
+                let n: u8 = space
+                    .pieces
+                    .iter()
+                    .filter(|p| {
+                        p.faction == Faction::M26
+                            && p.kind == crate::Kind::Guerrilla
+                            && p.state == crate::State::Underground
+                    })
+                    .map(|p| p.count)
+                    .sum();
+                (n > 0).then(|| (n, space.name.clone()))
+            })
+            .enumerate()
+            .map(|(i, (n, name))| {
+                let s = if n == 1 { "" } else { "s" };
+                if i == 0 {
+                    format!("{n} Underground 26July Guerrilla{s} in {name}")
+                } else {
+                    format!("{n} in {name}")
+                }
+            })
+            .collect();
+        let told = format!(
+            "Choosing it commits nothing yet. Resolving it then flips {}; ends card 17 with Government and Syndicate Eligible for card 18 (took no Operation or Event), 26July Ineligible (executed Terror) and Directorio Ineligible (executed the Event) (R 2.3.7); and keeps 26July Ineligible through card 18, Pact of Caracas (the card's text).",
+            match flips.as_slice() {
+                [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+                _ => flips.join(""),
+            }
         );
+        let rules = briefing::content(&view, "event:shaded").unwrap().rules;
+        assert!(rules.contains(&told), "{rules}");
+        // A held seat reads the choice's explanation and preview, not its rule notes:
+        // the sentence is in the preview's notes once and not in the explanation.
+        let shaded = view
+            .choices
+            .iter()
+            .find(|c| c.action() == "event:shaded")
+            .unwrap();
+        assert!(!shaded.explanation.contains("Resolving it then"));
+        let notes = &shaded.preview.as_ref().unwrap().notes;
+        assert_eq!(notes.iter().filter(|n| **n == told).count(), 1, "{notes:?}");
 
         let pending = played(6).observe();
         assert!(!panel_subtitle(&pending, Faction::Directorio, true, false).contains("Pending"),);

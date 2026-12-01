@@ -202,6 +202,20 @@ impl Game {
                 vec![next_card_item(Faction::Syndicate, true, next)]
             }
             "syndicate:pass" | paid_rally::FINISH | "resolve-shaded" => card_end,
+            // The free Rally's last step completes card 17's unshaded Event.
+            a if a.starts_with("rally:") => card_end,
+            // 26July's Event ends with The Twelve's return or the Manifesto's last
+            // placement: 26July's Eligibility for the next card (R 2.3.7; the
+            // Manifesto keeps its executor Eligible).
+            a if the_twelve::resolves(a)
+                || manifesto::is_placement(a)
+                || a == MANIFESTO_DECLINE =>
+            {
+                preview
+                    .m26_next_card
+                    .map(|eligible| vec![next_card_item(Faction::M26, eligible, next)])
+                    .unwrap_or_default()
+            }
             "government:pass" => vec![next_card_item(Faction::Government, true, next)],
             "end-assault" => item(format!("Government becomes Ineligible for card {next}")),
             construct::FINISH if card_end.is_empty() => {
@@ -210,6 +224,92 @@ impl Game {
             construct::FINISH => card_end,
             _ => vec![],
         }
+    }
+
+    /// What resolving card 17's shaded Event will commit, told when choosing it, in
+    /// one sentence that keeps every fact of `resolve`'s list (cleanup R3): the
+    /// flips by space, each faction's Eligibility for card 18 (R 2.3.7) and the
+    /// card's restriction, each faction with its reason. "Choosing it commits nothing
+    /// yet. Resolving it then flips 1 Underground 26July Guerrilla in Santiago de Cuba
+    /// and 1 in Oriente; ends card 17 with Government and Syndicate Eligible for card
+    /// 18 (took no Operation or Event), 26July Ineligible (executed Terror) and
+    /// Directorio Ineligible (executed the Event) (R 2.3.7); and keeps 26July
+    /// Ineligible through card 18, Pact of Caracas (the card's text)."
+    fn shaded_resolve_note(&self, opened: &Game, resolve: &Choice) -> String {
+        let Some(preview) = &resolve.preview else {
+            return "Choosing it commits nothing yet.".into();
+        };
+        let mut then = vec![];
+        let flips: Vec<String> = preview
+            .flips
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let name = &self.space_named(&f.space).name;
+                if i == 0 {
+                    format!("{} in {name}", pieces(f.faction, f.kind, f.from, f.count))
+                } else {
+                    format!("{} in {name}", f.count)
+                }
+            })
+            .collect();
+        if !flips.is_empty() {
+            then.push(format!("flips {}", either_and(&flips)));
+        }
+        if let Some(next) = preview.next_card {
+            // Factions grouped by status and reason, in the order first met: "Government
+            // and Syndicate Eligible for card 18 (took no Operation or Event)".
+            let mut groups: Vec<(bool, &str, Vec<String>)> = vec![];
+            for r in &next {
+                let reason = r.reason.text();
+                match groups
+                    .iter_mut()
+                    .find(|(eligible, why, _)| *eligible == r.eligible && *why == reason)
+                {
+                    Some((_, _, names)) => names.push(r.faction.name().to_owned()),
+                    None => groups.push((r.eligible, reason, vec![r.faction.name().to_owned()])),
+                }
+            }
+            let said: Vec<String> = groups
+                .iter()
+                .enumerate()
+                .map(|(i, (eligible, why, names))| {
+                    let status = if *eligible { "Eligible" } else { "Ineligible" };
+                    let card = if i == 0 {
+                        format!(" for card {}", self.draw_deck[0])
+                    } else {
+                        String::new()
+                    };
+                    format!("{} {status}{card} ({why})", either_and(names))
+                })
+                .collect();
+            then.push(format!(
+                "ends card {} with {} (R 2.3.7)",
+                self.current_card,
+                either_and(&said)
+            ));
+        }
+        let mut resolved = opened.clone();
+        if resolved.apply("resolve-shaded").is_ok()
+            && let Some(r) = resolved.eligibility().event_restriction
+        {
+            then.push(format!(
+                "keeps {} Ineligible through card {}, {} (the card's text)",
+                r.faction.name(),
+                r.through_card,
+                title(r.through_card)
+            ));
+        }
+        if then.is_empty() {
+            return "Choosing it commits nothing yet.".into();
+        }
+        // Its clauses hold commas of their own, so semicolons part them.
+        let joined = match then.as_slice() {
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{}; and {last}", rest.join("; ")),
+            [] => String::new(),
+        };
+        format!("Choosing it commits nothing yet. Resolving it then {joined}.")
     }
 
     /// The rule notes that follow a commit's ON COMMIT list (spec #353), for the
@@ -266,6 +366,15 @@ impl Game {
             {
                 notes.push("Finish without paying for a space. Committed side effects stand (local policy, #285).".into());
             }
+            // The decline that ends the Manifesto lists its box and 26July's
+            // Eligibility; what its explanation says besides them stays a note.
+            MANIFESTO_DECLINE if preview.records.is_some() => {
+                notes.push(format!(
+                    "{} places no pieces and spends no Resources.",
+                    choice.owner.name()
+                ));
+                notes.push("The Event ends. Directorio has the 2nd Eligible choices.".into());
+            }
             "resolve-shaded" if self.current_card == 17 && preview.flips.is_empty() => {
                 notes.push("No Underground 26July Guerrillas remain.".into());
             }
@@ -282,12 +391,7 @@ impl Game {
                         .into_iter()
                         .find(|c| c.action() == "resolve-shaded")
                 {
-                    let then: Vec<&str> =
-                        resolve.on_commit().iter().map(|i| i.text.as_str()).collect();
-                    let told = format!(
-                        "Choosing it commits nothing yet: Resolve shaded Event then commits {}.",
-                        then.join("; ")
-                    );
+                    let told = self.shaded_resolve_note(&opened, &resolve);
                     // A held seat reads the preview, not the rule notes: the same
                     // sentence goes in its notes, so both read the same facts.
                     told_to_seats = Some(told.clone());
@@ -466,5 +570,14 @@ impl Game {
         let mut items: Vec<ResultItem> = items.into_iter().map(ResultItem::new).collect();
         items.extend(self.holder_return_items(after, action));
         items
+    }
+}
+
+/// "A", "A and B", "A, B and C".
+fn either_and(parts: &[String]) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }

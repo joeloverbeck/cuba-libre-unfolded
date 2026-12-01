@@ -1941,9 +1941,17 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
         choice_part(&preview, "choice-subtitle")["text"],
         "26July executes the Event.\nGovernment decides whether to place."
     );
-    assert!(tag_text(&preview["table"]["briefing"]).contains(
-        "The Event ends. 26July stays Eligible. Directorio has the 2nd Eligible choices."
-    ));
+    // The decline that ends the Event lists what it records (cleanup R1): 26July's
+    // Event box and its Eligibility for card 20; the rest is a rule note.
+    let told = tag_text(&preview["table"]["briefing"]);
+    for words in [
+        "Records Event (R 2.3.4)",
+        "26July stays Eligible for card 20",
+        "Government places no pieces and spends no Resources.",
+        "The Event ends. Directorio has the 2nd Eligible choices.",
+    ] {
+        assert!(told.contains(words), "{words}: {told}");
+    }
     assert_briefing_lines_fit(&preview);
     app.capture("manifesto-government-decline-preview");
     app.choose("manifesto:decline");
@@ -4294,10 +4302,10 @@ fn assert_twelve_frame_drawn(app: &Native, capture: &str, [left, top, right, bot
         ("Directorio value", [662, 520, 88, 64], [689, 534, 707, 564]),
         ("Directorio +", [760, 524, 60, 56], [775, 541, 792, 558]),
         ("Syndicate value", [662, 654, 88, 64], [689, 668, 707, 698]),
-        // Back and Remove stand 86 frame units lower in "Havana A · ON COMMIT (#362)",
-        // below the result list.
-        ("Back", [44, 1206, 180, 64], [96, 1224, 168, 1250]),
-        ("Remove", [252, 1206, 660, 64], [426, 1224, 726, 1250]),
+        // Back and Remove stand 110 frame units lower in "Havana A · ON COMMIT (#362)",
+        // below the result list of four items (26July's Eligibility since the cleanup).
+        ("Back", [44, 1254, 180, 64], [96, 1272, 168, 1298]),
+        ("Remove", [252, 1254, 660, 64], [426, 1272, 726, 1298]),
     ] {
         let drawn = glyphs(region);
         let close = drawn.is_some_and(|d| d.iter().zip(exported).all(|(a, b)| a.abs_diff(b) <= 2));
@@ -4455,6 +4463,9 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         "Havana: 1 Underground Directorio Guerrilla returns to Available",
         "Havana: 1 Underground Syndicate Guerrilla returns to Available",
         "Records Event (R 2.3.4)",
+        // 26July executed the Event, so it is Ineligible for the next card (R 2.3.7;
+        // the cleanup's oracle found it missing).
+        "26July becomes Ineligible for card 21",
     ];
     assert_eq!(twelve_items(card), split_items);
     assert_eq!(
@@ -4493,13 +4504,13 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     // pixels per frame unit, within 2 px: the card, Remove, and the list's heading,
     // rule, marks, items and note (text on its left and top).
     let [left, top, right, bottom] = rect_of(&split["table"]["popover"]["bounds"]);
-    for (actual, expected) in [(right - left, 956.), (bottom - top, 1304.)] {
+    for (actual, expected) in [(right - left, 956.), (bottom - top, 1352.)] {
         assert!((actual - expected).abs() <= 2., "{actual} {expected}");
     }
     let remove = rally_popover_part(&split, "popover-commit");
     for (actual, expected) in [
         (remove[0] - left, 248.),
-        (remove[1] - top, 1202.),
+        (remove[1] - top, 1250.),
         (remove[2] - remove[0], 668.),
         (remove[3] - remove[1], 72.),
     ] {
@@ -4514,7 +4525,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         ),
         (
             "popover-results-rule:on-commit",
-            [21., 454., 2., 108.],
+            [21., 454., 2., 132.],
             &[0, 1, 2, 3][..],
         ),
         (
@@ -4543,11 +4554,21 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
             &[0, 1][..],
         ),
         (
+            "popover-results-mark:on-commit:3",
+            [29., 568., 16., 16.],
+            &[0, 1, 2, 3][..],
+        ),
+        (
             "popover-result:on-commit:2",
             [53., 542., 0., 0.],
             &[0, 1][..],
         ),
-        ("popover-note:0", [21., 568., 0., 0.], &[0, 1][..]),
+        (
+            "popover-result:on-commit:3",
+            [53., 566., 0., 0.],
+            &[0, 1][..],
+        ),
+        ("popover-note:0", [21., 592., 0., 0.], &[0, 1][..]),
     ] {
         let [x, y, w, h] = frame.map(|v| v * 2.);
         let expected = [left + x, top + y, left + x + w, top + y + h];

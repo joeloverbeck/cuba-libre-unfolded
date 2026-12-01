@@ -1174,12 +1174,12 @@ fn a_view_is_whole_and_says_where_the_match_stands() {
     // shaded Event does, and the preview says so in a note (OPS-4 resume, item 1).
     assert_eq!(shaded["preview"]["flips"], json!([]));
     let notes = shaded["preview"]["notes"].to_string();
-    for flip in [
-        "Santiago de Cuba: 1 26July Guerrilla Underground → Active",
-        "Oriente: 1 26July Guerrilla Underground → Active",
-    ] {
-        assert!(notes.contains(flip), "{notes}");
-    }
+    assert!(
+        notes.contains(
+            "Resolving it then flips 1 Underground 26July Guerrilla in Santiago de Cuba and 1 in Oriente"
+        ),
+        "{notes}"
+    );
 }
 
 /// What each text of a face-up card's Event does can be read in every view, in the
@@ -1323,9 +1323,7 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
     let preview = &option(&view, "event:shaded")["preview"];
     assert_eq!(preview["flips"], json!([]));
     assert!(
-        preview["notes"]
-            .to_string()
-            .contains("Resolve shaded Event then commits"),
+        preview["notes"].to_string().contains("Resolving it then"),
         "{preview}"
     );
 
