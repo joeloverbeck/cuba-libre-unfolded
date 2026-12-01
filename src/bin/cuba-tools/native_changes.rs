@@ -5,9 +5,10 @@
 //! test items. Names are matched without type or trait resolution: every visible test item of
 //! that name counts, so a same-named item can add regressions to the list. Code can reach an
 //! item without naming it: a trait method the compiler calls (`Drop::drop`, `Deref::deref`) or a
-//! glob import. So a changed trait-impl item, a changed glob import, a changed module declaration
-//! and any other change outside named items are always reported as what this cannot tell, and so
-//! is a changed item no regression names. Changes to game code are reported as paths and reach
+//! glob import. So a changed or removed trait-impl item, a changed glob import, a changed or
+//! removed module declaration and any other change outside named items are always reported as
+//! what this cannot tell, and so is a changed item no regression names. The items of a deleted
+//! file are not compared: its module's declaration, changed or removed, is what is reported. Changes to game code are reported as paths and reach
 //! no regression here.
 //!
 //! The native test sources are the app's test crate (`tests/native.rs` and every module it
@@ -200,10 +201,18 @@ struct Items {
     declarations: BTreeMap<String, String>,
 }
 
+/// What holds an item other than its module.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Owner {
+    /// The `impl` header of a method or associated item.
+    Impl(String),
+    /// A `use` that imports the name.
+    Use,
+}
+
 struct Symbol {
     name: String,
-    /// The `impl` header of a method or associated item, or `use` for an imported name.
-    owner: Option<String>,
+    owner: Option<Owner>,
     tokens: String,
     /// Visible outside its module's subtree.
     public: bool,
@@ -459,7 +468,7 @@ fn collect(items: &[syn::Item]) -> Items {
                     );
                     // A changed header changes every item under it.
                     s.tokens = format!("{header} {}", s.tokens);
-                    s.owner = Some(owner.clone());
+                    s.owner = Some(Owner::Impl(owner.clone()));
                     s.traited = traited;
                     out.symbols.push(s);
                 }
@@ -478,7 +487,7 @@ fn collect(items: &[syn::Item]) -> Items {
                     let text: TokenStream = path.parse().unwrap_or_default();
                     let mut s = Symbol::new(name, &text, public(&u.vis), &[]);
                     s.tokens = format!("{prefix} {path}");
-                    s.owner = Some("use".to_string());
+                    s.owner = Some(Owner::Use);
                     out.symbols.push(s);
                 }
                 for glob in globs {
@@ -511,7 +520,19 @@ fn use_leaves(
         syn::UseTree::Path(p) => {
             use_leaves(&p.tree, format!("{prefix}{}::", p.ident), leaves, globs)
         }
-        syn::UseTree::Name(n) => leaves.push((n.ident.to_string(), format!("{prefix}{}", n.ident))),
+        syn::UseTree::Name(n) => {
+            // `a::x::{self}` brings in `x`.
+            let name = match n.ident.to_string().as_str() {
+                "self" => prefix
+                    .trim_end_matches("::")
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or_default()
+                    .to_string(),
+                other => other.to_string(),
+            };
+            leaves.push((name, format!("{prefix}{}", n.ident)))
+        }
         syn::UseTree::Rename(r) => leaves.push((
             r.rename.to_string(),
             format!("{prefix}{} as {}", r.ident, r.rename),
@@ -588,9 +609,11 @@ impl fmt::Display for Change {
 /// An item the base had and the current sources lack.
 struct Removed {
     module: Vec<String>,
+    file: String,
     name: String,
     public: bool,
     root: bool,
+    traited: bool,
     description: String,
 }
 
@@ -631,7 +654,7 @@ impl<'u> Graph<'u> {
                 .and_then(|f| inline_items(&f.items, &unit.at.inline))
                 .unwrap_or_default();
             let base = collect(&base_items);
-            let base_symbols: HashMap<(&Option<String>, &str), &Symbol> = base
+            let base_symbols: HashMap<(&Option<Owner>, &str), &Symbol> = base
                 .symbols
                 .iter()
                 .map(|s| ((&s.owner, s.name.as_str()), s))
@@ -653,9 +676,11 @@ impl<'u> Graph<'u> {
                 if !current.contains(&(&s.owner, s.name.as_str())) {
                     removed.push(Removed {
                         module: unit.at.module.clone(),
+                        file: unit.at.file.clone(),
                         name: s.name.clone(),
                         public: s.public,
                         root: unit.root,
+                        traited: s.traited,
                         description: format!("removed {} ({})", describe(s), unit.at.file),
                     });
                 }
@@ -677,6 +702,15 @@ impl<'u> Graph<'u> {
                     report.uncertain.push(format!(
                         "{}: the declaration of module `{name}` changed (such as its `#[path]` or \
                          `cfg`); the regressions it affects are not listed",
+                        unit.at.file
+                    ));
+                }
+            }
+            for name in base.declarations.keys() {
+                if !unit.items.declarations.contains_key(name) {
+                    report.uncertain.push(format!(
+                        "{}: the declaration of module `{name}` was removed; regressions that \
+                         reached its items under other names are not listed",
                         unit.at.file
                     ));
                 }
@@ -840,13 +874,14 @@ impl<'u> Graph<'u> {
         }
         for removed in &self.removed {
             if removed.root {
-                harness.insert(
-                    self.units
-                        .iter()
-                        .find(|u| u.root)
-                        .map(|u| u.at.file.clone())
-                        .unwrap_or_default(),
-                );
+                harness.insert(removed.file.clone());
+            }
+            if removed.traited {
+                report.uncertain.push(format!(
+                    "{}: the compiler could call a trait's item where no code names it, so \
+                     regressions that reached it only that way are not listed",
+                    removed.description
+                ));
             }
         }
         report.harness.extend(harness);
@@ -854,9 +889,9 @@ impl<'u> Graph<'u> {
 }
 
 fn describe(s: &Symbol) -> String {
-    match s.owner.as_deref() {
-        Some("use") => format!("import `{}`", s.name),
-        Some(owner) => format!("`{}` in `{owner}`", s.name),
+    match &s.owner {
+        Some(Owner::Use) => format!("import `{}`", s.name),
+        Some(Owner::Impl(owner)) => format!("`{}` in `{owner}`", s.name),
         None => format!("`{}`", s.name),
     }
 }

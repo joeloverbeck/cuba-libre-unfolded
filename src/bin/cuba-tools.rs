@@ -1,4 +1,5 @@
-// Beside the binary, not in `src/bin/`, where Cargo would take the file for another binary.
+// In a directory beside the binary, not directly in `src/bin/`, where Cargo would take the
+// file for another binary.
 #[path = "cuba-tools/native_changes.rs"]
 mod native_changes;
 

@@ -333,6 +333,60 @@ fn a_changed_trait_item_is_always_reported() {
 }
 
 #[test]
+fn a_removed_trait_item_is_reported_with_its_own_file() {
+    let rally =
+        format!("{RALLY}\nstruct Guard;\nimpl Drop for Guard {{ fn drop(&mut self) {{}} }}");
+    let changed = format!("{RALLY}\nstruct Guard;");
+    let s = with(same(HARNESS), (&rally, &changed), same(TABLE));
+    let report = run(&s, &["tests/native/rally.rs"]);
+    assert!(report.run.is_empty(), "{:?}", report.run);
+    assert_eq!(report.uncertain.len(), 1, "{:?}", report.uncertain);
+    assert!(
+        report.uncertain[0].starts_with(
+            "removed `drop` in `impl Drop for Guard` (tests/native/rally.rs): the compiler could"
+        ),
+        "{:?}",
+        report.uncertain
+    );
+    // Rally is not the harness.
+    assert!(report.harness.is_empty());
+
+    let base = format!("{HARNESS}\nimpl Drop for Native {{ fn drop(&mut self) {{}} }}");
+    let s = with((&base, HARNESS), same(RALLY), same(TABLE));
+    let report = run(&s, &[APP_ROOT]);
+    assert_eq!(report.harness, [APP_ROOT]);
+}
+
+#[test]
+fn a_removed_module_declaration_is_reported() {
+    let harness = HARNESS.replace(
+        "#[cfg(feature = \"review\")]\n    #[path = \"native/review.rs\"]\n    mod review;\n",
+        "",
+    );
+    assert_ne!(harness, HARNESS);
+    let s = with((HARNESS, &harness), same(RALLY), same(TABLE));
+    let report = run(&s, &[APP_ROOT]);
+    let uncertain = report.uncertain.join("\n");
+    assert!(
+        uncertain.contains("the declaration of module `review` was removed"),
+        "{uncertain}"
+    );
+}
+
+#[test]
+fn a_self_import_is_matched_by_its_module_name() {
+    let rally = RALLY.replace("use super::launch as start;", "use super::support::{self};");
+    let rally = rally.replace(
+        "fn regression_starts() { start(); }",
+        "fn regression_starts() { support::go(); }",
+    );
+    let changed = rally.replace("super::support::{self}", "super::other::support::{self}");
+    let s = with(same(HARNESS), (&rally, &changed), same(TABLE));
+    let report = run(&s, &["tests/native/rally.rs"]);
+    assert_eq!(names_of(&report), ["rally::regression_starts"]);
+}
+
+#[test]
 fn a_private_helper_reaches_only_its_own_module() {
     // `pay` in rally is private; a same-named private helper in review does not reach it.
     let review = REVIEW.replace(
