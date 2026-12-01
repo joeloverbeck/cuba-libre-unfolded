@@ -187,6 +187,126 @@ BASH
 check_native_scope
 echo 'native scope: outside scripts/heavy the runner reruns itself there before Cargo starts'
 
+# `--changed-since` hands the runner's listings and the changed paths to `cuba-tools
+# native-changes`, here a fake that names regressions from CUBA_FIXTURE_CHANGES, and runs
+# exactly those, one at a time.
+check_native_changed() (
+  local scratch fixture output
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  fixture=$scratch/checkout
+  git init --quiet --template= "$fixture"
+  mkdir -- "$fixture/scripts" "$scratch/bin" "$scratch/seen"
+  cp -- scripts/native "$fixture/scripts/native"
+  printf 'fn main() {}\n' > "$fixture/game.rs"
+  git -C "$fixture" add -- scripts game.rs
+  git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
+    -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Runner'
+  cat > "$scratch/bin/cargo" <<'CARGO'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$CUBA_FIXTURE_SEEN/cargo"
+if [[ $1 == run ]]; then
+  while [[ $1 != native-changes ]]; do shift; done
+  cp -- "$3" "$CUBA_FIXTURE_SEEN/paths"
+  cp -- "$4" "$CUBA_FIXTURE_SEEN/app"
+  cp -- "$5" "$CUBA_FIXTURE_SEEN/library"
+  printf '%b' "${CUBA_FIXTURE_CHANGES:-}" > "$6"
+  echo "fake report since $2"
+  exit
+fi
+tests=(alpha beta)
+list=false
+exact=false
+selected=()
+while (($#)); do
+  case $1 in
+    --lib) tests=(gamma) ;;
+    --list) list=true ;;
+    --logfile) log=$2; shift ;;
+    --exact) exact=true ;;
+    alpha|beta|gamma) selected+=("$1") ;;
+  esac
+  shift
+done
+if "$list"; then printf '%s: test\n' "${tests[@]}"; exit; fi
+: > "$log"
+for name in "${tests[@]}"; do
+  if ! "$exact" || [[ " ${selected[*]} " == *" $name "* ]]; then
+    if [[ ${CUBA_FIXTURE_RECORD:-passed}:$name == missing:alpha ]]; then continue; fi
+    printf 'ok %s <0.001s>\n' "$name" >> "$log"
+  fi
+done
+CARGO
+  chmod +x -- "$scratch/bin/cargo"
+  export PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch/cards" CUBA_NATIVE_EVIDENCE="$scratch/runs" \
+    CUBA_HEAVY_SCOPE=1 CUBA_FIXTURE_SEEN="$scratch/seen"
+  fail() {
+    echo "native changed check: $1" >&2
+    cat "$scratch/output" >&2
+    return 1
+  }
+
+  # Listing only: the tool sees both listings and the changed suite paths, and nothing runs.
+  printf 'fn main() { }\n' > "$fixture/game.rs"
+  printf 'fn added() {}\n' > "$fixture/added.rs"
+  printf '# Notes outside the native inputs\n' > "$fixture/notes.md"
+  CUBA_FIXTURE_CHANGES='app\talpha\nlibrary\tgamma\n' \
+    "$fixture/scripts/native" --changed-since HEAD --list > "$scratch/output" || fail '--list failed'
+  grep -Fxq 'fake report since HEAD' "$scratch/output" || fail '--list printed no report'
+  if grep -q '^timings: ' "$scratch/output" || grep -q -- '--exact' "$scratch/seen/cargo"; then
+    fail '--list ran regressions'
+  fi
+  [[ $(cat "$scratch/seen/app") == $'alpha\nbeta' && $(cat "$scratch/seen/library") == gamma ]] ||
+    fail 'the tool did not receive both listings'
+  [[ $(cat "$scratch/seen/paths") == $'added.rs\ngame.rs' ]] || fail 'changed paths are wrong'
+  rm -- "$fixture/added.rs" "$fixture/notes.md"
+  git -C "$fixture" checkout --quiet -- game.rs
+
+  # Running: exactly the named regressions, each binary with its own, one app at a time.
+  check_changed() {
+    local expected=$1 changes=$2
+    rm -f -- "$scratch/seen/cargo"
+    CUBA_FIXTURE_CHANGES=$changes "$fixture/scripts/native" --changed-since HEAD \
+      > "$scratch/output" 2>&1 || fail "run of '$changes' failed"
+    local summary
+    summary=$(sed -n 's/^timings: //p' "$scratch/output")/summary.txt
+    [[ $(tail -1 "$scratch/output") == "native regressions: $expected" &&
+       $(tail -1 "$summary") == "native regressions: $expected" ]] || fail "expected '$expected'"
+    if grep -q '^suite inputs' "$scratch/output"; then fail 'a changed run named suite inputs'; fi
+  }
+  check_changed 'changed since HEAD passed (2 tests)' 'app\talpha\nlibrary\tgamma\n'
+  grep -q -- '--test native -- .*--test-threads=1 .*--exact alpha$' "$scratch/seen/cargo" ||
+    fail 'the app run was not alpha alone'
+  grep -q -- '--lib -- .*--exact gamma$' "$scratch/seen/cargo" || fail 'the library run was not gamma'
+  check_changed 'changed since HEAD passed (1 test)' 'app\tbeta\n'
+  if grep -q -- '--lib -- .*--exact' "$scratch/seen/cargo"; then fail 'an empty library list ran'; fi
+  check_changed 'changed since HEAD passed (1 test)' 'library\tgamma\n'
+  if grep -q -- '--test native -- .*--exact' "$scratch/seen/cargo"; then fail 'an empty app list ran'; fi
+
+  # Nothing changed: an explicit message and success, with nothing run.
+  "$fixture/scripts/native" --changed-since HEAD > "$scratch/output" || fail 'an empty list failed'
+  [[ $(tail -1 "$scratch/output") == 'native regressions: none changed since HEAD, so none ran' ]] ||
+    fail 'an empty list did not say so'
+
+  # A named regression without a passing record fails the run.
+  if CUBA_FIXTURE_RECORD=missing CUBA_FIXTURE_CHANGES='app\talpha\n' \
+    "$fixture/scripts/native" --changed-since HEAD > "$scratch/output" 2>&1 ||
+    ! grep -Fq 'passing selectors differ from the expected names' "$scratch/output"; then
+    fail 'a missing regression passed'
+  fi
+
+  # Refused combinations.
+  for request in '--changed-since' '--changed-since no-such-revision' '--changed-since HEAD --exact alpha' \
+    '--test-threads=2 --changed-since HEAD' '--shard 1/2 --changed-since HEAD'; do
+    local status=0
+    # shellcheck disable=SC2086
+    "$fixture/scripts/native" $request > "$scratch/output" 2>&1 || status=$?
+    ((status == 2)) || fail "'$request' was not refused as a usage error (exit $status)"
+  done
+)
+check_native_changed
+echo 'native changed: --changed-since lists both binaries'"'"' regressions and runs exactly those, alone'
+
 reject_false_pass() {
   local expected=$1 log=$2 case_name=$3
   if ((expected != 0)) && grep -Fxq 'All three native shards passed.' "$log"; then

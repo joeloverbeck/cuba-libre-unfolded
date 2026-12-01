@@ -50,11 +50,11 @@ revision=$(git rev-parse --verify HEAD)
 # New files count by default. The private cards are admitted separately; the renderer and
 # environment are only recorded, in each summary. Prints nothing while a suite input
 # differs from HEAD.
+among=(. ':(exclude)*.md' ':(exclude)docs' ':(exclude)LICENSE' ':(exclude).agents'
+  ':(exclude).claude' ':(exclude).codex' ':(exclude).github' ':(exclude).githooks'
+  ':(exclude).mcp.json' ':(exclude)scripts/check' ':(exclude)scripts/check-native-fixtures'
+  ':(exclude)scripts/native-compare' ':(exclude)scripts/native-composition')
 suite_inputs() {
-  local among=(. ':(exclude)*.md' ':(exclude)docs' ':(exclude)LICENSE' ':(exclude).agents'
-    ':(exclude).claude' ':(exclude).codex' ':(exclude).github' ':(exclude).githooks'
-    ':(exclude).mcp.json' ':(exclude)scripts/check' ':(exclude)scripts/check-native-fixtures'
-    ':(exclude)scripts/native-compare' ':(exclude)scripts/native-composition')
   local dirty
   dirty=$(git status --porcelain --untracked-files=normal -- "${among[@]}") || return
   if [[ -z $dirty ]]; then git ls-files -s -- "${among[@]}" | git hash-object --stdin; fi
@@ -88,6 +88,7 @@ fi
 # Four apps fit `scripts/heavy`'s memory scope (docs/agents/parallel-work.md, "Native
 # memory"). The option is taken out of the arguments, because libtest refuses it twice.
 apps=4
+apps_given=false
 args=()
 while (($#)); do
   case $1 in
@@ -95,8 +96,9 @@ while (($#)); do
     --test-threads)
       if (($# < 2)); then echo "--test-threads needs a number" >&2; exit 2; fi
       apps=$2
+      apps_given=true
       shift ;;
-    --test-threads=*) apps=${1#*=} ;;
+    --test-threads=*) apps=${1#*=}; apps_given=true ;;
     *) args+=("$1") ;;
   esac
   shift
@@ -106,6 +108,27 @@ if [[ ! $apps =~ ^[1-4]$ ]]; then
   exit 2
 fi
 set -- "${args[@]}"
+
+# `--changed-since REV` lists the regressions whose code, or a test item they name, changed
+# since REV, in both test binaries, and runs them one at a time (#369). With `--list` it
+# only prints them.
+since=
+since_list=false
+if [[ ${1:-} == --changed-since ]]; then
+  since=${2:-}
+  if [[ -z $since ]] || ! base=$(git rev-parse --verify --quiet "$since^{commit}"); then
+    echo "--changed-since needs a revision" >&2
+    exit 2
+  fi
+  shift 2
+  if [[ ${1:-} == --list ]]; then since_list=true; shift; fi
+  if (($#)); then echo "--changed-since takes only --list after its revision" >&2; exit 2; fi
+  if "$apps_given" && ((apps != 1)); then
+    echo "--changed-since runs each regression alone, with --test-threads=1" >&2
+    exit 2
+  fi
+  apps=1
+fi
 
 # `--shard K/N` runs the Kth of N parts, so each fits a foreground command; the library
 # regressions run with the first.
@@ -236,6 +259,27 @@ if [[ -n $shard ]]; then
     mapfile -t library_names < <(sed -n 's/: test$//p' <<<"$listing")
   fi
 fi
+if [[ -n $since ]]; then
+  changed_lists=$(mktemp -d)
+  trap 'rm -rf -- "$changed_lists"' EXIT
+  listing=$("${cargo_test[@]}" --test native -- "${harness[@]}" --list)
+  sed -n 's/: test$//p' <<<"$listing" > "$changed_lists/app"
+  listing=$("${cargo_test[@]}" --lib -- "${harness[@]}" --list)
+  sed -n 's/: test$//p' <<<"$listing" > "$changed_lists/library"
+  # Paths the suite reads that differ from the base, deletions aside.
+  { git diff --name-only --no-renames --diff-filter=d "$base" -- "${among[@]}"
+    git ls-files --others --exclude-standard -- "${among[@]}"
+  } | LC_ALL=C sort -u > "$changed_lists/paths"
+  cargo run --locked --quiet --features tabletop --bin cuba-tools -- native-changes "$since" \
+    "$changed_lists/paths" "$changed_lists/app" "$changed_lists/library" "$changed_lists/names"
+  mapfile -t names < <(sed -n 's/^app\t//p' "$changed_lists/names")
+  mapfile -t library_names < <(sed -n 's/^library\t//p' "$changed_lists/names")
+  if "$since_list"; then exit; fi
+  if ((${#names[@]} + ${#library_names[@]} == 0)); then
+    echo "native regressions: none changed since $since, so none ran"
+    exit
+  fi
+fi
 
 : "${CUBA_TEST_CARDS:?set CUBA_TEST_CARDS to the selected card directory (README, Where files live)}"
 # A worktree's default evidence lives in a fresh directory in the main checkout.
@@ -252,7 +296,7 @@ if [[ -z ${CUBA_NATIVE_EVIDENCE:-} && $common != "$(git rev-parse --show-topleve
 fi
 if [[ -n ${CUBA_NATIVE_EVIDENCE:-} ]]; then echo "evidence: $CUBA_NATIVE_EVIDENCE"; fi
 whole=false
-if [[ -n $shard ]] || { ! "$custom_selection" && ! "$bench" && (( ${#filters[@]} == 0 && ${#selection[@]} == 0 )); }; then whole=true; fi
+if [[ -n $shard ]] || { [[ -z $since ]] && ! "$custom_selection" && ! "$bench" && (( ${#filters[@]} == 0 && ${#selection[@]} == 0 )); }; then whole=true; fi
 timing_root=${CUBA_NATIVE_EVIDENCE:-local/verification/native}
 mkdir -p -- "$timing_root"
 timing=$(mktemp -d -- "$timing_root/timing-XXXXXX")
@@ -298,10 +342,24 @@ run_timed() {
   fi
 }
 
-echo "== tests/native.rs, $apps at once"
-run_timed app "${args[@]}"
+app_ran=true
+if [[ -n $since ]] && ((${#names[@]} == 0)); then
+  app_ran=false
+elif [[ -n $since ]]; then
+  echo "== tests/native.rs, $apps at once"
+  run_timed app --exact "${names[@]}"
+else
+  echo "== tests/native.rs, $apps at once"
+  run_timed app "${args[@]}"
+fi
 library_threads=skipped
-if [[ -z $shard ]]; then
+if [[ -n $since ]]; then
+  if ((${#library_names[@]})); then
+    library_threads=1
+    echo "== library (in-process)"
+    run_timed library --exact "${library_names[@]}"
+  fi
+elif [[ -z $shard ]]; then
   library_threads=1
   echo "== library (in-process)"
   run_timed library "${args[@]}"
@@ -311,25 +369,26 @@ elif ((part == 1)); then
   run_timed library
 fi
 
-check_shard_selectors() {
+checked=${shard:+shard $shard}${since:+changed since $since}
+check_selectors() {
   local label=$1 passed_names
   shift
   local log="$timing/$label.log"
   if [[ ! -f $log ]] ||
     ! passed_names=$(awk '$1 == "ok" { print $2; next } { unexpected=1 } END { exit unexpected }' "$log" | LC_ALL=C sort); then
-    echo "shard $shard: $label has no complete passing record at $log" >&2
+    echo "$checked: $label has no complete passing record at $log" >&2
     return 1
   fi
   if ! diff -u --label expected --label passed \
     <(printf '%s\n' "$@" | LC_ALL=C sort) - <<<"$passed_names"; then
-    echo "shard $shard: $label passing selectors differ from the expected names" >&2
+    echo "$checked: $label passing selectors differ from the expected names" >&2
     return 1
   fi
 }
 
-if [[ -n $shard ]] && ((${#failed[@]} == 0)); then
-  if ! check_shard_selectors app "${names[@]}"; then failed+=('app selector check'); fi
-  if ((part == 1)) && ! check_shard_selectors library "${library_names[@]}"; then
+if [[ -n $checked ]] && ((${#failed[@]} == 0)); then
+  if "$app_ran" && ! check_selectors app "${names[@]}"; then failed+=('app selector check'); fi
+  if [[ $library_threads != skipped ]] && ! check_selectors library "${library_names[@]}"; then
     failed+=('library selector check')
   fi
 fi
@@ -371,7 +430,8 @@ if ((${#failed[@]})); then
   echo "native regressions failed in: ${failed[*]}" >&2
   exit 1
 fi
-logs=("$timing/app.log")
+logs=()
+if "$app_ran"; then logs+=("$timing/app.log"); fi
 if [[ $library_threads != skipped ]]; then logs+=("$timing/library.log"); fi
 for log in "${logs[@]}"; do
   if [[ ! -f $log ]]; then
@@ -392,8 +452,8 @@ if "$whole"; then
   printf '%s\n' "$verdict" | tee -a "$timing/summary.txt"
 fi
 passed=$(awk '$1 == "ok" {n++} END {print n+0}' "${logs[@]}")
-if [[ -n $shard ]]; then
-  coverage="shard $shard"
+if [[ -n $checked ]]; then
+  coverage=$checked
 elif "$whole"; then
   coverage="full suite"
 else
