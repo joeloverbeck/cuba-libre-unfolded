@@ -7,10 +7,11 @@
 //! item without naming it: a trait method the compiler calls (`Drop::drop`, `Deref::deref`) or a
 //! glob import. So a changed or removed trait-impl item, a changed glob import, a changed or
 //! removed module declaration and any other change outside named items are always reported as
-//! what this cannot tell, and so is a changed item no regression names. The items of a deleted
-//! file are not compared, so each deleted file is reported as what this cannot tell too, a
-//! module file moved under the same declaration included. Changes to game code are reported as
-//! paths and reach no regression here.
+//! what this cannot tell, and so is a changed item no regression names. A deleted file is not
+//! compared and not reported: an item removed with it goes unreported unless its module's
+//! declaration changed or was removed. A module file moved under an unchanged declaration
+//! (`x.rs` to `x/mod.rs`) is such a case. Changes to game code are reported as paths and reach
+//! no regression here.
 //!
 //! The native test sources are the app's test crate (`tests/native.rs` and every module it
 //! declares, `cfg`-gated ones included) and, in the library, each `#[cfg(test)]` module on the
@@ -126,12 +127,7 @@ pub fn analyse(
         }
     }
     for path in changed {
-        if sources.current(path)?.is_none() {
-            report.uncertain.push(format!(
-                "{path} was deleted; its items are not compared, so regressions that reached \
-                 them are not listed"
-            ));
-        } else if !test_files.contains(path) && !mixed_files.contains(path) {
+        if !test_files.contains(path) && !mixed_files.contains(path) {
             report.other.push(path.to_string());
         }
     }

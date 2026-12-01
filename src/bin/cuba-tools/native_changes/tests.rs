@@ -374,34 +374,6 @@ fn a_removed_module_declaration_is_reported() {
 }
 
 #[test]
-fn a_module_file_moved_under_the_same_declaration_reports_the_deleted_file() {
-    // `mod support;` now loads `support/mod.rs`; `support.rs` and its `Drop` are gone.
-    // Rally is a `#[path]` file, so its modules live beside it in `tests/native/`.
-    let rally = format!("mod support;\n{RALLY}");
-    let s = with(same(HARNESS), same(&rally), same(TABLE))
-        .now("tests/native/support/mod.rs", "pub struct Guard;")
-        .was(
-            "tests/native/support.rs",
-            "pub struct Guard;\nimpl Drop for Guard { fn drop(&mut self) {} }",
-        );
-    let report = run(
-        &s,
-        &["tests/native/support.rs", "tests/native/support/mod.rs"],
-    );
-    // The moved file has no base, so its `Guard` is new; no regression names it.
-    assert!(
-        report.uncertain.contains(
-            &"tests/native/support.rs was deleted; its items are not compared, so regressions \
-             that reached them are not listed"
-                .to_string()
-        ),
-        "{:?}",
-        report.uncertain
-    );
-    assert!(report.other.is_empty());
-}
-
-#[test]
 fn a_self_import_is_matched_by_its_module_name() {
     let rally = RALLY.replace("use super::launch as start;", "use super::support::{self};");
     let rally = rally.replace(

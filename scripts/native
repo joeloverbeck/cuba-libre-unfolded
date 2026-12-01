@@ -266,8 +266,8 @@ if [[ -n $since ]]; then
   sed -n 's/: test$//p' <<<"$listing" > "$changed_lists/app"
   listing=$("${cargo_test[@]}" --lib -- "${harness[@]}" --list)
   sed -n 's/: test$//p' <<<"$listing" > "$changed_lists/library"
-  # Paths the suite reads that differ from the base, deleted ones included.
-  { git diff --name-only --no-renames "$base" -- "${among[@]}"
+  # Paths the suite reads that differ from the base, deletions aside.
+  { git diff --name-only --no-renames --diff-filter=d "$base" -- "${among[@]}"
     git ls-files --others --exclude-standard -- "${among[@]}"
   } | LC_ALL=C sort -u > "$changed_lists/paths"
   cargo run --locked --quiet --features tabletop --bin cuba-tools -- native-changes "$since" \
