@@ -674,16 +674,11 @@ fn sheet(commands: &mut Commands, art: &Art, line: &Line, row: Place, window: &W
     ));
 }
 
-/// The inert strip's first line in reference px from the window's top: its hint when the
-/// panel lists options (`with_hint`), else its plate. The decision panel keeps its rows
-/// above it ([`super::choice::panel_growth`]).
-pub(super) fn strip_top(with_hint: bool) -> f32 {
-    let top = if with_hint {
-        fig::HINT[1]
-    } else {
-        fig::STRIP[1]
-    };
-    top * HEIGHT / fig::FRAME[1]
+/// The top of the inert strip's hint, the first line it draws beneath a panel's rows, in
+/// reference px from the window's top. The decision panel keeps its rows above it
+/// ([`super::choice::panel_growth`]).
+pub(super) fn hint_top() -> f32 {
+    fig::HINT[1] * HEIGHT / fig::FRAME[1]
 }
 
 /// Draws the strip where the panel's commit stands, with the line above it, for the

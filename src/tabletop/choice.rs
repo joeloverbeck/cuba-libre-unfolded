@@ -596,25 +596,30 @@ fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
     panel_options(view).zip(tops)
 }
 
-/// The bottom of the panel's last option row (frame units), or None when it draws none.
-fn last_row_bottom(view: &Observation) -> Option<f32> {
+/// The bottom of the panel's last option row (frame units), the pending withdrawal's
+/// included, or None when it draws none.
+fn last_row_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
+    let withdrawal =
+        pending_withdrawal(view, ui).map(|_| record_rows_top(view).unwrap_or(fig::ROWS[0]));
     panel_rows(view)
-        .map(|(_, top)| top + fig::ROW_H)
+        .map(|(_, top)| top)
+        .chain(withdrawal)
+        .map(|top| top + fig::ROW_H)
         .reduce(f32::max)
 }
 
 /// How far the decision panel grows below its authored foot, in reference px. When the
 /// result lists push the rows down, the panel keeps 16 reference px ([`fig::ROWS_GAP`])
 /// between its last row and what is drawn beneath them: the commit, or while an agent
-/// decides (#206) the inert strip's first line (its hint, or its plate when the panel
-/// lists no option). The plate extends and that element moves down by this much (the
-/// owner's ruling on the #363 playtest, 2026-12-01). A panel whose rows fit does not grow.
+/// decides (#206) the inert strip's hint, which a panel with rows always draws. The
+/// plate extends and that element moves down by this much (the owner's ruling on the
+/// #363 playtest, 2026-12-01). A panel whose rows fit does not grow.
 pub(super) fn panel_growth(view: &Observation, ui: &Interface) -> f32 {
-    let Some(last) = last_row_bottom(view) else {
+    let Some(last) = last_row_bottom(view, ui) else {
         return 0.;
     };
     let foot = if super::seat_cards::strip(view, ui).is_some() {
-        super::seat_cards::strip_top(panel_options(view).next().is_some())
+        super::seat_cards::hint_top()
     } else {
         ry(fig::COMMIT[1])
     };
@@ -4297,7 +4302,8 @@ mod tests {
             "profit:close:havana:casino:1",
         ]);
         let view = game.observe();
-        let last = ry(last_row_bottom(&view).expect("Profit mode draws rows"));
+        let last =
+            ry(last_row_bottom(&view, &Interface::default()).expect("Profit mode draws rows"));
         let gap = rs(fig::ROWS_GAP);
         assert!(
             (gap - 16.).abs() < 1e-3,
@@ -4319,7 +4325,7 @@ mod tests {
         // place, so the panel grows further to keep it 16 reference px below the rows.
         ui.seats[Faction::Syndicate.index()] = crate::faction_seats::SeatState::Thinking;
         assert!(super::super::seat_cards::strip(&view, &ui).is_some());
-        let hint = super::super::seat_cards::strip_top(true);
+        let hint = super::super::seat_cards::hint_top();
         assert!(
             hint < commit,
             "the hint at {hint} sits above the commit at {commit}"
