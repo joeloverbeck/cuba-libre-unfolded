@@ -1854,13 +1854,17 @@ fn native_kidnap_opens_cancels_and_rolls_through_the_panel() {
             .unwrap()
             .contains("nothing rolled")
     );
-    assert!(panel(&opened, "guaranteed minimum 1"), "{opened}");
+    // The roll's proceeds are an ON COMMIT item once Kidnap is open (spec #353).
+    assert!(panel(&opened, "by the die, at least 1"), "{opened}");
     assert_eq!(saved(&app)["payload"]["position"]["random"], random);
     app.capture("kidnap-opened");
     // Opened, the Kidnap step holds the roll's stakes.
     assert_eq!(opened["table"]["choice"]["pinned"], "kidnap");
     let roll = card(&mut app, "kidnap", "kidnap-roll-preview");
-    assert!(roll.contains("guaranteed minimum 1"), "{roll}");
+    assert!(
+        roll.contains("26July takes 1–6 Resources from Government by the die, at least 1"),
+        "{roll}"
+    );
     assert!(
         roll.contains("End Terror is refused until it resolves"),
         "{roll}"

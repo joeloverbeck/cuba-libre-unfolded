@@ -86,7 +86,6 @@ The runtime nine-slices the pills, chips and Cancel. A pill's rounded ends scale
 ## Limits
 
 - **Italic:** the rules line is drawn in Lato Italic, as every briefing tag's since #358 (CHOICE.md).
-- **Names in items:** the frame writes faction names out; the runtime draws each with its emblem, as the decision panel's lists do.
 - **Dimming** is runtime opacity (40 %), as the layout sets it on the waiting rows.
 - **Pill words** are short wordings of observed facts, such as "SANTIAGO OWED". The rules authority's full reason is in the tag.
 - **Display:** legibility is judged at the owner's display, as [the seat reference](../../docs/agents/seat.md#the-owners-display) describes.
