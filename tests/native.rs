@@ -514,7 +514,7 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
     assert!(
         choice["preview"]["notes"]
             .to_string()
-            .contains("Resolve shaded Event then commits Santiago de Cuba: 1 26July Guerrilla Underground → Active"),
+            .contains("Resolving it then flips 1 Underground 26July Guerrilla in Santiago de Cuba"),
         "{}",
         choice["preview"]
     );

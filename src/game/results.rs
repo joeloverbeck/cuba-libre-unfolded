@@ -226,6 +226,70 @@ impl Game {
         }
     }
 
+    /// What resolving card 17's shaded Event will commit, told when choosing it, in
+    /// one sentence that keeps every fact of `resolve`'s list (cleanup R3): the
+    /// flips by space, each faction's Eligibility for card 18 (R 2.3.7) and the
+    /// card's restriction. "Choosing it commits nothing yet. Resolving it then flips
+    /// 1 Underground 26July Guerrilla in Santiago de Cuba and 1 in Oriente, ends card
+    /// 17 with 26July and Directorio Ineligible and Government and Syndicate Eligible
+    /// for card 18 (R 2.3.7), and keeps 26July Ineligible through card 18, Pact of
+    /// Caracas (the card's text)."
+    fn shaded_resolve_note(&self, opened: &Game, resolve: &Choice) -> String {
+        let Some(preview) = &resolve.preview else {
+            return "Choosing it commits nothing yet.".into();
+        };
+        let mut then = vec![];
+        let flips: Vec<String> = preview
+            .flips
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let name = &self.space_named(&f.space).name;
+                if i == 0 {
+                    format!("{} in {name}", pieces(f.faction, f.kind, f.from, f.count))
+                } else {
+                    format!("{} in {name}", f.count)
+                }
+            })
+            .collect();
+        if !flips.is_empty() {
+            then.push(format!("flips {}", either_and(&flips)));
+        }
+        if let Some(next) = preview.next_card {
+            let named = |eligible: bool| -> Vec<String> {
+                next.iter()
+                    .filter(|r| r.eligible == eligible)
+                    .map(|r| r.faction.name().to_owned())
+                    .collect()
+            };
+            then.push(format!(
+                "ends card {} with {} Ineligible and {} Eligible for card {} (R 2.3.7)",
+                self.current_card,
+                either_and(&named(false)),
+                either_and(&named(true)),
+                self.draw_deck[0]
+            ));
+        }
+        let mut resolved = opened.clone();
+        if resolved.apply("resolve-shaded").is_ok()
+            && let Some(r) = resolved.eligibility().event_restriction
+        {
+            then.push(format!(
+                "keeps {} Ineligible through card {}, {} (the card's text)",
+                r.faction.name(),
+                r.through_card,
+                title(r.through_card)
+            ));
+        }
+        if then.is_empty() {
+            return "Choosing it commits nothing yet.".into();
+        }
+        format!(
+            "Choosing it commits nothing yet. Resolving it then {}.",
+            either_and(&then)
+        )
+    }
+
     /// The rule notes that follow a commit's ON COMMIT list (spec #353), for the
     /// choices whose commit ends an action: the Passes and Finish Assault, Construct
     /// and Rally; and for the card 17 shaded Event, whose activation may find no
@@ -296,12 +360,7 @@ impl Game {
                         .into_iter()
                         .find(|c| c.action() == "resolve-shaded")
                 {
-                    let then: Vec<&str> =
-                        resolve.on_commit().iter().map(|i| i.text.as_str()).collect();
-                    let told = format!(
-                        "Choosing it commits nothing yet: Resolve shaded Event then commits {}.",
-                        then.join("; ")
-                    );
+                    let told = self.shaded_resolve_note(&opened, &resolve);
                     // A held seat reads the preview, not the rule notes: the same
                     // sentence goes in its notes, so both read the same facts.
                     told_to_seats = Some(told.clone());
@@ -480,5 +539,14 @@ impl Game {
         let mut items: Vec<ResultItem> = items.into_iter().map(ResultItem::new).collect();
         items.extend(self.holder_return_items(after, action));
         items
+    }
+}
+
+/// "A", "A and B", "A, B and C".
+fn either_and(parts: &[String]) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
