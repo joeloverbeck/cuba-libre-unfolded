@@ -139,7 +139,7 @@ scripts/heavy scripts/native --exact main_view::native_main_view_fills_the_windo
 
 ## Card advances and Event decisions
 
-Set `CUBA_TEST_CARDS` as in the [regression catalogue](#regression-catalogue). Run the checks that reach the changed behavior before integrating the ticket.
+Set `CUBA_TEST_CARDS` to the [private card directory](../../README.md#where-files-live). Run the checks that reach the changed behavior before integrating the ticket.
 
 When extending play past the previous build end, run the seat-state regression on the extended build. It follows mixed human and agent seats through card advance, wakes a waiting agent for its owed placement, and verifies that a held Rally stays open after Directorio spends its last Resource. It stops on card 19, so it does not check the new endpoint: check the seat states there in that endpoint's own regression, as the Twelve regressions do for card 20.
 
@@ -227,7 +227,7 @@ scripts/heavy scripts/native --test-threads=1 --exact \
 
 At normal shutdown, the detached-session harness keeps the session log and fails on any warning or error recorded there. For a software Vulkan run, set `CUBA_NATIVE_SOFTWARE_VULKAN=1` to permit Bevy's exact software-renderer warning. Every other warning and error still fails the check. The retained session logs include the original warning. Keep the command and renderer settings with the result.
 
-Set `CUBA_TEST_CARDS` as in the [regression catalogue](#regression-catalogue). On a host with Mesa's llvmpipe Vulkan driver at the path below, run the restart regression.
+Set `CUBA_TEST_CARDS` to the [private card directory](../../README.md#where-files-live). On a host with Mesa's llvmpipe Vulkan driver at the path below, run the restart regression.
 
 ```sh
 CUBA_NATIVE_SOFTWARE_VULKAN=1 \
@@ -476,10 +476,8 @@ The [seat reference](seat.md) has the seat's requests, its component ids, what t
 
 The ignored native regressions need the selected card directory and a working renderer. `scripts/native` runs the default `tabletop` selection, the app harness four apps at once ([parallel-work.md](parallel-work.md#builds), "Native suite") and then the library harness serially. Entries marked as requiring `occupancy-review` have separate opt-in commands above. `--test-threads=1` to `4` sets the number of app workers. For a focused run, give a name filter. The runner checks each filter against both harnesses, including `--exact` and `--skip`. Use `scripts/heavy scripts/native --list` to find the fully qualified default selectors without opening a seat.
 
-The installed cards are the default directory, as in the [README](../../README.md#checks-and-development-seat):
-
 ```sh
-CUBA_TEST_CARDS="${XDG_DATA_HOME:-$HOME/.local/share}/cuba-libre-unfolded/cards" scripts/heavy scripts/native
+CUBA_TEST_CARDS="/path/to/cards" scripts/heavy scripts/native
 ```
 
 - Test runs print a unique timing directory under `CUBA_NATIVE_EVIDENCE` or `local/verification/native/`. Open `summary.txt` for completed tests in descending elapsed seconds, results, revision and working-tree state, the suite-input hash at start when available, shard, thread counts and renderer settings. The runner wall time includes discovery and compilation. Add any wait for the outer build lock separately. Parallel test durations overlap.
