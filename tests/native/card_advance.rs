@@ -4159,6 +4159,17 @@ fn twelve_card(view: &Value) -> &Value {
     &view["table"]["popover"]["card"]
 }
 
+/// The chosen mix's ON COMMIT items: its row's on-commit-result lines (spec #353).
+fn twelve_items(card: &Value) -> Vec<String> {
+    card["rows"][0]["lines"].as_array().map_or(vec![], |lines| {
+        lines
+            .iter()
+            .filter(|line| line[0] == "on-commit-result")
+            .map(|line| line[1].as_str().unwrap().to_owned())
+            .collect()
+    })
+}
+
 /// Map A's callouts (#303): each tied target carries "<space>   ·   <count>", the one
 /// whose popover is open in the selected style, 37 units high, two display pixels per
 /// unit at 3840 × 2160, ±2. Havana's is the export's 132 units. The export sizes each
@@ -4445,14 +4456,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         "Havana: 1 Underground Syndicate Guerrilla returns to Available",
         "Records Event (R 2.3.4)",
     ];
-    let drawn: Vec<&Value> = card["rows"][0]["lines"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|line| line[0] == "on-commit-result")
-        .map(|line| &line[1])
-        .collect();
-    assert_eq!(json!(drawn), json!(split_items));
+    assert_eq!(twelve_items(card), split_items);
     assert_eq!(
         card["twelve"]["stays"],
         "1 of each stays here. Government keeps Control."
@@ -4581,7 +4585,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         format!("{at}:{TWO}")
     );
     assert_eq!(
-        twelve_card(&two)["twelve"]["on_commit"][0],
+        twelve_items(twelve_card(&two))[0],
         "Havana: 2 Underground Directorio Guerrillas return to Available"
     );
     assert_eq!(
@@ -4602,7 +4606,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     let card = twelve_card(&two_syndicate);
     assert_eq!(card["rows"][0]["choice"], format!("{at}:{TWO_SYNDICATE}"));
     assert_eq!(
-        card["twelve"]["on_commit"][0],
+        twelve_items(card)[0],
         "Havana: 2 Underground Syndicate Guerrillas return to Available"
     );
     assert_eq!(
@@ -4929,13 +4933,11 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     );
     assert_eq!(card["twelve"]["stays"], "2 26July Underground stay here.");
     assert!(
-        card["twelve"]["on_commit"]
-            .as_array()
-            .unwrap()
+        twelve_items(card)
             .iter()
             .any(|i| i == "Santiago de Cuba: 26July Control → Government Control"),
-        "{}",
-        card["twelve"]["on_commit"]
+        "{:?}",
+        twelve_items(card)
     );
     let order = [
         "twelve-title",
