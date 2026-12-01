@@ -2188,9 +2188,13 @@ mod tests {
         assert!(!all.contains("No Resources"), "{all}");
         // The roll's result is previewed under ON COMMIT (spec #353); what the die can
         // take is no longer a separate context entry.
-        let lists: Vec<_> = b.entries.iter().filter(|e| e.kind.is_some()).collect();
+        let lists: Vec<_> = b
+            .entries
+            .iter()
+            .filter(|e| e.kind.heading().is_some())
+            .collect();
         assert_eq!(lists.len(), 1);
-        assert_eq!(lists[0].kind, Some(LineKind::OnCommitResult));
+        assert_eq!(lists[0].kind, LineKind::OnCommitResult);
         assert_eq!(lists[0].label, "ON COMMIT");
         assert!(!all.contains("POSSIBLE PROCEEDS"), "{all}");
         // Before Kidnap opens, its step previews the opening, which commits nothing:
@@ -2201,7 +2205,7 @@ mod tests {
             "{}",
             words(&before)
         );
-        assert!(before.entries.iter().all(|e| e.kind.is_none()));
+        assert!(before.entries.iter().all(|e| e.kind.heading().is_none()));
         let commit = commit(&view, None, &Interface::default());
         assert_eq!(
             (commit.name.as_str(), commit.label.as_str()),
@@ -2305,8 +2309,12 @@ mod tests {
         // End Terror withdraws the request: an item under ON COMMIT, and what does not
         // move a rule note (spec #353).
         let end = tag_of(&game, "end-terror");
-        let list = end.entries.iter().find(|e| e.kind.is_some()).unwrap();
-        assert_eq!(list.kind, Some(LineKind::OnCommitResult));
+        let list = end
+            .entries
+            .iter()
+            .find(|e| e.kind.heading().is_some())
+            .unwrap();
+        assert_eq!(list.kind, LineKind::OnCommitResult);
         assert!(
             list.items
                 .contains(&"The pending Transfer request is withdrawn (local policy, #58)".into()),

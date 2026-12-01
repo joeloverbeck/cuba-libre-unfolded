@@ -362,10 +362,13 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
             .as_str()
             .unwrap();
         assert!(subtitle.contains("1st Eligible on card 18"), "{subtitle}");
-        assert!(
-            subtitle.contains(&format!("+3 Resources ({from} → {to})")),
-            "{subtitle}"
+        // Government's Pass is the subtitle's rule note (#360, #359's Exception 1).
+        let note = choice_part(&handoff, "choice-subtitle-note");
+        assert_eq!(
+            note["text"],
+            format!("Government Passed · +3 Resources ({from} → {to})")
         );
+        assert_eq!(note["line_kind"], "rule-note");
         let track = &handoff["table"]["eligibility"]["track"];
         assert_eq!(track["occupied"], "eligibility:pass");
         assert_eq!(track["occupant"], "Government");
@@ -559,8 +562,15 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
         app.activate("option:syndicate:pass", revision);
         let inspected = app.observe();
         let briefing = tag_text(&inspected["table"]["briefing"]);
-        assert!(briefing.contains("15 → 16"), "{briefing}");
-        assert!(briefing.contains("ELIGIBILITY FOR CARD 19"), "{briefing}");
+        assert!(
+            briefing.contains("Syndicate Resources 15 → 16"),
+            "{briefing}"
+        );
+        // Card 19's Eligibility is listed ON COMMIT, one item per faction (#360).
+        assert!(
+            briefing.contains("Syndicate · Eligible for card 19 · Passed"),
+            "{briefing}"
+        );
         assert_eq!(inspected["observation"], before);
         assert_eq!(fs::read(&app.save).unwrap(), saved);
         app.capture("syndicate-pass-preview");
@@ -2358,7 +2368,9 @@ fn native_manifesto_placements_use_the_map_and_held_faction() {
 }
 
 /// The committed outcomes are above Directorio's options, in printed order, and
-/// each of the exercised outcomes fits on one line at 4K.
+/// each of the exercised outcomes fits on one line at 4K. They record 26July's ended
+/// Event, not Directorio's action, so they are rule notes (#360, #359's Exception 1),
+/// at the layout record's places within 2 px.
 pub(super) fn assert_manifesto_result(view: &Value, expected: [&str; 4]) {
     assert_eq!(view["table"]["viewport"], json!([3840.0, 2160.0]));
     assert!(view["table"]["newspaper"]["open"].is_null());
@@ -2381,6 +2393,7 @@ pub(super) fn assert_manifesto_result(view: &Value, expected: [&str; 4]) {
     {
         let line = choice_part(view, &format!("manifesto-record:{faction}"));
         assert_eq!(line["text"], words);
+        assert_eq!(line["line_kind"], "rule-note");
         let [left, top, right, bottom] = rect_of(&line["bounds"]);
         assert!(left >= pass[0] && right <= pass[2], "{line}");
         // The seat rounds the two bounds independently.
@@ -2390,6 +2403,8 @@ pub(super) fn assert_manifesto_result(view: &Value, expected: [&str; 4]) {
     }
     assert!(pass[1] >= previous_bottom && operation[1] >= pass[3]);
     assert!(commit[1] >= operation[3]);
+    assert_eq!(view["table"]["result_lists"], json!([]));
+    super::syndicate_card_20::matches_layout(view, "manifesto");
 }
 
 #[test]
@@ -3817,10 +3832,41 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
                 {"space":second, "action":{"Place":1}}
             ])
         );
-        for id in [first, second] {
+        // #360: each paid space is a DONE item in the authority's words.
+        let name = |id: &str| {
+            if id == PROVINCE {
+                "Camagüey Province"
+            } else {
+                "Camagüey City"
+            }
+        };
+        let done: Vec<String> = [first, second]
+            .iter()
+            .map(|id| {
+                format!(
+                    "{} · paid 1 Resource · Place 1 Underground Guerrilla",
+                    name(id)
+                )
+            })
+            .collect();
+        assert_eq!(
+            two_paid["table"]["result_lists"],
+            json!([{
+                "part": "results-label:done",
+                "kind": "done-result",
+                "heading": "DONE",
+                "items": done,
+            }])
+        );
+        for (id, words) in [first, second].into_iter().zip(&done) {
             let part = choice_part(&two_paid, &format!("rally-record:{id}"));
-            assert!(part["text"].as_str().unwrap().contains("Paid 1"));
+            assert_eq!(part["text"], **words);
+            assert_eq!(part["line_kind"], "done-result");
         }
+        assert_eq!(
+            choice_part(&two_paid, "rally-map-line")["line_kind"],
+            "instruction"
+        );
         if let Some(ref player) = player {
             let (status, seen) = app.ask(&["observe", player]);
             assert_eq!(status, 0);
@@ -3851,8 +3897,37 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             );
             assert_eq!(seat(&app.observe(), "Directorio")["state"], "at-table");
         } else {
+            super::syndicate_card_20::matches_layout(&two_paid, "rally");
             app.capture("rally-two-spaces-paid");
-            choose_row(&mut app, "paid-rally:finish");
+            // Finish Rally's briefing lists card 20's Eligibility under ON COMMIT: the
+            // Manifesto keeps 26July Eligible, Directorio executed Rally (R 2.3.7).
+            let at = app.revision();
+            app.request(
+                json!({"op":"activate","revision":at,"component":"option:paid-rally:finish"}),
+                true,
+            );
+            let briefed = app.settle();
+            let commit = briefed["table"]["result_lists"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|l| l["part"] == "briefing-results-label:on-commit")
+                .unwrap_or_else(|| panic!("{}", briefed["table"]["result_lists"]))
+                .clone();
+            assert_eq!(
+                commit["items"],
+                json!([
+                    "Government · Eligible for card 20 · took no Operation or Event",
+                    "26July · Eligible for card 20 · the Manifesto keeps its executor Eligible",
+                    "Directorio · Ineligible for card 20 · executed Rally",
+                    "Syndicate · Eligible for card 20 · took no Operation or Event",
+                ])
+            );
+            assert_briefing_lines_fit(&briefed);
+            app.capture("rally-finish-briefing");
+            // Finish is pinned already: settle the capture's frames, then commit it.
+            app.settle();
+            app.choose("paid-rally:finish");
         }
         let finished = app.observe();
         let outcome = &finished["observation"];
@@ -4222,7 +4297,11 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         &["havana", "camaguey-province"],
     );
     assert_eq!(
-        choice_part(&open, "twelve-map-line")["text"],
+        // Broken by its measured column (#360), so read as one line.
+        choice_part(&open, "twelve-map-line")["text"]
+            .as_str()
+            .unwrap()
+            .replace('\n', " "),
         "Havana and Camagüey Province are tied at 4 Guerrillas. Choose one on the map."
     );
     let targets = &open["observation"]["the_twelve"]["targets"];
@@ -4744,7 +4823,11 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     assert_eq!(refreshed["observation"]["owner"], "M26");
     assert_eq!(refreshed["observation"]["executing"], "M26");
     assert_eq!(
-        choice_part(&refreshed, "twelve-map-line")["text"],
+        // Broken by its measured column (#360), so read as one line.
+        choice_part(&refreshed, "twelve-map-line")["text"]
+            .as_str()
+            .unwrap()
+            .replace('\n', " "),
         "Havana and Camagüey Province are tied at 4 Guerrillas. Choose one on the map."
     );
     let santiago = refreshed["table"]["map_targets"]

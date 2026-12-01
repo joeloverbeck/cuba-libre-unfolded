@@ -15,9 +15,10 @@ use crate::{
     TERROR_COST, resources,
 };
 
-/// One labelled entry: PURPOSE, COST, STEPS, RESULT, STATUS or NEXT, or a step's
-/// preview entry (#84). `chips` are in-task remedies, drawn as HF-A remedy chips. A
-/// result list (spec #353) has its kind, its heading as the label and the rules
+/// One labelled entry: PURPOSE, COST, STEPS, OPTION, STATUS and the like, or a step's
+/// preview entry (#84), each with its kind (spec #353): a rule note, or an instruction
+/// where it says what to do now. `chips` are in-task remedies, drawn as HF-A remedy
+/// chips. A result list has a result kind, its heading as the label and the rules
 /// authority's `items`, drawn as D · Ruled headings' list, and no text.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(super) struct Entry {
@@ -25,8 +26,8 @@ pub(super) struct Entry {
     pub text: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub chips: Vec<String>,
-    #[serde(rename = "line_kind", skip_serializing_if = "Option::is_none")]
-    pub kind: Option<LineKind>,
+    #[serde(rename = "line_kind")]
+    pub kind: LineKind,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<String>,
 }
@@ -42,22 +43,50 @@ pub(super) struct Briefing {
     pub rules: String,
 }
 
+/// A labelled rule note: an explanation, a status or a rule.
 pub(super) fn entry(label: impl Into<String>, text: impl Into<String>) -> Entry {
     Entry {
         label: label.into(),
         text: text.into(),
         chips: vec![],
-        kind: None,
+        kind: LineKind::RuleNote,
         items: vec![],
+    }
+}
+
+/// A labelled instruction: what to do now.
+pub(super) fn instruction(label: impl Into<String>, text: impl Into<String>) -> Entry {
+    Entry {
+        kind: LineKind::Instruction,
+        ..entry(label, text)
     }
 }
 
 /// A result list of `kind` under its heading, of the authority's `items`.
 pub(super) fn list(kind: LineKind, items: &[ResultItem]) -> Entry {
+    texts(kind, items.iter().map(|item| item.text.clone()).collect())
+}
+
+/// A result list of `kind` of items already in the authority's words.
+fn texts(kind: LineKind, items: Vec<String>) -> Entry {
     Entry {
-        kind: Some(kind),
-        items: items.iter().map(|item| item.text.clone()).collect(),
+        kind,
+        items,
         ..entry(kind.heading().unwrap_or_default(), "")
+    }
+}
+
+/// An option's commit, where the authority states it as items (`Choice.on_commit`):
+/// ON COMMIT, with the authority's rule notes for the rules line. Otherwise the
+/// option's explanation under `label`, a rule note.
+fn option_entries(choice: &Choice, label: &str) -> (Vec<Entry>, String) {
+    if choice.on_commit.is_empty() {
+        (vec![entry(label, &choice.explanation)], String::new())
+    } else {
+        (
+            vec![list(LineKind::OnCommitResult, &choice.on_commit)],
+            choice.rule_notes.join(" "),
+        )
     }
 }
 
@@ -99,32 +128,13 @@ fn second_after_event(view: &Observation) -> String {
     )
 }
 
+/// 26July's Pass: what it is and costs, then what the commit does under ON COMMIT, in
+/// the authority's items, and the notes: what stays unchanged, who decides next, and
+/// the rules.
 fn pass(view: &Observation, m26: u8) -> Briefing {
-    let preview: Option<&Preview> = listed(view, "pass").and_then(|c| c.preview.as_ref());
-    let mut result = vec![];
+    let choice = listed(view, "pass");
+    let preview: Option<&Preview> = choice.and_then(|c| c.preview.as_ref());
     let next = preview.and_then(|p| p.next.as_ref());
-    if let Some(preview) = preview {
-        for change in &preview.resources {
-            let gained = change.to.saturating_sub(change.from);
-            result.push(format!(
-                "+{} ({} → {}).",
-                resources(gained),
-                change.from,
-                change.to
-            ));
-        }
-        match preview.m26_next_card {
-            Some(true) => result.push(format!("{} stays Eligible.", Faction::M26.name())),
-            Some(false) => result.push(format!(
-                "{} becomes Ineligible after this card.",
-                Faction::M26.name()
-            )),
-            None => {}
-        }
-        if preview.standings.is_empty() && preview.control.is_empty() {
-            result.push("Standings and Control unchanged.".into());
-        }
-    }
     let mut entries = vec![
         entry(
             "PURPOSE",
@@ -132,24 +142,29 @@ fn pass(view: &Observation, m26: u8) -> Briefing {
         ),
         entry("COST", format!("None · 26July has {m26}.")),
     ];
-    if !result.is_empty() {
-        entries.push(entry("RESULT", result.join(" ")));
+    if let Some(choice) = choice.filter(|c| !c.on_commit.is_empty()) {
+        entries.push(list(LineKind::OnCommitResult, &choice.on_commit));
     }
-    let mut rules = "Rules: R 2.3.3, R 2.3.4.".to_owned();
+    let mut notes = vec![];
+    if preview.is_some_and(|p| p.standings.is_empty() && p.control.is_empty()) {
+        notes.push("Standings and Control unchanged.".to_owned());
+    }
     if let Some(next) = next {
-        let faction = next.faction.name();
-        entries.push(entry(
-            "NEXT",
-            format!(
-                "{faction} becomes {}: {}. The task ends there.",
-                next.role,
-                either(&next.options)
-            ),
-        ));
-        rules.push_str(&format!(
-            " The task shows {faction}'s options without executing them."
+        notes.push(format!(
+            "{} becomes {}: {}. The task ends there.",
+            next.faction.name(),
+            next.role,
+            either(&next.options)
         ));
     }
+    notes.push("Rules: R 2.3.3, R 2.3.4.".into());
+    if let Some(next) = next {
+        notes.push(format!(
+            "The task shows {}'s options without executing them.",
+            next.faction.name()
+        ));
+    }
+    let rules = notes.join(" ");
     Briefing {
         option: "pass".into(),
         title: "Pass".into(),
@@ -349,10 +364,9 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
                 ),
             ));
         }
-        if option == "event:shaded"
-            && let Some(preview) = &choice.preview
-        {
-            entries.push(entry("ACTIVATE", activation_lines(view, &preview.flips)));
+        if option == "event:shaded" && !choice.on_commit.is_empty() {
+            // What resolving the Event flips, in the authority's items (#360).
+            entries.push(list(LineKind::OnCommitResult, &choice.on_commit));
         }
     }
     if choice.supported {
@@ -365,7 +379,7 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
         title: title.into(),
         rule,
         entries,
-        rules: String::new(),
+        rules: choice.rule_notes.join(" "),
     })
 }
 
@@ -395,24 +409,27 @@ pub(super) fn activation_lines(view: &Observation, flips: &[Flip]) -> String {
 /// Eligibility for the next card.
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
-    // Where the authority states the commit as items (Profit's commit), they are an
-    // ON COMMIT list and its notes the rules line; otherwise the explanation is the
-    // RESULT.
-    let mut entries = vec![if choice.on_commit.is_empty() {
-        entry("RESULT", &choice.explanation)
-    } else {
-        list(LineKind::OnCommitResult, &choice.on_commit)
-    }];
-    if let Some(adjusted) = choice
-        .preview
-        .as_ref()
-        .and_then(|preview| preview.next_card)
-    {
-        entries.push(super::eligibility::result_entry(
-            view.preview_card,
-            adjusted,
-        ));
+    let mut entries = vec![];
+    if option == "end-construct" && !choice.on_commit.is_empty() {
+        // Finish repeats what Construct has done, as the panel lists it.
+        let done: Vec<String> = super::choice::construct_done(view)
+            .map(|(_, item)| item)
+            .collect();
+        if !done.is_empty() {
+            entries.push(texts(LineKind::DoneResult, done));
+        }
     }
+    // Where the authority states the commit as items (Profit's commit, Finish), they
+    // are an ON COMMIT list and its notes the rules line. Profit mode's other rows
+    // change only the selection: their explanation says what to do. Otherwise the
+    // explanation describes the option.
+    entries.push(if !choice.on_commit.is_empty() {
+        list(LineKind::OnCommitResult, &choice.on_commit)
+    } else if view.profit.as_ref().is_some_and(|profit| profit.mode) {
+        instruction("SELECTION", &choice.explanation)
+    } else {
+        entry("OPTION", &choice.explanation)
+    });
     Some(Briefing {
         option: option.into(),
         title: choice.label.clone(),
@@ -436,6 +453,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
     }
     if view.current_card == 20 {
         let choice = listed(view, option)?;
+        let (entries, rules) = option_entries(choice, "OPTION");
         return Some(Briefing {
             option: option.into(),
             title: choice.label.clone(),
@@ -444,8 +462,8 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
             } else {
                 "Card 20 · R 2.3.4"
             },
-            entries: vec![entry("OPTION", &choice.explanation)],
-            rules: String::new(),
+            entries,
+            rules,
         });
     }
     if view.current_card == 19 {
@@ -465,17 +483,11 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
             .strip_prefix(rule)
             .and_then(|rest| rest.strip_prefix(". "))
             .unwrap_or(&choice.explanation);
-        let mut entries = vec![entry("OPTION", explanation)];
-        if let Some(adjusted) = choice
-            .preview
-            .as_ref()
-            .and_then(|preview| preview.next_card)
-        {
-            entries.push(super::eligibility::result_entry(
-                view.preview_card,
-                adjusted,
-            ));
-        }
+        let (entries, rules) = if choice.on_commit.is_empty() {
+            (vec![entry("OPTION", explanation)], String::new())
+        } else {
+            option_entries(choice, "OPTION")
+        };
         return Some(Briefing {
             option: option.into(),
             title: if option == "directorio:operation" {
@@ -485,22 +497,19 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
             },
             rule,
             entries,
-            rules: String::new(),
+            rules,
         });
     }
     if view.current_card == 18 {
         let choice = listed(view, option)?;
         if option == "syndicate:pass" {
-            let preview = choice.preview.as_ref()?;
+            let (entries, rules) = option_entries(choice, "OPTION");
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
                 rule: "R 1.8, 2.3.3, 2.3.7",
-                entries: vec![
-                    entry("RESULT", &choice.explanation),
-                    super::eligibility::result_entry(view.preview_card, preview.next_card?),
-                ],
-                rules: String::new(),
+                entries,
+                rules,
             });
         }
         if view.passed[Faction::Government.index()] {
@@ -535,21 +544,31 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
         }
         if view.executing == Some(Faction::Government) {
             let (rule, label) = match option {
-                "end-assault" => ("R 2.3.4", "RESULT"),
+                "end-assault" => ("R 2.3.4", "OPTION"),
                 "transfer" => ("R 1.5.1, 1.8", "GIVER'S DECISION"),
                 "remove" | "done-removal" => ("R 1.4.1", "VOLUNTARY REMOVAL"),
                 _ if view.transfer.is_some() => ("R 1.5.1, 1.8", "GIVER'S DECISION"),
                 _ if option.starts_with("remove:") => ("R 1.4.1", "VOLUNTARY REMOVAL"),
                 _ => ("R 3.1, 3.2.4, 6.3.1", "ASSAULT"),
             };
-            // An Assault plan is no panel option: its space's popover previews it (#169).
-            let entries = vec![entry(label, &choice.explanation)];
+            // Finish Assault repeats each paid space under DONE, as the panel lists it,
+            // then what Finish records under ON COMMIT (#360). An Assault plan is no
+            // panel option: its space's popover previews it (#169).
+            let mut entries = vec![];
+            if option == "end-assault" && !choice.on_commit.is_empty() {
+                let done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
+                if !done.is_empty() {
+                    entries.push(texts(LineKind::DoneResult, done));
+                }
+            }
+            let (commit, rules) = option_entries(choice, label);
+            entries.extend(commit);
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
                 rule,
                 entries,
-                rules: String::new(),
+                rules,
             });
         }
         let role = if view.eligibility.event_restriction.is_some() {
@@ -557,6 +576,13 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
         } else {
             "26July executed Terror and Directorio executed the Event on card 17."
         };
+        let (mut entries, rules) = option_entries(choice, "OPTION");
+        entries.push(entry(
+                    "WHY GOVERNMENT IS FIRST",
+                    format!(
+                        "{role} Government and Syndicate took no action on card 17. Government's symbol comes before Syndicate's."
+                    ),
+                ));
         return Some(Briefing {
             option: option.into(),
             title: if option == "government:pass" {
@@ -565,16 +591,8 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
                 choice.label.clone()
             },
             rule: "R 2.3.1–4",
-            entries: vec![
-                entry("OPTION", &choice.explanation),
-                entry(
-                    "WHY GOVERNMENT IS FIRST",
-                    format!(
-                        "{role} Government and Syndicate took no action on card 17. Government's symbol comes before Syndicate's."
-                    ),
-                ),
-            ],
-            rules: String::new(),
+            entries,
+            rules,
         });
     }
     if view.eligibility.directorio_handoff() {
@@ -755,7 +773,14 @@ mod tests {
         for option in OPTIONS {
             let b = content(&view, option).unwrap();
             let labels: Vec<_> = b.entries.iter().map(|e| e.label.as_str()).collect();
-            for label in ["PURPOSE", "COST", "NEXT"] {
+            // Pass states its commit ON COMMIT and who decides next in its rule notes
+            // (spec #353); the absent options keep NEXT.
+            let next = if option == "pass" {
+                "ON COMMIT"
+            } else {
+                "NEXT"
+            };
+            for label in ["PURPOSE", "COST", next] {
                 assert!(labels.contains(&label), "{option}: {labels:?}");
             }
             assert!(b.rule.starts_with("R "), "{option}");
@@ -768,22 +793,42 @@ mod tests {
     }
 
     /// R 2.3.3: +1 Resource (0 → 1), 26July stays Eligible, Directorio becomes 1st
-    /// Eligible with every 1st Eligible option (R 2.3.4).
+    /// Eligible with every 1st Eligible option (R 2.3.4). Since #360 the commit is an
+    /// ON COMMIT list of the authority's items, one effect each, and what stays
+    /// unchanged and who decides next are rule notes after it.
     #[test]
     fn pass_keeps_its_exact_numbers() {
         let view = Game::opening().observe();
         assert_eq!(get(&view, "pass", "COST"), "None · 26July has 0.");
+        let pass = content(&view, "pass").unwrap();
+        let kinds: Vec<_> = pass
+            .entries
+            .iter()
+            .map(|e| (e.label.as_str(), e.kind))
+            .collect();
         assert_eq!(
-            get(&view, "pass", "RESULT"),
-            "+1 Resource (0 → 1). 26July stays Eligible. Standings and Control unchanged."
+            kinds,
+            [
+                ("PURPOSE", LineKind::RuleNote),
+                ("COST", LineKind::RuleNote),
+                ("ON COMMIT", LineKind::OnCommitResult),
+            ]
+        );
+        // 26July starts with 0 Resources; Pass records it in the Pass box (R 2.3.3).
+        assert_eq!(
+            pass.entries[2].items,
+            [
+                "26July Resources 0 → 1",
+                "Records Pass (R 2.3.3)",
+                "26July stays Eligible for card 18",
+            ]
         );
         assert_eq!(
-            get(&view, "pass", "NEXT"),
-            "Directorio becomes 1st Eligible: Pass (+1 if executed later), Operation (with or without a Special Activity) or Event. The task ends there."
+            pass.rules,
+            "Standings and Control unchanged. Directorio becomes 1st Eligible: Pass (+1 if executed later), Operation (with or without a Special Activity) or Event. The task ends there. Rules: R 2.3.3, R 2.3.4. The task shows Directorio's options without executing them."
         );
-        // 26July's Eligibility and the next faction are the preview's, not fixed
-        // sentences: changed there, the briefing follows; without a preview it
-        // names no next faction.
+        // The next faction is the preview's, not a fixed sentence: changed there, the
+        // notes follow; without a preview they name no next faction and list nothing.
         let mut changed = view.clone();
         let pass = changed
             .choices
@@ -791,26 +836,24 @@ mod tests {
             .find(|c| c.action() == "pass")
             .unwrap();
         let preview = pass.preview.as_mut().unwrap();
-        preview.m26_next_card = Some(false);
         preview.next.as_mut().unwrap().faction = Faction::Syndicate;
-        assert!(
-            get(&changed, "pass", "RESULT").contains("26July becomes Ineligible after this card."),
-        );
-        assert!(get(&changed, "pass", "NEXT").starts_with("Syndicate becomes 1st Eligible"));
-        assert!(
-            content(&changed, "pass")
-                .unwrap()
-                .rules
-                .contains("Syndicate's options")
-        );
-        changed
+        let rules = content(&changed, "pass").unwrap().rules;
+        assert!(rules.contains("Syndicate becomes 1st Eligible"), "{rules}");
+        assert!(rules.contains("Syndicate's options"), "{rules}");
+        let pass = changed
             .choices
             .iter_mut()
             .find(|c| c.action() == "pass")
-            .unwrap()
-            .preview = None;
+            .unwrap();
+        pass.preview = None;
+        pass.on_commit.clear();
         let without_preview = content(&changed, "pass").unwrap();
-        assert!(without_preview.entries.iter().all(|e| e.label != "NEXT"));
+        assert!(
+            without_preview
+                .entries
+                .iter()
+                .all(|e| e.kind != LineKind::OnCommitResult)
+        );
         assert!(!without_preview.rules.contains("Directorio"));
     }
 
@@ -894,9 +937,19 @@ mod tests {
             assert_eq!(briefing.rule, rule);
             assert_eq!(briefing.entries[0].label, label);
         }
+        // Nothing paid yet: no DONE list; Finish records Operation Only (R 2.3.4).
         let finish = content(&view, "end-assault").unwrap();
         assert_eq!(finish.rule, "R 2.3.4");
-        assert_eq!(finish.entries[0].label, "RESULT");
+        assert_eq!(finish.entries[0].kind, LineKind::OnCommitResult);
+        assert_eq!(
+            finish.entries[0].items,
+            ["Records Operation Only (R 2.3.4)"]
+        );
+        assert!(
+            finish.rules.contains("zero-space Assault"),
+            "{}",
+            finish.rules
+        );
     }
 
     /// Cost and Kidnap's range follow current Resources, before and after a transfer,
@@ -1022,7 +1075,7 @@ mod tests {
                 panic!("{:?}", briefing.entries)
             };
             assert_eq!(entry.label, "ON COMMIT");
-            assert_eq!(entry.kind, Some(LineKind::OnCommitResult));
+            assert_eq!(entry.kind, LineKind::OnCommitResult);
             assert_eq!(entry.text, "");
             for item in &entry.items {
                 assert!(!item.contains("..") && !item.contains("At once"), "{item}");
@@ -1083,6 +1136,52 @@ mod tests {
     /// by drawn width, the line holding "Government- or" takes "Syndicate-controlled"
     /// where it fits, and otherwise "Syndicate-", breaking after the compound's hyphen
     /// as UAX #14 allows (corrections item 11), where that fits.
+    /// #358 review, item 1: in Profit mode the side switch, a selected item and Leave
+    /// change only the selection, so their briefings are no results: each is an
+    /// instruction under SELECTION, and only the commit lists ON COMMIT (card 20, the
+    /// #349 position, Havana's Syndicate Guerrilla selected on the Place Cash side).
+    #[test]
+    fn profit_mode_s_selection_rows_are_instructions() {
+        let mut game = card_20();
+        for action in [
+            "syndicate:construct-profit",
+            "construct:santiago:place",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+        ] {
+            play(&mut game, action);
+        }
+        let view = game.observe();
+        let rows: Vec<&str> = view
+            .choices
+            .iter()
+            .filter(|c| c.site.is_none())
+            .map(|c| c.action())
+            .collect();
+        for row in ["profit:side:close", "profit:leave"] {
+            assert!(rows.contains(&row), "{rows:?}");
+        }
+        for row in rows {
+            let briefing = content(&view, row).unwrap();
+            assert!(
+                briefing.entries.iter().all(|e| e.label != "RESULT"),
+                "{row}"
+            );
+            let [entry] = briefing.entries.as_slice() else {
+                panic!("{row}: {:?}", briefing.entries)
+            };
+            if row == "profit:commit" {
+                assert_eq!(entry.kind, LineKind::OnCommitResult, "{row}");
+            } else {
+                assert_eq!(
+                    (entry.label.as_str(), entry.kind),
+                    ("SELECTION", LineKind::Instruction),
+                    "{row}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn card_20_s_construct_briefings_fill_the_line_after_government_or() {
         let view = card_20().observe();
