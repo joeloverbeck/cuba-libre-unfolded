@@ -48,6 +48,14 @@ fn strip_title(view: &Value) -> Option<String> {
         .map(|part| part["text"].as_str().unwrap().to_owned())
 }
 
+/// The open briefing's value texts as drawn, each line ended by a newline.
+fn briefing_values(view: &Value) -> String {
+    (view["table"]["choice_parts"].as_array().unwrap().iter())
+        .filter(|p| p["part"].as_str().unwrap().starts_with("briefing-value:"))
+        .map(|p| format!("{}\n", p["text"].as_str().unwrap()))
+        .collect()
+}
+
 fn selectable(view: &Value) -> Vec<String> {
     view["table"]["map_targets"]
         .as_array()
@@ -118,6 +126,26 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     );
     assert_eq!(muscle["observation"], decision["observation"]);
     app.capture("syndicate-decision");
+
+    // Both Construct briefings, pinned for inspection (#356): each value is drawn on
+    // the lines it was broken into by drawn width, and "Syndicate-controlled" moves
+    // past "Government- or" only where it does not fit after it.
+    for (option, name) in [
+        ("syndicate:construct", "construct-briefing"),
+        ("syndicate:construct-profit", "construct-profit-briefing"),
+    ] {
+        app.activate(&format!("option:{option}"), at);
+        let pinned = app.observe();
+        assert_eq!(pinned["observation"], decision["observation"]);
+        assert_briefing_lines_fit(&pinned);
+        let values = briefing_values(&pinned);
+        assert!(values.contains("Government- or"), "{values}");
+        assert!(
+            !values.contains("(R\n") && !values.contains(" R\n"),
+            "{values}"
+        );
+        app.capture(name);
+    }
 
     // Construct, by pointer: the six spaces are highlighted and the others explained.
     choose_row(&mut app, "syndicate:construct");
@@ -782,7 +810,8 @@ fn native_construct_with_profit_places_cash_in_havana() {
             .contains("Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it."),
         "{report}"
     );
-    // The record is the last DONE item (#357), wrapped to the item column.
+    // The record is the last DONE item (#357), broken to the item column if it is
+    // wider.
     assert_eq!(
         choice_part(&placed, "profit-record")["text"]
             .as_str()

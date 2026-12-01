@@ -17,6 +17,7 @@
 use super::briefing::{self, Briefing};
 use super::emblems::{self, Naming};
 use super::highlights::Targeting;
+use super::lettering::Column;
 use super::palette::{INK, PAPER, QUIET};
 use super::popover::Popover;
 use super::results::{self, LineKind};
@@ -115,10 +116,6 @@ pub(super) mod fig {
     /// Then each paid space's record, in ink: the first record's top, the pitch of
     /// one line, the type size and the line height.
     pub const ASSAULT_RECORD: [f32; 4] = [1066.4, 49., 36.45, 49.];
-    /// The most characters one record line holds; a longer record wraps. A line of
-    /// the row's width holds about 77 at the record's size: in #169's native run 66
-    /// characters drew 655 of its 763 px at 3840×2160.
-    pub const ASSAULT_RECORD_CHARS: usize = 70;
     /// The column's gap, between the record and the first row, in a panel whose
     /// record is not drawn as D's lists.
     pub const ASSAULT_GAP: f32 = 10.8;
@@ -135,12 +132,43 @@ pub(super) mod fig {
     pub const LIST_TEXT: [f32; 2] = [77.8, 1142.6];
     /// The rule in the executing faction's colour, at the rows' left, beside the items.
     pub const LIST_RULE_W: f32 = 5.4;
-    /// The most characters one item line holds: [`ASSAULT_RECORD_CHARS`] in
-    /// proportion to the narrower item column (1142.6 of 1220.4).
-    pub const LIST_CHARS: usize = 65;
     /// The gap from the last line above the rows to the first row (16 reference px).
     pub const ROWS_GAP: f32 = 43.2;
 }
+
+/// The briefing tag's text column, between its paddings, in frame units.
+pub(super) const TAG_TEXT_W: f32 = fig::TAG_W - fig::PAD[1] - fig::PAD[3];
+/// A briefing value, broken where its drawn line is full (#356). Its faction names
+/// follow the briefing's first mention (#60).
+pub(super) const VALUES: Column = Column {
+    size: fig::VALUE_TEXT_SIZE,
+    width: TAG_TEXT_W,
+    naming: Naming::FirstMention,
+};
+/// The briefing's rules line, which names every faction.
+pub(super) const RULES: Column = Column {
+    size: fig::RULES_SIZE,
+    width: TAG_TEXT_W,
+    naming: Naming::Names,
+};
+/// A line of the decision panel's record, across the rows' width.
+const RECORD: Column = Column {
+    size: fig::ASSAULT_RECORD[2],
+    width: fig::ROW_W,
+    naming: Naming::Names,
+};
+/// A result list's item, in the record's type across the item column (#357).
+const LIST_ITEM: Column = Column {
+    size: fig::ASSAULT_RECORD[2],
+    width: fig::LIST_TEXT[1],
+    naming: Naming::Names,
+};
+/// The decision panel's map line, which can wrap where The Twelve names a tie.
+const MAP_LINE: Column = Column {
+    size: fig::ASSAULT_MAP_LINE[1],
+    width: fig::ROW_W,
+    naming: Naming::Names,
+};
 
 /// A frame x or y in reference pixels, on the panel's right-anchored reference.
 pub(super) fn rx(x: f32) -> f32 {
@@ -528,8 +556,8 @@ struct PanelLine {
     /// The part's name, for example `assault-map-line` or `manifesto-record:26july`.
     pub name: String,
     pub kind: LineKind,
-    /// The words, wrapped to [`fig::ASSAULT_RECORD_CHARS`] a line, or in a list to
-    /// [`fig::LIST_CHARS`].
+    /// The words; a record's are broken into the lines they draw ([`RECORD`]), and
+    /// a list item's into those of its column ([`LIST_ITEM`]).
     pub words: String,
     /// The line's top in the FigCraft frame.
     pub top: f32,
@@ -603,7 +631,7 @@ impl PanelText {
         };
         let (mut top, _) = list.items_span();
         for (name, words) in items {
-            let words = briefing::wrap(&words, fig::LIST_CHARS).join("\n");
+            let words = LIST_ITEM.lines(&words, &[false; 4]).join("\n");
             let lines = words.lines().count();
             list.items.push(PanelLine {
                 name,
@@ -629,7 +657,7 @@ impl PanelText {
 }
 
 fn record_line(name: String, kind: LineKind, summary: &str, top: &mut f32) -> PanelLine {
-    let words = briefing::wrap(summary, fig::ASSAULT_RECORD_CHARS).join("\n");
+    let words = RECORD.lines(summary, &[false; 4]).join("\n");
     let line = PanelLine {
         name,
         kind,
@@ -909,7 +937,8 @@ fn record_rows_top(view: &Observation) -> Option<f32> {
         .iter()
         .filter(|line| line.name == "twelve-map-line")
         .map(|line| {
-            briefing::wrap(&line.words, fig::ASSAULT_RECORD_CHARS)
+            MAP_LINE
+                .lines(&line.words, &[false; 4])
                 .len()
                 .saturating_sub(1)
         })
@@ -1006,9 +1035,13 @@ fn draw_list(
             o,
             5,
         );
-        commands
-            .entity(words)
-            .insert((TextColor(INK), item.kind, Part(item.name.clone())));
+        // Drawn as `LIST_ITEM` broke it (`lettering`).
+        commands.entity(words).insert((
+            TextColor(INK),
+            item.kind,
+            Part(item.name.clone()),
+            TextLayout::no_wrap(),
+        ));
         style(commands, words, art, false, 0., 0., Some(rs(height) * s));
     }
 }
@@ -1414,6 +1447,10 @@ pub(super) fn panel(
         commands
             .entity(words)
             .insert((TextColor(if instruction { QUIET } else { INK }), line.kind));
+        if !instruction {
+            // Drawn as `RECORD` broke it (`lettering`).
+            commands.entity(words).insert(TextLayout::no_wrap());
+        }
         style(commands, words, art, false, 0., 0., Some(rs(height) * s));
         part(commands, words, &line.name);
     }
@@ -2208,7 +2245,8 @@ fn kept(
 }
 
 /// A text run of one briefing: faction names become emblems after the briefing's
-/// first mention of each (`seen`), as #60's rule asks.
+/// first mention of each (`seen`), as #60's rule asks. The words come broken by
+/// [`VALUES`] and are drawn as broken.
 #[allow(clippy::too_many_arguments)] // Content, layout rectangle and type.
 fn run(
     commands: &mut Commands,
@@ -2234,6 +2272,7 @@ fn run(
         .spawn((
             Tag,
             Text::new(first),
+            TextLayout::no_wrap(),
             emblems::Plain(words.into()),
             font.clone(),
             TextColor(INK),
@@ -2555,7 +2594,7 @@ pub(super) fn draw(
         spawned.push((label, format!("briefing-label:{}", entry.label)));
         y += fig::ENTRY_VALUE_TOP;
         if !entry.text.is_empty() {
-            let lines = briefing::drawn_lines(&entry.text, briefing::CHARS, &seen);
+            let lines = VALUES.lines(&entry.text, &seen);
             let p = at(left_x, y);
             let value = run(
                 &mut commands,
@@ -2582,7 +2621,7 @@ pub(super) fn draw(
     if briefing.rules.is_empty() {
         y += fig::PAD[2] - fig::GAP;
     } else {
-        let lines = briefing::lines(&briefing.rules, briefing::RULES_CHARS);
+        let lines = RULES.lines(&briefing.rules, &[false; 4]);
         let rules = words(
             &mut commands,
             &lines.join("\n"),
@@ -2594,9 +2633,10 @@ pub(super) fn draw(
             false,
             0.,
         );
-        commands
-            .entity(rules)
-            .insert(LineHeight::Px(rs(fig::RULES_LINE) * s));
+        commands.entity(rules).insert((
+            LineHeight::Px(rs(fig::RULES_LINE) * s),
+            TextLayout::no_wrap(),
+        ));
         spawned.push((rules, "briefing-rules".into()));
         y += fig::RULES_LINE * lines.len() as f32 + fig::PAD[2];
     }
@@ -3518,8 +3558,8 @@ mod tests {
         let [list] = text.lists.as_slice() else {
             panic!("one list: {:?}", text.lists)
         };
-        // The Profit record runs past the item column's 65 characters and wraps.
-        assert_eq!(list.items[1].words.lines().count(), 2);
+        // Measured in the item column, the record fits on one line.
+        assert_eq!(list.items[1].words.lines().count(), 1);
         assert_eq!(
             list.items
                 .iter()
@@ -3552,19 +3592,18 @@ mod tests {
     }
 
     #[test]
-    fn a_record_wraps_at_spaces_within_its_line_budget() {
-        let chars = fig::ASSAULT_RECORD_CHARS;
+    fn a_record_breaks_where_its_drawn_line_is_full() {
         let short = "Santiago de Cuba · paid 2 Resources · returned 2 26July Guerrillas";
-        assert_eq!(briefing::wrap(short, chars).join("\n"), short);
-        // Had Directorio's Guerrillas in Havana been Active: 77 characters.
-        let long = "Havana · paid 2 Resources · returned 2 Directorio Guerrillas, closed 1 Casino";
-        let wrapped = briefing::wrap(long, chars).join("\n");
-        assert_eq!(
-            wrapped,
-            "Havana · paid 2 Resources · returned 2 Directorio Guerrillas, closed 1\nCasino"
-        );
-        assert!(wrapped.lines().all(|l| l.chars().count() <= chars));
-        assert_eq!(wrapped.replace('\n', " "), long);
+        assert_eq!(RECORD.lines(short, &[false; 4]), [short]);
+        let long = format!("{short}, closed 1 Casino and removed 2 Syndicate Guerrillas");
+        let lines = RECORD.lines(&long, &[false; 4]);
+        assert!(lines.len() > 1, "{lines:?}");
+        for line in &lines {
+            let drawn =
+                super::super::lettering::width(line, RECORD.size, Naming::Names, &[false; 4]);
+            assert!(drawn <= RECORD.width, "{line}: {drawn}");
+        }
+        assert_eq!(lines.join(" "), long);
     }
 
     /// #169: Tab goes from the panel's three steps and its commit to the spaces by

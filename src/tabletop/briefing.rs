@@ -8,20 +8,11 @@
 //! no province and compute no space's result, which the map popover previews (#72).
 //! Pass keeps its exact numbers, from the rules authority's preview, since it involves
 //! no space. Current Resources come from the observation; the wording only places them.
-use super::emblems::{self, Naming, Segment};
 use crate::game::CARD_17_UNSHADED;
 use crate::{
     CARD_17_SHADED, Choice, Faction, Flip, KidnapStakes, Observation, Preview, TERROR_COST,
     resources,
 };
-
-/// Value lines are broken by hand at this many drawn characters ([`drawn_lines`]). The
-/// 420 px column at 15 px held 59 of them and not 61 in the native frames of #166's
-/// playtest, so a line is very likely one drawn line; the native regressions check the
-/// briefings they open.
-pub(super) const CHARS: usize = 60;
-/// The same for the 12.5 px rules line.
-pub(super) const RULES_CHARS: usize = 70;
 
 /// One labelled entry: PURPOSE, COST, STEPS, RESULT, STATUS or NEXT, or a step's
 /// preview entry (#84). `chips` are in-task remedies, drawn as HF-A remedy chips.
@@ -677,68 +668,6 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
     })
 }
 
-/// Breaks a text into lines of at most `width` characters at spaces. A newline in
-/// the text always starts a new line.
-pub(super) fn lines(text: &str, width: usize) -> Vec<String> {
-    text.split('\n')
-        .flat_map(|part| wrap(part, width))
-        .collect()
-}
-
-/// An emblem's width in characters of the text it stands in: the emblems are square and
-/// 0.9 em high (`emblems::HEIGHT`), about two of Lato's average characters.
-const EMBLEM_CHARS: usize = 2;
-
-/// [`lines`] broken by what is drawn, for text whose first mention of a faction draws
-/// its name and emblem and whose later ones draw the emblem alone (#60). `seen` holds
-/// the factions already mentioned in the briefing's earlier texts.
-pub(super) fn drawn_lines(text: &str, width: usize, seen: &[bool; 4]) -> Vec<String> {
-    let mut seen = *seen;
-    text.split('\n')
-        .flat_map(|part| wrap_by(part, width, |word| drawn_chars(word, &mut seen)))
-        .collect()
-}
-
-/// The characters `words` take when drawn, counting an emblem as [`EMBLEM_CHARS`].
-fn drawn_chars(words: &str, seen: &mut [bool; 4]) -> usize {
-    emblems::segments_after(words, Naming::FirstMention, false, seen)
-        .iter()
-        .map(|segment| match segment {
-            Segment::Words(words) => words.chars().count(),
-            Segment::Emblem(_) => EMBLEM_CHARS,
-        })
-        .sum()
-}
-
-/// Breaks a sentence into lines of at most `width` characters at spaces.
-pub(super) fn wrap(sentence: &str, width: usize) -> Vec<String> {
-    wrap_by(sentence, width, |word| word.chars().count())
-}
-
-/// Breaks a sentence at spaces into lines whose words, as `measure` counts each in
-/// turn, and the spaces between them come to at most `width`.
-fn wrap_by(sentence: &str, width: usize, mut measure: impl FnMut(&str) -> usize) -> Vec<String> {
-    let mut lines = vec![];
-    let mut line = String::new();
-    let mut used = 0;
-    for word in sentence.split_whitespace() {
-        let size = measure(word);
-        if !line.is_empty() && used + 1 + size > width {
-            lines.push(std::mem::take(&mut line));
-            used = 0;
-        }
-        used += size + usize::from(!line.is_empty());
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.push_str(word);
-    }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    lines
-}
-
 /// A Kidnap roll's possible proceeds as a range of Resources, such as "1–6 Resources"
 /// or "0 Resources" once Government has none.
 pub(super) fn proceeds(stakes: &KidnapStakes) -> String {
@@ -752,6 +681,9 @@ pub(super) fn proceeds(stakes: &KidnapStakes) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::choice::VALUES;
+    use super::super::emblems::{Naming, segments_after};
+    use super::super::lettering::width;
     use super::*;
     use crate::Game;
 
@@ -1007,44 +939,70 @@ mod tests {
         for view in &views {
             for option in OPTIONS {
                 let b = content(view, option).unwrap();
-                let mut seen = [false; 4];
-                for e in &b.entries {
-                    for line in drawn_lines(&e.text, CHARS, &seen.clone()) {
-                        assert!(drawn_chars(&line, &mut seen) <= CHARS, "{line}");
-                    }
+                for (line, seen) in value_lines(&b) {
+                    let drawn = width(&line, VALUES.size, VALUES.naming, &seen);
+                    assert!(drawn <= VALUES.width, "{line}: {drawn}");
                 }
                 assert!(b.title.chars().count() <= 33, "{}", b.title);
             }
         }
     }
 
-    /// A faction's first mention draws its name and its emblem, a later one its emblem
-    /// alone (#60). Lines are broken by what is drawn, so none wraps again in its box
-    /// and none stops short (#166's playtest).
-    #[test]
-    fn lines_are_broken_by_what_each_mention_draws() {
-        let text =
-            "Government has 1 Resource and cannot pay for a space. Look at the map or finish.";
-        // Drawn: "Government" (10) + a space + its emblem (2) + 43 characters = 56, and
-        // " Look" makes 61. By its letters alone the line is 58 with "Look".
-        assert_eq!(
-            drawn_lines(text, CHARS, &[false; 4]),
-            [
-                "Government has 1 Resource and cannot pay for a space.",
-                "Look at the map or finish."
-            ]
-        );
-        // Already mentioned, Government is an emblem: the same words fit with "Look".
+    /// Each value line of a briefing as the tag breaks it, with the factions
+    /// mentioned before the line (#60's first mention), in drawing order.
+    fn value_lines(briefing: &Briefing) -> Vec<(String, [bool; 4])> {
         let mut seen = [false; 4];
-        seen[Faction::Government.index()] = true;
-        assert_eq!(
-            drawn_lines(text, CHARS, &seen),
-            [
-                "Government has 1 Resource and cannot pay for a space. Look at the",
-                "map or finish."
-            ]
-        );
-        // A newline in the text still starts a new line.
-        assert_eq!(drawn_lines("One\nTwo", CHARS, &[false; 4]), ["One", "Two"]);
+        let mut out = vec![];
+        for e in &briefing.entries {
+            for line in VALUES.lines(&e.text, &seen) {
+                out.push((line.clone(), seen));
+                segments_after(&line, Naming::FirstMention, false, &mut seen);
+            }
+        }
+        out
+    }
+
+    /// #353 finding 4: in both Construct briefings on card 20, "Government- or" ended
+    /// a line with room to spare and "Syndicate-controlled" started the next. Broken
+    /// by drawn width, the line holding "Government-" holds "Syndicate-controlled"
+    /// whenever it fits there: it moves to the next line only when the line would
+    /// otherwise be wider than the column.
+    #[test]
+    fn card_20_s_construct_briefings_keep_syndicate_controlled_on_its_line() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS.iter().chain(&[
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        ]) {
+            let view = game.observe();
+            let id = format!("{}:{action}", view.revision);
+            let owner = (view.choices.iter().find(|c| c.id == id)).map_or(view.owner, |c| c.owner);
+            game.submit(owner, view.revision, &id)
+                .unwrap_or_else(|e| panic!("{id}: {e}"));
+        }
+        let view = game.observe();
+        for option in ["syndicate:construct", "syndicate:construct-profit"] {
+            let briefing = content(&view, option).unwrap();
+            let lines = value_lines(&briefing);
+            let at = lines
+                .iter()
+                .position(|(line, _)| line.contains("Government-"))
+                .unwrap_or_else(|| panic!("{option}: {lines:?}"));
+            let (line, seen) = &lines[at];
+            let drawn = width(line, VALUES.size, VALUES.naming, seen);
+            assert!(drawn <= VALUES.width, "{line}: {drawn}");
+            if line.ends_with("Government- or") {
+                let filled = format!("{line} Syndicate-controlled");
+                let wider = width(&filled, VALUES.size, VALUES.naming, seen);
+                assert!(wider > VALUES.width, "{option}: {filled} fits ({wider})");
+                assert!(lines[at + 1].0.starts_with("Syndicate-controlled"));
+            } else {
+                assert!(
+                    line.contains("Government- or Syndicate-controlled"),
+                    "{lines:?}"
+                );
+            }
+            println!("{option}: {lines:?}");
+        }
     }
 }
