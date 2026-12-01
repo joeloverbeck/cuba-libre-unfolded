@@ -706,6 +706,7 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
 
     // The Place commit's briefing, pinned: its effects and then that Profit is used.
     let used = "Profit is then used for this action (R 4.1, 4.5.1)";
+    app.settle();
     let at = app.revision();
     app.activate("option:profit:commit", at);
     let pinned = app.observe();
@@ -740,6 +741,7 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
         app.activate(&format!("profit-tag:profit:close:{space}:casino:1"), at);
         app.settle();
     }
+    app.settle();
     let at = app.revision();
     app.activate("option:profit:commit", at);
     let close = app.observe();
