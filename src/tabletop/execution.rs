@@ -29,9 +29,7 @@ use super::lettering::Column;
 use super::palette::{INK, PAPER, PRIMARY, QUIET};
 use super::results::LineKind;
 use super::*;
-use crate::{
-    ActionChoice, Choice, Observation, Preview, ResultItem, SequenceBox, Transfer, resources,
-};
+use crate::{ActionChoice, Choice, Observation, Preview, SequenceBox, Transfer, resources};
 use bevy::text::{Justify, LetterSpacing, LineHeight};
 use bevy::ui::widget::NodeImageMode;
 
@@ -176,16 +174,14 @@ pub(super) const MAP_LINE_READING: &str =
     "The spaces are on the map; click one to see what it would do.";
 
 /// What 26July's Terror has done, as the DONE list's items in the authority's words
-/// (spec #353): the Operation's spaces, each resolved Terror with what it paid in the
-/// order resolved, then its Special Activity, the rolled Kidnap. The match does not
-/// record whether Kidnap rolled before or after a Terror, so the list does not order
-/// them by time. Each is `(part name, item)`.
+/// (spec #353): the Operation's spaces, each resolved Terror with what it paid and did,
+/// in the order resolved, then its Special Activity, the rolled Kidnap. The match does
+/// not record whether Kidnap rolled before or after a Terror, so the Special Activity
+/// is listed last whatever its time. Each is `(part name, item)`.
 fn done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
-    let resolved = view.resolved.iter().map(|r| {
-        (
-            format!("terror-record:{}", r.space),
-            r.done(space_name(view, &r.space)).text,
-        )
+    let resolved = view.resolved.iter().filter_map(|r| {
+        let space = view.spaces.iter().find(|s| s.id == r.space)?;
+        Some((format!("terror-record:{}", r.space), r.done(space).text))
     });
     let kidnap = view.kidnap.iter().map(|k| {
         (
@@ -1540,22 +1536,24 @@ fn reason(explanation: &str) -> String {
     }
 }
 
-/// A preview's entries in D · Ruled headings (spec #353): the Kidnap stakes' context,
-/// then one ON COMMIT list of what the commit does, one effect per item (the
-/// authority's computed changes, then its own items, `Preview::on_commit`), then the
-/// rule notes under their labels. Notes that cite a rule's procedure become the tag's
-/// rules line. The card 17 Event briefings use it too (`briefing.rs`).
+/// A preview's entries in D · Ruled headings (spec #353): the ON COMMIT list of the
+/// authority's items (`Preview::on_commit`), then the rule notes under their labels:
+/// the Kidnap stakes' context, the next decision, what becomes unavailable and the
+/// authority's notes. Notes that cite a rule's procedure become the tag's rules line.
+/// The card 17 Event briefings use it too (`briefing.rs`).
 pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, Vec<String>) {
     let mut entries = vec![];
     let mut rules = vec![];
-    let name = |id: &str| space_name(view, id).to_owned();
+    if !preview.on_commit.is_empty() {
+        entries.push(briefing::list(LineKind::OnCommitResult, &preview.on_commit));
+    }
     if let Some(stakes) = &preview.kidnap {
         entries.push(entry(
             "TARGET",
             format!(
                 "{} in {}, which has {}",
                 stakes.target.name(),
-                name(&stakes.space),
+                space_name(view, &stakes.space),
                 resources(stakes.government)
             ),
         ));
@@ -1572,7 +1570,6 @@ pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, V
             ));
         }
     }
-    entries.extend(on_commit(view, preview));
     if let Some(next) = &preview.next {
         entries.push(entry(
             "NEXT",
@@ -1624,81 +1621,6 @@ pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, V
         entries.push(entry(label, note.clone()));
     }
     (entries, rules)
-}
-
-/// What committing a previewed step does, as one ON COMMIT list, or nothing: each
-/// Resource change, each change on the map, each victory standing and the box
-/// recorded, one effect per item, then the authority's own items.
-fn on_commit(view: &Observation, preview: &Preview) -> Option<Entry> {
-    let name = |id: &str| space_name(view, id).to_owned();
-    // 26July's own payment first, as its cost.
-    let (own, others): (Vec<_>, Vec<_>) = preview
-        .resources
-        .iter()
-        .partition(|r| r.faction == Faction::M26);
-    let mut items: Vec<String> = own
-        .into_iter()
-        .chain(others)
-        .map(|r| format!("{} Resources {} → {}", r.faction.name(), r.from, r.to))
-        .collect();
-    let piece = |kind: Kind, state: State| match (kind, state) {
-        (Kind::Guerrilla, State::Underground) => "Underground Guerrilla".to_owned(),
-        (Kind::Guerrilla, State::Active) => "Active Guerrilla".to_owned(),
-        (kind, _) => format!("{kind:?}"),
-    };
-    for f in &preview.flips {
-        items.push(format!(
-            "{}: flip {} {} to {}",
-            name(&f.space),
-            f.count,
-            piece(f.kind, f.from),
-            piece(f.kind, f.to).replace(" Guerrilla", "")
-        ));
-    }
-    for r in &preview.removed {
-        items.push(format!(
-            "{}: {} {} {} returns to Available",
-            name(&r.space),
-            r.count,
-            r.faction.name(),
-            piece(r.kind, r.state)
-        ));
-    }
-    for space in &preview.terror {
-        items.push(format!("{}: Terror marker placed", name(space)));
-    }
-    for shift in &preview.support {
-        items.push(format!("{}: {}", name(&shift.space), shift.label));
-    }
-    let control =
-        |f: Option<Faction>| f.map_or("uncontrolled".into(), |f| format!("{} Control", f.name()));
-    for c in &preview.control {
-        items.push(format!(
-            "{}: {} → {}",
-            name(&c.space),
-            control(c.from),
-            control(c.to)
-        ));
-    }
-    for s in &preview.standings {
-        items.push(format!(
-            "{} victory standing {} → {} (margin {} → {})",
-            s.faction.name(),
-            s.score_from,
-            s.score_to,
-            s.margin_from,
-            s.margin_to
-        ));
-    }
-    if let Some(records) = preview.records {
-        items.push(format!("Records {} ({})", records.name(), records.rule()));
-    }
-    let items: Vec<ResultItem> = items
-        .into_iter()
-        .map(ResultItem::new)
-        .chain(preview.on_commit.iter().cloned())
-        .collect();
-    (!items.is_empty()).then(|| briefing::list(LineKind::OnCommitResult, &items))
 }
 
 /// A step's tag: the rules authority's preview of the step, or its explanation and
@@ -1919,7 +1841,7 @@ mod tests {
 
     /// The layout's 16:9 frame (revision 14 of #75's run): Oriente's Terror resolved,
     /// then Kidnap rolled 4 before Santiago's Terror. The first section lists both under
-    /// DONE in the authority's words, the Kidnap item on two lines, and the rows sit at
+    /// DONE in the authority's words, the Terror item on two lines, and the rows sit at
     /// their authored places, 43.2 below the list (spec #353).
     #[test]
     fn the_frame_state_lists_both_results_under_done() {
@@ -1945,8 +1867,8 @@ mod tests {
         assert_eq!(
             list.said,
             [
-                "Terror in Oriente · paid 1 Resource",
-                "Kidnap in Santiago de Cuba · rolled 4 · Government Resources 6 → 2 · 26July Resources 0 → 4",
+                "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Active Opposition",
+                "Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources",
             ]
         );
         assert_eq!(
@@ -1956,7 +1878,9 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["terror-record:oriente", "kidnap-record"]
         );
-        assert_eq!(list.items[1].words.lines().count(), 2);
+        // The Terror item breaks onto two lines, the Kidnap item fits one.
+        assert_eq!(list.items[0].words.lines().count(), 2);
+        assert_eq!(list.items[1].words.lines().count(), 1);
         assert!(shift(&view).abs() < 0.01, "{}", shift(&view));
         assert_eq!(
             row(&view, "kidnap"),
@@ -2633,11 +2557,15 @@ mod tests {
                 view.kidnap.as_ref().unwrap().done("Santiago de Cuba").text
             )
         );
+        // R 3.3.4 for 26July: Activate 1 Underground Guerrilla, place a Terror marker
+        // and shift toward Active Opposition: Santiago, Neutral at the opening, ends at
+        // Passive Opposition.
+        let did = " · 1 Guerrilla Activated · Terror marker placed · now Passive Opposition";
         assert_eq!(
             record(&view),
             [(
                 "terror-record:santiago".to_owned(),
-                "Terror in Santiago de Cuba · paid 1 Resource".to_owned()
+                format!("Terror in Santiago de Cuba · paid 1 Resource{did}")
             )]
         );
         assert_eq!(
@@ -2648,7 +2576,7 @@ mod tests {
         view.resolved[0].paid = 2;
         assert_eq!(
             record(&view)[0].1,
-            "Terror in Santiago de Cuba · paid 2 Resources"
+            format!("Terror in Santiago de Cuba · paid 2 Resources{did}")
         );
         // In the order resolved, not the map's order.
         view.resolved.insert(
@@ -2658,16 +2586,11 @@ mod tests {
                 paid: 1,
             },
         );
-        assert_eq!(
-            record(&view)
-                .iter()
-                .map(|(_, w)| w.as_str())
-                .collect::<Vec<_>>(),
-            [
-                "Terror in Oriente · paid 1 Resource",
-                "Terror in Santiago de Cuba · paid 2 Resources"
-            ]
-        );
+        let spaces: Vec<String> = record(&view)
+            .iter()
+            .map(|(_, w)| w.split(" · ").next().unwrap().to_owned())
+            .collect();
+        assert_eq!(spaces, ["Terror in Oriente", "Terror in Santiago de Cuba"]);
         // A marker on the map is not a record; the popover keeps the resolution as
         // history even without its marker.
         use super::super::popover::Mark;

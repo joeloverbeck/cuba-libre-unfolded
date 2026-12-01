@@ -486,13 +486,17 @@ fn zero_space_end_terror_warns_and_offers_going_back_only_before_an_effect() {
     for fact in ["No Terror resolved", "no effect", "no Pass income"] {
         assert!(notes.contains(fact), "{fact}: {notes}");
     }
-    // What End Terror commits beyond its computed changes is an item (spec #353).
+    // What End Terror commits, worded by the authority as items (spec #353): the box
+    // (R 2.3.4) and 26July's Ineligibility (R 2.3.7). Nothing moves on the map.
     assert_eq!(
         p.on_commit
             .iter()
             .map(|i| i.text.as_str())
             .collect::<Vec<_>>(),
-        ["26July becomes Ineligible after this card (R 2.3.7)"]
+        [
+            "Records Operation Only (R 2.3.4)",
+            "26July becomes Ineligible after this card (R 2.3.7)"
+        ]
     );
     assert!(!notes.contains("Ineligible"), "{notes}");
     assert!(notes.contains("Back to the action choice"), "{notes}");

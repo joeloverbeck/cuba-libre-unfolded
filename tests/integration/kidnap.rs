@@ -464,7 +464,7 @@ fn the_roll_saves_the_revision_it_created_and_a_restart_keeps_it() {
 
 /// Spec #353: Kidnap's roll result is an ON COMMIT item before the roll and a DONE
 /// item once rolled. Expected from R 4.3.3 and #8's faces: Government has 6, so the
-/// die takes 1–6, at least 1; seed 3 rolls 4, so Government 6 → 2 and 26July 0 → 4.
+/// die takes 1–6, at least 1; seed 3 rolls 4, so Government pays 4.
 /// Rolling before Santiago's Terror reserves its Resource and Guerrilla (#8's
 /// commitment policy), which opening does not.
 #[test]
@@ -498,7 +498,7 @@ fn the_roll_is_an_on_commit_item_before_and_a_done_item_after() {
     let rolled = game.observe().kidnap.unwrap();
     assert_eq!(
         rolled.done("Santiago de Cuba").text,
-        "Kidnap in Santiago de Cuba · rolled 4 · Government Resources 6 → 2 · 26July Resources 0 → 4"
+        "Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources"
     );
 
     // After Santiago's Terror the roll owes nothing: only the proceeds, here 1–2 once
