@@ -1,3 +1,7 @@
+// Beside the binary, not in `src/bin/`, where Cargo would take the file for another binary.
+#[path = "cuba-tools/native_changes.rs"]
+mod native_changes;
+
 use anyhow::{Context, Result, anyhow, bail};
 use cuba_libre_unfolded::{
     assets::{inspect, prepare_play_cards},
@@ -295,8 +299,8 @@ fn changed_regressions(args: &[String]) -> Result<u8> {
             .collect())
     };
     let revision = &args[0];
-    let report = cuba_libre_unfolded::native_changes::analyse(
-        &cuba_libre_unfolded::native_changes::Git {
+    let report = native_changes::analyse(
+        &native_changes::Git {
             root: Path::new("."),
             revision,
         },
@@ -304,15 +308,9 @@ fn changed_regressions(args: &[String]) -> Result<u8> {
         &lines(&args[2])?,
         &lines(&args[3])?,
     )?;
-    print!(
-        "{}",
-        cuba_libre_unfolded::native_changes::render(&report, revision)
-    );
-    std::fs::write(
-        &args[4],
-        cuba_libre_unfolded::native_changes::names(&report),
-    )
-    .with_context(|| format!("writing {}", args[4]))?;
+    print!("{}", native_changes::render(&report, revision));
+    std::fs::write(&args[4], native_changes::names(&report))
+        .with_context(|| format!("writing {}", args[4]))?;
     Ok(0)
 }
 
