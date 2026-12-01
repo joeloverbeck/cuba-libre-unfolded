@@ -33,6 +33,8 @@ The frame "Havana A · ON COMMIT (#362)", beside Map A in `the-twelve.figcraft` 
 
 The final review of spec #353 broke the two returned groups' items as the runtime breaks them, "… returns / to Available" (G4), with FigCraft CLI 0.18.1, the build installed on 2026-11-27 from a clean checkout of `storytold/figcraft@a66bb68f` (reflog and timestamp evidence, not a recorded build). The source was saved under the main checkout's `art/`, moved here and reopened from here; `havana-on-commit.png` re-exported `cmp`-equal. No part moved, so the layout comparison is unchanged.
 
+The spec #353 cleanup added the fourth item, "26July becomes Ineligible for card 21" (R 2.3.7: 26July executed the Event), at 566 with its mark at 568; the rule runs 132, the note stands at 592, Back and Remove at 625 and the card is 676 tall. Same build (FigCraft CLI 0.18.1, the 2026-11-27 build of `storytold/figcraft@a66bb68f`, reflog and timestamp evidence, not a recorded build); saved under the main checkout's `art/`, moved here, reopened from here and `havana-on-commit.png` re-exported `cmp`-equal. The regression's frame values moved with it.
+
 ## Reproduce the figures
 
 [`design.jsonl`](design.jsonl) holds the FigCraft commands of the selected frames, as #298 records them. From a scratch directory, with `repo` set to the checkout:
