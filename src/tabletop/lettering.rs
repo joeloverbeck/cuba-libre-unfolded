@@ -88,13 +88,15 @@ impl Column {
             .collect()
     }
 
-    /// How wide `line` draws in this column in Lato Regular, after the factions in
-    /// `seen` were mentioned.
+    /// [`Column::width_in`] Lato Regular, with which tests hold broken lines to the
+    /// column.
+    #[cfg(test)]
     pub(super) fn width(self, line: &str, seen: &[bool; 4]) -> f32 {
         self.width_in(Face::Regular, line, seen)
     }
 
-    /// [`Column::width`] measured in `face`.
+    /// How wide `line` draws in this column in `face`, after the factions in `seen`
+    /// were mentioned.
     pub(super) fn width_in(self, face: Face, line: &str, seen: &[bool; 4]) -> f32 {
         measured(face, line, self.size, self.naming, seen)
     }
