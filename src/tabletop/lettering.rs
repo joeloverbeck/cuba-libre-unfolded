@@ -19,10 +19,9 @@
 //! (`TextLayout::no_wrap`), so a node of the column's width cannot break a measured
 //! line once more, whatever Bevy's shaping makes of its last fraction of a unit.
 //!
-//! A text whose width is not known before layout, such as a popover's line in its
-//! flex card, is left to Bevy to break by drawn width, with no-break spaces and word
-//! joiners drawn where the citation and last-line rules hold, which Bevy honours but
-//! for its break after an inline emblem ([`with_held_breaks`]).
+//! A popover's line is broken here too, in the card's text column, whose width the
+//! layout record fixes (#362): Bevy, which always allows a break after an inline
+//! emblem, breaks none of them.
 use super::emblems::{self, Naming, Segment};
 use std::ops::Range;
 use unfolded_lettering::{Piece, Setting, filled, line};
@@ -40,6 +39,9 @@ const ITALIC: &[u8] = include_bytes!("../../art/atlas/Lato-Italic.ttf");
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Face {
     Regular,
+    // No production text is measured in Lato Bold since The Twelve's result became a
+    // list (#362); the admission test still holds the compiled face to its hash.
+    #[allow(dead_code)]
     Bold,
     Italic,
 }
@@ -228,72 +230,6 @@ impl<'a> Units<'a> {
 fn cites(previous: &str, next: &str, citing: bool) -> bool {
     next.starts_with(|c: char| c.is_ascii_digit())
         && (previous.trim_start_matches('(') == "R" || citing && previous.ends_with(','))
-}
-
-/// `text` for Bevy to break by drawn width, with the breaks it must not take held: a
-/// no-break space (U+00A0) inside each rule citation and before each paragraph's
-/// last word or citation, and a word joiner (U+2060) after each hyphen at which
-/// [`unfolded_lettering::pieces`] would break that last word. Bevy then splits no
-/// citation and leaves no word, part of a compound or citation alone on a last line
-/// (`tests::bevy_keeps_a_last_compound_whole_with_the_word_before`), with one
-/// exception it does not honour: Bevy (Parley 0.11) always allows a break right after
-/// an inline image. Where a faction's emblem draws inside the last word, as in
-/// "Syndicate-controlled", that word can still break after the emblem, leaving
-/// "-controlled" alone on the last line
-/// (`tests::bevy_breaks_after_an_inline_emblem_whatever_follows`). With first-mention
-/// naming the name can likewise end a line before its emblem. Only the drawn spans
-/// take the held breaks; the words a seat reads keep their spaces ([`plain`]).
-pub(super) fn with_held_breaks(text: &str) -> String {
-    let paragraphs = text.split('\n').map(|paragraph| {
-        let parts: Vec<&str> = paragraph.split(' ').collect();
-        // Whether the space before each part lies inside a citation.
-        let mut inside = vec![false; parts.len()];
-        let mut citing = false;
-        for i in 1..parts.len() {
-            let between = !parts[i - 1].is_empty() && !parts[i].is_empty();
-            citing = between && cites(parts[i - 1], parts[i], citing);
-            inside[i] = citing;
-        }
-        // The paragraph's last word, and that word or the start of the citation that
-        // ends the paragraph.
-        let end = parts.iter().rposition(|part| !part.is_empty());
-        let last = end.map(|mut i| {
-            while inside[i] {
-                i -= 1;
-            }
-            i
-        });
-        let mut out = String::new();
-        for (i, part) in parts.iter().enumerate() {
-            if i > 0 {
-                let between = !parts[i - 1].is_empty() && !part.is_empty();
-                out.push(if inside[i] || between && Some(i) == last {
-                    '\u{a0}'
-                } else {
-                    ' '
-                });
-            }
-            if Some(i) == end {
-                let pieces = unfolded_lettering::pieces(part);
-                let pieces: Vec<&str> = pieces.iter().map(|piece| piece.text).collect();
-                out.push_str(&pieces.join(WORD_JOINER));
-            } else {
-                out.push_str(part);
-            }
-        }
-        out
-    });
-    paragraphs.collect::<Vec<_>>().join("\n")
-}
-
-/// U+2060, which keeps the letters on either side of it on one line and draws
-/// nothing.
-const WORD_JOINER: &str = "\u{2060}";
-
-/// A text that [`with_held_breaks`] prepared, with its plain spaces back and its
-/// word joiners gone: the words a seat reads.
-pub(super) fn plain(drawn: &str) -> String {
-    drawn.replace('\u{a0}', " ").replace(WORD_JOINER, "")
 }
 
 #[cfg(test)]
@@ -508,202 +444,6 @@ mod tests {
             last.ends_with("Syndicate-controlled") && last.contains(' '),
             "{lines:?}"
         );
-    }
-
-    /// Text Bevy breaks keeps its citations whole and two words on its last line,
-    /// a closing citation counting as one; runs of spaces and newlines stay.
-    #[test]
-    fn bevy_text_glues_citations_and_the_last_two_words() {
-        assert_eq!(
-            with_held_breaks("Control stays (R 1.4.4, 1.7). Then 4, 5 here"),
-            "Control stays (R\u{a0}1.4.4,\u{a0}1.7). Then 4, 5\u{a0}here"
-        );
-        assert_eq!(
-            with_held_breaks("Control stays here (R 1.4.4, 1.7)."),
-            "Control stays here\u{a0}(R\u{a0}1.4.4,\u{a0}1.7)."
-        );
-        // A run of spaces is a deliberate gap: it stays a place to break.
-        assert_eq!(
-            with_held_breaks("4 here  ·  Tied\nOne"),
-            "4 here  ·  Tied\nOne"
-        );
-        assert_eq!(with_held_breaks("(R 1.7)."), "(R\u{a0}1.7).");
-        assert_eq!(with_held_breaks(""), "");
-        // The last word's compound is joined after its hyphen; the game's margins,
-        // ranges and other words keep theirs as written.
-        let text = "Pay in Government- or Syndicate-controlled";
-        let drawn = with_held_breaks(text);
-        assert_eq!(
-            drawn,
-            "Pay in Government- or\u{a0}Syndicate-\u{2060}controlled"
-        );
-        assert_eq!(plain(&drawn), text);
-        assert_eq!(
-            with_held_breaks("Well-known margin -24 16-20"),
-            "Well-known margin -24\u{a0}16-20"
-        );
-    }
-
-    /// Lines as Bevy breaks `text` in a node `width` wide, set in Lato Regular at
-    /// [`SIZE`]: Parley's breaking, as a popover's card breaks a line, with the
-    /// spaces at each break dropped. With no `width`, the text's one line and its
-    /// width.
-    fn bevy(text: &str, width: Option<f32>) -> (Vec<String>, f32) {
-        bevy_drawn(text, Naming::Names, width)
-    }
-
-    /// [`bevy`] for a popover's line as `popover::words` draws it: `drawn` cut into
-    /// [`emblems::segments`] by `naming`, each emblem an in-flow inline box 0.9 ×
-    /// [`SIZE`] square, as its `InlineImage` is. Each line reads "●" where an emblem
-    /// lies on it.
-    fn bevy_drawn(drawn: &str, naming: Naming, width: Option<f32>) -> (Vec<String>, f32) {
-        use bevy::prelude::*;
-        use bevy::text::{
-            ComputedTextBlock, FontCx, InlineBox, InlineBoxKind, Justify, LayoutCx, LetterSpacing,
-            LineBreak, LineHeight, RemSize, TextBounds, TextElement, TextPipeline,
-        };
-        let segments = emblems::segments(drawn, naming, false);
-        let emblem = InlineBox {
-            kind: InlineBoxKind::InFlow,
-            size: Vec2::splat(emblems::HEIGHT * SIZE),
-        };
-        // The text Parley holds, and where in it each emblem stands.
-        let mut text = String::new();
-        let mut at = vec![];
-        for segment in &segments {
-            match segment {
-                Segment::Words(words) => text.push_str(words),
-                Segment::Emblem(_) => at.push(text.len()),
-            }
-        }
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            AssetPlugin::default(),
-            bevy::image::ImagePlugin::default(),
-            bevy::text::TextPlugin,
-        ));
-        let face = (app.world_mut().resource_mut::<Assets<Font>>())
-            .add(Font::from_bytes(REGULAR.to_vec()));
-        app.update();
-        let world = app.world_mut();
-        world.resource_scope(|world, fonts: Mut<Assets<Font>>| {
-            world.resource_scope(|world, mut font_cx: Mut<FontCx>| {
-                let mut layout_cx = world.resource_mut::<LayoutCx>();
-                let font = TextFont {
-                    font: face.clone().into(),
-                    font_size: FontSize::Px(SIZE),
-                    ..default()
-                };
-                let elements = segments.iter().enumerate().map(|(i, segment)| {
-                    let element = match segment {
-                        Segment::Words(words) => TextElement::Text {
-                            text: words.as_str(),
-                            font: &font,
-                            color: Color::BLACK,
-                            line_height: LineHeight::Px(SIZE),
-                            letter_spacing: LetterSpacing::default(),
-                        },
-                        Segment::Emblem(_) => TextElement::Box(&emblem),
-                    };
-                    (Entity::PLACEHOLDER, i, element)
-                });
-                let (linebreak, bounds) = match width {
-                    Some(width) => (LineBreak::WordBoundary, TextBounds::new_horizontal(width)),
-                    None => (LineBreak::NoWrap, TextBounds::UNBOUNDED),
-                };
-                let mut block = ComputedTextBlock::default();
-                TextPipeline::default()
-                    .update_buffer(
-                        &fonts,
-                        elements,
-                        linebreak,
-                        Justify::Left,
-                        bounds,
-                        1.,
-                        &mut block,
-                        &mut font_cx,
-                        &mut layout_cx,
-                        Vec2::ONE,
-                        RemSize::default(),
-                    )
-                    .expect("Lato Regular sets the text");
-                let layout = block.buffer();
-                // The emblems on a line are its items that are no run of letters;
-                // they stand at the places in `at` its letters reach, in order.
-                let mut emblems = at.iter().copied();
-                let lines = (layout.lines())
-                    .map(|line| {
-                        // A line of emblems alone has no letters, and no text range.
-                        let range = line.text_range();
-                        let end = range.end.min(text.len());
-                        let range = range.start.min(end)..end;
-                        let mut words = String::new();
-                        let mut from = range.start;
-                        for place in emblems
-                            .by_ref()
-                            .take(line.items().count() - line.runs().count())
-                        {
-                            let place = place.clamp(from, range.end);
-                            words.push_str(&text[from..place]);
-                            words.push('●');
-                            from = place;
-                        }
-                        words.push_str(&text[from..range.end]);
-                        plain(words.trim_end())
-                    })
-                    .collect();
-                (lines, layout.width())
-            })
-        })
-    }
-
-    /// Bevy breaks a compound after its hyphen too, so without the word joiner the
-    /// last line of a popover's paragraph could hold the part after a hyphen alone;
-    /// with it, the last line holds the word before the compound and the whole
-    /// compound. The word joiner draws nothing.
-    #[test]
-    fn bevy_keeps_a_last_compound_whole_with_the_word_before() {
-        let text = "Pay in Government- or Syndicate-controlled";
-        let room = bevy("Pay in Government- or Syndicate-", None).1 + 1.;
-        let spaces_only = text.replace(" Syndicate", "\u{a0}Syndicate");
-        assert_eq!(
-            bevy(&spaces_only, Some(room)).0,
-            ["Pay in Government- or Syndicate-", "controlled"]
-        );
-        assert_eq!(
-            bevy(&with_held_breaks(text), Some(room)).0,
-            ["Pay in Government-", "or Syndicate-controlled"]
-        );
-        let joined = bevy("Syndicate-\u{2060}controlled", None).1;
-        assert_eq!(joined, bevy("Syndicate-controlled", None).1);
-    }
-
-    /// The limit of [`with_held_breaks`] where a faction's emblem starts the last
-    /// word: Bevy's layout (Parley 0.11) always allows a break right after an inline
-    /// image, whatever follows it (`docs/agents/native-tests.md`), so neither the
-    /// no-break space nor the word joiner keeps "●-controlled" whole, and a last line
-    /// can read "-controlled". Should Bevy stop breaking there, this test fails and
-    /// the limit in [`with_held_breaks`]'s documentation can go.
-    #[test]
-    fn bevy_breaks_after_an_inline_emblem_whatever_follows() {
-        let drawn = with_held_breaks("Pay in Government- or Syndicate-controlled");
-        for (naming, first) in [
-            (Naming::Emblems, "Pay in ●- or ●"),
-            (Naming::FirstMention, "Pay in Government ●- or Syndicate ●"),
-        ] {
-            let room = bevy_drawn(
-                &with_held_breaks("Pay in Government- or Syndicate"),
-                naming,
-                None,
-            )
-            .1 + 1.;
-            assert_eq!(
-                bevy_drawn(&drawn, naming, Some(room)).0,
-                [first, "-controlled"],
-                "{naming:?}"
-            );
-        }
     }
 
     /// A citation's "R" and its section numbers stay on one line, and a citation

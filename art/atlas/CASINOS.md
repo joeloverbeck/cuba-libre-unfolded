@@ -12,6 +12,16 @@ Both FigCraft documents retain the inspected [redacted table reference](../propo
 
 FigCraft CLI 0.18.1 reopened and exported both selected frames during review repair. Its binary SHA-256 is `41b5b2a651103b0ecde2aa37805bab80c0180d2b7259c5c46197386216d7f958`. The [editor records](../../docs/agents/art-tools.md#installed-tools-and-recovery) associate this installed build with `storytold/figcraft@5c2a378494df9e8c6dec9da117e9b63d49633fda` by checkout, reflog and binary timestamp. The original authoring version is unrecorded.
 
+### Result lists (#362)
+
+Layout C draws its results as D · Ruled headings ([HIGHLIGHTS.md](HIGHLIGHTS.md#result-lists-d--ruled-headings-362)), in the frame "C · Separate actions, D lists (#362)" beside C in [the action layouts](atlas-casino-actions.figcraft), exported as `atlas-casino-actions-lists.png` at 2×:
+
+- **What the card lists:** the rules authority's ON COMMIT items (`Preview.on_commit`). Those both commits do, a change of Control and the standings, stand once above the actions; each action lists its own (the Casino closed in place, or returned to Available) above its button. What stays as it is is a rule note: Control kept, the open Casinos unchanged, a closed piece that stays, and the Construct options after Done.
+- **Sizes, in the frame's reference units:** a list's heading ("ON COMMIT", Lato Bold 10 small capitals, letter spacing 0.8, `ink-secondary`) on its own 14-unit line; each item in Lato 13 ink, 26 in from the inset, on the captions' 17-unit pitch, broken where its next unit would not fit the 300-unit column; its clock mark, 13 square, 8 in and 1.5 below the item's top; the rule, 2 wide at the inset, Syndicate's authored dash every 7 units. Rule notes are Lato Italic 13 in `ink-secondary`, broken in the 326-unit column.
+- **Places:** the shared list starts at 66 (with the stepper's 34 below it when there is one); each divider stands 14 below the block above it; an action's block starts 10 (Close) or 11 (Return) below its divider and its button 7 or 6 below the block; Cancel stands 12 below the last button and the card ends 31 below Cancel.
+
+The [layout bounds](atlas-casino-actions.layout.json) record the card and buttons in 4K pixels and, under `lists`, the frame's headings, rules, marks, first items and notes in reference units; `native_casino_management_compares_pinar_and_keeps_the_payment` compares them within 2 pixels, text on its left and top. FigCraft CLI 0.18.1, the build installed on 2026-11-27 from a clean checkout of `storytold/figcraft@a66bb68f` (reflog and timestamp evidence, not a recorded build); C and the two alternatives are unchanged.
+
 ## Graphics and admission
 
 [The editable VectorCraft original](atlas-casino-faces.vectorcraft), SHA-256 `15247882e5782141f73f7ac88e66e8528430a5587a3a41180fba3af8e20cf8d3`, stores all three marks, the three open-piece icons and the plain piece. The runtime consumes the selected design's exports byte for byte.

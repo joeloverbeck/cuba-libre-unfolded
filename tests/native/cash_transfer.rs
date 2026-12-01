@@ -158,6 +158,14 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
     assert_eq!(kind_of("popover-result:on-commit:1"), "on-commit-result");
     assert_eq!(kind_of("popover-note:0"), "rule-note");
     app.capture("holder-troops-chosen");
+    // The frame "A-P9 Havana holder's return, ON COMMIT (#362)" within 2 px (#362).
+    let measured = super::syndicate_card_20::matches_popover_record(&chosen, "holder_return");
+    assert!(measured.len() > 15, "{measured:?}");
+    std::fs::write(
+        app.root.join("holder-return-bounds.json"),
+        serde_json::to_vec_pretty(&measured).unwrap(),
+    )
+    .unwrap();
     let before = app.save_bytes();
 
     // The pointer's Remove: the Syndicate wad departs and the Troop splits from its

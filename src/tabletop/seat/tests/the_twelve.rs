@@ -208,33 +208,46 @@ fn native_prepared_crowded_twelve_keeps_remove_reachable() {
     );
     let quantities = &full["table"]["popover"]["card"]["twelve"];
     assert_eq!(quantities["selected"], 3);
-    assert_eq!(
-        quantities["leaves"],
-        "1 26July Active, 1 Directorio Underground and 1 Syndicate Active go to Available."
-    );
+    // The result is the authority's ON COMMIT list (#362): each returned group is an
+    // item, then what stays is a rule note.
+    let items: Vec<String> = quantities["on_commit"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i.as_str().unwrap().to_owned())
+        .collect();
+    for returned in [
+        "Matanzas: 1 Active 26July Guerrilla returns to Available",
+        "Matanzas: 1 Underground Directorio Guerrilla returns to Available",
+        "Matanzas: 1 Active Syndicate Guerrilla returns to Available",
+    ] {
+        assert!(items.iter().any(|i| i == returned), "{returned}: {items:?}");
+    }
     assert_eq!(
         quantities["stays"],
         "1 of each stays here. It stays Uncontrolled."
     );
-    // The three returned groups are wider than the text area and wrap (#335), and the
-    // drawn lines read as the sentence. What stays draws on one line; it and the
-    // buttons move down below the returned groups, and the card stays inside the
+    // Each item draws on its measured lines, which read as the item; the note follows
+    // the list on one line, and Remove follows the note; the card stays inside the
     // clear area.
-    let drawn = drawn_lines(&full, "twelve-leaves");
-    assert!(drawn.len() > 1, "{drawn:?}");
-    let read: Vec<&str> = drawn.iter().flat_map(|l| l.split_whitespace()).collect();
-    let said = quantities["leaves"].as_str().unwrap();
-    assert_eq!(read, said.split_whitespace().collect::<Vec<_>>());
+    for (n, item) in items.iter().enumerate() {
+        let drawn = drawn_lines(&full, &format!("popover-result:on-commit:{n}"));
+        let read: Vec<&str> = drawn.iter().flat_map(|l| l.split_whitespace()).collect();
+        assert_eq!(read, item.split_whitespace().collect::<Vec<_>>());
+    }
     assert_eq!(
-        drawn_lines(&full, "twelve-stays"),
+        drawn_lines(&full, "popover-note:0"),
         ["1 of each stays here. It stays Uncontrolled."]
     );
-    let leaves = part(&full, "twelve-leaves");
-    let stays = part(&full, "twelve-stays");
+    let last = part(
+        &full,
+        &format!("popover-result:on-commit:{}", items.len() - 1),
+    );
+    let stays = part(&full, "popover-note:0");
     let remove = part(&full, "popover-commit");
     assert!(
-        leaves[3] <= stays[1] && stays[3] <= remove[1],
-        "{leaves:?} {stays:?} {remove:?}"
+        last[3] <= stays[1] && stays[3] <= remove[1],
+        "{last:?} {stays:?} {remove:?}"
     );
     let [_, top, _, bottom] = rect(&full["table"]["popover"]["bounds"]);
     assert!(
