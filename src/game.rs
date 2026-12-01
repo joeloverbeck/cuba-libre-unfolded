@@ -40,7 +40,7 @@ pub use pile_facts::{
 };
 pub use played::Played;
 pub use rally::{Rally, RallyAction, RallyResolution};
-pub use results::ResultItem;
+pub use results::{CARD_20_CONSTRUCT_BOX, ResultItem, next_card_item};
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
 

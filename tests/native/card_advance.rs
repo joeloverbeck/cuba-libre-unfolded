@@ -627,11 +627,18 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
             choice_part(&table, "execution-heading")["text"],
             "Syndicate · passed"
         );
-        let result = choice_part(&table, "ended-value:RESULT");
+        // #365: Syndicate's Pass income and box under DONE, its note after.
+        let done = done_items(&table);
         assert_eq!(
-            result["text"],
-            "Syndicate Resources: 15 → 16. Pact Capability inactive."
+            done[..2],
+            ["Syndicate Resources 15 → 16", "Recorded Pass (R 2.3.3)"]
         );
+        assert_eq!(
+            note_words(&table, "ended-note:pact"),
+            "Pact Capability inactive."
+        );
+        let result = choice_part(&table, "resources-record:syndicate");
+        assert_eq!(result["line_kind"], "done-result");
         let [_, top, _, bottom] = rect_of(&result["bounds"]);
         assert!(bottom - top < 40., "{result}");
         if assault && !agent {
@@ -3959,20 +3966,50 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
                 .iter()
                 .any(|part| part["part"] == "seat-strip-title")
         );
-        let manifesto = choice_part(&finished, "ended-value:SIERRA MAESTRA MANIFESTO");
-        let text = manifesto["text"].as_str().unwrap();
-        let positions = ["26July", "Directorio", "Syndicate", "Government"]
-            .map(|faction| text.find(faction).unwrap());
-        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "{text}");
-        let eligibility = choice_part(&finished, "ended-value:ELIGIBILITY FOR CARD 20 · R 2.3.7");
-        let text = eligibility["text"].as_str().unwrap();
-        for line in [
-            "26July · Eligible",
-            "Directorio · Ineligible",
-            "Syndicate · Eligible",
-            "Government · Eligible",
+        // #365: the Manifesto's record (26July's earlier Event) is one rule note per
+        // faction, in the Event's order; card 20's Eligibility is DONE.
+        let manifesto = |view: &Value| -> Vec<(String, String)> {
+            let mut notes: Vec<(f64, String, String)> = view["table"]["choice_parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|p| p["part"].as_str().unwrap().starts_with("manifesto-record:"))
+                .map(|p| {
+                    assert_eq!(p["line_kind"], "rule-note", "{p}");
+                    (
+                        rect_of(&p["bounds"])[1],
+                        p["part"].as_str().unwrap().to_owned(),
+                        p["text"].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect();
+            notes.sort_by(|a, b| a.0.total_cmp(&b.0));
+            notes
+                .into_iter()
+                .map(|(_, part, text)| (part, text))
+                .collect()
+        };
+        let records = manifesto(&finished);
+        assert_eq!(
+            records
+                .iter()
+                .map(|(part, _)| part.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "manifesto-record:26july",
+                "manifesto-record:directorio",
+                "manifesto-record:syndicate",
+                "manifesto-record:government"
+            ]
+        );
+        let done = done_items(&finished);
+        for item in [
+            "Government · Eligible for card 20 · took no Operation or Event",
+            "26July · Eligible for card 20 · the Manifesto keeps its executor Eligible",
+            "Directorio · Ineligible for card 20 · executed Rally",
+            "Syndicate · Eligible for card 20 · took no Operation or Event",
         ] {
-            assert!(text.contains(line), "{text}");
+            assert!(done.iter().any(|d| d == item), "{item}: {done:?}");
         }
         app.capture(&format!("rally-finished-first-{first}"));
         app.quit();
@@ -3980,14 +4017,8 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
         let reopened = app.observe();
         assert_eq!(reopened["observation"], *outcome);
         assert_eq!(recorded_actions(&reopened), recorded);
-        assert_eq!(
-            choice_part(&reopened, "ended-value:SIERRA MAESTRA MANIFESTO")["text"],
-            manifesto["text"]
-        );
-        assert_eq!(
-            choice_part(&reopened, "ended-value:ELIGIBILITY FOR CARD 20 · R 2.3.7")["text"],
-            eligibility["text"]
-        );
+        assert_eq!(manifesto(&reopened), records);
+        assert_eq!(done_items(&reopened), done);
         app.quit();
     }
 
