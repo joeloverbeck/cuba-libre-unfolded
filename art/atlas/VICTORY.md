@@ -22,6 +22,12 @@ Only icon and official signed margin are persistent victory information. One hov
 
 VectorCraft CLI0.24.1 authored/exported these files. Existing Lato and DejaVu Serif typography and provenance are retained. Native sources reopen without missing links; exports and enlarged transparent aperture were inspected. This is component evidence, not a claim of working native interaction, final layout fit or owner acceptance of the new implementation.
 
+## The tag and an open popover
+
+A space or piece popover wins over the score tooltip (owner decision on #353, 2026-12-01), extending the owner's clash rule (#58, [HIGHLIGHTS.md](HIGHLIGHTS.md#the-space-popover)) to the standings. While a popover is open, hovering a faction's emblem or margin opens no tag and leaves the popover as it is. Once the popover closes, the tag opens on hover after the usual dwell. A popover that opens while the tag is shown, for example by Enter on a focused space, closes the tag.
+
+The tag draws its plate, its rules and its text on one global layer, above the popover's, so no other tag, popover or panel can draw between them (#354). The hover cue on the standing stays beneath the emblem, outside that layer. The top display's tags, the space status tag, the card tag and the briefing tag follow the same rule; the eligibility tag, the pile tag and the popovers already did. The development seat reports each open surface's layers as `table.layers` ([seat.md](../../docs/agents/seat.md#what-the-table-reports)).
+
 ## Inline text emblems
 
 #60 reuses the four `atlas-victory-icon-*.png` exports inside running text without a new design round, as #58 allows. They are drawn 0.9× the type size and sit on the line's baseline. `victory.sha256` already requires these exports, so a missing or changed emblem refuses at launch. No separate text-height export exists.

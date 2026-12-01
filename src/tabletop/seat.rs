@@ -394,6 +394,7 @@ impl SeatGame for Table {
             .map(|(text, node, at)| json!({"text":text.0,"bounds":logical_bounds(node, at)}))
             .collect::<Vec<_>>();
         let top = world.query::<&top::Shown>().iter(world).next().cloned();
+        let layers = layers::observe(world);
         let map_targets = world.resource::<highlights::Targeting>().targets.clone();
         let mut highlights = world
             .query::<(&highlights::Decal, &Visibility)>()
@@ -567,6 +568,8 @@ impl SeatGame for Table {
         // #174: the notice slip as drawn, and Save · quit's plate.
         table["slip"] = slip;
         table["save_quit"] = save_quit;
+        // #354: the layers each open hover tag and popover draws its plate and text on.
+        table["layers"] = layers;
         table["twelve_callouts"] = callouts;
         // #346: Profit mode's reasons beside the open-Casino spaces it cannot use.
         table["profit_callouts"] = profit_callouts;
