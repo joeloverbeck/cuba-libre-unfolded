@@ -1380,7 +1380,9 @@ pub(super) fn words(
         font_size: size.into(),
         ..default()
     };
-    let segments = emblems::segments(text, naming, red);
+    // Bevy breaks the line by its drawn width in the card; it splits no citation and
+    // leaves no word alone on the last line (#356).
+    let segments = emblems::segments(&super::lettering::bound(text), naming, red);
     let (first, rest) = match segments.split_first() {
         Some((emblems::Segment::Words(words), rest)) => (words.clone(), rest),
         _ => (String::new(), &segments[..]),
@@ -2500,11 +2502,15 @@ pub(super) fn observe(world: &mut World) -> Option<serde_json::Value> {
         _ => None,
     };
     // The named parts, for the comparison with `atlas-popover.layout.json`, with the
-    // text a part draws, its lines as drawn.
+    // text a part draws, its lines as drawn. The no-break spaces `words` draws read
+    // as the spaces they stand for.
     let mut parts: Vec<(String, [f32; 4], Option<String>)> = world
         .query::<(&Part, &ComputedNode, &UiGlobalTransform, Option<&Text>)>()
         .iter(world)
-        .map(|(part, node, at, text)| (part.0.clone(), bounds(node, at), text.map(|t| t.0.clone())))
+        .map(|(part, node, at, text)| {
+            let text = text.map(|t| t.0.replace('\u{a0}', " "));
+            (part.0.clone(), bounds(node, at), text)
+        })
         .collect();
     parts.sort_by(|a, b| a.0.cmp(&b.0).then(a.1[1].total_cmp(&b.1[1])));
     let parts: Vec<_> = parts

@@ -12,6 +12,10 @@
 //! (`TextLayout::no_wrap`): `swash` and Bevy shape a full line within a unit or two of
 //! each other, so a node of the column's width could otherwise break a measured
 //! line once more and leave a word alone on a line.
+//!
+//! A text whose width is not known before layout, such as a popover's line in its
+//! flex card, is left to Bevy to break by drawn width, with no-break spaces drawn
+//! where the same two rules hold ([`bound`]).
 use super::emblems::{self, Naming, Segment};
 use std::ops::Range;
 use unfolded_lettering::{Setting, broken};
@@ -122,12 +126,8 @@ fn words(text: &str) -> Vec<String> {
     // The last word is a citation whose list may go on after a comma.
     let mut citing = false;
     for word in text.split(' ').filter(|word| !word.is_empty()) {
-        let section = word.starts_with(|c: char| c.is_ascii_digit());
         match words.last_mut() {
-            Some(last)
-                if section
-                    && (last.trim_start_matches('(') == "R" || citing && last.ends_with(',')) =>
-            {
+            Some(last) if cites(last, word, citing) => {
                 last.push(' ');
                 last.push_str(word);
                 citing = true;
@@ -139,6 +139,39 @@ fn words(text: &str) -> Vec<String> {
         }
     }
     words
+}
+
+/// Whether the space between `previous` and `next` lies inside a rule citation: after
+/// its "R", or after a comma in its list of sections while `citing`.
+fn cites(previous: &str, next: &str, citing: bool) -> bool {
+    next.starts_with(|c: char| c.is_ascii_digit())
+        && (previous.trim_start_matches('(') == "R" || citing && previous.ends_with(','))
+}
+
+/// `text` for Bevy to break by drawn width, with a no-break space (U+00A0) inside
+/// each rule citation and between each paragraph's last two words, so that Bevy
+/// splits no citation and leaves no word alone on a last line. Only the drawn
+/// spans take it; the words a seat reads keep their spaces.
+pub(super) fn bound(text: &str) -> String {
+    let paragraphs = text.split('\n').map(|paragraph| {
+        let parts: Vec<&str> = paragraph.split(' ').collect();
+        let last = parts.iter().rposition(|part| !part.is_empty());
+        let mut out = String::from(parts[0]);
+        let mut citing = false;
+        for (i, part) in parts.iter().enumerate().skip(1) {
+            let previous = parts[i - 1];
+            let between = !previous.is_empty() && !part.is_empty();
+            citing = between && cites(previous, part, citing);
+            out.push(if citing || between && Some(i) == last {
+                '\u{a0}'
+            } else {
+                ' '
+            });
+            out.push_str(part);
+        }
+        out
+    });
+    paragraphs.collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]
@@ -238,6 +271,19 @@ mod tests {
             column(both).lines(text, &[false; 4]),
             ["Government- or Syndicate-controlled", "City or Province"]
         );
+    }
+
+    /// Text Bevy breaks keeps its citations whole and two words on its last line;
+    /// runs of spaces and newlines stay as they are.
+    #[test]
+    fn bound_text_glues_citations_and_the_last_two_words() {
+        assert_eq!(
+            bound("Control stays (R 1.4.4, 1.7). Then 4, 5 here"),
+            "Control stays (R\u{a0}1.4.4,\u{a0}1.7). Then 4, 5\u{a0}here"
+        );
+        // A run of spaces is a deliberate gap: it stays a place to break.
+        assert_eq!(bound("4 here  ·  Tied\nOne"), "4 here  ·  Tied\nOne");
+        assert_eq!(bound(""), "");
     }
 
     /// A citation's "R" and its section numbers stay on one line.
