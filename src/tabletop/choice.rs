@@ -3901,6 +3901,49 @@ mod tests {
         );
     }
 
+    /// The briefing's ON COMMIT constants are the layout record's: the frame
+    /// "Briefing · Profit Close, ON COMMIT (#358)", translated to the tag's place.
+    #[test]
+    fn the_briefing_list_constants_are_the_layout_record_s() {
+        let record: serde_json::Value = serde_json::from_str(include_str!(
+            "../../art/atlas/atlas-action-choice.layout.json"
+        ))
+        .unwrap();
+        let tag = &record["profit_briefing"];
+        let at = |group: &str, part: &str| -> [f32; 4] {
+            let r = tag[group][part]
+                .as_array()
+                .unwrap_or_else(|| panic!("{group} {part}"));
+            std::array::from_fn(|i| r[i].as_f64().unwrap() as f32)
+        };
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.05, "{a} is not {b}");
+        let left = fig::PANEL[0] - fig::TAG_GAP - fig::TAG_W + fig::PAD[3];
+        let [x, label, ..] = at("text", "briefing-results-label:on-commit");
+        near(x, left);
+        let first = label + fig::ENTRY_VALUE_TOP;
+        let pitch = tag["item_line"].as_f64().unwrap() as f32;
+        near(pitch, fig::VALUE_LINE);
+        let [mx, my, mw, mh] = fig::TAG_COMMIT_MARK;
+        let [tx, tw] = fig::TAG_COMMIT_TEXT;
+        for n in 1..=6 {
+            let item = first + pitch * (n - 1) as f32;
+            let [x, y, w, _] = at("text", &format!("briefing-result:{n}"));
+            near(x, left + tx);
+            near(y, item);
+            near(w, tw);
+            let [x, y, w, h] = at("parts", &format!("briefing-results-mark:{n}"));
+            near(x, left + mx);
+            near(y, item + my);
+            near(w, mw);
+            near(h, mh);
+        }
+        let [x, y, w, h] = at("parts", "briefing-results-rule:on-commit");
+        near(x, left);
+        near(y, first);
+        near(w, fig::LIST_RULE_W);
+        near(h, 6. * pitch);
+    }
+
     /// The Profit-mode constants are the layout record's: the frame "AC-B panel ·
     /// Profit mode, ON COMMIT (#358)".
     #[test]

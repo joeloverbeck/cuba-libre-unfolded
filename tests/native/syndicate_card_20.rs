@@ -564,6 +564,222 @@ fn native_construct_lists_paid_spaces_under_done() {
     app.capture("construct-done");
 }
 
+/// Compares the parts of `view` with the layout record's `section` at 3840×2160,
+/// within 2 px: images on all four edges, stretched plates on left, top and right,
+/// text on left and top, right-aligned text on top and right. Returns the measured
+/// bounds for the evidence file.
+fn matches_layout(view: &Value, section: &str) -> Vec<Value> {
+    let layout: Value = serde_json::from_str(include_str!(
+        "../../art/atlas/atlas-action-choice.layout.json"
+    ))
+    .unwrap();
+    let ratio = 3840. / layout["frame"][0].as_f64().unwrap();
+    let mut measured = vec![];
+    for (group, edges) in [
+        ("parts", &[0, 1, 2, 3][..]),
+        ("stretched", &[0, 1, 2][..]),
+        ("text", &[0, 1][..]),
+        ("right_text", &[1, 2][..]),
+    ] {
+        let Some(parts) = layout[section][group].as_object() else {
+            continue;
+        };
+        for (name, r) in parts {
+            let r: Vec<f64> = r
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap() * ratio)
+                .collect();
+            let expected = [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+            let native = rect_of(&choice_part(view, name)["bounds"]);
+            measured.push(json!({"part": name, "native": native, "layout": expected}));
+            for &edge in edges {
+                assert!(
+                    (native[edge] - expected[edge]).abs() <= 2.,
+                    "{section} {name} edge {edge}: native {native:?} differs from layout {expected:?} by more than 2 px"
+                );
+            }
+        }
+    }
+    measured
+}
+
+/// The runs of `faction`'s colour down the middle of a rule at `bounds` in the
+/// capture `name`: one for a solid rule, one per dash for a dashed one.
+fn rule_runs(app: &Native, name: &str, bounds: [f64; 4], faction: [u8; 3]) -> usize {
+    let capture = image::open(app.root.join(format!("{name}.png")))
+        .unwrap()
+        .to_rgba8();
+    let x = ((bounds[0] + bounds[2]) / 2.) as u32;
+    let near = |p: &image::Rgba<u8>| (0..3).all(|i| p[i].abs_diff(faction[i]) <= 12);
+    let mut runs = 0;
+    let mut inside = false;
+    for y in bounds[1].ceil() as u32..bounds[3].floor() as u32 {
+        let now = near(capture.get_pixel(x, y));
+        runs += usize::from(now && !inside);
+        inside = now;
+    }
+    runs
+}
+
+/// #358, D · Ruled headings in Profit mode and its briefings, at the #349
+/// photographs' position (played: the Havana tie, The Twelve's return, then Santiago
+/// de Cuba and Pinar del Río paid in Construct with Profit). With Havana's Syndicate
+/// Guerrilla selected on the Place Cash side, the panel shows the instruction, DONE
+/// with the two paid spaces, ON COMMIT with "Syndicate holds 1 Cash in Havana" and
+/// "Cash Available 4 → 3" beside a dashed rule in Syndicate's colour, the rule note,
+/// then the rows 16 reference px below. Both commit briefings, Profit · Place 1 Cash
+/// and Profit · Close 3 Casinos (+9), list each effect under ON COMMIT. Panel and the
+/// Close briefing match the frames of `atlas-action-choice.figcraft` within 2 px.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; Profit's ON COMMIT lists at 4K"]
+fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
+    const SYNDICATE_RGB: [u8; 3] = [65, 117, 87];
+    let mut app = super::available_forces::unlaunched("profit-on-commit-", "issue-358");
+    reach_syndicate_decision(&app.save);
+    app.launch_size("3840x2160");
+    choose_row(&mut app, "syndicate:construct-profit");
+    for space in ["santiago", "pinar-del-rio"] {
+        let at = app.revision();
+        app.activate(&format!("space:{space}"), at);
+        app.activate("popover:commit", at);
+    }
+    choose_row(&mut app, "profit");
+    let at = app.revision();
+    app.activate("space:havana", at);
+    app.activate("popover:row:profit:place:havana:syndicate:underground", at);
+    app.activate("popover:commit", at);
+    let panel = app.settle();
+    assert_eq!(panel["observation"]["resources"][3], 6);
+
+    // The seat: each line's kind, and DONE then ON COMMIT with the authority's items.
+    let done = [
+        "Santiago de Cuba · paid 5 Resources · placed 1 closed Casino",
+        "Pinar del Río · paid 5 Resources · placed 1 closed Casino",
+    ];
+    let place = ["Syndicate holds 1 Cash in Havana", "Cash Available 4 → 3"];
+    assert_eq!(
+        panel["table"]["result_lists"],
+        json!([
+            {"part": "results-label:done", "kind": "done-result", "heading": "DONE", "items": done},
+            {"part": "results-label:on-commit", "kind": "on-commit-result", "heading": "ON COMMIT", "items": place},
+        ])
+    );
+    for (name, kind) in [
+        ("profit-map-line", "instruction"),
+        ("construct-record:santiago", "done-result"),
+        ("profit-outcome:1", "on-commit-result"),
+        ("profit-outcome:2", "on-commit-result"),
+        ("profit-sides", "rule-note"),
+    ] {
+        assert_eq!(choice_part(&panel, name)["line_kind"], kind, "{name}");
+    }
+    assert_eq!(
+        choice_part(&panel, "profit-sides")["text"]
+            .as_str()
+            .unwrap()
+            .replace('\n', " "),
+        "Profit takes one side or the other, not both (R 4.5.1). Construct resumes when Profit is done."
+    );
+    let mut measured = matches_layout(&panel, "profit");
+    let part = |view: &Value, name: &str| rect_of(&choice_part(view, name)["bounds"]);
+    let gap = part(&panel, "option:profit:side:place")[1] - part(&panel, "profit-sides")[3];
+    assert!((gap - 16. * 2.7 * 0.625).abs() <= 2., "gap {gap} px");
+    app.capture("profit-on-commit-panel");
+    // The rules in Syndicate's colour: DONE's solid, ON COMMIT's one run per dash.
+    let solid = rule_runs(
+        &app,
+        "profit-on-commit-panel",
+        part(&panel, "results-rule:done"),
+        SYNDICATE_RGB,
+    );
+    assert_eq!(solid, 1);
+    let dashes = rule_runs(
+        &app,
+        "profit-on-commit-panel",
+        part(&panel, "results-rule:on-commit"),
+        SYNDICATE_RGB,
+    );
+    // 98 frame units of a 18.9-unit period: five dashes and a part of a sixth.
+    assert!((5..=6).contains(&dashes), "{dashes} dashes");
+
+    // The Place commit's briefing, pinned: its effects and then that Profit is used.
+    let used = "Profit is then used for this action (R 4.1, 4.5.1)";
+    let at = app.revision();
+    app.activate("option:profit:commit", at);
+    let pinned = app.observe();
+    let briefing = |view: &Value| -> Vec<String> {
+        view["table"]["result_lists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["part"] == "briefing-results-label:on-commit")
+            .unwrap_or_else(|| panic!("{}", view["table"]["result_lists"]))["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(briefing(&pinned), [place[0], place[1], used]);
+    assert_eq!(
+        choice_part(&pinned, "briefing-results-label:on-commit")["text"],
+        "ON COMMIT"
+    );
+    assert_eq!(
+        choice_part(&pinned, "briefing-result:1")["line_kind"],
+        "on-commit-result"
+    );
+    app.capture("profit-place-briefing");
+
+    // The Close side with La Habana's, Pinar del Río's and Havana's Casinos.
+    choose_row(&mut app, "profit:side:close");
+    for space in ["la-habana", "pinar-del-rio", "havana"] {
+        let at = app.revision();
+        app.activate(&format!("profit-tag:profit:close:{space}:casino:1"), at);
+        app.settle();
+    }
+    let at = app.revision();
+    app.activate("option:profit:commit", at);
+    let close = app.observe();
+    let items = [
+        "Syndicate Resources 6 → 15",
+        "Open Casinos 3 → 0",
+        "Pinar del Río: Syndicate Control → none",
+        "La Habana: Syndicate Control → none",
+        "Syndicate margin -24 → -15",
+        used,
+    ];
+    assert_eq!(briefing(&close), items);
+    assert_eq!(
+        close["table"]["briefing"]["title"],
+        "Profit · Close 3 Casinos (+9)"
+    );
+    for n in 1..=6 {
+        let text = choice_part(&close, &format!("briefing-result:{n}"))["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(!text.contains(".."), "{text}");
+    }
+    measured.extend(matches_layout(&close, "profit_briefing"));
+    app.capture("profit-close-briefing");
+    let dashes = rule_runs(
+        &app,
+        "profit-close-briefing",
+        part(&close, "briefing-results-rule:on-commit"),
+        SYNDICATE_RGB,
+    );
+    // 324 frame units: seventeen periods and a part of an eighteenth.
+    assert!((17..=18).contains(&dashes), "{dashes} dashes");
+    fs::write(
+        app.root.join("profit-on-commit-bounds.json"),
+        serde_json::to_vec_pretty(&measured).unwrap(),
+    )
+    .unwrap();
+}
+
 /// Construct with Profit (#346), from Syndicate's played card 20 decision: Las Villas
 /// is paid (16 → 11), then B+ Profit mode places Syndicate's Cash under its Guerrilla
 /// in Havana, the only space where it can. Pointer and keyboard reach the same space,
@@ -678,9 +894,14 @@ fn native_construct_with_profit_places_cash_in_havana() {
         selected["observation"]["profit"]["placements"][0]["faction"],
         "Syndicate"
     );
+    // The outcome is one ON COMMIT item per effect (#358).
     assert_eq!(
-        choice_part(&selected, "profit-outcome")["text"],
-        "Syndicate holds 1 Cash in Havana. Cash Available 4 → 3."
+        choice_part(&selected, "profit-outcome:1")["text"],
+        "Syndicate holds 1 Cash in Havana"
+    );
+    assert_eq!(
+        choice_part(&selected, "profit-outcome:2")["text"],
+        "Cash Available 4 → 3"
     );
     assert_eq!(selected["observation"]["cash_available"], 4);
     app.capture("profit-selected");
@@ -969,14 +1190,20 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
         choice_part(&selected, &format!("option:{LA_HABANA}-label"))["text"],
         "La Habana · close the Casino · +3 ×"
     );
-    assert_eq!(
-        // The record wraps at its width; its words are the authority's outcome.
-        choice_part(&selected, "profit-outcome")["text"]
-            .as_str()
-            .unwrap()
-            .replace('\n', " "),
-        "Syndicate Resources 11 → 14 · open Casinos 3 → 2 · La Habana: Syndicate Control → none · Syndicate margin -19 → -16."
-    );
+    // One ON COMMIT item per effect, in the authority's words (#358).
+    for (n, item) in [
+        "Syndicate Resources 11 → 14",
+        "Open Casinos 3 → 2",
+        "La Habana: Syndicate Control → none",
+        "Syndicate margin -19 → -16",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let part = choice_part(&selected, &format!("profit-outcome:{}", n + 1));
+        assert_eq!(part["text"], item);
+        assert_eq!(part["line_kind"], "on-commit-result");
+    }
     assert_eq!(
         choice_part(&selected, "profit-sides")["text"]
             .as_str()
