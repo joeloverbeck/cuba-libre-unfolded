@@ -28,25 +28,6 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
     actions.sort_by_key(|choice| choice.casino_closure().is_none());
 
     let pivot = actions.iter().find_map(|choice| choice.preview.as_ref());
-    let both = actions.len() == 2 && actions.iter().all(|choice| choice.supported);
-    // What a commit does is the authority's ON COMMIT list (foundation 2, spec #353).
-    // The items both offered commits do, a change of Control and the standings, are
-    // listed once above the two actions; each action lists the rest.
-    let items = |choice: &Choice| -> Vec<String> {
-        choice.preview.as_ref().map_or(vec![], |p| {
-            p.on_commit.iter().map(|item| item.text.clone()).collect()
-        })
-    };
-    let shared_items: Vec<String> = match actions.as_slice() {
-        [close, returned] if both => {
-            let other = items(returned);
-            items(close)
-                .into_iter()
-                .filter(|item| other.contains(item))
-                .collect()
-        }
-        _ => vec![],
-    };
     // What stays as it is is a rule note: Control, and the open Casinos.
     let steady: Vec<Line> = pivot.map_or(vec![], |preview| {
         let mut notes = vec![];
@@ -94,11 +75,7 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
         _ => None,
     };
 
-    let mut shared: Vec<Line> = shared_items
-        .iter()
-        .map(|item| (LineKind::OnCommitResult, item.clone()))
-        .chain(steady)
-        .collect();
+    let mut shared: Vec<Line> = steady;
     if let Some(reason) = same_refusal {
         shared = vec![note(reason)];
     }
@@ -119,12 +96,10 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
     }];
     for action in actions.iter().copied() {
         let close = action.casino_closure().is_some();
-        // The action's own items, then its notes.
-        let mut lines: Vec<Line> = items(action)
-            .into_iter()
-            .filter(|item| !shared_items.contains(item))
-            .map(|item| (LineKind::OnCommitResult, item))
-            .collect();
+        // The action's items, then its notes. What the commit does is the authority's ON COMMIT list (foundation 2, spec
+        // #353), whole: one commit's list is never split or merged with the other's
+        // (the final review's S2), so a change both make is listed under both.
+        let mut lines: Vec<Line> = on_commit(action).collect();
         if let Some(change) = action.preview.as_ref().and_then(|p| p.management.as_ref()) {
             let [_, after] = change.casinos_available;
             let closed = if quantity == 1 {

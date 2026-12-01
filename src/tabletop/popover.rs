@@ -24,7 +24,7 @@
 //! Atlas status components. Wording is presentation; every fact and number is the
 //! authority's own preview, reason or remedy.
 use super::palette::{INK, PAPER, PRIMARY, QUIET, RULE};
-use super::results::{self, LineKind};
+use super::results::{self, LineKind, OnCommit};
 use super::*;
 use crate::{
     Choice, KIDNAP_SPACE, Observation,
@@ -483,13 +483,10 @@ fn note(words: impl Into<String>) -> Line {
     (LineKind::RuleNote, words.into())
 }
 
-/// The authority's ON COMMIT list for a commit (`Preview::on_commit`): its computed
+/// The authority's ON COMMIT list for an offered commit ([`OnCommit`]): its computed
 /// changes, then what it commits besides them.
-fn on_commit(preview: &crate::Preview) -> impl Iterator<Item = Line> + '_ {
-    preview
-        .on_commit
-        .iter()
-        .map(|item| (LineKind::OnCommitResult, item.text.clone()))
+fn on_commit(choice: &Choice) -> impl Iterator<Item = Line> + '_ {
+    OnCommit::of(choice).lines()
 }
 
 /// Puts a row's lines in D's order (spec #353, "Placement"): the instruction, then
@@ -499,7 +496,7 @@ fn placed(mut lines: Vec<Line>) -> Vec<Line> {
     lines.sort_by_key(|(kind, _)| match kind {
         LineKind::Instruction => 0,
         LineKind::DoneResult => 1,
-        LineKind::OnCommitResult => 2,
+        LineKind::OnCommitResult(_) => 2,
         LineKind::RuleNote => 3,
     });
     lines
@@ -510,8 +507,8 @@ fn placed(mut lines: Vec<Line>) -> Vec<Line> {
 /// standings that change), then its rule notes: the capacity arithmetic, whom the plan
 /// can affect, that a plan removing nothing affects no piece, and whether another space
 /// could still be paid.
-fn assault_lines(preview: &crate::Preview) -> Vec<Line> {
-    let mut lines: Vec<Line> = on_commit(preview).collect();
+fn assault_lines(choice: &Choice, preview: &crate::Preview) -> Vec<Line> {
+    let mut lines: Vec<Line> = on_commit(choice).collect();
     if let Some(assault) = &preview.assault {
         lines.push(note(assault.arithmetic.clone()));
         lines.push(note(assault.affects.clone()));
@@ -533,9 +530,9 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
         return vec![note(choice.explanation.clone())];
     };
     if assault(view) {
-        return assault_lines(preview);
+        return assault_lines(choice, preview);
     }
-    let mut lines: Vec<Line> = on_commit(preview).collect();
+    let mut lines: Vec<Line> = on_commit(choice).collect();
     if let Some(stakes) = &preview.kidnap {
         // The requirement, as the authority states it, then the stakes.
         if let Some((requirement, _)) = choice.explanation.split_once(". ") {
@@ -573,6 +570,12 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
         lines.push(note("R 3.3.4"));
     }
     placed(lines)
+}
+
+/// The Twelve popover's selection that draws `choice`'s row, for tests.
+#[cfg(test)]
+pub(super) fn twelve_selected(view: &Observation, choice: &Choice) -> Option<String> {
+    the_twelve::selected_for(view, choice)
 }
 
 /// What a space's popover shows, or `None` when no action is offered there.
@@ -935,7 +938,7 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
             .find(|s| s.id == id)
             .map_or(id.to_owned(), |s| s.name.clone())
     };
-    let mut lines: Vec<Line> = on_commit(preview).collect();
+    let mut lines: Vec<Line> = on_commit(choice).collect();
     let space = choice.removal().map(|(s, ..)| s).unwrap_or_default();
     if preview.control.is_empty() {
         lines.push(note(format!(
@@ -2797,7 +2800,7 @@ mod tests {
         let rank = |k: &LineKind| match k {
             LineKind::Instruction => 0,
             LineKind::DoneResult => 1,
-            LineKind::OnCommitResult => 2,
+            LineKind::OnCommitResult(_) => 2,
             LineKind::RuleNote => 3,
         };
         assert!(
@@ -2807,10 +2810,10 @@ mod tests {
         );
         for (kind, words) in &row.lines {
             assert!(!words.contains(".."), "{words}");
-            if *kind == LineKind::OnCommitResult {
+            if *kind == LineKind::ON_COMMIT {
                 assert!(!words.contains(" · "), "{words}");
             }
-            if matches!(kind, LineKind::DoneResult | LineKind::OnCommitResult) {
+            if matches!(kind, LineKind::DoneResult | LineKind::OnCommitResult(_)) {
                 assert!(!words.ends_with('.'), "{words}");
                 assert!(
                     words.starts_with(char::is_uppercase) || words.starts_with(char::is_numeric),
@@ -2835,7 +2838,7 @@ mod tests {
         // Opening Kidnap rolls nothing, so it changes no game state: its stakes and
         // requirement are rule notes, with no ON COMMIT list (spec #353).
         assert_placed(kidnap);
-        assert!(of(kidnap, LineKind::OnCommitResult).is_empty());
+        assert!(of(kidnap, LineKind::ON_COMMIT).is_empty());
         let lines = of(kidnap, LineKind::RuleNote).join(" ");
         for fact in [
             "2 Underground Guerrillas vs 1 Police; must outnumber.",
@@ -2874,7 +2877,7 @@ mod tests {
         // rule reference.
         assert_placed(row);
         assert_eq!(
-            of(row, LineKind::OnCommitResult),
+            of(row, LineKind::ON_COMMIT),
             [
                 "26July Resources 1 → 0",
                 "Santiago de Cuba: 1 26July Guerrilla Underground → Active",
@@ -2983,7 +2986,7 @@ mod tests {
         assert_eq!(row.button.as_deref(), Some("Remove 1 Guerrilla"));
         assert_placed(row);
         assert_eq!(
-            of(row, LineKind::OnCommitResult),
+            of(row, LineKind::ON_COMMIT),
             ["Santiago de Cuba: 1 Underground 26July Guerrilla returns to Available"]
         );
         let notes = of(row, LineKind::RuleNote).join(" ");
@@ -3004,7 +3007,7 @@ mod tests {
         );
         assert_eq!(two.rows[0].button.as_deref(), Some("Remove 2 Guerrillas"));
         assert_eq!(
-            of(&two.rows[0], LineKind::OnCommitResult),
+            of(&two.rows[0], LineKind::ON_COMMIT),
             ["Santiago de Cuba: 2 Underground 26July Guerrillas return to Available"]
         );
         // A quantity past the bound shows the most allowed.
@@ -3058,7 +3061,7 @@ mod tests {
         assert_eq!(card.rows[0].button.as_deref(), Some("Remove the Base"));
         assert_placed(&card.rows[0]);
         assert_eq!(
-            of(&card.rows[0], LineKind::OnCommitResult),
+            of(&card.rows[0], LineKind::ON_COMMIT),
             [
                 "Sierra Maestra: 1 26July Base returns to Available",
                 "Sierra Maestra: 26July Control → none",
@@ -3132,7 +3135,7 @@ mod tests {
         assert_eq!(chosen.button.as_deref(), Some("Pay 2 · Assault in Havana"));
         assert_placed(chosen);
         assert_eq!(
-            of(chosen, LineKind::OnCommitResult),
+            of(chosen, LineKind::ON_COMMIT),
             [
                 "Government Resources 5 → 3",
                 "Havana: 1 Syndicate Casino open → closed",
@@ -3158,7 +3161,7 @@ mod tests {
         );
         assert_placed(nothing);
         assert_eq!(
-            of(nothing, LineKind::OnCommitResult),
+            of(nothing, LineKind::ON_COMMIT),
             ["Government Resources 5 → 3"]
         );
         let notes = of(nothing, LineKind::RuleNote).join(" ");
@@ -3217,10 +3220,7 @@ mod tests {
             Some("Pay 2 · Assault removes nothing")
         );
         assert_placed(row);
-        assert_eq!(
-            of(row, LineKind::OnCommitResult),
-            ["Government Resources 5 → 3"]
-        );
+        assert_eq!(of(row, LineKind::ON_COMMIT), ["Government Resources 5 → 3"]);
         let lines = of(row, LineKind::RuleNote).join(" ");
         for fact in [
             "0 Troops = 0 in Grassland. 0 Police do not count (R 3.2.4).",
@@ -3299,7 +3299,7 @@ mod tests {
         assert_eq!(row.button.as_deref(), Some("Pay 5 · Place 1 closed Casino"));
         assert_placed(row);
         assert_eq!(
-            of(row, LineKind::OnCommitResult),
+            of(row, LineKind::ON_COMMIT),
             [
                 "Syndicate Resources 16 → 11".to_owned(),
                 "La Habana: 1 closed Syndicate Casino placed".to_owned(),

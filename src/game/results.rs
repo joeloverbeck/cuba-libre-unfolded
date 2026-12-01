@@ -86,6 +86,21 @@ pub fn next_card_item(faction: Faction, eligible: bool, card: u8) -> ResultItem 
     ResultItem::new(format!("{} {becomes} for card {card}", faction.name()))
 }
 
+impl StandingChange {
+    /// A standing and its margin that changed, as one item: "Syndicate 3 → 3 (margin
+    /// -15 → -14)" (R 7.2).
+    pub fn item(&self) -> ResultItem {
+        ResultItem::new(format!(
+            "{} {} → {} (margin {} → {})",
+            self.faction.name(),
+            self.score_from,
+            self.score_to,
+            self.margin_from,
+            self.margin_to
+        ))
+    }
+}
+
 impl Flip {
     /// Pieces that changed face in `space_name`, as one item, worded as the space
     /// popovers word them (#362): "Havana: 2 26July Guerrillas Underground → Active".
@@ -125,7 +140,8 @@ impl Game {
     /// authority's words (spec #353), one effect per item. Profit's commit lists its
     /// selection's outcome and that Profit is then used. Every other step lists its
     /// computed changes (`Game::preview_items`), the box recorded, the Eligibility the
-    /// commit settles, then End Terror's Ineligibility for 26July (R 2.3.7) and the
+    /// commit settles, the restriction an Event that ends the card records (card 17's
+    /// shaded text), then End Terror's Ineligibility for 26July (R 2.3.7) and the
     /// withdrawal of a pending Transfer request (local policy, #58). The panels, the
     /// briefings, the step tags, the space and piece popovers and the seats all read
     /// this list (`Preview::on_commit`).
@@ -143,10 +159,16 @@ impl Game {
             items.push(record_item(record));
         }
         items.extend(self.eligibility_items(preview, action));
+        if matches!(action, "event:shaded" | "resolve-shaded")
+            && preview.next_card.is_some()
+            && let Some(restriction) = after.eligibility().event_restriction
+        {
+            // Card 17's shaded text: "26July Ineligible through next card" (R 5.1).
+            items.push(restriction.item(self.current_card));
+        }
         if action == "end-terror" {
-            items.push(ResultItem::new(
-                "26July becomes Ineligible after this card (R 2.3.7)",
-            ));
+            // The wording the ended panel's DONE item uses (the final review's W4).
+            items.push(next_card_item(Faction::M26, false, self.current_card + 1));
             if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
                 items.push(ResultItem::new(
                     "The pending Transfer request is withdrawn (local policy, #58)",
@@ -175,7 +197,7 @@ impl Game {
                 .map(|eligible| vec![next_card_item(Faction::M26, eligible, next)])
                 .unwrap_or_default(),
             "syndicate:pass" if self.current_card == 20 => item("Syndicate stays Eligible".into()),
-            "syndicate:pass" | paid_rally::FINISH => card_end,
+            "syndicate:pass" | paid_rally::FINISH | "event:shaded" | "resolve-shaded" => card_end,
             "government:pass" => item("Government stays Eligible for the next card".into()),
             "end-assault" => item(format!("Government becomes Ineligible for card {next}")),
             construct::FINISH if card_end.is_empty() => {
@@ -407,16 +429,7 @@ impl Game {
                 control(c.to)
             )
         }));
-        items.extend(preview.standings.iter().map(|s| {
-            format!(
-                "{} {} → {} (margin {} → {})",
-                s.faction.name(),
-                s.score_from,
-                s.score_to,
-                s.margin_from,
-                s.margin_to
-            )
-        }));
+        items.extend(preview.standings.iter().map(|s| s.item().text));
         let mut items: Vec<ResultItem> = items.into_iter().map(ResultItem::new).collect();
         items.extend(self.holder_return_items(after, action));
         items

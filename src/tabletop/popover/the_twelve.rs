@@ -215,6 +215,29 @@ fn key(quantities: &[u8]) -> String {
     format!("{KEY}{}", parts.join(","))
 }
 
+/// The selection that completes the mix `choice` removes, as the popover keys it: for
+/// a test to draw that choice's row.
+#[cfg(test)]
+pub(super) fn selected_for(view: &Observation, choice: &Choice) -> Option<String> {
+    let (space, mix) = crate::game::the_twelve::mix(choice.action())?;
+    let target = view
+        .the_twelve
+        .as_ref()?
+        .targets
+        .iter()
+        .find(|t| t.space == space)?;
+    let counts: Vec<u8> = target
+        .groups
+        .iter()
+        .map(|g| {
+            mix.iter()
+                .find(|m| m.piece() == g.piece())
+                .map_or(0, |m| m.count)
+        })
+        .collect();
+    Some(key(&counts))
+}
+
 /// The selected quantities, or none of each when the key does not fit these groups.
 fn parse(selected: Option<&str>, groups: &[Group]) -> Vec<u8> {
     let zero = vec![0; groups.len()];
@@ -291,21 +314,15 @@ pub(super) fn content(
             })
         })
         .flatten();
-    let (on_commit, stays) = match choice.and_then(|c| c.preview.as_ref()) {
-        Some(preview) => (
-            preview
-                .on_commit
-                .iter()
-                .map(|item| item.text.clone())
-                .collect(),
-            Some(stays(place, &target.groups, &chosen, preview)),
-        ),
-        None => (vec![], None),
-    };
-    // The row's lines carry the kinds the seat reads (spec #353).
-    let lines = on_commit
-        .iter()
-        .map(|item: &String| (LineKind::OnCommitResult, item.clone()))
+    let previewed = choice.filter(|c| c.preview.is_some());
+    let stays = previewed
+        .and_then(|c| c.preview.as_ref())
+        .map(|preview| stays(place, &target.groups, &chosen, preview));
+    // The row's lines carry the kinds the seat reads (spec #353): the commit's whole
+    // ON COMMIT list ([`OnCommit`]), then what stays.
+    let lines: Vec<Line> = previewed
+        .into_iter()
+        .flat_map(|c| super::on_commit(c))
         .chain(
             stays
                 .iter()
@@ -342,7 +359,7 @@ pub(super) fn content(
             tied_with,
             groups,
             selected: total,
-            on_commit,
+            on_commit: previewed.map_or(vec![], |c| OnCommit::of(c).texts()),
             stays,
         }),
     })
@@ -734,7 +751,12 @@ pub(super) fn draw(
         (Some(stays), true) => {
             // D · Ruled headings (#362): ON COMMIT where design A wrote IF YOU REMOVE,
             // the authority's items beside 26July's dashed rule, then what stays.
-            let kind = LineKind::OnCommitResult;
+            let kind = card.rows[0]
+                .lines
+                .iter()
+                .map(|(kind, _)| *kind)
+                .find(|kind| kind.is_on_commit())
+                .expect("a chosen mix lists its commit's ON COMMIT items");
             let label = l.text(
                 middle,
                 [21., 431. - MIDDLE + extra, 300., 16.],
@@ -965,7 +987,7 @@ mod tests {
         assert!(
             kinds[..kinds.len() - 1]
                 .iter()
-                .all(|k| *k == LineKind::OnCommitResult)
+                .all(|k| *k == LineKind::ON_COMMIT)
         );
     }
 

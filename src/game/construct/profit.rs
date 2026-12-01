@@ -379,10 +379,6 @@ pub struct ProfitView {
     pub holders: Vec<HolderRow>,
     /// In Profit mode on the Close side, each open Casino's and Syndicate Cash's +3 tag.
     pub tags: Vec<CloseTag>,
-    /// In Profit mode, what the selection would do: one effect per item, in the order
-    /// the panel lists them under ON COMMIT (spec #353). Empty while nothing is
-    /// selected, or once Profit is committed.
-    pub outcome: Vec<ResultItem>,
     /// In Profit mode with nothing selected, what the selection is to hold:
     /// "Selected: none yet. Each open Casino or Syndicate Cash is +3 (R 4.5.1)."
     pub unselected: Option<String>,
@@ -700,12 +696,13 @@ impl Game {
         } else {
             vec![]
         };
-        let (outcome, unselected) = match state {
+        // What the selection would do is the Profit commit's ON COMMIT list
+        // (`Preview::on_commit`), the one list the panel draws (the final review's S2).
+        let unselected = match state {
             ProfitState::Selecting(selection) if selection.is_empty() => {
-                (vec![], Some(unselected(selection.side()).to_owned()))
+                Some(unselected(selection.side()).to_owned())
             }
-            ProfitState::Selecting(selection) => (self.selection_items(selection), None),
-            _ => (vec![], None),
+            _ => None,
         };
         let record = match state {
             ProfitState::Committed(selection) => self.selection_sentences(selection),
@@ -740,7 +737,6 @@ impl Game {
             close_up_to: self.close_gain(self.closable().len()),
             holders,
             tags,
-            outcome,
             unselected,
             record,
             done,
@@ -1547,8 +1543,12 @@ mod tests {
             .collect();
         assert_eq!(chosen, ["profit:place:havana:syndicate:underground"]);
         assert_eq!(
-            texts(&view.outcome),
-            ["Syndicate holds 1 Cash in Havana", "Cash Available 4 → 3"]
+            texts(&commit_items(&game)),
+            [
+                "Syndicate holds 1 Cash in Havana",
+                "Cash Available 4 → 3",
+                USED
+            ]
         );
         assert_eq!(view.unselected, None);
         let commit = game
@@ -1712,7 +1712,7 @@ mod tests {
                 "Profit · La Habana: 1 Cash under Government's Police, Government owns it",
             ]
         );
-        assert!(view.outcome.is_empty());
+        assert!(commit_items(&game).is_empty());
         assert_eq!(
             held(&game),
             [
@@ -1739,14 +1739,13 @@ mod tests {
         assert_eq!(syndicate(&game), 6);
         ok(&mut game, USE);
         let view = game.observe().profit.unwrap();
-        assert!(view.outcome.is_empty());
+        assert!(commit_items(&game).is_empty());
         assert_eq!(
             view.unselected.as_deref(),
             Some(unselected(ProfitSide::Place))
         );
         ok(&mut game, "profit:place:havana:syndicate:underground");
         let place = ["Syndicate holds 1 Cash in Havana", "Cash Available 4 → 3"];
-        assert_eq!(texts(&game.observe().profit.unwrap().outcome), place);
         let commit = offered(&game, COMMIT);
         assert_eq!(commit.label, "Profit · Place 1 Cash");
         assert_eq!(texts(&commit_items(&game)), [place[0], place[1], USED]);
@@ -1771,7 +1770,7 @@ mod tests {
             "La Habana: Syndicate Control → none",
             "Syndicate margin -24 → -15",
         ];
-        assert_eq!(texts(&game.observe().profit.unwrap().outcome), close);
+        assert_eq!(texts(&commit_items(&game))[..close.len()], close);
         let commit = offered(&game, COMMIT);
         assert_eq!(commit.label, "Profit · Close 3 Casinos (+9)");
         assert_eq!(texts(&commit_items(&game))[..5], close);
@@ -1971,12 +1970,13 @@ mod tests {
                 .any(|t| t.action == LA_HABANA_CASINO && t.selected)
         );
         assert_eq!(
-            texts(&view.outcome),
+            texts(&commit_items(&game)),
             [
                 "Syndicate Resources 11 → 14",
                 "Open Casinos 3 → 2",
                 "La Habana: Syndicate Control → none",
-                "Syndicate margin -19 → -16"
+                "Syndicate margin -19 → -16",
+                USED,
             ]
         );
         let commit = offered(&game, COMMIT);
@@ -2115,9 +2115,8 @@ mod tests {
             offered(&game, COMMIT).label,
             "Profit · Close 3 Casinos (+4)"
         );
-        let profit = game.observe().profit.unwrap();
         assert_eq!(
-            texts(&profit.outcome)[0],
+            texts(&commit_items(&game))[0],
             "Syndicate Resources 45 → 49 (+4 of +9: Resources stop at 49, R 4.5.1)",
         );
         let notes = game

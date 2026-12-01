@@ -14,17 +14,68 @@
 use super::*;
 
 /// What a drawn line is (spec #353, "Kinds").
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LineKind {
     /// What to do now.
     Instruction,
     /// A change this action has already committed.
     DoneResult,
-    /// A change the offered commit will make.
-    OnCommitResult,
+    /// A change the offered commit will make. Only [`OnCommit::lines`] makes one, from
+    /// an offered commit's own list.
+    OnCommitResult(Offered),
     /// An explanation or rule reference.
     RuleNote,
+}
+
+/// The proof an ON COMMIT line carries that its words are an offered commit's own
+/// list: its field is private to this module, so only [`OnCommit`] makes one, with
+/// that commit's items (spec #353, "one list"; the final review's S2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Offered(());
+
+impl serde::Serialize for LineKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(match self {
+            Self::Instruction => "instruction",
+            Self::DoneResult => "done-result",
+            Self::OnCommitResult(_) => "on-commit-result",
+            Self::RuleNote => "rule-note",
+        })
+    }
+}
+
+/// An offered commit's ON COMMIT list: the rules authority's `Preview::on_commit` for
+/// that commit (`Choice::on_commit`), whole and in order. It is the only source of ON
+/// COMMIT lines, so no surface can list anything else under that heading, split one
+/// commit's list or merge two (foundation 2; spec #353).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct OnCommit<'a> {
+    choice: &'a Choice,
+}
+
+impl<'a> OnCommit<'a> {
+    /// `choice`'s list.
+    pub(super) fn of(choice: &'a Choice) -> Self {
+        Self { choice }
+    }
+
+    /// The commit whose list it is.
+    pub(super) fn choice(self) -> &'a Choice {
+        self.choice
+    }
+
+    /// Each item as an ON COMMIT line, in the authority's order.
+    pub(super) fn lines(self) -> impl Iterator<Item = (LineKind, String)> + 'a {
+        self.choice
+            .on_commit()
+            .iter()
+            .map(|item| (LineKind::OnCommitResult(Offered(())), item.text.clone()))
+    }
+
+    /// The items' words, in order.
+    pub(super) fn texts(self) -> Vec<String> {
+        self.lines().map(|(_, text)| text).collect()
+    }
 }
 
 /// How a list of results is drawn: its heading, its word in part names, and the
@@ -36,6 +87,15 @@ struct ListStyle {
 }
 
 impl LineKind {
+    /// An ON COMMIT line's kind, for tests to compare with.
+    #[cfg(test)]
+    pub(super) const ON_COMMIT: Self = Self::OnCommitResult(Offered(()));
+
+    /// Whether the line is an ON COMMIT item.
+    pub(super) fn is_on_commit(self) -> bool {
+        matches!(self, Self::OnCommitResult(_))
+    }
+
     /// The list style of a result kind; none for a line that is not a result.
     fn list(self) -> Option<ListStyle> {
         match self {
@@ -44,7 +104,7 @@ impl LineKind {
                 slug: "done",
                 mark: "atlas-result-done.png",
             }),
-            Self::OnCommitResult => Some(ListStyle {
+            Self::OnCommitResult(_) => Some(ListStyle {
                 heading: "ON COMMIT",
                 slug: "on-commit",
                 mark: "atlas-result-on-commit.png",
@@ -73,7 +133,7 @@ impl LineKind {
     /// The image the list's rule repeats along its length in `faction`'s colour: none
     /// for DONE's solid rule, and one authored dash per faction for ON COMMIT's.
     pub(super) fn dash(self, faction: Faction) -> Option<String> {
-        (self == Self::OnCommitResult)
+        matches!(self, Self::OnCommitResult(_))
             .then(|| format!("atlas-result-on-commit-dash-{}.png", faction.slug()))
     }
 }
@@ -116,19 +176,249 @@ mod tests {
         for (kind, word) in [
             (LineKind::Instruction, "instruction"),
             (LineKind::DoneResult, "done-result"),
-            (LineKind::OnCommitResult, "on-commit-result"),
+            (LineKind::ON_COMMIT, "on-commit-result"),
             (LineKind::RuleNote, "rule-note"),
         ] {
             assert_eq!(serde_json::to_value(kind).unwrap(), word);
         }
         assert_eq!(LineKind::DoneResult.heading(), Some("DONE"));
-        assert_eq!(LineKind::OnCommitResult.heading(), Some("ON COMMIT"));
+        assert_eq!(LineKind::ON_COMMIT.heading(), Some("ON COMMIT"));
         assert_eq!(LineKind::RuleNote.heading(), None);
-        assert_eq!(LineKind::OnCommitResult.slug(), Some("on-commit"));
+        assert_eq!(LineKind::ON_COMMIT.slug(), Some("on-commit"));
         assert_eq!(
-            LineKind::OnCommitResult.dash(Faction::M26).as_deref(),
+            LineKind::ON_COMMIT.dash(Faction::M26).as_deref(),
             Some("atlas-result-on-commit-dash-26july.png")
         );
         assert_eq!(LineKind::DoneResult.dash(Faction::Syndicate), None);
+    }
+
+    fn decide(game: &mut Game, action: &str) {
+        let view = game.observe();
+        let id = format!("{}:{action}", view.revision);
+        let owner = view
+            .choices
+            .iter()
+            .find(|c| c.id == id)
+            .map_or(view.owner, |c| c.owner);
+        game.submit(owner, view.revision, &id)
+            .unwrap_or_else(|e| panic!("{action}: {e}"));
+    }
+
+    /// The real positions the tests reach on cards 17 to 20, each after the actions
+    /// that lead to it:
+    /// - the played Havana tie (seed `KIDNAP_ROLLS_1`, #300): card 17's Terror with
+    ///   Kidnap and the shaded Event, card 18's Passes, card 19's Manifesto and paid
+    ///   Rally; then card 20's Event, The Twelve's split return, and either
+    ///   Syndicate's Pass or Construct with Profit, both Profit sides and Finish;
+    /// - card 18's Assault (seed 2, as `choice.rs`'s Assault tests reach it), each
+    ///   offered Assault plan paid in turn, and Finish.
+    fn positions() -> Vec<(String, Game)> {
+        let mut out = vec![];
+        let walk = |mut game: Game, route: &[&str], out: &mut Vec<(String, Game)>| {
+            out.push(("start".to_owned(), game.clone()));
+            for action in route {
+                decide(&mut game, action);
+                out.push(((*action).to_owned(), game.clone()));
+            }
+            game
+        };
+        let tie = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        let card_20 = walk(
+            tie,
+            &[
+                crate::game::the_twelve::HAVANA_TIE_ACTIONS,
+                &[
+                    "event:shaded",
+                    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                ],
+            ]
+            .concat(),
+            &mut out,
+        );
+        walk(card_20.clone(), &["syndicate:pass"], &mut out);
+        walk(
+            card_20,
+            &[
+                "syndicate:construct-profit",
+                "construct:santiago:place",
+                "profit",
+                "profit:place:havana:syndicate:underground",
+                "profit:side:close",
+                "profit:close:la-habana:casino:1",
+                "profit:close:pinar-del-rio:casino:1",
+                "profit:commit",
+                "end-construct",
+            ],
+            &mut out,
+        );
+        let mut assault = crate::terror_chosen(Game::opening_with_seed(2));
+        for action in [
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:assault",
+        ] {
+            decide(&mut assault, action);
+            out.push((action.to_owned(), assault.clone()));
+        }
+        loop {
+            let view = assault.observe();
+            let Some(plan) = view
+                .choices
+                .iter()
+                .find(|c| c.supported && c.action().starts_with("assault:"))
+            else {
+                break;
+            };
+            let action = plan.action().to_owned();
+            decide(&mut assault, &action);
+            out.push((action, assault.clone()));
+        }
+        decide(&mut assault, "end-assault");
+        out.push(("end-assault".to_owned(), assault));
+        out
+    }
+
+    /// The items of an ON COMMIT list drawn for `commit`, which must be an offered
+    /// choice: they are its `Preview::on_commit`, whole and in order.
+    fn check(view: &Observation, at: &str, surface: &str, commit: &str, drawn: &[String]) {
+        let choice = view
+            .choices
+            .iter()
+            .find(|c| c.id == commit)
+            .unwrap_or_else(|| panic!("{at}: {surface} lists ON COMMIT for {commit}, not offered"));
+        let own: Vec<&str> = choice.on_commit().iter().map(|i| i.text.as_str()).collect();
+        assert!(
+            !own.is_empty(),
+            "{at}: {surface} draws an empty list for {commit}"
+        );
+        assert_eq!(drawn, own.as_slice(), "{at}: {surface} for {commit}");
+    }
+
+    /// The final review's S2: for every choice offered in the real positions of cards
+    /// 17 to 20 the tests reach, each ON COMMIT list the decision panel, a briefing, a
+    /// step tag, a space popover or a piece popover draws is that choice's own
+    /// `Preview::on_commit`, whole and in order; and each choice whose list is not
+    /// empty has it drawn whole in its briefing or popover.
+    #[test]
+    fn every_drawn_on_commit_list_is_its_offered_commit_s_own() {
+        let mut drawn_for: std::collections::BTreeMap<String, Vec<&str>> = Default::default();
+        let mut offered = std::collections::BTreeSet::new();
+        for (at, game) in positions() {
+            let view = game.observe();
+            let at = format!("card {} after {at}", view.current_card);
+            let mut seen = |id: &str, surface: &'static str| {
+                let action = id.split_once(':').map_or(id, |(_, a)| a).to_owned();
+                drawn_for.entry(action).or_default().push(surface);
+            };
+            let panel = choice::panel_lines(&view);
+            for list in panel.lists.iter().filter(|l| l.kind.is_on_commit()) {
+                let id = list
+                    .commit
+                    .as_deref()
+                    .expect("an ON COMMIT list names its commit");
+                check(&view, &at, "the decision panel", id, &list.said);
+                seen(id, "panel");
+            }
+            // Each offered choice's briefing and step tag, and the tabs and steps that
+            // brief a choice they do not name (the Kidnap tab briefs the roll).
+            let options = view
+                .choices
+                .iter()
+                .map(|c| c.action().to_owned())
+                .chain(["terror:kidnap", "kidnap", "terror", "pass"].map(String::from));
+            for option in options {
+                let briefings = [
+                    briefing::content(&view, &option),
+                    execution::tag(&view, &Interface::default(), &option),
+                ];
+                for (surface, shown) in ["a briefing", "a step tag"].into_iter().zip(briefings) {
+                    for e in shown.iter().flat_map(|b| &b.entries) {
+                        if e.kind.is_on_commit() {
+                            let id = e
+                                .commit
+                                .as_deref()
+                                .expect("an ON COMMIT list names its commit");
+                            check(&view, &at, surface, id, &e.items);
+                            seen(id, surface);
+                        }
+                    }
+                }
+            }
+            for choice in &view.choices {
+                if !choice.on_commit().is_empty() {
+                    offered.insert(choice.action().to_owned());
+                }
+                let selected = popover::twelve_selected(&view, choice)
+                    .unwrap_or_else(|| choice.action().to_owned());
+                let card = choice
+                    .space()
+                    .and_then(|space| popover::content(&view, space, Some(&selected)));
+                for row in card.iter().flat_map(|card| &card.rows) {
+                    let items: Vec<String> = row
+                        .lines
+                        .iter()
+                        .filter(|(kind, _)| kind.is_on_commit())
+                        .map(|(_, text)| text.clone())
+                        .collect();
+                    if !items.is_empty() {
+                        let id = row.choice.as_deref().expect("an ON COMMIT list is a row's");
+                        check(&view, &at, "a space popover", id, &items);
+                        seen(id, "space popover");
+                    }
+                }
+            }
+            for target in crate::targets::removal_targets(&view)
+                .iter()
+                .flat_map(|t| &t.pieces)
+            {
+                for quantity in 1..=target.count {
+                    let card = popover::piece_content(&view, target, quantity, None);
+                    for row in card.iter().flat_map(|card| &card.rows) {
+                        let items: Vec<String> = row
+                            .lines
+                            .iter()
+                            .filter(|(kind, _)| kind.is_on_commit())
+                            .map(|(_, text)| text.clone())
+                            .collect();
+                        if !items.is_empty() {
+                            let id = row.choice.as_deref().expect("an ON COMMIT list is a row's");
+                            check(&view, &at, "a piece popover", id, &items);
+                            seen(id, "piece popover");
+                        }
+                    }
+                }
+            }
+        }
+        // Every offered choice with a list has it drawn somewhere.
+        let undrawn: Vec<&String> = offered
+            .iter()
+            .filter(|a| !drawn_for.contains_key(*a))
+            .collect();
+        assert!(undrawn.is_empty(), "never drawn: {undrawn:?}");
+        // The surfaces the review named are among those checked.
+        for (action, surface) in [
+            ("profit:commit", "panel"),
+            ("resolve-shaded", "panel"),
+            ("pass", "a briefing"),
+            ("kidnap:roll", "a briefing"),
+            ("end-terror", "a step tag"),
+            ("terror:santiago", "space popover"),
+            ("syndicate:pass", "a briefing"),
+            ("end-construct", "a briefing"),
+            ("paid-rally:finish", "a briefing"),
+            ("end-assault", "a briefing"),
+        ] {
+            assert!(
+                drawn_for.get(action).is_some_and(|s| s.contains(&surface)),
+                "{action} on {surface}: {:?}",
+                drawn_for.get(action)
+            );
+        }
+        eprintln!("checked: {drawn_for:?}");
     }
 }

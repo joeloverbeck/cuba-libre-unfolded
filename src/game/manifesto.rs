@@ -36,25 +36,34 @@ impl ManifestoOutcome {
         }
     }
 
-    /// The outcome as a DONE item while the Event is in progress (spec #353,
-    /// corrections item 13), one step each: "Santiago de Cuba · 26July placed 1
-    /// Underground Guerrilla + 1 Base", or "Government declined its placement".
+    /// A placement as a DONE item while the Event is in progress (spec #353,
+    /// corrections item 13): "Santiago de Cuba · 26July placed 1 Underground
+    /// Guerrilla + 1 Base". A decline changes no game state, so it is no result (the
+    /// final review's W3): see [`ManifestoOutcome::declined_note`].
     #[cfg(feature = "tabletop")]
-    pub(crate) fn done(&self, spaces: &[Space]) -> ResultItem {
-        ResultItem::new(match self {
-            Self::Placed(placement) => {
-                let space = spaces
-                    .iter()
-                    .find(|space| space.id == placement.space)
-                    .map_or(placement.space.as_str(), |space| space.name.as_str());
-                format!(
-                    "{space} · {} placed {}",
-                    placement.faction.name(),
-                    placement.piece_description()
-                )
-            }
-            Self::Declined(faction) => format!("{} declined its placement", faction.name()),
-        })
+    pub(crate) fn done(&self, spaces: &[Space]) -> Option<ResultItem> {
+        let Self::Placed(placement) = self else {
+            return None;
+        };
+        let space = spaces
+            .iter()
+            .find(|space| space.id == placement.space)
+            .map_or(placement.space.as_str(), |space| space.name.as_str());
+        Some(ResultItem::new(format!(
+            "{space} · {} placed {}",
+            placement.faction.name(),
+            placement.piece_description()
+        )))
+    }
+
+    /// A decline as a rule note while the Event is in progress: "Government declined
+    /// its placement."
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn declined_note(&self) -> Option<String> {
+        match self {
+            Self::Declined(faction) => Some(format!("{} declined its placement.", faction.name())),
+            Self::Placed(_) => None,
+        }
     }
 }
 

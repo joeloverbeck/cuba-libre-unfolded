@@ -159,7 +159,7 @@ mod tests {
         let items: Vec<&str> = row
             .lines
             .iter()
-            .filter(|(k, _)| *k == LineKind::OnCommitResult)
+            .filter(|(k, _)| *k == LineKind::ON_COMMIT)
             .map(|(_, l)| l.as_str())
             .collect();
         assert_eq!(

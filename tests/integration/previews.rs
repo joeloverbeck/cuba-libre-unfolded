@@ -495,7 +495,7 @@ fn zero_space_end_terror_warns_and_offers_going_back_only_before_an_effect() {
             .collect::<Vec<_>>(),
         [
             "Records Operation Only (R 2.3.4)",
-            "26July becomes Ineligible after this card (R 2.3.7)"
+            "26July becomes Ineligible for card 18"
         ]
     );
     assert!(!notes.contains("Ineligible"), "{notes}");
