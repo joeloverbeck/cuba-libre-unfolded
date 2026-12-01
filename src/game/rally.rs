@@ -45,6 +45,19 @@ impl RallyResolution {
         };
         format!("rally:{}:{method}", self.space)
     }
+
+    /// A free Rally space as a DONE item (spec #353, #365): the space and what Rally
+    /// did there, in the form of the paid Rally's item without a payment, such as
+    /// "Sierra Maestra · Place 2 Underground Guerrillas". A placement of none says
+    /// that no piece moved.
+    pub fn free_done(&self, space_name: &str) -> ResultItem {
+        let did = if self.action == RallyAction::Place(0) {
+            "Chose to place 0 Guerrillas · No pieces moved".to_owned()
+        } else {
+            self.action.description()
+        };
+        ResultItem::new(format!("{space_name} · {did}"))
+    }
 }
 
 impl RallyAction {

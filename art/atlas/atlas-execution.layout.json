@@ -1,6 +1,6 @@
 {
   "source": "atlas-execution.figcraft",
-  "note": "absoluteBounds [x, y, width, height] read from FigCraft get_node in the 16:9 frame 'EX-A Pinned step tag (selected in #83's round)' (node 2266), minus the frame's page origin (0, 12000). The frame shows revision 14 of #75's run as #171 revised it: Oriente's Terror resolved and Kidnap rolled 4, both listed under DONE after the map line in D · Ruled headings (#361: heading, 26July's solid rule, a tick per item; the Terror item on two lines; the rows follow 43.2 below), Santiago's Terror owed, End Terror pinned and refused while it is owed (its tag and the disabled commit), Back no longer offered. Terror's targets are no rows: they are chosen on the map. 'images' are compared on all four edges; 'stretched' on left, top and right (the tag plate is stretched to its content); 'pills' on top, right and bottom (a pill hugs its words, so its left edge follows the renderer's text width); 'text' on left and top; 'right_text' on top and right; 'centered_text' on top and horizontal centre (line height is the renderer's). 'kidnap' comes from the states frame panel 'EX-A panel · Kidnap opened' (node 2489, with Oriente's Terror under DONE), translated from (6985.2, 16120) to the 16:9 panel (4686, 756). 'ended' comes from 'EX-A panel · Terror ended' (node 4093), translated from (700, 20400) to the 16:9 panel.",
+  "note": "absoluteBounds [x, y, width, height] read from FigCraft get_node in the 16:9 frame 'EX-A Pinned step tag (selected in #83's round)' (node 2266), minus the frame's page origin (0, 12000). The frame shows revision 14 of #75's run as #171 revised it: Oriente's Terror resolved and Kidnap rolled 4, both listed under DONE after the map line in D · Ruled headings (#361: heading, 26July's solid rule, a tick per item; the Terror item on two lines; the rows follow 43.2 below), Santiago's Terror owed, End Terror pinned and refused while it is owed (its tag and the disabled commit), Back no longer offered. Terror's targets are no rows: they are chosen on the map. 'images' are compared on all four edges; 'stretched' on left, top and right (the tag plate is stretched to its content); 'pills' on top, right and bottom (a pill hugs its words, so its left edge follows the renderer's text width); 'text' on left and top; 'right_text' on top and right; 'centered_text' on top and horizontal centre (line height is the renderer's). 'kidnap' comes from the states frame panel 'EX-A panel · Kidnap opened' (node 2489, with Oriente's Terror under DONE), translated from (6985.2, 16120) to the 16:9 panel (4686, 756). 'ended' comes from 'EX-A panel · Terror ended, D's DONE list (#365)' (node 4093): Oriente's Terror, Operation Only and 26July's Eligibility under DONE, then three rule notes; 'passed' from 'EX-A panel · passed, D's DONE list (#365)' (node 4147). Each is translated from its page place, (700, 20400) and (2200, 20400), to the 16:9 panel; images on all four edges, text on left and top.",
   "frame": [
     6144,
     3456
@@ -370,6 +370,38 @@
     }
   },
   "ended": {
+    "images": {
+      "execution-heading-emblem": [
+        4750.8,
+        821.2,
+        59.4,
+        59.4
+      ],
+      "results-rule:done": [
+        4750.8,
+        1053.0,
+        5.4,
+        196.0
+      ],
+      "results-mark:terror-record:oriente": [
+        4777.8,
+        1057.5,
+        40.0,
+        40.0
+      ],
+      "results-mark:box-record": [
+        4777.8,
+        1155.5,
+        40.0,
+        40.0
+      ],
+      "results-mark:eligibility-record:26july": [
+        4777.8,
+        1204.5,
+        40.0,
+        40.0
+      ]
+    },
     "text": {
       "execution-heading": [
         4831.8,
@@ -381,63 +413,133 @@
         4750.8,
         897.2,
         925.0,
-        84.0
+        42.0
       ],
-      "ended-label:RESULT": [
+      "results-label:done": [
         4750.8,
         1013.6,
-        112.0,
+        90.0,
         34.0
       ],
-      "ended-value:RESULT": [
-        4750.8,
+      "terror-record:oriente": [
+        4828.6,
         1053.0,
+        1142.6,
+        98.0
+      ],
+      "box-record": [
+        4828.6,
+        1151.0,
+        1142.6,
+        49.0
+      ],
+      "eligibility-record:26july": [
+        4828.6,
+        1200.0,
+        1142.6,
+        49.0
+      ],
+      "ended-note:eligibility": [
+        4750.8,
+        1270.6,
         1220.4,
-        108.0
+        45.0
       ],
-      "ended-label:ELIGIBILITY": [
+      "ended-note:next": [
         4750.8,
-        1188.0,
-        176.0,
-        34.0
-      ],
-      "ended-value:ELIGIBILITY": [
-        4750.8,
-        1227.4,
+        1315.6,
         1220.4,
-        54.0
+        45.0
       ],
-      "ended-label:NEXT · SHOWN, NOT EXECUTED": [
+      "ended-note:event": [
         4750.8,
-        1308.4,
-        487.0,
-        34.0
-      ],
-      "ended-value:NEXT · SHOWN, NOT EXECUTED": [
-        4750.8,
-        1347.8,
+        1360.6,
         1220.4,
-        108.0
-      ],
-      "ended-label:EVENT FOR DIRECTORIO": [
-        4750.8,
-        1482.8,
-        374.0,
-        34.0
-      ],
-      "ended-value:EVENT FOR DIRECTORIO": [
-        4750.8,
-        1522.2,
-        1220.4,
-        108.0
+        45.0
       ]
-    },
+    }
+  },
+  "passed": {
     "images": {
       "execution-heading-emblem": [
         4750.8,
         821.2,
         59.4,
         59.4
+      ],
+      "results-rule:done": [
+        4750.8,
+        1053.0,
+        5.4,
+        147.0
+      ],
+      "results-mark:box-record": [
+        4777.8,
+        1106.5,
+        40.0,
+        40.0
+      ],
+      "results-mark:eligibility-record:26july": [
+        4777.8,
+        1155.5,
+        40.0,
+        40.0
+      ],
+      "results-mark:resources-record:26july": [
+        4777.8,
+        1057.5,
+        40.0,
+        40.0
+      ]
+    },
+    "text": {
+      "execution-heading": [
+        4831.8,
+        815.4,
+        395.0,
+        71.0
+      ],
+      "execution-subtitle": [
+        4750.8,
+        897.2,
+        925.0,
+        42.0
+      ],
+      "results-label:done": [
+        4750.8,
+        1013.6,
+        90.0,
+        34.0
+      ],
+      "box-record": [
+        4828.6,
+        1102.0,
+        1142.6,
+        49.0
+      ],
+      "eligibility-record:26july": [
+        4828.6,
+        1151.0,
+        1142.6,
+        49.0
+      ],
+      "ended-note:next": [
+        4750.8,
+        1266.6,
+        1220.4,
+        90.0
+      ],
+      "ended-note:no-operation": [
+        4750.8,
+        1221.6,
+        1220.4,
+        45.0
+      ],
+      "resources-record:26july": [
+        4828.6,
+        1053.0,
+        1142.6,
+        49.0
       ]
     }
   }

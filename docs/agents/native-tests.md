@@ -540,4 +540,5 @@ Core checks cover all six actual shared-RNG outcomes and independent source-deri
   - After an early Kidnap roll owes Santiago's Terror and a Transfer request waits on Directorio, the End Terror row, its tag, the commit's refusal and the request's tag all give the authority's reason and its remedy, timed "once Directorio has decided".
   - Pressing the disabled commit submits nothing.
   - The Terror, End Terror and Pass notices, Directorio's handoff and the ended Pass panel state the authority's record.
+  - Since #365 the two ended panels, Pass and Terror ended after Oriente's Terror (Operation Only), list the authority's items under DONE in `table.result_lists`, with their rule notes, and match the execution layout record's `passed` and `ended` frames within 2 px (`ended-pass.png`, `ended-operation-only.png`).
 - `native_directorio_previews_the_inherited_kidnap_handoff`: uses the live Kidnap and Terror controls at 3840×2160, then previews both Alberto Bayo texts as Directorio and checks the inherited position and untouched save. Evidence: `local/verification/issue-118/directorio-handoff-*`.
