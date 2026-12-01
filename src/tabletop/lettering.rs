@@ -298,10 +298,13 @@ fn glued(pieces: &[Piece]) -> Vec<bool> {
 }
 
 /// Whether the space between `previous` and `next` lies inside a rule citation: after
-/// its "R", or after a comma in its list of sections while `citing`.
+/// its "R", or after a comma in its list of sections while `citing`. `previous` is the
+/// unit before, which may hold words glued to the "R" ("card 18 (R"), so its last
+/// word decides.
 fn cites(previous: &str, next: &str, citing: bool) -> bool {
+    let last = previous.rsplit(' ').next().unwrap_or(previous);
     next.starts_with(|c: char| c.is_ascii_digit())
-        && (previous.trim_start_matches('(') == "R" || citing && previous.ends_with(','))
+        && (last.trim_start_matches('(') == "R" || citing && last.ends_with(','))
 }
 
 #[cfg(test)]
@@ -358,6 +361,26 @@ mod tests {
             units("keeps 26July Ineligible through card 18, Pact of Caracas")
                 .contains(&"card 18,".to_owned())
         );
+        // A citation stays whole after a glued numeral (the cleanup review): "card 18
+        // (R 2.3.7)" and "placed 2 (R 3.3.1)" are one unit each.
+        assert!(
+            units("ends card 17 with Government Eligible for card 18 (R 2.3.7) and keeps")
+                .contains(&"card 18 (R 2.3.7)".to_owned())
+        );
+        assert!(
+            units("Rally placed 2 (R 3.3.1, 5.1.3).").contains(&"2 (R 3.3.1, 5.1.3).".to_owned())
+        );
+        for text in ["through card 18 (R 2.3.7)", "Rally placed 2 (R 3.3.1)"] {
+            for width in [drawn(text) * 0.4, drawn(text) * 0.6, drawn(text) - 1.] {
+                let lines = column(width).lines(text, &[false; 4]);
+                assert!(
+                    lines
+                        .iter()
+                        .all(|l| !l.ends_with("(R") && !l.ends_with("card")),
+                    "{text} at {width}: {lines:?}"
+                );
+            }
+        }
         assert!(
             units("No Syndicate Guerrilla stays in Havana.")
                 .contains(&"Syndicate Guerrilla".to_owned())
