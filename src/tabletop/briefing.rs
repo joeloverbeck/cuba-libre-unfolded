@@ -11,8 +11,7 @@
 use super::results::LineKind;
 use crate::game::CARD_17_UNSHADED;
 use crate::{
-    CARD_17_SHADED, Choice, Faction, KidnapStakes, Observation, Preview, ResultItem, TERROR_COST,
-    resources,
+    CARD_17_SHADED, Choice, Faction, Observation, Preview, ResultItem, TERROR_COST, resources,
 };
 
 /// One labelled entry: PURPOSE, COST, STEPS, OPTION, STATUS and the like, or a step's
@@ -76,15 +75,15 @@ fn texts(kind: LineKind, items: Vec<String>) -> Entry {
     }
 }
 
-/// An option's commit, where the authority states it as items (`Choice.on_commit`):
+/// An option's commit, where the authority states it as items (`Choice::on_commit`):
 /// ON COMMIT, with the authority's rule notes for the rules line. Otherwise the
 /// option's explanation under `label`, a rule note.
 fn option_entries(choice: &Choice, label: &str) -> (Vec<Entry>, String) {
-    if choice.on_commit.is_empty() {
+    if choice.on_commit().is_empty() {
         (vec![entry(label, &choice.explanation)], String::new())
     } else {
         (
-            vec![list(LineKind::OnCommitResult, &choice.on_commit)],
+            vec![list(LineKind::OnCommitResult, choice.on_commit())],
             choice.rule_notes.join(" "),
         )
     }
@@ -142,8 +141,8 @@ fn pass(view: &Observation, m26: u8) -> Briefing {
         ),
         entry("COST", format!("None · 26July has {m26}.")),
     ];
-    if let Some(choice) = choice.filter(|c| !c.on_commit.is_empty()) {
-        entries.push(list(LineKind::OnCommitResult, &choice.on_commit));
+    if let Some(choice) = choice.filter(|c| !c.on_commit().is_empty()) {
+        entries.push(list(LineKind::OnCommitResult, choice.on_commit()));
     }
     let mut notes = vec![];
     if preview.is_some_and(|p| p.standings.is_empty() && p.control.is_empty()) {
@@ -207,28 +206,28 @@ fn terror(view: &Observation, m26: u8) -> Briefing {
     }
 }
 
-/// Kidnap's possible proceeds, from the rules authority's stakes when it offers them
-/// (opening Kidnap and its roll); otherwise the authority's stakes in the observation
-/// (R 4.3.3: a die 1–6, at most what Government has).
-fn kidnap_result(view: &Observation) -> String {
+/// Kidnap's result in the rules authority's words (spec #353). Once rolled, a DONE
+/// item (`Kidnap::done`). Before, what the roll commits, as an ON COMMIT list: the
+/// roll's own preview (`Preview::on_commit`) when it is offered, otherwise what the
+/// roll would take from current Resources (`KidnapStakes::roll_item`, R 4.3.3). When
+/// Kidnap cannot be taken, the authority's reason, a rule note under STATUS.
+fn kidnap_result(view: &Observation) -> Entry {
     if let Some(roll) = &view.kidnap {
-        return format!(
-            "Rolled {}: Government gave {}.",
-            roll.die,
-            resources(roll.proceeds)
-        );
+        let space = view
+            .spaces
+            .iter()
+            .find(|s| s.id == crate::KIDNAP_SPACE)
+            .map_or(crate::KIDNAP_SPACE, |s| s.name.as_str());
+        return list(LineKind::DoneResult, &[roll.done(space)]);
     }
-    let stakes = listed(view, "kidnap:roll")
-        .or_else(|| listed(view, "kidnap"))
+    if let Some(roll) = listed(view, "kidnap:roll").filter(|c| !c.on_commit().is_empty()) {
+        return list(LineKind::OnCommitResult, roll.on_commit());
+    }
+    let stakes = listed(view, "kidnap")
         .and_then(|c| c.preview.as_ref())
         .and_then(|p| p.kidnap.as_ref());
     if let Some(stakes) = stakes {
-        return format!(
-            "Proceeds {} while Government has {}; at least {}.",
-            proceeds(stakes),
-            stakes.government,
-            stakes.minimum
-        );
+        return list(LineKind::OnCommitResult, &[stakes.roll_item()]);
     }
     if let Some(choice) = listed(view, "kidnap").filter(|c| !c.supported) {
         // The rules authority's reason, without the space it names: its first sentence
@@ -246,16 +245,11 @@ fn kidnap_result(view: &Observation) -> String {
                 " The Terror it accompanies needs an Underground Guerrilla and guaranteed payment.",
             );
         }
-        return result;
+        return entry("STATUS", result);
     }
     match &view.kidnap_stakes {
-        Some(stakes) => format!(
-            "Proceeds {} while Government has {}; at least {}.",
-            proceeds(stakes),
-            stakes.government,
-            stakes.minimum
-        ),
-        None => "Not offered now.".into(),
+        Some(stakes) => list(LineKind::OnCommitResult, &[stakes.roll_item()]),
+        None => entry("STATUS", "Not offered now."),
     }
 }
 
@@ -275,7 +269,7 @@ fn kidnap(view: &Observation, m26: u8) -> Briefing {
             "STEPS",
             "Needs more 26July Guerrillas than Police there. Open it to preview, then roll one die; the target gives up to the result.",
         ),
-        entry("RESULT", kidnap_result(view)),
+        kidnap_result(view),
         entry(
             "NEXT",
             format!(
@@ -364,9 +358,9 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
                 ),
             ));
         }
-        if option == "event:shaded" && !choice.on_commit.is_empty() {
+        if option == "event:shaded" && !choice.on_commit().is_empty() {
             // What resolving the Event flips, in the authority's items (#360).
-            entries.push(list(LineKind::OnCommitResult, &choice.on_commit));
+            entries.push(list(LineKind::OnCommitResult, choice.on_commit()));
         }
     }
     if choice.supported {
@@ -388,7 +382,7 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
     let mut entries = vec![];
-    if option == "end-construct" && !choice.on_commit.is_empty() {
+    if option == "end-construct" && !choice.on_commit().is_empty() {
         // Finish repeats what Construct has done, as the panel lists it.
         let done: Vec<String> = super::choice::construct_done(view)
             .map(|(_, item)| item)
@@ -401,8 +395,8 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     // are an ON COMMIT list and its notes the rules line. Profit mode's other rows
     // change only the selection: their explanation says what to do. Otherwise the
     // explanation describes the option.
-    entries.push(if !choice.on_commit.is_empty() {
-        list(LineKind::OnCommitResult, &choice.on_commit)
+    entries.push(if !choice.on_commit().is_empty() {
+        list(LineKind::OnCommitResult, choice.on_commit())
     } else if view.profit.as_ref().is_some_and(|profit| profit.mode) {
         instruction("SELECTION", &choice.explanation)
     } else {
@@ -424,8 +418,23 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
 }
 
 /// The briefing for one option at the action choice, or for the Terror and Kidnap
-/// tabs during execution. `option` is the choice id without its revision.
+/// tabs during execution. `option` is the choice id without its revision. Its
+/// entries come in the order of their kinds (spec #353, "Placement"): an
+/// instruction, then the result lists, DONE before ON COMMIT, then the labelled rule
+/// notes, as D · Ruled headings and the step tags place them.
 pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
+    let mut briefing = entries_of(view, option)?;
+    briefing.entries.sort_by_key(|entry| match entry.kind {
+        LineKind::Instruction => 0,
+        LineKind::DoneResult => 1,
+        LineKind::OnCommitResult => 2,
+        LineKind::RuleNote => 3,
+    });
+    Some(briefing)
+}
+
+/// A briefing's entries, each in the place its builder gives it.
+fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if view.executing == Some(Faction::Syndicate) {
         return construct_content(view, option);
     }
@@ -461,7 +470,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
             .strip_prefix(rule)
             .and_then(|rest| rest.strip_prefix(". "))
             .unwrap_or(&choice.explanation);
-        let (entries, rules) = if choice.on_commit.is_empty() {
+        let (entries, rules) = if choice.on_commit().is_empty() {
             (vec![entry("OPTION", explanation)], String::new())
         } else {
             option_entries(choice, "OPTION")
@@ -533,7 +542,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
             // then what Finish records under ON COMMIT (#360). An Assault plan is no
             // panel option: its space's popover previews it (#169).
             let mut entries = vec![];
-            if option == "end-assault" && !choice.on_commit.is_empty() {
+            if option == "end-assault" && !choice.on_commit().is_empty() {
                 let done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
                 if !done.is_empty() {
                     entries.push(texts(LineKind::DoneResult, done));
@@ -689,17 +698,11 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
     })
 }
 
-/// A Kidnap roll's possible proceeds as a range of Resources, such as "1–6 Resources"
-/// or "0 Resources" once Government has none.
-pub(super) fn proceeds(stakes: &KidnapStakes) -> String {
-    stakes.range()
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::choice::{TAG_TEXT_W, VALUES, fig, title_column};
     use super::super::emblems::{Naming, segments_after};
-    use super::super::lettering::width;
+    use super::super::lettering::{Face, width};
     use super::*;
     use crate::Game;
 
@@ -711,6 +714,17 @@ mod tests {
             .chain([briefing.title.clone(), briefing.rules.clone()])
             .collect::<Vec<_>>()
             .join(" | ")
+    }
+
+    /// The items of `option`'s result list under `heading`.
+    fn items(view: &Observation, option: &str, heading: &str) -> Vec<String> {
+        content(view, option)
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|e| e.label == heading && e.kind != LineKind::RuleNote)
+            .unwrap_or_else(|| panic!("{option} has no {heading} list"))
+            .items
     }
 
     fn get(view: &Observation, option: &str, label: &str) -> String {
@@ -787,14 +801,14 @@ mod tests {
         assert_eq!(
             kinds,
             [
+                ("ON COMMIT", LineKind::OnCommitResult),
                 ("PURPOSE", LineKind::RuleNote),
                 ("COST", LineKind::RuleNote),
-                ("ON COMMIT", LineKind::OnCommitResult),
             ]
         );
         // 26July starts with 0 Resources; Pass records it in the Pass box (R 2.3.3).
         assert_eq!(
-            pass.entries[2].items,
+            pass.entries[0].items,
             [
                 "26July Resources 0 → 1",
                 "Records Pass (R 2.3.3)",
@@ -824,7 +838,6 @@ mod tests {
             .find(|c| c.action() == "pass")
             .unwrap();
         pass.preview = None;
-        pass.on_commit.clear();
         let without_preview = content(&changed, "pass").unwrap();
         assert!(
             without_preview
@@ -915,13 +928,18 @@ mod tests {
             assert_eq!(briefing.rule, rule);
             assert_eq!(briefing.entries[0].label, label);
         }
-        // Nothing paid yet: no DONE list; Finish records Operation Only (R 2.3.4).
+        // Nothing paid yet: no DONE list. Finish records Operation Only (R 2.3.4), and
+        // Government, having executed an Operation, becomes Ineligible for card 19
+        // (R 2.3.7), as Finish Construct states Syndicate's.
         let finish = content(&view, "end-assault").unwrap();
         assert_eq!(finish.rule, "R 2.3.4");
         assert_eq!(finish.entries[0].kind, LineKind::OnCommitResult);
         assert_eq!(
             finish.entries[0].items,
-            ["Records Operation Only (R 2.3.4)"]
+            [
+                "Records Operation Only (R 2.3.4)",
+                "Government becomes Ineligible for card 19"
+            ]
         );
         assert!(
             finish.rules.contains("zero-space Assault"),
@@ -941,9 +959,12 @@ mod tests {
         let mut game = Game::opening();
         let view = game.observe();
         assert!(get(&view, "terror", "COST").contains("26July has 0."));
+        // Before the roll, what it would take is the briefing's ON COMMIT list, in
+        // the authority's words: a die 1–6 against Government's 6 takes 1–6, at least
+        // 1 (R 4.3.3).
         assert_eq!(
-            get(&view, "terror:kidnap", "RESULT"),
-            "Proceeds 1–6 Resources while Government has 6; at least 1."
+            items(&view, "terror:kidnap", "ON COMMIT"),
+            ["26July takes 1–6 Resources from Government by the die, at least 1"]
         );
         step(&mut game, "terror");
         for action in ["transfer", "ask:0:2", "authorize:2"] {
@@ -953,8 +974,8 @@ mod tests {
         assert_eq!(view.resources, [4, 2, 5, 15]);
         assert!(get(&view, "terror", "COST").contains("26July has 2."));
         assert_eq!(
-            get(&view, "terror:kidnap", "RESULT"),
-            "Proceeds 1–4 Resources while Government has 4; at least 1."
+            items(&view, "terror:kidnap", "ON COMMIT"),
+            ["26July takes 1–4 Resources from Government by the die, at least 1"]
         );
         step(&mut game, "terror:oriente");
         let view = game.observe();
@@ -963,7 +984,7 @@ mod tests {
             step(&mut game, action);
         }
         let view = game.observe();
-        let result = get(&view, "terror:kidnap", "RESULT");
+        let result = get(&view, "terror:kidnap", "STATUS");
         assert_eq!(
             result,
             "Unavailable now. 1 Underground Guerrilla vs 1 Police; must outnumber."
@@ -981,6 +1002,40 @@ mod tests {
         );
     }
 
+    /// The 0577 review's item 5: Kidnap's result is the rules authority's, never the
+    /// tag's own sentence. Before the roll, the roll's preview is the ON COMMIT list:
+    /// a die 1–6 against Government's 6 takes 1–6, at least 1 (R 4.3.3), and rolling
+    /// before Santiago's Terror reserves its Resource and Guerrilla (the accepted
+    /// commitment policy). Once rolled it is a DONE item: seed 3 rolls 4 (#8's faces),
+    /// so Government pays 4. The list comes before the labelled rule notes.
+    #[test]
+    fn kidnap_s_result_is_on_commit_before_the_roll_and_done_after() {
+        let mut game = crate::terror_chosen(Game::opening_with_seed(3));
+        step(&mut game, "kidnap");
+        let view = game.observe();
+        assert_eq!(
+            items(&view, "terror:kidnap", "ON COMMIT"),
+            [
+                "26July takes 1–6 Resources from Government by the die, at least 1",
+                "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
+            ]
+        );
+        step(&mut game, "kidnap:roll");
+        let view = game.observe();
+        assert_eq!(
+            items(&view, "terror:kidnap", "DONE"),
+            ["Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources"]
+        );
+        let briefing = content(&view, "terror:kidnap").unwrap();
+        assert_eq!(briefing.entries[0].kind, LineKind::DoneResult);
+        assert!(
+            briefing.entries[1..]
+                .iter()
+                .all(|e| e.kind == LineKind::RuleNote)
+        );
+        assert!(briefing.entries.iter().all(|e| e.label != "RESULT"));
+    }
+
     #[test]
     fn value_lines_fit_the_column() {
         let mut game = Game::opening();
@@ -990,8 +1045,8 @@ mod tests {
         for view in &views {
             for option in OPTIONS {
                 let b = content(view, option).unwrap();
-                for (line, seen) in value_lines(&b) {
-                    let drawn = VALUES.width(&line, &seen);
+                for (line, seen, face) in value_lines(&b) {
+                    let drawn = VALUES.width_in(face, &line, &seen);
                     assert!(drawn <= VALUES.width, "{line}: {drawn}");
                 }
             }
@@ -999,13 +1054,19 @@ mod tests {
     }
 
     /// Each value line of a briefing as the tag breaks it, with the factions
-    /// mentioned before the line (#60's first mention), in drawing order.
-    fn value_lines(briefing: &Briefing) -> Vec<(String, [bool; 4])> {
+    /// mentioned before the line (#60's first mention) and the face it draws in: a
+    /// rule note in Lato Italic, an instruction in Regular. In drawing order.
+    fn value_lines(briefing: &Briefing) -> Vec<(String, [bool; 4], Face)> {
         let mut seen = [false; 4];
         let mut out = vec![];
         for e in &briefing.entries {
-            for line in VALUES.lines(&e.text, &seen) {
-                out.push((line.clone(), seen));
+            let face = if e.kind == LineKind::RuleNote {
+                Face::Italic
+            } else {
+                Face::Regular
+            };
+            for line in VALUES.lines_in(face, &e.text, &seen) {
+                out.push((line.clone(), seen, face));
                 segments_after(&line, Naming::FirstMention, false, &mut seen);
             }
         }
@@ -1168,10 +1229,11 @@ mod tests {
             let lines = value_lines(&briefing);
             let at = lines
                 .iter()
-                .position(|(line, _)| line.contains("Government- or"))
+                .position(|(line, _, _)| line.contains("Government- or"))
                 .unwrap_or_else(|| panic!("{option}: {lines:?}"));
-            let (line, seen) = &lines[at];
-            let fits = |more: &str| VALUES.width(&format!("{line}{more}"), seen) <= VALUES.width;
+            let (line, seen, face) = &lines[at];
+            let fits =
+                |more: &str| VALUES.width_in(*face, &format!("{line}{more}"), seen) <= VALUES.width;
             assert!(fits(""), "{line}");
             let next = &lines[at + 1].0;
             if line.ends_with("Government- or Syndicate-") {

@@ -150,8 +150,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
             false,
         ),
     ] {
-        app.activate(&format!("option:{option}"), at);
-        let pinned = app.observe();
+        let pinned = app.activate(&format!("option:{option}"), at);
         assert_eq!(pinned["observation"], decision["observation"]);
         assert_briefing_lines_fit(&pinned);
         let drawn = choice_part(&pinned, "briefing-title")["text"]
@@ -189,8 +188,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     }
 
     // Construct, by pointer: the six spaces are highlighted and the others explained.
-    choose_row(&mut app, "syndicate:construct");
-    let open = app.settle();
+    let open = choose_row(&mut app, "syndicate:construct");
     assert_eq!(open["observation"]["executing"], "Syndicate");
     assert_eq!(
         choice_part(&open, "choice-heading")["text"],
@@ -388,8 +386,11 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
         .clone();
     assert_eq!(
         commit["items"],
+        // At 16 Resources Syndicate's margin is its Resources against more than 30
+        // (R 7.2), so the Pass moves it too.
         json!([
             "Syndicate Resources 16 → 17",
+            "Syndicate 3 → 3 (margin -14 → -13)",
             "Records Pass (R 2.3.3)",
             "Syndicate stays Eligible"
         ])
@@ -410,8 +411,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert_eq!(pass_preview["resources"][0]["to"], 17);
     assert_eq!(pass_preview["next"]["faction"], "Government");
     // The pinned Pass's commit is named by its choice.
-    app.press_by_keyboard(&format!("{at}:syndicate:pass"));
-    let mut passed = app.settle();
+    let mut passed = app.press_by_keyboard(&format!("{at}:syndicate:pass"));
     if !passed["table"]["newspaper"]["open"].is_null() {
         passed = app.key("Escape");
     }
@@ -481,6 +481,8 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
         told["view"]["decision"]["note"],
         "You are 2nd Eligible after Syndicate's Pass. Inspect the action options. This build stops at your decision."
     );
+    // The seat's command ran in its own client, which the table answers between
+    // frames: settle the table it leaves.
     let shown = app.settle();
     assert_eq!(
         strip_title(&shown).as_deref(),
@@ -556,12 +558,12 @@ fn native_construct_lists_paid_spaces_under_done() {
     reach_syndicate_decision(&app.save);
     app.launch_size("3840x2160");
     choose_row(&mut app, "syndicate:construct-profit");
+    let mut paid = Value::Null;
     for space in ["santiago", "pinar-del-rio"] {
         let at = app.revision();
         app.activate(&format!("space:{space}"), at);
-        app.activate("popover:commit", at);
+        paid = app.activate("popover:commit", at);
     }
-    let paid = app.settle();
     assert_eq!(paid["observation"]["resources"][3], 6);
 
     // The seat: each line's kind, and the list with the authority's items in order.
@@ -736,8 +738,7 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
         app.activate(&format!("space:{space}"), at);
         app.activate("popover:commit", at);
     }
-    choose_row(&mut app, "profit");
-    let at = app.revision();
+    let at = revision_of(&choose_row(&mut app, "profit"));
     app.activate("space:havana", at);
     app.activate("popover:row:profit:place:havana:syndicate:underground", at);
     let panel = activated(&mut app, "popover:commit", at);
@@ -824,8 +825,7 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
     app.capture("profit-place-briefing");
 
     // The Close side with La Habana's, Pinar del Río's and Havana's Casinos.
-    choose_row(&mut app, "profit:side:close");
-    let mut at = app.revision();
+    let mut at = revision_of(&choose_row(&mut app, "profit:side:close"));
     for space in ["la-habana", "pinar-del-rio", "havana"] {
         let tagged = activated(
             &mut app,
@@ -1205,8 +1205,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
     let at = app.revision();
     app.activate("space:las-villas", at);
     app.activate("popover:commit", at);
-    choose_row(&mut app, "profit");
-    let at = app.revision();
+    let at = revision_of(&choose_row(&mut app, "profit"));
     app.activate("space:havana", at);
     app.activate("popover:row:profit:place:havana:syndicate:underground", at);
     app.activate("popover:commit", at);
@@ -1506,10 +1505,8 @@ fn native_la_habana_s_construct_popover_lists_its_results_on_commit() {
     let mut app = super::available_forces::unlaunched("popover-on-commit-", "issue-362");
     reach_syndicate_decision(&app.save);
     app.launch_size("3840x2160");
-    choose_row(&mut app, "syndicate:construct");
-    let at = app.revision();
-    app.activate("space:la-habana", at);
-    let open = app.settle();
+    let at = revision_of(&choose_row(&mut app, "syndicate:construct"));
+    let open = app.activate("space:la-habana", at);
     let popover = &open["table"]["popover"];
     assert_eq!(popover["space"], "la-habana", "{popover}");
 
@@ -1621,10 +1618,8 @@ fn native_an_open_space_popover_keeps_every_score_tooltip_closed() {
     }
 
     // Construct, then La Habana's popover, as the #349 playtest left it.
-    choose_row(&mut app, "syndicate:construct");
-    let at = app.revision();
-    app.activate("space:la-habana", at);
-    let open = app.settle();
+    let at = revision_of(&choose_row(&mut app, "syndicate:construct"));
+    let open = app.activate("space:la-habana", at);
     assert_eq!(open["table"]["popover"]["space"], "la-habana");
     assert_one_layer(&open, "popover");
     let popover = open["table"]["popover"].clone();

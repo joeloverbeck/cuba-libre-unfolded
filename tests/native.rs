@@ -721,16 +721,19 @@ impl Native {
         );
         self.request(json!({"op":"settle"}), true)
     }
-    fn activate(&mut self, component: &str, revision: u64) {
+    /// Activates `component` at `revision` and returns the reply of the settle that
+    /// follows, which carries the whole table (#314).
+    fn activate(&mut self, component: &str, revision: u64) -> Value {
         self.request(
             json!({"op":"activate","revision":revision,"component":component}),
             true,
         );
-        self.request(json!({"op":"settle"}), true);
+        self.request(json!({"op":"settle"}), true)
     }
     /// Submits `action` through its control. At the action choice (#69) an option is
     /// committed by pinning its row and then pressing the commit, as a player does.
-    fn choose(&mut self, action: &str) {
+    /// Returns the reply of the last request, a settle, which carries the table (#314).
+    fn choose(&mut self, action: &str) -> Value {
         let mut view = self.observe();
         let mut revision = view["observation"]["revision"].as_u64().unwrap();
         if view["observation"]["action"] == "Open" && matches!(action, "pass" | "terror") {
@@ -748,8 +751,7 @@ impl Native {
             view["observation"]["action"] == "Terror" && view["observation"]["finished"] == false;
         // A Terror target is a map space, chosen on the map only (#171).
         if terror && let Some(space) = action.strip_prefix("terror:") {
-            self.pick(space, action);
-            return;
+            return self.pick(space, action);
         }
         // So is the space of an Assault plan (#169): `assault:<space>:<plan>`.
         if view["observation"]["executing"] == "Government"
@@ -757,8 +759,7 @@ impl Native {
                 .strip_prefix("assault:")
                 .and_then(|rest| rest.split_once(':'))
         {
-            self.pick(space, action);
-            return;
+            return self.pick(space, action);
         }
         let pinned = view["table"]["choice"]["pinned"].clone();
         if terror && is_step(action) && pinned != action {
@@ -789,14 +790,15 @@ impl Native {
             json!({"op":"activate","revision":revision,"choice":format!("{revision}:{action}")}),
             true,
         );
-        self.request(json!({"op":"settle"}), true);
+        self.request(json!({"op":"settle"}), true)
     }
     /// Commits `action` in `space` as a player does on the map (#171, #169): a click
     /// on the space opens its popover, a click on the row chooses it when another row
     /// is chosen, and the popover's one button commits it. An open tag over the map, or
     /// another space's popover, is closed first with Escape, and a pointer resting on
-    /// a step moves to the panel's commit, so no step's tag covers the space.
-    fn pick(&mut self, space: &str, action: &str) {
+    /// a step moves to the panel's commit, so no step's tag covers the space. Returns
+    /// the reply of the last settle.
+    fn pick(&mut self, space: &str, action: &str) -> Value {
         let view = self.observe();
         let revision = view["observation"]["revision"].as_u64().unwrap();
         let other =
@@ -840,12 +842,13 @@ impl Native {
         assert!(chosen["button"].is_string(), "{chosen}");
         self.activate("popover:commit", revision);
         // The pointer rests on the map where the card was; let its hover dwell end.
-        self.request(json!({"op":"settle"}), true);
+        let committed = self.request(json!({"op":"settle"}), true);
         assert_eq!(
-            self.observe()["observation"]["revision"].as_u64().unwrap(),
+            committed["observation"]["revision"].as_u64().unwrap(),
             revision + 1,
             "{action} committed by {space}'s popover"
         );
+        committed
     }
     /// Rests the pointer on a step's row during Terror and returns the tag it opens
     /// (EX-A, #84): its title, each entry with its remedy chips, and its rules line.
@@ -4069,7 +4072,7 @@ fn native_previews_disabled_targets_and_end_terror() {
     app.roll();
     let special = card(&mut app, "end-terror", "end-terror-after-kidnap");
     assert!(
-        special.contains("Records Operation with Special Activity"),
+        special.contains("Records Operation + Special Activity"),
         "{special}"
     );
     assert!(
@@ -5091,10 +5094,11 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     app.activate("option:pass", 0);
     let pass = app.observe();
     assert_eq!(pass["table"]["choice"]["pinned"], "pass");
-    // Since #360 its commit is an ON COMMIT list of the authority's items.
+    // Since #360 its commit is an ON COMMIT list of the authority's items, before
+    // the labelled rule notes (the 0577 review's item 8).
     assert!(briefing(&pass).contains("ON COMMIT: "));
     assert_eq!(
-        pass["table"]["briefing"]["entries"][2]["items"],
+        pass["table"]["briefing"]["entries"][0]["items"],
         json!([
             "26July Resources 0 → 1",
             "Records Pass (R 2.3.3)",
@@ -5169,13 +5173,16 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     compare(&reopened, &layout["execution"]["parts"], &[0, 1, 2, 3]);
     compare(&reopened, &layout["execution"]["text"], &[0, 1]);
     app.capture("ribbon-terror");
-    app.activate("briefing-tab:kidnap", 1);
-    let kidnap = app.observe();
+    let kidnap = app.activate("briefing-tab:kidnap", 1);
     assert_eq!(kidnap["table"]["briefing"]["option"], "terror:kidnap");
     let words = briefing(&kidnap);
-    assert!(
-        words.contains("RESULT: Proceeds 1–6 Resources while Government has 6; at least 1."),
-        "{words}"
+    // What the roll would take is ON COMMIT, the tag's first entry, in the
+    // authority's words (R 4.3.3: a die 1–6 against Government's 6).
+    let first = &kidnap["table"]["briefing"]["entries"][0];
+    assert_eq!(first["label"], "ON COMMIT", "{words}");
+    assert_eq!(
+        first["items"],
+        json!(["26July takes 1–6 Resources from Government by the die, at least 1"])
     );
     no_advice(&words);
     app.capture("ribbon-kidnap");
@@ -5215,9 +5222,14 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
         briefing(&after)
     );
     let rev = after["observation"]["revision"].as_u64().unwrap();
-    app.activate("briefing-tab:kidnap", rev);
-    let words = briefing(&app.observe());
-    assert!(words.contains("while Government has 4;"), "{words}");
+    let shown = app.activate("briefing-tab:kidnap", rev);
+    // A die 1–6 against Government's 4 takes 1–4 (R 4.3.3).
+    assert_eq!(
+        shown["table"]["briefing"]["entries"][0]["items"],
+        json!(["26July takes 1–4 Resources from Government by the die, at least 1"]),
+        "{}",
+        briefing(&shown)
+    );
     app.capture("after-transfer-kidnap");
     // After a Terror: 26July paid 1 (2 → 1).
     app.choose("terror:oriente");
@@ -5266,7 +5278,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     assert!(reason.starts_with("1 Underground Guerrilla vs 1 Police; must outnumber."));
     assert!(
         words.contains(
-            "RESULT: Unavailable now. 1 Underground Guerrilla vs 1 Police; must outnumber."
+            "STATUS: Unavailable now. 1 Underground Guerrilla vs 1 Police; must outnumber."
         ),
         "{words}"
     );
@@ -5541,11 +5553,10 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
         presented["table"]
     );
     app.capture("kidnap-die-presented");
-    app.activate("kidnap-die:continue", rev(&presented));
+    let rolled = app.activate("kidnap-die:continue", rev(&presented));
 
     // Santiago owed, End Terror pinned and refused: the layout's 16:9 frame (revision
     // 14 of #75's run, revised in #171). The owed Terror stays on End Terror's pill.
-    let rolled = app.observe();
     let die = rolled["observation"]["kidnap"]["die"].as_u64().unwrap();
     assert_eq!(
         words(&rolled, "step:kidnap-pill-label"),
@@ -5671,7 +5682,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     // action panel.
     let end = app.tag("end-terror", "end-terror-after-kidnap");
     for fact in [
-        "Records Operation with Special Activity (R 2.3.4)",
+        "Records Operation + Special Activity (R 2.3.4)",
         "EVENT FOR DIRECTORIO",
         "Ineligible after this card",
     ] {

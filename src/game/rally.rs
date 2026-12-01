@@ -48,19 +48,38 @@ impl RallyResolution {
 
     /// A free Rally space as a DONE item (spec #353, #365): the space and what Rally
     /// did there, in the form of the paid Rally's item without a payment, such as
-    /// "Sierra Maestra · Place 2 Underground Guerrillas". A placement of none says
-    /// that no piece moved.
+    /// "Sierra Maestra · placed 2 Underground Guerrillas", in the past tense of
+    /// [`RallyAction::done`]. A placement of none says that no piece moved.
     pub fn free_done(&self, space_name: &str) -> ResultItem {
         let did = if self.action == RallyAction::Place(0) {
-            "Chose to place 0 Guerrillas · No pieces moved".to_owned()
+            "chose to place 0 Guerrillas · no pieces moved".to_owned()
         } else {
-            self.action.description()
+            self.action.done()
         };
         ResultItem::new(format!("{space_name} · {did}"))
     }
 }
 
 impl RallyAction {
+    /// What the action did, for a DONE item, in the past tense of Construct's
+    /// "placed 1 closed Casino": "placed 2 Underground Guerrillas", "flipped 1
+    /// Guerrilla Underground", "replaced 2 Underground and 1 Active with a Base".
+    pub(crate) fn done(self) -> String {
+        match self {
+            Self::Place(1) => "placed 1 Underground Guerrilla".into(),
+            Self::Place(count) => format!("placed {count} Underground Guerrillas"),
+            Self::FlipUnderground(0) => "no Guerrillas changed face".into(),
+            Self::FlipUnderground(1) => "flipped 1 Guerrilla Underground".into(),
+            Self::FlipUnderground(count) => format!("flipped {count} Guerrillas Underground"),
+            Self::ReplaceWithBase {
+                underground,
+                active,
+            } => {
+                format!("replaced {underground} Underground and {active} Active with a Base")
+            }
+        }
+    }
+
     pub(crate) fn description(self) -> String {
         match self {
             Self::Place(1) => "Place 1 Underground Guerrilla".into(),

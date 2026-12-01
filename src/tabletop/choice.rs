@@ -164,6 +164,9 @@ pub(super) const VALUES: Column = Column {
     width: TAG_TEXT_W,
     naming: Naming::FirstMention,
 };
+/// A labelled rule note's value in a briefing (PURPOSE, COST, NEXT and the like), in
+/// the value's size and Lato Italic, broken where its italic line is full.
+pub(super) const VALUE_NOTES: Italic = Italic(VALUES);
 /// The briefing's rules line, a rule note in Lato Italic, which names every faction.
 pub(super) const RULES: Italic = Italic(Column {
     size: fig::RULES_SIZE,
@@ -185,12 +188,14 @@ pub(super) fn title_column(rule: &str) -> Column {
         naming: Naming::Names,
     }
 }
-/// A result list's item of `kind`, in the record's type across its item column.
+/// A result list's item of `kind`, in the item type (`fig::ASSAULT_RECORD`) across its
+/// item column. Its
+/// faction names follow the column's first mention (#60), as a briefing's do.
 fn list_item(kind: LineKind) -> Column {
     Column {
         size: fig::ASSAULT_RECORD[2],
         width: list_place(kind).1[1],
-        naming: Naming::Names,
+        naming: Naming::FirstMention,
     }
 }
 /// A panel list item's mark and words ([`fig::LIST_MARK`], [`fig::COMMIT_MARK`]).
@@ -623,6 +628,9 @@ pub(super) struct PanelList {
     pub items: Vec<PanelLine>,
     /// Each item as the authority words it, before it is broken into lines.
     pub said: Vec<String>,
+    /// The factions each item's column mentioned before it, in its lists' order, so
+    /// that a faction's first mention keeps its name and later ones are emblems (#60).
+    pub before: Vec<[bool; 4]>,
 }
 
 impl PanelList {
@@ -732,15 +740,24 @@ impl PanelText {
         let bottom = self
             .bottom
             .expect("Lists are drawn in a column of D's lists");
+        // The column's lists are read together: a faction named in an earlier item
+        // is an emblem here (#60).
+        let mut seen = [false; 4];
+        for said in self.lists.iter().flat_map(|l| &l.said) {
+            emblems::segments_after(said, Naming::FirstMention, false, &mut seen);
+        }
         let mut list = PanelList {
             kind,
             top: bottom + fig::LIST_GAP,
             items: vec![],
             said: vec![],
+            before: vec![],
         };
         let (mut top, _) = list.items_span();
         for (name, said) in items {
-            let words = list_item(kind).lines(&said, &[false; 4]).join("\n");
+            let words = list_item(kind).lines(&said, &seen).join("\n");
+            list.before.push(seen);
+            emblems::segments_after(&said, Naming::FirstMention, false, &mut seen);
             list.said.push(said);
             let lines = words.lines().count();
             list.items.push(PanelLine {
@@ -946,7 +963,7 @@ fn panel_lines(view: &Observation) -> PanelText {
         text.list(
             LineKind::OnCommitResult,
             resolve
-                .on_commit
+                .on_commit()
                 .iter()
                 .enumerate()
                 .map(|(i, item)| (format!("shaded-activation:{}", i + 1), item.text.clone())),
@@ -1141,7 +1158,7 @@ pub(super) fn draw_list(
     let mut drawn = vec![label, rule];
     let [_, _, size, height] = fig::ASSAULT_RECORD;
     let ([mx, my, mw, mh], [tx, tw]) = list_place(list.kind);
-    for item in &list.items {
+    for (item, before) in list.items.iter().zip(&list.before) {
         if let Some(mark) = list.kind.mark() {
             let at = rect(fig::ROW_X + mx, item.top + my, mw, mh);
             let mark = picture(commands, art, mark, at, s, o, 5);
@@ -1153,7 +1170,7 @@ pub(super) fn draw_list(
         let words = text(
             commands,
             art,
-            Prose::named(item.words.clone()),
+            Prose::first_mention(item.words.clone(), *before),
             rx(fig::ROW_X + tx),
             ry(item.top),
             rs(tw),
@@ -2457,7 +2474,7 @@ fn kept(
 
 /// A text run of one briefing: faction names become emblems after the briefing's
 /// first mention of each (`seen`), as #60's rule asks. The words come broken by
-/// [`VALUES`] and are drawn as broken.
+/// [`VALUES`] and are drawn as broken, in ink.
 #[allow(clippy::too_many_arguments)] // Content, layout rectangle and type.
 fn run(
     commands: &mut Commands,
@@ -2469,8 +2486,30 @@ fn run(
     line: f32,
     z: i32,
 ) -> Entity {
+    run_in(commands, art, words, seen, at, [size, line], z, false)
+}
+
+/// A briefing run as [`run`] draws it, or, for a rule note (`note`), in grey Lato
+/// Italic, the words broken by [`VALUE_NOTES`] (spec #353: the kind decides the
+/// style).
+#[allow(clippy::too_many_arguments)] // Content, layout rectangle and type.
+fn run_in(
+    commands: &mut Commands,
+    art: &Art,
+    words: &str,
+    seen: &mut [bool; 4],
+    at: [f32; 3],
+    [size, line]: [f32; 2],
+    z: i32,
+    note: bool,
+) -> Entity {
+    let (face, colour) = if note {
+        (&art.italic, QUIET)
+    } else {
+        (&art.font, INK)
+    };
     let font = TextFont {
-        font: art.font.clone().into(),
+        font: face.clone().into(),
         font_size: size.into(),
         ..default()
     };
@@ -2486,7 +2525,7 @@ fn run(
             TextLayout::no_wrap(),
             emblems::Plain(words.into()),
             font.clone(),
-            TextColor(INK),
+            TextColor(colour),
             LineHeight::Px(line),
             Node {
                 position_type: PositionType::Absolute,
@@ -2505,7 +2544,7 @@ fn run(
         root,
         rest,
         &font,
-        TextColor(INK),
+        TextColor(colour),
         size * emblems::HEIGHT,
     );
     root
@@ -2875,17 +2914,24 @@ pub(super) fn draw(
         }
         spawned.push((label, format!("briefing-label:{}", entry.label)));
         if !entry.text.is_empty() {
-            let lines = VALUES.lines(&entry.text, &seen);
+            // A labelled rule note follows the lists in grey italic; an instruction
+            // stays in ink (spec #353).
+            let note = entry.kind == results::LineKind::RuleNote;
+            let lines = if note {
+                VALUE_NOTES.lines(&entry.text, &seen)
+            } else {
+                VALUES.lines(&entry.text, &seen)
+            };
             let p = at(left_x, y);
-            let value = run(
+            let value = run_in(
                 &mut commands,
                 &art,
                 &lines.join("\n"),
                 &mut seen,
                 [p.x, p.y, rs(width) * s],
-                rs(fig::VALUE_TEXT_SIZE) * s,
-                rs(fig::VALUE_LINE) * s,
+                [rs(fig::VALUE_TEXT_SIZE) * s, rs(fig::VALUE_LINE) * s],
                 6,
+                note,
             );
             layers::onto(&mut commands, layer, value, 6);
             commands.entity(value).insert(entry.kind);
@@ -4281,31 +4327,40 @@ mod tests {
     /// lists the same items where the subtitle's "Pending · …" stood, and the rows
     /// follow 43.2 below. Each item is one space's flip of Underground 26July
     /// Guerrillas to Active (R 5.1, card 17 shaded).
+    ///
+    /// The expected items come from the printed text, "All 26July Guerrillas Active"
+    /// (`CARD_17_SHADED`), and the position: every space holding Underground 26July
+    /// Guerrillas, in map order. 26July's box was recorded at End Terror, so the Event
+    /// records no box of its own here (the 0577 review's item 6).
     #[test]
     fn card_17_s_shaded_event_lists_its_activation_on_commit() {
+        assert!(crate::CARD_17_SHADED.starts_with("All 26July Guerrillas Active."));
         let game = played(5);
         let view = game.observe();
-        let shaded = view
-            .choices
+        let expected: Vec<String> = view
+            .spaces
             .iter()
-            .find(|c| c.action() == "event:shaded")
-            .unwrap();
-        let flips = &shaded.preview.as_ref().unwrap().flips;
-        assert!(!flips.is_empty());
-        let expected: Vec<String> = flips
-            .iter()
-            .map(|flip| {
-                let space = &view
-                    .spaces
+            .filter_map(|space| {
+                let n: u8 = space
+                    .pieces
                     .iter()
-                    .find(|s| s.id == flip.space)
-                    .unwrap()
-                    .name;
-                let n = flip.count;
+                    .filter(|p| {
+                        p.faction == Faction::M26
+                            && p.kind == crate::Kind::Guerrilla
+                            && p.state == crate::State::Underground
+                    })
+                    .map(|p| p.count)
+                    .sum();
                 let s = if n == 1 { "" } else { "s" };
-                format!("{space}: {n} 26July Guerrilla{s} Underground → Active")
+                (n > 0).then(|| {
+                    format!(
+                        "{}: {n} 26July Guerrilla{s} Underground → Active",
+                        space.name
+                    )
+                })
             })
             .collect();
+        assert!(!expected.is_empty());
         let briefing = entries(&view, "event:shaded");
         let commit = briefing
             .iter()
@@ -4328,6 +4383,52 @@ mod tests {
         let (_, bottom) = list.items_span();
         let first_row = panel_rows(&pending).next().unwrap().1;
         assert_eq!(first_row, bottom + fig::ROWS_GAP);
+    }
+
+    /// The 0577 review's item 1: each commit has one ON COMMIT list, built by the
+    /// rules authority. The briefing draws the list the seat reads
+    /// (`preview.on_commit`), for card 17's Pass and shaded Event, card 18's two
+    /// Passes, Finish Rally on card 19, and Finish Construct and Syndicate's Pass on
+    /// card 20.
+    #[test]
+    fn each_commit_s_briefing_draws_the_preview_s_on_commit_list() {
+        let mut card_20_pass = played(crate::game::the_twelve::HAVANA_TIE_ACTIONS.len());
+        decide(&mut card_20_pass, "event:shaded");
+        decide(
+            &mut card_20_pass,
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        );
+        for (game, option) in [
+            (Game::opening(), "pass"),
+            (played(5), "event:shaded"),
+            (played(8), "government:pass"),
+            (played(9), "syndicate:pass"),
+            (played(18), "paid-rally:finish"),
+            (card_20(&["construct:santiago:place"]), "end-construct"),
+            (card_20_pass, "syndicate:pass"),
+        ] {
+            let view = game.observe();
+            let choice = view
+                .choices
+                .iter()
+                .find(|c| c.action() == option)
+                .unwrap_or_else(|| panic!("{option} is not listed"));
+            let seat: Vec<String> = choice
+                .preview
+                .as_ref()
+                .unwrap()
+                .on_commit
+                .iter()
+                .map(|item| item.text.clone())
+                .collect();
+            assert!(!seat.is_empty(), "{option}");
+            let drawn: Vec<Vec<String>> = entries(&view, option)
+                .into_iter()
+                .filter(|e| e.1 == LineKind::OnCommitResult)
+                .map(|e| e.3)
+                .collect();
+            assert_eq!(drawn, [seat], "{option}");
+        }
     }
 
     /// #360, #359's Exception 1: on card 18 Syndicate decides after Government's Pass.
@@ -4358,6 +4459,22 @@ mod tests {
             "{subtitle}"
         );
         let syndicate = view.resources[Faction::Syndicate.index()];
+        assert_eq!(syndicate, 15);
+        // Syndicate's standing is its open Casinos against more than 7, and its margin
+        // the lesser of that and its Resources against more than 30 (R 7.2). With 15
+        // Resources the Resource term binds, so the Pass's +1 moves the margin.
+        let open: u8 = view
+            .spaces
+            .iter()
+            .flat_map(|s| &s.pieces)
+            .filter(|p| {
+                p.faction == Faction::Syndicate
+                    && p.kind == crate::Kind::Casino
+                    && p.state == crate::State::Open
+            })
+            .map(|p| p.count)
+            .sum();
+        assert!(open < 8);
         let pass = entries(&view, "syndicate:pass");
         assert_eq!(pass.len(), 1);
         assert_eq!(
@@ -4367,7 +4484,8 @@ mod tests {
         assert_eq!(
             pass[0].3,
             [
-                format!("Syndicate Resources {syndicate} → {}", syndicate + 1),
+                "Syndicate Resources 15 → 16".to_owned(),
+                format!("Syndicate {open} → {open} (margin -15 → -14)"),
                 "Records Pass (R 2.3.3)".into(),
                 "Government · Eligible for card 19 · Passed".into(),
                 "26July · Eligible for card 19 · took no Operation or Event".into(),
@@ -4464,7 +4582,7 @@ mod tests {
                 (
                     "rally-record:camaguey-province".to_owned(),
                     LineKind::DoneResult,
-                    "Camagüey Province · paid 1 Resource · Place 2 Underground Guerrillas"
+                    "Camagüey Province · paid 1 Resource · placed 2 Underground Guerrillas"
                         .to_owned()
                 ),
             ]
@@ -4501,8 +4619,12 @@ mod tests {
         assert_eq!(pass[0].1, LineKind::OnCommitResult);
         assert_eq!(
             pass[0].3,
+            // Syndicate's margin is the lesser of its open Casinos against more than 7
+            // and its Resources against more than 30 (R 7.2); at 16 Resources the
+            // second binds, so the Pass's +1 moves it from -14 to -13.
             [
                 "Syndicate Resources 16 → 17",
+                "Syndicate 3 → 3 (margin -14 → -13)",
                 "Records Pass (R 2.3.3)",
                 "Syndicate stays Eligible",
             ]
@@ -4577,6 +4699,53 @@ mod tests {
         assert_eq!(lines.join(" "), TWELVE_NONE);
     }
 
+    /// #60's first mention in a panel's result lists: the column's lists are read
+    /// together, so a faction named in an earlier item, of this list or an earlier
+    /// one, draws as its emblem; its first mention keeps its name.
+    #[test]
+    fn panel_lists_name_each_faction_once_then_draw_its_emblem() {
+        let mut text = PanelText::instructed("assault-map-line", "Choose a space.".into());
+        text.list(
+            LineKind::DoneResult,
+            [
+                (
+                    "a".to_owned(),
+                    "Santiago de Cuba · returned 2 26July Guerrillas".to_owned(),
+                ),
+                (
+                    "b".to_owned(),
+                    "Oriente · returned 1 26July Guerrilla".to_owned(),
+                ),
+            ],
+        );
+        text.list(
+            LineKind::OnCommitResult,
+            [(
+                "c".to_owned(),
+                "Government becomes Ineligible for card 19".to_owned(),
+            )],
+        );
+        let m26 = Faction::M26.index();
+        let government = Faction::Government.index();
+        let done = &text.lists[0].before;
+        assert!(!done[0][m26]);
+        assert!(done[1][m26]);
+        let commit = &text.lists[1].before;
+        assert!(commit[0][m26] && !commit[0][government]);
+        // The second mention is an emblem, the first its name and emblem.
+        let second = emblems::segments_after(
+            &text.lists[0].items[1].words,
+            Naming::FirstMention,
+            false,
+            &mut done[1].clone(),
+        );
+        assert!(
+            !second
+                .iter()
+                .any(|s| matches!(s, emblems::Segment::Words(w) if w.contains("26July")))
+        );
+    }
+
     /// #360: the instructions break with the measured column, so Bevy decides no
     /// panel break: every drawn line fits the rows' width.
     #[test]
@@ -4628,7 +4797,7 @@ mod tests {
         assert_eq!(
             finish[1].3,
             [
-                "Records Operation with Special Activity (R 2.3.4)",
+                "Records Operation + Special Activity (R 2.3.4)",
                 "Government · Eligible for card 21 · took no Operation or Event",
                 "26July · Ineligible for card 21 · executed the Event",
                 "Directorio · Eligible for card 21 · took no Operation or Event",

@@ -293,7 +293,13 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
             let briefing = popover_text(&pinned);
             if space == "havana" {
                 assert!(briefing.contains("6 Troops + 4 Police = 10"));
-                assert!(briefing.contains("Close 1 Casino in place"));
+                // Assault closes the open Casino in place (R 1.4.5). Since #362 the
+                // popover states it as the authority's ON COMMIT item, and the effect
+                // sentence is drawn only for a plan that changes no piece.
+                assert!(
+                    briefing.contains("Havana: 1 Syndicate Casino open → closed"),
+                    "{briefing}"
+                );
                 assert!(briefing.contains("Syndicate 3 → 2"), "{briefing}");
                 assert_eq!(
                     preview["flips"],

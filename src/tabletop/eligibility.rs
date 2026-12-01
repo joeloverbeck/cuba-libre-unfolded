@@ -273,7 +273,7 @@ fn ineligible_note(track: &Track, card: u8) -> String {
 /// The card's four adjustments for `card` as the ended panel's DONE items (spec #353,
 /// #365), one per faction in the authority's words ([`CardEndEligibility::item`]),
 /// each with its part name `eligibility-record:<faction>`. A Finish or Pass briefing
-/// lists the same items ON COMMIT, from `Choice.on_commit`.
+/// lists the same items ON COMMIT, from `Preview::on_commit`.
 pub(super) fn done(
     card: u8,
     results: [CardEndEligibility; 4],
@@ -1070,6 +1070,7 @@ pub(super) fn draw(
             text: shown.body.clone(),
             naming: Naming::FirstMention,
             red: false,
+            before: [false; 4],
         },
         fig::TAG_BODY_SIZE,
         Some(fig::TAG_BODY_LINE),

@@ -1608,11 +1608,7 @@ pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, V
         if preview.on_commit.is_empty() {
             entries.push(entry(
                 "POSSIBLE PROCEEDS",
-                format!(
-                    "{} · guaranteed minimum {}",
-                    briefing::proceeds(stakes),
-                    stakes.minimum
-                ),
+                format!("{} · guaranteed minimum {}", stakes.range(), stakes.minimum),
             ));
         }
     }
@@ -2560,7 +2556,7 @@ mod tests {
         let (done, notes) = read(&ending(&game.observe()).unwrap());
         let mut expected = pairs(&[(
             "rally-record:sierra-maestra",
-            "Sierra Maestra · Chose to place 0 Guerrillas · No pieces moved",
+            "Sierra Maestra · chose to place 0 Guerrillas · no pieces moved",
         )]);
         expected.extend(eligibility);
         assert_eq!(done, expected);
@@ -2628,7 +2624,7 @@ mod tests {
             pairs(&[
                 (
                     "rally-record:camaguey-province",
-                    "Camagüey Province · paid 1 Resource · Place 2 Underground Guerrillas"
+                    "Camagüey Province · paid 1 Resource · placed 2 Underground Guerrillas"
                 ),
                 (
                     "eligibility-record:government",
@@ -2715,7 +2711,7 @@ mod tests {
                 done[paid.len()],
                 (
                     "box-record".to_owned(),
-                    "Recorded Operation with Special Activity (R 2.3.4)".to_owned()
+                    "Recorded Operation + Special Activity (R 2.3.4)".to_owned()
                 )
             );
             let eligibility: Vec<&str> = done[paid.len() + 1..]
@@ -2871,7 +2867,7 @@ mod tests {
         assert_eq!(ending(&view).unwrap().heading, "26July · Terror ended");
         assert_eq!(
             item(&view, "box-record").as_deref(),
-            Some("Recorded Operation with Special Activity (R 2.3.4)")
+            Some("Recorded Operation + Special Activity (R 2.3.4)")
         );
         assert!(
             note(&view, "ended-note:event")

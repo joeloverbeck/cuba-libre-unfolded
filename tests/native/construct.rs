@@ -664,10 +664,11 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
     }
 }
 
-pub(super) fn choose_row(app: &mut Native, action: &str) {
+/// Pins `action`'s row and commits it; returns the reply of the last settle (#314).
+pub(super) fn choose_row(app: &mut Native, action: &str) -> Value {
     let revision = app.revision();
     app.activate(&format!("option:{action}"), revision);
-    app.choose(action);
+    app.choose(action)
 }
 
 fn assert_casinos(view: &Value, resources: u8, open: u8, available: u8) {
