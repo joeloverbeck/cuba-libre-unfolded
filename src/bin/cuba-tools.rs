@@ -1,13 +1,14 @@
 use anyhow::{Context, Result, anyhow, bail};
 use cuba_libre_unfolded::{
     assets::{inspect, prepare_play_cards},
+    layout_record,
     player_folders::{CLIENT, Places},
     seat_brief::BriefWriter,
     seat_wait,
 };
 use std::{
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 use unfolded_seat_client::{
@@ -22,6 +23,7 @@ const USAGE: &str = "Usage: cuba-tools seat [--brief] SOCKET [JSON_REQUEST ...]
        cuba-tools check-native-assets CARD_DIRECTORY
        cuba-tools play-save SAVE_DIRECTORY [EXPLICIT_SAVE]
        cuba-tools session-costs FILE
+       cuba-tools layout-record check|derive [--record RECORD] [--source FIGCRAFT]
 
 seat: Without requests, reads JSON lines from stdin. Exits nonzero for refused/missed/skipped/malformed or missing replies.
 --brief prints each reply as one short JSON line: its status, revision, settled and error, and each rules choice's id, label and supported, with the explanation of an unsupported one.
@@ -36,7 +38,9 @@ check-native-assets: checks the selected cards and Atlas assets using the app's 
 
 play-save: prints the default save path this build can use. With EXPLICIT_SAVE, checks that path and prints nothing on success. Creates no files.
 
-session-costs: reports observed model calls against this session's limits from a JSON file (docs/agents/seat.md, Reporting a real session's call limits). Exits 0 for a pass, 1 for failure or invalid input, 3 for incomplete evidence.";
+session-costs: reports observed model calls against this session's limits from a JSON file (docs/agents/seat.md, Reporting a real session's call limits). Exits 0 for a pass, 1 for failure or invalid input, 3 for incomplete evidence.
+
+layout-record: derives the execution record's ended and passed rectangles from FigCraft's absoluteBounds in the saved design, through the installed figcraft-cli 0.18.1 (art/atlas/EXECUTION.md, Layout record). check compares them with the committed record; derive prints them as record sections. Reads both files and writes neither. RECORD defaults to art/atlas/atlas-execution.layout.json and FIGCRAFT to the record's source beside it. Run from the checkout root. Exits 0 when every rectangle matches, 1 otherwise, naming each stale rectangle or missing node.";
 
 /// How long past its time a seat that stopped answering is waited for.
 const GRACE: Duration = Duration::from_secs(10);
@@ -195,6 +199,89 @@ fn session_costs(file: &Path) -> Result<u8> {
     })
 }
 
+fn layout_record(args: &[String]) -> Result<u8> {
+    let [mode, options @ ..] = args else {
+        bail!("{USAGE}");
+    };
+    let pilot = &layout_record::EXECUTION;
+    let mut record = PathBuf::from(pilot.record);
+    let mut source = None;
+    let mut options = options.iter();
+    while let Some(option) = options.next() {
+        let value = options.next().ok_or_else(|| anyhow!("{USAGE}"))?;
+        match option.as_str() {
+            "--record" => record = value.into(),
+            "--source" => source = Some(PathBuf::from(value)),
+            _ => bail!("{USAGE}"),
+        }
+    }
+    let text = std::fs::read_to_string(&record)
+        .with_context(|| format!("cannot read the record {}", record.display()))?;
+    let json: serde_json::Value =
+        serde_json::from_str(&text).with_context(|| format!("{} is not JSON", record.display()))?;
+    let source = match source {
+        Some(source) => source,
+        None => {
+            let name = json["source"]
+                .as_str()
+                .with_context(|| format!("{} names no source", record.display()))?;
+            record.with_file_name(name)
+        }
+    };
+    let mut figcraft = layout_record::Cli::new(&source)?;
+    let sections = pilot
+        .sections
+        .iter()
+        .map(|s| s.0)
+        .collect::<Vec<_>>()
+        .join(", ");
+    match mode.as_str() {
+        "derive" => {
+            let derivation = layout_record::derive(pilot, &json, &mut figcraft)?;
+            println!("{:#}", derivation.sections());
+            let mut problems = derivation.problems;
+            for part in &derivation.parts {
+                if let Err(why) = &part.derived {
+                    problems.push(format!(
+                        "{}.{} '{}': {why}",
+                        part.section, part.group, part.name
+                    ));
+                }
+            }
+            for problem in &problems {
+                eprintln!("{problem}");
+            }
+            Ok(u8::from(!problems.is_empty()))
+        }
+        "check" => {
+            let report = layout_record::check(pilot, &json, &mut figcraft)?;
+            for problem in &report.problems {
+                println!("{problem}");
+            }
+            if report.problems.is_empty() {
+                println!(
+                    "{} rectangles in {sections} of {} match {} ({})",
+                    report.rectangles,
+                    record.display(),
+                    source.display(),
+                    layout_record::FIGCRAFT_VERSION
+                );
+                Ok(0)
+            } else {
+                println!(
+                    "{} of {} rectangles in {sections} of {} do not match {}",
+                    report.problems.len(),
+                    report.rectangles,
+                    record.display(),
+                    source.display()
+                );
+                Ok(1)
+            }
+        }
+        _ => bail!("{USAGE}"),
+    }
+}
+
 fn run() -> Result<u8> {
     let mut args = std::env::args().skip(1);
     let Some(command) = args.next() else {
@@ -232,6 +319,7 @@ fn run() -> Result<u8> {
             Ok(0)
         }
         "session-costs" if args.len() == 1 => session_costs(Path::new(&args[0])),
+        "layout-record" => layout_record(&args),
         _ => bail!("{USAGE}"),
     }
 }
