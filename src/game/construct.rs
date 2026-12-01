@@ -719,7 +719,7 @@ impl Game {
         let space = self.spaces.iter().find(|s| s.id == id)?;
         let before_available = self.casino_inventory();
         // The Casinos placed or opened here and the Casinos Available are the
-        // preview's items (`Preview::items`); these are its rule notes.
+        // preview's ON COMMIT items (`Preview::on_commit`); these are its rule notes.
         let mut notes = vec![
             match plan {
                 ConstructPlan::Place => "Control stays as it is: a closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7).",
