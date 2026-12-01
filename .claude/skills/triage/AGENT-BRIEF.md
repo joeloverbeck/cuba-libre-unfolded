@@ -36,6 +36,8 @@ A criterion to correct named documents or comments gives the search term that fo
 
 A criterion that nothing of a kind remains across the repository ("no doc calls X Y") names the kinds of document it covers and any it excludes. Dated records, such as finished design rounds and research notes, are history: a correction annotates them rather than rewriting them.
 
+State each design requirement as an acceptance criterion or as out of scope. A preferred design with a fallback minimum leaves the choice to the implementer: name it as one, so review judges the choice made rather than the preference.
+
 ### Explicit scope boundaries
 
 State what is out of scope. This prevents the agent from gold-plating or making assumptions about adjacent features.
