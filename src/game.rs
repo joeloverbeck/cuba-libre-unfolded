@@ -2075,10 +2075,10 @@ impl Game {
             // Opening The Twelve's Event changes nothing: its mixes preview each return.
             "event:shaded" if self.current_card == 20 => return None,
             _ if the_twelve::resolves(action) => &[action],
-            "event:shaded" => &[action, "resolve-shaded"],
-            "pass" | "government:pass" | "syndicate:pass" | "end-terror" | "resolve-shaded" => {
-                &[action]
-            }
+            // Choosing card 17's shaded Event only opens it: Resolve shaded Event
+            // is the commit that flips and ends the card (OPS-4 resume, item 1).
+            "pass" | "government:pass" | "syndicate:pass" | "end-terror" | "resolve-shaded"
+            | "event:shaded" => &[action],
             _ if action.starts_with("terror:")
                 || (action.starts_with("rally:")
                     && matches!(self.event, Some(EventProgress::Rally(_))))

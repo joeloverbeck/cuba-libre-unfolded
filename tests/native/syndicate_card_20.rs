@@ -392,7 +392,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
             "Syndicate Resources 16 → 17",
             "Syndicate 3 → 3 (margin -14 → -13)",
             "Records Pass (R 2.3.3)",
-            "Syndicate stays Eligible"
+            "Syndicate stays Eligible for card 21"
         ])
     );
     assert_eq!(

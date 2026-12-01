@@ -159,7 +159,7 @@ impl Game {
             items.push(record_item(record));
         }
         items.extend(self.eligibility_items(preview, action));
-        if matches!(action, "event:shaded" | "resolve-shaded")
+        if action == "resolve-shaded"
             && preview.next_card.is_some()
             && let Some(restriction) = after.eligibility().event_restriction
         {
@@ -196,9 +196,13 @@ impl Game {
                 .m26_next_card
                 .map(|eligible| vec![next_card_item(Faction::M26, eligible, next)])
                 .unwrap_or_default(),
-            "syndicate:pass" if self.current_card == 20 => item("Syndicate stays Eligible".into()),
-            "syndicate:pass" | paid_rally::FINISH | "event:shaded" | "resolve-shaded" => card_end,
-            "government:pass" => item("Government stays Eligible for the next card".into()),
+            // A Pass keeps its faction Eligible (R 2.3.3), for the next card, named as
+            // every other Eligibility item names it (OPS-4 resume, item 8).
+            "syndicate:pass" if self.current_card == 20 => {
+                vec![next_card_item(Faction::Syndicate, true, next)]
+            }
+            "syndicate:pass" | paid_rally::FINISH | "resolve-shaded" => card_end,
+            "government:pass" => vec![next_card_item(Faction::Government, true, next)],
             "end-assault" => item(format!("Government becomes Ineligible for card {next}")),
             construct::FINISH if card_end.is_empty() => {
                 item(format!("Syndicate becomes Ineligible for card {next}"))
@@ -260,10 +264,30 @@ impl Game {
             {
                 notes.push("Finish without paying for a space. Committed side effects stand (local policy, #285).".into());
             }
-            "resolve-shaded" | "event:shaded"
-                if self.current_card == 17 && preview.flips.is_empty() =>
-            {
+            "resolve-shaded" if self.current_card == 17 && preview.flips.is_empty() => {
                 notes.push("No Underground 26July Guerrillas remain.".into());
+            }
+            "event:shaded" if self.current_card == 17 => {
+                // Choosing the Event opens it and commits nothing of its own: its
+                // results are Resolve shaded Event's, the next commit (the OPS-4
+                // resume's item 1). They are told here as a rule note, in that
+                // commit's own items.
+                let mut opened = self.clone();
+                if opened.apply("event:shaded").is_ok()
+                    && let Some(resolve) = opened
+                        .observe()
+                        .choices
+                        .into_iter()
+                        .find(|c| c.action() == "resolve-shaded")
+                {
+                    let then: Vec<&str> =
+                        resolve.on_commit().iter().map(|i| i.text.as_str()).collect();
+                    notes.push(format!(
+                        "Choosing it commits nothing yet: Resolve shaded Event then commits {}.",
+                        then.join("; ")
+                    ));
+                    notes.extend(resolve.rule_notes.iter().cloned());
+                }
             }
             _ => {}
         }

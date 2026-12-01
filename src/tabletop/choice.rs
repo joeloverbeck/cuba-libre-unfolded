@@ -4352,9 +4352,9 @@ mod tests {
             .collect()
     }
 
-    /// #360: card 17's shaded Event. Directorio's briefing lists what resolving it
-    /// flips under ON COMMIT, in the authority's items; once chosen, the pending panel
-    /// lists the same items where the subtitle's "Pending · …" stood, and the rows
+    /// #360: card 17's shaded Event. Choosing it commits nothing, so Directorio's
+    /// briefing tells what resolving it does in a rule note; once chosen, the pending
+    /// panel lists those items ON COMMIT where the subtitle's "Pending · …" stood, and the rows
     /// follow 43.2 below. Each item is one space's flip of Underground 26July
     /// Guerrillas to Active (R 5.1, card 17 shaded).
     ///
@@ -4407,14 +4407,23 @@ mod tests {
             ]
             .map(String::from),
         );
+        // Choosing the Event only opens it, so its briefing lists nothing ON COMMIT;
+        // its rules line tells what Resolve shaded Event, the next commit, will do
+        // (OPS-4 resume, item 1).
         let briefing = entries(&view, "event:shaded");
-        let commit = briefing
-            .iter()
-            .find(|e| e.1 == LineKind::ON_COMMIT)
-            .expect("ON COMMIT");
-        assert_eq!(commit.0, "ON COMMIT");
-        assert_eq!(commit.3, on_resolve);
+        assert!(
+            briefing.iter().all(|e| e.1 != LineKind::ON_COMMIT),
+            "{briefing:?}"
+        );
         assert!(briefing.iter().all(|e| e.0 != "ACTIVATE"));
+        let rules = briefing::content(&view, "event:shaded").unwrap().rules;
+        assert!(
+            rules.contains(&format!(
+                "Choosing it commits nothing yet: Resolve shaded Event then commits {}.",
+                on_resolve.join("; ")
+            )),
+            "{rules}"
+        );
 
         let pending = played(6).observe();
         assert!(!panel_subtitle(&pending, Faction::Directorio, true, false).contains("Pending"),);
@@ -4446,7 +4455,7 @@ mod tests {
         );
         for (game, option) in [
             (Game::opening(), "pass"),
-            (played(5), "event:shaded"),
+            (played(6), "resolve-shaded"),
             (played(8), "government:pass"),
             (played(9), "syndicate:pass"),
             (played(18), "paid-rally:finish"),
@@ -4684,7 +4693,7 @@ mod tests {
                 "Syndicate Resources 16 → 17",
                 "Syndicate 3 → 3 (margin -14 → -13)",
                 "Records Pass (R 2.3.3)",
-                "Syndicate stays Eligible",
+                "Syndicate stays Eligible for card 21",
             ]
         );
         assert!(
