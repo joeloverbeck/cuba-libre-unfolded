@@ -45,9 +45,74 @@ impl RallyResolution {
         };
         format!("rally:{}:{method}", self.space)
     }
+
+    /// A free Rally space as a DONE item (spec #353, #365): the space and what Rally
+    /// did there with `beneficiary`'s pieces, since the list is the Event's executor's
+    /// (the final review's W2): "Sierra Maestra · placed 2 Underground 26July
+    /// Guerrillas". None when it changed nothing (a placement of none, or no flip): a
+    /// rule note says so ([`RallyResolution::free_note`], W3).
+    pub fn free_done(&self, space_name: &str, beneficiary: Faction) -> Option<ResultItem> {
+        let f = beneficiary.name();
+        let did = match self.action {
+            RallyAction::Place(0) | RallyAction::FlipUnderground(0) => return None,
+            RallyAction::Place(1) => format!("placed 1 Underground {f} Guerrilla"),
+            RallyAction::Place(count) => format!("placed {count} Underground {f} Guerrillas"),
+            RallyAction::FlipUnderground(1) => format!("flipped 1 {f} Guerrilla Underground"),
+            RallyAction::FlipUnderground(count) => {
+                format!("flipped {count} {f} Guerrillas Underground")
+            }
+            RallyAction::ReplaceWithBase {
+                underground,
+                active,
+            } => format!(
+                "replaced {underground} Underground and {active} Active {f} Guerrillas with a {f} Base"
+            ),
+        };
+        Some(ResultItem::new(format!("{space_name} · {did}")))
+    }
+
+    /// A free Rally space that changed nothing, as a rule note: "Sierra Maestra: 26July
+    /// chose to place 0 Guerrillas, so no piece moved."
+    pub fn free_note(&self, space_name: &str, beneficiary: Faction) -> Option<String> {
+        let f = beneficiary.name();
+        match self.action {
+            RallyAction::Place(0) => Some(format!(
+                "{space_name}: {f} chose to place 0 Guerrillas, so no piece moved."
+            )),
+            RallyAction::FlipUnderground(0) => {
+                Some(format!("{space_name}: no {f} Guerrilla changed face."))
+            }
+            _ => None,
+        }
+    }
 }
 
 impl RallyAction {
+    /// Whether the procedure moves or flips any piece: placing none, or flipping
+    /// none, changes nothing.
+    pub(crate) fn changes(self) -> bool {
+        !matches!(self, Self::Place(0) | Self::FlipUnderground(0))
+    }
+
+    /// What the action did, for a DONE item, in the past tense of Construct's
+    /// "placed 1 closed Casino": "placed 2 Underground Guerrillas", "flipped 1
+    /// Guerrilla Underground", "replaced 2 Underground and 1 Active with a Base".
+    pub(crate) fn done(self) -> String {
+        match self {
+            Self::Place(1) => "placed 1 Underground Guerrilla".into(),
+            Self::Place(count) => format!("placed {count} Underground Guerrillas"),
+            Self::FlipUnderground(0) => "no Guerrillas changed face".into(),
+            Self::FlipUnderground(1) => "flipped 1 Guerrilla Underground".into(),
+            Self::FlipUnderground(count) => format!("flipped {count} Guerrillas Underground"),
+            Self::ReplaceWithBase {
+                underground,
+                active,
+            } => {
+                format!("replaced {underground} Underground and {active} Active with a Base")
+            }
+        }
+    }
+
     pub(crate) fn description(self) -> String {
         match self {
             Self::Place(1) => "Place 1 Underground Guerrilla".into(),

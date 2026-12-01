@@ -68,6 +68,8 @@ mod focus_mark;
 mod force_travel;
 mod gltf_loop;
 mod highlights;
+mod layers;
+mod lettering;
 mod map;
 mod marker_travel;
 mod newspaper;
@@ -87,6 +89,7 @@ mod popover;
 mod proclamation_composer;
 mod proclamation_reader;
 mod profit_tags;
+mod results;
 mod roundel;
 mod save_quit;
 pub mod seat;
@@ -159,6 +162,8 @@ struct Art {
     bold: Handle<Font>,
     /// Lato Black, the Broadsheet's issuer face.
     black: Handle<Font>,
+    /// Lato Italic, for rule notes after result lists (spec #353, CHOICE.md).
+    italic: Handle<Font>,
     /// Noto Serif Display Bold, the newspaper's headlines and titles.
     headline: Handle<Font>,
     scene: Handle<WorldAsset>,
@@ -469,6 +474,10 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
         .world_mut()
         .resource_mut::<Assets<Font>>()
         .add(Font::from_bytes(verified.files["Lato-Black.ttf"].clone()));
+    let italic = app
+        .world_mut()
+        .resource_mut::<Assets<Font>>()
+        .add(Font::from_bytes(verified.files["Lato-Italic.ttf"].clone()));
     let headline = app
         .world_mut()
         .resource_mut::<Assets<Font>>()
@@ -506,6 +515,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
             font,
             bold,
             black,
+            italic,
             headline,
             scene,
             terror,
@@ -1241,6 +1251,7 @@ fn hover_disclosures(
     top_tags: Query<&top::TagSurface>,
     pointers: Query<(&PointerId, &bevy::picking::pointer::PointerLocation)>,
     time: Res<Time>,
+    popover: Res<popover::Popover>,
     mut ui: ResMut<Interface>,
 ) {
     let at = pointers
@@ -1285,8 +1296,17 @@ fn hover_disclosures(
         })
         .or_else(|| cards::focused(&ui).map(Target::Card));
     ui.card.target = cards::Slot::from_target(target.as_ref());
+    let eligible = hover_eligible(target.as_ref(), popover.open());
     ui.hover
-        .update(target, true, time.delta(), Duration::from_millis(400));
+        .update(target, eligible, time.delta(), Duration::from_millis(400));
+}
+
+/// Whether `target`'s tag may open now. An open space or piece popover wins over a
+/// score tooltip (#354), as it wins over the briefing tag (#58) and the step tags
+/// (#83): the tooltip stays closed while the popover is open and opens on hover once
+/// it closes.
+fn hover_eligible(target: Option<&Target>, popover_open: bool) -> bool {
+    !(popover_open && matches!(target, Some(Target::Standing(_))))
 }
 
 #[allow(clippy::too_many_arguments)] // A Bevy observer: its parameters are the resources it reads.
@@ -1795,7 +1815,7 @@ fn notice(
         }
         "back-to-choice" => "Back at the action choice. Nothing had happened; any pending request is withdrawn. Saved.".into(),
         "end-terror" => match after.eligibility.m26_box {
-            Some(record) => format!("Terror ended: {} recorded. Saved.", record.name()),
+            Some(record) => format!("Terror ended: {} recorded. Saved.", record.term()),
             None => "Terror ended. Saved.".into(),
         },
         "event:shaded" => format!(
@@ -1939,7 +1959,12 @@ fn styled(
         ..default()
     };
     let ink = TextColor(color);
-    let segments = emblems::segments(&content.text, content.naming, content.red);
+    let segments = emblems::segments_after(
+        &content.text,
+        content.naming,
+        content.red,
+        &mut content.before.clone(),
+    );
     let (first, rest) = match segments.split_first() {
         Some((emblems::Segment::Words(words), rest)) => (words.clone(), rest),
         _ => (String::new(), &segments[..]),
@@ -2182,11 +2207,13 @@ mod tests {
             .iter()
             .find(|c| c.action() == "remove:sierra-maestra:base:1")
             .unwrap();
-        let (entries, _) = execution::previewed(&view, base.preview.as_ref().unwrap());
+        let (entries, _) = execution::previewed(&view, base, base.preview.as_ref().unwrap());
+        // An ON COMMIT item since spec #353.
         assert!(
             entries.iter().any(|e| e
-                .text
-                .contains("Sierra Maestra: 1 26July Base returns to Available")),
+                .items
+                .iter()
+                .any(|item| item == "Sierra Maestra: 1 26July Base returns to Available")),
             "{entries:?}"
         );
         assert_eq!(
@@ -2348,6 +2375,101 @@ mod tests {
         .unwrap();
         let authorized = noticed(&mut gave, "authorize:2", |_, _| {});
         assert_eq!(authorized, "Syndicate gave 2 to 26July. Saved.");
+    }
+    /// #354: an open space or piece popover wins over a score tooltip. Hovering a
+    /// standing opens nothing while it is open, however long the pointer rests; once
+    /// it closes the tooltip opens as before. Every other tag keeps its own rule.
+    #[test]
+    fn a_score_tooltip_waits_for_an_open_popover_to_close() {
+        let dwell = Duration::from_millis(400);
+        let frame = Duration::from_millis(100);
+        let standing = Some(Target::Standing(Faction::Government));
+        let mut hover = Hover::default();
+        for _ in 0..10 {
+            hover.update(
+                standing.clone(),
+                hover_eligible(standing.as_ref(), true),
+                frame,
+                dwell,
+            );
+        }
+        assert_eq!(hover.visible(), None, "the tooltip opened over the popover");
+        // The popover closes with the pointer still on the score.
+        hover.update(
+            standing.clone(),
+            hover_eligible(standing.as_ref(), false),
+            frame,
+            dwell,
+        );
+        assert_eq!(hover.visible(), standing.as_ref());
+        // Pointing away and back after the popover closed waits the usual dwell.
+        let mut hover = Hover::default();
+        hover.update(None, hover_eligible(None, false), frame, dwell);
+        // The frame that changes the target starts its dwell at zero.
+        for _ in 0..4 {
+            hover.update(
+                standing.clone(),
+                hover_eligible(standing.as_ref(), false),
+                frame,
+                dwell,
+            );
+            assert_eq!(hover.visible(), None);
+        }
+        hover.update(
+            standing.clone(),
+            hover_eligible(standing.as_ref(), false),
+            frame,
+            dwell,
+        );
+        assert_eq!(hover.visible(), standing.as_ref());
+        // An open tooltip closes when a popover opens (by the keyboard on a space).
+        hover.update(
+            standing.clone(),
+            hover_eligible(standing.as_ref(), true),
+            frame,
+            dwell,
+        );
+        assert_eq!(hover.visible(), None);
+        for faction in Faction::ALL {
+            let standing = Target::Standing(faction);
+            assert!(!hover_eligible(Some(&standing), true));
+            assert!(hover_eligible(Some(&standing), false));
+        }
+        for other in [
+            Target::Top(top::Item::Aid),
+            Target::Card(cards::Slot::Current),
+            Target::Pile(piles::Pile::Played),
+        ] {
+            assert!(hover_eligible(Some(&other), true), "{other:?}");
+        }
+    }
+    /// #354: a piece popover wins over a score tooltip as a space popover does. In
+    /// removal mode a click on a 26July group opens its popover, and hovering a score
+    /// opens nothing until Cancel closes it.
+    #[test]
+    fn a_piece_popover_also_keeps_the_score_tooltip_closed() {
+        let mut terror = crate::terror_chosen(Game::opening());
+        terror.apply("remove").unwrap();
+        let view = terror.observe();
+        let mut targeting = highlights::Targeting::default();
+        targeting.removal = crate::targets::removal_targets(&view);
+        targeting.view = Some(view);
+        let mut popover = popover::Popover::default();
+        popover.click_piece("santiago:underground", &targeting);
+        assert!(popover.pinned_space().is_none(), "no space popover is open");
+        assert!(popover.open(), "the piece popover did not open");
+        let (dwell, frame) = (Duration::from_millis(400), Duration::from_millis(100));
+        let standing = Some(Target::Standing(Faction::Government));
+        let mut hover = Hover::default();
+        for _ in 0..10 {
+            let eligible = hover_eligible(standing.as_ref(), popover.open());
+            hover.update(standing.clone(), eligible, frame, dwell);
+        }
+        assert_eq!(hover.visible(), None, "the tooltip opened over the popover");
+        popover.close();
+        let eligible = hover_eligible(standing.as_ref(), popover.open());
+        hover.update(standing.clone(), eligible, frame, dwell);
+        assert_eq!(hover.visible(), standing.as_ref());
     }
     #[test]
     fn top_display_targets_serialize_as_the_seat_reads_them() {

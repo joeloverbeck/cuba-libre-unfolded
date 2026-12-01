@@ -1,5 +1,6 @@
 //! Layout C · Separate actions, from atlas-casino-actions.figcraft (see CASINOS.md).
 
+use super::super::lettering::{Column, Italic};
 use super::*;
 
 pub(super) const WIDTH: f32 = 354.;
@@ -27,32 +28,27 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
     actions.sort_by_key(|choice| choice.casino_closure().is_none());
 
     let pivot = actions.iter().find_map(|choice| choice.preview.as_ref());
-    let both = actions.len() == 2 && actions.iter().all(|choice| choice.supported);
-    let control = pivot.map(|preview| match preview.control.first() {
-        Some(change) => match (change.from, change.to) {
-            (Some(from), None) if both => format!("Both choices end {} Control here.", from.name()),
-            (Some(from), None) => format!("{} Control here ends.", from.name()),
-            (_, Some(to)) => format!("{} takes Control here.", to.name()),
-            (None, None) => "This space stays uncontrolled.".into(),
-        },
-        None => place
-            .control()
-            .map_or("This space stays uncontrolled.".into(), |faction| {
-                format!("{} retains Control here.", faction.name())
-            }),
-    });
-    let open_count = view.standings[Faction::Syndicate.index()].score;
-    let count = pivot.map(|preview| {
-        let after = preview
+    // What stays as it is is a rule note: Control, and the open Casinos.
+    let steady: Vec<Line> = pivot.map_or(vec![], |preview| {
+        let mut notes = vec![];
+        if preview.control.is_empty() {
+            notes.push(note(
+                place
+                    .control()
+                    .map_or("This space stays uncontrolled.".into(), |faction| {
+                        format!("{} retains Control here.", faction.name())
+                    }),
+            ));
+        }
+        if !preview
             .standings
             .iter()
-            .find(|change| change.faction == Faction::Syndicate)
-            .map_or(open_count, |change| change.score_to);
-        if open_count == after {
-            format!("Open Casinos stay at {open_count}")
-        } else {
-            format!("Open Casinos  {open_count} → {after}")
+            .any(|change| change.faction == Faction::Syndicate)
+        {
+            let open = view.standings[Faction::Syndicate.index()].score;
+            notes.push(note(format!("Open Casinos stay at {open}.")));
         }
+        notes
     });
     let same_options = match actions.as_slice() {
         [close, returned] => {
@@ -79,15 +75,12 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
         _ => None,
     };
 
-    let mut shared = vec![
-        (Tone::Strong, control.unwrap_or_default()),
-        (Tone::Plain, count.unwrap_or_default()),
-    ];
+    let mut shared: Vec<Line> = steady;
     if let Some(reason) = same_refusal {
-        shared = wrapped(Tone::Secondary, reason);
+        shared = vec![note(reason)];
     }
     if let Some(options) = same_options {
-        shared.extend(options.iter().flat_map(|note| wrapped(Tone::Plain, note)));
+        shared.extend(options.iter().cloned().map(note));
     }
     let mut rows = vec![Row {
         choice: None,
@@ -103,35 +96,26 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
     }];
     for action in actions.iter().copied() {
         let close = action.casino_closure().is_some();
-        let mut lines = vec![];
+        // The action's items, then its notes. What the commit does is the authority's ON COMMIT list (foundation 2, spec
+        // #353), whole: one commit's list is never split or merged with the other's
+        // (the final review's S2), so a change both make is listed under both.
+        let mut lines: Vec<Line> = on_commit(action).collect();
         if let Some(change) = action.preview.as_ref().and_then(|p| p.management.as_ref()) {
-            let [before, after] = change.casinos_available;
-            let pieces = if quantity == 1 {
-                "Piece leaves"
-            } else {
-                "Pieces leave"
-            };
+            let [_, after] = change.casinos_available;
             let closed = if quantity == 1 {
                 "Closed piece stays"
             } else {
                 "Closed pieces stay"
             };
-            let detail = if close {
-                format!("{closed} here. Available stays at {after}.")
-            } else {
-                format!("{pieces} the map. Available goes from {before} to {after}.")
-            };
-            lines.push((Tone::Plain, detail));
+            // A Casino closed in place leaves the map and Available as they are.
+            if close {
+                lines.push(note(format!("{closed} here. Available stays at {after}.")));
+            }
             if same_options.is_none() {
-                lines.extend(
-                    change
-                        .construct_options
-                        .iter()
-                        .flat_map(|note| wrapped(Tone::Plain, note)),
-                );
+                lines.extend(change.construct_options.iter().cloned().map(note));
             }
         } else if same_refusal.is_none() {
-            lines = wrapped(Tone::Secondary, &action.explanation);
+            lines = vec![note(action.explanation.clone())];
         }
         rows.push(Row {
             choice: Some(action.id.clone()),
@@ -183,13 +167,6 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
     })
 }
 
-fn wrapped(tone: Tone, words: &str) -> Vec<(Tone, String)> {
-    super::super::briefing::wrap(words, 49)
-        .into_iter()
-        .map(|line| (tone, line))
-        .collect()
-}
-
 pub(super) fn controls(card: &Card) -> impl Iterator<Item = (String, Action)> + '_ {
     card.rows.iter().filter_map(|row| {
         let choice = row.choice.as_ref()?;
@@ -201,49 +178,135 @@ pub(super) fn controls(card: &Card) -> impl Iterator<Item = (String, Action)> + 
     })
 }
 
-struct Layout<'a> {
-    shared: &'a [(Tone, String)],
-    close: Option<&'a Row>,
-    returned: &'a Row,
-    stepper: f32,
+/// The words of an item in a list, Lato 13 in ink after its mark: broken where the
+/// drawn line is full (#356) and drawn as broken. A faction's first mention in a list
+/// keeps its name, followed by its emblem; later ones are emblems (#60).
+const ITEM: Column = Column {
+    size: 13.,
+    width: INNER - TEXT_X,
+    naming: Naming::FirstMention,
+};
+/// A rule note, grey Lato Italic 13 across the card's inner width, measured in the
+/// italic face and drawn as broken.
+const NOTE: Italic = Italic(Column {
+    size: 13.,
+    width: INNER,
+    naming: Naming::Names,
+});
+/// D · Ruled headings in layout C (#362, the frame "C · Separate actions, D lists
+/// (#362)" of `atlas-casino-actions.figcraft`): the heading's line above the first
+/// item, each item's mark (its left from the card's inset, its top below the item's,
+/// its size), the item's words from the inset, and the rule's width at the inset.
+const HEAD: f32 = 14.;
+const MARK_X: f32 = 8.;
+const MARK_TOP: f32 = 1.5;
+const MARK: f32 = 13.;
+const TEXT_X: f32 = 26.;
+const RULE_W: f32 = 2.;
+
+/// One drawn line of a list item, with the factions the list mentioned before it, so
+/// that a faction's first mention keeps its name and later ones are emblems (#60).
+type Drawn = (String, [bool; 4]);
+
+/// A part of the card's lines, as layout C draws them: a list of results under its
+/// heading (each item's drawn lines), then the rule notes' drawn lines.
+struct Block {
+    kind: Option<LineKind>,
+    /// Each item's words, then its drawn lines.
+    items: Vec<(String, Vec<Drawn>)>,
+    notes: Vec<Vec<String>>,
 }
 
-impl<'a> Layout<'a> {
+impl Block {
+    fn of(lines: &[Line]) -> Self {
+        let kind = lines
+            .iter()
+            .map(|(kind, _)| *kind)
+            .find(|kind| kind.heading().is_some());
+        let mut seen = [false; 4];
+        let items = lines
+            .iter()
+            .filter(|(k, _)| Some(*k) == kind)
+            .map(|(_, words)| {
+                let drawn = ITEM
+                    .lines(words, &seen)
+                    .into_iter()
+                    .map(|line| {
+                        let before = seen;
+                        emblems::segments_after(&line, Naming::FirstMention, false, &mut seen);
+                        (line, before)
+                    })
+                    .collect();
+                (words.clone(), drawn)
+            })
+            .collect();
+        let notes = lines
+            .iter()
+            .filter(|(k, words)| k.heading().is_none() && !words.is_empty())
+            .map(|(_, words)| NOTE.lines(words, &[false; 4]))
+            .collect();
+        Self { kind, items, notes }
+    }
+
+    fn item_lines(&self) -> usize {
+        self.items.iter().map(|(_, lines)| lines.len()).sum()
+    }
+
+    /// From the heading's top to the last line's: the heading's line and every drawn
+    /// line at the caption's pitch.
+    fn height(&self) -> f32 {
+        let head = if self.kind.is_some() { HEAD } else { 0. };
+        let notes: usize = self.notes.iter().map(Vec::len).sum();
+        head + (self.item_lines() + notes) as f32 * LINE
+    }
+}
+
+/// Where layout C puts each part, in the frame's units from the card's top: the shared
+/// row's block, then each action's divider, block and button, then Cancel.
+struct Plan<'a> {
+    stepper: f32,
+    shared: (f32, Block),
+    close: Option<(&'a Row, f32, (f32, Block), f32)>,
+    returned: (&'a Row, f32, (f32, Block), f32),
+    cancel: f32,
+}
+
+impl<'a> Plan<'a> {
     fn new(card: &'a Card) -> Self {
         let mut actions = card.rows.iter().skip(1);
         let first = actions.next().expect("Casino card has a return action");
         let (close, returned) = actions.next().map_or((None, first), |r| (Some(first), r));
+        let stepper = if card.stepper.is_some() {
+            STEPPER_SPACE
+        } else {
+            0.
+        };
+        let top = 66. + stepper;
+        let shared = Block::of(&card.rows[0].lines);
+        let mut divider = top + shared.height() + 14.;
+        let close = close.map(|row| {
+            let block = Block::of(&row.lines);
+            let at = divider + 10.;
+            let button = at + block.height() + 7.;
+            let placed = (row, divider, (at, block), button);
+            divider = button + 32. + 11.;
+            placed
+        });
+        let block = Block::of(&returned.lines);
+        let at = divider + 11.;
+        let button = at + block.height() + 6.;
         Self {
-            shared: &card.rows[0].lines,
+            stepper,
+            shared: (top, shared),
             close,
-            returned,
-            stepper: if card.stepper.is_some() {
-                STEPPER_SPACE
-            } else {
-                0.
-            },
+            returned: (returned, divider, (at, block), button),
+            cancel: button + 32. + 12.,
         }
-    }
-
-    fn shared_extra(&self) -> f32 {
-        self.shared.len().saturating_sub(2) as f32 * LINE
-    }
-
-    fn row_extra(row: &Row) -> f32 {
-        row.lines.len().saturating_sub(1) as f32 * LINE
-    }
-
-    fn offset(&self) -> f32 {
-        self.stepper + self.shared_extra()
-    }
-
-    fn end(&self) -> f32 {
-        self.offset() + Self::row_extra(self.returned) + self.close.map_or(-77., Self::row_extra)
     }
 }
 
 pub(super) fn height(card: &Card) -> f32 {
-    300. + Layout::new(card).end()
+    Plan::new(card).cancel + 31.
 }
 
 fn slot(commands: &mut Commands, parent: Entity, s: f32, rect: [f32; 4]) -> Entity {
@@ -275,10 +338,11 @@ fn caption(
     font: &Handle<Font>,
     size: f32,
     color: Color,
-) {
+) -> Entity {
     let [x, y, w] = at;
     let node = slot(commands, parent, s, [x, y, w, 0.]);
-    words(
+    // Broken in the caption's width where the next unit would not fit (#362).
+    words_in(
         commands,
         ink,
         node,
@@ -289,7 +353,8 @@ fn caption(
         size * s,
         color,
         true,
-    );
+        Some(w * s),
+    )
 }
 
 fn divider(commands: &mut Commands, ink: &Ink, body: Entity, s: f32, y: f32) {
@@ -299,38 +364,147 @@ fn divider(commands: &mut Commands, ink: &Ink, body: Entity, s: f32, y: f32) {
     );
 }
 
+/// A block at `top`: its list's heading, the rule in Syndicate's colour beside the
+/// items (the faction's authored dash for ON COMMIT, solid for DONE), each item after
+/// its mark on its first line, then the rule notes in grey italic. Parts are named
+/// `<prefix>-results-label:<kind>`, `<prefix>-results-rule:<kind>`,
+/// `<prefix>-results-mark:<kind>:<n>`, `<prefix>-result:<kind>:<n>` (an item's first
+/// line) and `<prefix>-note:<n>` (a note's first line); the heading carries the list
+/// for the seat.
+fn block(
+    commands: &mut Commands,
+    ink: &Ink,
+    body: Entity,
+    s: f32,
+    (top, block): &(f32, Block),
+    prefix: &str,
+    bold: &Handle<Font>,
+) {
+    let mut y = *top;
+    if let Some(kind) = block.kind
+        && let (Some(heading), Some(slug), Some(mark)) = (kind.heading(), kind.slug(), kind.mark())
+    {
+        let name = format!("{prefix}-results-label:{slug}");
+        let label = caption(
+            commands,
+            ink,
+            body,
+            s,
+            heading,
+            [INSET, y, INNER],
+            bold,
+            frame::CAPS_SIZE,
+            QUIET,
+        );
+        commands.entity(label).insert((
+            LetterSpacing::Px(frame::CAPS_SPACING * s),
+            Part(name.clone()),
+            results::Listed {
+                part: name,
+                kind,
+                items: block.items.iter().map(|(words, _)| words.clone()).collect(),
+            },
+        ));
+        y += HEAD;
+        let rule = slot(
+            commands,
+            body,
+            s,
+            [INSET, y, RULE_W, block.item_lines() as f32 * LINE - 1.],
+        );
+        match kind.dash(Faction::Syndicate) {
+            Some(dash) => commands.entity(rule).insert(
+                ImageNode::new(ink.art.images[&dash].clone()).with_mode(NodeImageMode::Tiled {
+                    tile_x: false,
+                    tile_y: true,
+                    stretch_value: frame::DASH_PERIOD * s / frame::DASH_IMAGE,
+                }),
+            ),
+            None => commands
+                .entity(rule)
+                .insert(BackgroundColor(super::super::victory::color(
+                    Faction::Syndicate,
+                ))),
+        };
+        commands
+            .entity(rule)
+            .insert(Part(format!("{prefix}-results-rule:{slug}")));
+        for (n, (_, lines)) in block.items.iter().enumerate() {
+            let at = slot(
+                commands,
+                body,
+                s,
+                [INSET + MARK_X, y + MARK_TOP, MARK, MARK],
+            );
+            commands.entity(at).insert((
+                ImageNode::new(ink.art.images[mark].clone()),
+                Part(format!("{prefix}-results-mark:{slug}:{n}")),
+            ));
+            for (k, (line, before)) in lines.iter().enumerate() {
+                let node = slot(commands, body, s, [INSET + TEXT_X, y, INNER - TEXT_X, 0.]);
+                let words = words_after(
+                    commands,
+                    ink,
+                    node,
+                    line,
+                    (Naming::FirstMention, before),
+                    false,
+                    &ink.art.font,
+                    13. * s,
+                    INK,
+                    true,
+                    None,
+                );
+                commands.entity(words).insert((TextLayout::no_wrap(), kind));
+                if k == 0 {
+                    commands
+                        .entity(words)
+                        .insert(Part(format!("{prefix}-result:{slug}:{n}")));
+                }
+                y += LINE;
+            }
+        }
+    }
+    for (n, lines) in block.notes.iter().enumerate() {
+        for (k, line) in lines.iter().enumerate() {
+            let words = caption(
+                commands,
+                ink,
+                body,
+                s,
+                line,
+                [INSET, y, INNER],
+                &ink.art.italic,
+                13.,
+                QUIET,
+            );
+            commands
+                .entity(words)
+                .insert((TextLayout::no_wrap(), LineKind::RuleNote));
+            if k == 0 {
+                commands
+                    .entity(words)
+                    .insert(Part(format!("{prefix}-note:{n}")));
+            }
+            y += LINE;
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn action(
     commands: &mut Commands,
     ink: &Ink,
     body: Entity,
     card: &Card,
-    row: &Row,
+    (row, rule_y, copy, button_y): &(&Row, f32, (f32, Block), f32),
+    prefix: &str,
     bold: &Handle<Font>,
     s: f32,
-    [rule_y, copy_y, button_y]: [f32; 3],
 ) {
-    divider(commands, ink, body, s, rule_y);
-    let regular = &ink.art.font;
-    for (at, (tone, line)) in row.lines.iter().enumerate() {
-        caption(
-            commands,
-            ink,
-            body,
-            s,
-            line,
-            [INSET, copy_y + at as f32 * LINE, INNER],
-            regular,
-            13.,
-            if *tone == Tone::Secondary { QUIET } else { INK },
-        );
-    }
-    let button = slot(
-        commands,
-        body,
-        s,
-        [INSET, button_y + Layout::row_extra(row), INNER, 32.],
-    );
+    divider(commands, ink, body, s, *rule_y);
+    block(commands, ink, body, s, copy, prefix, bold);
+    let button = slot(commands, body, s, [INSET, *button_y, INNER, 32.]);
     let mut entity = commands.entity(button);
     entity.entry::<Node>().and_modify(|mut node| {
         node.justify_content = JustifyContent::Center;
@@ -389,7 +563,7 @@ pub(super) fn draw(
     s: f32,
 ) {
     let regular = &ink.art.font;
-    let layout = Layout::new(card);
+    let plan = Plan::new(card);
     let bar = slot(commands, body, s, [0., 0., WIDTH, 3.]);
     commands.entity(bar).insert((
         ImageNode::new(ink.art.images[plate::RULE_PRIMARY].clone())
@@ -431,56 +605,31 @@ pub(super) fn draw(
         let node = slot(commands, body, s, [INSET, 52., INNER, 26.]);
         quantity_stepper(commands, ink, node, stepper, "Quantity", bold, s);
     }
-    divider(commands, ink, body, s, 57. + layout.stepper);
-    for (at, (tone, line)) in layout.shared.iter().enumerate() {
-        let y = if at == 0 {
-            66.
-        } else {
-            88. + (at - 1) as f32 * LINE
-        };
-        let (font, color) = match tone {
-            Tone::Strong => (bold, INK),
-            Tone::Secondary => (regular, QUIET),
-            _ => (regular, INK),
-        };
-        caption(
-            commands,
-            ink,
-            body,
-            s,
-            line,
-            [INSET, y + layout.stepper, INNER],
-            font,
-            13.,
-            color,
-        );
-    }
-    let offset = layout.offset();
-    if let Some(close) = layout.close {
+    divider(commands, ink, body, s, 57. + plan.stepper);
+    block(commands, ink, body, s, &plan.shared, "popover", bold);
+    if let Some(close) = &plan.close {
         action(
             commands,
             ink,
             body,
             card,
             close,
+            "popover-casino-close",
             bold,
             s,
-            [114., 124., 148.].map(|y| y + offset),
         );
     }
-    let return_offset = offset + layout.close.map_or(-77., Layout::row_extra);
     action(
         commands,
         ink,
         body,
         card,
-        layout.returned,
+        &plan.returned,
+        "popover-casino-return",
         bold,
         s,
-        [191., 202., 225.].map(|y| y + return_offset),
     );
-
-    let y = 269. + layout.end();
+    let y = plan.cancel;
     let cancel = slot(commands, body, s, [14., y, 43., 20.]);
     commands
         .entity(cancel)
@@ -514,4 +663,133 @@ pub(super) fn draw(
         11.,
         QUIET,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Game;
+
+    /// The played route of the native Casino regression (#219): seed 2's card 17
+    /// with 4 Resources given to Government, the shaded Event, Government's Assault
+    /// on Havana's Syndicate pieces, then Syndicate's Limited Construct opening
+    /// Havana and removal mode on Pinar del Río.
+    fn pinar() -> Game {
+        let mut game = Game::opening_with_seed(2);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "transfer",
+            "give:0:4",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:assault",
+            "assault:havana:syndicate",
+            "end-assault",
+            "syndicate:limited-operation",
+            "construct:havana:open",
+            "remove",
+        ] {
+            let view = game.observe();
+            let id = format!("{}:{action}", view.revision);
+            let owner = view
+                .choices
+                .iter()
+                .find(|c| c.id == id)
+                .map_or(view.owner, |c| c.owner);
+            game.submit(owner, view.revision, &id)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        game
+    }
+
+    /// #362's criterion 3 for the Casino popover, from that real position: each
+    /// action's row lists its own commit's ON COMMIT items, whole and in order (the
+    /// final review's S2), then its rule notes; the shared row holds rule notes only.
+    /// Pinar del Río's only Syndicate piece is its open Casino, so closing it or
+    /// returning it ends Syndicate's Control there: Casinos count only if open, and
+    /// no other faction's pieces are there (R 1.7). Returning it sends it to
+    /// Available (R 1.4.1); closing it in place leaves Available as it is.
+    #[test]
+    fn the_casino_popover_lists_each_action_s_items_then_its_notes() {
+        let view = pinar().observe();
+        let pinar = view
+            .spaces
+            .iter()
+            .find(|s| s.id == "pinar-del-rio")
+            .unwrap();
+        let pieces: Vec<_> = pinar.pieces.iter().filter(|p| p.count > 0).collect();
+        assert_eq!(pieces.len(), 1, "{pieces:?}");
+        assert_eq!(
+            (
+                pieces[0].faction,
+                pieces[0].kind,
+                pieces[0].state,
+                pieces[0].count
+            ),
+            (Faction::Syndicate, Kind::Casino, State::Open, 1)
+        );
+        let targets = crate::targets::removal_targets(&view).unwrap();
+        let target = targets
+            .pieces
+            .iter()
+            .find(|t| t.space == "pinar-del-rio" && t.kind == Kind::Casino)
+            .unwrap();
+        let card = content(&view, target, 1).unwrap();
+        let [shared, close, returned] = card.rows.as_slice() else {
+            panic!("{:?}", card.rows)
+        };
+        assert!(shared.choice.is_none());
+        assert!(
+            shared
+                .lines
+                .iter()
+                .all(|(kind, _)| *kind == LineKind::RuleNote),
+            "{:?}",
+            shared.lines
+        );
+        let control = "Pinar del Río: Syndicate Control → none";
+        for (row, action, own) in [
+            (close, "close-casino:pinar-del-rio:open-casino:1", None),
+            (
+                returned,
+                "remove:pinar-del-rio:open-casino:1",
+                Some("Pinar del Río: 1 open Syndicate Casino returns to Available"),
+            ),
+        ] {
+            let id = row.choice.as_deref().unwrap();
+            assert!(id.ends_with(action), "{id}");
+            let choice = view.choices.iter().find(|c| c.id == id).unwrap();
+            let items: Vec<&str> = row
+                .lines
+                .iter()
+                .take_while(|(kind, _)| kind.is_on_commit())
+                .map(|(_, text)| text.as_str())
+                .collect();
+            let own_list: Vec<&str> = choice.on_commit().iter().map(|i| i.text.as_str()).collect();
+            assert_eq!(items, own_list, "{action}");
+            assert!(items.contains(&control), "{action}: {items:?}");
+            if let Some(own) = own {
+                assert!(items.contains(&own), "{action}: {items:?}");
+            }
+            let rest = &row.lines[items.len()..];
+            assert!(
+                rest.iter().all(|(kind, _)| *kind == LineKind::RuleNote),
+                "{action}: {rest:?}"
+            );
+        }
+        assert!(
+            close
+                .lines
+                .iter()
+                .any(|(_, text)| text.starts_with("Closed piece stays here. Available stays at ")),
+            "{:?}",
+            close.lines
+        );
+        assert_eq!(card.footer, "0 Resources · no Profit");
+    }
 }

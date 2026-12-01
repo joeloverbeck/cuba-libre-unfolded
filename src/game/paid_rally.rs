@@ -8,6 +8,34 @@ const PAYMENT: &str = "paid-rally:";
 const COST: u8 = 1;
 const FACTION: Faction = Faction::Directorio;
 
+impl RallyResolution {
+    /// A paid Rally space as Directorio's DONE item (spec #353): the space, what it
+    /// paid and what Rally did there, such as "Camagüey Province · paid 1 Resource ·
+    /// placed 1 Underground Guerrilla". A procedure that moved nothing (placing none,
+    /// or flipping none) is no change, so the item states only the payment and a rule
+    /// note says what Rally did ([`RallyResolution::paid_note`]; OPS-4 resume, item 7).
+    pub fn paid_done(&self, space_name: &str) -> ResultItem {
+        let paid = format!("{space_name} · paid {}", resources(COST));
+        ResultItem::new(if self.action.changes() {
+            format!("{paid} · {}", self.action.done())
+        } else {
+            paid
+        })
+    }
+
+    /// A paid space whose Rally moved nothing, as a rule note: "Camagüey Province:
+    /// Rally placed no Guerrillas.", "… Rally flipped no Guerrillas Underground."
+    pub fn paid_note(&self, space_name: &str) -> Option<String> {
+        match self.action {
+            RallyAction::Place(0) => Some(format!("{space_name}: Rally placed no Guerrillas.")),
+            RallyAction::FlipUnderground(0) => Some(format!(
+                "{space_name}: Rally flipped no Guerrillas Underground."
+            )),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PaidRally {

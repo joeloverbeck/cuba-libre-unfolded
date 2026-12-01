@@ -44,6 +44,18 @@ _Avoid_: Agent folder, partner folder (Arkham's)
 What one faction's action did, as committed facts in fixed words, from one revision of the match to another. An action belongs to the faction whose action it is, a Pass too, even while another faction decides inside it. A faction seat's view lists the match's action reports as its recent results, and an edition prints one.
 _Avoid_: Notice (the table's line on one decision), news
 
+**Done result**:
+One change of the game state that the action on the table has already committed, such as a space paid for, a Resource change or the box recorded, listed under DONE while that action executes and once it has ended. It is one fact of that action's action report; an earlier action's committed facts, shown while another faction decides, are rule notes.
+_Avoid_: Record, record line
+
+**On-commit result**:
+One change of the game state that committing the offered choice will make, listed under ON COMMIT before that commit is made, beside any done results of the action under way. An option's preview holds its on-commit results, whole and in order, and its rule notes.
+_Avoid_: Preview line, pending result, outcome line
+
+**Rule note**:
+A line beside an action's results that explains or cites a rule, gives a limit, a reason or what stays unchanged, or recalls an earlier action, and states no change that the action has committed or the offered commit will make. Rule notes follow the results.
+_Avoid_: Informational line, quiet line, rules note
+
 **Edition**:
 A newspaper page the app writes, from committed results only, to tell the human what a faction the human does not play has done. It is distinct from a proclamation, which a faction writes, and from the edition of the rules.
 _Avoid_: Newspaper report, news page

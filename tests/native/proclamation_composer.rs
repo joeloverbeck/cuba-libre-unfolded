@@ -26,7 +26,7 @@ fn native_dispatch_follows_the_first_claim_and_last_take_back() {
     );
 
     app.key(GOVERNMENT);
-    let waiting = app.observe();
+    let waiting = app.table();
     app.capture("02-awaiting-claim");
     assert!(!controls(&waiting));
     assert!(app.key("KeyP")["table"]["proclamation_composer"].is_null());
@@ -37,7 +37,7 @@ fn native_dispatch_follows_the_first_claim_and_last_take_back() {
 
     let (code, joined) = app.ask(&["join", "government"]);
     assert_eq!((code, &joined["status"]), (0, &json!("joined")));
-    let mixed = app.observe();
+    let mixed = app.table();
     app.capture("03-first-agent-claim");
     assert!(controls(&mixed));
     assert_eq!(mixed["observation"], opening["observation"]);
@@ -64,26 +64,26 @@ fn native_dispatch_follows_the_first_claim_and_last_take_back() {
     }
     app.activate(WRITE, revision);
     assert_eq!(
-        app.observe()["table"]["proclamation_composer"]["author"],
+        app.table()["table"]["proclamation_composer"]["author"],
         "M26"
     );
     app.key("Escape");
 
     app.press_by_keyboard(WRITE);
     assert_eq!(
-        app.observe()["table"]["proclamation_composer"]["author"],
+        app.table()["table"]["proclamation_composer"]["author"],
         "M26"
     );
     app.key("Escape");
     let opened = app.key("KeyP");
     assert_eq!(opened["table"]["proclamation_composer"]["author"], "M26");
-    type_text(&app, revision, "Can we come to terms?");
+    type_text(&mut app, revision, "Can we come to terms?");
     let before = app.save_bytes();
     app.key(GOVERNMENT);
-    let taken_back = app.observe();
+    let taken_back = app.table();
     assert!(!controls(&taken_back));
     app.activate("proclamation:publish", revision);
-    let refused = app.observe();
+    let refused = app.table();
     assert_eq!(
         refused["table"]["proclamation_composer"]["draft"],
         "Can we come to terms?"
@@ -108,7 +108,7 @@ fn native_dispatch_follows_the_first_claim_and_last_take_back() {
     let all_human = app.key(GOVERNMENT);
     assert!(!controls(&all_human));
     app.activate("proclamations", revision);
-    let archived = app.observe();
+    let archived = app.table();
     assert_eq!(archived["table"]["proclamations"]["open"], 1);
     assert_eq!(
         archived["table"]["proclamations"]["documents"][0]["text"],
@@ -124,22 +124,22 @@ fn native_dispatch_follows_the_first_claim_and_last_take_back() {
 fn native_human_composes_a_proclamation_for_the_selected_faction() {
     let mut app = super::available_forces::start("broadsheet-compose-", "issue-230", "3840x2160");
     let _government = app.seat_agent(faction_seats::GOVERNMENT, "government");
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     let revision = pending["revision"].as_u64().unwrap();
     app.activate("proclamation:write", revision);
-    let open = app.observe();
+    let open = app.table();
     assert_eq!(open["table"]["proclamation_composer"]["author"], "M26");
     assert_eq!(open["table"]["proclamation_composer"]["limit"], 400);
     assert_eq!(open["table"]["proclamation_composer"]["spent"], false);
     app.activate("proclamation:author:syndicate", revision);
-    let chosen = app.observe();
+    let chosen = app.table();
     assert_eq!(
         chosen["table"]["proclamation_composer"]["author"],
         "Syndicate"
     );
     assert_eq!(chosen["observation"], pending);
     app.key("Escape");
-    assert_eq!(app.observe()["observation"], pending);
+    assert_eq!(app.table()["observation"], pending);
     app.choose("pass");
     assert_ne!(app.revision(), revision);
     app.quit();
@@ -160,7 +160,7 @@ fn native_human_publication_preserves_the_pending_havana_request() {
     choose_row(&mut app, "syndicate:limited-operation");
     choose_row(&mut app, "transfer");
     app.choose("ask:1:2");
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     assert_eq!(pending["owner"], "M26");
     assert_eq!(pending["resources"], json!([11, 4, 5, 3]));
     let revision = app.revision();
@@ -170,8 +170,8 @@ fn native_human_publication_preserves_the_pending_havana_request() {
     app.activate("proclamation:author:syndicate", revision);
     const WORDS: &str = "26July, the doors of the Havana Casino are chained. Two of your Resources will put five in our hands and let the house reopen. In return, when you ask for a contribution on a later card, we will hear you first. Our word is public. Government can read it, and so can Directorio. Give 1 if two is too dear, or give nothing. Either way, when the lights come on, Havana will remember who brought the key.";
     assert_eq!(WORDS.chars().count(), 400);
-    type_text(&app, revision, WORDS);
-    let full = app.observe()["table"]["proclamation_composer"].clone();
+    type_text(&mut app, revision, WORDS);
+    let full = app.table()["table"]["proclamation_composer"].clone();
     assert_eq!(full["draft"], WORDS);
     assert_eq!(full["count"], 400);
     assert_eq!(
@@ -190,9 +190,9 @@ fn native_human_publication_preserves_the_pending_havana_request() {
     app.capture("400-character-syndicate-broadsheet");
 
     // One additional keystroke is visible, then the normal Publish button refuses.
-    type_text(&app, revision, "!");
+    type_text(&mut app, revision, "!");
     app.activate("proclamation:publish", revision);
-    let refused = app.observe()["table"]["proclamation_composer"].clone();
+    let refused = app.table()["table"]["proclamation_composer"].clone();
     assert_eq!(refused["draft"], format!("{WORDS}!"));
     assert_eq!(refused["count"], 401);
     assert!(refused["refusal"].as_str().unwrap().contains("400"));
@@ -203,7 +203,7 @@ fn native_human_publication_preserves_the_pending_havana_request() {
     app.key("Backspace");
     let syndicate = app.seat_agent(SYNDICATE, "syndicate");
     app.activate("proclamation:publish", revision);
-    let refused = app.observe()["table"]["proclamation_composer"].clone();
+    let refused = app.table()["table"]["proclamation_composer"].clone();
     assert_eq!(refused["draft"], WORDS);
     assert!(
         refused["refusal"]
@@ -256,14 +256,11 @@ fn native_human_publication_preserves_the_pending_havana_request() {
     app.key(SYNDICATE);
     app.activate("proclamation:write", revision);
     app.activate("proclamation:author:syndicate", revision);
-    assert_eq!(
-        app.observe()["table"]["proclamation_composer"]["spent"],
-        true
-    );
-    type_text(&app, revision, "Keep  this record.\n");
+    assert_eq!(app.table()["table"]["proclamation_composer"]["spent"], true);
+    type_text(&mut app, revision, "Keep  this record.\n");
     let saved = app.save_bytes();
     app.activate("proclamation:publish", revision);
-    let duplicate = app.observe()["table"]["proclamation_composer"].clone();
+    let duplicate = app.table()["table"]["proclamation_composer"].clone();
     assert_eq!(duplicate["draft"], "Keep  this record.\n");
     assert!(
         duplicate["refusal"]
@@ -275,9 +272,9 @@ fn native_human_publication_preserves_the_pending_havana_request() {
     app.capture("spent-faction-retains-new-draft");
 
     app.activate("proclamation:compose:return", revision);
-    assert_eq!(app.observe()["observation"], pending);
+    assert_eq!(app.table()["observation"], pending);
     app.choose("authorize:2");
-    let funded = app.observe()["observation"].clone();
+    let funded = app.table()["observation"].clone();
     assert!(funded["transfer"].is_null());
     assert_eq!(funded["resources"], json!([11, 2, 5, 5]));
     let havana = funded["spaces"]
@@ -304,7 +301,10 @@ fn part<'a>(view: &'a Value, name: &str) -> &'a Value {
         .unwrap()
 }
 
-pub(super) fn type_text(app: &Native, revision: u64, text: &str) {
+/// Types `text` in one connection of its own, a driver this harness does not settle:
+/// the next read sends its request (#314).
+pub(super) fn type_text(app: &mut Native, revision: u64, text: &str) {
+    app.outside(super::Again::OtherDriver);
     let requests = text.chars().map(|character| {
         let key = match character {
             ' ' => "Space".into(),

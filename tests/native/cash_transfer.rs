@@ -70,7 +70,7 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
 
     super::construct::choose_row(&mut app, "remove");
     // Piece management lists the voluntary transfer too (review 3's H3).
-    choice_part(&app.observe(), "option:cash-transfer");
+    choice_part(&app.table(), "option:cash-transfer");
     let at = app.revision();
     // The holder stands as its own group of 1 on the group's slot (#345).
     app.activate("piece:havana Syndicate Guerrilla Underground holder 1", at);
@@ -125,12 +125,47 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
     assert_eq!(row["button"], "Remove 1 Guerrilla");
     assert!(
         row["lines"].to_string().contains(
-            "Havana: 1 Cash goes under Government's Troops. Government owns it (R 4.5.2)."
+            r#"["on-commit-result","Havana: 1 Cash goes under Government's Troops, Government owns it"]"#
         ),
         "{}",
         row["lines"]
     );
+    // The seat lists the chosen return's ON COMMIT items (spec #353), as the
+    // authority words them, with the rule note after them.
+    let listed = chosen["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["part"] == "popover-results-label:on-commit")
+        .unwrap_or_else(|| panic!("{}", chosen["table"]["result_lists"]))
+        .clone();
+    assert_eq!(
+        listed["items"],
+        json!([
+            "Havana: 1 Underground Syndicate Guerrilla returns to Available",
+            "Havana: 1 Cash goes under Government's Troops, Government owns it",
+        ])
+    );
+    assert_eq!(chosen["table"]["popover"]["kind"], "holder-return");
+    let parts = chosen["table"]["popover"]["parts"].as_array().unwrap();
+    let kind_of = |name: &str| {
+        parts
+            .iter()
+            .find(|p| p["part"] == name)
+            .unwrap_or_else(|| panic!("no {name}: {parts:?}"))["line_kind"]
+            .clone()
+    };
+    assert_eq!(kind_of("popover-result:on-commit:1"), "on-commit-result");
+    assert_eq!(kind_of("popover-note:0"), "rule-note");
     app.capture("holder-troops-chosen");
+    // The frame "A-P9 Havana holder's return, ON COMMIT (#362)" within 2 px (#362).
+    let measured = super::syndicate_card_20::matches_popover_record(&chosen, "holder_return");
+    assert!(measured.len() > 15, "{measured:?}");
+    std::fs::write(
+        app.root.join("holder-return-bounds.json"),
+        serde_json::to_vec_pretty(&measured).unwrap(),
+    )
+    .unwrap();
     let before = app.save_bytes();
 
     // The pointer's Remove: the Syndicate wad departs and the Troop splits from its
@@ -315,7 +350,7 @@ fn native_syndicate_returns_the_holder_while_its_other_guerrilla_stays() {
     assert!(
         row["lines"]
             .to_string()
-            .contains("Havana: 1 Cash goes back to Available. Cash Available 3 → 4 (R 4.5.2)."),
+            .contains(r#"["on-commit-result","Havana: 1 Cash goes back to Available"],["on-commit-result","Cash Available 3 → 4"]"#),
         "{}",
         row["lines"]
     );

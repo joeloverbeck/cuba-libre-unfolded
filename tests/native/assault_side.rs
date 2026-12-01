@@ -22,6 +22,7 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Assault side decision evidence: {}", app.root.display());
     super::assault::fund_santiago(&app.save, 1);
@@ -37,12 +38,12 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
     app.choose("advance-card");
     choose_row(&mut app, "government:assault");
     pin(&mut app, "transfer");
-    let briefing = app.observe()["table"]["briefing"].clone();
+    let briefing = app.table()["table"]["briefing"].clone();
     assert_eq!(briefing["rule"], "R 1.5.1, 1.8");
     assert!(tag_text(&briefing).contains("GIVER'S DECISION"));
     app.capture("government-transfer-briefing");
     app.choose("transfer");
-    let composer = app.observe();
+    let composer = app.table();
     assert!(
         composer["table"]["inline_text"]
             .to_string()
@@ -61,14 +62,14 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
     app.capture("government-transfer-compose");
     app.choose("give:3:2");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([0, m26, directorio, 17])
     );
-    let after_give = app.observe()["observation"].clone();
+    let after_give = app.table()["observation"].clone();
     let (gave, before_giving) = records(&app);
     choose_row(&mut app, "transfer");
     app.choose("ask:1:1");
-    let authorized_before = app.observe()["observation"].clone();
+    let authorized_before = app.table()["observation"].clone();
     assert_eq!(authorized_before["owner"], "M26");
     assert_eq!(authorized_before["executing"], "Government");
     assert_eq!(
@@ -76,11 +77,11 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
         json!([0, m26, directorio, 17])
     );
     app.choose("wait");
-    let waiting = app.observe()["observation"].clone();
+    let waiting = app.table()["observation"].clone();
     assert_eq!(waiting["transfer"]["Authorizing"]["waited"], true);
     restart_pending(&mut app, &waiting, Faction::Government, "authorize:3");
     app.choose("reopen");
-    let shown = app.observe();
+    let shown = app.table();
     assert_eq!(shown["table"]["transfer"]["state"]["shown"], true);
     let limits = shown["table"]["transfer"]["parts"].as_array().unwrap();
     assert!(limits.iter().any(|part| part["part"] == "limit:cap"));
@@ -88,40 +89,41 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
     app.capture("26july-authorizes-government-request");
     let giver = app.observe()["observation"].clone();
     app.choose("authorize:3");
-    let receipt = app.observe()["observation"].clone();
+    let receipt = app.table()["observation"].clone();
     assert_eq!(receipt["owner"], "Government");
     assert_eq!(receipt["resources"], json!([3, m26 - 3, directorio, 17]));
     assert_eq!(receipt["transfer"], Value::Null);
     refuse_repeat(&mut app, &giver, &receipt, "authorize:3");
 
     pin(&mut app, "remove");
-    let briefing = app.observe()["table"]["briefing"].clone();
+    let briefing = app.table()["table"]["briefing"].clone();
     assert_eq!(briefing["rule"], "R 1.4.1");
     assert!(tag_text(&briefing).contains("VOLUNTARY REMOVAL"));
     app.capture("government-removal-briefing");
     app.choose("remove");
-    let removal = app.observe()["observation"].clone();
+    let removal = app.table()["observation"].clone();
     assert_eq!(removal["owner"], "Government");
     let action = "remove:santiago:troops:2";
     restart_pending(&mut app, &removal, Faction::M26, action);
     let revision = removal["revision"].as_u64().unwrap();
     app.activate("piece:santiago Government Troops Ordinary", revision);
     app.activate("popover:quantity:plus", revision);
-    let preview = app.observe();
+    let preview = app.table();
     assert_eq!(
         preview["table"]["popover"]["card"]["rows"][0]["button"],
         "Remove 2 Troops"
     );
     let explanation = popover_text(&preview);
     assert!(
-        explanation.contains("2 Troops return to Available."),
+        explanation.contains("2 Government Troops return to Available"),
         "{explanation}"
     );
-    assert!(explanation.contains("Government → 26July"), "{explanation}");
+    assert!(
+        explanation.contains("Government Control → 26July Control"),
+        "{explanation}"
+    );
     app.capture("santiago-remove-two-troops");
-    app.activate("popover:commit", revision);
-    app.request(json!({"op":"settle"}), true);
-    let committed = app.observe()["observation"].clone();
+    let committed = app.activate("popover:commit", revision)["observation"].clone();
     assert_eq!(committed["resources"], receipt["resources"]);
     assert_eq!(committed["standings"], removal["standings"]);
     assert_eq!(
@@ -137,24 +139,24 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
     choose_row(&mut app, "done-removal");
     // Santiago's popover on the map shows the capacity the removal left (#169).
     let payment = "assault:santiago:26july";
-    let at = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let at = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("space:santiago", at);
-    let contents = popover_text(&app.observe());
+    let contents = popover_text(&app.table());
     assert!(contents.contains("0 Troops + 1 Police = 1"), "{contents}");
     assert!(
-        contents.contains("Pay 2 Resources: Government 3 → 1."),
+        contents.contains("Government Resources 3 → 1"),
         "{contents}"
     );
     app.capture("santiago-recalculated-payment");
     app.choose(payment);
-    let paid = app.observe()["observation"].clone();
+    let paid = app.table()["observation"].clone();
     assert_eq!(paid["resources"], json!([1, m26 - 3, directorio, 17]));
     assert_eq!(
         paid["available_piece_count"],
         committed["available_piece_count"].as_u64().unwrap() + 1
     );
     choose_row(&mut app, "end-assault");
-    let handoff = app.observe()["observation"].clone();
+    let handoff = app.table()["observation"].clone();
     assert_eq!(handoff["next"]["role"], "2nd Eligible");
     assert_eq!(
         handoff["next"]["options"],
@@ -172,7 +174,7 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
     app.launch_size("3840x2160");
     assert_eq!(app.observe()["observation"], after_give);
     choose_row(&mut app, "end-assault");
-    let zero_space = app.observe()["observation"].clone();
+    let zero_space = app.table()["observation"].clone();
     assert_eq!(zero_space["resources"], json!([0, m26, directorio, 17]));
     assert_eq!(zero_space["spaces"], after_give["spaces"]);
     assert_eq!(zero_space["available"], after_give["available"]);
@@ -185,7 +187,7 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
 }
 
 fn pin(app: &mut Native, action: &str) {
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate(&format!("option:{action}"), revision);
 }
 

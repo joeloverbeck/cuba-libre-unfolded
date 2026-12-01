@@ -270,25 +270,20 @@ fn ineligible_note(track: &Track, card: u8) -> String {
     }
 }
 
-/// The card's four adjustments, shown in its completion preview and result.
-pub(super) fn result_entry(card: u8, results: [CardEndEligibility; 4]) -> super::briefing::Entry {
-    let lines = results
-        .into_iter()
-        .map(|result| {
-            let status = if result.eligible {
-                "Eligible"
-            } else {
-                "Ineligible"
-            };
-            format!(
-                "{} · {status} · {}",
-                result.faction.name(),
-                result.reason.text()
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    super::briefing::entry(format!("ELIGIBILITY FOR CARD {card} · R 2.3.7"), lines)
+/// The card's four adjustments for `card` as the ended panel's DONE items (spec #353,
+/// #365), one per faction in the authority's words ([`CardEndEligibility::item`]),
+/// each with its part name `eligibility-record:<faction>`. A Finish or Pass briefing
+/// lists the same items ON COMMIT, from `Preview::on_commit`.
+pub(super) fn done(
+    card: u8,
+    results: [CardEndEligibility; 4],
+) -> impl Iterator<Item = (String, String)> {
+    results.into_iter().map(move |r| {
+        (
+            format!("eligibility-record:{}", r.faction.slug()),
+            r.item(card).text,
+        )
+    })
 }
 
 /// What a box's hover tag says.
@@ -304,7 +299,7 @@ pub(super) struct Shown {
 }
 
 /// R 2.3.7 adjusts Eligibility only after the card, so nobody becomes Ineligible here.
-const AFTER_THE_CARD: &str =
+pub(super) const AFTER_THE_CARD: &str =
     "Nobody becomes Ineligible during this card: Eligibility is adjusted after it (R 2.3.7).";
 
 /// A box's tag. An occupied box says what 26July did there and what it allows the
@@ -917,6 +912,7 @@ pub(super) fn draw(
     let leader_at = at(lx, box_top + ly);
     commands.spawn((
         Tag,
+        layers::Beneath,
         Part("eligibility-leader".into()),
         ImageNode::new(art.images["atlas-status-leader.png"].clone())
             .with_mode(bevy::ui::widget::NodeImageMode::Stretch),
@@ -928,7 +924,9 @@ pub(super) fn draw(
             height: px(k(lh)),
             ..default()
         },
-        GlobalZIndex(7),
+        // Beneath the tag (7) and every other tag, the lowest being the status tag (6),
+        // and above the panel, whose boxes (5) end left of the leader (#354).
+        GlobalZIndex(5),
         Pickable::IGNORE,
     ));
     let tag_at = at(fig::TAG_X, box_top - fig::TAG_ABOVE_BOX);
@@ -1072,6 +1070,7 @@ pub(super) fn draw(
             text: shown.body.clone(),
             naming: Naming::FirstMention,
             red: false,
+            before: [false; 4],
         },
         fig::TAG_BODY_SIZE,
         Some(fig::TAG_BODY_LINE),

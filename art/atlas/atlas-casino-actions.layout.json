@@ -1,6 +1,6 @@
 {
   "source": "atlas-casino-actions.figcraft",
-  "frame": "C · Separate actions",
+  "frame": "C · Separate actions, D lists (#362): Pinar del Río's open Casino",
   "scale": 1.6875,
   "tolerance": 2,
   "anchor_from_top": 43.875,
@@ -9,19 +9,128 @@
       0,
       0,
       597.375,
-      506.25
+      668.25
     ],
     "popover:casino-close": [
       23.625,
-      249.75,
+      302.0625,
       550.125,
-      54
+      54.0
     ],
     "popover:casino-return": [
       23.625,
-      379.6875,
+      541.6875,
       550.125,
-      54
+      54.0
     ]
+  },
+  "lists": {
+    "note": "FigCraft bounds [x, y, width, height] in the frame's reference units, relative to the card, of D's lists in layout C (#362). Compared at 3840x2160 (x scale) within the tolerance: parts on all four edges, stretched on left, top and right, text on left and top.",
+    "parts": {
+      "popover-casino-close-results-mark:on-commit:0": [
+        22,
+        105.5,
+        13,
+        13
+      ],
+      "popover-casino-close-results-mark:on-commit:1": [
+        22,
+        122.5,
+        13,
+        13
+      ],
+      "popover-casino-close-results-mark:on-commit:2": [
+        22,
+        139.5,
+        13,
+        13
+      ],
+      "popover-casino-return-results-mark:on-commit:0": [
+        22,
+        248.5,
+        13,
+        13
+      ],
+      "popover-casino-return-results-mark:on-commit:1": [
+        22,
+        282.5,
+        13,
+        13
+      ],
+      "popover-casino-return-results-mark:on-commit:2": [
+        22,
+        299.5,
+        13,
+        13
+      ],
+      "popover-casino-close-results-rule:on-commit": [
+        14,
+        104,
+        2,
+        50
+      ],
+      "popover-casino-return-results-rule:on-commit": [
+        14,
+        247,
+        2,
+        67
+      ]
+    },
+    "text": {
+      "popover-casino-close-results-label:on-commit": [
+        14,
+        90,
+        68,
+        12
+      ],
+      "popover-casino-close-result:on-commit:0": [
+        40,
+        104,
+        275,
+        16
+      ],
+      "popover-casino-close-result:on-commit:1": [
+        40,
+        121,
+        228,
+        16
+      ],
+      "popover-casino-close-result:on-commit:2": [
+        40,
+        138,
+        206,
+        16
+      ],
+      "popover-casino-close-note:0": [
+        14,
+        155,
+        238,
+        16
+      ],
+      "popover-casino-return-results-label:on-commit": [
+        14,
+        233,
+        68,
+        12
+      ],
+      "popover-casino-return-result:on-commit:0": [
+        40,
+        247,
+        300,
+        34
+      ],
+      "popover-casino-return-result:on-commit:1": [
+        40,
+        281,
+        228,
+        16
+      ],
+      "popover-casino-return-result:on-commit:2": [
+        40,
+        298,
+        206,
+        16
+      ]
+    }
   }
 }

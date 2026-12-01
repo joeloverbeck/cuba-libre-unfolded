@@ -195,7 +195,8 @@ pub(super) fn draw(
             ChildOf(card),
         ))
         .id();
-    popover::words(
+    // Broken in the slip's text column where the next unit would not fit (#362).
+    popover::words_in(
         commands,
         &popover::Ink { art },
         body,
@@ -206,6 +207,7 @@ pub(super) fn draw(
         popover::frame::LINE_SIZE * s,
         INK,
         true,
+        Some(place.width() - 2. * (1. + frame::INSET) * s),
     );
 }
 

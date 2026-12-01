@@ -155,7 +155,8 @@ pub(super) fn draw(
     areas: Query<(&ComputedNode, &UiGlobalTransform), With<super::areas::Area>>,
     controls: Query<&Control>,
     parents: Query<&ChildOf>,
-    roots: Query<Entity, With<Tag>>,
+    // The tag's plates and text carry `Tag` too; despawning their layer takes them.
+    roots: Query<Entity, (With<Tag>, Without<ChildOf>)>,
     mut previous: Local<Option<Shown>>,
 ) {
     let game = play.game();
@@ -380,6 +381,7 @@ pub(super) fn draw(
     );
     commands.entity(line).remove::<UiRoot>().insert((
         Tag,
+        layers::Beneath,
         UiTransform {
             rotation: Rot2::radians((b - a).to_angle()),
             ..default()
@@ -394,7 +396,13 @@ pub(super) fn draw(
         Vec2::ZERO,
         5,
     );
-    commands.entity(anchor).remove::<UiRoot>().insert(Tag);
+    commands
+        .entity(anchor)
+        .remove::<UiRoot>()
+        .insert((Tag, layers::Beneath));
+    // The plates and their text on one layer, so nothing draws between them (#354);
+    // the leader and its anchor stay beneath, on the map's side.
+    let layer = layers::layer(&mut commands, 6, Tag);
     let terrain = picture(
         &mut commands,
         &art,
@@ -404,7 +412,8 @@ pub(super) fn draw(
         Vec2::ZERO,
         5,
     );
-    commands.entity(terrain).remove::<UiRoot>().insert(Tag);
+    layers::onto(&mut commands, layer, terrain, 5);
+    commands.entity(terrain).insert(Tag);
     if let Some(contribution) = &shown.contribution {
         for (key, top, height) in [
             (format!("atlas-control-{controller}.png"), 40., 36.),
@@ -419,7 +428,8 @@ pub(super) fn draw(
                 Vec2::ZERO,
                 5,
             );
-            commands.entity(row).remove::<UiRoot>().insert(Tag);
+            layers::onto(&mut commands, layer, row, 5);
+            commands.entity(row).insert(Tag);
         }
         let words = text(
             &mut commands,
@@ -433,7 +443,8 @@ pub(super) fn draw(
             Vec2::ZERO,
             6,
         );
-        commands.entity(words).remove::<UiRoot>().insert(Tag);
+        layers::onto(&mut commands, layer, words, 6);
+        commands.entity(words).insert(Tag);
     }
     // The open decision's line (#170): the authority's words in the contribution's
     // text style, on the authored row plate below the tag's other rows.
@@ -448,7 +459,8 @@ pub(super) fn draw(
             Vec2::ZERO,
             5,
         );
-        commands.entity(row).remove::<UiRoot>().insert(Tag);
+        layers::onto(&mut commands, layer, row, 5);
+        commands.entity(row).insert(Tag);
         let words = text(
             &mut commands,
             &art,
@@ -461,10 +473,8 @@ pub(super) fn draw(
             Vec2::ZERO,
             6,
         );
-        commands
-            .entity(words)
-            .remove::<UiRoot>()
-            .insert((Tag, Reason));
+        layers::onto(&mut commands, layer, words, 6);
+        commands.entity(words).insert((Tag, Reason));
     }
     // A hovered holder's Cash (#345): the same authored row and text style, below.
     if let Some(cash) = &shown.cash {
@@ -478,7 +488,8 @@ pub(super) fn draw(
             Vec2::ZERO,
             5,
         );
-        commands.entity(row).remove::<UiRoot>().insert(Tag);
+        layers::onto(&mut commands, layer, row, 5);
+        commands.entity(row).insert(Tag);
         let words = text(
             &mut commands,
             &art,
@@ -491,7 +502,8 @@ pub(super) fn draw(
             Vec2::ZERO,
             6,
         );
-        commands.entity(words).remove::<UiRoot>().insert(Tag);
+        layers::onto(&mut commands, layer, words, 6);
+        commands.entity(words).insert(Tag);
     }
     commands.entity(terrain).insert(shown);
 }

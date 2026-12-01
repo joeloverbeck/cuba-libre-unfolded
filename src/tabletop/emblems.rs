@@ -28,6 +28,9 @@ pub(super) struct Prose {
     /// Drawn on a red surface, such as a primary button, where the red 26July star
     /// would vanish: 26July keeps its name there (local choice, put to the owner in #68).
     pub red: bool,
+    /// The factions mentioned before this text in the same reading unit, for
+    /// [`Naming::FirstMention`] (`segments_after`).
+    pub before: [bool; 4],
 }
 impl Prose {
     pub fn named(text: impl Into<String>) -> Self {
@@ -35,15 +38,18 @@ impl Prose {
             text: text.into(),
             naming: Naming::Names,
             red: false,
+            before: [false; 4],
         }
     }
-    // The action-choice briefings name factions per text run (`segments_after`).
-    #[allow(dead_code)]
-    pub fn briefing(text: impl Into<String>) -> Self {
+    /// One text of several read together, such as the items of a panel's result
+    /// lists: each faction's first mention keeps its name, followed by its emblem, and
+    /// later mentions are emblems (#60). `before` holds the factions already mentioned.
+    pub fn first_mention(text: impl Into<String>, before: [bool; 4]) -> Self {
         Self {
             text: text.into(),
             naming: Naming::FirstMention,
             red: false,
+            before,
         }
     }
     pub fn on_red(self) -> Self {
@@ -56,6 +62,7 @@ impl From<String> for Prose {
             text,
             naming: Naming::Emblems,
             red: false,
+            before: [false; 4],
         }
     }
 }

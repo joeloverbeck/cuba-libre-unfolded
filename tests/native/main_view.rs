@@ -40,6 +40,7 @@ fn launch(prefix: &str, size: &str) -> Native {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Main view evidence: {}", app.root.display());
     app.launch_size(size);
@@ -483,7 +484,7 @@ fn native_main_view_fills_the_window_and_matches_its_layout() {
     // The camera works where the desk was. Pan north until a space lies below the
     // old opening, on open sea; the wheel and a right-drag there move the camera.
     let home_camera = camera(&app.point("space:las-villas"));
-    let mut moved = app.observe();
+    let mut moved = app.table();
     let mut below = None;
     for _ in 0..40 {
         let areas = areas(&moved);
@@ -575,7 +576,7 @@ fn native_main_view_fills_the_window_and_matches_its_layout() {
             continue;
         }
         app.activate(&target, 0);
-        let after = app.observe();
+        let after = app.table();
         assert_eq!(after["observation"], rest["observation"], "{area}");
         assert_eq!(camera(&after), home_camera, "{area}");
         assert!(after["table"]["popover"].is_null(), "{area}");
@@ -606,12 +607,12 @@ fn native_main_view_fills_the_window_and_matches_its_layout() {
     // Terror's targets: highlights and popovers at Home and at a moved camera, and
     // no popover through an area.
     app.choose("terror");
-    let targeting = app.observe();
+    let targeting = app.table();
     let revision = targeting["observation"]["revision"].as_u64().unwrap();
     assert_map_agrees(&targeting);
     assert_eq!(target_state(&targeting, "santiago"), "selectable");
     app.activate("space:santiago", revision);
-    let opened = app.observe();
+    let opened = app.table();
     assert_eq!(opened["table"]["popover"]["pinned"], true, "{opened}");
     let card = rect_of(&opened["table"]["popover"]["bounds"]);
     for (area, rect) in areas(&opened) {
@@ -645,7 +646,7 @@ fn native_main_view_fills_the_window_and_matches_its_layout() {
         "Santiago stays clear at this camera position"
     );
     app.activate("space:santiago", revision);
-    let opened = app.observe();
+    let opened = app.table();
     assert_eq!(opened["table"]["popover"]["pinned"], true, "{opened}");
     let card = rect_of(&opened["table"]["popover"]["bounds"]);
     assert!(

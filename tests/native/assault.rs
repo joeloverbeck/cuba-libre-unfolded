@@ -25,6 +25,7 @@ fn native_funded_santiago_assault_carries_each_event_and_restarts() {
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            settled: None,
         };
         eprintln!("{text} Assault evidence: {}", app.root.display());
         fund_santiago(&app.save, 1);
@@ -52,7 +53,7 @@ fn native_funded_santiago_assault_carries_each_event_and_restarts() {
         app.choose("advance-card");
         pin(&mut app, "government:assault");
         app.choose("government:assault");
-        let prompt = app.observe();
+        let prompt = app.table();
         assert_eq!(
             choice_part(&prompt, "choice-heading")["text"],
             "Government · Assault"
@@ -71,12 +72,12 @@ fn native_funded_santiago_assault_carries_each_event_and_restarts() {
         }
         let revision = pending["revision"].as_u64().unwrap();
         app.activate("space:santiago", revision);
-        let opened = app.observe();
+        let opened = app.table();
         assert_eq!(opened["observation"], pending, "a look decides nothing");
         let preview = popover_text(&opened);
         for required in [
             "2 Troops + 1 Police = 3",
-            "Pay 2 Resources: Government 2 → 0.",
+            "Government Resources 2 → 0",
             &format!("{returned} Active, {left_underground} Underground"),
         ] {
             assert!(
@@ -86,7 +87,7 @@ fn native_funded_santiago_assault_carries_each_event_and_restarts() {
         }
         app.capture("santiago-payment-preview");
         app.choose(ATTACK);
-        let paid = app.observe();
+        let paid = app.table();
         let after = &paid["observation"];
         assert_eq!(after["resources"][0], 0);
         for index in 1..4 {
@@ -137,7 +138,7 @@ fn native_funded_santiago_assault_carries_each_event_and_restarts() {
         assert_eq!(fs::read(previous_path(&app.save)).unwrap(), before);
         pin(&mut app, "end-assault");
         app.choose("end-assault");
-        let syndicate = app.observe();
+        let syndicate = app.table();
         let next = &syndicate["observation"];
         assert_eq!(next["owner"], "Syndicate");
         assert_eq!(next["next"]["role"], "2nd Eligible");
@@ -173,7 +174,7 @@ fn native_funded_santiago_assault_carries_each_event_and_restarts() {
 }
 
 fn pin(app: &mut Native, action: &str) {
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate(&format!("option:{action}"), revision);
 }
 
@@ -224,6 +225,7 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            settled: None,
         };
         eprintln!("{first} first Assault evidence: {}", app.root.display());
         if let Some((saved, previous, opening)) = &opening_checkpoint {
@@ -244,7 +246,7 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
             app.choose("advance-card");
             pin(&mut app, "government:assault");
             app.choose("government:assault");
-            let opening = app.observe()["observation"].clone();
+            let opening = app.table()["observation"].clone();
             assert_eq!(opening["resources"][0], 6);
             opening_checkpoint = Some((
                 fs::read(&app.save).unwrap(),
@@ -276,7 +278,7 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
             let action = format!("assault:{space}:{target}");
             let at = map["observation"]["revision"].as_u64().unwrap();
             app.activate(&format!("space:{space}"), at);
-            let pinned = app.observe();
+            let pinned = app.table();
             let before = &pinned["observation"];
             let revision = before["revision"].as_u64().unwrap();
             let id = format!("{revision}:{action}");
@@ -293,7 +295,13 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
             let briefing = popover_text(&pinned);
             if space == "havana" {
                 assert!(briefing.contains("6 Troops + 4 Police = 10"));
-                assert!(briefing.contains("Close 1 Casino in place"));
+                // Assault closes the open Casino in place (R 1.4.5). Since #362 the
+                // popover states it as the authority's ON COMMIT item, and the effect
+                // sentence is drawn only for a plan that changes no piece.
+                assert!(
+                    briefing.contains("Havana: 1 Syndicate Casino open → closed"),
+                    "{briefing}"
+                );
                 assert!(briefing.contains("Syndicate 3 → 2"), "{briefing}");
                 assert_eq!(
                     preview["flips"],
@@ -320,7 +328,7 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
             app.capture(&format!("{space}-payment-preview"));
 
             app.choose(&action);
-            let settled = app.observe();
+            let settled = app.table();
             let after = &settled["observation"];
             assert_eq!(after["resources"][0], balances[index + 1]);
             assert_eq!(after["executing"], "Government");
@@ -391,7 +399,7 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
         );
         pin(&mut app, "end-assault");
         app.choose("end-assault");
-        let handoff = app.observe()["observation"].clone();
+        let handoff = app.table()["observation"].clone();
         assert_eq!(handoff["owner"], "Syndicate");
         assert_eq!(handoff["next"]["role"], "2nd Eligible");
         assert_eq!(

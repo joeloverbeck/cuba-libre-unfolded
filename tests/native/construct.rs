@@ -18,21 +18,21 @@ fn native_construct_inspects_pass_pact_and_unavailable_plan() {
     app.point("card:current");
     let status = |seen: &Value| seen["table"]["card"]["shown"]["status"].clone();
     assert_eq!(
-        status(&app.observe()),
+        status(&app.table()),
         "Event open to Syndicate as 1st Eligible"
     );
     choose_row(&mut app, "syndicate:construct");
     choose_row(&mut app, "transfer");
     app.choose("ask:0:4");
     app.choose("authorize:4");
-    assert_eq!(app.observe()["observation"]["resources"][0], 4);
+    assert_eq!(app.table()["observation"]["resources"][0], 4);
     app.point("eligibility:pass");
-    let pass = app.observe()["table"]["eligibility"]["tag"]["body"].clone();
+    let pass = app.table()["table"]["eligibility"]["tag"]["body"].clone();
     assert!(pass.as_str().unwrap().contains("+3 Resources (5 → 8)"));
     app.capture("government-pass-after-transfer");
     app.point("card:current");
     assert_eq!(
-        status(&app.observe()),
+        status(&app.table()),
         "Event closed: Syndicate chose Operation Only"
     );
     app.capture("pact-closed-by-construct");
@@ -96,6 +96,7 @@ fn native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            settled: None,
         },
         _socket: socket,
     };
@@ -107,11 +108,11 @@ fn native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order
     }
     app.choose("advance-card");
     choose_row(&mut app, "government:pass");
-    let before = app.observe()["observation"].clone();
+    let before = app.table()["observation"].clone();
     assert_eq!(before["next"]["role"], "1st Eligible");
     assert_casinos(&before, 15, 3, 7);
     choose_row(&mut app, "syndicate:construct");
-    let open = app.observe();
+    let open = app.table();
     assert_eq!(
         choice_part(&open, "choice-subtitle")["text"],
         "15 Resources · 5 Resources per space"
@@ -125,14 +126,17 @@ fn native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order
     assert_eq!(row["choice"], first_id);
     assert_eq!(row["button"], "Pay 5 · Place 1 closed Casino");
     let lines = row["lines"].to_string();
-    assert!(lines.contains("Syndicate Resources 15 → 10."), "{lines}");
-    assert!(lines.contains("0 → 0 open · 0 → 1 closed"), "{lines}");
+    assert!(lines.contains("Syndicate Resources 15 → 10"), "{lines}");
+    assert!(
+        lines.contains("Camagüey City: 1 closed Syndicate Casino placed"),
+        "{lines}"
+    );
     assert_eq!(inspected["observation"], open["observation"]);
     assert_eq!(app.save_bytes(), saved);
     app.capture("camaguey-payment-preview");
 
     app.press_by_keyboard("popover:commit");
-    let after_first = app.observe();
+    let after_first = app.table();
     assert_casinos(&after_first["observation"], 10, 3, 6);
     let line = choice_part(&after_first, "construct-record:camaguey-city");
     assert!(
@@ -173,13 +177,16 @@ fn native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order
         "construct-camaguey-city-paid",
     );
     app.activate("space:havana", first_revision);
-    let shown = app.observe();
+    let shown = app.table();
     let row = &shown["table"]["popover"]["card"]["rows"][0];
     let second_action = "construct:havana:place";
     assert_eq!(row["choice"], format!("{first_revision}:{second_action}"));
     let lines = row["lines"].to_string();
-    assert!(lines.contains("Syndicate Resources 10 → 5."), "{lines}");
-    assert!(lines.contains("1 → 1 open · 0 → 1 closed"), "{lines}");
+    assert!(lines.contains("Syndicate Resources 10 → 5"), "{lines}");
+    assert!(
+        lines.contains("Havana: 1 closed Syndicate Casino placed"),
+        "{lines}"
+    );
     assert_eq!(shown["observation"], restarted["observation"]);
     app.capture("havana-payment-preview");
     app.key("Escape");
@@ -212,7 +219,7 @@ fn native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order
     assert_eq!(app.save_bytes(), first_bytes);
     app.decide(&player, second_action, "applied");
 
-    let after_second = app.observe();
+    let after_second = app.table();
     let view = &after_second["observation"];
     assert_casinos(view, 5, 3, 5);
     let paid = view["construct_paid"].as_array().unwrap();
@@ -231,6 +238,50 @@ fn native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order
             .unwrap()
             .contains("Havana · paid 5 Resources")
     );
+    // #357: card 18's Construct lists both payments under DONE, as card 20's does,
+    // and the rows start 16 reference px (27 px at 3840×2160) below the last item.
+    let items = [
+        "Camagüey City · paid 5 Resources · placed 1 closed Casino",
+        "Havana · paid 5 Resources · placed 1 closed Casino",
+    ];
+    assert_eq!(
+        after_second["table"]["result_lists"],
+        json!([{
+            "part": "results-label:done",
+            "kind": "done-result",
+            "heading": "DONE",
+            "items": items,
+        }])
+    );
+    assert_eq!(
+        choice_part(&after_second, "construct-map-line")["line_kind"],
+        "instruction"
+    );
+    for (part, words) in [first, second].into_iter().zip(items) {
+        assert_eq!(part["text"], words);
+        assert_eq!(part["line_kind"], "done-result");
+    }
+    let bounds = |name: &str| rect_of(&choice_part(&after_second, name)["bounds"]);
+    let heading = bounds("results-label:done");
+    assert!(bounds("construct-map-line")[3] < heading[1]);
+    assert!(heading[3] <= bounds("construct-record:camaguey-city")[1]);
+    for space in ["camaguey-city", "havana"] {
+        let mark = bounds(&format!("results-mark:construct-record:{space}"));
+        let item = bounds(&format!("construct-record:{space}"));
+        assert!(mark[2] <= item[0] && mark[1] >= item[1] && mark[3] <= item[3]);
+    }
+    let first_row = after_second["table"]["choice_parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| {
+            let name = p["part"].as_str().unwrap();
+            name.starts_with("option:") && !name.ends_with("-label")
+        })
+        .map(|p| rect_of(&p["bounds"])[1])
+        .fold(f64::INFINITY, f64::min);
+    let gap = first_row - bounds("construct-record:havana")[3];
+    assert!((gap - 27.).abs() <= 2., "gap {gap} px");
     let pre_finish = app.save_bytes();
     fs::write(app.root.join("before-finish.json"), &pre_finish).unwrap();
     app.capture("two-payments-in-order");
@@ -258,12 +309,12 @@ fn native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order
         serde_json::to_vec_pretty(&told).unwrap(),
     )
     .unwrap();
-    let edition = app.observe()["table"]["newspaper"]["open"].clone();
+    let edition = app.table()["table"]["newspaper"]["open"].clone();
     assert_eq!(edition["report"]["recorded"], "Operation Only");
     app.capture("construct-edition");
     app.key("Escape");
 
-    let finished = app.observe();
+    let finished = app.table();
     let after = &finished["observation"];
     assert_casinos(after, 5, 3, 5);
     assert_eq!(after["eligible"], json!([true, true, true, false]));
@@ -309,7 +360,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
         (
             "open",
             "Open 1 closed Casino",
-            "Casinos here · 0 → 1 open · 1 → 0 closed.",
+            "Havana: 1 Syndicate Casino closed → open",
             7,
             3,
             false,
@@ -317,7 +368,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
         (
             "place",
             "Place 1 closed Casino",
-            "Casinos here · 0 → 0 open · 1 → 2 closed.",
+            "Havana: 1 closed Syndicate Casino placed",
             6,
             2,
             true,
@@ -336,6 +387,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
                 socket: socket.path().join("seat.sock"),
                 root,
                 step: 0,
+                settled: None,
             },
             _socket: socket,
         };
@@ -356,14 +408,14 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
             handoff = Some(fs::read(&app.save).unwrap());
         }
 
-        let before = app.observe()["observation"].clone();
+        let before = app.table()["observation"].clone();
         assert_eq!(before["next"]["role"], "2nd Eligible");
         assert_casinos(&before, 15, 2, 7);
         choose_row(&mut app, "syndicate:limited-operation");
         if !via_agent {
             // Before the first irreversible effect, Back restores the same two actions.
             choose_row(&mut app, "back-to-choice");
-            let left = app.observe()["observation"].clone();
+            let left = app.table()["observation"].clone();
             for field in ["spaces", "available", "resources", "eligible", "next"] {
                 assert_eq!(left[field], before[field], "{field}");
             }
@@ -394,7 +446,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
             );
         }
 
-        let initial = app.observe();
+        let initial = app.table();
         assert!(
             choice_part(&initial, "choice-subtitle")["text"]
                 .as_str()
@@ -417,7 +469,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
         let shown = if via_agent {
             app.activate("space:havana", revision);
             app.activate(&format!("popover:row:{action}"), revision);
-            app.observe()
+            app.table()
         } else {
             app.press_by_keyboard("space:havana")
         };
@@ -434,10 +486,13 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
         assert_eq!(selected["chosen"], true);
         assert_eq!(selected["button"], format!("Pay 5 · {label}"));
         let text = selected["lines"].to_string();
-        assert!(text.contains("Syndicate Resources 15 → 10."), "{text}");
+        // ON COMMIT items, one effect each (spec #353): the payment, the Casino
+        // opened or placed here, and the Casinos Available when a placement takes one.
+        assert!(text.contains("Syndicate Resources 15 → 10"), "{text}");
         assert!(text.contains(count_line), "{text}");
-        assert!(
-            text.contains(&format!("Casinos in Available Forces: 7 → {available}.")),
+        assert_eq!(
+            text.contains(&format!("Syndicate Casinos Available 7 → {available}")),
+            available != 7,
             "{text}"
         );
         assert_eq!(shown["observation"], initial["observation"]);
@@ -457,18 +512,22 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
                 .unwrap();
             assert_eq!(choice["supported"], true);
             assert_eq!(choice["preview"]["resources"][0]["to"], 10);
+            // The held seat keeps the fact, as the authority's item (spec #353).
             assert!(
-                choice["preview"]["notes"][0]
-                    .as_str()
+                choice["preview"]["on_commit"]
+                    .as_array()
                     .unwrap()
-                    .contains(count_line)
+                    .iter()
+                    .any(|item| item == count_line),
+                "{}",
+                choice["preview"]
             );
             app.offers_nothing();
             app.decide(&player, &action, "applied");
         } else {
             app.press_by_keyboard("popover:commit");
         }
-        let paid = app.observe();
+        let paid = app.table();
         assert_casinos(&paid["observation"], 10, score, available);
         assert_eq!(paid["observation"]["revision"], revision + 1);
         assert_eq!(paid["observation"]["construct_paid"][0]["space"], "havana");
@@ -537,7 +596,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
                 report["articles"][0]["lines"][1],
                 "Syndicate placed 1 closed Casino."
             );
-            let edition = app.observe()["table"]["newspaper"]["open"].clone();
+            let edition = app.table()["table"]["newspaper"]["open"].clone();
             assert_eq!(edition["report"]["action"], "construct");
             assert_eq!(edition["report"]["from_revision"], pre_finish);
             assert_eq!(edition["report"]["recorded"], "Limited Operation");
@@ -553,7 +612,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
             choose_row(&mut app, "end-construct");
         }
 
-        let finished = app.observe();
+        let finished = app.table();
         let after = &finished["observation"];
         assert_casinos(after, 10, score, available);
         assert_eq!(after["revision"], pre_finish + 1);
@@ -607,10 +666,11 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
     }
 }
 
-pub(super) fn choose_row(app: &mut Native, action: &str) {
+/// Pins `action`'s row and commits it; returns the reply of the last settle (#314).
+pub(super) fn choose_row(app: &mut Native, action: &str) -> Value {
     let revision = app.revision();
     app.activate(&format!("option:{action}"), revision);
-    app.choose(action);
+    app.choose(action)
 }
 
 fn assert_casinos(view: &Value, resources: u8, open: u8, available: u8) {
@@ -665,7 +725,7 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
         app.activate(&format!("popover:row:construct:{space}:{plan}"), revision);
         app.activate("popover:commit", revision);
         choose_row(&mut app, "remove");
-        let before = app.observe();
+        let before = app.table();
         let revision = app.revision();
         let saved = app.save_bytes();
 
@@ -682,7 +742,7 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             }
             app.key("Home");
             app.activate(CLOSED_PIECE, revision);
-            let closed = app.observe()["table"]["popover"].clone();
+            let closed = app.table()["table"]["popover"].clone();
             assert_eq!(closed["kind"], "closed-casino");
             assert_eq!(closed["card"]["rows"].as_array().unwrap().len(), 2);
             assert_eq!(
@@ -693,27 +753,27 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             app.key("Escape");
             app.activate(OPEN_PIECE, revision);
             assert!(
-                app.observe()["table"]["popover"]["card"]["rows"][0]["lines"]
+                app.table()["table"]["popover"]["card"]["rows"][0]["lines"]
                     .to_string()
                     .contains("stays a paid space")
             );
             app.activate(CLOSE, revision);
-            assert_casino_pinar(&app.observe(), 2);
+            assert_casino_pinar(&app.table(), 2);
             let revision = app.revision();
             app.activate(CLOSED_PIECE, revision);
             map_keys::tab_to(&mut app, "popover:quantity:plus");
             map_keys::press(&mut app, "Space", "popover:quantity:plus");
-            let stack = app.observe()["table"]["popover"]["card"].clone();
+            let stack = app.table()["table"]["popover"]["card"].clone();
             assert_eq!(stack["stepper"]["value"], 2);
             assert_eq!(stack["rows"][1]["head"], "Return 2 Casinos to Available");
             assert!(
                 stack["rows"][1]["lines"]
                     .to_string()
-                    .contains("goes from 6 to 8")
+                    .contains("Pinar del Río: 2 closed Syndicate Casinos return to Available")
             );
             app.capture("pinar-closed-stack-preview");
             app.activate(RETURN, revision);
-            let after = app.observe();
+            let after = app.table();
             assert_casino_pinar(&after, 0);
             assert_casinos(&after["observation"], 10, 1, 8);
             assert_eq!(
@@ -738,12 +798,18 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             let preview = map_keys::press(&mut app, "Enter", OPEN);
             let card = &preview["table"]["popover"]["card"];
             assert_eq!(card["kind"], "open-casino");
-            assert!(
-                card["rows"][0]["lines"]
-                    .to_string()
-                    .contains("Both choices end Syndicate Control here")
-            );
-            assert!(card["rows"][0]["lines"].to_string().contains("3 → 2"));
+            // Each action lists its own commit's whole ON COMMIT list (the final
+            // review's S2): both end Syndicate's Control, since an open Casino is its
+            // only piece there (R 1.7), and both take an open Casino off the score.
+            assert_eq!(card["rows"][0]["lines"], json!([]));
+            for row in [1, 2] {
+                let lines = card["rows"][row]["lines"].to_string();
+                assert!(
+                    lines.contains("Pinar del Río: Syndicate Control → none"),
+                    "{lines}"
+                );
+                assert!(lines.contains("Syndicate 3 → 2"), "{lines}");
+            }
             assert_eq!(card["rows"][1]["button"], "Close 1 Casino in place");
             assert_eq!(card["rows"][2]["button"], "Return 1 Casino to Available");
             assert!(
@@ -754,7 +820,7 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             assert!(
                 card["rows"][2]["lines"]
                     .to_string()
-                    .contains("goes from 7 to 8")
+                    .contains("Pinar del Río: 1 open Syndicate Casino returns to Available")
             );
             assert_eq!(card["footer"], "0 Resources · no Profit");
             compare_casino_layout(&preview);
@@ -768,9 +834,9 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             assert_eq!(cancelled["table"]["choice"]["focus"], OPEN);
             app.activate(OPEN_PIECE, revision);
             app.activate("popover:cancel", revision);
-            assert!(app.observe()["table"]["popover"].is_null());
+            assert!(app.table()["table"]["popover"].is_null());
             assert_eq!(app.save_bytes(), saved);
-            assert_eq!(app.observe()["observation"], before["observation"]);
+            assert_eq!(app.table()["observation"], before["observation"]);
         }
         app.activate(OPEN_PIECE, revision);
 
@@ -798,7 +864,7 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
                 close["preview"]["management"]["casinos_available"],
                 json!([7, 7])
             );
-            for control in app.observe()["table"]["controls"].as_array().unwrap() {
+            for control in app.table()["table"]["controls"].as_array().unwrap() {
                 assert!(control["name"] != CLOSE && control["name"] != RETURN);
             }
             app.key("Escape");
@@ -809,7 +875,7 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             map_keys::press(&mut app, "Space", CLOSE);
             None
         };
-        let after = app.observe();
+        let after = app.table();
         let closed = branch == "close";
         assert_casinos(&after["observation"], 10, 2, if closed { 7 } else { 8 });
         assert_casino_pinar(&after, if closed { 1 } else { 0 });
@@ -834,7 +900,7 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
                 report["articles"].to_string().contains(return_written),
                 "{report}"
             );
-            let edition = &app.observe()["table"]["newspaper"]["open"]["report"];
+            let edition = &app.table()["table"]["newspaper"]["open"]["report"];
             assert!(
                 edition["articles"].to_string().contains(return_written),
                 "{edition}"
@@ -885,7 +951,7 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
         };
         assert_eq!(fs::read(previous_path(&app.save)).unwrap(), pre_finish);
         fs::write(app.root.join("before-finish.json"), &pre_finish).unwrap();
-        let complete = app.observe()["observation"].clone();
+        let complete = app.table()["observation"].clone();
         assert_eq!(complete["eligible"], json!([false, true, true, false]));
         // fund_santiago creates the seed-2 opening and gives Government 4 Resources.
         super::faction_seats::assert_by_hand_of(&app.save, 2);
@@ -940,4 +1006,51 @@ fn compare_casino_layout(native: &Value) {
             );
         }
     }
+    // D's lists in layout C (#362), in the frame's units from the card: marks and rules
+    // on their edges, text on its left and top, which Bevy's metrics do not move.
+    let scale = source["scale"].as_f64().unwrap();
+    for (group, edges) in [
+        ("parts", &[0, 1, 2, 3][..]),
+        ("stretched", &[0, 1, 2][..]),
+        ("text", &[0, 1][..]),
+    ] {
+        let Some(recorded) = source["lists"][group].as_object() else {
+            continue;
+        };
+        for (name, reference) in recorded {
+            let [left, top, width, height] = rect_of(reference).map(|v| v * scale);
+            let expected = [x + left, y + top, x + left + width, y + top + height];
+            let part = popover["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|part| part["part"] == name.as_str())
+                .unwrap_or_else(|| panic!("no {name}: {}", popover["parts"]));
+            let measured = rect_of(&part["bounds"]);
+            for &edge in edges {
+                assert!(
+                    (measured[edge] - expected[edge]).abs() <= tolerance,
+                    "{name} edge {edge}: {measured:?} vs {expected:?}"
+                );
+            }
+        }
+    }
+    // The seat lists each action's whole ON COMMIT list as the card words it, and
+    // no list shared by both (the final review's S2).
+    let lists = native["table"]["result_lists"].as_array().unwrap();
+    for part in [
+        "popover-casino-close-results-label:on-commit",
+        "popover-casino-return-results-label:on-commit",
+    ] {
+        assert!(
+            lists.iter().any(|list| list["part"] == part),
+            "{part}: {lists:?}"
+        );
+    }
+    assert!(
+        lists
+            .iter()
+            .all(|list| list["part"] != "popover-results-label:on-commit"),
+        "{lists:?}"
+    );
 }

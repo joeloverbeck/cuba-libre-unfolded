@@ -76,7 +76,7 @@ impl Native {
     pub(super) fn press_by_keyboard(&mut self, control: &str) -> Value {
         let revision = self.revision();
         for _ in 0..60 {
-            let view = self.observe();
+            let view = self.table();
             let table = &view["table"];
             let focus = if table["transfer"]["state"]["shown"] == true {
                 &table["transfer"]["state"]["focus"]
@@ -602,7 +602,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     app.decide(&government, "remove", "applied");
     let revision = app.revision();
     app.activate("piece:santiago Government Troops Ordinary", revision);
-    let view = app.observe();
+    let view = app.table();
     let piece = &view["table"]["popover"];
     assert_eq!(piece["piece"], "santiago:troops", "{piece}");
     assert!(piece["card"]["rows"][0]["button"].is_null(), "{piece}");
@@ -641,7 +641,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     app.until_waiting("Syndicate");
     app.capture("human-advance-while-syndicate-waits");
     app.choose("advance-card");
-    assert_eq!(app.observe()["observation"]["current_card"], 19);
+    assert_eq!(app.table()["observation"]["current_card"], 19);
     assert!(syndicate_wait.ended().is_none());
 
     let directorio = app.join("directorio");
@@ -670,7 +670,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     // Spend Directorio's five Resources on paid spaces. At zero Resources, the
     // held seat can still transfer Resources, remove its own pieces or finish.
     for _ in 0..5 {
-        let view = app.observe();
+        let view = app.table();
         let choices = view["observation"]["choices"].as_array().unwrap();
         let choice = choices
             .iter()
@@ -774,7 +774,7 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
     }
 
     app.choose("reopen");
-    assert_eq!(app.observe()["table"]["transfer"]["state"]["shown"], true);
+    assert_eq!(app.table()["table"]["transfer"]["state"]["shown"], true);
     app.choose("wait");
     app.press("step:back-to-choice");
     let restored = app.press("seat:26july:take-back");
@@ -792,7 +792,7 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
     app.press("seat:26july:hand-over");
     app.choose("reopen");
     app.choose("decline");
-    let declined = app.observe();
+    let declined = app.table();
     assert_eq!(declined["observation"]["transfer"], Value::Null);
     assert_eq!(seat(&declined, "M26")["state"], "awaiting");
 
@@ -947,9 +947,26 @@ fn native_a_seat_changes_hands_by_keyboard_and_at_any_time() {
     );
     assert_eq!(says(&view, "seat-strip-hint"), None);
     let strip = parts(&view)["seat-strip"].1;
+    assert!(
+        view["table"]["choice_parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|part| part["part"] == "ended-note:next")
+    );
     for part in view["table"]["choice_parts"].as_array().unwrap() {
         let name = part["part"].as_str().unwrap();
-        if name.starts_with("ended-") {
+        // The ended panel's DONE list and its rule notes (#365).
+        if [
+            "ended-",
+            "results-",
+            "box-record",
+            "resources-record:",
+            "eligibility-record:",
+        ]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+        {
             assert!(rect_of(&part["bounds"])[3] < strip[1], "{name}");
         }
     }

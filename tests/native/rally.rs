@@ -23,6 +23,7 @@ pub(super) fn event_app(prefix: &str, issue: &str) -> NativeRun {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Alberto Bayo evidence: {}", app.root.display());
     NativeRun {
@@ -45,10 +46,11 @@ fn ready_for_event(app: &mut Native, retain_base: bool) {
     app.choose("end-terror");
 }
 
-pub(super) fn choose_rally_option(app: &mut Native, action: &str) {
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+/// Pins `action`'s row and commits it; returns the reply of the last settle (#314).
+pub(super) fn choose_rally_option(app: &mut Native, action: &str) -> Value {
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate(&format!("option:{action}"), revision);
-    app.choose(action);
+    app.choose(action)
 }
 
 /// 26July's funded Terror in Santiago and Oriente with Kidnap, which hands Directorio
@@ -106,28 +108,68 @@ fn native_shaded_panel_previews_multiple_spaces_and_no_flips() {
             app.choose("done-removal");
         }
         app.choose("end-terror");
-        choose_rally_option(&mut app, "event:shaded");
-        let shown = app.observe();
-        let subtitle = choice_part(&shown, "choice-subtitle");
-        let text = subtitle["text"].as_str().unwrap();
-        if remove_underground {
-            assert!(
-                text.contains("No Underground 26July Guerrillas remain."),
-                "{text}"
+        let shown = choose_rally_option(&mut app, "event:shaded");
+        // #360: what resolving flips is an ON COMMIT list under the subtitle, one
+        // space per item; with nothing left to flip, a rule note says so. Resolving
+        // it completes card 17, so the list goes on with card 18's Eligibility (R
+        // 2.3.7: 26July executed Terror and Directorio the Event, Government and
+        // Syndicate neither) and the card's "26July Ineligible through next card"
+        // (the final review's W1).
+        let card_end = [
+            "Government · Eligible for card 18 · took no Operation or Event",
+            "26July · Ineligible for card 18 · executed Terror",
+            "Directorio · Ineligible for card 18 · executed the Event",
+            "Syndicate · Eligible for card 18 · took no Operation or Event",
+            "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas",
+        ];
+        let lists = &shown["table"]["result_lists"];
+        let last = if remove_underground {
+            assert_eq!(
+                *lists,
+                json!([{
+                    "part": "results-label:on-commit",
+                    "kind": "on-commit-result",
+                    "heading": "ON COMMIT",
+                    "items": card_end,
+                }])
             );
+            let note = choice_part(&shown, "shaded-note:1");
+            assert_eq!(note["text"], "No Underground 26July Guerrillas remain.");
+            assert_eq!(note["line_kind"], "rule-note");
+            note
         } else {
-            for space in ["Santiago de Cuba", "Oriente"] {
-                assert!(
-                    text.contains(&format!("{space} · 1 Underground Guerrilla → Active")),
-                    "{text}"
-                );
-            }
-        }
+            let mut items = vec![
+                "Santiago de Cuba: 1 26July Guerrilla Underground → Active",
+                "Oriente: 1 26July Guerrilla Underground → Active",
+            ];
+            items.extend(card_end);
+            assert_eq!(
+                *lists,
+                json!([{
+                    "part": "results-label:on-commit",
+                    "kind": "on-commit-result",
+                    "heading": "ON COMMIT",
+                    "items": items,
+                }])
+            );
+            // The pending panel matches its frame, "AC-B panel · Card 17's shaded
+            // Event pending, ON COMMIT (0577 review)", within 2 px.
+            let bounds = super::syndicate_card_20::matches_layout(&shown, "pending_event");
+            std::fs::write(
+                app.root.join("pending-event-bounds.json"),
+                serde_json::to_vec_pretty(&bounds).unwrap(),
+            )
+            .unwrap();
+            choice_part(&shown, "shaded-activation:7")
+        };
+        let subtitle = choice_part(&shown, "choice-subtitle");
+        assert!(!subtitle["text"].as_str().unwrap().contains("Pending"));
         let resolve = choice_part(&shown, "option:resolve-shaded");
-        assert!(subtitle["bounds"][3].as_f64().unwrap() <= resolve["bounds"][1].as_f64().unwrap());
+        assert!(subtitle["bounds"][3].as_f64().unwrap() <= last["bounds"][1].as_f64().unwrap());
+        assert!(last["bounds"][3].as_f64().unwrap() <= resolve["bounds"][1].as_f64().unwrap());
         app.capture("pending");
         choose_rally_option(&mut app, "resolve-shaded");
-        let ended = app.observe();
+        let ended = app.table();
         let flips = ended["observation"]["event"]["Complete"]["Shaded"]["flips"]
             .as_array()
             .unwrap();
@@ -145,9 +187,9 @@ fn native_shaded_panel_previews_multiple_spaces_and_no_flips() {
 fn native_shaded_execution_preserves_directorios_side_decisions() {
     let mut app = event_app("shaded-side-decisions-", "issue-121");
     open_event_handoff(&mut app);
-    let before = app.observe()["observation"].clone();
+    let before = app.table()["observation"].clone();
     choose_rally_option(&mut app, "event:shaded");
-    let shaded = app.observe()["observation"].clone();
+    let shaded = app.table()["observation"].clone();
     assert_eq!(shaded["executing"], "Directorio");
     assert_eq!(shaded["event_executor"], "Directorio");
     assert_eq!(shaded["owner"], "Directorio");
@@ -157,9 +199,9 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
     app.capture("directorio-execution");
 
     choose_rally_option(&mut app, "transfer");
-    assert_eq!(app.observe()["observation"]["transfer"], "Selecting");
+    assert_eq!(app.table()["observation"]["transfer"], "Selecting");
     app.choose("ask:3:2");
-    let asked = app.observe();
+    let asked = app.table();
     assert_eq!(
         asked["table"]["notice"],
         "Transfer request saved: Directorio asks Syndicate for 2. Nothing moves until Syndicate decides."
@@ -169,7 +211,7 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
     assert_eq!(pending["executing"], "Directorio");
     assert_eq!(pending["resources"], before["resources"]);
     app.choose("wait");
-    let waiting = app.observe()["observation"].clone();
+    let waiting = app.table()["observation"].clone();
     let waiting_save = std::fs::read(&app.save).unwrap();
     app.capture("shaded-request-waiting");
     app.quit();
@@ -184,14 +226,14 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
         true,
     );
     app.request(json!({"op":"settle"}), true);
-    let reopened = app.observe();
+    let reopened = app.table();
     assert_eq!(reopened["observation"]["revision"], at + 1);
     assert_eq!(reopened["observation"]["resources"], waiting["resources"]);
     assert_eq!(reopened["observation"]["owner"], "Syndicate");
     assert_eq!(reopened["table"]["transfer"]["state"]["shown"], true);
     app.capture("syndicate-authorizes-directorio-request");
     app.choose("authorize:2");
-    let funded = app.observe()["observation"].clone();
+    let funded = app.table()["observation"].clone();
     let mut balances = before["resources"].clone();
     balances[2] = (balances[2].as_u64().unwrap() + 2).into();
     balances[3] = (balances[3].as_u64().unwrap() - 2).into();
@@ -208,7 +250,7 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
     assert_eq!(std::fs::read(&app.save).unwrap(), funded_bytes);
 
     choose_rally_option(&mut app, "remove");
-    let removal = app.observe();
+    let removal = app.table();
     assert_eq!(
         removal["table"]["notice"],
         "Removal mode: click a corner-marked Directorio piece on the map. Saved."
@@ -227,7 +269,7 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
         "piece:camaguey-province Directorio Guerrilla Underground",
         revision,
     );
-    let card = app.observe()["table"]["popover"]["card"].clone();
+    let card = app.table()["table"]["popover"]["card"].clone();
     assert_eq!(card["title"], "Directorio Guerrilla · Underground");
     assert_eq!(
         card["rows"][0]["choice"],
@@ -246,7 +288,7 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
     );
     choose_rally_option(&mut app, "done-removal");
     choose_rally_option(&mut app, "resolve-shaded");
-    let completed = app.observe()["observation"].clone();
+    let completed = app.table()["observation"].clone();
     assert_eq!(completed["resources"], balances);
     assert_eq!(completed["kidnap"], before["kidnap"]);
     assert_eq!(completed["eligible"], json!([true, false, false, true]));
@@ -270,16 +312,16 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
 fn native_beneficiary_and_rally_preserve_side_decision_owners() {
     let mut app = event_app("unshaded-side-decisions-", "issue-121");
     open_event_handoff(&mut app);
-    let before = app.observe()["observation"].clone();
+    let before = app.table()["observation"].clone();
     choose_rally_option(&mut app, "event:unshaded");
-    let choosing = app.observe()["observation"].clone();
+    let choosing = app.table()["observation"].clone();
     assert_eq!(choosing["owner"], "Directorio");
     assert_eq!(choosing["event_executor"], "Directorio");
     assert_eq!(choosing["executing"], "Directorio");
     app.capture("beneficiary-selection");
     choose_rally_option(&mut app, "transfer");
     app.choose("give:1:1");
-    let funded = app.observe()["observation"].clone();
+    let funded = app.table()["observation"].clone();
     let mut balances = before["resources"].clone();
     balances[1] = (balances[1].as_u64().unwrap() + 1).into();
     balances[2] = (balances[2].as_u64().unwrap() - 1).into();
@@ -287,14 +329,14 @@ fn native_beneficiary_and_rally_preserve_side_decision_owners() {
     assert_eq!(funded["owner"], "Directorio");
     assert!(has_action(&funded, "rally:beneficiary:26july"));
     choose_rally_option(&mut app, "rally:beneficiary:26july");
-    let rally = app.observe()["observation"].clone();
+    let rally = app.table()["observation"].clone();
     assert_eq!(rally["owner"], "M26");
     assert_eq!(rally["executing"], "M26");
     assert_eq!(rally["event_executor"], "Directorio");
     app.capture("26july-rally");
     choose_rally_option(&mut app, "transfer");
     app.choose("ask:2:1");
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     assert_eq!(pending["owner"], "Directorio");
     assert_eq!(pending["executing"], "M26");
     assert_eq!(pending["event_executor"], "Directorio");
@@ -304,13 +346,13 @@ fn native_beneficiary_and_rally_preserve_side_decision_owners() {
     app.launch_size("3840x2160");
     assert_eq!(app.observe()["observation"], pending);
     app.choose("decline");
-    let resumed = app.observe()["observation"].clone();
+    let resumed = app.table()["observation"].clone();
     assert_eq!(resumed["resources"], balances);
     assert_eq!(resumed["owner"], "M26");
     assert!(has_action(&resumed, "rally:sierra-maestra:place:3"));
 
     choose_rally_option(&mut app, "remove");
-    let removal = app.observe();
+    let removal = app.table();
     assert!(!has_action(
         &removal["observation"],
         "remove:camaguey-province:underground:1"
@@ -321,12 +363,12 @@ fn native_beneficiary_and_rally_preserve_side_decision_owners() {
     ));
     app.capture("26july-rally-removal");
     app.remove("santiago:active", 1);
-    assert_eq!(available_guerrillas(&app.observe()["observation"]), 13);
+    assert_eq!(available_guerrillas(&app.table()["observation"]), 13);
     choose_rally_option(&mut app, "done-removal");
-    let revised = app.observe()["observation"].clone();
+    let revised = app.table()["observation"].clone();
     assert!(has_action(&revised, "rally:sierra-maestra:place:4"));
     choose_rally_option(&mut app, "rally:sierra-maestra:place:3");
-    let card_end = app.observe();
+    let card_end = app.table();
     assert_unshaded_card_end(&revised, &card_end);
     assert_eq!(available_guerrillas(&card_end["observation"]), 10);
     assert_eq!(rally_space(&card_end["observation"])["support"], -2);
@@ -344,11 +386,11 @@ fn native_rally_removing_the_last_base_closes_the_operation() {
     open_event_handoff(&mut app);
     choose_rally_option(&mut app, "event:unshaded");
     choose_rally_option(&mut app, "rally:beneficiary:26july");
-    let rally = app.observe()["observation"].clone();
+    let rally = app.table()["observation"].clone();
     assert!(has_action(&rally, "rally:sierra-maestra:place:4"));
     choose_rally_option(&mut app, "remove");
     app.remove("sierra-maestra:base", 1);
-    let removal = app.observe()["observation"].clone();
+    let removal = app.table()["observation"].clone();
     assert!(
         rally_space(&removal)["pieces"]
             .as_array()
@@ -367,7 +409,7 @@ fn native_rally_removing_the_last_base_closes_the_operation() {
     app.launch_size("3840x2160");
     assert_eq!(app.observe()["observation"], removal);
     choose_rally_option(&mut app, "done-removal");
-    let card_end = app.observe();
+    let card_end = app.table();
     assert_unshaded_card_end(&rally, &card_end);
     assert!(
         card_end["observation"]["event"]["Complete"]["Unshaded"]["resolutions"]
@@ -435,35 +477,20 @@ fn assert_unshaded_card_end(before: &Value, table: &Value) {
     let track = &table["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], true);
     assert_eq!(track["ineligible"], json!(["M26", "Directorio"]));
-    let result = &table["table"]["choice_parts"].as_array().unwrap();
-    let reasons = result
-        .iter()
-        .find(|part| part["part"] == "ended-value:ELIGIBILITY FOR CARD 18 · R 2.3.7")
-        .unwrap()["text"]
-        .as_str()
-        .unwrap();
-    for reason in [
-        "Government · Eligible · took no Operation or Event",
-        "26July · Ineligible · executed Terror",
-        "Directorio · Ineligible · executed the Event",
-        "Syndicate · Eligible · took no Operation or Event",
+    // #365: card 18's Eligibility under DONE; the free Rally's cost and penalty as a
+    // rule note (R 5.5).
+    let done = done_items(table);
+    for item in [
+        "Government · Eligible for card 18 · took no Operation or Event",
+        "26July · Ineligible for card 18 · executed Terror",
+        "Directorio · Ineligible for card 18 · executed the Event",
+        "Syndicate · Eligible for card 18 · took no Operation or Event",
     ] {
-        assert!(reasons.contains(reason), "{reasons}");
+        assert!(done.iter().any(|d| d == item), "{item}: {done:?}");
     }
-    let rally = result
-        .iter()
-        .find(|part| part["part"] == "ended-value:UNSHADED EVENT · FREE RALLY")
-        .unwrap()["text"]
-        .as_str()
-        .unwrap()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let rally = note_words(table, "ended-note:free-rally");
     assert!(rally.contains("0 Resources"), "{rally}");
-    assert!(
-        rally.contains("free Rally adds no eligibility penalty"),
-        "{rally}"
-    );
+    assert!(rally.contains("adds no eligibility penalty"), "{rally}");
 }
 
 #[test]
@@ -517,7 +544,7 @@ fn native_free_rally_can_choose_zero_in_a_qualifying_base_space() {
     app.capture("zero-placement-preview");
     choose_rally_option(&mut app, place_zero);
 
-    let completed = app.observe();
+    let completed = app.table();
     let after = &completed["observation"];
     assert_unshaded_card_end(&pending, &completed);
     for field in [
@@ -535,16 +562,32 @@ fn native_free_rally_can_choose_zero_in_a_qualifying_base_space() {
         after["event"]["Complete"]["Unshaded"]["resolutions"],
         json!([{"space":"sierra-maestra","action":{"Place":0}}])
     );
-    let parts = completed["table"]["choice_parts"].as_array().unwrap();
-    let text = parts
+    // Placing none changes nothing, so it is a rule note, not DONE (final review W3).
+    assert!(
+        done_items(&completed)
+            .iter()
+            .all(|item| !item.starts_with("Sierra Maestra")),
+        "{:?}",
+        done_items(&completed)
+    );
+    let none = completed["table"]["choice_parts"]
+        .as_array()
+        .unwrap()
         .iter()
-        .find(|part| part["part"] == "ended-value:UNSHADED EVENT · FREE RALLY")
-        .unwrap()["text"]
-        .as_str()
-        .unwrap();
-    assert!(text.contains("Chose to place 0 Guerrillas"), "{text}");
-    assert!(text.contains("No pieces moved"), "{text}");
-    assert!(!text.contains("No qualifying Base spaces"), "{text}");
+        .find(|part| part["part"] == "ended-note:rally-none:sierra-maestra")
+        .cloned()
+        .unwrap_or_else(|| panic!("{}", completed["table"]["choice_parts"]));
+    assert_eq!(
+        none["text"].as_str().unwrap().replace('\n', " "),
+        "Sierra Maestra: 26July chose to place 0 Guerrillas, so no piece moved."
+    );
+    assert!(
+        !completed["table"]["choice_parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|part| part["part"] == "ended-note:no-rally")
+    );
     app.capture("zero-placement-card-end");
     assert_eq!(
         app.point("space:sierra-maestra")["table"]["status"]["control"],
@@ -564,7 +607,7 @@ fn native_free_rally_can_choose_zero_in_a_qualifying_base_space() {
 fn native_free_rally_hands_the_decision_to_the_beneficiary() {
     let mut app = rally_app();
     ready_for_event(&mut app, true);
-    let handoff = app.observe()["observation"].clone();
+    let handoff = app.table()["observation"].clone();
     assert_eq!(handoff["owner"], "Directorio");
     let option = handoff["choices"]
         .as_array()
@@ -577,7 +620,7 @@ fn native_free_rally_hands_the_decision_to_the_beneficiary() {
         panic!("Directorio must be able to choose unshaded: {option}");
     }
     choose_rally_option(&mut app, "event:unshaded");
-    let choose_beneficiary = app.observe()["observation"].clone();
+    let choose_beneficiary = app.table()["observation"].clone();
     assert_eq!(choose_beneficiary["owner"], "Directorio");
     for (beneficiary, reason) in [
         ("26july", "Sierra Maestra"),
@@ -589,7 +632,7 @@ fn native_free_rally_hands_the_decision_to_the_beneficiary() {
     }
     app.capture("02-directorio-chooses-beneficiary");
     choose_rally_option(&mut app, "rally:beneficiary:26july");
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     assert_eq!(pending["owner"], "M26");
     assert_eq!(pending["executing"], "M26");
     for field in ["spaces", "available", "resources", "kidnap"] {
@@ -653,7 +696,7 @@ fn native_free_rally_hands_the_decision_to_the_beneficiary() {
     assert!(tag_text(&shown["table"]["briefing"]).contains("leaves 9 Guerrillas"));
     app.capture("04-rally-after-restart");
     choose_rally_option(&mut app, place_three);
-    let complete = app.observe();
+    let complete = app.table();
     let final_position = &complete["observation"];
     assert_unshaded_card_end(&handoff, &complete);
     assert_eq!(
@@ -703,7 +746,7 @@ fn native_free_rally_without_a_base_finishes_the_event() {
     for (beneficiary, retain_base) in [("26july", false), ("directorio", true)] {
         let mut app = rally_app();
         ready_for_event(&mut app, retain_base);
-        let handoff = app.observe()["observation"].clone();
+        let handoff = app.table()["observation"].clone();
         assert_eq!(
             rally_space(&handoff)["pieces"].as_array().unwrap().len(),
             usize::from(retain_base)
@@ -715,7 +758,7 @@ fn native_free_rally_without_a_base_finishes_the_event() {
         assert!(reason.contains("No qualifying Base spaces"), "{reason}");
         app.capture(&format!("no-base-{beneficiary}-preview"));
         choose_rally_option(&mut app, &action);
-        let complete = app.observe();
+        let complete = app.table();
         assert_unshaded_card_end(&handoff, &complete);
         for field in ["spaces", "available", "standings"] {
             assert_eq!(complete["observation"][field], handoff[field], "{field}");
@@ -741,7 +784,7 @@ fn native_available_forces_follow_a_rally_and_not_its_preview() {
     ready_for_event(&mut app, true);
     choose_rally_option(&mut app, "event:unshaded");
     choose_rally_option(&mut app, "rally:beneficiary:26july");
-    let pending = app.observe();
+    let pending = app.table();
     assert_eq!(pending["observation"]["owner"], "M26");
     assert_eq!(ledger(&pending), prepared());
     let place = "rally:sierra-maestra:place:3";
@@ -751,14 +794,14 @@ fn native_available_forces_follow_a_rally_and_not_its_preview() {
     assert_eq!(drawn_count(&hovered, "26july-guerrilla"), "12");
     let revision = pending["observation"]["revision"].as_u64().unwrap();
     app.activate(&format!("option:{place}"), revision);
-    let pinned = app.observe();
+    let pinned = app.table();
     assert_eq!(pinned["table"]["choice"]["pinned"], place);
     assert_eq!(pinned["observation"], pending["observation"]);
     assert_eq!(ledger(&pinned), prepared());
     assert_eq!(drawn_count(&pinned, "26july-guerrilla"), "12");
     app.capture("rally-pinned-ledger-unchanged");
     app.choose(place);
-    let placed = app.observe();
+    let placed = app.table();
     assert_eq!(available_guerrillas(&placed["observation"]), 9);
     let mut expected = prepared();
     expected[3].2 = 9;

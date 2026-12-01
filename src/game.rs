@@ -11,6 +11,7 @@ mod paid_rally;
 mod pile_facts;
 mod played;
 mod rally;
+mod results;
 pub(crate) mod the_twelve;
 mod titles;
 pub use assault::AssaultResolution;
@@ -39,6 +40,7 @@ pub use pile_facts::{
 };
 pub use played::Played;
 pub use rally::{Rally, RallyAction, RallyResolution};
+pub use results::{CARD_20_CONSTRUCT_BOX, ResultItem, next_card_item};
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
 
@@ -381,6 +383,15 @@ impl SequenceBox {
             Self::OperationWithSpecialActivity => "Operation with Special Activity",
         }
     }
+    /// The box's name as `GLOSSARY.md` gives it, for a done or on-commit result:
+    /// "Operation + Special Activity" rather than [`SequenceBox::name`]'s "Operation
+    /// with Special Activity", which the editions and reports keep.
+    pub fn term(self) -> &'static str {
+        match self {
+            Self::OperationWithSpecialActivity => "Operation + Special Activity",
+            other => other.name(),
+        }
+    }
     /// What a Finish records, as its text says: "Operation Only", or, for card 20's
     /// 2nd Eligible Construct, "it in the Operation + Special Activity box (local
     /// policy)", since the rules name no box there and the Operation may have no
@@ -687,6 +698,18 @@ impl Kidnap {
             .saturating_add(self.proceeds)
             .min(RESOURCE_CAP)
     }
+    /// The rolled Kidnap as a DONE item (spec #353), in the step form of a paid space
+    /// (#353 corrections item 12): where, the die and what Government paid, such as
+    /// "Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources",
+    /// with the space's name as the caller shows it. The balances are the roll's ON
+    /// COMMIT preview, not its record. The execution panel's DONE list draws it.
+    pub fn done(&self, space: &str) -> ResultItem {
+        ResultItem::new(format!(
+            "Kidnap in {space} · rolled {} · Government paid {}",
+            self.die,
+            resources(self.proceeds)
+        ))
+    }
 }
 /// A Resource transfer in progress (R 1.5.1). `Selecting` is the transfer modal open
 /// for 26July's choice of "Give to" or "Ask from"; `Authorizing` is a Transfer request
@@ -911,6 +934,10 @@ pub struct Observation {
     pub effected: bool,
     /// The balance before and after a recorded Pass on this card (R 2.3.3, 1.8).
     pub recorded_resources: Vec<ResourceChange>,
+    /// The standings those recorded Passes changed through their Resources, such as
+    /// Syndicate's margin (R 7.2): what each Pass's ON COMMIT list promised.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recorded_standings: Vec<StandingChange>,
     /// Each space where 26July's Terror resolved, in the order resolved (#171), at the
     /// fixed per-space cost [`TERROR_COST`] it paid (R 3.3.4).
     pub resolved: Vec<Resolved>,
@@ -966,6 +993,24 @@ pub struct Resolved {
     pub space: String,
     pub paid: u8,
 }
+impl Resolved {
+    /// The resolved Terror as a DONE item in the step form of a paid space (spec #353,
+    /// corrections item 12): what it paid and what the authority's Terror does in a
+    /// City or Province (R 3.3.4, `resolve_terror`): it Activates 1 Underground
+    /// Guerrilla, places a Terror marker and shifts 1 level toward Active Opposition,
+    /// such as "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror
+    /// marker placed · now Active Opposition". The level is the space's now, which
+    /// nothing else in the Terror task moves; the match does not keep the level before
+    /// (a save would have to), so a space already at Active Opposition reads the same.
+    pub fn done(&self, space: &Space) -> ResultItem {
+        ResultItem::new(format!(
+            "Terror in {} · paid {} · 1 Guerrilla Activated · Terror marker placed · now {}",
+            space.name,
+            resources(self.paid),
+            support_level(space.support)
+        ))
+    }
+}
 /// The rules authority's statement of where a choice acts on the map (#169).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Site {
@@ -1002,8 +1047,21 @@ pub struct Choice {
     /// The consequences of an irreversible step, computed by applying it to a copy of
     /// the match, including Pass, Terror and Assault effects, and voluntary removal.
     pub preview: Option<Preview>,
+    /// The rule notes that follow the commit's ON COMMIT list (`Preview::on_commit`),
+    /// for Profit's commit, the Passes, Finish Assault, Construct and Rally, and the
+    /// card 17 shaded Event (`Game::commit_notes`). The explanation states the same
+    /// facts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rule_notes: Vec<String>,
 }
 impl Choice {
+    /// What committing the choice does, its preview's ON COMMIT list in the rules
+    /// authority's words (`Preview::on_commit`); empty without a preview.
+    pub fn on_commit(&self) -> &[ResultItem] {
+        self.preview
+            .as_ref()
+            .map_or(&[], |p| p.on_commit.as_slice())
+    }
     #[cfg(feature = "tabletop")]
     pub(crate) fn paid_rally_action(&self) -> Option<RallyAction> {
         paid_rally::payment(self.action()).map(|(_, action)| action)
@@ -1164,6 +1222,16 @@ pub struct Preview {
     /// Supply and Construct options after the selected piece-management decision.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub management: Option<ManagementPreview>,
+    /// What committing the step does, the one ON COMMIT list in the rules authority's
+    /// words, one effect per item (spec #353): the changes above worded as items
+    /// (`Game::preview_items`), then what they do not show, such as the box recorded,
+    /// the Eligibility the commit settles, 26July's Ineligibility after End Terror or
+    /// the proceeds a Kidnap roll can take; for Profit's commit, its selection's
+    /// outcome (`Game::on_commit`). The decision panel, the briefings, the step tags,
+    /// the space and piece popovers and the seats all read it; the notes never repeat
+    /// it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub on_commit: Vec<ResultItem>,
     /// Facts with rule references, such as the zero-space warning.
     pub notes: Vec<String>,
 }
@@ -1200,6 +1268,28 @@ pub struct KidnapStakes {
     pub minimum: u8,
     /// Whether rolling now owes Santiago Terror (the accepted commitment policy).
     pub commits_santiago: bool,
+}
+impl KidnapStakes {
+    /// What the roll takes, as its first ON COMMIT item (spec #353): "26July takes
+    /// 1–6 Resources from Government by the die, at least 1" (R 4.3.3).
+    pub fn roll_item(&self) -> ResultItem {
+        ResultItem::new(format!(
+            "26July takes {} from {} by the die, at least {}",
+            self.range(),
+            self.target.name(),
+            self.minimum
+        ))
+    }
+    /// The proceeds the die can take, from `min(die, government)` for die 1–6: "1–N
+    /// Resources" while Government has N ≥ 2 (at most 6), "1 Resource" at 1, and
+    /// "0 Resources" at 0.
+    pub fn range(&self) -> String {
+        match self.proceeds[..] {
+            [low, .., high] => format!("{low}–{high} Resources"),
+            [only] => resources(only),
+            [] => unreachable!("the stakes map all six faces"),
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ResourceChange {
@@ -1506,6 +1596,7 @@ impl Game {
             .into_iter()
             .map(|mut choice| {
                 choice.preview = self.preview(&choice);
+                self.commit_notes(&mut choice);
                 choice
             })
             .collect();
@@ -1647,7 +1738,7 @@ impl Game {
                 ActionChoice::Open => "1st Eligible: choose an action",
                 ActionChoice::Pass => "Passed: +1 Resource, stays Eligible",
                 ActionChoice::Terror if self.m26_action_ended && self.kidnap.is_some() => {
-                    "Terror ended: Operation with Special Activity recorded"
+                    "Terror ended: Operation + Special Activity recorded"
                 }
                 ActionChoice::Terror if self.m26_action_ended => {
                     "Terror ended: Operation Only recorded"
@@ -1686,6 +1777,7 @@ impl Game {
                 !after_card_18 && self.effect
             },
             recorded_resources: self.recorded_resources(),
+            recorded_standings: self.recorded_standings(),
             resolved: self
                 .terror_resolved
                 .iter()
@@ -1790,6 +1882,31 @@ impl Game {
                 format!("26July cannot pay {cost}")
             },
         )
+    }
+    /// The standings the recorded Passes changed: each faction's standing with the
+    /// recorded balances as they were before, against now (R 7.2).
+    fn recorded_standings(&self) -> Vec<StandingChange> {
+        let recorded = self.recorded_resources();
+        if recorded.is_empty() {
+            return vec![];
+        }
+        let mut before = self.clone();
+        for change in &recorded {
+            before.resources[change.faction.index()] = change.from;
+        }
+        before
+            .standings()
+            .into_iter()
+            .zip(self.standings())
+            .filter(|(was, is)| (was.score, was.margin) != (is.score, is.margin))
+            .map(|(was, is)| StandingChange {
+                faction: was.faction,
+                score_from: was.score,
+                score_to: is.score,
+                margin_from: was.margin,
+                margin_to: is.margin,
+            })
+            .collect()
     }
     /// Balance changes from Passes recorded on the current card, in play order.
     fn recorded_resources(&self) -> Vec<ResourceChange> {
@@ -1958,13 +2075,17 @@ impl Game {
             // Opening The Twelve's Event changes nothing: its mixes preview each return.
             "event:shaded" if self.current_card == 20 => return None,
             _ if the_twelve::resolves(action) => &[action],
-            "event:shaded" => &[action, "resolve-shaded"],
-            "pass" | "government:pass" | "syndicate:pass" | "end-terror" | "resolve-shaded" => {
-                &[action]
-            }
+            // Choosing card 17's shaded Event only opens it: Resolve shaded Event
+            // is the commit that flips and ends the card (OPS-4 resume, item 1).
+            "pass" | "government:pass" | "syndicate:pass" | "end-terror" | "resolve-shaded"
+            | "event:shaded" => &[action],
             _ if action.starts_with("terror:")
                 || (action.starts_with("rally:")
                     && matches!(self.event, Some(EventProgress::Rally(_))))
+                // Choosing a beneficiary with no qualifying space, or the last
+                // decline, completes the Event: its card-end results are listed.
+                || (action.starts_with("rally:beneficiary:") && self.current_card == 17)
+                || action == MANIFESTO_DECLINE
                 || Self::assault_payment_space(action).is_some()
                 || action == "end-assault"
                 || Self::is_construct_action(action)
@@ -2093,14 +2214,28 @@ impl Game {
                 });
             }
         }
-        if manifesto::is_placement(action) {
-            preview.placement_available_forces = self.manifesto_available_forces_preview(after);
+        if manifesto::is_placement(action) || action == MANIFESTO_DECLINE {
+            if manifesto::is_placement(action) {
+                preview.placement_available_forces = self.manifesto_available_forces_preview(after);
+            }
             preview.next = after.next();
+            // The placement that completes the Manifesto records 26July's Event and
+            // 26July's Eligibility for the next card (the cleanup's oracle found them
+            // missing from its list).
+            let (was, is) = (self.eligibility(), after.eligibility());
+            if was.m26_box != is.m26_box {
+                preview.records = is.m26_box;
+                preview.m26_next_card = is.m26_next_card;
+            }
         } else if the_twelve::resolves(action) {
             let e = after.eligibility();
             preview.records = e.m26_box;
             preview.m26_next_card = e.m26_next_card;
             preview.next = after.next();
+        } else if action.starts_with("rally:") && self.current_card == 17 {
+            // The free Rally's step that completes the unshaded Event ends card 17:
+            // the Eligibility adjusted for card 18 (R 2.3.7).
+            preview.next_card = after.eligibility().next_card;
         } else if let Some((_, rally_action)) = paid_rally::payment(action) {
             preview.placement_available_forces = self.paid_rally_placement(after, rally_action);
         } else if matches!(action, "government:pass" | "end-assault") {
@@ -2115,13 +2250,17 @@ impl Game {
         } else if action == paid_rally::FINISH {
             preview.next_card = after.eligibility().next_card;
         } else if after.m26_action_ended && !action.starts_with("remove:") {
-            if matches!(
-                action,
-                "end-terror" | "pass" | "event:shaded" | "resolve-shaded"
-            ) {
+            if matches!(action, "end-terror" | "pass") {
                 let e = after.eligibility();
                 preview.records = e.m26_box;
                 preview.m26_next_card = e.m26_next_card;
+                preview.next = after.next();
+            } else if matches!(action, "event:shaded" | "resolve-shaded") {
+                // 26July's box and Eligibility were recorded when its action ended;
+                // the Event changes neither. The match keeps no box for Directorio,
+                // so the preview states none. A commit that completes the Event ends
+                // card 17: the Eligibility adjusted for card 18 (R 2.3.7).
+                preview.next_card = after.eligibility().next_card;
                 preview.next = after.next();
             }
         } else if self.current_card == 18 && Self::assault_payment_space(action).is_some() {
@@ -2165,6 +2304,7 @@ impl Game {
             preview.management = self.management_preview(after, action);
         }
         preview.notes = self.notes(after, action);
+        preview.on_commit = self.on_commit(after, &preview, action);
         preview
     }
     /// The notes of Syndicate's Pass and Construct on card 18 or card 20.
@@ -2198,13 +2338,13 @@ impl Game {
             }
             _ if action == construct::PROFIT_COMMIT => self.profit_notes(after),
             _ if Self::is_construct_action(action) => {
-                self.construct_payment_notes(after, action).unwrap_or_default()
+                self.construct_payment_notes(action).unwrap_or_default()
             }
             _ if self.construct_is_open()
                 && (action.starts_with("remove:") || action.starts_with("close-casino:")) =>
             {
                 let mut notes = vec!["0 Resources · no Profit.".to_owned()];
-                notes.extend(self.holder_return_notes(after, action));
+                notes.extend(self.holder_return_notes(action));
                 notes
             }
             _ => return None,
@@ -2254,16 +2394,12 @@ impl Game {
             } else {
                 notes.push("No Event for Directorio: it follows only an Operation with Special Activity (R 2.3.4).".into());
             }
-            if resolved {
-                notes.push("26July becomes Ineligible after this card (R 2.3.7).".into());
-            } else {
-                notes.push("No Terror resolved: the Operation has no effect, gives no Pass income, and 26July becomes Ineligible after this card (R 2.3.7). Zero-space Operation Only is the accepted local reading of R 3.1, 3.3.4 and 4.1, not a publisher ruling.".into());
+            // 26July's Ineligibility and the withdrawn request are items (`on_commit`).
+            if !resolved {
+                notes.push("No Terror resolved: the Operation has no effect and gives no Pass income. Zero-space Operation Only is the accepted local reading of R 3.1, 3.3.4 and 4.1, not a publisher ruling.".into());
             }
             if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
-                notes.push(
-                    "The pending Transfer request is withdrawn; nothing moves (local policy, #58)."
-                        .into(),
-                );
+                notes.push("Nothing moves: the withdrawn request transfers no Resources.".into());
             }
             if self.may_go_back() {
                 notes.push("Nothing has happened yet: Back to the action choice is still offered instead (local policy, #58).".into());
@@ -2336,10 +2472,19 @@ impl Game {
     /// Opening Kidnap and its roll: the target, the possible proceeds and their
     /// guaranteed minimum from current Resources, the owed Santiago Terror and card 17's
     /// Event for Directorio. Only facts certain before the roll are stated.
+    /// The roll's preview also lists what rolling commits as items (spec #353): the
+    /// proceeds the die can take, and Santiago's reserved Resource and Guerrilla when
+    /// the roll owes its Terror. Opening commits neither, so its notes state them.
     fn kidnap_stakes(&self, action: &str) -> Preview {
         let stakes = self.stakes();
         let (government, commits_santiago) = (stakes.government, stakes.commits_santiago);
+        let roll = action == "kidnap:roll";
         let mut preview = Preview {
+            on_commit: if roll {
+                vec![stakes.roll_item()]
+            } else {
+                vec![]
+            },
             kidnap: Some(stakes),
             ..Preview::default()
         };
@@ -2353,14 +2498,22 @@ impl Game {
             );
         }
         if commits_santiago {
-            notes.push("Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling): 1 Resource and Santiago's last Underground Guerrilla stay reserved, and End Terror is refused until it resolves.".into());
+            // The roll commits the reservation, so it is an item; opening only states it.
+            if roll {
+                preview.on_commit.push(ResultItem::new(
+                    "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
+                ));
+                notes.push("Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling); End Terror is refused until it resolves.".into());
+            } else {
+                notes.push("Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling): 1 Resource and Santiago's last Underground Guerrilla stay reserved, and End Terror is refused until it resolves.".into());
+            }
             preview.unavailable.push(Unavailable {
                 choice: "end-terror".into(),
                 label: "End Terror".into(),
                 reason: SANTIAGO_OWED.into(),
             });
         }
-        notes.push(format!("End Terror then records Operation with Special Activity: Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\""));
+        notes.push(format!("End Terror then records Operation + Special Activity: Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\""));
         if !self.effect {
             notes.push("The roll is the first effect: going back to the action choice ends (local policy, #58).".into());
             preview.unavailable.push(Unavailable {
@@ -2792,6 +2945,7 @@ impl Game {
             remedies: vec![],
             site: None,
             preview: None,
+            rule_notes: vec![],
         }
     }
     /// 26July's complete option set as 1st Eligible on card 17 (R 2.3.4): Pass, the
@@ -3376,7 +3530,7 @@ impl Game {
             if self.owes_santiago() {
                 SANTIAGO_OWED
             } else if self.kidnap.is_some() {
-                "Ends 26July's Terror and records Operation with Special Activity (R 2.3.4)."
+                "Ends 26July's Terror and records Operation + Special Activity (R 2.3.4)."
             } else {
                 "Ends 26July's Terror and records Operation Only (R 2.3.4)."
             },

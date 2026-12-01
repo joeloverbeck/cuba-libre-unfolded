@@ -116,6 +116,39 @@ fn software_vulkan_accepts_only_the_exact_adapter_warning() {
     ));
 }
 
+/// #314: after a settled reply, an `observe` or a second `settle` with no request
+/// between panics before it reaches the seat; `table` and `settled_table` read that
+/// reply instead, and `again` names why a further settle is needed.
+#[test]
+fn a_read_after_a_settled_reply_panics() {
+    let evidence = tempfile::tempdir().unwrap();
+    let sockets = tempfile::tempdir().unwrap();
+    for op in ["observe", "settle"] {
+        let mut app = Native {
+            root: evidence.path().into(),
+            cards: PathBuf::new(),
+            save: PathBuf::new(),
+            socket: sockets.path().join("seat.sock"),
+            step: 0,
+            settled: Some(json!({"table": {"settled": true}})),
+        };
+        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            app.request(json!({ "op": op }), true);
+        }))
+        .unwrap_err();
+        let message = refused.downcast_ref::<String>().unwrap();
+        assert!(
+            message.starts_with(&format!("#314: `{op}` after")),
+            "{message}"
+        );
+        assert_eq!(app.step, 0, "nothing was sent");
+        // The table is read from the settled reply, with no request.
+        assert_eq!(app.table()["table"]["settled"], true);
+        assert_eq!(app.settled_table()["table"]["settled"], true);
+        assert_eq!(app.step, 0, "nothing was sent");
+    }
+}
+
 #[test]
 fn a_failing_test_keeps_the_log_of_its_app() {
     let evidence = tempfile::tempdir().unwrap();
@@ -128,6 +161,7 @@ fn a_failing_test_keeps_the_log_of_its_app() {
             save: PathBuf::new(),
             socket: sockets.path().join("seat.sock"),
             step: 7,
+            settled: None,
         };
         std::fs::write(sockets.path().join("seat.sock.log"), "why it ended").unwrap();
         assert!(!fails, "the test fails");
@@ -147,18 +181,56 @@ fn choice_part<'a>(view: &'a Value, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("missing choice panel part: {name}"))
 }
 
-/// No value of the open AC-B briefing is drawn on more lines than it was broken into:
+/// The panel's DONE list as the seat reports it (`table.result_lists`): the
+/// authority's items in order, however they break. Empty when none is drawn.
+fn done_items(view: &Value) -> Vec<String> {
+    view["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|list| list["part"] == "results-label:done")
+        .map_or_else(Vec::new, |list| {
+            assert_eq!(list["kind"], "done-result", "{list}");
+            list["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item.as_str().unwrap().to_owned())
+                .collect()
+        })
+}
+
+/// A rule note's words as drawn, its lines rejoined, after checking its kind.
+fn note_words(view: &Value, name: &str) -> String {
+    let part = choice_part(view, name);
+    assert_eq!(part["line_kind"], "rule-note", "{part}");
+    part["text"].as_str().unwrap().replace('\n', " ")
+}
+
+/// The open briefing tag is drawn on the lines it was broken into: its values
+/// ([`assert_briefing_values_fit`]) and its title beside its rule reference
+/// ([`assert_briefing_title_clear`]).
+fn assert_briefing_lines_fit(view: &Value) {
+    assert_briefing_values_fit(view);
+    assert_briefing_title_clear(view);
+}
+
+/// No value or result item of the open AC-B briefing is drawn on more lines than it
+/// was broken into:
 /// a line too wide for its box would wrap again and strand a word (#166's playtest).
 /// A line of plain text is 20 reference pixels and one with emblems 18 (the emblem
 /// spans do not carry the text's line height), so fewer than nine broken lines cannot
 /// take as much height as one more drawn line.
-fn assert_briefing_lines_fit(view: &Value) {
+fn assert_briefing_values_fit(view: &Value) {
     let reference = view["table"]["viewport"][1].as_f64().unwrap() / 1280.;
     let values: Vec<_> = view["table"]["choice_parts"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|p| p["part"].as_str().unwrap().starts_with("briefing-value:"))
+        .filter(|p| {
+            let part = p["part"].as_str().unwrap();
+            part.starts_with("briefing-value:") || part.starts_with("briefing-result:")
+        })
         .collect();
     assert!(!values.is_empty(), "no briefing is open");
     for value in values {
@@ -171,6 +243,68 @@ fn assert_briefing_lines_fit(view: &Value) {
             (18. * broken - 1.0..=20. * broken + 1.0).contains(&height),
             "{}: {broken} lines drawn {height:.1} reference px high: {text:?}",
             value["part"]
+        );
+    }
+}
+
+/// The briefing tag's frame units per reference pixel (`choice::fig::SCALE`: the
+/// FigCraft frame is the 1920 × 1280 reference × 2.7).
+const BRIEFING_FRAME: f64 = 2.7;
+/// A title line, `fig::TITLE_LINE` (71 frame units).
+const TITLE_LINE: f64 = 71. / BRIEFING_FRAME;
+/// From the title's last line to the separator, `fig::GAP` (27 frame units).
+const TITLE_TO_SEPARATOR: f64 = 27. / BRIEFING_FRAME;
+/// The reference's top below the title's, `fig::RULE_REF_TOP` (13 frame units).
+const RULE_REF_TOP: f64 = 13. / BRIEFING_FRAME;
+/// The title's column ends this far before the reference, `fig::TITLE_GAP` (21.6
+/// frame units, 8 reference px).
+const TITLE_GAP: f64 = 21.6 / BRIEFING_FRAME;
+/// The reference is set at `fig::RULE_REF_SIZE`, 37.8 frame units (14 reference px),
+/// in Bevy's default line height of 1.2 × the size: one line is 16.8 reference px
+/// high and two 33.6. A box under 25 holds one line.
+const RULE_REF_ONE_LINE: f64 = 25.;
+
+/// The open briefing's title is drawn on the lines it was broken into beside its rule
+/// reference (#355): [`TITLE_LINE`] a line, with the reference on its first line,
+/// still one line high, the separator a title line lower for each line the title
+/// adds, and every title letter at least [`TITLE_GAP`] left of the reference's first
+/// letter. The letters' extents are the parts' `ink`; a letter's ink lies inside its
+/// advance, so the drawn gap can exceed the measured one by a side bearing, and the
+/// check allows one pixel for rounding.
+fn assert_briefing_title_clear(view: &Value) {
+    let reference = view["table"]["viewport"][1].as_f64().unwrap() / 1280.;
+    let frame = |part: &str| rect_of(&choice_part(view, part)["bounds"]).map(|v| v / reference);
+    let title = choice_part(view, "briefing-title");
+    let text = title["text"].as_str().unwrap();
+    let lines = text.lines().count() as f64;
+    let [_, top, _, bottom] = frame("briefing-title");
+    let line = TITLE_LINE;
+    assert!(
+        (bottom - top - line * lines).abs() <= 1.,
+        "title {text:?}: {lines} lines drawn {:.1} reference px high",
+        bottom - top
+    );
+    let [_, separator, ..] = frame("briefing-separator");
+    assert!(
+        (separator - top - (line * lines + TITLE_TO_SEPARATOR)).abs() <= 1.,
+        "{text:?}: separator {:.1} below the title",
+        separator - top
+    );
+    let parts = view["table"]["choice_parts"].as_array().unwrap();
+    if parts.iter().any(|p| p["part"] == "briefing-rule-ref") {
+        let [_, rule_top, _, rule_bottom] = frame("briefing-rule-ref");
+        assert!((rule_top - top - RULE_REF_TOP).abs() <= 1., "{text:?}");
+        assert!(
+            rule_bottom - rule_top < RULE_REF_ONE_LINE,
+            "the reference wraps: {text:?}"
+        );
+        let ink = |part: &str| rect_of(&choice_part(view, part)["ink"]).map(|v| v / reference);
+        let [.., title_right, _] = ink("briefing-title");
+        let [rule_left, ..] = ink("briefing-rule-ref");
+        assert!(
+            title_right + TITLE_GAP <= rule_left + 1.,
+            "{text:?} ends at {title_right:.1}, {:.1} reference px before its reference",
+            rule_left - title_right
         );
     }
 }
@@ -221,6 +355,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Directorio handoff evidence: {}", app.root.display());
     app.launch_size("3840x2160");
@@ -228,9 +363,9 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     app.choose("kidnap");
     app.roll();
     app.choose("terror:santiago");
-    let before = app.observe()["observation"].clone();
+    let before = app.table()["observation"].clone();
     app.choose("end-terror");
-    let handoff = app.observe();
+    let handoff = app.table();
     let position = &handoff["observation"];
     let revision = position["revision"].as_u64().unwrap();
     assert_eq!(position["owner"], "Directorio");
@@ -262,7 +397,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         ),
     ] {
         app.activate(&format!("option:{option}"), revision);
-        let shown = app.observe();
+        let shown = app.table();
         assert_eq!(shown["table"]["briefing"]["option"], option);
         let contents = tag_text(&shown["table"]["briefing"]);
         assert!(contents.contains(expected), "{contents}");
@@ -273,7 +408,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     }
     app.activate("option:directorio:pass", revision);
     app.activate("choice-commit", revision);
-    assert_eq!(app.observe()["observation"], *position);
+    assert_eq!(app.table()["observation"], *position);
     for (option, effect) in [
         ("directorio:pass", "gain 1 Resource and stay Eligible"),
         (
@@ -321,6 +456,7 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Shaded Event evidence: {}", app.root.display());
     app.launch_size("3840x2160");
@@ -353,7 +489,7 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
             })
             .collect::<std::collections::BTreeMap<_, _>>()
     };
-    let before = app.observe()["observation"].clone();
+    let before = app.table()["observation"].clone();
     let revision = before["revision"].as_u64().unwrap();
     let saved_before = std::fs::read(&app.save).unwrap();
     assert_eq!(before["owner"], "Directorio");
@@ -372,13 +508,18 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
         .find(|c| c["id"] == format!("{revision}:event:shaded"))
         .unwrap();
     assert_eq!(choice["supported"], true);
-    assert_eq!(
-        choice["preview"]["flips"],
-        json!([{"space":"santiago","faction":"M26","kind":"Guerrilla",
-            "from":"Underground","to":"Active","count":1}])
+    // Choosing the Event flips nothing; its preview's note tells what Resolve shaded
+    // Event will flip (OPS-4 resume, item 1).
+    assert_eq!(choice["preview"]["flips"], json!([]));
+    assert!(
+        choice["preview"]["notes"]
+            .to_string()
+            .contains("Resolving it then flips 1 Underground 26July Guerrilla in Santiago de Cuba"),
+        "{}",
+        choice["preview"]
     );
     app.activate("option:event:shaded", revision);
-    let preview = app.observe();
+    let preview = app.table();
     let shown = tag_text(&preview["table"]["briefing"]);
     assert!(
         shown.contains("Santiago") && shown.contains("Underground"),
@@ -398,7 +539,7 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
     );
     app.capture("shaded-preview");
     app.activate("option:event:shaded", revision);
-    assert_eq!(app.observe()["observation"], before);
+    assert_eq!(app.table()["observation"], before);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved_before);
 
     app.activate("option:event:shaded", revision);
@@ -406,7 +547,7 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
         json!({"op":"activate","revision":revision,"choice":format!("{revision}:event:shaded")});
     app.request(commit.clone(), true);
     app.request(json!({"op":"settle"}), true);
-    let committed = app.observe();
+    let committed = app.table();
     assert_eq!(
         committed["table"]["notice"],
         "Directorio chose the shaded Event. Resolve it to apply its effects. Saved."
@@ -415,17 +556,17 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
     assert_eq!(committed["observation"]["finished"], true);
     assert!(committed["observation"]["eligibility"]["next_card"].is_null());
     assert!(committed["observation"]["eligibility"]["event_restriction"].is_null());
-    let subtitle = choice_part(&committed, "choice-subtitle")["text"]
-        .as_str()
-        .unwrap();
-    assert!(
-        subtitle.contains("Santiago de Cuba · 1 Underground Guerrilla → Active"),
-        "missing pending flip on the panel: {subtitle}"
+    // The pending flips are the panel's ON COMMIT items (#360).
+    let flip = choice_part(&committed, "shaded-activation:1");
+    assert_eq!(
+        flip["text"], "Santiago de Cuba: 1 26July Guerrilla Underground → Active",
+        "missing pending flip on the panel"
     );
+    assert_eq!(flip["line_kind"], "on-commit-result");
     app.capture("shaded-chosen");
     app.activate("option:resolve-shaded", revision + 1);
     app.choose("resolve-shaded");
-    let resolved = app.observe();
+    let resolved = app.table();
     assert_eq!(
         resolved["table"]["notice"],
         "Shaded Event resolved. Eligibility for card 18 recorded. Saved."
@@ -464,31 +605,27 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
     let track = &resolved["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], true);
     assert_eq!(track["ineligible"], json!(["M26", "Directorio"]));
-    let parts = resolved["table"]["choice_parts"].as_array().unwrap();
-    let text = |part: &str| {
-        parts
-            .iter()
-            .find(|p| p["part"] == part)
-            .unwrap_or_else(|| panic!("missing {part}"))["text"]
-            .as_str()
-            .unwrap()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    assert!(text("ended-value:SHADED EVENT · ACTIVATIONS").contains("Santiago"));
-    let eligibility = text("ended-value:ELIGIBILITY FOR CARD 18 · R 2.3.7");
-    for reason in [
-        "Government · Eligible · took no Operation or Event",
-        "26July · Ineligible · executed Terror",
-        "Directorio · Ineligible · executed the Event",
-        "Syndicate · Eligible · took no Operation or Event",
+    // #365: the ended panel lists the activations, card 18's Eligibility and the
+    // restriction under DONE, in the authority's words.
+    let done = done_items(&resolved);
+    assert!(
+        done.iter()
+            .any(|d| d.starts_with("Santiago de Cuba: ") && d.ends_with("Underground → Active")),
+        "{done:?}"
+    );
+    for item in [
+        "Government · Eligible for card 18 · took no Operation or Event",
+        "26July · Ineligible for card 18 · executed Terror",
+        "Directorio · Ineligible for card 18 · executed the Event",
+        "Syndicate · Eligible for card 18 · took no Operation or Event",
+        "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas",
     ] {
-        assert!(eligibility.contains(reason), "{eligibility}");
+        assert!(done.iter().any(|d| d == item), "{item}: {done:?}");
     }
-    assert!(text("ended-value:EVENT RESTRICTION").contains(
-        "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas."
-    ));
+    assert_eq!(
+        done.last().map(String::as_str),
+        Some("Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas")
+    );
     app.capture("card-end-eligibility");
     let saved_after = std::fs::read(&app.save).unwrap();
     app.request(commit.clone(), false);
@@ -511,6 +648,19 @@ struct Native {
     socket: PathBuf,
     save: PathBuf,
     step: usize,
+    /// The last reply, while it is a settled table and no request since could change
+    /// it: the #314 guard (`Native::request`) and what `Native::table` reads.
+    settled: Option<Value>,
+}
+
+/// Why the table can change after a settled reply when this harness has sent no
+/// request since (#314): the only reason to settle again.
+#[derive(Clone, Copy, Debug)]
+enum Again {
+    /// Another driver acted on the table: an agent session's command (`cuba-player`),
+    /// `cuba-tools seat-wait`, or requests a test sends itself, such as typed text.
+    /// The app takes them up only while frames run, so a settle is needed.
+    OtherDriver,
 }
 
 /// Copy the observed adapter line to this runner invocation's timing directory.
@@ -556,6 +706,7 @@ impl Native {
     /// Launches the app on the save as it is: with none, the app creates its own and
     /// draws its seed.
     fn launch_as_is(&mut self, size: &str) {
+        self.settled = None;
         let output = Command::new(env!("CARGO_BIN_EXE_cuba-libre"))
             .args([
                 "--cards",
@@ -589,7 +740,62 @@ impl Native {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+    /// Sends one seat request and returns its reply.
+    ///
+    /// The #314 guard: every full reply carries the whole observation and table, so
+    /// once a reply is a settled table, an `observe` or another `settle` before any
+    /// request that can change it only repeats that reply. Evidence reads the table
+    /// from the reply of the request that settled it (`native-tests.md`), so such a
+    /// read panics here. [`Native::again`] is the one route past it, with its reason.
+    #[track_caller]
     fn request(&mut self, request: Value, success: bool) -> Value {
+        let op = request["op"].as_str().unwrap_or_default().to_owned();
+        if self.settled.is_some() && matches!(op.as_str(), "observe" | "settle") {
+            panic!(
+                "#314: `{op}` after a settled reply with no request between only repeats \
+                 that reply; read the table from the reply of the request that settled it \
+                 (`Native::table`), or name why it changed with `Native::again`"
+            );
+        }
+        let reply = self.send(&request, success);
+        self.settled = (matches!(op.as_str(), "settle" | "advance")
+            && success
+            && reply["table"]["settled"] == true)
+            .then(|| reply.clone());
+        reply
+    }
+    /// The table now, without repeating a request (#314): the reply of the request
+    /// that settled it when the last request did, otherwise an `observe`.
+    #[track_caller]
+    fn table(&mut self) -> Value {
+        match &self.settled {
+            Some(reply) => reply.clone(),
+            None => self.observe(),
+        }
+    }
+    /// The table settled, without repeating a settle (#314): the reply of the request
+    /// that settled it when the last request did, otherwise a settle's reply.
+    #[track_caller]
+    fn settled_table(&mut self) -> Value {
+        match &self.settled {
+            Some(reply) => reply.clone(),
+            None => self.request(json!({"op":"settle"}), true),
+        }
+    }
+    /// Another driver is to act on the table, which this harness's last reply does
+    /// not show: the next read or settle sends its request.
+    fn outside(&mut self, why: Again) {
+        let Again::OtherDriver = why;
+        self.settled = None;
+    }
+    /// Settles the table again after a settled reply, for a change no request of this
+    /// harness made (#314), and returns the settle's reply.
+    #[track_caller]
+    fn again(&mut self, why: Again) -> Value {
+        self.outside(why);
+        self.request(json!({"op":"settle"}), true)
+    }
+    fn send(&mut self, request: &Value, success: bool) -> Value {
         let output = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
             .args(["seat", self.socket.to_str().unwrap(), &request.to_string()])
             .output()
@@ -601,7 +807,7 @@ impl Native {
         .unwrap();
         std::fs::write(
             self.root.join(format!("{:03}-request.json", self.step)),
-            serde_json::to_vec(&request).unwrap(),
+            serde_json::to_vec(request).unwrap(),
         )
         .unwrap();
         self.step += 1;
@@ -614,34 +820,38 @@ impl Native {
         );
         serde_json::from_slice(&output.stdout).unwrap()
     }
+    #[track_caller]
     fn observe(&mut self) -> Value {
         self.request(json!({"op":"observe"}), true)
     }
     fn point(&mut self, component: &str) -> Value {
-        let revision = self.observe()["observation"]["revision"].as_u64().unwrap();
+        let revision = self.table()["observation"]["revision"].as_u64().unwrap();
         self.request(
             json!({"op":"point","revision":revision,"component":component}),
             true,
         );
         self.request(json!({"op":"settle"}), true)
     }
-    fn activate(&mut self, component: &str, revision: u64) {
+    /// Activates `component` at `revision` and returns the reply of the settle that
+    /// follows, which carries the whole table (#314).
+    fn activate(&mut self, component: &str, revision: u64) -> Value {
         self.request(
             json!({"op":"activate","revision":revision,"component":component}),
             true,
         );
-        self.request(json!({"op":"settle"}), true);
+        self.request(json!({"op":"settle"}), true)
     }
     /// Submits `action` through its control. At the action choice (#69) an option is
     /// committed by pinning its row and then pressing the commit, as a player does.
-    fn choose(&mut self, action: &str) {
-        let mut view = self.observe();
+    /// Returns the reply of the last request, a settle, which carries the table (#314).
+    fn choose(&mut self, action: &str) -> Value {
+        let mut view = self.table();
         let mut revision = view["observation"]["revision"].as_u64().unwrap();
         if view["observation"]["action"] == "Open" && matches!(action, "pass" | "terror") {
             if view["table"]["choice"]["pinned"] != action {
                 self.activate(&format!("option:{action}"), revision);
             }
-            view = self.observe();
+            view = self.table();
             assert_eq!(view["table"]["choice"]["pinned"], action, "pinned");
             revision = view["observation"]["revision"].as_u64().unwrap();
         }
@@ -652,8 +862,7 @@ impl Native {
             view["observation"]["action"] == "Terror" && view["observation"]["finished"] == false;
         // A Terror target is a map space, chosen on the map only (#171).
         if terror && let Some(space) = action.strip_prefix("terror:") {
-            self.pick(space, action);
-            return;
+            return self.pick(space, action);
         }
         // So is the space of an Assault plan (#169): `assault:<space>:<plan>`.
         if view["observation"]["executing"] == "Government"
@@ -661,13 +870,12 @@ impl Native {
                 .strip_prefix("assault:")
                 .and_then(|rest| rest.split_once(':'))
         {
-            self.pick(space, action);
-            return;
+            return self.pick(space, action);
         }
         let pinned = view["table"]["choice"]["pinned"].clone();
         if terror && is_step(action) && pinned != action {
             self.activate(&format!("step:{action}"), revision);
-            let view = self.observe();
+            let view = self.table();
             assert_eq!(view["table"]["choice"]["pinned"], action, "pinned");
         } else if terror && action == "reopen" && pinned.is_string() && pinned != "transfer" {
             self.activate(&format!("step:{}", pinned.as_str().unwrap()), revision);
@@ -693,15 +901,16 @@ impl Native {
             json!({"op":"activate","revision":revision,"choice":format!("{revision}:{action}")}),
             true,
         );
-        self.request(json!({"op":"settle"}), true);
+        self.request(json!({"op":"settle"}), true)
     }
     /// Commits `action` in `space` as a player does on the map (#171, #169): a click
     /// on the space opens its popover, a click on the row chooses it when another row
     /// is chosen, and the popover's one button commits it. An open tag over the map, or
     /// another space's popover, is closed first with Escape, and a pointer resting on
-    /// a step moves to the panel's commit, so no step's tag covers the space.
-    fn pick(&mut self, space: &str, action: &str) {
-        let view = self.observe();
+    /// a step moves to the panel's commit, so no step's tag covers the space. Returns
+    /// the reply of the last settle.
+    fn pick(&mut self, space: &str, action: &str) -> Value {
+        let view = self.table();
         let revision = view["observation"]["revision"].as_u64().unwrap();
         let other =
             view["table"]["popover"].is_object() && view["table"]["popover"]["space"] != space;
@@ -709,7 +918,7 @@ impl Native {
             self.request(json!({"op":"key","revision":revision,"key":"Escape"}), true);
             self.request(json!({"op":"settle"}), true);
         }
-        if !self.observe()["table"]["briefing"].is_null() {
+        if !self.table()["table"]["briefing"].is_null() {
             // Assault's panel is the action-choice panel, whose commit has its name.
             self.point(if view["observation"]["executing"] == "Government" {
                 "choice-commit"
@@ -717,7 +926,7 @@ impl Native {
                 "execution-commit"
             });
         }
-        let view = self.observe();
+        let view = self.table();
         assert!(
             view["table"]["briefing"].is_null(),
             "{}",
@@ -736,26 +945,26 @@ impl Native {
                 .unwrap_or_else(|| panic!("{space}'s popover lists no {id}: {}", view["table"]))
                 .clone()
         };
-        if row(&self.observe())["chosen"] != true {
+        if row(&self.table())["chosen"] != true {
             self.activate(&format!("popover:row:{action}"), revision);
         }
-        let chosen = row(&self.observe());
+        let chosen = row(&self.table());
         assert_eq!(chosen["chosen"], true, "{chosen}");
         assert!(chosen["button"].is_string(), "{chosen}");
-        self.activate("popover:commit", revision);
-        // The pointer rests on the map where the card was; let its hover dwell end.
-        self.request(json!({"op":"settle"}), true);
+        // The commit's settle waits for the hover dwell where the card was.
+        let committed = self.activate("popover:commit", revision);
         assert_eq!(
-            self.observe()["observation"]["revision"].as_u64().unwrap(),
+            committed["observation"]["revision"].as_u64().unwrap(),
             revision + 1,
             "{action} committed by {space}'s popover"
         );
+        committed
     }
     /// Rests the pointer on a step's row during Terror and returns the tag it opens
     /// (EX-A, #84): its title, each entry with its remedy chips, and its rules line.
     fn tag(&mut self, step: &str, capture: &str) -> String {
         self.point(&format!("step:{step}"));
-        let view = self.observe();
+        let view = self.table();
         let shown = &view["table"]["briefing"];
         assert_eq!(shown["option"], step, "{}", view["table"]);
         self.capture(capture);
@@ -764,13 +973,13 @@ impl Native {
     /// Pins a step that cannot be taken now and presses the disabled commit; returns
     /// the refusal it reports. Nothing is submitted.
     fn refuse(&mut self, step: &str) -> String {
-        let view = self.observe();
+        let view = self.table();
         let revision = view["observation"]["revision"].as_u64().unwrap();
         if view["table"]["choice"]["pinned"] != step {
             self.activate(&format!("step:{step}"), revision);
         }
         self.activate("execution-commit", revision);
-        let view = self.observe();
+        let view = self.table();
         let notice = view["table"]["notice"].as_str().unwrap().to_owned();
         // #174: a refusal is drawn on the notice slip, word for word.
         assert_eq!(view["table"]["slip"]["kind"], "refusal");
@@ -779,7 +988,7 @@ impl Native {
     }
     /// Types an amount into the transfer modal's field: clears it, then the digits.
     fn type_amount(&mut self, digits: &str) {
-        let revision = self.observe()["observation"]["revision"].as_u64().unwrap();
+        let revision = self.table()["observation"]["revision"].as_u64().unwrap();
         for _ in 0..2 {
             self.request(
                 json!({"op":"key","key":"Backspace","revision":revision}),
@@ -794,7 +1003,7 @@ impl Native {
         }
         self.request(json!({"op":"settle"}), true);
         assert_eq!(
-            self.observe()["table"]["transfer"]["state"]["entry"],
+            self.table()["table"]["transfer"]["state"]["entry"],
             digits,
             "typed amount"
         );
@@ -804,25 +1013,24 @@ impl Native {
     /// commits the authority's choice for that quantity. `group` is `space:group` as
     /// removal ids name it.
     fn remove(&mut self, group: &str, n: u8) {
-        let revision = self.observe()["observation"]["revision"].as_u64().unwrap();
+        let revision = self.table()["observation"]["revision"].as_u64().unwrap();
         // As a player would: rest on the piece, then click it.
         self.point(&format!("piece:{}", piece(group)));
         self.activate(&format!("piece:{}", piece(group)), revision);
         for _ in 1..n {
             self.activate("popover:quantity:plus", revision);
         }
-        let popover = self.observe()["table"]["popover"].clone();
+        let popover = self.table()["table"]["popover"].clone();
         assert_eq!(popover["piece"], group, "{popover}");
         assert_eq!(
             popover["card"]["rows"][0]["choice"],
             format!("{revision}:remove:{group}:{n}"),
             "{popover}"
         );
-        self.activate("popover:commit", revision);
-        // The pointer rests on the map where the card was; let its hover dwell end.
-        self.request(json!({"op":"settle"}), true);
+        // The commit's settle waits for the hover dwell where the card was.
+        let committed = self.activate("popover:commit", revision);
         assert_eq!(
-            self.observe()["observation"]["revision"].as_u64().unwrap(),
+            committed["observation"]["revision"].as_u64().unwrap(),
             revision + 1
         );
     }
@@ -830,7 +1038,7 @@ impl Native {
     /// panel offers the Terror choices again (#74).
     fn roll(&mut self) {
         self.choose("kidnap:roll");
-        let revision = self.observe()["observation"]["revision"].as_u64().unwrap();
+        let revision = self.table()["observation"]["revision"].as_u64().unwrap();
         self.activate("kidnap-die:continue", revision);
     }
     fn capture(&mut self, name: &str) {
@@ -919,10 +1127,21 @@ fn tag_text(shown: &Value) -> String {
                     .join(" · ")
             })
             .unwrap_or_default();
+        // A result list (spec #353) gives its items, each as the authority words it.
+        let items = entry["items"]
+            .as_array()
+            .map(|i| {
+                i.iter()
+                    .map(|i| i.as_str().unwrap())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
+            .unwrap_or_default();
         words.push(format!(
-            "{}: {}{}",
+            "{}: {}{}{}",
             entry["label"].as_str().unwrap(),
             entry["text"].as_str().unwrap().replace('\n', " "),
+            items,
             chips
         ));
     }
@@ -1025,6 +1244,7 @@ fn native_responsive_layout_uses_width_and_preserves_picks() {
             save: root.join("task.json"),
             root,
             step: 0,
+            settled: None,
         };
         eprintln!("Responsive native evidence: {}", app.root.display());
         app.launch_size(&format!("{width}x{height}"));
@@ -1120,7 +1340,7 @@ fn native_responsive_layout_uses_width_and_preserves_picks() {
         app.capture("victory-hover");
         // The card tag opens inside every window and leaves both cards visible (#139).
         app.activate("card:current", revision);
-        let tag = app.observe();
+        let tag = app.table();
         assert_card_tag_placed(&tag, "card:current");
         assert!(tag["table"]["status"].is_null());
         app.capture("card-tag");
@@ -1183,6 +1403,7 @@ fn native_victory_emblems_disclose_live_margins_without_inspection() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Victory native evidence: {}", app.root.display());
     app.launch();
@@ -1203,7 +1424,7 @@ fn native_victory_emblems_disclose_live_margins_without_inspection() {
     }
     app.capture("open-emblems");
     app.activate("space:havana", 0);
-    let picked = app.observe()["observation"].clone();
+    let picked = app.table()["observation"].clone();
     for (index, faction) in ["Government", "M26", "Directorio", "Syndicate"]
         .into_iter()
         .enumerate()
@@ -1256,7 +1477,7 @@ fn native_victory_emblems_disclose_live_margins_without_inspection() {
             }
             assert!(shown["table"]["status"].is_null());
             app.activate(&target, 0);
-            assert_eq!(app.observe()["observation"], picked);
+            assert_eq!(app.table()["observation"], picked);
         }
         app.capture(&format!("victory-{index}"));
     }
@@ -1264,7 +1485,7 @@ fn native_victory_emblems_disclose_live_margins_without_inspection() {
     assert!(app.point("card:current")["table"]["victory"].is_null());
     app.point("standing:0");
     app.activate("card:current", 0);
-    let reading = app.observe();
+    let reading = app.table();
     assert!(reading["table"]["victory"].is_null());
     assert_eq!(reading["table"]["card"]["shown"]["card"], "card:current");
     // The standings stay shown while a card is read.
@@ -1409,6 +1630,7 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Removal native evidence: {}", app.root.display());
     app.launch();
@@ -1426,11 +1648,11 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     assert_eq!(app.observe()["observation"], mode["observation"]);
     // Done with nothing removed removes nothing.
     app.choose("done-removal");
-    assert_eq!(app.observe()["observation"]["map_piece_count"], 29);
+    assert_eq!(app.table()["observation"]["map_piece_count"], 29);
     app.choose("remove");
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.remove("santiago:underground", 1);
-    let removed = app.observe();
+    let removed = app.table();
     assert_eq!(removed["observation"]["map_piece_count"], 28);
     assert_eq!(removed["observation"]["removal"], "Selecting");
     assert!(
@@ -1464,7 +1686,7 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.remove("santiago:active", 1);
     app.remove("sierra-maestra:base", 1);
     app.choose("done-removal");
-    let rev = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let rev = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("standing:1", rev);
     app.capture("base-and-active-removed");
     assert_eq!(app.observe()["observation"]["standings"][1]["score"], 7);
@@ -1483,15 +1705,15 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.choose("terror");
     app.choose("remove");
     app.remove("sierra-maestra:base", 1);
-    let rev = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let rev = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("standing:1", rev);
-    assert_eq!(app.observe()["observation"]["standings"][1]["score"], 6);
+    assert_eq!(app.table()["observation"]["standings"][1]["score"], 6);
     app.capture("base-removed-standing-six");
     app.remove("santiago:underground", 2);
     app.remove("oriente:underground", 1);
     app.choose("done-removal");
     app.choose("end-terror");
-    let zero = app.observe();
+    let zero = app.table();
     assert_eq!(zero["observation"]["map_piece_count"], 25);
     assert_eq!(zero["observation"]["available_piece_count"], 61);
     assert_eq!(zero["observation"]["standings"][1]["score"], 6);
@@ -1508,12 +1730,12 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.remove("santiago:underground", 1);
     // The last Santiago Underground Guerrilla is protected: a click on it opens
     // nothing and changes nothing.
-    let owed = app.observe();
+    let owed = app.table();
     let saved = std::fs::read(&app.save).unwrap();
     let rev = owed["observation"]["revision"].as_u64().unwrap();
     app.activate(&format!("piece:{}", piece("santiago:underground")), rev);
-    assert_eq!(app.observe()["observation"], owed["observation"]);
-    assert_eq!(app.observe()["table"]["popover"], Value::Null);
+    assert_eq!(app.table()["observation"], owed["observation"]);
+    assert_eq!(app.table()["table"]["popover"], Value::Null);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
     app.capture("owed-removal-protected");
     std::fs::copy(&app.save, app.root.join("owed-valid.json")).unwrap();
@@ -1527,16 +1749,16 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.choose("remove");
     app.remove("santiago:active", 1);
     app.choose("done-removal");
-    let v = app.observe();
+    let v = app.table();
     assert_eq!(v["observation"]["map_piece_count"], 25);
     assert_eq!(v["observation"]["standings"][1]["score"], 7);
     let amount = v["observation"]["resources"][1].as_u64().unwrap();
     app.choose("transfer");
     app.choose(&format!("give:2:{amount}"));
     app.choose("end-terror");
-    assert_eq!(app.observe()["observation"]["resources"][1], 0);
+    assert_eq!(app.table()["observation"]["resources"][1], 0);
     assert!(
-        app.observe()["observation"]["next"]["options"]
+        app.table()["observation"]["next"]["options"]
             .as_array()
             .unwrap()
             .contains(&json!("Event"))
@@ -1559,7 +1781,7 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     }
     app.capture("split-active-underground-removal");
     app.remove("santiago:active", 1);
-    let split = app.observe();
+    let split = app.table();
     assert_eq!(
         split["observation"]["spaces"][2]["pieces"]
             .as_array()
@@ -1574,8 +1796,8 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.remove("sierra-maestra:base", 1);
     app.choose("done-removal");
     app.choose("end-terror");
-    assert_eq!(app.observe()["observation"]["standings"][1]["score"], 9);
-    assert_eq!(app.observe()["observation"]["map_piece_count"], 25);
+    assert_eq!(app.table()["observation"]["standings"][1]["score"], 9);
+    assert_eq!(app.table()["observation"]["map_piece_count"], 25);
     app.capture("both-terrors-remain-after-all-removal");
     app.quit();
 }
@@ -1604,6 +1826,7 @@ fn native_kidnap_owed_terror_restart_and_next_permissions() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Terror native evidence: {}", app.root.display());
     app.launch();
@@ -1611,7 +1834,7 @@ fn native_kidnap_owed_terror_restart_and_next_permissions() {
     app.capture("before-roll");
     app.choose("kidnap");
     app.roll();
-    let rolled = app.observe();
+    let rolled = app.table();
     assert_eq!(rolled["observation"]["owed_terror"], "santiago");
     assert!(
         rolled["table"]["notice"]
@@ -1642,9 +1865,9 @@ fn native_kidnap_owed_terror_restart_and_next_permissions() {
     // Reading a card changes nothing (#139).
     app.activate("card:preview", rev);
     close_card_tag(&mut app);
-    assert_eq!(app.observe()["observation"], rolled["observation"]);
+    assert_eq!(app.table()["observation"], rolled["observation"]);
     app.choose("terror:santiago");
-    let after = app.observe();
+    let after = app.table();
     assert_eq!(after["observation"]["standings"][1]["score"], 8);
     assert_eq!(after["observation"]["owed_terror"], Value::Null);
     assert!(
@@ -1673,11 +1896,11 @@ fn native_kidnap_owed_terror_restart_and_next_permissions() {
     app.choose("authorize:1");
     app.capture("donated-continuation");
     app.choose("terror:oriente");
-    let both = app.observe();
+    let both = app.table();
     assert_eq!(both["observation"]["standings"][1]["score"], 10);
     app.capture("both-terrors");
     app.choose("end-terror");
-    let finished = app.observe();
+    let finished = app.table();
     assert_eq!(
         finished["observation"]["next"]["options"],
         json!(["Pass (+1 if executed later)", "Limited Operation", "Event"])
@@ -1717,6 +1940,7 @@ fn native_kidnap_opens_cancels_and_rolls_through_the_panel() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Kidnap native evidence: {}", app.root.display());
     let saved = |app: &Native| -> Value {
@@ -1746,7 +1970,7 @@ fn native_kidnap_opens_cancels_and_rolls_through_the_panel() {
     };
     app.launch();
     app.choose("terror");
-    let before = app.observe();
+    let before = app.table();
     let random = saved(&app)["payload"]["position"]["random"].clone();
     assert!(random.is_u64(), "{random}");
     let stakes = card(&mut app, "kidnap", "kidnap-open-preview");
@@ -1762,7 +1986,7 @@ fn native_kidnap_opens_cancels_and_rolls_through_the_panel() {
 
     // Open.
     app.choose("kidnap");
-    let opened = app.observe();
+    let opened = app.table();
     assert_eq!(opened["observation"]["kidnap_open"], true);
     assert_eq!(opened["observation"]["kidnap"], Value::Null);
     assert_eq!(opened["observation"]["resources"], json!([6, 0, 5, 15]));
@@ -1773,13 +1997,17 @@ fn native_kidnap_opens_cancels_and_rolls_through_the_panel() {
             .unwrap()
             .contains("nothing rolled")
     );
-    assert!(panel(&opened, "guaranteed minimum 1"), "{opened}");
+    // The roll's proceeds are an ON COMMIT item once Kidnap is open (spec #353).
+    assert!(panel(&opened, "by the die, at least 1"), "{opened}");
     assert_eq!(saved(&app)["payload"]["position"]["random"], random);
     app.capture("kidnap-opened");
     // Opened, the Kidnap step holds the roll's stakes.
     assert_eq!(opened["table"]["choice"]["pinned"], "kidnap");
     let roll = card(&mut app, "kidnap", "kidnap-roll-preview");
-    assert!(roll.contains("guaranteed minimum 1"), "{roll}");
+    assert!(
+        roll.contains("26July takes 1–6 Resources from Government by the die, at least 1"),
+        "{roll}"
+    );
     assert!(
         roll.contains("End Terror is refused until it resolves"),
         "{roll}"
@@ -1787,7 +2015,7 @@ fn native_kidnap_opens_cancels_and_rolls_through_the_panel() {
 
     // Cancel: nothing rolled, nothing changed, and going back is still offered.
     app.choose("kidnap:cancel");
-    let cancelled = app.observe();
+    let cancelled = app.table();
     assert_eq!(cancelled["observation"]["kidnap_open"], false);
     assert_eq!(
         cancelled["observation"]["resources"],
@@ -1809,7 +2037,7 @@ fn native_kidnap_opens_cancels_and_rolls_through_the_panel() {
 
     // Open again and restart while open.
     app.choose("kidnap");
-    let reopened = app.observe();
+    let reopened = app.table();
     let open_bytes = std::fs::read(&app.save).unwrap();
     app.quit();
     app.launch();
@@ -1820,7 +2048,7 @@ fn native_kidnap_opens_cancels_and_rolls_through_the_panel() {
     // Roll through its button.
     let revision = reopened["observation"]["revision"].as_u64().unwrap();
     app.roll();
-    let rolled = app.observe();
+    let rolled = app.table();
     let die = rolled["observation"]["kidnap"]["die"].as_u64().unwrap();
     assert!((1..=6).contains(&die));
     assert_eq!(rolled["observation"]["kidnap"]["proceeds"], die);
@@ -1895,12 +2123,13 @@ fn native_resource_transfers_enable_both_orders_without_or_with_late_kidnap() {
             save: directory.join("task.json"),
             root: directory,
             step: 0,
+            settled: None,
         };
         app.launch();
         app.choose("terror");
         app.choose("transfer");
         app.choose("ask:2:2");
-        let pending = app.observe();
+        let pending = app.table();
         assert_eq!(pending["observation"]["owner"], "Directorio");
         assert_eq!(pending["observation"]["resources"], json!([6, 0, 5, 15]));
         let transfer = &pending["table"]["transfer"];
@@ -1915,20 +2144,20 @@ fn native_resource_transfers_enable_both_orders_without_or_with_late_kidnap() {
         app.capture("donor-authorization");
         app.choose("authorize:2");
         assert_eq!(
-            app.observe()["observation"]["resources"],
+            app.table()["observation"]["resources"],
             json!([6, 2, 3, 15])
         );
         app.choose(&format!("terror:{}", order[0]));
         app.capture("first-terror");
         app.choose(&format!("terror:{}", order[1]));
-        let both = app.observe();
+        let both = app.table();
         assert_eq!(both["observation"]["resources"], json!([6, 0, 3, 15]));
         assert_eq!(both["observation"]["standings"][1]["score"], 10);
         app.capture("both-before-kidnap-or-finish");
         if kidnap {
             app.choose("kidnap");
             app.roll();
-            let roll = app.observe();
+            let roll = app.table();
             let die = roll["observation"]["kidnap"]["die"].as_u64().unwrap();
             assert!((1..=6).contains(&die));
             let expected = [
@@ -1944,7 +2173,7 @@ fn native_resource_transfers_enable_both_orders_without_or_with_late_kidnap() {
             app.capture("late-kidnap");
         }
         app.choose("end-terror");
-        let finished = app.observe();
+        let finished = app.table();
         assert_eq!(
             finished["observation"]["next"]["options"]
                 .as_array()
@@ -1985,6 +2214,7 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Native evidence: {}", app.root.display());
     // The app creates this save itself, as a player's first launch does.
@@ -2038,7 +2268,7 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
         "water texture must visibly advance; changed pixels: {changed}"
     );
     app.activate("standing:0", 0);
-    assert_eq!(app.observe()["observation"]["revision"], 0);
+    assert_eq!(app.table()["observation"]["revision"], 0);
     for id in [
         "havana",
         "camaguey-city",
@@ -2055,12 +2285,12 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
         "ec-oriente-sierra",
     ] {
         app.activate(&format!("space:{id}"), 0);
-        assert_eq!(app.observe()["observation"]["revision"], 0);
+        assert_eq!(app.table()["observation"]["revision"], 0);
     }
     app.capture("raised-ec-picking");
     // Rest the pointer on interface chrome, off the map.
     app.point("area:propaganda");
-    let home = app.observe()["table"]["camera"].clone();
+    let home = app.table()["table"]["camera"].clone();
     for _ in 0..24 {
         app.request(json!({"op":"key","key":"ArrowLeft","revision":0}), true);
         app.request(json!({"op":"key","key":"KeyA","revision":0}), true);
@@ -2082,7 +2312,7 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
     assert_eq!(app.observe()["table"]["camera"], home);
     // A pinned card tag leaves the standings shown (#139).
     app.activate("card:current", 0);
-    let reading = app.observe();
+    let reading = app.table();
     assert_eq!(reading["table"]["standings"].as_array().unwrap().len(), 4);
     app.capture("card-tag");
     close_card_tag(&mut app);
@@ -2098,9 +2328,9 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
     app.capture("initial-restarted");
     app.choose("terror");
     // The record before Finish, which `.previous` keeps for recovery.
-    let chosen = app.observe();
+    let chosen = app.table();
     app.choose("end-terror");
-    let finished = app.observe();
+    let finished = app.table();
     assert_eq!(finished["observation"]["revision"], 2);
     assert_eq!(finished["observation"]["resources"], json!([6, 0, 5, 15]));
     assert_eq!(finished["observation"]["owner"], "Directorio");
@@ -2305,6 +2535,7 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Transfer evidence: {}", app.root.display());
     app.launch();
@@ -2312,7 +2543,7 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
     // #71: the TM-B transfer modal. Expected balances are worked from the prepared
     // position (Government 6, 26July 0, Directorio 5, Syndicate 15) and R 1.5.1.
     app.choose("transfer");
-    let opened = app.observe();
+    let opened = app.table();
     let modal = |view: &Value| view["table"]["transfer"]["state"].clone();
     assert_eq!(modal(&opened)["shown"], true);
     assert_eq!(modal(&opened)["label"], "Choose a counterpart");
@@ -2329,19 +2560,19 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
     );
     app.request(json!({"op":"key","key":"KeyW","revision":revision}), true);
     app.request(json!({"op":"settle"}), true);
-    assert_eq!(app.observe()["table"]["camera"], camera, "camera moved");
+    assert_eq!(app.table()["table"]["camera"], camera, "camera moved");
     // Ask Syndicate: the slider's track spans its 15; a click at its middle sets 8.
     app.activate("transfer:tab:syndicate", revision);
     app.activate("transfer:direction:ask", revision);
     app.activate("transfer:slider", revision);
-    assert_eq!(modal(&app.observe())["amount"], 8);
+    assert_eq!(modal(&app.table())["amount"], 8);
     app.activate("transfer:quick:2", revision);
-    let asking = app.observe();
+    let asking = app.table();
     assert_eq!(modal(&asking)["label"], "Send request: 2 from Syndicate");
     assert_eq!(modal(&asking)["limit"], 15);
     app.capture("ask-syndicate");
     app.choose("ask:3:2");
-    let deciding = app.observe();
+    let deciding = app.table();
     assert_eq!(deciding["observation"]["owner"], "Syndicate");
     assert_eq!(deciding["observation"]["resources"], json!([6, 0, 5, 15]));
     assert_eq!(modal(&deciding)["entry"], "2", "prefilled with the request");
@@ -2352,7 +2583,7 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
     let pending = deciding["observation"].clone();
     let saved = std::fs::read(&app.save).unwrap();
     app.choose("wait");
-    let waiting = app.observe();
+    let waiting = app.table();
     assert_ne!(std::fs::read(&app.save).unwrap(), saved);
     assert_eq!(
         waiting["observation"]["transfer"]["Authorizing"]["waited"],
@@ -2372,7 +2603,7 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
     app.capture("pending-restarted");
     // Open in the top band shows the giver's decision again, prefilled as asked.
     app.choose("reopen");
-    let reopened = app.observe();
+    let reopened = app.table();
     assert_eq!(modal(&reopened)["shown"], true);
     assert_eq!(modal(&reopened)["pending"], false);
     assert_eq!(modal(&reopened)["entry"], "2");
@@ -2384,7 +2615,7 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
     // The giver authorizes more than was asked.
     let revision = reopened["observation"]["revision"].as_u64().unwrap();
     app.choose("authorize:5");
-    let after = app.observe()["observation"].clone();
+    let after = app.table()["observation"].clone();
     assert_eq!(after["resources"], json!([6, 5, 5, 10]));
     app.capture("accepted-balances");
     app.quit();
@@ -2405,17 +2636,17 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
     app.capture("decline-choice");
     app.choose("decline");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([6, 5, 5, 10])
     );
     // 26July's own Resource transfer moves at once; more than it holds is refused in
     // the modal.
     app.choose("transfer");
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("transfer:tab:directorio", revision);
     app.activate("transfer:direction:give", revision);
     app.type_amount("9");
-    let refused = app.observe();
+    let refused = app.table();
     assert_eq!(
         modal(&refused)["refusal"],
         "9 is more than 5: 26July has 5 Resources."
@@ -2424,7 +2655,7 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
     app.capture("give-refused");
     app.choose("give:2:1");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([6, 4, 6, 10])
     );
     // Zero and repeated transfers.
@@ -2433,7 +2664,7 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
     app.choose("transfer");
     app.choose("give:3:1");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([6, 3, 6, 11])
     );
     // Ending Terror withdraws a pending request; nothing moves.
@@ -2441,7 +2672,7 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
     app.choose("ask:3:4");
     app.choose("wait");
     app.choose("end-terror");
-    let ended = app.observe();
+    let ended = app.table();
     assert_eq!(ended["observation"]["finished"], true);
     assert_eq!(ended["observation"]["transfer"], Value::Null);
     assert_eq!(ended["observation"]["resources"], json!([6, 3, 6, 11]));
@@ -2478,16 +2709,17 @@ fn native_transfer_modal_matches_layout() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Transfer layout evidence: {}", app.root.display());
     app.launch_size("3840x2160");
     app.choose("terror");
     app.choose("transfer");
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("transfer:tab:syndicate", revision);
     app.activate("transfer:direction:ask", revision);
     app.type_amount("2");
-    let view = app.observe();
+    let view = app.table();
     app.capture("ask-syndicate-3840");
     let record: Value =
         serde_json::from_str(include_str!("../art/atlas/atlas-transfer.layout.json")).unwrap();
@@ -2567,6 +2799,7 @@ fn native_hover_status_is_transient_without_region_inspection() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Hover status evidence: {}", app.root.display());
     app.launch();
@@ -2577,14 +2810,14 @@ fn native_hover_status_is_transient_without_region_inspection() {
         true,
     );
     app.request(json!({"op":"settle"}), true);
-    let view = app.observe();
+    let view = app.table();
     assert_eq!(view["table"]["status"]["space"], "matanzas");
     assert_eq!(view["table"]["status"]["control"], "Uncontrolled");
     assert_eq!(view["table"]["status"]["opinion"], "Passive Opposition");
     assert_eq!(view["table"]["status"]["contribution"], "×1 · 26July +1");
     app.capture("matanzas-hover");
     app.activate("space:matanzas", 0);
-    assert_eq!(app.observe()["observation"]["revision"], 0);
+    assert_eq!(app.table()["observation"]["revision"], 0);
     app.request(
         json!({"op":"point","revision":0,"component":"area:propaganda"}),
         true,
@@ -2672,7 +2905,7 @@ fn native_hover_status_is_transient_without_region_inspection() {
             true,
         );
         app.request(json!({"op":"settle"}), true);
-        let status = app.observe()["table"]["status"].clone();
+        let status = app.table()["table"]["status"].clone();
         assert_eq!(status["space"], id);
         assert_eq!(status["terrain"], terrain, "{id}");
         assert_eq!(status["control"], control);
@@ -2707,7 +2940,7 @@ fn native_hover_status_is_transient_without_region_inspection() {
             true,
         );
         app.request(json!({"op":"settle"}), true);
-        let status = app.observe()["table"]["status"].clone();
+        let status = app.table()["table"]["status"].clone();
         assert_eq!(status["space"], id);
         assert_eq!(status["terrain"], "Economic center", "{id}");
         for absent in ["control", "opinion", "contribution"] {
@@ -2717,7 +2950,7 @@ fn native_hover_status_is_transient_without_region_inspection() {
         app.capture(&format!("status-{id}"));
     }
     for prefix in ["piece:havana ", "count:havana "] {
-        let view = app.observe();
+        let view = app.table();
         let target = view["table"]["controls"]
             .as_array()
             .unwrap()
@@ -2730,7 +2963,7 @@ fn native_hover_status_is_transient_without_region_inspection() {
     // The card tag is a tag of its own: the region's closes when the pointer
     // moves to a card (#139).
     app.activate("card:current", 0);
-    assert!(app.observe()["table"]["status"].is_null());
+    assert!(app.table()["table"]["status"].is_null());
     app.capture("card-tag-over-map");
     close_card_tag(&mut app);
     for key in ["ArrowLeft", "Equal", "Minus"] {
@@ -2876,6 +3109,7 @@ fn native_terror_bells_loop_seamlessly_out_of_step_and_hover_their_space() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Terror bell evidence: {}", app.root.display());
     app.launch();
@@ -2888,7 +3122,7 @@ fn native_terror_bells_loop_seamlessly_out_of_step_and_hover_their_space() {
     app.choose("terror:oriente");
     // Travel takes clock steps. Reopen the committed position so the loop's
     // bit-exact capture starts within the pinned first revolution of the clock.
-    let played = app.observe();
+    let played = app.table();
     app.quit();
     app.launch();
     let start = app.observe();
@@ -2953,7 +3187,7 @@ fn native_terror_bells_loop_seamlessly_out_of_step_and_hover_their_space() {
     );
     let ahead = ahead as usize;
     step(&mut app, ahead);
-    let start_seeks = seeks(&app.observe());
+    let start_seeks = seeks(&app.table());
     assert!(
         (start_seeks[0] - pinned).abs() < 1e-4,
         "Oriente's bell starts at the pinned {pinned} s: {start_seeks:?}"
@@ -2962,7 +3196,7 @@ fn native_terror_bells_loop_seamlessly_out_of_step_and_hover_their_space() {
     // On the way, one loop after the table settled: the seeks return at the phase the
     // launch happened to reach too, not only at the pinned one.
     step(&mut app, 216 - ahead);
-    let settled_again = seeks(&app.observe());
+    let settled_again = seeks(&app.table());
     for (a, b) in initial.iter().zip(&settled_again) {
         assert!(
             (a - b).abs() < 1e-4,
@@ -2998,7 +3232,7 @@ fn native_terror_bells_loop_seamlessly_out_of_step_and_hover_their_space() {
             let now = seeks(&app.observe())[bell];
             let steps = ((target - now).rem_euclid(3.6) * 60.).round() as usize % 216;
             step(&mut app, steps);
-            let seek = seeks(&app.observe())[bell];
+            let seek = seeks(&app.table())[bell];
             let off = (seek - target).rem_euclid(3.6);
             assert!(
                 off.min(3.6 - off) <= 1. / 120. + 1e-3,
@@ -3058,6 +3292,7 @@ fn native_top_display_matches_layout_and_follows_the_economy() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Top display native evidence: {}", app.root.display());
     // 3840x2160 is the owner's display; the layout's 6144x3456 frame is it x 1.6.
@@ -3146,15 +3381,15 @@ fn native_top_display_matches_layout_and_follows_the_economy() {
     app.choose("transfer");
     app.choose("ask:2:2");
     app.choose("authorize:2");
-    assert_eq!(ledger(&app.observe()), ["6", "2", "3", "15"]);
+    assert_eq!(ledger(&app.table()), ["6", "2", "3", "15"]);
     app.capture("after-transfer");
     app.choose("terror:santiago");
     app.choose("terror:oriente");
-    assert_eq!(ledger(&app.observe()), ["6", "0", "3", "15"]);
+    assert_eq!(ledger(&app.table()), ["6", "0", "3", "15"]);
     app.capture("after-terror");
     app.choose("kidnap");
     app.roll();
-    let roll = app.observe();
+    let roll = app.table();
     let resources: Vec<String> = roll["observation"]["resources"]
         .as_array()
         .unwrap()
@@ -3167,7 +3402,7 @@ fn native_top_display_matches_layout_and_follows_the_economy() {
     // The top display is always shown, a card tag open or not (#139).
     let revision = roll["observation"]["revision"].as_u64().unwrap();
     app.activate("card:current", revision);
-    let reading = app.observe();
+    let reading = app.table();
     assert!(reading["table"]["top"].is_null());
     assert_eq!(
         reading["table"]["top_parts"].as_array().unwrap().len(),
@@ -3289,7 +3524,7 @@ fn assert_card_tag_placed(view: &Value, slot: &str) {
 
 /// Escape closes the open card tag; nothing in the match changes.
 fn close_card_tag(app: &mut Native) {
-    let before = app.observe();
+    let before = app.table();
     let revision = before["observation"]["revision"].as_u64().unwrap();
     app.request(json!({"op":"key","revision":revision,"key":"Escape"}), true);
     let after = app.request(json!({"op":"settle"}), true);
@@ -3298,7 +3533,7 @@ fn close_card_tag(app: &mut Native) {
         "{}",
         after["table"]["card"]
     );
-    assert_eq!(app.observe()["observation"], before["observation"]);
+    assert_eq!(app.table()["observation"], before["observation"]);
 }
 
 fn rect_of(value: &Value) -> [f64; 4] {
@@ -3395,6 +3630,7 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
             save: root.join("task.json"),
             root,
             step: 0,
+            settled: None,
         };
         eprintln!("Inline emblem evidence: {}", app.root.display());
         app.launch_size(size);
@@ -3404,7 +3640,7 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         // mention, then by emblem, and an unsupported option's explanation shows on
         // the notice slip (#174).
         app.activate("option:rally", 0);
-        let open = app.observe();
+        let open = app.table();
         checked += assert_inline_emblems(&open);
         let briefed: Vec<String> = open["table"]["inline_text"]
             .as_array()
@@ -3421,7 +3657,7 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         }
         app.capture("action-choice");
         app.activate("choice-commit", 0);
-        let refused = app.observe();
+        let refused = app.table();
         checked += assert_inline_emblems(&refused);
         let notice = refused["table"]["notice"].as_str().unwrap().to_owned();
         assert!(notice.contains("26July Guerrillas"));
@@ -3446,13 +3682,13 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         app.choose("terror");
 
         // Panel text and a red primary button.
-        let initial = app.observe();
+        let initial = app.table();
         checked += assert_inline_emblems(&initial);
         // A step's tag is a preview: Kidnap's names Government by emblem after its
         // first mention, as a briefing does (EX-A, #84).
         let revision = initial["observation"]["revision"].as_u64().unwrap();
         app.activate("step:kidnap", revision);
-        let tagged = app.observe();
+        let tagged = app.table();
         checked += assert_inline_emblems(&tagged);
         assert_eq!(
             emblems_in(
@@ -3516,7 +3752,7 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         // account names keep them, and so does 26July on the red primary button.
         // Observations keep every name.
         app.choose("transfer");
-        let directions = app.observe();
+        let directions = app.table();
         checked += assert_inline_emblems(&directions);
         assert_eq!(
             emblems_in(&directions, "Open while 26July executes Terror  ·  R 1.5.1"),
@@ -3526,7 +3762,7 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         app.activate("transfer:tab:syndicate", revision);
         app.activate("transfer:direction:ask", revision);
         app.activate("transfer:quick:1", revision);
-        let asking = app.observe();
+        let asking = app.table();
         checked += assert_inline_emblems(&asking);
         for (words, drawn) in [
             ("Send request: 1 from Syndicate", vec!["Syndicate"]),
@@ -3585,7 +3821,7 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         // header note draws 26July's emblem, and the green primary button keeps
         // Syndicate's name, whose green emblem would vanish on it (#60's rule).
         app.choose("ask:3:1");
-        let authorizing = app.observe();
+        let authorizing = app.table();
         checked += assert_inline_emblems(&authorizing);
         assert_eq!(
             emblems_in(&authorizing, "Transfer request from 26July  ·  R 1.5.1"),
@@ -3616,7 +3852,7 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         // The reported notice: "[S] gave 1 to [26]. Saved." keeps its full stop. A
         // success is not drawn (#174).
         app.choose("authorize:1");
-        let given = app.observe();
+        let given = app.table();
         checked += assert_inline_emblems(&given);
         assert_eq!(
             given["table"]["notice"],
@@ -3629,7 +3865,7 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         // so no slip draws it (#174).
         app.choose("kidnap");
         app.roll();
-        let kidnap = app.observe();
+        let kidnap = app.table();
         checked += assert_inline_emblems(&kidnap);
         assert!(
             kidnap["table"]["notice"]
@@ -3648,21 +3884,30 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         app.save = app.root.join("pass.json");
         app.launch_size(size);
         app.choose("pass");
-        let passed = app.observe();
+        let passed = app.table();
         checked += assert_inline_emblems(&passed);
         let notice = passed["table"]["notice"].as_str().unwrap().to_owned();
         assert!(notice.starts_with("26July passed"), "{notice}");
         assert_eq!(passed["table"]["slip"]["shown"], false);
-        assert!(
-            passed["table"]["inline_text"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|t| t["text"]
+        // The ended panel's note of what Directorio may do (#365: "Next: …") draws
+        // Directorio as its emblem, on its baseline (`assert_inline_emblems` above).
+        let next = passed["table"]["inline_text"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| {
+                t["text"]
                     .as_str()
                     .unwrap()
-                    .starts_with("Directorio, 1st Eligible, may:"))
-        );
+                    .starts_with("Next: Directorio, 1st Eligible, may:")
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "no inline text for Next: {}",
+                    passed["table"]["inline_text"]
+                )
+            });
+        assert_eq!(next["emblems"][0]["faction"], "Directorio", "{next}");
         app.capture("after-pass");
         assert!(checked >= 20, "checked {checked} emblems");
         app.quit();
@@ -3692,6 +3937,7 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
         save: root.join("pass.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Action choice evidence: {}", app.root.display());
     let ledger = |view: &Value| -> Vec<String> {
@@ -3735,9 +3981,9 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     app.capture("action-choice");
     let saved = std::fs::read(&app.save).unwrap();
     app.activate("option:rally", 0);
-    assert_eq!(app.observe()["table"]["choice"]["pinned"], "rally");
+    assert_eq!(app.table()["table"]["choice"]["pinned"], "rally");
     app.activate("choice-commit", 0);
-    let refused = app.observe();
+    let refused = app.table();
     assert!(
         refused["table"]["notice"]
             .as_str()
@@ -3749,7 +3995,7 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     app.capture("rally-not-in-this-task");
     app.activate("option:rally", 0);
     app.choose("pass");
-    let passed = app.observe();
+    let passed = app.table();
     assert_eq!(passed["observation"]["action"], "Pass");
     assert_eq!(passed["observation"]["resources"], json!([6, 1, 5, 15]));
     assert_eq!(passed["observation"]["owner"], "Directorio");
@@ -3782,7 +4028,7 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     app.save = app.root.join("back.json");
     app.launch();
     app.choose("terror");
-    let terror = app.observe();
+    let terror = app.table();
     assert_eq!(terror["observation"]["executing"], "M26");
     assert!(named(&terror, "step:transfer").is_some());
     assert!(named(&terror, "step:back-to-choice").is_some());
@@ -3790,11 +4036,11 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     for action in ["transfer", "ask:3:1"] {
         app.choose(action);
     }
-    let pending = app.observe();
+    let pending = app.table();
     assert_eq!(pending["observation"]["owner"], "Syndicate");
     // The giver's decision covers the panel; after Wait, 26July's withdrawals show.
     app.choose("wait");
-    let waited = app.observe();
+    let waited = app.table();
     app.capture("pending-request-with-withdrawal");
     app.quit();
     app.launch();
@@ -3808,7 +4054,7 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
         pending["observation"]["resources"]
     );
     app.choose("back-to-choice");
-    let back = app.observe();
+    let back = app.table();
     assert_eq!(back["observation"]["action"], "Open");
     assert_eq!(back["observation"]["transfer"], Value::Null);
     assert_eq!(back["observation"]["resources"], json!([6, 0, 5, 15]));
@@ -3827,7 +4073,7 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     assert_eq!(app.observe()["observation"], back["observation"]);
     app.choose("pass");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([6, 1, 5, 15])
     );
     app.capture("pass-after-going-back");
@@ -3859,6 +4105,7 @@ fn native_previews_disabled_targets_and_end_terror() {
         save: root.join("previews.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Preview evidence: {}", app.root.display());
     // Rests the pointer on a step's row and returns the tag it opens (EX-A, #84).
@@ -3866,8 +4113,9 @@ fn native_previews_disabled_targets_and_end_terror() {
     app.launch();
     // At the action choice Pass's preview is its pinned briefing (#69).
     app.activate("option:pass", 0);
-    let pass = app.observe()["table"]["briefing"].to_string();
-    assert!(pass.contains("+1 Resource (0 → 1)"), "{pass}");
+    let pass = app.table()["table"]["briefing"].to_string();
+    // R 2.3.3: Pass gives 26July +1 Resource, an ON COMMIT item since #360.
+    assert!(pass.contains("26July Resources 0 → 1"), "{pass}");
     assert!(pass.contains("Directorio becomes 1st Eligible"), "{pass}");
     app.capture("pass-preview");
     app.activate("option:pass", 0);
@@ -3902,7 +4150,7 @@ fn native_previews_disabled_targets_and_end_terror() {
     // remedies, and has no button; looking decides nothing.
     let saved = std::fs::read(&app.save).unwrap();
     app.activate("space:santiago", 1);
-    let santiago = app.observe();
+    let santiago = app.table();
     let terror = popover_row(&santiago, "Terror");
     assert_eq!(terror["mark"], "not-yet", "{terror}");
     assert!(terror["button"].is_null(), "{terror}");
@@ -3924,15 +4172,16 @@ fn native_previews_disabled_targets_and_end_terror() {
     for step in ["transfer", "ask:2:1", "authorize:1"] {
         app.choose(step);
     }
-    let rev = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let rev = app.table()["observation"]["revision"].as_u64().unwrap();
     app.point("execution-commit");
     app.activate("space:santiago", rev);
     app.activate("popover:row:terror:santiago", rev);
-    let funded = popover_row(&app.observe(), "Terror")["lines"].to_string();
+    let funded = popover_row(&app.table(), "Terror")["lines"].to_string();
     app.capture("santiago-preview");
     for fact in [
-        "Pay 1 Resource: 26July 1 → 0.",
-        "Neutral → Passive Opposition: 26July 7 → 8 (margin -8 → -7)",
+        "26July Resources 1 → 0",
+        "Santiago de Cuba: Neutral → Passive Opposition",
+        "26July 7 → 8 (margin -8 → -7)",
     ] {
         assert!(funded.contains(fact), "{fact}: {funded}");
     }
@@ -3941,13 +4190,13 @@ fn native_previews_disabled_targets_and_end_terror() {
     let after = app.observe();
     assert_eq!(after["observation"]["standings"][1]["score"], 8);
     let only = card(&mut app, "end-terror", "end-terror-after-terror");
-    assert!(only.contains("RECORDS: Operation Only"), "{only}");
+    assert!(only.contains("Records Operation Only"), "{only}");
     assert!(!only.contains("No Terror resolved"), "{only}");
     app.choose("kidnap");
     app.roll();
     let special = card(&mut app, "end-terror", "end-terror-after-kidnap");
     assert!(
-        special.contains("RECORDS: Operation with Special Activity"),
+        special.contains("Records Operation + Special Activity"),
         "{special}"
     );
     assert!(
@@ -4005,6 +4254,7 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Kidnap die native evidence: {}", app.root.display());
     // The owner's 3840x2160 display; the AC-B die-presented frame lays it out at
@@ -4146,7 +4396,7 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
             app.capture(&format!("face-{die}-restarted"));
         }
         app.request(json!({"op":"settle"}), true);
-        let landed = app.observe();
+        let landed = app.table();
         assert_eq!(landed["table"]["settled"], true, "{landed}");
         let shown = &landed["table"]["die"];
         assert_eq!(shown["landed"], true);
@@ -4248,7 +4498,7 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
             // which the panel shows the die, reaches the region and changes nothing.
             let revision = landed["observation"]["revision"].as_u64().unwrap();
             app.activate("space:santiago", revision);
-            let picked = app.observe();
+            let picked = app.table();
             assert_eq!(picked["observation"], landed["observation"]);
             assert_eq!(picked["table"]["die"]["landed"], true);
             assert!(picked["table"]["popover"].is_null(), "{picked}");
@@ -4258,13 +4508,13 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
             // closes it again; the die stays presented and nothing is decided.
             let revision = landed["observation"]["revision"].as_u64().unwrap();
             app.activate("briefing-ribbon", revision);
-            let tag = app.observe();
+            let tag = app.table();
             assert_eq!(tag["table"]["choice"]["ribbon"], true, "{tag}");
             assert_eq!(tag["table"]["die"]["landed"], true);
             assert_eq!(tag["observation"], landed["observation"]);
             app.capture(&format!("face-{die}-briefing"));
             app.activate("briefing-ribbon", revision);
-            assert_eq!(app.observe()["table"]["choice"]["ribbon"], false);
+            assert_eq!(app.table()["table"]["choice"]["ribbon"], false);
         }
         if die == 5 {
             // Restart on the landed die, which is presented again.
@@ -4287,14 +4537,14 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
         } else {
             app.activate("kidnap-die:continue", revision);
         }
-        let continued = app.observe();
+        let continued = app.table();
         assert!(continued["table"]["die"].is_null(), "{continued}");
         assert_counts_stay(&opened, &continued, "after Continue");
         app.capture(&format!("face-{die}-continued"));
         assert_eq!(continued["observation"], landed["observation"]);
         assert_eq!(std::fs::read(&app.save).unwrap(), committed);
         app.choose("terror:santiago");
-        assert_eq!(app.observe()["observation"]["owed_terror"], Value::Null);
+        assert_eq!(app.table()["observation"]["owed_terror"], Value::Null);
         app.quit();
     }
 }
@@ -4440,15 +4690,16 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
         save: root.join("targets.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Map targeting evidence: {}", app.root.display());
     // A region click outside a targeting state changes nothing at all.
     let inert = |app: &mut Native, space: &str| {
-        let before = app.observe();
+        let before = app.table();
         let saved = std::fs::read(&app.save).unwrap();
         let revision = before["observation"]["revision"].as_u64().unwrap();
         app.activate(&format!("space:{space}"), revision);
-        let after = app.observe();
+        let after = app.table();
         assert_eq!(after["observation"], before["observation"]);
         assert_eq!(after["table"]["popover"], Value::Null);
         assert_eq!(std::fs::read(&app.save).unwrap(), saved);
@@ -4462,7 +4713,7 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
 
     // Terror at 0 Resources: Santiago offers Kidnap, Oriente waits for a transfer.
     app.choose("terror");
-    let zero = app.observe();
+    let zero = app.table();
     assert_map_agrees(&zero);
     assert_eq!(target_state(&zero, "santiago"), "selectable");
     assert_eq!(target_state(&zero, "oriente"), "blocked");
@@ -4476,7 +4727,7 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
     // Clicking it says what is missing and what would unblock it.
     let saved = std::fs::read(&app.save).unwrap();
     app.activate("space:oriente", 1);
-    let blocked = app.observe();
+    let blocked = app.table();
     assert_eq!(blocked["table"]["popover"]["space"], "oriente", "{blocked}");
     assert_eq!(blocked["table"]["popover"]["pinned"], true);
     let terror = popover_row(&blocked, "Terror");
@@ -4492,14 +4743,14 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
     app.capture("oriente-blocked-popover-zero-resources");
     app.activate("space:oriente", 1);
-    assert_eq!(app.observe()["table"]["popover"], Value::Null);
+    assert_eq!(app.table()["table"]["popover"], Value::Null);
     let away = app.point("standing:0");
     assert_eq!(away["table"]["popover"], Value::Null);
 
     // Clicking Santiago opens its popover: Kidnap chosen, its stakes previewed
     // before the only acting button; Terror not yet, with both remedies.
     app.activate("space:santiago", 1);
-    let santiago = app.observe();
+    let santiago = app.table();
     assert_eq!(santiago["observation"]["revision"], 1);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
     assert_eq!(santiago["table"]["popover"]["pinned"], true);
@@ -4520,7 +4771,7 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
     app.capture("santiago-popover-zero-resources");
     // Opening Kidnap from the popover: it rolls nothing and pauses map targeting.
     app.activate("popover:commit", 1);
-    let opened = app.observe();
+    let opened = app.table();
     assert_eq!(opened["observation"]["revision"], 2);
     assert_eq!(opened["observation"]["kidnap_open"], true);
     assert_eq!(opened["observation"]["kidnap"], Value::Null);
@@ -4540,27 +4791,30 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
     for step in ["transfer", "ask:3:1", "authorize:1"] {
         app.choose(step);
     }
-    let funded = app.observe();
+    let funded = app.table();
     assert_map_agrees(&funded);
     assert_eq!(target_state(&funded, "oriente"), "selectable");
     app.capture("donated-both-selectable");
     let revision = funded["observation"]["revision"].as_u64().unwrap();
     app.activate("space:santiago", revision);
-    let terror = app.observe();
+    let terror = app.table();
     let row = popover_row(&terror, "Terror");
     assert_eq!(row["chosen"], true);
     let preview = row["lines"].to_string();
+    // One effect per ON COMMIT item (spec #353).
     for fact in [
-        "Pay 1 Resource: 26July 1 → 0.",
-        "Flip 1 Underground Guerrilla there to Active.",
-        "Place a Terror marker; Neutral → Passive Opposition: 26July 7 → 8 (margin -8 → -7).",
+        r#"["on-commit-result","26July Resources 1 → 0"]"#,
+        r#"["on-commit-result","Santiago de Cuba: 1 26July Guerrilla Underground → Active"]"#,
+        r#"["on-commit-result","Santiago de Cuba: Terror marker placed"]"#,
+        r#"["on-commit-result","Santiago de Cuba: Neutral → Passive Opposition"]"#,
+        r#"["on-commit-result","26July 7 → 8 (margin -8 → -7)"]"#,
     ] {
         assert!(preview.contains(fact), "{fact}: {preview}");
     }
     app.capture("santiago-terror-preview");
     // Choosing the other row only changes the preview.
     app.activate("popover:row:kidnap", revision);
-    let switched = app.observe();
+    let switched = app.table();
     assert_eq!(switched["observation"]["revision"], revision);
     assert_eq!(
         popover_row(&switched, "Kidnap · from Government")["chosen"],
@@ -4568,7 +4822,7 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
     );
     app.activate("popover:row:terror:santiago", revision);
     app.activate("popover:commit", revision);
-    let after = app.observe();
+    let after = app.table();
     assert_eq!(after["observation"]["standings"][1]["score"], 8);
     assert_eq!(after["observation"]["resources"][1], 0);
     assert_eq!(after["table"]["popover"], Value::Null);
@@ -4581,25 +4835,25 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
     let hover = app.point("space:oriente");
     assert_eq!(hover["table"]["popover"], Value::Null);
     app.activate("space:oriente", revision);
-    let blocked = app.observe();
+    let blocked = app.table();
     assert_eq!(blocked["table"]["popover"]["space"], "oriente");
     assert_popover_agrees(&blocked);
     app.capture("oriente-blocked-hover-after-donation");
     app.activate("space:oriente", revision);
     // A resolved Terror stays in Santiago's popover as history.
     app.activate("space:santiago", revision);
-    let history = app.observe();
+    let history = app.table();
     assert_eq!(popover_row(&history, "Terror")["mark"], "done");
     app.capture("santiago-terror-done");
     app.activate("space:santiago", revision);
-    assert_eq!(app.observe()["table"]["popover"], Value::Null);
+    assert_eq!(app.table()["table"]["popover"], Value::Null);
 
     // Oriente's Terror from its popover after another Resource transfer (#171).
     for step in ["transfer", "ask:3:1", "authorize:1"] {
         app.choose(step);
     }
     app.choose("terror:oriente");
-    let panel = app.observe();
+    let panel = app.table();
     assert_eq!(panel["observation"]["standings"][1]["score"], 10);
     assert_map_agrees(&panel);
     assert_eq!(target_state(&panel, "oriente"), "not-involved");
@@ -4610,7 +4864,7 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
     inert(&mut app, "santiago");
     app.remove("santiago:active", 1);
     app.choose("done-removal");
-    let removed = app.observe();
+    let removed = app.table();
     // 1 Guerrilla does not exceed 1 Police: Kidnap is gone, Terror there resolved.
     assert_map_agrees(&removed);
     assert_eq!(target_state(&removed, "santiago"), "not-involved");
@@ -4618,7 +4872,7 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
     app.capture("after-removal");
 
     app.choose("end-terror");
-    assert_eq!(app.observe()["table"]["map_targets"], Value::Null);
+    assert_eq!(app.table()["table"]["map_targets"], Value::Null);
     inert(&mut app, "oriente");
     app.capture("ended");
     app.quit();
@@ -4699,12 +4953,13 @@ fn native_space_popover_matches_layout() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Popover layout evidence: {}", app.root.display());
     app.launch_size("3840x2160");
     app.choose("terror");
     app.activate("space:santiago", 1);
-    let view = app.observe();
+    let view = app.table();
     app.capture("santiago-popover-3840");
     let popover = &view["table"]["popover"];
     assert_eq!(popover["pinned"], true, "{popover}");
@@ -4777,16 +5032,17 @@ fn native_map_targets_at_the_owner_s_aspect() {
         save: root.join("targets.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Map targeting 16:9 evidence: {}", app.root.display());
     app.launch_size("3840x2160");
     app.choose("terror");
-    let view = app.observe();
+    let view = app.table();
     assert_map_agrees(&view);
     assert_counts_fit_roundels(&view);
     app.capture("terror-zero-3840x2160");
     app.activate("space:santiago", 1);
-    let view = app.observe();
+    let view = app.table();
     assert_eq!(view["table"]["popover"]["pinned"], true);
     // The card keeps the layout's proportions at this scale: 340 reference pixels.
     let [left, _, right, _] = rect_of(&view["table"]["popover"]["bounds"]);
@@ -4829,6 +5085,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
         save: root.join("ac-b.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("AC-B evidence: {}", app.root.display());
     let layout: Value =
@@ -4896,14 +5153,14 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
         }
     };
     let key = |app: &mut Native, key: &str, focused: Option<&str>| -> Value {
-        let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+        let revision = app.table()["observation"]["revision"].as_u64().unwrap();
         let mut request = json!({"op":"key","revision":revision,"key":key});
         if let Some(focused) = focused {
             request["focused"] = json!(focused);
         }
         app.request(request, true);
         app.request(json!({"op":"settle"}), true);
-        app.observe()
+        app.table()
     };
     app.launch_size("3840x2160");
     let open = app.observe();
@@ -4964,9 +5221,19 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     }
     // Pass keeps its exact numbers (R 2.3.3).
     app.activate("option:pass", 0);
-    let pass = app.observe();
+    let pass = app.table();
     assert_eq!(pass["table"]["choice"]["pinned"], "pass");
-    assert!(briefing(&pass).contains("RESULT: +1 Resource (0 → 1). 26July stays Eligible."));
+    // Since #360 its commit is an ON COMMIT list of the authority's items, before
+    // the labelled rule notes (the 0577 review's item 8).
+    assert!(briefing(&pass).contains("ON COMMIT: "));
+    assert_eq!(
+        pass["table"]["briefing"]["entries"][0]["items"],
+        json!([
+            "26July Resources 0 → 1",
+            "Records Pass (R 2.3.3)",
+            "26July stays Eligible for card 18"
+        ])
+    );
     assert_eq!(
         part_text(&pass, "choice-commit-label"),
         "Pass · +1 Resource"
@@ -4975,7 +5242,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
 
     // Terror pinned is the layout's 16:9 frame.
     app.activate("option:terror", 0);
-    let pinned = app.observe();
+    let pinned = app.table();
     assert_eq!(pinned["table"]["briefing"]["option"], "terror");
     assert_eq!(pinned["table"]["briefing"]["pinned"], true);
     assert_eq!(part_text(&pinned, "choice-commit-label"), "Choose Terror");
@@ -5026,7 +5293,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     let expected = &layout["execution"]["parts"]["briefing-ribbon"];
     assert!((ribbon[0] - expected[0].as_f64().unwrap() * ratio).abs() <= 2.);
     app.activate("briefing-ribbon", 1);
-    let reopened = app.observe();
+    let reopened = app.table();
     assert_eq!(reopened["table"]["briefing"]["option"], "terror");
     assert_eq!(
         reopened["table"]["briefing"]["tabs"],
@@ -5035,13 +5302,22 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     compare(&reopened, &layout["execution"]["parts"], &[0, 1, 2, 3]);
     compare(&reopened, &layout["execution"]["text"], &[0, 1]);
     app.capture("ribbon-terror");
-    app.activate("briefing-tab:kidnap", 1);
-    let kidnap = app.observe();
+    let kidnap = app.activate("briefing-tab:kidnap", 1);
     assert_eq!(kidnap["table"]["briefing"]["option"], "terror:kidnap");
     let words = briefing(&kidnap);
+    // Before Kidnap opens, what the roll would take is a rule note under ROLL, in
+    // the authority's words (R 4.3.3: a die 1–6 against Government's 6): opening
+    // Kidnap commits no roll, so the tab lists nothing ON COMMIT (final review S2).
+    let entries = kidnap["table"]["briefing"]["entries"].as_array().unwrap();
     assert!(
-        words.contains("RESULT: Proceeds 1–6 Resources while Government has 6; at least 1."),
+        entries.iter().all(|e| e["line_kind"] != "on-commit-result"),
         "{words}"
+    );
+    let roll = entries.iter().find(|e| e["label"] == "ROLL").unwrap();
+    assert_eq!(roll["line_kind"], "rule-note", "{words}");
+    assert_eq!(
+        roll["text"],
+        "26July takes 1–6 Resources from Government by the die, at least 1"
     );
     no_advice(&words);
     app.capture("ribbon-kidnap");
@@ -5071,9 +5347,9 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     for action in ["transfer", "ask:0:2", "authorize:2"] {
         app.choose(action);
     }
-    let rev = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let rev = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("briefing-ribbon", rev);
-    let after = app.observe();
+    let after = app.table();
     assert_eq!(after["observation"]["resources"], json!([4, 2, 5, 15]));
     assert!(
         briefing(&after).contains("26July has 2."),
@@ -5081,13 +5357,23 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
         briefing(&after)
     );
     let rev = after["observation"]["revision"].as_u64().unwrap();
-    app.activate("briefing-tab:kidnap", rev);
-    let words = briefing(&app.observe());
-    assert!(words.contains("while Government has 4;"), "{words}");
+    let shown = app.activate("briefing-tab:kidnap", rev);
+    // A die 1–6 against Government's 4 takes 1–4 (R 4.3.3).
+    let roll = shown["table"]["briefing"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["label"] == "ROLL")
+        .cloned()
+        .unwrap_or_else(|| panic!("{}", briefing(&shown)));
+    assert_eq!(
+        roll["text"],
+        "26July takes 1–4 Resources from Government by the die, at least 1"
+    );
     app.capture("after-transfer-kidnap");
     // After a Terror: 26July paid 1 (2 → 1).
     app.choose("terror:oriente");
-    let after = app.observe();
+    let after = app.table();
     assert_eq!(after["observation"]["resources"][1], 1);
     if after["table"]["choice"]["ribbon"] != true {
         app.activate(
@@ -5099,7 +5385,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
         "briefing-tab:terror",
         after["observation"]["revision"].as_u64().unwrap(),
     );
-    let words = briefing(&app.observe());
+    let words = briefing(&app.table());
     assert!(words.contains("26July has 1."), "{words}");
     app.capture("after-terror");
     // After removing a Santiago Guerrilla, Kidnap is no longer possible there: 1
@@ -5107,18 +5393,18 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     // #73: removal is on the map; the open tag covers Santiago, so Escape closes it
     // first, and the ribbon reopens it afterwards.
     app.choose("remove");
-    let rev = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let rev = app.table()["observation"]["revision"].as_u64().unwrap();
     app.request(json!({"op":"key","revision":rev,"key":"Escape"}), true);
     app.request(json!({"op":"settle"}), true);
     app.remove("santiago:underground", 1);
     app.choose("done-removal");
-    let after = app.observe();
+    let after = app.table();
     let rev = after["observation"]["revision"].as_u64().unwrap();
     if after["table"]["choice"]["ribbon"] != true {
         app.activate("briefing-ribbon", rev);
     }
     app.activate("briefing-tab:kidnap", rev);
-    let view = app.observe();
+    let view = app.table();
     let words = briefing(&view);
     let kidnap = view["observation"]["choices"]
         .as_array()
@@ -5132,7 +5418,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     assert!(reason.starts_with("1 Underground Guerrilla vs 1 Police; must outnumber."));
     assert!(
         words.contains(
-            "RESULT: Unavailable now. 1 Underground Guerrilla vs 1 Police; must outnumber."
+            "STATUS: Unavailable now. 1 Underground Guerrilla vs 1 Police; must outnumber."
         ),
         "{words}"
     );
@@ -5169,6 +5455,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
         save: root.join("ex-a.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("EX-A evidence: {}", app.root.display());
     let layout: Value =
@@ -5209,14 +5496,14 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
             .to_owned()
     };
     let key = |app: &mut Native, key: &str, focused: Option<&str>| -> Value {
-        let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+        let revision = app.table()["observation"]["revision"].as_u64().unwrap();
         let mut request = json!({"op":"key","revision":revision,"key":key});
         if let Some(focused) = focused {
             request["focused"] = json!(focused);
         }
         app.request(request, true);
         app.request(json!({"op":"settle"}), true);
-        app.observe()
+        app.table()
     };
     let rev = |view: &Value| view["observation"]["revision"].as_u64().unwrap();
     app.launch_size("3840x2160");
@@ -5225,7 +5512,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     // Terror chosen at 0 Resources (EX-A state 1): every step is listed and named for
     // the seat; Terror's targets are no steps (#171), and the first section sends the
     // player to the map; nothing is pinned.
-    let chosen = app.observe();
+    let chosen = app.table();
     let controls = |view: &Value| -> Vec<String> {
         view["table"]["controls"]
             .as_array()
@@ -5255,6 +5542,10 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     );
     let map_line = "Choose a space on the map; its popover pays and resolves.";
     assert_eq!(words(&chosen, "terror-map-line"), map_line);
+    // R 3.3.4 for 26July at the opening: Oriente Passive → Active Opposition,
+    // Santiago Neutral → Passive Opposition.
+    let oriente = "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Active Opposition";
+    let santiago = "Terror in Santiago de Cuba · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Passive Opposition";
     // The record lines as drawn, top to bottom.
     let records = |view: &Value| -> Vec<String> {
         let mut lines: Vec<(f64, String)> = parts(view)
@@ -5263,7 +5554,8 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
             .map(|p| {
                 (
                     rect_of(&p["bounds"])[1],
-                    p["text"].as_str().unwrap().to_owned(),
+                    // A long item breaks; its lines rejoin to the item.
+                    p["text"].as_str().unwrap().replace('\n', " "),
                 )
             })
             .collect();
@@ -5280,7 +5572,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     // Oriente's Terror is blocked on the map: its popover gives the authority's reason
     // and remedy, and no button.
     app.activate("space:oriente", rev(&chosen));
-    let blocked = app.observe();
+    let blocked = app.table();
     let terror = popover_row(&blocked, "Terror");
     assert_eq!(terror["mark"], "not-yet", "{terror}");
     assert!(terror["button"].is_null(), "{terror}");
@@ -5298,7 +5590,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     );
     app.capture("oriente-blocked-popover");
     app.activate("space:oriente", rev(&chosen));
-    assert_eq!(app.observe()["table"]["popover"], Value::Null);
+    assert_eq!(app.table()["table"]["popover"], Value::Null);
 
     // Funded by a Syndicate transfer, Oriente's Terror on the map: its popover shows
     // the authority's preview before its button commits it (Oriente Pop 2, Passive →
@@ -5306,15 +5598,15 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     for action in ["transfer", "ask:3:1", "authorize:1"] {
         app.choose(action);
     }
-    let funded = app.observe();
+    let funded = app.table();
     app.activate("space:oriente", rev(&funded));
-    let preview = app.observe();
+    let preview = app.table();
     let terror = popover_row(&preview, "Terror");
     assert_eq!(terror["chosen"], true, "{terror}");
     assert_eq!(terror["button"], "Terror in Oriente · pay 1 Resource");
     for fact in [
-        "Pay 1 Resource: 26July 1 → 0.",
-        "Passive Opposition → Active Opposition",
+        "26July Resources 1 → 0",
+        "Oriente: Passive Opposition → Active Opposition",
         "26July 7 → 9 (margin -8 → -6)",
     ] {
         assert!(
@@ -5324,15 +5616,33 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     }
     app.capture("oriente-preview-popover");
     app.choose("terror:oriente");
-    let paid = app.observe();
+    let paid = app.table();
     assert_eq!(paid["observation"]["resources"], json!([6, 0, 5, 14]));
-    assert_eq!(records(&paid), ["Terror in Oriente · paid 1 Resource"]);
+    assert_eq!(records(&paid), [oriente]);
+    // Spec #353: the map line is an instruction, and the record is the DONE list's
+    // item, in the authority's words, under its heading beside 26July's rule.
+    assert_eq!(part(&paid, "terror-map-line")["line_kind"], "instruction");
+    assert_eq!(
+        part(&paid, "terror-record:oriente")["line_kind"],
+        "done-result"
+    );
+    let done = |view: &Value| -> Value {
+        view["table"]["result_lists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["part"] == "results-label:done")
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(done(&paid)["items"], json!([oriente]));
+    assert_eq!(done(&paid)["kind"], "done-result");
     app.capture("oriente-recorded");
 
     // Kidnap opened (EX-A state 3): its stakes stay pinned on the held step; Cancel
     // and Roll take the foot; the steps that wait are dimmed.
     app.choose("kidnap");
-    let opened = app.observe();
+    let opened = app.table();
     assert_eq!(opened["table"]["choice"]["pinned"], "kidnap");
     assert_eq!(opened["table"]["briefing"]["option"], "kidnap");
     assert_eq!(
@@ -5343,17 +5653,50 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     compare(&opened, &layout["kidnap"]["text"], &[0, 1]);
     compare(&opened, &layout["kidnap"]["right"], &[1, 2, 3]);
     compare(&opened, &layout["kidnap"]["centered_text"], &[1, 4]);
+    // The execution panel's tag is drawn as every briefing tag is (#355): its lines
+    // as broken, its title clear of its rule reference.
+    assert_briefing_lines_fit(&opened);
     app.capture("kidnap-opened");
+    // Before the roll its result is an ON COMMIT preview (spec #353): the proceeds
+    // the die can take and what rolling before Santiago's Terror reserves.
+    let commits = opened["table"]["briefing"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["line_kind"] == "on-commit-result")
+        .cloned()
+        .unwrap_or_else(|| panic!("no ON COMMIT list: {}", opened["table"]["briefing"]));
+    assert_eq!(commits["label"], "ON COMMIT");
+    assert_eq!(
+        commits["items"][0],
+        "26July takes 1–6 Resources from Government by the die, at least 1"
+    );
+    assert!(
+        commits["items"][1]
+            .as_str()
+            .unwrap()
+            .contains("reserved for its Terror"),
+        "{commits}"
+    );
+    assert_eq!(done(&opened)["items"].as_array().unwrap().len(), 1);
     // Escape closes the tag; its row reopens it.
     let closed = key(&mut app, "Escape", None);
     assert_eq!(closed["table"]["briefing"], Value::Null);
     app.activate("step:kidnap", rev(&closed));
-    assert_eq!(app.observe()["table"]["briefing"]["option"], "kidnap");
-    app.roll();
+    assert_eq!(app.table()["table"]["briefing"]["option"], "kidnap");
+    // The die-presented frame (#74), captured before Continue returns to the steps.
+    // The table as the roll's settle gives it, the die landed (#314).
+    let presented = app.choose("kidnap:roll");
+    assert_eq!(
+        presented["table"]["die"]["landed"], true,
+        "{}",
+        presented["table"]
+    );
+    app.capture("kidnap-die-presented");
+    let rolled = app.activate("kidnap-die:continue", rev(&presented));
 
     // Santiago owed, End Terror pinned and refused: the layout's 16:9 frame (revision
     // 14 of #75's run, revised in #171). The owed Terror stays on End Terror's pill.
-    let rolled = app.observe();
     let die = rolled["observation"]["kidnap"]["die"].as_u64().unwrap();
     assert_eq!(
         words(&rolled, "step:kidnap-pill-label"),
@@ -5367,10 +5710,17 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
         words(&rolled, "step:end-terror-pill-label"),
         "NOT YET · SANTIAGO OWED"
     );
-    assert_eq!(records(&rolled), ["Terror in Oriente · paid 1 Resource"]);
+    assert_eq!(records(&rolled), [oriente]);
+    // Once rolled, Kidnap is a DONE item in the step form: the die and what
+    // Government paid (it had 6, so the die's whole face).
+    let resource = if die == 1 { "Resource" } else { "Resources" };
+    let kidnap =
+        format!("Kidnap in Santiago de Cuba · rolled {die} · Government paid {die} {resource}");
+    assert_eq!(done(&rolled)["items"], json!([oriente, kidnap]));
+    assert_eq!(part(&rolled, "kidnap-record")["line_kind"], "done-result");
     let refusal = app.refuse("end-terror");
     assert!(refusal.contains("Resolve Santiago's Terror"), "{refusal}");
-    let pinned = app.observe();
+    let pinned = app.table();
     assert_eq!(pinned["table"]["briefing"]["option"], "end-terror");
     assert_eq!(pinned["table"]["briefing"]["pinned"], true);
     assert_eq!(
@@ -5397,7 +5747,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     // from its row, which closes the popover. Santiago's popover names what is owed
     // and holds the one button that pays it.
     app.activate("space:santiago", rev(&pinned));
-    let popover = app.observe();
+    let popover = app.table();
     assert_eq!(
         popover["table"]["popover"]["space"], "santiago",
         "{}",
@@ -5418,10 +5768,11 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
         terror["button"],
         "Terror in Santiago de Cuba · pay 1 Resource"
     );
-    let cost = format!("Pay 1 Resource: 26July {die} → {}.", die - 1);
+    let cost = format!("26July Resources {die} → {}", die - 1);
     for fact in [
         cost.as_str(),
-        "Neutral → Passive Opposition: 26July 9 → 10 (margin -6 → -5)",
+        "Santiago de Cuba: Neutral → Passive Opposition",
+        "26July 9 → 10 (margin -6 → -5)",
     ] {
         assert!(
             terror["lines"].to_string().contains(fact),
@@ -5430,12 +5781,12 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     }
     app.capture("popover-wins-santiago-owed");
     app.activate("step:end-terror", rev(&pinned));
-    let reopened = app.observe();
+    let reopened = app.table();
     assert_eq!(reopened["table"]["popover"], Value::Null);
     assert_eq!(reopened["table"]["briefing"]["option"], "end-terror");
     // A click on the map outside the tag closes it.
     app.activate("space:havana", rev(&pinned));
-    let outside = app.observe();
+    let outside = app.table();
     assert_eq!(outside["table"]["briefing"], Value::Null);
     assert_eq!(outside["observation"], pinned["observation"]);
 
@@ -5463,13 +5814,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     assert_eq!(paid["observation"]["owed_terror"], Value::Null);
     assert_eq!(paid["observation"]["resources"][1], die - 1);
     // Each resolved Terror with what it paid, in the order resolved.
-    assert_eq!(
-        records(&paid),
-        [
-            "Terror in Oriente · paid 1 Resource",
-            "Terror in Santiago de Cuba · paid 1 Resource"
-        ]
-    );
+    assert_eq!(records(&paid), [oriente, santiago]);
     assert_eq!(words(&paid, "terror-map-line"), map_line);
     app.capture("both-recorded");
 
@@ -5477,18 +5822,18 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     // action panel.
     let end = app.tag("end-terror", "end-terror-after-kidnap");
     for fact in [
-        "RECORDS: Operation with Special Activity (R 2.3.4)",
+        "Records Operation + Special Activity (R 2.3.4)",
         "EVENT FOR DIRECTORIO",
-        "Ineligible after this card",
+        "26July becomes Ineligible for card 18",
     ] {
         assert!(end.contains(fact), "{fact}: {end}");
     }
     app.choose("end-terror");
-    let ended = app.observe();
+    let ended = app.table();
     assert_eq!(ended["observation"]["finished"], true);
     assert_eq!(words(&ended, "choice-heading"), "Directorio's options");
     app.activate("option:event:unshaded", rev(&ended));
-    let result = tag_text(&app.observe()["table"]["briefing"]);
+    let result = tag_text(&app.table()["table"]["briefing"]);
     assert!(result.contains(&format!("Kidnap rolled {die}")), "{result}");
     app.capture("ended");
     app.quit();
@@ -5522,17 +5867,17 @@ fn native_space_popover_closes_the_briefing_tag() {
         save: root.join("clash.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Clash rule evidence: {}", app.root.display());
     app.launch_size("3840x2160");
     app.choose("terror");
-    let rev = app.observe()["observation"]["revision"].as_u64().unwrap();
-    app.request(json!({"op":"settle"}), true);
+    let rev = app.table()["observation"]["revision"].as_u64().unwrap();
     for _ in 0..2 {
         app.request(json!({"op":"key","revision":rev,"key":"KeyW"}), true);
     }
     app.activate("briefing-ribbon", rev);
-    let tag = app.observe();
+    let tag = app.table();
     assert_eq!(tag["table"]["briefing"]["option"], "terror");
     assert_eq!(tag["table"]["choice"]["ribbon"], true);
     app.capture("clash-tag-open");
@@ -5551,7 +5896,7 @@ fn native_space_popover_closes_the_briefing_tag() {
     );
     let saved = std::fs::read(&app.save).unwrap();
     app.activate("space:santiago", rev);
-    let popover = app.observe();
+    let popover = app.table();
     assert_eq!(popover["table"]["popover"]["pinned"], true);
     assert_eq!(popover["table"]["popover"]["space"], "santiago");
     assert_eq!(popover["table"]["briefing"], Value::Null);
@@ -5561,43 +5906,43 @@ fn native_space_popover_closes_the_briefing_tag() {
     app.capture("clash-popover-closes-tag");
     // Clicking Santiago again closes its popover. The next click reopens it.
     app.activate("space:santiago", rev);
-    assert_eq!(app.observe()["table"]["popover"], Value::Null);
+    assert_eq!(app.table()["table"]["popover"], Value::Null);
     app.activate("space:santiago", rev);
-    assert_eq!(app.observe()["table"]["popover"]["space"], "santiago");
+    assert_eq!(app.table()["table"]["popover"]["space"], "santiago");
 
     // Orchestrator implementation judgement (#58 carry-forward): whichever opened
     // last wins, and the tag closes by Escape or a click on the map outside it.
     // Opening the tag from the ribbon closes the open popover.
     app.activate("briefing-ribbon", rev);
-    let reopened = app.observe();
+    let reopened = app.table();
     assert_eq!(reopened["table"]["choice"]["ribbon"], true);
     assert_eq!(reopened["table"]["popover"], Value::Null);
     app.capture("clash-tag-closes-popover");
     // Escape closes the tag; the targets under it are clickable again.
     app.request(json!({"op":"key","revision":rev,"key":"Escape"}), true);
     app.request(json!({"op":"settle"}), true);
-    let escaped = app.observe();
+    let escaped = app.table();
     assert_eq!(escaped["table"]["choice"]["ribbon"], false);
     assert_eq!(escaped["table"]["briefing"], Value::Null);
     app.activate("space:oriente", rev);
-    assert_eq!(app.observe()["table"]["popover"]["space"], "oriente");
+    assert_eq!(app.table()["table"]["popover"]["space"], "oriente");
     // A click on the map outside the tag closes it too, and changes nothing else.
     app.activate("briefing-ribbon", rev);
-    assert_eq!(app.observe()["table"]["popover"], Value::Null);
+    assert_eq!(app.table()["table"]["popover"], Value::Null);
     app.activate("space:camaguey-city", rev);
-    let outside = app.observe();
+    let outside = app.table();
     assert_eq!(outside["table"]["choice"]["ribbon"], false);
     assert_eq!(outside["table"]["briefing"], Value::Null);
     assert_eq!(outside["table"]["popover"], Value::Null);
     assert_eq!(outside["observation"], popover["observation"]);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
     app.activate("space:oriente", rev);
-    assert_eq!(app.observe()["table"]["popover"]["space"], "oriente");
+    assert_eq!(app.table()["table"]["popover"]["space"], "oriente");
     app.capture("clash-map-click-closed-tag");
     // Escape closes an open space popover as it closes the tag (#75), deciding nothing.
     app.request(json!({"op":"key","revision":rev,"key":"Escape"}), true);
     app.request(json!({"op":"settle"}), true);
-    let escaped = app.observe();
+    let escaped = app.table();
     assert_eq!(escaped["table"]["popover"], Value::Null);
     assert_eq!(escaped["observation"], popover["observation"]);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
@@ -5743,13 +6088,14 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
         save: root.join("removal.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Removal mode evidence: {}", app.root.display());
     app.launch();
     app.choose("terror");
     app.choose("remove");
     // Entering: each own group is marked removable; every other space is dimmed.
-    let mode = app.observe();
+    let mode = app.table();
     assert_removal_map_agrees(&mode);
     assert_eq!(mode["table"]["markers"].as_array().unwrap().len(), 3);
     assert_eq!(mode["table"]["map_targets"], Value::Null);
@@ -5776,7 +6122,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
         &format!("piece:{}", piece("santiago:underground")),
         revision,
     );
-    let santiago = app.observe();
+    let santiago = app.table();
     let card = &santiago["table"]["popover"]["card"];
     assert_eq!(santiago["table"]["popover"]["pinned"], true);
     assert_eq!(card["title"], "26July Guerrilla · Underground");
@@ -5788,30 +6134,33 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     assert_popover_placed(&santiago);
     assert!(assert_inline_emblems(&santiago) > 0);
     assert!(
-        emblems_in(&santiago, "Control: unchanged (Government). Then unavailable: Kidnap, going back to the action choice.")
+        emblems_in(&santiago, "Control: unchanged (Government).")
             .contains(&"Government".to_owned())
     );
     app.capture("santiago-popover");
 
     // A quantity greater than one: the stepper chooses the authority's choice for 2.
     app.activate("popover:quantity:plus", revision);
-    let two = app.observe();
+    let two = app.table();
     assert_eq!(two["table"]["popover"]["card"]["stepper"]["value"], 2);
     assert_eq!(
         two["table"]["popover"]["card"]["rows"][0]["button"],
         "Remove 2 Guerrillas"
     );
-    assert!(popover_text(&two).contains("2 Underground Guerrillas return to Available."));
+    assert!(
+        popover_text(&two)
+            .contains("Santiago de Cuba: 2 Underground 26July Guerrillas return to Available")
+    );
     app.capture("santiago-popover-two");
     // Back to 1, and Cancel closes it with nothing decided.
     app.activate("popover:quantity:minus", revision);
     assert_eq!(
-        app.observe()["table"]["popover"]["card"]["stepper"]["value"],
+        app.table()["table"]["popover"]["card"]["stepper"]["value"],
         1
     );
     let saved = std::fs::read(&app.save).unwrap();
     app.activate("popover:cancel", revision);
-    let cancelled = app.observe();
+    let cancelled = app.table();
     assert_eq!(cancelled["table"]["popover"], Value::Null);
     assert_eq!(cancelled["observation"], mode["observation"]);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
@@ -5820,17 +6169,17 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
         &format!("piece:{}", piece("santiago:underground")),
         revision,
     );
-    assert_eq!(app.observe()["table"]["popover"]["pinned"], true);
+    assert_eq!(app.table()["table"]["popover"]["pinned"], true);
     app.request(json!({"op":"key","revision":revision,"key":"Escape"}), true);
     app.request(json!({"op":"settle"}), true);
-    let escaped = app.observe();
+    let escaped = app.table();
     assert_eq!(escaped["table"]["popover"], Value::Null);
     assert_eq!(escaped["observation"], mode["observation"]);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
 
     // Removing a Santiago Guerrilla: Kidnap becomes unavailable, the mode stays open.
     app.remove("santiago:underground", 1);
-    let one = app.observe();
+    let one = app.table();
     assert_eq!(one["observation"]["removal"], "Selecting");
     assert_eq!(one["observation"]["map_piece_count"], 28);
     assert_eq!(one["table"]["popover"], Value::Null);
@@ -5847,19 +6196,17 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     let revision = resumed["observation"]["revision"].as_u64().unwrap();
     app.point(&format!("piece:{}", piece("sierra-maestra:base")));
     app.activate(&format!("piece:{}", piece("sierra-maestra:base")), revision);
-    let base = app.observe();
+    let base = app.table();
     assert_eq!(base["table"]["popover"]["card"]["title"], "26July Base");
     assert_eq!(base["table"]["popover"]["card"]["stepper"], Value::Null);
     let text = popover_text(&base);
     assert!(
-        text.contains("Control of Sierra Maestra: 26July → none."),
+        text.contains("Sierra Maestra: 26July Control → none"),
         "{text}"
     );
     assert!(text.contains("26July 7 → 6 (margin -8 → -9)"), "{text}");
     app.capture("base-popover");
-    app.activate("popover:commit", revision);
-    app.request(json!({"op":"settle"}), true);
-    let after = app.observe();
+    let after = app.activate("popover:commit", revision);
     assert_eq!(after["observation"]["standings"][1]["score"], 6);
     // Sierra Maestra now holds no 26July piece, so it dims.
     assert_removal_map_agrees(&after);
@@ -5874,7 +6221,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     // Done leaves the mode: the markers go and Terror targeting returns.
     app.request(json!({"op":"settle"}), true);
     app.choose("done-removal");
-    let done = app.observe();
+    let done = app.table();
     assert_eq!(done["observation"]["removal"], Value::Null);
     assert_eq!(done["table"]["removal"], Value::Null);
     assert_eq!(done["table"]["markers"], json!([]));
@@ -5899,13 +6246,13 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     }
     app.roll();
     app.choose("remove");
-    let owed = app.observe();
+    let owed = app.table();
     let revision = owed["observation"]["revision"].as_u64().unwrap();
     app.activate(
         &format!("piece:{}", piece("santiago:underground")),
         revision,
     );
-    let limited = app.observe();
+    let limited = app.table();
     assert_eq!(
         limited["table"]["popover"]["card"]["stepper"],
         json!({"value": 1, "max": 1, "count": 2})
@@ -5919,9 +6266,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
         .collect();
     assert!(!controls.contains(&"popover:quantity:plus"), "{controls:?}");
     app.capture("owed-stack-at-most-one");
-    app.activate("popover:commit", revision);
-    app.request(json!({"op":"settle"}), true);
-    let last = app.observe();
+    let last = app.activate("popover:commit", revision);
     assert_removal_map_agrees(&last);
     let marker = last["table"]["markers"]
         .as_array()
@@ -5945,7 +6290,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
         &format!("piece:{}", piece("santiago:underground")),
         revision,
     );
-    let clicked = app.observe();
+    let clicked = app.table();
     assert_eq!(clicked["observation"], last["observation"]);
     assert_eq!(clicked["table"]["popover"], Value::Null);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
@@ -5957,7 +6302,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     app.choose("terror");
     app.capture("home-before-removal");
     app.choose("remove");
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.capture("registration-home");
     assert_home_base_clearance(&mut app);
     // Pan east and south from Home before zooming. This keeps the Base between
@@ -6027,7 +6372,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
         &format!("piece:{}", piece("santiago:underground")),
         revision,
     );
-    let wide = app.observe();
+    let wide = app.table();
     let [left, _, right, _] = rect_of(&wide["table"]["popover"]["bounds"]);
     let scale = (3840f64 / 1920.).min(2160. / 1280.);
     assert!(
@@ -6161,7 +6506,7 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
     // Hovering each box opens its tag beside the panel, at the layout's offset from
     // that box, without changing the match; pointing away dismisses it.
     let hover_all = |app: &mut Native, state: &str| {
-        let before = app.observe();
+        let before = app.table();
         let tag = &layout["tag"];
         let anchor = scaled(
             &layout["states"]["operation-special-activity"]["images"]["eligibility:operation-special-activity"],
@@ -6204,7 +6549,7 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
         // The tag dismisses like the other hover tags when the pointer leaves.
         let away = app.point("area:propaganda");
         assert!(away["table"]["eligibility"]["tag"].is_null());
-        assert_eq!(app.observe()["table"]["eligibility"]["tag"], Value::Null);
+        assert_eq!(app.table()["table"]["eligibility"]["tag"], Value::Null);
     };
     let crop = |app: &Native, capture: &str, name: &str| {
         let image = image::open(app.root.join(format!("{capture}.png")))
@@ -6224,6 +6569,7 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
             save: root.join(format!("{name}.json")),
             root: root.join(name),
             step: 0,
+            settled: None,
         };
         std::fs::create_dir_all(&app.root).unwrap();
         NativeRun {
@@ -6243,12 +6589,12 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
     crop(&app, "open", "panel-open");
     hover_all(&mut app, "open");
     app.choose("terror");
-    let terror = app.observe();
+    let terror = app.table();
     agree(&terror);
     compare_state(&terror, "open");
     app.capture("during-terror");
     app.choose("end-terror");
-    let only = app.observe();
+    let only = app.table();
     assert_eq!(
         only["observation"]["eligibility"]["m26_box"],
         "OperationOnly"
@@ -6264,7 +6610,7 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
     let mut app = session("pass");
     app.launch_size("3840x2160");
     app.choose("pass");
-    let pass = app.observe();
+    let pass = app.table();
     assert_eq!(pass["observation"]["eligibility"]["first"], "Directorio");
     agree(&pass);
     compare_state(&pass, "pass");
@@ -6298,9 +6644,9 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
         } else {
             app.choose(action);
         }
-        agree(&app.observe());
+        agree(&app.table());
     }
-    let special = app.observe();
+    let special = app.table();
     assert_eq!(
         special["observation"]["eligibility"]["m26_box"],
         "OperationWithSpecialActivity"
@@ -6359,6 +6705,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
         save: root.join("refused-end.json"),
         root: root.clone(),
         step: 0,
+        settled: None,
     };
     eprintln!("Review fix 3 evidence: {}", app.root.display());
     let words = |view: &Value, name: &str| -> String {
@@ -6378,7 +6725,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     app.choose("transfer");
     app.choose("ask:2:1");
     app.choose("wait");
-    let pending = app.observe();
+    let pending = app.table();
     assert_eq!(pending["observation"]["owed_terror"], "santiago");
     let end = pending["observation"]["choices"]
         .as_array()
@@ -6403,7 +6750,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
         refusal.contains(&format!("In this task: {remedy}.")),
         "{refusal}"
     );
-    let refused = app.observe();
+    let refused = app.table();
     assert_eq!(
         refused["observation"]["revision"], revision,
         "nothing submitted"
@@ -6426,17 +6773,17 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     app.choose("reopen");
     app.choose("decline");
     app.choose("terror:santiago");
-    let resolved = app.observe();
+    let resolved = app.table();
     assert_eq!(
         resolved["table"]["notice"],
         "Terror saved in Santiago de Cuba: paid 1 Resource, flipped 1 Underground Guerrilla to Active, placed a Terror marker and shifted Neutral → Passive Opposition."
     );
     app.capture("terror-notice");
     app.choose("end-terror");
-    let ended = app.observe();
+    let ended = app.table();
     assert_eq!(
         ended["table"]["notice"],
-        "Terror ended: Operation with Special Activity recorded. Saved."
+        "Terror ended: Operation + Special Activity recorded. Saved."
     );
     let next = &ended["observation"]["next"];
     assert_eq!(
@@ -6457,36 +6804,111 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     app.capture("ended-special-activity");
     app.quit();
 
-    // A Pass: the authority's recorded Resources and Eligibility.
+    // The ended panels against their frames in the execution layout record (#365).
+    let layout: Value =
+        serde_json::from_str(include_str!("../art/atlas/atlas-execution.layout.json")).unwrap();
+    let ratio = 3840. / layout["frame"][0].as_f64().unwrap();
+    // Each group's edges: left, top, right, bottom.
+    let compare = |view: &Value, group: &Value, edges: &[usize]| {
+        for (name, r) in group.as_object().unwrap() {
+            let r: Vec<f64> = r
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap() * ratio)
+                .collect();
+            let expected = [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+            let native = rect_of(&choice_part(view, name)["bounds"]);
+            for &edge in edges {
+                assert!(
+                    (native[edge] - expected[edge]).abs() <= 2.,
+                    "{name} edge {edge}: native {native:?} differs from layout {expected:?} by more than 2 px"
+                );
+            }
+        }
+    };
+    // A Pass (#365): the authority's recorded Resources, the box and 26July's
+    // Eligibility under DONE; the rest are rule notes.
     let mut app = Native {
         cards: std::env::var_os("CUBA_TEST_CARDS").unwrap().into(),
         socket: socket_dir.path().join("seat-pass.sock"),
         save: root.join("pass.json"),
-        root,
+        root: root.clone(),
         step: 100,
+        settled: None,
     };
     app.launch_size("3840x2160");
     app.choose("pass");
-    let passed = app.observe();
+    let passed = app.table();
     assert_eq!(
         passed["table"]["notice"],
         "26July passed: +1 Resource and stays Eligible. Directorio is 1st Eligible. Saved."
     );
     let change = &passed["observation"]["recorded_resources"][0];
-    assert_eq!(
-        words(&passed, "ended-value:RESULT").lines().next(),
-        Some(format!("26July Resources: {} → {}", change["from"], change["to"]).as_str())
-    );
     assert_eq!(passed["observation"]["eligibility"]["m26_next_card"], true);
     assert_eq!(
-        words(&passed, "ended-value:ELIGIBILITY"),
-        "26July stays Eligible (R 2.3.3)."
+        done_items(&passed),
+        [
+            format!("26July Resources {} → {}", change["from"], change["to"]),
+            "Recorded Pass (R 2.3.3)".to_owned(),
+            "26July stays Eligible for card 18".to_owned(),
+        ]
     );
+    assert_eq!(
+        choice_part(&passed, "box-record")["line_kind"],
+        "done-result"
+    );
+    assert!(!words(&passed, "execution-subtitle").contains("recorded"));
     assert!(
-        words(&passed, "ended-value:NEXT · SHOWN, NOT EXECUTED")
-            .starts_with("Directorio, 1st Eligible, may:")
+        note_words(&passed, "ended-note:next").starts_with("Next: Directorio, 1st Eligible, may:")
     );
+    compare(&passed, &layout["passed"]["images"], &[0, 1, 2, 3]);
+    compare(&passed, &layout["passed"]["text"], &[0, 1]);
     app.capture("ended-pass");
+    app.quit();
+
+    // Terror ended after Oriente's Terror, paid with Syndicate's transfer of 1
+    // (#365).
+    let mut app = Native {
+        cards: std::env::var_os("CUBA_TEST_CARDS").unwrap().into(),
+        socket: socket_dir.path().join("seat-ended.sock"),
+        save: root.join("ended.json"),
+        root,
+        step: 200,
+        settled: None,
+    };
+    app.launch_size("3840x2160");
+    for action in [
+        "terror",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        app.choose(action);
+    }
+    let ended = app.table();
+    assert_eq!(words(&ended, "execution-heading"), "26July · Terror ended");
+    assert_eq!(
+        done_items(&ended),
+        [
+            "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Active Opposition",
+            "Recorded Operation Only (R 2.3.4)",
+            "26July becomes Ineligible for card 18",
+        ]
+    );
+    for note in [
+        "ended-note:eligibility",
+        "ended-note:next",
+        "ended-note:event",
+    ] {
+        note_words(&ended, note);
+    }
+    assert!(note_words(&ended, "ended-note:event").starts_with("No Event for Directorio"));
+    compare(&ended, &layout["ended"]["images"], &[0, 1, 2, 3]);
+    compare(&ended, &layout["ended"]["text"], &[0, 1]);
+    app.capture("ended-operation-only");
     app.quit();
 }
 
@@ -6514,6 +6936,7 @@ fn native_right_drag_orbits_and_the_wheel_zooms_the_table_camera() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Native evidence: {}", app.root.display());
     app.launch();

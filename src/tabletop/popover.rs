@@ -24,11 +24,13 @@
 //! Atlas status components. Wording is presentation; every fact and number is the
 //! authority's own preview, reason or remedy.
 use super::palette::{INK, PAPER, PRIMARY, QUIET, RULE};
+use super::results::{self, LineKind, OnCommit};
 use super::*;
 use crate::{
     Choice, KIDNAP_SPACE, Observation,
     targets::{PieceState, PieceTarget, SpaceState},
 };
+use bevy::text::LetterSpacing;
 use bevy::ui::FlexWrap;
 
 mod casino;
@@ -62,6 +64,30 @@ pub(super) mod frame {
     pub const TOP: f32 = 9.;
     /// The rule's height.
     pub const RULE: f32 = 3.;
+    /// The text column of a 340-wide card, inside its 1 px stroke and its insets, in
+    /// which a line breaks where its next unit would not fit (#362); and a chosen
+    /// row's preview's indent within it.
+    pub const TEXT: f32 = WIDTH - 2. - 2. * INSET;
+    pub const PREVIEW_INDENT: f32 = 18.;
+    /// D · Ruled headings in a row's preview (#362, the frame "A-P8 La Habana
+    /// Construct, ON COMMIT (#362)"): a list's heading in bold small capitals and its
+    /// letter spacing, and the gap from the heading to the list.
+    pub const CAPS_SIZE: f32 = 10.;
+    pub const CAPS_SPACING: f32 = 0.8;
+    pub const LIST_GAP: f32 = 2.;
+    /// The rule at the list's left, in the faction's colour, and the gap between items.
+    pub const LIST_RULE_W: f32 = 2.;
+    pub const ITEM_GAP: f32 = 2.;
+    /// Each item's mark: its left from the list's left, its top below the item's, and
+    /// its size; the item's words start `TEXT_X` from the list's left.
+    pub const MARK_X: f32 = 8.;
+    pub const MARK_TOP: f32 = 1.;
+    pub const MARK: f32 = 13.;
+    pub const TEXT_X: f32 = 26.;
+    /// ON COMMIT's rule repeats one period of its authored dash (`atlas-results.
+    /// vectorcraft`, CHOICE.md): 7 reference pixels, which the 189-pixel export draws.
+    pub const DASH_PERIOD: f32 = 7.;
+    pub const DASH_IMAGE: f32 = 189.;
 }
 
 /// The production plates of `art/atlas/atlas-popover.figcraft` (frame "Production
@@ -109,6 +135,16 @@ pub(super) mod plate {
 /// A named part of the drawn popover, for the seat and the layout comparison.
 #[derive(Component, Clone)]
 pub(super) struct Part(pub String);
+
+/// The text column of `card`, in reference pixels: [`frame::TEXT`], or the narrower
+/// protected tag's.
+fn text_width(card: &Card) -> f32 {
+    if card.kind == CardKind::Protected {
+        frame::TAG_WIDTH - 2. - 2. * frame::INSET
+    } else {
+        frame::TEXT
+    }
+}
 
 /// Draws a plate as the next child of `parent`, over its whole box (and past it by the
 /// plate's outset; a negative one draws it inside). Drawn before the content it lies
@@ -293,16 +329,6 @@ pub(super) enum Mark {
     Done,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub(super) enum Tone {
-    Plain,
-    Strong,
-    Quiet,
-    /// A line at preview size in `ink-secondary`, such as a limit's reason.
-    Secondary,
-}
-
 /// Which popover a card is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -341,8 +367,9 @@ pub(super) struct Row {
     pub chosen: bool,
     pub head: String,
     pub kind: String,
-    /// The chosen row's preview, or a blocked row's reason.
-    pub lines: Vec<(Tone, String)>,
+    /// The chosen row's preview, or a blocked row's reason, each line with its kind
+    /// (spec #353), in D's order.
+    pub lines: Vec<Line>,
     pub remedies: Vec<String>,
     /// Said instead of remedies when nothing in this task can help.
     pub no_remedy: Option<String>,
@@ -447,215 +474,108 @@ fn construct(view: &Observation) -> bool {
     view.executing == Some(Faction::Syndicate)
 }
 
-/// An Assault plan's preview (#169), from the authority: the capacity arithmetic,
-/// the payment, whom the plan can affect, what it removes or closes, the Control and
-/// standings that change, and whether another space could still be paid. Each part is
-/// read by name: the payment from `resources`, the three Assault statements from
-/// `assault`, and the remaining notes, which are quiet.
-fn assault_lines(preview: &crate::Preview) -> Vec<(Tone, String)> {
-    let mut lines = vec![];
-    let assault = preview.assault.as_ref();
-    if let Some(assault) = assault {
-        lines.push((Tone::Plain, assault.arithmetic.clone()));
-    }
-    for r in &preview.resources {
-        lines.push((
-            Tone::Plain,
-            format!(
-                "Pay {}: {} {} → {}.",
-                plural(r.from.saturating_sub(r.to), "Resource"),
-                r.faction.name(),
-                r.from,
-                r.to
-            ),
-        ));
-    }
-    if let Some(assault) = assault {
-        lines.push((Tone::Plain, assault.affects.clone()));
-        lines.push((Tone::Strong, assault.effect.clone()));
-    }
-    let mut outcome: Vec<String> = preview
-        .control
-        .iter()
-        .map(|c| {
-            format!(
-                "Control: {} → {}",
-                c.from.map_or("none", Faction::name),
-                c.to.map_or("none", Faction::name)
-            )
-        })
-        .collect();
-    outcome.extend(preview.standings.iter().map(|s| {
-        format!(
-            "{} {} → {} (margin {} → {})",
-            s.faction.name(),
-            s.score_from,
-            s.score_to,
-            s.margin_from,
-            s.margin_to
-        )
-    }));
-    if !outcome.is_empty() {
-        lines.push((Tone::Strong, format!("{}.", outcome.join("; "))));
-    }
-    lines.extend(preview.notes.iter().map(|note| (Tone::Quiet, note.clone())));
+/// A line of a popover row (spec #353): its kind, which decides its place and style,
+/// and its words. A result's words are the rules authority's item; a rule note's are
+/// its explanation, reason or note.
+pub(super) type Line = (LineKind, String);
+
+fn note(words: impl Into<String>) -> Line {
+    (LineKind::RuleNote, words.into())
+}
+
+/// The authority's ON COMMIT list for an offered commit ([`OnCommit`]): its computed
+/// changes, then what it commits besides them.
+fn on_commit(choice: &Choice) -> impl Iterator<Item = Line> + '_ {
+    OnCommit::of(choice).lines()
+}
+
+/// Puts a row's lines in D's order (spec #353, "Placement"): the instruction, then
+/// the results, DONE before ON COMMIT, then the rule notes, each kind in the order
+/// built.
+fn placed(mut lines: Vec<Line>) -> Vec<Line> {
+    lines.sort_by_key(|(kind, _)| match kind {
+        LineKind::Instruction => 0,
+        LineKind::DoneResult => 1,
+        LineKind::OnCommitResult(_) => 2,
+        LineKind::RuleNote => 3,
+    });
     lines
 }
 
-/// The chosen row's preview: the authority's computed consequences as sentences.
-fn preview_lines(view: &Observation, choice: &Choice) -> Vec<(Tone, String)> {
-    let mut lines = vec![];
+/// An Assault plan's preview (#169), from the authority: what paying for it does, as
+/// the authority's items (the payment, what it removes or closes, and the Control and
+/// standings that change), then its rule notes: the capacity arithmetic, whom the plan
+/// can affect, that a plan removing nothing affects no piece, and whether another space
+/// could still be paid.
+fn assault_lines(choice: &Choice, preview: &crate::Preview) -> Vec<Line> {
+    let mut lines: Vec<Line> = on_commit(choice).collect();
+    if let Some(assault) = &preview.assault {
+        lines.push(note(assault.arithmetic.clone()));
+        lines.push(note(assault.affects.clone()));
+        // The items state what the plan removes or closes; a plan that changes no
+        // piece says so.
+        if preview.removed.is_empty() && preview.flips.is_empty() {
+            lines.push(note(assault.effect.clone()));
+        }
+    }
+    lines.extend(preview.notes.iter().cloned().map(note));
+    placed(lines)
+}
+
+/// The chosen row's preview: the authority's items for the commit, then its rule
+/// notes: a Kidnap's requirement and stakes (opening it rolls nothing), what stays as
+/// shown, what the commit leaves unavailable, and the authority's notes.
+fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
     let Some(preview) = &choice.preview else {
-        lines.push((Tone::Plain, choice.explanation.clone()));
-        return lines;
+        return vec![note(choice.explanation.clone())];
     };
     if assault(view) {
-        return assault_lines(preview);
+        return assault_lines(choice, preview);
     }
-    let placement = !preview.placement_available_forces.is_empty();
-    for change in &preview.placement_available_forces {
-        let piece = crate::game::manifesto::piece_words(&change.piece, true);
-        lines.push((
-            Tone::Plain,
-            format!("{piece} · Available {} → {}", change.from, change.to),
-        ));
-    }
-    let name = |id: &str| {
-        view.spaces
-            .iter()
-            .find(|s| s.id == id)
-            .map_or(id.to_owned(), |s| s.name.clone())
-    };
+    let mut lines: Vec<Line> = on_commit(choice).collect();
     if let Some(stakes) = &preview.kidnap {
         // The requirement, as the authority states it, then the stakes.
         if let Some((requirement, _)) = choice.explanation.split_once(". ") {
-            lines.push((Tone::Plain, format!("{requirement}.")));
+            lines.push(note(format!("{requirement}.")));
         }
-        lines.push((
-            Tone::Strong,
-            format!(
-                "The roll takes {} from {} (has {}); at least {}. R 4.3.3",
-                super::briefing::proceeds(stakes),
-                stakes.target.name(),
-                stakes.government,
-                stakes.minimum
-            ),
-        ));
+        lines.push(note(format!(
+            "The roll takes {} from {} (has {}); at least {}. R 4.3.3",
+            stakes.range(),
+            stakes.target.name(),
+            stakes.government,
+            stakes.minimum
+        )));
     }
-    for r in &preview.resources {
-        if r.faction == Faction::M26 && r.to < r.from {
-            lines.push((
-                Tone::Plain,
-                format!(
-                    "Pay {}: 26July {} → {}.",
-                    plural(r.from - r.to, "Resource"),
-                    r.from,
-                    r.to
-                ),
-            ));
-        } else {
-            lines.push((
-                Tone::Plain,
-                format!("{} Resources {} → {}.", r.faction.name(), r.from, r.to),
-            ));
-        }
-    }
-    // Construct's notes state both Casino counts in the space.
-    for f in preview
-        .flips
-        .iter()
-        .filter(|f| !construct(view) || f.kind != Kind::Casino)
-    {
-        lines.push((
-            Tone::Plain,
-            format!(
-                "Flip {} {:?} {:?} there to {:?}.",
-                f.count, f.from, f.kind, f.to
-            ),
-        ));
-    }
-    for r in &preview.removed {
-        lines.push((
-            Tone::Plain,
-            format!(
-                "{}: {} {} {:?} returns to Available.",
-                name(&r.space),
-                r.count,
-                r.faction.name(),
-                r.kind
-            ),
-        ));
-    }
-    let mut outcome = vec![];
-    if !preview.terror.is_empty() {
-        outcome.push("Place a Terror marker".to_owned());
-    }
-    outcome.extend(preview.support.iter().map(|s| s.label.clone()));
-    outcome.extend(preview.control.iter().map(|c| {
-        format!(
-            "Control of {}: {} → {}",
-            name(&c.space),
-            c.from.map_or("none", Faction::name),
-            c.to.map_or("none", Faction::name)
-        )
-    }));
-    let standings = preview
-        .standings
-        .iter()
-        .map(|s| {
-            format!(
-                "{} {} → {} (margin {} → {})",
-                s.faction.name(),
-                s.score_from,
-                s.score_to,
-                s.margin_from,
-                s.margin_to
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    if !outcome.is_empty() || !standings.is_empty() {
-        let mut sentence = outcome.join("; ");
-        if !standings.is_empty() {
-            if !sentence.is_empty() {
-                sentence.push_str(": ");
-            }
-            sentence.push_str(&standings);
-        }
-        sentence.push('.');
-        lines.push((Tone::Strong, sentence));
-    }
-    if placement {
+    if !preview.placement_available_forces.is_empty() {
         let steady = match (preview.control.is_empty(), preview.standings.is_empty()) {
             (true, true) => Some("Control and standings stay as shown."),
             (true, false) => Some("Control stays as shown."),
             (false, true) => Some("Standings stay as shown."),
             (false, false) => None,
         };
-        if let Some(steady) = steady {
-            lines.push((Tone::Plain, steady.into()));
-        }
+        lines.extend(steady.map(note));
     }
     for u in &preview.unavailable {
-        lines.push((Tone::Plain, format!("Then unavailable: {}.", u.label)));
+        lines.push(note(format!("Then unavailable: {}.", u.label)));
     }
     let terror = choice.action().starts_with("terror:");
-    for note in &preview.notes {
+    for words in &preview.notes {
         // The procedure and Kidnap's rule are already stated above.
-        if (terror && note.starts_with("R 3.3.4:")) || note.starts_with("R 4.3.3:") {
+        if (terror && words.starts_with("R 3.3.4:")) || words.starts_with("R 4.3.3:") {
             continue;
         }
-        let tone = if placement || note.contains("card 17's Event") {
-            Tone::Quiet
-        } else {
-            Tone::Plain
-        };
-        lines.push((tone, note.clone()));
+        lines.push(note(words.clone()));
     }
     if terror {
-        lines.push((Tone::Quiet, "R 3.3.4".into()));
+        lines.push(note("R 3.3.4"));
     }
-    lines
+    placed(lines)
+}
+
+/// The Twelve popover's selection that draws `choice`'s row, for tests.
+#[cfg(test)]
+pub(super) fn twelve_selected(view: &Observation, choice: &Choice) -> Option<String> {
+    the_twelve::selected_for(view, choice)
 }
 
 /// What a space's popover shows, or `None` when no action is offered there.
@@ -785,7 +705,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             chosen: false,
             head: head.replace(" · from Government", ""),
             kind: "not yet".into(),
-            lines: vec![(Tone::Plain, reason(&choice.explanation))],
+            lines: vec![note(reason(&choice.explanation))],
             remedies: choice.remedies.clone(),
             no_remedy: None,
             button: None,
@@ -817,7 +737,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 "unavailable"
             }
             .into(),
-            lines: vec![(Tone::Plain, reason(&choice.explanation))],
+            lines: vec![note(reason(&choice.explanation))],
             remedies: vec![],
             no_remedy: (!done).then(|| NO_REMEDY.into()),
             button: None,
@@ -837,16 +757,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             chosen: false,
             head: format!("Kidnap · rolled {}", kidnap.die),
             kind: "done".into(),
-            lines: vec![(
-                Tone::Plain,
-                format!(
-                    "Government {} → {} · 26July {} → {}. The result stays.",
-                    kidnap.government_before,
-                    kidnap.government_after(),
-                    kidnap.m26_before,
-                    kidnap.m26_after()
-                ),
-            )],
+            // What the roll did, as the authority's one Kidnap item (shared with the
+            // execution panel's DONE list, #361), and that it stays.
+            lines: vec![
+                (LineKind::DoneResult, kidnap.done(&place.name).text),
+                note("The result stays."),
+            ],
             remedies: vec![],
             no_remedy: None,
             button: None,
@@ -1008,12 +924,13 @@ pub(super) fn pieces_focusable(
     stops
 }
 
-/// A removal's consequences as the layout words them: what returns, Control and what
-/// the Operation still offers, the standings, then the rule's notes.
-fn removal_lines(view: &Observation, choice: &Choice) -> Vec<(Tone, String)> {
-    let mut lines = vec![];
+/// A removal's consequences: the authority's items for the return (what returns, any
+/// change of Control, each standing and where a holder's Cash goes), then its rule
+/// notes: Control or standings that stay, what the Operation still offers, the rule's
+/// notes and the Construct options after Done.
+fn removal_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
     let Some(preview) = &choice.preview else {
-        return vec![(Tone::Plain, choice.explanation.clone())];
+        return vec![note(choice.explanation.clone())];
     };
     let name = |id: &str| {
         view.spaces
@@ -1021,106 +938,49 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<(Tone, String)> {
             .find(|s| s.id == id)
             .map_or(id.to_owned(), |s| s.name.clone())
     };
-    let mut base = false;
-    for r in &preview.removed {
-        base |= r.kind == crate::Kind::Base;
-        let what = match (r.kind, r.count) {
-            (crate::Kind::Base, 1) => "The Base".to_owned(),
-            (crate::Kind::Base, n) => format!("{n} Bases"),
-            (crate::Kind::Troops, 1) => "1 Troop".into(),
-            (crate::Kind::Troops, n) => format!("{n} Troops"),
-            (crate::Kind::Police, 1) => "1 Police cube".into(),
-            (crate::Kind::Police, n) => format!("{n} Police cubes"),
-            (_, n) => format!(
-                "{n} {:?} Guerrilla{}",
-                r.state,
-                if n == 1 { "" } else { "s" }
-            ),
-        };
-        lines.push((
-            Tone::Plain,
-            format!(
-                "{what} {} to Available.",
-                if r.count == 1 { "returns" } else { "return" }
-            ),
-        ));
-    }
+    let mut lines: Vec<Line> = on_commit(choice).collect();
     let space = choice.removal().map(|(s, ..)| s).unwrap_or_default();
-    let control = match preview.control.first() {
-        Some(c) => format!(
-            "Control of {}: {} → {}.",
-            name(&c.space),
-            c.from.map_or("none", Faction::name),
-            c.to.map_or("none", Faction::name)
-        ),
-        None => format!(
+    if preview.control.is_empty() {
+        lines.push(note(format!(
             "Control: unchanged ({}).",
             view.spaces
                 .iter()
                 .find(|s| s.id == space)
                 .and_then(crate::Space::control)
                 .map_or("none", Faction::name)
-        ),
-    };
-    let control_line = if view.current_card >= 18 {
-        control
-    } else if preview.unavailable.is_empty() {
-        format!("{control} Terror and Kidnap: unchanged.")
-    } else {
-        // Named as a player reads them, not by their panel labels.
-        let lost: Vec<String> = preview
-            .unavailable
-            .iter()
-            .map(|u| match u.choice.as_str() {
-                "kidnap" => "Kidnap".to_owned(),
-                "back-to-choice" => "going back to the action choice".to_owned(),
-                choice => choice
-                    .strip_prefix("terror:")
-                    .map_or_else(|| u.label.clone(), |at| format!("Terror in {}", name(at))),
-            })
-            .collect();
-        format!("{control} Then unavailable: {}.", lost.join(", "))
-    };
-    lines.push((Tone::Strong, control_line));
-    if preview.standings.is_empty() {
-        lines.push((Tone::Plain, "Standings: unchanged.".into()));
+        )));
     }
-    for s in &preview.standings {
-        lines.push((
-            Tone::Strong,
-            format!(
-                "{} {} → {} (margin {} → {}){}",
-                s.faction.name(),
-                s.score_from,
-                s.score_to,
-                s.margin_from,
-                s.margin_to,
-                if base && s.faction == Faction::M26 {
-                    ": its Bases count toward its score."
-                } else {
-                    "."
-                }
-            ),
-        ));
-    }
-    for note in &preview.notes {
-        let tone = if note.starts_with("R 1.4.1") {
-            Tone::Quiet
+    if view.current_card < 18 {
+        if preview.unavailable.is_empty() {
+            lines.push(note("Terror and Kidnap: unchanged."));
         } else {
-            Tone::Plain
-        };
-        lines.push((tone, note.clone()));
-    }
-    if let Some(change) = &preview.management {
-        lines.extend(
-            change
-                .construct_options
+            // Named as a player reads them, not by their panel labels.
+            let lost: Vec<String> = preview
+                .unavailable
                 .iter()
-                .cloned()
-                .map(|note| (Tone::Plain, note)),
-        );
+                .map(|u| match u.choice.as_str() {
+                    "kidnap" => "Kidnap".to_owned(),
+                    "back-to-choice" => "going back to the action choice".to_owned(),
+                    choice => choice
+                        .strip_prefix("terror:")
+                        .map_or_else(|| u.label.clone(), |at| format!("Terror in {}", name(at))),
+                })
+                .collect();
+            lines.push(note(format!("Then unavailable: {}.", lost.join(", "))));
+        }
     }
-    lines
+    if preview.standings.is_empty() {
+        lines.push(note("Standings: unchanged."));
+    }
+    let base = preview.removed.iter().any(|r| r.kind == crate::Kind::Base);
+    if base && preview.standings.iter().any(|s| s.faction == Faction::M26) {
+        lines.push(note("26July's Bases count toward its score."));
+    }
+    lines.extend(preview.notes.iter().cloned().map(note));
+    if let Some(change) = &preview.management {
+        lines.extend(change.construct_options.iter().cloned().map(note));
+    }
+    placed(lines)
 }
 
 /// The piece popover for the executing faction's group, or its protected tag. Every
@@ -1162,8 +1022,8 @@ pub(super) fn piece_content(
             .map_or((refused.explanation.clone(), None), |(r, t)| {
                 (format!("{r}."), Some(t.to_owned()))
             });
-        let mut lines = vec![(Tone::Plain, reason)];
-        lines.extend(then.map(|t| (Tone::Secondary, t)));
+        let mut lines = vec![note(reason)];
+        lines.extend(then.map(note));
         return Some(Card {
             kind: CardKind::Protected,
             rally: None,
@@ -1223,9 +1083,11 @@ pub(super) fn piece_content(
     if target.removable < target.count
         && let Some(limit) = choice(target.removable + 1)
     {
-        lines.push((Tone::Secondary, limit.explanation.clone()));
+        lines.push(note(limit.explanation.clone()));
     }
     lines.extend(removal_lines(view, removal));
+    // A limit's reason is a rule note: it follows the results.
+    let lines = placed(lines);
     let title = if target.kind == crate::Kind::Guerrilla {
         format!("{} Guerrilla · {:?}", executor.name(), target.state)
     } else {
@@ -1359,9 +1221,9 @@ pub(super) struct Ink<'a> {
     pub art: &'a Art,
 }
 
-/// Spawns a line of popover text in the card's flow. Faction names become #60's inline
-/// emblems by `naming` (story 60), except 26July on a red button; the words keep every
-/// name for the seat (`emblems::Plain`).
+/// Spawns a line of popover text in the card's flow, drawn whole on one line. Faction
+/// names become #60's inline emblems by `naming` (story 60), except 26July on a red
+/// button; the words keep every name for the seat (`emblems::Plain`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn words(
     commands: &mut Commands,
@@ -1375,12 +1237,84 @@ pub(super) fn words(
     color: Color,
     grow: bool,
 ) -> Entity {
+    words_in(
+        commands, ink, parent, text, naming, red, font, size, color, grow, None,
+    )
+}
+
+/// As [`words`], broken into lines where the next unit would not fit `width` (in the
+/// units of `size`), measured in the face and size it is drawn in with each inline
+/// emblem at its drawn width, and drawn as broken (`TextLayout::no_wrap`), as the
+/// panels' lines are (#356, #362). A citation stays whole and a last line keeps two
+/// words where they fit (`lettering::Column`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn words_in(
+    commands: &mut Commands,
+    ink: &Ink,
+    parent: Entity,
+    text: &str,
+    naming: Naming,
+    red: bool,
+    font: &Handle<Font>,
+    size: f32,
+    color: Color,
+    grow: bool,
+    width: Option<f32>,
+) -> Entity {
+    words_after(
+        commands,
+        ink,
+        parent,
+        text,
+        (naming, &[false; 4]),
+        red,
+        font,
+        size,
+        color,
+        grow,
+        width,
+    )
+}
+
+/// As [`words_in`], for one of several texts read together: `before` holds the
+/// factions mentioned in the earlier ones, for [`Naming::FirstMention`] (#60).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn words_after(
+    commands: &mut Commands,
+    ink: &Ink,
+    parent: Entity,
+    text: &str,
+    (naming, before): (Naming, &[bool; 4]),
+    red: bool,
+    font: &Handle<Font>,
+    size: f32,
+    color: Color,
+    grow: bool,
+    width: Option<f32>,
+) -> Entity {
+    let face = if *font == ink.art.italic {
+        super::lettering::Face::Italic
+    } else if *font == ink.art.font {
+        super::lettering::Face::Regular
+    } else {
+        super::lettering::Face::Bold
+    };
+    let drawn = match width {
+        Some(width) => super::lettering::Column {
+            size,
+            width,
+            naming,
+        }
+        .lines_in(face, text, before)
+        .join("\n"),
+        None => text.to_owned(),
+    };
     let font = TextFont {
         font: font.clone().into(),
         font_size: size.into(),
         ..default()
     };
-    let segments = emblems::segments(text, naming, red);
+    let segments = emblems::segments_after(&drawn, naming, red, &mut before.clone());
     let (first, rest) = match segments.split_first() {
         Some((emblems::Segment::Words(words), rest)) => (words.clone(), rest),
         _ => (String::new(), &segments[..]),
@@ -1391,6 +1325,7 @@ pub(super) fn words(
             emblems::Plain(text.into()),
             font.clone(),
             TextColor(color),
+            TextLayout::no_wrap(),
             Node {
                 flex_grow: if grow { 1. } else { 0. },
                 flex_shrink: if grow { 1. } else { 0. },
@@ -1537,9 +1472,7 @@ fn spawn(
                 width: px(width * s),
                 height: match card.kind {
                     CardKind::PaidRally => px(paid_rally::HEIGHT * s),
-                    CardKind::TheTwelve => {
-                        px(the_twelve::height(card, the_twelve::Faces::of(art)) * s)
-                    }
+                    CardKind::TheTwelve => px(the_twelve::height(card) * s),
                     _ if casino => px(casino::height(card) * s),
                     _ => Val::Auto,
                 },
@@ -1609,7 +1542,7 @@ fn spawn(
         ))
         .id();
     // A title introduces its subject, so it keeps faction names (#60).
-    words(
+    words_in(
         commands,
         &ink,
         header,
@@ -1620,8 +1553,9 @@ fn spawn(
         15. * s,
         INK,
         false,
+        Some(text_width(card) * s),
     );
-    words(
+    words_in(
         commands,
         &ink,
         header,
@@ -1632,6 +1566,7 @@ fn spawn(
         11. * s,
         QUIET,
         false,
+        Some(text_width(card) * s),
     );
     match card.kind {
         CardKind::Space => space_rows(commands, &ink, body, card, bold, s),
@@ -1654,7 +1589,7 @@ fn spawn(
             ChildOf(body),
         ))
         .id();
-    words(
+    words_in(
         commands,
         &ink,
         footer,
@@ -1665,39 +1600,242 @@ fn spawn(
         11. * s,
         QUIET,
         false,
+        Some(text_width(card) * s),
     );
 }
 
-/// The preview or reason lines of a row, in the layout's tones.
+/// The lines of a row in D · Ruled headings (spec #353): an instruction in ink; each
+/// run of results as a list under its small-capital heading, beside a rule in
+/// `faction`'s colour (solid for DONE, the faction's authored dash for ON COMMIT), each
+/// item in ink after its mark, which only an item's first line carries; then the rule
+/// notes in grey Lato Italic. With `named`, the parts are named for the seat and the
+/// layout comparison (the chosen row's preview, or a piece popover's).
+#[allow(clippy::too_many_arguments)]
 fn lines(
     commands: &mut Commands,
     ink: &Ink,
     parent: Entity,
-    lines: &[(Tone, String)],
-    done: bool,
+    lines: &[Line],
+    faction: Faction,
+    named: bool,
     bold: &Handle<Font>,
-    s: f32,
+    (width, s): (f32, f32),
 ) {
     let regular = ink.art.font.clone();
-    for (tone, line) in lines {
-        let (font, size, color) = match tone {
-            Tone::Plain => (&regular, frame::LINE_SIZE, if done { QUIET } else { INK }),
-            Tone::Strong => (bold, frame::LINE_SIZE, INK),
-            Tone::Quiet => (&regular, frame::NOTE_SIZE, QUIET),
-            Tone::Secondary => (&regular, frame::LINE_SIZE, QUIET),
-        };
-        words(
+    let mut notes = 0;
+    // The row's lists are read together: a faction's first mention in them keeps its
+    // name, later ones are emblems (#60).
+    let mut seen = [false; 4];
+    let mut i = 0;
+    while i < lines.len() {
+        let (kind, words_of) = &lines[i];
+        if kind.heading().is_some() {
+            let items: Vec<String> = lines[i..]
+                .iter()
+                .take_while(|(k, _)| k == kind)
+                .map(|(_, w)| w.clone())
+                .collect();
+            i += items.len();
+            list(
+                commands,
+                ink,
+                parent,
+                (*kind, &items, &mut seen),
+                faction,
+                named,
+                bold,
+                (width, s),
+            );
+            continue;
+        }
+        i += 1;
+        let note = *kind == LineKind::RuleNote;
+        let line = words_in(
             commands,
             ink,
             parent,
-            line,
+            words_of,
             Naming::Emblems,
             false,
-            font,
-            size * s,
-            color,
+            if note { &ink.art.italic } else { &regular },
+            if note {
+                frame::NOTE_SIZE
+            } else {
+                frame::LINE_SIZE
+            } * s,
+            if note { QUIET } else { INK },
             false,
+            Some(width * s),
         );
+        commands.entity(line).insert(*kind);
+        if named && note {
+            commands
+                .entity(line)
+                .insert(Part(format!("popover-note:{notes}")));
+            notes += 1;
+        }
+    }
+}
+
+/// A result list of D · Ruled headings in a popover row ([`lines`]). Its heading carries
+/// the list for the seat ([`results::Listed`]), with the items as the authority words
+/// them.
+#[allow(clippy::too_many_arguments)]
+fn list(
+    commands: &mut Commands,
+    ink: &Ink,
+    parent: Entity,
+    (kind, items, seen): (LineKind, &[String], &mut [bool; 4]),
+    faction: Faction,
+    named: bool,
+    bold: &Handle<Font>,
+    (width, s): (f32, f32),
+) {
+    let (Some(heading), Some(slug), Some(mark)) = (kind.heading(), kind.slug(), kind.mark()) else {
+        return;
+    };
+    let block = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(frame::LIST_GAP * s),
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ))
+        .id();
+    let name = |part: &str| named.then(|| Part(part.to_owned()));
+    let label = commands
+        .spawn((
+            Text::new(heading),
+            TextFont {
+                font: bold.clone().into(),
+                font_size: (frame::CAPS_SIZE * s).into(),
+                ..default()
+            },
+            LetterSpacing::Px(frame::CAPS_SPACING * s),
+            TextColor(QUIET),
+            results::Listed {
+                part: format!("popover-results-label:{slug}"),
+                kind,
+                items: items.to_vec(),
+            },
+            Pickable::IGNORE,
+            ChildOf(block),
+        ))
+        .id();
+    if let Some(part) = name(&format!("popover-results-label:{slug}")) {
+        commands.entity(label).insert(part);
+    }
+    let body = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Row,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(block),
+        ))
+        .id();
+    let rule = commands
+        .spawn((
+            Node {
+                width: px(frame::LIST_RULE_W * s),
+                flex_shrink: 0.,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(body),
+        ))
+        .id();
+    match kind.dash(faction) {
+        Some(dash) => {
+            commands
+                .entity(rule)
+                .insert(ImageNode::new(ink.art.images[&dash].clone()).with_mode(
+                    NodeImageMode::Tiled {
+                        tile_x: false,
+                        tile_y: true,
+                        // Bevy repeats a tile of the image's pixel height × this value: one
+                        // period of the dash at this window's scale.
+                        stretch_value: frame::DASH_PERIOD * s / frame::DASH_IMAGE,
+                    },
+                ));
+        }
+        None => {
+            commands
+                .entity(rule)
+                .insert(BackgroundColor(super::victory::color(faction)));
+        }
+    }
+    if let Some(part) = name(&format!("popover-results-rule:{slug}")) {
+        commands.entity(rule).insert(part);
+    }
+    let column = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.,
+                flex_shrink: 1.,
+                row_gap: px(frame::ITEM_GAP * s),
+                padding: UiRect::left(px((frame::MARK_X - frame::LIST_RULE_W) * s)),
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(body),
+        ))
+        .id();
+    for (n, item) in items.iter().enumerate() {
+        let row = commands
+            .spawn((
+                Node {
+                    flex_direction: FlexDirection::Row,
+                    column_gap: px((frame::TEXT_X - frame::MARK_X - frame::MARK) * s),
+                    align_items: AlignItems::FlexStart,
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(column),
+            ))
+            .id();
+        let image = commands
+            .spawn((
+                ImageNode::new(ink.art.images[mark].clone()),
+                Node {
+                    width: px(frame::MARK * s),
+                    height: px(frame::MARK * s),
+                    margin: UiRect::top(px(frame::MARK_TOP * s)),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(row),
+            ))
+            .id();
+        let line = words_after(
+            commands,
+            ink,
+            row,
+            item,
+            (Naming::FirstMention, seen),
+            false,
+            &ink.art.font,
+            frame::LINE_SIZE * s,
+            INK,
+            true,
+            Some((width - frame::TEXT_X) * s),
+        );
+        emblems::segments_after(item, Naming::FirstMention, false, seen);
+        commands.entity(line).insert(kind);
+        if named {
+            commands
+                .entity(image)
+                .insert(Part(format!("popover-results-mark:{slug}:{n}")));
+            commands
+                .entity(line)
+                .insert(Part(format!("popover-result:{slug}:{n}")));
+        }
     }
 }
 
@@ -1830,7 +1968,10 @@ fn space_rows(
             .id();
         mark(commands, ink.art, head, row.mark, s);
         let quiet_head = matches!(row.mark, Mark::Unavailable | Mark::Done);
-        words(
+        // The action grows beside its mark and its kind; it breaks in the room they
+        // leave.
+        let kind = super::lettering::width(&row.kind, 11., Naming::Emblems, &[false; 4]);
+        words_in(
             commands,
             ink,
             head,
@@ -1841,6 +1982,7 @@ fn space_rows(
             13. * s,
             if quiet_head { QUIET } else { INK },
             true,
+            Some((frame::TEXT - 10. - 8. - 8. - kind) * s),
         );
         words(
             commands,
@@ -1864,7 +2006,7 @@ fn space_rows(
                     Node {
                         flex_direction: FlexDirection::Column,
                         row_gap: px(4. * s),
-                        padding: UiRect::left(px(18. * s)),
+                        padding: UiRect::left(px(frame::PREVIEW_INDENT * s)),
                         ..default()
                     },
                     Pickable::IGNORE,
@@ -1874,14 +2016,20 @@ fn space_rows(
         } else {
             node
         };
+        let width = if row.chosen {
+            frame::TEXT - frame::PREVIEW_INDENT
+        } else {
+            frame::TEXT
+        };
         lines(
             commands,
             ink,
             parent,
             &row.lines,
-            row.mark == Mark::Done,
+            row.owner,
+            row.chosen || row.mark == Mark::Done,
             bold,
-            s,
+            (width, s),
         );
         if !row.remedies.is_empty() || row.no_remedy.is_some() {
             let remedies = commands
@@ -1899,7 +2047,7 @@ fn space_rows(
                 ))
                 .id();
             let lead = row.no_remedy.as_deref().unwrap_or("In this task:");
-            words(
+            words_in(
                 commands,
                 ink,
                 remedies,
@@ -1910,6 +2058,7 @@ fn space_rows(
                 11. * s,
                 QUIET,
                 false,
+                Some(frame::TEXT * s),
             );
             for remedy in &row.remedies {
                 let chip = commands
@@ -2153,7 +2302,16 @@ fn piece_body(
             ChildOf(node),
         ))
         .id();
-    lines(commands, ink, preview, &row.lines, false, bold, s);
+    lines(
+        commands,
+        ink,
+        preview,
+        &row.lines,
+        row.owner,
+        true,
+        bold,
+        (text_width(card), s),
+    );
     let (Some(label), Some(choice)) = (&row.button, &row.choice) else {
         return;
     };
@@ -2344,7 +2502,7 @@ pub(super) fn draw(
         space.and_then(|space| {
             content(view, &space, popover.selected.as_deref()).map(|card| {
                 let s = if card.twelve.is_some() {
-                    the_twelve::fit(&card, the_twelve::Faces::of(&art), s, room)
+                    the_twelve::fit(&card, s, room)
                 } else {
                     s
                 };
@@ -2500,17 +2658,38 @@ pub(super) fn observe(world: &mut World) -> Option<serde_json::Value> {
         _ => None,
     };
     // The named parts, for the comparison with `atlas-popover.layout.json`, with the
-    // text a part draws, its lines as drawn.
-    let mut parts: Vec<(String, [f32; 4], Option<String>)> = world
-        .query::<(&Part, &ComputedNode, &UiGlobalTransform, Option<&Text>)>()
+    // text a part draws: the words a line drawn by `words` stands for, or the text a
+    // node draws, its lines as drawn.
+    // A line's kind (spec #353) is reported as `line_kind`, beside the row's `kind`.
+    type Drawn = (String, [f32; 4], Option<String>, Option<LineKind>);
+    let mut parts: Vec<Drawn> = world
+        .query::<(
+            &Part,
+            &ComputedNode,
+            &UiGlobalTransform,
+            Option<&Text>,
+            Option<&emblems::Plain>,
+            Option<&LineKind>,
+        )>()
         .iter(world)
-        .map(|(part, node, at, text)| (part.0.clone(), bounds(node, at), text.map(|t| t.0.clone())))
+        .map(|(part, node, at, text, plain, kind)| {
+            // A line drawn by `words` reports all its words, those beside its inline
+            // emblems included.
+            let text = plain
+                .map(|p| p.0.clone())
+                .or_else(|| text.map(|t| t.0.clone()));
+            (part.0.clone(), bounds(node, at), text, kind.copied())
+        })
         .collect();
     parts.sort_by(|a, b| a.0.cmp(&b.0).then(a.1[1].total_cmp(&b.1[1])));
     let parts: Vec<_> = parts
         .into_iter()
-        .map(|(part, bounds, text)| {
-            serde_json::json!({"part": part, "bounds": bounds, "text": text})
+        .map(|(part, bounds, text, kind)| {
+            let mut part = serde_json::json!({"part": part, "bounds": bounds, "text": text});
+            if let Some(kind) = kind {
+                part["line_kind"] = serde_json::json!(kind);
+            }
+            part
         })
         .collect();
     Some(serde_json::json!({
@@ -2605,6 +2784,45 @@ mod tests {
             .join(" ")
     }
 
+    /// The lines of `kind`, in order.
+    fn of(row: &Row, kind: LineKind) -> Vec<&str> {
+        row.lines
+            .iter()
+            .filter(|(k, _)| *k == kind)
+            .map(|(_, l)| l.as_str())
+            .collect()
+    }
+
+    /// Spec #353's checks on a row's lines: results before rule notes, DONE before ON
+    /// COMMIT, one effect per ON COMMIT item (no "·"-joined effects; a DONE item may be
+    /// one step's result, corrections item 12) and no doubled stop.
+    fn assert_placed(row: &Row) {
+        let rank = |k: &LineKind| match k {
+            LineKind::Instruction => 0,
+            LineKind::DoneResult => 1,
+            LineKind::OnCommitResult(_) => 2,
+            LineKind::RuleNote => 3,
+        };
+        assert!(
+            row.lines.windows(2).all(|w| rank(&w[0].0) <= rank(&w[1].0)),
+            "{:?}",
+            row.lines
+        );
+        for (kind, words) in &row.lines {
+            assert!(!words.contains(".."), "{words}");
+            if *kind == LineKind::ON_COMMIT {
+                assert!(!words.contains(" · "), "{words}");
+            }
+            if matches!(kind, LineKind::DoneResult | LineKind::OnCommitResult(_)) {
+                assert!(!words.ends_with('.'), "{words}");
+                assert!(
+                    words.starts_with(char::is_uppercase) || words.starts_with(char::is_numeric),
+                    "{words}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn santiago_at_0_resources_previews_opening_kidnap_and_states_terror_s_remedies() {
         let card = card(&crate::terror_chosen(Game::opening()), "santiago", None);
@@ -2617,7 +2835,11 @@ mod tests {
             kidnap.button.as_deref(),
             Some("Open Kidnap · nothing rolled yet")
         );
-        let lines = text(kidnap);
+        // Opening Kidnap rolls nothing, so it changes no game state: its stakes and
+        // requirement are rule notes, with no ON COMMIT list (spec #353).
+        assert_placed(kidnap);
+        assert!(of(kidnap, LineKind::ON_COMMIT).is_empty());
+        let lines = of(kidnap, LineKind::RuleNote).join(" ");
         for fact in [
             "2 Underground Guerrillas vs 1 Police; must outnumber.",
             "The roll takes 1–6 Resources from Government (has 6); at least 1. R 4.3.3",
@@ -2650,17 +2872,25 @@ mod tests {
         assert_eq!(first.rows[0].head, "Terror");
         let terror = card(&game, "santiago", Some("terror:santiago"));
         let row = terror.rows.iter().find(|r| r.chosen).unwrap();
-        let lines = text(row);
         // Handoff arithmetic: 26July 1 → 0; Santiago Neutral → Passive Opposition,
-        // Pop 1, so 26July 7 → 8 and margin −8 → −7.
-        for fact in [
-            "Pay 1 Resource: 26July 1 → 0.",
-            "Flip 1 Underground Guerrilla there to Active.",
-            "Place a Terror marker; Neutral → Passive Opposition: 26July 7 → 8 (margin -8 → -7).",
-            "R 3.3.4",
-        ] {
-            assert!(lines.contains(fact), "{fact}: {lines}");
-        }
+        // Pop 1, so 26July 7 → 8 and margin −8 → −7. One effect per item, then the
+        // rule reference.
+        assert_placed(row);
+        assert_eq!(
+            of(row, LineKind::ON_COMMIT),
+            [
+                "26July Resources 1 → 0",
+                "Santiago de Cuba: 1 26July Guerrilla Underground → Active",
+                "Santiago de Cuba: Terror marker placed",
+                "Santiago de Cuba: Neutral → Passive Opposition",
+                "26July 7 → 8 (margin -8 → -7)",
+            ]
+        );
+        // Paying the last Resource leaves Oriente's Terror unpaid.
+        assert_eq!(
+            of(row, LineKind::RuleNote),
+            ["Then unavailable: Terror · Oriente.", "R 3.3.4"]
+        );
         assert_eq!(
             row.button.as_deref(),
             Some("Terror in Santiago de Cuba · pay 1 Resource")
@@ -2707,14 +2937,13 @@ mod tests {
         let history = card.rows.last().unwrap();
         assert_eq!(history.mark, Mark::Done);
         assert_eq!(history.head, format!("Kidnap · rolled {}", kidnap.die));
+        assert_placed(history);
+        // The shared builder's one DONE item, as the execution panel lists it (#361).
         assert_eq!(
-            text(history),
-            format!(
-                "Government 6 → {} · 26July 0 → {}. The result stays.",
-                6 - kidnap.proceeds,
-                kidnap.proceeds
-            )
+            of(history, LineKind::DoneResult),
+            [kidnap.done("Santiago de Cuba").text]
         );
+        assert_eq!(of(history, LineKind::RuleNote), ["The result stays."]);
     }
 
     fn piece(game: &Game, key: &str, quantity: u8) -> Card {
@@ -2755,15 +2984,19 @@ mod tests {
             Some("2:remove:santiago:underground:1")
         );
         assert_eq!(row.button.as_deref(), Some("Remove 1 Guerrilla"));
-        let lines = text(row);
+        assert_placed(row);
+        assert_eq!(
+            of(row, LineKind::ON_COMMIT),
+            ["Santiago de Cuba: 1 Underground 26July Guerrilla returns to Available"]
+        );
+        let notes = of(row, LineKind::RuleNote).join(" ");
         for fact in [
-            "1 Underground Guerrilla returns to Available.",
             "Control: unchanged (Government).",
             "Then unavailable: Kidnap, going back to the action choice.",
             "Standings: unchanged.",
             "R 1.4.1",
         ] {
-            assert!(lines.contains(fact), "{fact}: {lines}");
+            assert!(notes.contains(fact), "{fact}: {notes}");
         }
         assert!(one.cancel);
         assert_eq!(one.footer, PIECE_FOOTER);
@@ -2773,7 +3006,10 @@ mod tests {
             Some("2:remove:santiago:underground:2")
         );
         assert_eq!(two.rows[0].button.as_deref(), Some("Remove 2 Guerrillas"));
-        assert!(text(&two.rows[0]).contains("2 Underground Guerrillas return to Available."));
+        assert_eq!(
+            of(&two.rows[0], LineKind::ON_COMMIT),
+            ["Santiago de Cuba: 2 Underground 26July Guerrillas return to Available"]
+        );
         // A quantity past the bound shows the most allowed.
         assert_eq!(piece(&game, "santiago:underground", 9), two);
     }
@@ -2787,12 +3023,11 @@ mod tests {
         choose(&mut game, "remove");
         let card = piece(&game, "santiago:underground", 2);
         assert_eq!(card.stepper.map(|s| (s.value, s.max)), Some((1, 1)));
+        // The limit's reason is a rule note, after the return's items.
+        assert_placed(&card.rows[0]);
         assert_eq!(
-            card.rows[0].lines[0],
-            (
-                Tone::Secondary,
-                "At most 1: the other is protected while Santiago Terror is owed (accepted commitment policy, local).".into()
-            )
+            of(&card.rows[0], LineKind::RuleNote)[0],
+            "At most 1: the other is protected while Santiago Terror is owed (accepted commitment policy, local)."
         );
         choose(&mut game, "remove:santiago:underground:1");
         let tag = piece(&game, "santiago:underground", 1);
@@ -2824,14 +3059,19 @@ mod tests {
         );
         assert_eq!(card.stepper, None);
         assert_eq!(card.rows[0].button.as_deref(), Some("Remove the Base"));
-        let lines = text(&card.rows[0]);
-        for fact in [
-            "The Base returns to Available.",
-            "Control of Sierra Maestra: 26July → none.",
-            "26July 7 → 6 (margin -8 → -9): its Bases count toward its score.",
-        ] {
-            assert!(lines.contains(fact), "{fact}: {lines}");
-        }
+        assert_placed(&card.rows[0]);
+        assert_eq!(
+            of(&card.rows[0], LineKind::ON_COMMIT),
+            [
+                "Sierra Maestra: 1 26July Base returns to Available",
+                "Sierra Maestra: 26July Control → none",
+                "26July 7 → 6 (margin -8 → -9)",
+            ]
+        );
+        assert!(
+            of(&card.rows[0], LineKind::RuleNote)
+                .contains(&"26July's Bases count toward its score.")
+        );
     }
 
     #[test]
@@ -2893,24 +3133,20 @@ mod tests {
         );
         let chosen = &card.rows[0];
         assert_eq!(chosen.button.as_deref(), Some("Pay 2 · Assault in Havana"));
+        assert_placed(chosen);
         assert_eq!(
-            chosen.lines,
+            of(chosen, LineKind::ON_COMMIT),
             [
-                (
-                    Tone::Plain,
-                    "6 Troops + 4 Police = 10 in a City (R 3.2.4).".to_owned()
-                ),
-                (Tone::Plain, "Pay 2 Resources: Government 5 → 3.".into()),
-                (
-                    Tone::Plain,
-                    "Syndicate: 0 Active, 0 Underground, 1 open Casino. Directorio: 0 Active, 2 Underground. Assault cannot remove its Underground Guerrillas until they are Activated."
-                        .into()
-                ),
-                (
-                    Tone::Strong,
-                    "R 3.2.4: Close 1 Casino in place (R 1.4.5).".into()
-                ),
-                (Tone::Strong, "Syndicate 3 → 2 (margin -15 → -15).".into()),
+                "Government Resources 5 → 3",
+                "Havana: 1 Syndicate Casino open → closed",
+                "Syndicate 3 → 2 (margin -15 → -15)",
+            ]
+        );
+        assert_eq!(
+            of(chosen, LineKind::RuleNote),
+            [
+                "6 Troops + 4 Police = 10 in a City (R 3.2.4).",
+                "Syndicate: 0 Active, 0 Underground, 1 open Casino. Directorio: 0 Active, 2 Underground. Assault cannot remove its Underground Guerrillas until they are Activated.",
             ]
         );
         assert!(card.rows[1].button.is_none() && card.rows[1].lines.is_empty());
@@ -2923,13 +3159,17 @@ mod tests {
             nothing.button.as_deref(),
             Some("Pay 2 · Assault removes nothing")
         );
-        let lines = text(nothing);
+        assert_placed(nothing);
+        assert_eq!(
+            of(nothing, LineKind::ON_COMMIT),
+            ["Government Resources 5 → 3"]
+        );
+        let notes = of(nothing, LineKind::RuleNote).join(" ");
         for fact in [
             "6 Troops + 4 Police = 10 in a City (R 3.2.4).",
-            "Pay 2 Resources: Government 5 → 3.",
             "R 3.2.4: No pieces affected.",
         ] {
-            assert!(lines.contains(fact), "{fact}: {lines}");
+            assert!(notes.contains(fact), "{fact}: {notes}");
         }
     }
 
@@ -2979,10 +3219,11 @@ mod tests {
             row.button.as_deref(),
             Some("Pay 2 · Assault removes nothing")
         );
-        let lines = text(row);
+        assert_placed(row);
+        assert_eq!(of(row, LineKind::ON_COMMIT), ["Government Resources 5 → 3"]);
+        let lines = of(row, LineKind::RuleNote).join(" ");
         for fact in [
             "0 Troops = 0 in Grassland. 0 Police do not count (R 3.2.4).",
-            "Pay 2 Resources: Government 5 → 3.",
             "No enemy pieces are there.",
             "R 3.2.4: No pieces affected.",
         ] {
@@ -3025,6 +3266,97 @@ mod tests {
         assert!(
             text(&card.rows[0]).contains("Return 2 26July Active Guerrillas to Available Forces")
         );
+    }
+
+    /// Spec #353's criterion (#362), on the played #349 position: the Havana tie, The
+    /// Twelve's split return, then Construct. La Habana, an uncontrolled Province with
+    /// no Casino, offers only a closed Casino's placement (R 3.3.5). Worked from the
+    /// rules: Construct costs 5, so Syndicate's 16 Resources become 11; the Casino comes
+    /// from Syndicate's Available Forces; a closed Casino counts for neither Control nor
+    /// the open Casinos (R 1.4.4, 1.7), so Control and the open Casinos stay, which the
+    /// Control explanation states as a rule note. Syndicate's margin is the lesser of
+    /// its open Casinos − 7 and its Resources − 30 (R 7.2): 3 − 7 and 16 − 30 give −14,
+    /// and after paying, 11 − 30 gives −19.
+    #[test]
+    fn la_habana_s_construct_lists_each_effect_on_commit_above_its_button() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+            .iter()
+            .copied()
+            .chain([
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                "syndicate:construct",
+            ])
+        {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let available = crate::game::total(&view.available, Faction::Syndicate, Kind::Casino);
+        assert_eq!(view.resources[Faction::Syndicate.index()], 16);
+        let card = content(&view, "la-habana", None).unwrap();
+        let row = card.rows.iter().find(|r| r.chosen).unwrap();
+        assert_eq!(row.button.as_deref(), Some("Pay 5 · Place 1 closed Casino"));
+        assert_placed(row);
+        assert_eq!(
+            of(row, LineKind::ON_COMMIT),
+            [
+                "Syndicate Resources 16 → 11".to_owned(),
+                "La Habana: 1 closed Syndicate Casino placed".to_owned(),
+                format!(
+                    "Syndicate Casinos Available {available} → {}",
+                    available - 1
+                ),
+                "Syndicate 3 → 3 (margin -14 → -19)".to_owned(),
+            ]
+        );
+        assert_eq!(
+            of(row, LineKind::RuleNote)[0],
+            "Control stays as it is: a closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7)."
+        );
+        // The preview's items are the authority's, and its notes no longer repeat them.
+        let preview = view
+            .choices
+            .iter()
+            .find(|c| row.choice.as_deref() == Some(c.id.as_str()))
+            .and_then(|c| c.preview.as_ref())
+            .unwrap();
+        assert_eq!(preview.on_commit.len(), 4);
+        assert!(
+            preview.notes.iter().all(|n| !n.contains("→")),
+            "{:?}",
+            preview.notes
+        );
+    }
+
+    /// #362: a popover's line breaks where its next unit would not fit the card's text
+    /// column, measured with each inline emblem at its drawn width, so no line starts
+    /// after an emblem mid-phrase ("'s open Casinos"), no citation splits and the last
+    /// line keeps two words. The Control explanation of a Construct preview, a grey
+    /// italic note in the chosen row's preview column.
+    #[test]
+    fn a_popover_line_breaks_only_where_the_next_unit_does_not_fit() {
+        let note = "Control stays as it is: a closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7).";
+        let column = super::super::lettering::Column {
+            size: frame::NOTE_SIZE,
+            width: frame::TEXT - frame::PREVIEW_INDENT,
+            naming: Naming::Emblems,
+        };
+        let lines = column.lines_in(super::super::lettering::Face::Italic, note, &[false; 4]);
+        assert!(lines.len() > 1, "{lines:?}");
+        assert_eq!(lines.join(" "), note);
+        for line in &lines {
+            assert!(!line.starts_with('\''), "{lines:?}");
+            assert!(
+                !line.ends_with(" R") && !line.starts_with("1."),
+                "{lines:?}"
+            );
+        }
+        assert!(
+            lines.last().unwrap().split_whitespace().count() >= 2,
+            "{lines:?}"
+        );
+        assert!(lines.iter().any(|l| l.contains("Syndicate's")), "{lines:?}");
     }
 
     /// A click opens a no-effect space's popover, as it does a selectable or blocked

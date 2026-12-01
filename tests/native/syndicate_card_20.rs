@@ -48,6 +48,14 @@ fn strip_title(view: &Value) -> Option<String> {
         .map(|part| part["text"].as_str().unwrap().to_owned())
 }
 
+/// The open briefing's value texts as drawn, each line ended by a newline.
+fn briefing_values(view: &Value) -> String {
+    (view["table"]["choice_parts"].as_array().unwrap().iter())
+        .filter(|p| p["part"].as_str().unwrap().starts_with("briefing-value:"))
+        .map(|p| format!("{}\n", p["text"].as_str().unwrap()))
+        .collect()
+}
+
 fn selectable(view: &Value) -> Vec<String> {
     view["table"]["map_targets"]
         .as_array()
@@ -111,7 +119,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     );
     // Muscle is pinned for inspection and cannot commit.
     app.activate("option:syndicate:muscle", at);
-    let muscle = app.observe();
+    let muscle = app.table();
     assert_eq!(
         choice_part(&muscle, "choice-commit-label")["text"],
         "Inspection only"
@@ -119,9 +127,68 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert_eq!(muscle["observation"], decision["observation"]);
     app.capture("syndicate-decision");
 
+    // Both Construct briefings, pinned for inspection (#356): each value is drawn on
+    // the lines it was broken into by drawn width, and the line holding
+    // "Government- or" goes on with "Syndicate-", breaking after the compound's
+    // hyphen (corrections item 11), or with the whole "Syndicate-controlled" where it
+    // fits. The title ends before "Card 20 · R 2.3.4" (`assert_briefing_lines_fit`;
+    // the unit test `no_title_crosses_its_rule_reference` holds the same of every
+    // played briefing's measured title lines, without showing any title wraps), and
+    // "Construct · without a Special Activity" wraps below it with no word alone on
+    // a line (#355), which this test asserts of the drawn title itself.
+    for (option, name, title, wraps) in [
+        (
+            "syndicate:construct",
+            "construct-briefing",
+            "Construct · without a Special Activity",
+            true,
+        ),
+        (
+            "syndicate:construct-profit",
+            "construct-profit-briefing",
+            "Construct · with Profit",
+            false,
+        ),
+    ] {
+        let pinned = app.activate(&format!("option:{option}"), at);
+        assert_eq!(pinned["observation"], decision["observation"]);
+        assert_briefing_lines_fit(&pinned);
+        let drawn = choice_part(&pinned, "briefing-title")["text"]
+            .as_str()
+            .unwrap();
+        let lines: Vec<&str> = drawn.lines().collect();
+        assert_eq!(lines.join(" "), title);
+        assert_eq!(lines.len() > 1, wraps, "{drawn:?}");
+        if wraps {
+            assert!(lines.iter().all(|line| line.contains(' ')), "{drawn:?}");
+        }
+        assert_eq!(
+            choice_part(&pinned, "briefing-rule-ref")["text"],
+            "Card 20 · R 2.3.4"
+        );
+        let values = briefing_values(&pinned);
+        assert!(
+            values.contains("Government- or Syndicate-\ncontrolled City or Province")
+                || values.contains("Government- or Syndicate-controlled"),
+            "{values}"
+        );
+        assert!(
+            !values.contains("(R\n") && !values.contains(" R\n"),
+            "{values}"
+        );
+        if option == "syndicate:construct" {
+            // The owner's photograph showed this first line ending "Government- or".
+            assert!(
+                (values.lines())
+                    .any(|line| line == "Pay 5 Resources per distinct Government- or Syndicate-"),
+                "{values}"
+            );
+        }
+        app.capture(name);
+    }
+
     // Construct, by pointer: the six spaces are highlighted and the others explained.
-    choose_row(&mut app, "syndicate:construct");
-    let open = app.settle();
+    let open = choose_row(&mut app, "syndicate:construct");
     assert_eq!(open["observation"]["executing"], "Syndicate");
     assert_eq!(
         choice_part(&open, "choice-heading")["text"],
@@ -150,7 +217,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert_eq!(row["choice"], format!("{at}:construct:las-villas:place"));
     assert_eq!(row["button"], "Pay 5 · Place 1 closed Casino");
     let lines = row["lines"].to_string();
-    assert!(lines.contains("Syndicate Resources 16 → 11."), "{lines}");
+    assert!(lines.contains("Syndicate Resources 16 → 11"), "{lines}");
     assert!(
         lines.contains("a closed Casino counts for neither Control nor Syndicate's open Casinos"),
         "{lines}"
@@ -206,7 +273,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert!(stale.to_string().contains("Stale"), "{stale}");
     assert_eq!(app.save_bytes(), paid_bytes);
     assert_eq!(
-        strip_title(&app.observe()).as_deref(),
+        strip_title(&app.table()).as_deref(),
         Some("Syndicate: Thinking")
     );
     app.decide(&syndicate, "construct:havana:place", "applied");
@@ -306,9 +373,34 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], decision["observation"]);
     let at = decision["observation"]["revision"].as_u64().unwrap();
-    app.press_by_keyboard("option:syndicate:pass");
-    let pinned = app.observe();
+    let pinned = app.press_by_keyboard("option:syndicate:pass");
     assert_eq!(pinned["table"]["choice"]["pinned"], "syndicate:pass");
+    // #360: the Pass briefing lists its commit under ON COMMIT, in the authority's
+    // items, and its rule notes after them.
+    let commit = pinned["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["part"] == "briefing-results-label:on-commit")
+        .unwrap_or_else(|| panic!("{}", pinned["table"]["result_lists"]))
+        .clone();
+    assert_eq!(
+        commit["items"],
+        // At 16 Resources Syndicate's margin is its Resources against more than 30
+        // (R 7.2), so the Pass moves it too.
+        json!([
+            "Syndicate Resources 16 → 17",
+            "Syndicate 3 → 3 (margin -14 → -13)",
+            "Records Pass (R 2.3.3)",
+            "Syndicate stays Eligible for card 21"
+        ])
+    );
+    assert_eq!(
+        choice_part(&pinned, "briefing-rules")["line_kind"],
+        "rule-note"
+    );
+    assert_briefing_lines_fit(&pinned);
+    app.capture("syndicate-pass-briefing");
     let pass_preview = pinned["observation"]["choices"]
         .as_array()
         .unwrap()
@@ -319,8 +411,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert_eq!(pass_preview["resources"][0]["to"], 17);
     assert_eq!(pass_preview["next"]["faction"], "Government");
     // The pinned Pass's commit is named by its choice.
-    app.press_by_keyboard(&format!("{at}:syndicate:pass"));
-    let mut passed = app.settle();
+    let mut passed = app.press_by_keyboard(&format!("{at}:syndicate:pass"));
     if !passed["table"]["newspaper"]["open"].is_null() {
         passed = app.key("Escape");
     }
@@ -344,12 +435,20 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     // Syndicate's Pass leaves Government's balance as it was.
     let government_resources = &decision["observation"]["resources"][0];
     assert_eq!(view["resources"][0], *government_resources);
+    // Syndicate's Pass and The Twelve's return record earlier actions: rule notes
+    // under the subtitle and at the map line's place (#360, #359's Exception 1).
     assert_eq!(
         choice_part(&passed, "choice-subtitle")["text"],
-        format!(
-            "Syndicate Passed · +1 (16 → 17) (R 2.3.3)\nGovernment has {government_resources} Resources"
-        )
+        format!("Government has {government_resources} Resources")
     );
+    let note = choice_part(&passed, "choice-subtitle-note");
+    assert_eq!(note["text"], "Syndicate Passed · +1 (16 → 17) (R 2.3.3)");
+    assert_eq!(note["line_kind"], "rule-note");
+    let record = choice_part(&passed, "twelve-record");
+    assert_eq!(record["line_kind"], "rule-note");
+    assert_eq!(passed["table"]["result_lists"], json!([]));
+    matches_layout(&passed, "twelve");
+    app.capture("government-decides-after-pass");
     let track = &passed["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], false);
     assert_eq!(track["occupied"], "eligibility:pass");
@@ -382,6 +481,8 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
         told["view"]["decision"]["note"],
         "You are 2nd Eligible after Syndicate's Pass. Inspect the action options. This build stops at your decision."
     );
+    // The seat's command ran in its own client, which the table answers between
+    // frames: settle the table it leaves.
     let shown = app.settle();
     assert_eq!(
         strip_title(&shown).as_deref(),
@@ -442,6 +543,362 @@ pub(super) fn wads(view: &Value) -> Vec<(String, String, String, u64, f64, Strin
             )
         })
         .collect()
+}
+
+/// #357, D · Ruled headings: after paying Santiago de Cuba and Pinar del Río in
+/// Construct with Profit (the #349 photographs' position), the panel shows the
+/// instruction, then DONE with a ticked item for each paid space beside a solid rule
+/// in Syndicate's colour, then the rows 16 reference px (27 px at 3840×2160) below the
+/// last item. The panel matches the frame "AC-B panel · Construct, DONE (#357)" within
+/// 2 px, and the seat reports each line's kind and the list's items.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; Construct's DONE list at 4K"]
+fn native_construct_lists_paid_spaces_under_done() {
+    let mut app = super::available_forces::unlaunched("construct-done-", "issue-357");
+    reach_syndicate_decision(&app.save);
+    app.launch_size("3840x2160");
+    choose_row(&mut app, "syndicate:construct-profit");
+    let mut paid = Value::Null;
+    for space in ["santiago", "pinar-del-rio"] {
+        let at = app.revision();
+        app.activate(&format!("space:{space}"), at);
+        paid = app.activate("popover:commit", at);
+    }
+    assert_eq!(paid["observation"]["resources"][3], 6);
+
+    // The seat: each line's kind, and the list with the authority's items in order.
+    let items = [
+        "Santiago de Cuba · paid 5 Resources · placed 1 closed Casino",
+        "Pinar del Río · paid 5 Resources · placed 1 closed Casino",
+    ];
+    assert_eq!(
+        paid["table"]["result_lists"],
+        json!([{
+            "part": "results-label:done",
+            "kind": "done-result",
+            "heading": "DONE",
+            "items": items,
+        }])
+    );
+    let line = choice_part(&paid, "construct-map-line");
+    assert_eq!(line["text"], "Choose another space or finish Construct.");
+    assert_eq!(line["line_kind"], "instruction");
+    assert_eq!(choice_part(&paid, "results-label:done")["text"], "DONE");
+    for (space, words) in ["santiago", "pinar-del-rio"].into_iter().zip(items) {
+        let item = choice_part(&paid, &format!("construct-record:{space}"));
+        assert_eq!(item["text"], words);
+        assert_eq!(item["line_kind"], "done-result");
+    }
+
+    // The panel against the layout record, within 2 px at 3840×2160.
+    let layout: Value = serde_json::from_str(include_str!(
+        "../../art/atlas/atlas-action-choice.layout.json"
+    ))
+    .unwrap();
+    let ratio = 3840. / layout["frame"][0].as_f64().unwrap();
+    let part = |name: &str| rect_of(&choice_part(&paid, name)["bounds"]);
+    let mut measured = vec![];
+    for (group, edges) in [("parts", &[0, 1, 2, 3][..]), ("text", &[0, 1][..])] {
+        for (name, r) in layout["construct"][group].as_object().unwrap() {
+            let r: Vec<f64> = r
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap() * ratio)
+                .collect();
+            let expected = [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+            let native = part(name);
+            measured.push(json!({"part": name, "native": native, "layout": expected}));
+            for &edge in edges {
+                assert!(
+                    (native[edge] - expected[edge]).abs() <= 2.,
+                    "{name} edge {edge}: native {native:?} differs from layout {expected:?} by more than 2 px"
+                );
+            }
+        }
+    }
+    fs::write(
+        app.root.join("construct-done-bounds.json"),
+        serde_json::to_vec_pretty(&measured).unwrap(),
+    )
+    .unwrap();
+    // Each item is one drawn line, and the rows start 16 reference px below the last.
+    let line = layout["construct"]["item_line"].as_f64().unwrap() * ratio;
+    for space in ["santiago", "pinar-del-rio"] {
+        let [_, top, _, bottom] = part(&format!("construct-record:{space}"));
+        assert!(
+            ((bottom - top) - line).abs() <= 2.,
+            "{space}: {}",
+            bottom - top
+        );
+    }
+    let gap = part("option:profit")[1] - part("construct-record:pinar-del-rio")[3];
+    assert!((gap - 16. * 2.7 * ratio).abs() <= 2., "gap {gap} px");
+    app.capture("construct-done");
+    // The rule is drawn solid in Syndicate's colour: one unbroken run down its middle.
+    let rule = part("results-rule:done");
+    assert_eq!(rule_runs(&app, "construct-done", rule, [65, 117, 87]), 1);
+}
+
+/// Activates `component` at `revision` and returns the reply of the request that
+/// settled it, which carries the whole table (#314).
+fn activated(app: &mut Native, component: &str, revision: u64) -> Value {
+    app.request(
+        json!({"op":"activate","revision":revision,"component":component}),
+        true,
+    );
+    app.settle()
+}
+
+/// The observation's revision in a seat reply.
+fn revision_of(view: &Value) -> u64 {
+    view["observation"]["revision"].as_u64().unwrap()
+}
+
+/// Compares the parts of `view` with the layout record's `section` at 3840×2160,
+/// within 2 px: images and stretched plates on all four edges,
+/// text on left and top, right-aligned text on top and right. Returns the measured
+/// bounds for the evidence file.
+pub(super) fn matches_layout(view: &Value, section: &str) -> Vec<Value> {
+    let layout: Value = serde_json::from_str(include_str!(
+        "../../art/atlas/atlas-action-choice.layout.json"
+    ))
+    .unwrap();
+    let ratio = 3840. / layout["frame"][0].as_f64().unwrap();
+    let mut measured = vec![];
+    for (group, edges) in [
+        ("parts", &[0, 1, 2, 3][..]),
+        // The tag's plate grows with its content: the frames show the content they
+        // hold, so the bottom is compared too (#358 review, item 6).
+        ("stretched", &[0, 1, 2, 3][..]),
+        ("text", &[0, 1][..]),
+        ("right_text", &[1, 2][..]),
+    ] {
+        let Some(parts) = layout[section][group].as_object() else {
+            continue;
+        };
+        for (name, r) in parts {
+            let r: Vec<f64> = r
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap() * ratio)
+                .collect();
+            let expected = [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+            let native = rect_of(&choice_part(view, name)["bounds"]);
+            measured.push(json!({"part": name, "native": native, "layout": expected}));
+            for &edge in edges {
+                assert!(
+                    (native[edge] - expected[edge]).abs() <= 2.,
+                    "{section} {name} edge {edge}: native {native:?} differs from layout {expected:?} by more than 2 px"
+                );
+            }
+        }
+    }
+    measured
+}
+
+/// The runs of `faction`'s colour down the middle of a rule at `bounds` in the
+/// capture `name`: one for a solid rule, one per dash for a dashed one.
+fn rule_runs(app: &Native, name: &str, bounds: [f64; 4], faction: [u8; 3]) -> usize {
+    let capture = image::open(app.root.join(format!("{name}.png")))
+        .unwrap()
+        .to_rgba8();
+    let x = ((bounds[0] + bounds[2]) / 2.) as u32;
+    let near = |p: &image::Rgba<u8>| (0..3).all(|i| p[i].abs_diff(faction[i]) <= 12);
+    let mut runs = 0;
+    let mut inside = false;
+    for y in bounds[1].ceil() as u32..bounds[3].floor() as u32 {
+        let now = near(capture.get_pixel(x, y));
+        runs += usize::from(now && !inside);
+        inside = now;
+    }
+    runs
+}
+
+/// #358, D · Ruled headings in Profit mode and its briefings, at the #349
+/// photographs' position (played: the Havana tie, The Twelve's return, then Santiago
+/// de Cuba and Pinar del Río paid in Construct with Profit). With Havana's Syndicate
+/// Guerrilla selected on the Place Cash side, the panel shows the instruction, DONE
+/// with the two paid spaces, ON COMMIT with "Syndicate holds 1 Cash in Havana" and
+/// "Cash Available 4 → 3" beside a dashed rule in Syndicate's colour, the rule note,
+/// then the rows 16 reference px below. Both commit briefings, Profit · Place 1 Cash
+/// and Profit · Close 3 Casinos (+9), list each effect under ON COMMIT. Panel and the
+/// Close briefing match the frames of `atlas-action-choice.figcraft` within 2 px.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; Profit's ON COMMIT lists at 4K"]
+fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
+    const SYNDICATE_RGB: [u8; 3] = [65, 117, 87];
+    let mut app = super::available_forces::unlaunched("profit-on-commit-", "issue-358");
+    reach_syndicate_decision(&app.save);
+    app.launch_size("3840x2160");
+    choose_row(&mut app, "syndicate:construct-profit");
+    for space in ["santiago", "pinar-del-rio"] {
+        let at = app.revision();
+        app.activate(&format!("space:{space}"), at);
+        app.activate("popover:commit", at);
+    }
+    let at = revision_of(&choose_row(&mut app, "profit"));
+    app.activate("space:havana", at);
+    app.activate("popover:row:profit:place:havana:syndicate:underground", at);
+    let panel = activated(&mut app, "popover:commit", at);
+    assert_eq!(panel["observation"]["resources"][3], 6);
+
+    // The seat: each line's kind, and DONE then ON COMMIT with the authority's items.
+    let done = [
+        "Santiago de Cuba · paid 5 Resources · placed 1 closed Casino",
+        "Pinar del Río · paid 5 Resources · placed 1 closed Casino",
+    ];
+    // ON COMMIT is the Profit commit's whole list: the outcome, then that Profit is
+    // then used (R 4.1, 4.5.1; the final review's S2).
+    let place = [
+        "Syndicate holds 1 Cash in Havana",
+        "Cash Available 4 → 3",
+        "Profit is then used for this action (R 4.1, 4.5.1)",
+    ];
+    assert_eq!(
+        panel["table"]["result_lists"],
+        json!([
+            {"part": "results-label:done", "kind": "done-result", "heading": "DONE", "items": done},
+            {"part": "results-label:on-commit", "kind": "on-commit-result", "heading": "ON COMMIT", "items": place},
+        ])
+    );
+    for (name, kind) in [
+        ("profit-map-line", "instruction"),
+        ("construct-record:santiago", "done-result"),
+        ("profit-outcome:1", "on-commit-result"),
+        ("profit-outcome:2", "on-commit-result"),
+        ("profit-outcome:3", "on-commit-result"),
+        ("profit-sides", "rule-note"),
+    ] {
+        assert_eq!(choice_part(&panel, name)["line_kind"], kind, "{name}");
+    }
+    assert_eq!(
+        choice_part(&panel, "profit-sides")["text"]
+            .as_str()
+            .unwrap()
+            .replace('\n', " "),
+        "Profit takes one side or the other, not both (R 4.5.1). Construct resumes when Profit is done."
+    );
+    let mut measured = matches_layout(&panel, "profit");
+    let part = |view: &Value, name: &str| rect_of(&choice_part(view, name)["bounds"]);
+    let gap = part(&panel, "option:profit:side:place")[1] - part(&panel, "profit-sides")[3];
+    assert!((gap - 16. * 2.7 * 0.625).abs() <= 2., "gap {gap} px");
+    app.capture("profit-on-commit-panel");
+    // The rules in Syndicate's colour: DONE's solid, ON COMMIT's one run per dash.
+    let solid = rule_runs(
+        &app,
+        "profit-on-commit-panel",
+        part(&panel, "results-rule:done"),
+        SYNDICATE_RGB,
+    );
+    assert_eq!(solid, 1);
+    let dashes = rule_runs(
+        &app,
+        "profit-on-commit-panel",
+        part(&panel, "results-rule:on-commit"),
+        SYNDICATE_RGB,
+    );
+    // 147 frame units (three items) of a 18.9-unit period: seven dashes and a part
+    // of an eighth.
+    assert!((7..=8).contains(&dashes), "{dashes} dashes");
+
+    // The Place commit's briefing, pinned: its effects and then that Profit is used.
+    let used = "Profit is then used for this action (R 4.1, 4.5.1)";
+    // The captures above ran frames: a hover dwell may have started, so settle first.
+    let at = revision_of(&app.settle());
+    let pinned = activated(&mut app, "option:profit:commit", at);
+    let briefing = |view: &Value| -> Vec<String> {
+        view["table"]["result_lists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["part"] == "briefing-results-label:on-commit")
+            .unwrap_or_else(|| panic!("{}", view["table"]["result_lists"]))["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(briefing(&pinned), [place[0], place[1], used]);
+    assert_eq!(
+        choice_part(&pinned, "briefing-results-label:on-commit")["text"],
+        "ON COMMIT"
+    );
+    assert_eq!(
+        choice_part(&pinned, "briefing-result:1")["line_kind"],
+        "on-commit-result"
+    );
+    app.capture("profit-place-briefing");
+
+    // The Close side with La Habana's, Pinar del Río's and Havana's Casinos.
+    let mut at = revision_of(&choose_row(&mut app, "profit:side:close"));
+    for space in ["la-habana", "pinar-del-rio", "havana"] {
+        let tagged = activated(
+            &mut app,
+            &format!("profit-tag:profit:close:{space}:casino:1"),
+            at,
+        );
+        at = revision_of(&tagged);
+    }
+    let close = activated(&mut app, "option:profit:commit", at);
+    // The owner's #363 playtest: here the lists push the rows past the commit's
+    // authored place, so the panel grows and the commit sits 16 reference px below
+    // the last option row instead of over it.
+    let (last_name, last_row) = close["table"]["choice_parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| {
+            let name = p["part"].as_str()?;
+            (name.starts_with("option:") && !name.ends_with("-label") && !name.ends_with("-value"))
+                .then(|| (name.to_owned(), rect_of(&p["bounds"])[3]))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    // The row the owner saw hidden under the commit is the last one.
+    assert_eq!(last_name, "option:profit:leave");
+    let below = part(&close, "choice-commit")[1] - last_row;
+    assert!(
+        (below - 16. * 2.7 * 0.625).abs() <= 2.,
+        "commit {below} px below the last row"
+    );
+    let items = [
+        "Syndicate Resources 6 → 15",
+        "Open Casinos 3 → 0",
+        "Pinar del Río: Syndicate Control → none",
+        "La Habana: Syndicate Control → none",
+        "Syndicate margin -24 → -15",
+        used,
+    ];
+    assert_eq!(briefing(&close), items);
+    assert_eq!(
+        close["table"]["briefing"]["title"],
+        "Profit · Close 3 Casinos (+9)"
+    );
+    for n in 1..=6 {
+        let text = choice_part(&close, &format!("briefing-result:{n}"))["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(!text.contains(".."), "{text}");
+    }
+    measured.extend(matches_layout(&close, "profit_briefing"));
+    app.capture("profit-close-briefing");
+    let dashes = rule_runs(
+        &app,
+        "profit-close-briefing",
+        part(&close, "briefing-results-rule:on-commit"),
+        SYNDICATE_RGB,
+    );
+    // 324 frame units: seventeen periods and a part of an eighteenth.
+    assert!((17..=18).contains(&dashes), "{dashes} dashes");
+    fs::write(
+        app.root.join("profit-on-commit-bounds.json"),
+        serde_json::to_vec_pretty(&measured).unwrap(),
+    )
+    .unwrap();
 }
 
 /// Construct with Profit (#346), from Syndicate's played card 20 decision: Las Villas
@@ -558,9 +1015,14 @@ fn native_construct_with_profit_places_cash_in_havana() {
         selected["observation"]["profit"]["placements"][0]["faction"],
         "Syndicate"
     );
+    // The outcome is one ON COMMIT item per effect (#358).
     assert_eq!(
-        choice_part(&selected, "profit-outcome")["text"],
-        "Syndicate holds 1 Cash in Havana. Cash Available 4 → 3."
+        choice_part(&selected, "profit-outcome:1")["text"],
+        "Syndicate holds 1 Cash in Havana"
+    );
+    assert_eq!(
+        choice_part(&selected, "profit-outcome:2")["text"],
+        "Cash Available 4 → 3"
     );
     assert_eq!(selected["observation"]["cash_available"], 4);
     app.capture("profit-selected");
@@ -690,8 +1152,13 @@ fn native_construct_with_profit_places_cash_in_havana() {
             .contains("Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it."),
         "{report}"
     );
+    // The record is the last DONE item (#357), broken to the item column if it is
+    // wider.
     assert_eq!(
-        choice_part(&placed, "profit-record")["text"],
+        choice_part(&placed, "profit-record")["text"]
+            .as_str()
+            .unwrap()
+            .replace('\n', " "),
         "Profit · Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it"
     );
     app.capture("profit-placed");
@@ -767,8 +1234,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
     let at = app.revision();
     app.activate("space:las-villas", at);
     app.activate("popover:commit", at);
-    choose_row(&mut app, "profit");
-    let at = app.revision();
+    let at = revision_of(&choose_row(&mut app, "profit"));
     app.activate("space:havana", at);
     app.activate("popover:row:profit:place:havana:syndicate:underground", at);
     app.activate("popover:commit", at);
@@ -844,14 +1310,20 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
         choice_part(&selected, &format!("option:{LA_HABANA}-label"))["text"],
         "La Habana · close the Casino · +3 ×"
     );
-    assert_eq!(
-        // The record wraps at its width; its words are the authority's outcome.
-        choice_part(&selected, "profit-outcome")["text"]
-            .as_str()
-            .unwrap()
-            .replace('\n', " "),
-        "Syndicate Resources 11 → 14 · open Casinos 3 → 2 · La Habana: Syndicate Control → none · Syndicate margin -19 → -16."
-    );
+    // One ON COMMIT item per effect, in the authority's words (#358).
+    for (n, item) in [
+        "Syndicate Resources 11 → 14",
+        "Open Casinos 3 → 2",
+        "La Habana: Syndicate Control → none",
+        "Syndicate margin -19 → -16",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let part = choice_part(&selected, &format!("profit-outcome:{}", n + 1));
+        assert_eq!(part["text"], item);
+        assert_eq!(part["line_kind"], "on-commit-result");
+    }
     assert_eq!(
         choice_part(&selected, "profit-sides")["text"]
             .as_str()
@@ -966,4 +1438,285 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
     assert_eq!(told["view"]["decision"]["yours"], false);
     assert!(told["view"]["choices"].as_array().unwrap().is_empty());
     app.capture("profit-close-card-20-complete");
+}
+
+/// The open surface `surface` of `table.layers`: its plate, its other drawn parts and its
+/// text lines are on one global layer (#354), so no other tag, popover or panel can draw
+/// between them.
+fn assert_one_layer(view: &Value, surface: &str) {
+    let layers = &view["table"]["layers"];
+    let entry = layers
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["surface"] == surface)
+        .unwrap_or_else(|| panic!("{surface} is not open: {layers}"));
+    assert_eq!(
+        entry["layers"].as_array().unwrap().len(),
+        1,
+        "{surface} draws its parts on several layers: {entry}"
+    );
+    assert!(entry["texts"].as_u64().unwrap() > 0, "{entry}");
+}
+
+/// The open popover against a section of its layout record
+/// (`art/atlas/atlas-popover.layout.json`) at 3840 × 2160 (the reference × 1.6875):
+/// each recorded part within 2 px, relative to the card or to the chosen row, on the
+/// edges its group names. Returns the measured parts for the evidence.
+pub(super) fn matches_popover_record(view: &Value, section: &str) -> Vec<Value> {
+    let record: Value =
+        serde_json::from_str(include_str!("../../art/atlas/atlas-popover.layout.json")).unwrap();
+    let s = (3840f64 / 1920.).min(2160. / 1280.);
+    let popover = &view["table"]["popover"];
+    let parts = popover["parts"].as_array().unwrap();
+    let bounds = |name: &str| {
+        let found: Vec<_> = parts.iter().filter(|p| p["part"] == name).collect();
+        assert_eq!(found.len(), 1, "one {name}: {parts:?}");
+        rect_of(&found[0]["bounds"])
+    };
+    let card = rect_of(&popover["bounds"]);
+    let row = bounds("popover-row-chosen");
+    let mut measured = vec![];
+    for (origin, at) in [("card", card), ("row", row)] {
+        for (group, edges) in [
+            ("parts", &[0, 1, 2, 3][..]),
+            ("stretched", &[0, 1, 2][..]),
+            ("text", &[0, 1][..]),
+            ("column", &[0, 2][..]),
+            ("column_text", &[0][..]),
+        ] {
+            let Some(recorded) = record[section][origin][group].as_object() else {
+                continue;
+            };
+            for (name, r) in recorded {
+                let r: Vec<f64> = r
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap() * s)
+                    .collect();
+                let expected = [
+                    at[0] + r[0],
+                    at[1] + r[1],
+                    at[0] + r[0] + r[2],
+                    at[1] + r[1] + r[3],
+                ];
+                let native = if name == "popover-card" {
+                    card
+                } else {
+                    bounds(name)
+                };
+                measured.push(
+                    json!({"part": name, "native": native, "layout": expected, "edges": edges}),
+                );
+                for &edge in edges {
+                    assert!(
+                        (native[edge] - expected[edge]).abs() <= 2.,
+                        "{section} {name} edge {edge}: native {native:?} differs from layout {expected:?} by more than 2 px"
+                    );
+                }
+            }
+        }
+    }
+    measured
+}
+
+/// #362, D · Ruled headings in a space popover, at the #349 photographs' position
+/// (played: the Havana tie, The Twelve's return, then Construct). La Habana's chosen
+/// row lists the authority's items under ON COMMIT beside the dashed rule in
+/// Syndicate's colour, above **Pay 5 · Place 1 closed Casino**, with the Control
+/// explanation as a grey italic rule note. The popover matches the frame "A-P8 La
+/// Habana Construct, ON COMMIT (#362)" of `atlas-popover.figcraft` within 2 px.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; a space popover's ON COMMIT list at 4K"]
+fn native_la_habana_s_construct_popover_lists_its_results_on_commit() {
+    const SYNDICATE_RGB: [u8; 3] = [65, 117, 87];
+    let mut app = super::available_forces::unlaunched("popover-on-commit-", "issue-362");
+    reach_syndicate_decision(&app.save);
+    app.launch_size("3840x2160");
+    let at = revision_of(&choose_row(&mut app, "syndicate:construct"));
+    let open = app.activate("space:la-habana", at);
+    let popover = &open["table"]["popover"];
+    assert_eq!(popover["space"], "la-habana", "{popover}");
+
+    // The seat: the authority's items, and each drawn line's kind.
+    let items = [
+        "Syndicate Resources 16 → 11",
+        "La Habana: 1 closed Syndicate Casino placed",
+        "Syndicate Casinos Available 7 → 6",
+        "Syndicate 3 → 3 (margin -14 → -19)",
+    ];
+    let listed = open["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["part"] == "popover-results-label:on-commit")
+        .unwrap_or_else(|| panic!("{}", open["table"]["result_lists"]))
+        .clone();
+    assert_eq!(
+        listed,
+        json!({"part": "popover-results-label:on-commit", "kind": "on-commit-result", "heading": "ON COMMIT", "items": items})
+    );
+    let parts = popover["parts"].as_array().unwrap();
+    let part = |name: &str| {
+        parts
+            .iter()
+            .find(|p| p["part"] == name)
+            .unwrap_or_else(|| panic!("no {name}: {parts:?}"))
+            .clone()
+    };
+    for (n, item) in items.iter().enumerate() {
+        let drawn = part(&format!("popover-result:on-commit:{n}"));
+        assert_eq!(drawn["line_kind"], "on-commit-result");
+        assert_eq!(drawn["text"].as_str().unwrap().replace('\n', " "), *item);
+    }
+    let note = part("popover-note:0");
+    assert_eq!(note["line_kind"], "rule-note");
+    assert_eq!(
+        note["text"],
+        "Control stays as it is: a closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7)."
+    );
+    assert_eq!(part("popover-results-label:on-commit")["text"], "ON COMMIT");
+    // The list, then the note, then the button.
+    let bounds = |name: &str| rect_of(&part(name)["bounds"]);
+    assert!(
+        bounds("popover-results-label:on-commit")[3] <= bounds("popover-result:on-commit:0")[1]
+    );
+    assert!(bounds("popover-result:on-commit:3")[3] <= bounds("popover-note:0")[1]);
+    let last_note = parts
+        .iter()
+        .filter(|p| p["part"].as_str().unwrap().starts_with("popover-note:"))
+        .map(|p| rect_of(&p["bounds"])[3])
+        .fold(0., f64::max);
+    assert!(last_note <= bounds("popover-commit")[1]);
+    let chosen = popover["card"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["chosen"] == true)
+        .unwrap()
+        .clone();
+    assert_eq!(chosen["button"], "Pay 5 · Place 1 closed Casino");
+    app.capture("la-habana-construct-popover");
+    fs::write(
+        app.root.join("la-habana-construct-popover.json"),
+        serde_json::to_vec_pretty(popover).unwrap(),
+    )
+    .unwrap();
+
+    // The frame: each recorded part within 2 px at 3840 × 2160.
+    let measured = matches_popover_record(&open, "construct");
+    let s = (3840f64 / 1920.).min(2160. / 1280.);
+    assert!(measured.len() > 10, "{measured:?}");
+    // ON COMMIT's rule in Syndicate's colour: one run per dash of a 7-reference-px
+    // period.
+    let rule = bounds("popover-results-rule:on-commit");
+    let dashes = rule_runs(&app, "la-habana-construct-popover", rule, SYNDICATE_RGB);
+    let periods = (rule[3] - rule[1]) / (7. * s);
+    assert!(
+        (dashes as f64 - periods).abs() <= 1.,
+        "{dashes} dashes in {periods} periods"
+    );
+    fs::write(
+        app.root.join("popover-on-commit-bounds.json"),
+        serde_json::to_vec_pretty(&measured).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; an open space popover keeps the score tooltips closed at 4K"]
+fn native_an_open_space_popover_keeps_every_score_tooltip_closed() {
+    let mut app = super::available_forces::unlaunched("tooltip-clash-", "issue-354");
+    reach_syndicate_decision(&app.save);
+    app.launch_size("3840x2160");
+    let decision = app.settle();
+    assert_eq!(decision["observation"]["current_card"], 20);
+
+    // Every other hover tag draws its plate and text on one layer too.
+    for (component, surface) in [
+        ("option:syndicate:construct", "briefing"),
+        ("eligibility:pass", "eligibility"),
+        ("resources", "top"),
+        ("card:current", "card"),
+        ("pile:played", "pile"),
+        ("space:santiago", "status"),
+    ] {
+        let shown = app.point(component);
+        assert_one_layer(&shown, surface);
+    }
+
+    // Construct, then La Habana's popover, as the #349 playtest left it.
+    let at = revision_of(&choose_row(&mut app, "syndicate:construct"));
+    let open = app.activate("space:la-habana", at);
+    assert_eq!(open["table"]["popover"]["space"], "la-habana");
+    assert_one_layer(&open, "popover");
+    let popover = open["table"]["popover"].clone();
+    let observation = open["observation"].clone();
+
+    // Each faction's score, its emblem and its margin, opens no tooltip while the
+    // popover is open, however long the pointer rests there.
+    for (index, faction) in ["Government", "M26", "Directorio", "Syndicate"]
+        .into_iter()
+        .enumerate()
+    {
+        for target in [format!("standing:{index}"), format!("margin:{index}")] {
+            app.point(&target);
+            let rested = app.advance(60);
+            assert!(
+                rested["table"]["victory"].is_null(),
+                "{faction}'s tooltip opened over the popover: {}",
+                rested["table"]["victory"]
+            );
+            assert_eq!(rested["table"]["victory_count"], 0);
+            assert!(
+                rested["table"]["hover"].is_null(),
+                "{}",
+                rested["table"]["hover"]
+            );
+            assert_eq!(
+                rested["table"]["popover"], popover,
+                "{target} moved the popover"
+            );
+            assert_eq!(rested["observation"], observation);
+            if index == 0 && target.starts_with("standing:") {
+                app.capture("popover-wins-over-government");
+            }
+        }
+    }
+
+    // Closing the popover gives the scores their tooltips back, each after the dwell.
+    app.request(json!({"op":"key","revision":at,"key":"Escape"}), true);
+    let closed = app.settle();
+    assert!(
+        closed["table"]["popover"].is_null(),
+        "{}",
+        closed["table"]["popover"]
+    );
+    for (index, faction) in ["Government", "M26", "Directorio", "Syndicate"]
+        .into_iter()
+        .enumerate()
+    {
+        for target in [format!("standing:{index}"), format!("margin:{index}")] {
+            let shown = app.point(&target);
+            assert_eq!(shown["table"]["victory"]["faction"], faction, "{target}");
+            assert_eq!(shown["table"]["victory_count"], 1);
+            assert_eq!(shown["table"]["hover"], faction);
+            assert_one_layer(&shown, "victory");
+            if index == 0 && target.starts_with("standing:") {
+                app.capture("tooltip-after-the-popover-closed");
+            }
+        }
+    }
+    // With Syndicate's tooltip open under the pointer, a popover opened by the keyboard
+    // on its space closes it.
+    app.press_by_keyboard("space:la-habana");
+    let reopened = app.advance(60);
+    assert_eq!(reopened["table"]["popover"]["space"], "la-habana");
+    assert!(
+        reopened["table"]["victory"].is_null(),
+        "{}",
+        reopened["table"]["victory"]
+    );
+    assert!(reopened["table"]["hover"].is_null());
 }

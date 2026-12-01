@@ -12,10 +12,12 @@
 //! Control and any change in standing. The popover works out what stays, the space's
 //! groups less the selection, and, when the preview changes no Control, names the
 //! space's current controller.
+use super::super::emblems::Naming;
+use super::super::lettering::{Column, Face};
 use super::super::palette::DESK;
 use super::*;
 use crate::{Group, Space, State, TwelveTarget};
-use unfolded_lettering::{Setting, broken};
+use bevy::text::LineHeight;
 
 pub(super) const WIDTH: f32 = 478.;
 /// The frame's height with two groups; each further group adds one row's pitch.
@@ -34,8 +36,9 @@ pub(super) struct Quantities {
     pub tied_with: Vec<String>,
     pub groups: Vec<GroupRow>,
     pub selected: u8,
-    /// What the complete mix returns and what stays, as its preview states it.
-    pub leaves: Option<String>,
+    /// What stays once the complete mix is removed, a rule note; none while the
+    /// selection is incomplete. What committing it does is the row's ON COMMIT lines
+    /// ([`on_commit_lines`]).
     pub stays: Option<String>,
 }
 
@@ -52,14 +55,34 @@ pub(super) struct GroupRow {
     pub plus: Option<String>,
 }
 
+/// The chosen mix's ON COMMIT lines, as `OnCommit` made them for the row's commit
+/// (spec #353): what the card draws under ON COMMIT, whole and in order. None while
+/// the selection is incomplete.
+fn on_commit_lines(card: &Card) -> Vec<&Line> {
+    card.rows.first().map_or(vec![], |row| {
+        row.lines
+            .iter()
+            .filter(|(kind, _)| kind.is_on_commit())
+            .collect()
+    })
+}
+
+/// The words of [`on_commit_lines`].
+fn on_commit_words(card: &Card) -> Vec<String> {
+    on_commit_lines(card)
+        .into_iter()
+        .map(|(_, words)| words.clone())
+        .collect()
+}
+
 /// The card's height: the frame's with two groups, one row's pitch more for each
 /// further group or less for a single group, and one line's height for each line a
 /// wrapped sentence adds.
-pub(super) fn height(card: &Card, faces: Faces) -> f32 {
+pub(super) fn height(card: &Card) -> f32 {
     let Some(quantities) = &card.twelve else {
         return HEIGHT;
     };
-    let wraps = Wraps::of(quantities, faces);
+    let wraps = Wraps::of(quantities, &on_commit_words(card));
     HEIGHT + ROW_PITCH * (quantities.groups.len() as f32 - 2.) + wraps.count + wraps.result()
 }
 
@@ -70,68 +93,89 @@ pub(super) fn height(card: &Card, faces: Faces) -> f32 {
 /// 685.5 frame units at scale 2: two groups (566 units) fit unless wrapped lines add
 /// more than 119 units, three (633) unless they add more than 52, and four or more
 /// (700 and up) always shrink.
-pub(super) fn fit(card: &Card, faces: Faces, s: f32, room: f32) -> f32 {
-    s.min(room / height(card, faces))
+pub(super) fn fit(card: &Card, s: f32, room: f32) -> f32 {
+    s.min(room / height(card))
 }
 
-/// The files of the faces the result lines are set in, Lato Regular and Bold, as the
-/// Atlas assets verified them. Each line is measured in its face and size.
+/// A line's column, design A's text area, and the Lato face it is set in: the count
+/// is Lato 17; an ON COMMIT item is Lato 16 after its mark, and what stays a rule
+/// note in Lato Italic 16 (#362). Faction names are written out, as the frame words
+/// them.
 #[derive(Clone, Copy)]
-pub(super) struct Faces<'a> {
-    pub regular: &'a [u8],
-    pub bold: &'a [u8],
+struct ColumnAndFace {
+    column: Column,
+    face: Face,
 }
 
-impl<'a> Faces<'a> {
-    pub(super) fn of(art: &'a Art) -> Self {
-        Self {
-            regular: &art.verified.files["Lato-Regular.ttf"],
-            bold: &art.verified.files["Lato-Bold.ttf"],
-        }
-    }
-
-    /// The count and what stays are Lato 17 and 16; what returns is Lato Bold 18.
-    fn count_setting(self) -> Setting<'a> {
-        lato(self.regular, 400, 17.)
-    }
-
-    fn leaves_setting(self) -> Setting<'a> {
-        lato(self.bold, 700, 18.)
-    }
-
-    fn stays_setting(self) -> Setting<'a> {
-        lato(self.regular, 400, 16.)
+const fn column_and_face(face: Face, size: f32, width: f32) -> ColumnAndFace {
+    ColumnAndFace {
+        column: Column {
+            size,
+            width,
+            naming: Naming::Names,
+        },
+        face,
     }
 }
 
-fn lato(file: &[u8], weight: u16, size: f32) -> Setting<'_> {
-    Setting { file, weight, size }
-}
+const COUNT: ColumnAndFace = column_and_face(Face::Regular, 17., TEXT_WIDTH);
+const ITEM: ColumnAndFace = column_and_face(Face::Regular, 16., ITEM_WIDTH);
+const STAYS: ColumnAndFace = column_and_face(Face::Italic, 16., TEXT_WIDTH);
 
-/// The sentences that can outrun a line, broken before the frame's width ends, and
-/// the height each break adds: the count with its tie, what returns and what stays.
-/// The breaks are made here and drawn as they are, so the drawn lines are these and
-/// nothing below them is covered.
+/// D · Ruled headings in design A (#362, the frame "Havana A · ON COMMIT (#362)" of
+/// `the-twelve.figcraft`), in frame units: the rule's left and width, each item's
+/// mark (left, top below the item's, size), its words' left and width, the line
+/// height of items and the note, the gap between items and before the note, and the
+/// dash's period, which the 189-pixel export draws.
+const RULE_X: f32 = 21.;
+const RULE_W: f32 = 2.;
+const MARK: [f32; 3] = [29., 2., 16.];
+const ITEM_X: f32 = 53.;
+const ITEM_WIDTH: f32 = 405.;
+const RESULT_LINE: f32 = 20.;
+const ITEM_GAP: f32 = 4.;
+const NOTE_GAP: f32 = 6.;
+const DASH_PERIOD: f32 = 6.;
+/// The height design A gave the result, from its first line to the gap above Back:
+/// what returns and what stays, 22 + 6 + 20 units.
+const RESULT: f32 = 48.;
+
+/// The height that wrapped and listed lines add to the frame: the count's broken
+/// lines, and the result's height past design A's (the ON COMMIT items, each broken
+/// in its column, and the note). The breaks are made here and drawn as they are, so
+/// the drawn lines are these and nothing below them is covered.
 struct Wraps {
     count: f32,
-    leaves: f32,
-    stays: f32,
+    /// Each item's top below the first's, and the note's.
+    items: Vec<f32>,
+    note: f32,
+    end: f32,
 }
 
 impl Wraps {
-    fn of(quantities: &Quantities, faces: Faces) -> Self {
-        let added = |words: Option<&str>, set: Setting, line: f32| {
-            words.map_or(0., |w| line * (lines(w, set).len() as f32 - 1.))
-        };
+    fn of(quantities: &Quantities, on_commit: &[String]) -> Self {
+        let count = 22. * (lines(&count_words(quantities), COUNT).len() as f32 - 1.);
+        let mut y = 0.;
+        let mut items = vec![];
+        for (drawn, _) in item_lines(on_commit) {
+            items.push(y);
+            y += RESULT_LINE * drawn.len() as f32 + ITEM_GAP;
+        }
+        let note = y - ITEM_GAP + NOTE_GAP;
+        let end = quantities.stays.as_deref().map_or(RESULT, |stays| {
+            note + RESULT_LINE * lines(stays, STAYS).len() as f32
+        });
         Self {
-            count: added(Some(&count_words(quantities)), faces.count_setting(), 22.),
-            leaves: added(quantities.leaves.as_deref(), faces.leaves_setting(), 22.),
-            stays: added(quantities.stays.as_deref(), faces.stays_setting(), 20.),
+            count,
+            items,
+            note,
+            end,
         }
     }
 
+    /// How much taller than design A's the result is.
     fn result(&self) -> f32 {
-        self.leaves + self.stays
+        self.end - RESULT
     }
 }
 
@@ -139,30 +183,34 @@ impl Wraps {
 /// within.
 const TEXT_WIDTH: f32 = 440.;
 
-/// `words` in lines no wider than the text area, by their width shaped with this
-/// face's kerning at this size ([`Setting::shaped_width`]), with the spacing within a
-/// line kept. A broken sentence keeps at least two words on its last line where the
-/// two fit together: a single word there reads as a fragment. The lines are drawn
-/// as broken, so the card's height counts the drawn lines.
-fn lines(words: &str, set: Setting) -> Vec<String> {
-    let width = |line: &str| set.shaped_width(line, 0.);
-    keep_two_last(broken(words, |_| TEXT_WIDTH, width), width)
+/// `words` in lines no wider than the text area, measured in their face and size and
+/// broken as every measured text is ([`Column::lines`]): with the spacing within a
+/// line kept and two words on a broken sentence's last line where they fit. The
+/// lines are drawn as broken, so the card's height counts the drawn lines.
+fn lines(words: &str, column_and_face: ColumnAndFace) -> Vec<String> {
+    column_and_face
+        .column
+        .lines_in(column_and_face.face, words, &[false; 4])
 }
 
-/// `lines` with a last line of one word given the word before it, where the two are
-/// no wider than the text area by `width`.
-fn keep_two_last(mut lines: Vec<String>, width: impl Fn(&str) -> f32) -> Vec<String> {
-    if let [.., previous, last] = lines.as_mut_slice()
-        && !last.contains(' ')
-        && let Some(cut) = previous.rfind(' ')
-    {
-        let joined = format!("{} {last}", &previous[cut + 1..]);
-        if width(&joined) <= TEXT_WIDTH {
-            *last = joined;
-            previous.truncate(previous[..cut].trim_end().len());
-        }
-    }
-    lines
+/// Each ON COMMIT item's drawn lines with the factions the list named before it:
+/// a faction's first mention keeps its name, followed by its emblem, and later ones
+/// are emblems (#60), as in every result list.
+fn item_lines(items: &[String]) -> Vec<(Vec<String>, [bool; 4])> {
+    let column = Column {
+        naming: Naming::FirstMention,
+        ..ITEM.column
+    };
+    let mut seen = [false; 4];
+    items
+        .iter()
+        .map(|item| {
+            let before = seen;
+            let drawn = column.lines_in(ITEM.face, item, &seen);
+            super::emblems::segments_after(item, Naming::FirstMention, false, &mut seen);
+            (drawn, before)
+        })
+        .collect()
 }
 
 /// "4 Guerrillas here  ·  Tied with Camagüey Province", as the frame words it.
@@ -185,6 +233,29 @@ fn face(state: State) -> &'static str {
 fn key(quantities: &[u8]) -> String {
     let parts: Vec<String> = quantities.iter().map(u8::to_string).collect();
     format!("{KEY}{}", parts.join(","))
+}
+
+/// The selection that completes the mix `choice` removes, as the popover keys it: for
+/// a test to draw that choice's row.
+#[cfg(test)]
+pub(super) fn selected_for(view: &Observation, choice: &Choice) -> Option<String> {
+    let (space, mix) = crate::game::the_twelve::mix(choice.action())?;
+    let target = view
+        .the_twelve
+        .as_ref()?
+        .targets
+        .iter()
+        .find(|t| t.space == space)?;
+    let counts: Vec<u8> = target
+        .groups
+        .iter()
+        .map(|g| {
+            mix.iter()
+                .find(|m| m.piece() == g.piece())
+                .map_or(0, |m| m.count)
+        })
+        .collect();
+    Some(key(&counts))
 }
 
 /// The selected quantities, or none of each when the key does not fit these groups.
@@ -263,13 +334,21 @@ pub(super) fn content(
             })
         })
         .flatten();
-    let (leaves, stays) = match choice.and_then(|c| c.preview.as_ref()) {
-        Some(preview) => {
-            let (leaves, stays) = consequences(place, &target.groups, &chosen, preview);
-            (Some(leaves), Some(stays))
-        }
-        None => (None, None),
-    };
+    let previewed = choice.filter(|c| c.preview.is_some());
+    let stays = previewed
+        .and_then(|c| c.preview.as_ref())
+        .map(|preview| stays(place, &target.groups, &chosen, preview));
+    // The row's lines carry the kinds the seat reads (spec #353): the commit's whole
+    // ON COMMIT list ([`OnCommit`]), then what stays.
+    let lines: Vec<Line> = previewed
+        .into_iter()
+        .flat_map(|c| super::on_commit(c))
+        .chain(
+            stays
+                .iter()
+                .map(|words| (LineKind::RuleNote, words.clone())),
+        )
+        .collect();
     let owner = choice.map_or(view.owner, |c| c.owner);
     Some(Card {
         kind: CardKind::TheTwelve,
@@ -285,7 +364,7 @@ pub(super) fn content(
             chosen: true,
             head: String::new(),
             kind: String::new(),
-            lines: Vec::new(),
+            lines,
             remedies: Vec::new(),
             no_remedy: None,
             button: Some(format!("Remove {}", plural(target.quota, "Guerrilla"))),
@@ -300,22 +379,16 @@ pub(super) fn content(
             tied_with,
             groups,
             selected: total,
-            leaves,
             stays,
         }),
     })
 }
 
-/// "1 Directorio and 1 Syndicate go to Available." and what stays, with Control and
-/// any change in standing. What returns, a change of Control and the standings come
-/// from the preview the authority computed for the mix. What stays is `groups` less
-/// `chosen`, and, with no change of Control, its holder is the space's current one.
-fn consequences(
-    place: &Space,
-    groups: &[Group],
-    chosen: &[u8],
-    preview: &crate::Preview,
-) -> (String, String) {
+/// What stays after the mix, a rule note (spec #353): the space's groups less
+/// `chosen` ("1 of each stays here."), and, when the authority's preview changes no
+/// Control there, who keeps it. A change of Control and the standings are the
+/// preview's ON COMMIT items.
+fn stays(place: &Space, groups: &[Group], chosen: &[u8], preview: &crate::Preview) -> String {
     // A face is named only where its faction has both faces here.
     let both = |faction: Faction| groups.iter().filter(|g| g.faction == faction).count() > 1;
     let named = |faction: Faction, state: State, n: u8| {
@@ -325,18 +398,6 @@ fn consequences(
             format!("{n} {}", faction.name())
         }
     };
-    let returned: Vec<String> = preview
-        .removed
-        .iter()
-        .filter(|r| r.space == place.id)
-        .map(|r| named(r.faction, r.state, r.count))
-        .collect();
-    let one = chosen.iter().sum::<u8>() == 1;
-    let leaves = format!(
-        "{} {} to Available.",
-        join(&returned),
-        if one { "goes" } else { "go" }
-    );
     let left: Vec<(&Group, u8)> = groups
         .iter()
         .zip(chosen)
@@ -359,27 +420,13 @@ fn consequences(
         [(_, 1)] => format!("{} stays here.", join(&remaining)),
         _ => format!("{} stay here.", join(&remaining)),
     };
-    let name = |control: Option<Faction>| control.map_or("No faction", Faction::name);
-    match preview.control.iter().find(|c| c.space == place.id) {
-        Some(change) => stays.push_str(&format!(
-            " Control: {} → {}.",
-            name(change.from),
-            name(change.to)
-        )),
-        None => match place.control() {
+    if !preview.control.iter().any(|c| c.space == place.id) {
+        match place.control() {
             Some(owner) => stays.push_str(&format!(" {} keeps Control.", owner.name())),
             None => stays.push_str(" It stays Uncontrolled."),
-        },
+        }
     }
-    for change in &preview.standings {
-        stays.push_str(&format!(
-            " {} standing {} → {}.",
-            change.faction.name(),
-            change.score_from,
-            change.score_to
-        ));
-    }
-    (leaves, stays)
+    stays
 }
 
 fn join(parts: &[String]) -> String {
@@ -543,11 +590,17 @@ impl Layout<'_, '_, '_> {
         parent: Entity,
         bounds: Bounds,
         words: &str,
-        (set, font, color): (Setting, &Handle<Font>, Color),
+        (column_and_face, font, color): (ColumnAndFace, &Handle<Font>, Color),
         part: &str,
     ) -> Entity {
-        let broken = lines(words, set).join("\n");
-        let node = self.text(parent, bounds, broken, (set.size, font, color), part);
+        let broken = lines(words, column_and_face).join("\n");
+        let node = self.text(
+            parent,
+            bounds,
+            broken,
+            (column_and_face.column.size, font, color),
+            part,
+        );
         self.commands.entity(node).insert(TextLayout::no_wrap());
         node
     }
@@ -570,14 +623,14 @@ pub(super) fn draw(
     };
     let bold = l.bold.clone();
     let regular = art.font.clone();
+    let italic = art.italic.clone();
     let serif = art.headline.clone();
     let extra = ROW_PITCH * (quantities.groups.len() as f32 - 2.);
-    let faces = Faces::of(art);
-    let full = height(card, faces);
+    let full = height(card);
     // The frame's one-unit ink outer rule, then its paper inside it.
     let rule = l.solid(body, [0., 0., WIDTH, full], "twelve-paper", INK);
     l.solid(rule, [1., 1., WIDTH - 2., full - 2.], "", PAPER);
-    let wraps = Wraps::of(quantities, faces);
+    let wraps = Wraps::of(quantities, &on_commit_words(card));
     let band = l.solid(body, [0., 0., WIDTH, 47.], "twelve-heading", INK);
     l.text(
         band,
@@ -608,7 +661,7 @@ pub(super) fn draw(
         body,
         [22., 109., 440., 22. + wraps.count],
         &count_words(quantities),
-        (faces.count_setting(), &regular, INK),
+        (COUNT, &regular, INK),
         "twelve-count",
     );
     // The quota, the rows and the selection, at the frame's places less `MIDDLE`.
@@ -711,35 +764,95 @@ pub(super) fn draw(
         "twelve-selected",
     );
     l.solid(middle, [20., 419. - MIDDLE + extra, 438., 1.], "", RULE);
-    l.text(
-        middle,
-        [21., 431. - MIDDLE + extra, 300., 16.],
-        "IF YOU REMOVE",
-        (13., &bold, QUIET),
-        "",
-    );
     // Each wrapped result line moves what follows down by its height.
     let below = 454. + extra + wraps.count;
-    match (&quantities.leaves, &quantities.stays) {
-        (Some(leaves), Some(stays)) => {
-            l.measured(
-                body,
-                [21., below, 440., 22. + wraps.leaves],
-                leaves,
-                (faces.leaves_setting(), &bold, INK),
-                "twelve-leaves",
+    match (&quantities.stays, card.rows[0].choice.is_some()) {
+        (Some(stays), true) => {
+            // D · Ruled headings (#362): ON COMMIT where design A wrote IF YOU REMOVE,
+            // the authority's items beside 26July's dashed rule, then what stays.
+            let lines = on_commit_lines(card);
+            let items = on_commit_words(card);
+            let kind = lines
+                .first()
+                .map(|(kind, _)| *kind)
+                .expect("a chosen mix lists its commit's ON COMMIT items");
+            let label = l.text(
+                middle,
+                [21., 431. - MIDDLE + extra, 300., 16.],
+                kind.heading().expect("ON COMMIT has a heading"),
+                (13., &bold, QUIET),
+                "popover-results-label:on-commit",
             );
-            l.measured(
+            l.commands.entity(label).insert(results::Listed {
+                part: "popover-results-label:on-commit".into(),
+                kind,
+                items: items.clone(),
+            });
+            let owner = card.rows[0].owner;
+            let rule = l.node(
                 body,
-                [21., below + 28. + wraps.leaves, 440., 20. + wraps.stays],
+                [RULE_X, below, RULE_W, wraps.note - NOTE_GAP],
+                "popover-results-rule:on-commit",
+            );
+            let dash = kind.dash(owner).expect("ON COMMIT has a dash");
+            let tile = DASH_PERIOD * l.scale / frame::DASH_IMAGE;
+            let image =
+                ImageNode::new(l.art.images[&dash].clone()).with_mode(NodeImageMode::Tiled {
+                    tile_x: false,
+                    tile_y: true,
+                    stretch_value: tile,
+                });
+            l.commands.entity(rule).insert(image);
+            let drawn = item_lines(&items);
+            for (n, (item, top)) in items.iter().zip(&wraps.items).enumerate() {
+                let [x, dy, size] = MARK;
+                let mark = l.node(
+                    body,
+                    [x, below + top + dy, size, size],
+                    &format!("popover-results-mark:on-commit:{n}"),
+                );
+                let file = kind.mark().expect("ON COMMIT has a mark");
+                l.commands
+                    .entity(mark)
+                    .insert(ImageNode::new(l.art.images[file].clone()));
+                let (broken, before) = &drawn[n];
+                let height = RESULT_LINE * broken.len() as f32;
+                let node = l.node(body, [ITEM_X, below + top, ITEM_WIDTH, height], "");
+                let scale = l.scale;
+                let words = super::words_after(
+                    l.commands,
+                    &super::Ink { art: l.art },
+                    node,
+                    item,
+                    (Naming::FirstMention, before),
+                    false,
+                    &regular,
+                    ITEM.column.size * scale,
+                    INK,
+                    true,
+                    Some(ITEM_WIDTH * scale),
+                );
+                l.commands.entity(words).insert((
+                    kind,
+                    LineHeight::Px(RESULT_LINE * scale),
+                    Part(format!("popover-result:on-commit:{n}")),
+                ));
+            }
+            let note = l.measured(
+                body,
+                [21., below + wraps.note, 440., wraps.end - wraps.note],
                 stays,
-                (faces.stays_setting(), &regular, INK),
-                "twelve-stays",
+                (STAYS, &italic, QUIET),
+                "popover-note:0",
             );
+            l.commands
+                .entity(note)
+                .insert((LineKind::RuleNote, LineHeight::Px(RESULT_LINE * l.scale)));
         }
         _ => {
+            // While the selection is incomplete, an instruction in design A's place.
             let left = quantities.quota - quantities.selected;
-            l.text(
+            let words = l.text(
                 body,
                 [21., below, 440., 22.],
                 format!(
@@ -747,8 +860,9 @@ pub(super) fn draw(
                     plural(left, "Guerrilla")
                 ),
                 (18., &bold, QUIET),
-                "twelve-leaves",
+                "twelve-instruction",
             );
+            l.commands.entity(words).insert(LineKind::Instruction);
         }
     }
     let foot = 515. + extra + wraps.count + wraps.result();
@@ -806,12 +920,6 @@ mod tests {
         focusable(card, card.twelve.as_ref().unwrap())
     }
 
-    /// The Atlas's own Lato files, which the verified assets admit by their hashes.
-    const FACES: Faces = Faces {
-        regular: include_bytes!("../../../art/atlas/Lato-Regular.ttf"),
-        bold: include_bytes!("../../../art/atlas/Lato-Bold.ttf"),
-    };
-
     /// A crowded list, a rule fixture: one Guerrilla of each faction and face in
     /// Matanzas, six groups and a quota of three. The card stays within the map's
     /// clear area, every stepper and Remove are keyboard stops, and the incomplete
@@ -833,9 +941,9 @@ mod tests {
         let mut card = super::super::content(&view, "matanzas", None).unwrap();
         // At 16:9 the clear area holds 1398 of 2160 pixels less two 13.5-pixel
         // margins: 1371 of the 1668 that six rows would take at the frame's scale, 2.
-        assert_eq!(height(&card, FACES), 834.);
-        assert!((fit(&card, FACES, 2., 1371.) - 1371. / 834.).abs() < 1e-6);
-        assert_eq!(fit(&card, FACES, 1., 1371.), 1.);
+        assert_eq!(height(&card), 834.);
+        assert!((fit(&card, 2., 1371.) - 1371. / 834.).abs() < 1e-6);
+        assert_eq!(fit(&card, 1., 1371.), 1.);
         let names: Vec<String> = stops(&card).into_iter().map(|(n, _)| n).collect();
         assert_eq!(names.len(), 6 * 2 + 2);
         assert_eq!(names[0], "popover:group:26july-underground:minus");
@@ -878,15 +986,27 @@ mod tests {
             commit_of(&card),
             Action::Submit(Faction::M26, revision, id) if revision == view.revision && id == expected
         ));
-        assert_eq!(
-            full.leaves.as_deref(),
-            Some(
-                "1 26July Underground, 1 26July Active and 1 Directorio Underground go to Available."
-            )
+        // The result is the authority's ON COMMIT list for the mix, and what stays
+        // a rule note; the change of Control is an item, so the note does not repeat it.
+        let preview = view
+            .choices
+            .iter()
+            .find(|c| c.id == expected)
+            .and_then(|c| c.preview.as_ref())
+            .unwrap();
+        let items: Vec<String> = preview.on_commit.iter().map(|i| i.text.clone()).collect();
+        assert_eq!(on_commit_words(&card), items);
+        assert!(
+            items.contains(&"Matanzas: none → Syndicate Control".to_owned()),
+            "{items:?}"
         );
-        assert_eq!(
-            full.stays.as_deref(),
-            Some("1 of each stays here. Control: No faction → Syndicate.")
+        assert_eq!(full.stays.as_deref(), Some("1 of each stays here."));
+        let kinds: Vec<LineKind> = card.rows[0].lines.iter().map(|(k, _)| *k).collect();
+        assert_eq!(kinds.last(), Some(&LineKind::RuleNote));
+        assert!(
+            kinds[..kinds.len() - 1]
+                .iter()
+                .all(|k| *k == LineKind::ON_COMMIT)
         );
     }
 
@@ -894,82 +1014,44 @@ mod tests {
     /// budgets broke after "Government" (#303), each keep one line with their spacing.
     #[test]
     fn sentences_that_fit_the_text_width_keep_one_line() {
-        for (words, set) in [
-            (
-                "4 Guerrillas here  ·  Tied with Camagüey Province",
-                FACES.count_setting(),
-            ),
-            (
-                "1 Directorio and 1 Syndicate go to Available.",
-                FACES.leaves_setting(),
-            ),
-            (
-                "1 of each stays here. Government keeps Control.",
-                FACES.stays_setting(),
-            ),
-            (
-                "2 Directorio stay here. Government keeps Control.",
-                FACES.stays_setting(),
-            ),
+        for (words, column_and_face) in [
+            ("4 Guerrillas here  ·  Tied with Camagüey Province", COUNT),
+            ("1 of each stays here. Government keeps Control.", STAYS),
+            ("2 Directorio stay here. Government keeps Control.", STAYS),
         ] {
-            assert_eq!(lines(words, set), [words]);
+            assert_eq!(lines(words, column_and_face), [words]);
         }
     }
 
-    /// A three-way tie's count, the crowded fixture's return and a Control change in
-    /// what stays are wider than the text area (#301, #302): they break at spaces,
+    /// A three-way tie's count, an ON COMMIT item and a long remainder in what stays
+    /// are wider than their columns (#301, #302, #362): they break at spaces,
     /// every line within the width, every word kept in order.
     #[test]
     fn sentences_wider_than_the_text_width_break_within_it() {
-        for (words, set) in [
+        for (words, column_and_face) in [
             (
                 "4 Guerrillas here  ·  Tied with Havana and Camagüey Province",
-                FACES.count_setting(),
+                COUNT,
             ),
             (
-                "1 26July Underground, 1 26July Active and 1 Directorio Underground go to Available.",
-                FACES.leaves_setting(),
+                "Havana: 1 Underground Directorio Guerrilla returns to Available",
+                ITEM,
             ),
             (
-                "2 26July Underground stay here. Control: 26July → Government.",
-                FACES.stays_setting(),
+                "2 26July Underground and 1 Directorio Active stay here. It stays Uncontrolled.",
+                STAYS,
             ),
         ] {
-            let width = |line: &str| set.shaped_width(line, 0.);
-            assert!(width(words) > TEXT_WIDTH, "{words}");
-            let broken = lines(words, set);
+            let column = column_and_face.column;
+            let width = |line: &str| column.width_in(column_and_face.face, line, &[false; 4]);
+            assert!(width(words) > column.width, "{words}");
+            let broken = lines(words, column_and_face);
             assert!(broken.len() > 1, "{broken:?}");
             for line in &broken {
-                assert!(width(line) <= TEXT_WIDTH, "{line}: {}", width(line));
+                assert!(width(line) <= column.width, "{line}: {}", width(line));
             }
             let kept: Vec<&str> = broken.iter().flat_map(|l| l.split_whitespace()).collect();
             assert_eq!(kept, words.split_whitespace().collect::<Vec<_>>());
         }
-    }
-
-    /// A broken sentence never strands one word on its last line, which a player
-    /// reads as a fragment, when the word before it fits there too. Counted by hand
-    /// with 10 units a character, so 44 characters fill the 440-unit text area:
-    /// nine "abcd" are 44 characters, and a tenth breaks after the ninth.
-    #[test]
-    fn a_broken_sentence_keeps_two_words_on_its_last_line_where_they_fit() {
-        let by_hand = |line: &str| 10. * line.chars().count() as f32;
-        let nine = ["abcd"; 9].join(" ");
-        assert_eq!(
-            keep_two_last(broken(&nine, |_| TEXT_WIDTH, by_hand), by_hand),
-            std::slice::from_ref(&nine)
-        );
-        let ten = ["abcd"; 10].join(" ");
-        assert_eq!(
-            keep_two_last(broken(&ten, |_| TEXT_WIDTH, by_hand), by_hand),
-            [["abcd"; 8].join(" "), "abcd abcd".to_owned()]
-        );
-        // "abcd " and a 40-character word are 45 characters: the word stays alone.
-        let long = "x".repeat(40);
-        let words = format!("{nine} {long}");
-        assert_eq!(
-            keep_two_last(broken(&words, |_| TEXT_WIDTH, by_hand), by_hand),
-            [nine, long]
-        );
     }
 }

@@ -24,11 +24,13 @@
 //! Cancel, submit a decision, through the same checked seam as every other control.
 use super::briefing::{self, Briefing, Entry, entry};
 use super::choice::{self, Part, fig as acb, rect, rs, rx, ry, style};
-use super::emblems::{self, Prose};
+use super::emblems::{self, Naming, Prose};
+use super::lettering::{Column, Italic};
 use super::palette::{INK, PAPER, PRIMARY, QUIET};
+use super::results::{LineKind, OnCommit};
 use super::*;
 use crate::{ActionChoice, Choice, Observation, Preview, SequenceBox, Transfer, resources};
-use bevy::text::{Justify, LetterSpacing, LineHeight};
+use bevy::text::{Justify, LetterSpacing};
 use bevy::ui::widget::NodeImageMode;
 
 /// Node coordinates in the FigCraft 16:9 frame, `art/atlas/atlas-execution.figcraft`
@@ -44,26 +46,28 @@ pub(super) mod fig {
         (
             "section:during",
             "WHILE 26JULY EXECUTES · R 1.5.1, 1.4.1",
-            1350.,
+            1450.8,
         ),
-        ("section:end", "END THE OPERATION · R 2.3.4", 1589.2),
+        ("section:end", "END THE OPERATION · R 2.3.4", 1690.),
     ];
     /// Each step's row top and section, in the panel's fixed order
-    /// ([`StepId::ALL`](super::StepId::ALL)). Kidnap keeps the row it had under the
-    /// two target rows, which left the list in #171.
+    /// ([`StepId::ALL`](super::StepId::ALL)), in the frame's state: two DONE items
+    /// above Kidnap's row. The rows and the later sections follow the first section's
+    /// column after [`acb::ROWS_GAP`](super::acb::ROWS_GAP) (spec #353), so they move
+    /// with it by [`shift`](super::shift).
     pub const ROWS: [(f32, usize); 5] = [
-        (1252.8, 0),
-        (1394.8, 1),
-        (1492., 1),
-        (1634., 2),
-        (1731.2, 2),
+        (1353.6, 0),
+        (1495.6, 1),
+        (1592.8, 1),
+        (1734.8, 2),
+        (1832., 2),
     ];
-    /// The first section's lines where the two target rows were (#171), at the
+    /// The first section's instruction where the two target rows were (#171), at the
     /// section label's left: the line that sends the player to the map, in a step
-    /// note's quiet type (top and size), then each resolved Terror in the ended
-    /// panel's value type (first top, pitch, size and line height).
-    pub const MAP_LINE: [f32; 2] = [1058.4, 36.45];
-    pub const RECORD: [f32; 4] = [1113.2, 64.8, 40.5, 54.];
+    /// note's quiet type (top, size and the height of its one line). The DONE list
+    /// follows it as in the decision panel (D · Ruled headings, spec #353:
+    /// [`acb::LIST_GAP`](super::acb::LIST_GAP) and the record's item type).
+    pub const MAP_LINE: [f32; 3] = [1058.4, 36.45, 44.];
     /// A step offered now: bold label, left and top inside its row.
     pub const LABEL: [f32; 2] = [40.5, 17.2];
     /// A step not offered now: quiet label.
@@ -83,8 +87,6 @@ pub(super) mod fig {
     pub const CANCEL: [f32; 4] = [4750.8, 2235.6, 1220.4, 108.];
     pub const CANCEL_TOP: f32 = 28.;
     pub const CANCEL_SIZE: f32 = 43.2;
-    /// The ended panel's first entry, where the step list starts.
-    pub const ENDED_TOP: f32 = 1013.6;
     /// A remedy chip in the tag: its height, gap, padding and type.
     pub const CHIP_H: f32 = 65.6;
     pub const CHIP_GAP: f32 = 16.2;
@@ -92,9 +94,6 @@ pub(super) mod fig {
     pub const CHIP_SIZE: f32 = 36.45;
     /// The opacity of a step that waits on an open step.
     pub const DIM: f32 = 0.4;
-    /// Panel value lines are broken by hand at this many characters: the 1220 frame
-    /// unit column holds about 64 at 40.5 (the tag's 1134 hold 58).
-    pub const CHARS: usize = 62;
 }
 
 /// The panel's steps during Terror, in its fixed order: one table for each step's
@@ -131,7 +130,7 @@ impl StepId {
             Self::BackToChoice => "back-to-choice",
         }
     }
-    /// The row's top and section in the frame.
+    /// The row's authored top and section in the frame.
     pub fn row(self) -> (f32, usize) {
         fig::ROWS[self as usize]
     }
@@ -164,22 +163,57 @@ pub(super) const MAP_LINE: &str = "Choose a space on the map; its popover pays a
 pub(super) const MAP_LINE_READING: &str =
     "The spaces are on the map; click one to see what it would do.";
 
+/// What 26July's Terror has done, as the DONE list's items in the authority's words
+/// (spec #353): the Operation's spaces, each resolved Terror with what it paid and did,
+/// in the order resolved, then its Special Activity, the rolled Kidnap. The match does
+/// not record whether Kidnap rolled before or after a Terror, so the Special Activity
+/// is listed last whatever its time. Each is `(part name, item)`.
+fn done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
+    let resolved = view.resolved.iter().filter_map(|r| {
+        let space = view.spaces.iter().find(|s| s.id == r.space)?;
+        Some((format!("terror-record:{}", r.space), r.done(space).text))
+    });
+    let kidnap = view.kidnap.iter().map(|k| {
+        (
+            "kidnap-record".to_owned(),
+            k.done(space_name(view, crate::KIDNAP_SPACE)).text,
+        )
+    });
+    resolved.chain(kidnap)
+}
+
 /// The first section's lines under its label (#171): the line that sends the player
-/// to the map, then each resolved Terror with what the authority recorded it paid, in
-/// the order resolved. Each is `(part name, words)`.
+/// to the map, then each DONE item ([`done`]). Each is `(part name, words)`.
+#[cfg(test)]
 pub(super) fn lines(view: &Observation) -> Vec<(String, String)> {
     std::iter::once(("terror-map-line".to_owned(), MAP_LINE.to_owned()))
-        .chain(view.resolved.iter().map(|r| {
-            (
-                format!("terror-record:{}", r.space),
-                format!(
-                    "Terror in {} · paid {}",
-                    space_name(view, &r.space),
-                    resources(r.paid)
-                ),
-            )
-        }))
+        .chain(done(view))
         .collect()
+}
+
+/// The first section's column in D · Ruled headings (spec #353): the map line, an
+/// instruction, then DONE with each item, drawn as the decision panel draws its lists.
+pub(super) fn column(view: &Observation) -> choice::PanelText {
+    let [top, _, height] = fig::MAP_LINE;
+    let mut text = choice::PanelText {
+        lines: vec![choice::PanelLine {
+            name: "terror-map-line".into(),
+            kind: LineKind::Instruction,
+            words: MAP_LINE.into(),
+            top,
+        }],
+        lists: vec![],
+        bottom: Some(top + height),
+    };
+    text.done(done(view));
+    text
+}
+
+/// How far the steps and the later sections sit below their authored places: the
+/// first row follows the first section's column after the rows' gap (spec #353).
+pub(super) fn shift(view: &Observation) -> f32 {
+    let bottom = column(view).bottom.expect("The column is D's lists");
+    bottom + acb::ROWS_GAP - fig::ROWS[0].0
 }
 
 /// Whether the first section's lines wait, dimmed with the steps, as the two target
@@ -345,7 +379,7 @@ pub(super) fn steps(view: &Observation) -> Vec<Step> {
                         note("withdraws the request")
                     }
                     Some(c) if c.supported => match c.preview.as_ref().and_then(|p| p.records) {
-                        Some(record) => note(&format!("records {}", record.name())),
+                        Some(record) => note(&format!("records {}", record.term())),
                         None => note("ends the Operation"),
                     },
                     _ if owed.is_some() => {
@@ -387,8 +421,8 @@ pub(super) fn steps(view: &Observation) -> Vec<Step> {
 }
 
 /// A step row's rectangle in frame units, for the tag's active outline.
-pub(super) fn row(action: &str) -> Option<[f32; 4]> {
-    StepId::of(action).map(|id| [acb::ROW_X, id.row().0, acb::ROW_W, acb::ROW_H])
+pub(super) fn row(view: &Observation, action: &str) -> Option<[f32; 4]> {
+    StepId::of(action).map(|id| [acb::ROW_X, id.row().0 + shift(view), acb::ROW_W, acb::ROW_H])
 }
 
 /// The commit at the panel's foot during Terror: what it reads and does.
@@ -516,7 +550,7 @@ pub(super) fn commit(view: &Observation, pinned: Option<&str>, ui: &Interface) -
                 StepId::Remove => "Remove own pieces · removal mode".into(),
                 StepId::EndTerror => match c.preview.as_ref().and_then(|p| p.records) {
                     Some(SequenceBox::OperationWithSpecialActivity) => {
-                        "End Terror · Operation with Special Activity".into()
+                        "End Terror · Operation + Special Activity".into()
                     }
                     Some(record) => format!("End Terror · records {}", record.name()),
                     None => "End Terror".into(),
@@ -572,6 +606,21 @@ fn fade(commands: &mut Commands, entity: Entity, color: Color, dim: bool, text: 
             .entry::<ImageNode>()
             .and_modify(move |mut image| image.color = color);
     }
+}
+
+/// Dims a drawn list part to a waiting step's opacity: its words, mark or rule.
+fn dim(commands: &mut Commands, entity: Entity) {
+    let faded = |color: Color| color.with_alpha(color.alpha() * fig::DIM);
+    let mut entity = commands.entity(entity);
+    entity
+        .entry::<TextColor>()
+        .and_modify(move |mut c| c.0 = faded(c.0));
+    entity
+        .entry::<ImageNode>()
+        .and_modify(move |mut image| image.color = faded(image.color));
+    entity
+        .entry::<BackgroundColor>()
+        .and_modify(move |mut c| c.0 = faded(c.0));
 }
 
 /// A text in frame units: content, left, top, width and size.
@@ -784,23 +833,31 @@ pub(super) fn panel(
     s: f32,
     o: Vec2,
 ) {
-    picture(commands, art, "atlas-panel.png", PANEL, s, o, 2);
-    if view.card_complete() {
-        return ended(commands, art, view, ui, s, o);
-    }
-    if view.current_card == 18
-        || view.eligibility.directorio_handoff()
-        || view
-            .event
-            .as_ref()
-            .is_some_and(crate::EventProgress::pending)
-    {
+    let decision = !view.card_complete()
+        && (view.current_card == 18
+            || view.eligibility.directorio_handoff()
+            || view
+                .event
+                .as_ref()
+                .is_some_and(crate::EventProgress::pending)
+            || (!view.finished && matches!(view.action, ActionChoice::Open)));
+    // The decision panel's plate grows with its rows (`choice::panel_growth`); the
+    // others keep the authored size.
+    let [x, y, w, h] = PANEL;
+    let grown = if decision {
+        h + choice::panel_growth(view, ui)
+    } else {
+        h
+    };
+    picture(commands, art, "atlas-panel.png", [x, y, w, grown], s, o, 2);
+    if decision {
         return choice::panel(commands, art, view, ui, s, o);
     }
-    if view.finished {
+    if view.card_complete() || view.finished {
         return ended(commands, art, view, ui, s, o);
     }
     match view.action {
+        // An open action choice is `decision` above; the arm keeps the match whole.
         ActionChoice::Open => choice::panel(commands, art, view, ui, s, o),
         ActionChoice::Terror => terror(commands, art, view, ui, s, o),
         ActionChoice::Pass => ended(commands, art, view, ui, s, o),
@@ -843,7 +900,11 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
     header(commands, art, Faction::M26, &heading, &subtitle, s, o);
     let steps = steps(view);
     let pinned = ui.choice.pinned.as_deref();
+    let column = column(view);
+    let shift = shift(view);
     for (i, (name, caps, top)) in fig::SECTIONS.iter().enumerate() {
+        // The first section's label heads its column; the others follow the rows.
+        let top = if i == 0 { *top } else { top + shift };
         let dim = steps
             .iter()
             .filter(|step| step.id.row().1 == i)
@@ -852,7 +913,7 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
             commands,
             art,
             Prose::named(*caps),
-            [acb::ROW_X, *top, acb::ROW_W, acb::CAPS_SIZE],
+            [acb::ROW_X, top, acb::ROW_W, acb::CAPS_SIZE],
             QUIET,
             true,
             acb::CAPS_SPACING,
@@ -863,44 +924,43 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
         fade(commands, label, QUIET, dim, true);
         commands.entity(label).insert(Part((*name).into()));
     }
-    // The first section's lines: the map line in a note's quiet type, then each
-    // resolved Terror in the ended panel's value type. They wait with the other steps
-    // while removal mode or a transfer holds the panel.
+    // The first section's column: the map line in a note's quiet type, then the DONE
+    // list in 26July's colour. It waits with the other steps while removal mode or a
+    // transfer holds the panel.
     let wait = lines_wait(mode);
-    let [map_top, map_size] = fig::MAP_LINE;
-    let [record_top, pitch, record_size, record_line] = fig::RECORD;
-    for (i, (name, content)) in lines(view).into_iter().enumerate() {
-        let content = if i == 0 && agent.is_some() {
+    let [_, map_size, _] = fig::MAP_LINE;
+    for line in &column.lines {
+        let content = if agent.is_some() {
             MAP_LINE_READING.to_owned()
         } else {
-            content
+            line.words.clone()
         };
-        let (top, size, ink) = match i {
-            0 => (map_top, map_size, QUIET),
-            n => (record_top + pitch * (n - 1) as f32, record_size, INK),
-        };
-        let line = words(
+        let drawn = words(
             commands,
             art,
             Prose::named(content),
-            [acb::ROW_X, top, acb::ROW_W, size],
-            ink,
+            [acb::ROW_X, line.top, acb::ROW_W, map_size],
+            QUIET,
             false,
             0.,
             s,
             o,
             5,
         );
-        if i > 0 {
-            commands
-                .entity(line)
-                .insert(LineHeight::Px(rs(record_line) * s));
+        fade(commands, drawn, QUIET, wait, true);
+        commands
+            .entity(drawn)
+            .insert((line.kind, Part(line.name.clone())));
+    }
+    for list in &column.lists {
+        for drawn in choice::draw_list(commands, art, list, Faction::M26, s, o) {
+            if wait {
+                dim(commands, drawn);
+            }
         }
-        fade(commands, line, ink, wait, true);
-        commands.entity(line).insert(Part(name));
     }
     for step in &steps {
-        let top = step.id.row().0;
+        let top = step.id.row().0 + shift;
         let name = format!("step:{}", step.action);
         let choice = listed(view, step.action).filter(|c| c.supported);
         let offered = choice.map_or(step.bold && agent.is_none(), |c| ui.can_confirm(c));
@@ -1035,7 +1095,7 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
     }
     if let Some(strip) = super::seat_cards::strip(view, ui) {
         let hint = strip_hint(view, ui, strip.0);
-        return super::seat_cards::panel_strip(commands, art, strip, Some(&hint), s, o);
+        return super::seat_cards::panel_strip(commands, art, strip, Some(&hint), 0., s, o);
     }
     if let Some(c) = cancel(view, ui) {
         let [x, y, w, h] = fig::CANCEL;
@@ -1106,6 +1166,7 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
         commit.enabled,
         &commit.plate,
         "execution-commit",
+        0.,
         s,
         o,
     );
@@ -1128,108 +1189,186 @@ fn event_heading(faction: Faction) -> String {
     format!("EVENT FOR {}", faction.name().to_uppercase())
 }
 
-/// The ended panel's entries: what was recorded, Eligibility, and what the next
-/// faction may do (shown, not executed). Every fact is the authority's: the box
-/// 26July's cylinder occupies, its Eligibility for the next card, the next faction
-/// with its role and options, the Resources the recording step moved, the Terror
-/// resolved and what it paid. `None` until the action is recorded.
-pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)> {
+/// An ended panel in D · Ruled headings (spec #353, #365): the heading and subtitle,
+/// which the interface words, the faction whose action ended (its emblem and the DONE
+/// rule's colour), and the column at the steps' place: DONE with what the action
+/// committed, then the rule notes.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Ended {
+    pub heading: String,
+    pub subtitle: String,
+    pub faction: Faction,
+    pub column: choice::PanelText,
+}
+
+impl Ended {
+    /// A panel whose DONE list holds `done` and whose rule notes are `notes`, each
+    /// `(part name, words)`. The list stands where the steps start.
+    fn new(
+        heading: impl Into<String>,
+        subtitle: impl Into<String>,
+        faction: Faction,
+        done: impl IntoIterator<Item = (String, String)>,
+        notes: Vec<(String, String)>,
+    ) -> Self {
+        let mut column = choice::PanelText::uninstructed();
+        column.done(done);
+        column.notes_in(ENDED_NOTE, notes);
+        Self {
+            heading: heading.into(),
+            subtitle: subtitle.into(),
+            faction,
+            column,
+        }
+    }
+}
+
+/// An ended panel's rule note, in the decision panel's note type across the rows'
+/// width and broken where its drawn line is full. It is running text: every faction
+/// name draws as its emblem, as the ended panel's values did before D.
+const ENDED_NOTE: Italic = Italic(Column {
+    size: acb::NOTE[0],
+    width: acb::ROW_W,
+    naming: Naming::Emblems,
+});
+
+/// A rule note of an ended panel, as `(part name, words)`.
+fn note(slug: &str, words: impl Into<String>) -> (String, String) {
+    (format!("ended-note:{slug}"), words.into())
+}
+
+/// The ended panel: what the action committed under DONE, in the rules authority's
+/// words (spec #353, #365), in the order it happened: each paid space or step, the
+/// Resources the recording moved, the box recorded, then Eligibility for the next card
+/// and any Event restriction. Status lines ("N left"), rule sentences and what the
+/// next faction may do (shown, not executed) follow as rule notes. `None` until the
+/// action is recorded.
+pub(super) fn ending(view: &Observation) -> Option<Ended> {
     let e = &view.eligibility;
+    let card = view.preview_card;
     if view.card_19_complete() {
-        let paid = view.paid_rally.as_ref()?.resolutions.len();
-        let space = if paid == 1 { "space" } else { "spaces" };
-        let manifesto = view
-            .manifesto
-            .as_ref()?
-            .outcomes()
+        let rally = view.paid_rally.as_ref()?;
+        let manifesto = view.manifesto.as_ref()?;
+        let done = rally
+            .resolutions
             .iter()
-            .map(|outcome| choice::manifesto_record_words(view, outcome))
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Some((
-            "Directorio · Rally finished".into(),
-            "Card 19 complete · Eligibility adjusted\nThe Twelve remains in preview".into(),
-            vec![
-                entry(
-                    "RALLY WITHOUT A SPECIAL ACTIVITY",
-                    format!(
-                        "{paid} {space} paid · {} left",
-                        resources(view.resources[Faction::Directorio.index()])
-                    ),
-                ),
-                entry("SIERRA MAESTRA MANIFESTO", manifesto),
-                super::eligibility::result_entry(view.preview_card, e.next_card?),
-            ],
+            .map(|step| {
+                (
+                    format!("rally-record:{}", step.space),
+                    step.paid_done(space_name(view, &step.space)).text,
+                )
+            })
+            .chain(super::eligibility::done(card, e.next_card?));
+        let mut notes = vec![];
+        if rally.resolutions.is_empty() {
+            notes.push(note("none-paid", "No spaces paid."));
+        }
+        // A paid space whose Rally moved nothing (OPS-4 resume, item 7).
+        for step in &rally.resolutions {
+            if let Some(words) = step.paid_note(space_name(view, &step.space)) {
+                notes.push(note(&format!("rally-none:{}", step.space), words));
+            }
+        }
+        notes.push(note(
+            "left",
+            format!(
+                "Directorio has {} left.",
+                resources(view.resources[Faction::Directorio.index()])
+            ),
+        ));
+        // 26July's Event before Directorio's Rally: a record of an earlier action, so a
+        // rule note (#359's Exception 1), as the decision panel draws it.
+        notes.extend(manifesto.outcomes().iter().map(|outcome| {
+            (
+                format!("manifesto-record:{}", outcome.faction().slug()),
+                choice::manifesto_record_words(view, outcome),
+            )
+        }));
+        return Some(Ended::new(
+            "Directorio · Rally finished",
+            "Card 19 complete · Eligibility adjusted (R 2.3.7)\nThe Twelve remains in preview",
+            Faction::Directorio,
+            done,
+            notes,
         ));
     }
     if view.syndicate_ended_card() {
+        let left = note(
+            "left",
+            format!(
+                "Syndicate has {} left.",
+                resources(view.resources[Faction::Syndicate.index()])
+            ),
+        );
+        let subtitle = if view.current_card == 20 {
+            format!(
+                "Card 20 complete · Eligibility adjusted (R 2.3.7)\n{} remains the preview",
+                view.cards.preview.title
+            )
+        } else {
+            "Card 18 complete · Eligibility adjusted (R 2.3.7)\nCard 19 remains the preview".into()
+        };
         if let Some(
-            recorded @ (crate::SequenceBox::OperationOnly
-            | crate::SequenceBox::LimitedOperation
-            | crate::SequenceBox::OperationWithSpecialActivity),
+            recorded @ (SequenceBox::OperationOnly
+            | SequenceBox::LimitedOperation
+            | SequenceBox::OperationWithSpecialActivity),
         ) = e.syndicate_box
         {
-            let mut paid = if view.construct_paid.is_empty() {
-                "No spaces paid".into()
-            } else {
-                view.construct_paid
-                    .iter()
-                    .map(|paid| paid.summary(space_name(view, &paid.space)))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
-            if let Some(profit) = super::choice::profit_record(view) {
-                paid.push('\n');
-                paid.push_str(&profit);
+            let done = choice::construct_done(view)
+                .chain([("box-record".to_owned(), recorded.recorded().text)])
+                .chain(super::eligibility::done(card, e.next_card?));
+            let mut notes = vec![];
+            if view.construct_paid.is_empty() {
+                notes.push(note("none-paid", "No spaces paid."));
             }
-            let card = if view.current_card == 20 {
-                format!(
-                    "Card 20 complete · Eligibility adjusted\n{} remains the preview",
-                    view.cards.preview.title
-                )
-            } else {
-                "Card 18 complete · Eligibility adjusted\nCard 19 remains the preview".into()
-            };
-            return Some((
+            if view.current_card == 20 && recorded == SequenceBox::OperationWithSpecialActivity {
+                notes.push(note("box", crate::CARD_20_CONSTRUCT_BOX));
+            }
+            notes.push(left);
+            return Some(Ended::new(
                 format!("Syndicate · {}", e.construct_name()),
-                card,
-                vec![
-                    entry(
-                        "RESULT",
-                        format!(
-                            "{}\n{paid}\nSyndicate has {} left.",
-                            // Card 20's box is local policy, named as its report names it.
-                            if view.current_card == 20
-                                && recorded == crate::SequenceBox::OperationWithSpecialActivity
-                            {
-                                crate::reports::CARD_20_BOX
-                            } else {
-                                recorded.name()
-                            },
-                            resources(view.resources[Faction::Syndicate.index()])
-                        ),
-                    ),
-                    super::eligibility::result_entry(view.preview_card, e.next_card?),
-                ],
+                subtitle,
+                Faction::Syndicate,
+                done,
+                notes,
             ));
         }
-        let balance = view
+        // Syndicate's own Pass income; Government's earlier Pass on card 18 is a
+        // record of another action (#359's Exception 1).
+        let done = view
             .recorded_resources
             .iter()
-            .find(|r| r.faction == Faction::Syndicate)?;
-        return Some((
-            "Syndicate · passed".into(),
-            "Card 18 complete · Eligibility adjusted\nCard 19 remains the preview".into(),
-            vec![
-                entry(
-                    "RESULT",
-                    format!(
-                        "Syndicate Resources: {} → {}. Pact Capability inactive.",
-                        balance.from, balance.to
-                    ),
-                ),
-                super::eligibility::result_entry(view.preview_card, e.next_card?),
-            ],
+            .filter(|r| r.faction == Faction::Syndicate)
+            .map(|r| {
+                (
+                    format!("resources-record:{}", r.faction.slug()),
+                    r.item().text,
+                )
+            })
+            // The standing the Pass changed through its Resources, as its ON COMMIT
+            // list said (the final review's W4).
+            .chain(
+                view.recorded_standings
+                    .iter()
+                    .filter(|s| s.faction == Faction::Syndicate)
+                    .map(|s| {
+                        (
+                            format!("standing-record:{}", s.faction.slug()),
+                            s.item().text,
+                        )
+                    }),
+            )
+            .chain(
+                e.syndicate_box
+                    .map(|record| ("box-record".to_owned(), record.recorded().text)),
+            )
+            .chain(super::eligibility::done(card, e.next_card?));
+        return Some(Ended::new(
+            "Syndicate · passed",
+            subtitle,
+            Faction::Syndicate,
+            done,
+            vec![note("pact", "Pact Capability inactive.")],
         ));
     }
     if view.current_card == 17
@@ -1238,205 +1377,213 @@ pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)>
             e.next_card,
         )
     {
-        let mut entries = vec![match outcome {
-            crate::EventOutcome::Shaded { flips } => entry(
-                "SHADED EVENT · ACTIVATIONS",
-                briefing::activation_lines(view, flips),
-            ),
+        let mut notes = vec![];
+        let effects: Vec<(String, String)> = match outcome {
+            crate::EventOutcome::Shaded { flips } => {
+                if flips.is_empty() {
+                    notes.push(note(
+                        "activations",
+                        "No Underground 26July Guerrillas remain.",
+                    ));
+                }
+                flips
+                    .iter()
+                    .enumerate()
+                    .map(|(i, flip)| {
+                        (
+                            format!("shaded-activation:{}", i + 1),
+                            flip.item(space_name(view, &flip.space)).text,
+                        )
+                    })
+                    .collect()
+            }
             crate::EventOutcome::Unshaded(rally) => {
-                let effects = if rally.resolutions.is_empty() {
-                    "No qualifying Base spaces. No Rally effect (R 5.1.3).".into()
-                } else {
-                    rally
-                        .resolutions
-                        .iter()
-                        .map(|step| {
-                            let space = space_name(view, &step.space);
-                            if step.action == crate::RallyAction::Place(0) {
-                                format!("{space} · Chose to place 0 Guerrillas. No pieces moved.")
-                            } else {
-                                format!("{space} · {}.", step.action.description())
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                };
-                entry(
-                    "UNSHADED EVENT · FREE RALLY",
+                notes.push(note(
+                    "free-rally",
                     format!(
-                        "{} · 0 Resources. The free Rally adds no eligibility penalty (R 5.5).\n{effects}",
+                        "{}'s free Rally costs 0 Resources and adds no eligibility penalty (R 5.5).",
                         rally.beneficiary.name()
                     ),
-                )
+                ));
+                if rally.resolutions.is_empty() {
+                    notes.push(note(
+                        "no-rally",
+                        "No qualifying Base spaces. No Rally effect (R 5.1.3).",
+                    ));
+                }
+                // A space where the free Rally changed nothing is a rule note (W3).
+                for step in &rally.resolutions {
+                    if let Some(words) =
+                        step.free_note(space_name(view, &step.space), rally.beneficiary)
+                    {
+                        notes.push(note(&format!("rally-none:{}", step.space), words));
+                    }
+                }
+                rally
+                    .resolutions
+                    .iter()
+                    .filter_map(|step| {
+                        Some((
+                            format!("rally-record:{}", step.space),
+                            step.free_done(space_name(view, &step.space), rally.beneficiary)?
+                                .text,
+                        ))
+                    })
+                    .collect()
             }
-        }];
-        entries.push(super::eligibility::result_entry(view.preview_card, results));
-        if let Some(restriction) = e.event_restriction {
-            entries.push(entry(
-                "EVENT RESTRICTION",
-                format!(
-                    "Card {}, Alberto Bayo, keeps {} Ineligible through card {}, Pact of Caracas.",
-                    view.current_card,
-                    restriction.faction.name(),
-                    restriction.through_card
-                ),
-            ));
-        }
-        return Some((
-            "Directorio · Event complete".into(),
-            "Card 17 complete · Eligibility adjusted\nCard 18 remains the preview".into(),
-            entries,
+        };
+        let restriction = e.event_restriction.map(|restriction| {
+            (
+                "restriction-record".to_owned(),
+                restriction.item(view.current_card).text,
+            )
+        });
+        return Some(Ended::new(
+            "Directorio · Event complete",
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            Faction::Directorio,
+            effects
+                .into_iter()
+                .chain(super::eligibility::done(card, results))
+                .chain(restriction),
+            notes,
         ));
     }
     let record = e.m26_box?;
-    let shown = "Shown, not executed: the card and Eligibility do not advance";
+    let pass = record == SequenceBox::Pass;
+    let mut done: Vec<(String, String)> = if pass {
+        vec![]
+    } else {
+        self::done(view).collect()
+    };
+    done.extend(view.recorded_resources.iter().map(|r| {
+        (
+            format!("resources-record:{}", r.faction.slug()),
+            r.item().text,
+        )
+    }));
+    done.push(("box-record".to_owned(), record.recorded().text));
+    let mut notes = vec![];
+    if pass {
+        notes.push(note(
+            "no-operation",
+            "No Operation: no piece, Terror or support changed.",
+        ));
+    } else if view.resolved.is_empty() {
+        notes.push(note(
+            "no-terror",
+            "No Terror resolved: no effect, no Pass income.",
+        ));
+    }
+    match e.m26_next_card {
+        Some(eligible) => {
+            done.push((
+                "eligibility-record:26july".to_owned(),
+                crate::next_card_item(Faction::M26, eligible, card).text,
+            ));
+            if !eligible {
+                notes.push(note("eligibility", super::eligibility::AFTER_THE_CARD));
+            }
+        }
+        None => notes.push(note(
+            "eligibility",
+            "26July's Eligibility for the next card is not recorded yet.",
+        )),
+    }
     let following = view.next.as_ref();
-    let next = entry(
-        "NEXT · SHOWN, NOT EXECUTED",
+    notes.push(note(
+        "next",
         following.map_or_else(
             || "The next faction is not recorded yet.".to_owned(),
             |n| {
                 format!(
-                    "{}, {}, may: {}",
+                    "Next: {}, {}, may: {}.",
                     n.faction.name(),
                     n.role,
                     n.options.join(" · ")
                 )
             },
         ),
-    );
-    let subtitle = format!("{} recorded ({})\n{shown}", record.name(), record.rule());
-    let eligibility = match e.m26_next_card {
-        Some(true) => format!("26July stays Eligible ({}).", record.rule()),
-        Some(false) => "26July becomes Ineligible after this card (R 2.3.7).".to_owned(),
-        None => "26July's Eligibility for the next card is not recorded yet.".to_owned(),
-    };
-    let moved = view
-        .recorded_resources
-        .iter()
-        .map(|r| format!("{} Resources: {} → {}", r.faction.name(), r.from, r.to));
-    if record == SequenceBox::Pass {
-        let result: Vec<String> = moved
-            .chain(["No Operation: no piece, Terror or support changed.".to_owned()])
-            .collect();
-        return Some((
-            "26July · passed".into(),
-            subtitle,
-            vec![
-                entry("RESULT", result.join("\n")),
-                entry("ELIGIBILITY", eligibility),
-                next,
-            ],
-        ));
-    }
-    let mut result = vec![if view.resolved.is_empty() {
-        "No Terror resolved: no effect, no Pass income.".to_owned()
-    } else {
-        let places: Vec<&str> = view
-            .resolved
-            .iter()
-            .map(|r| space_name(view, &r.space))
-            .collect();
-        format!(
-            "Terror resolved: {} · paid {}",
-            places.join(", "),
-            resources(view.resolved.iter().map(|r| r.paid).sum())
-        )
-    }];
-    if let Some(roll) = &view.kidnap {
-        result.push(format!(
-            "Kidnap rolled {} · Government paid {} to 26July",
-            roll.die,
-            resources(roll.proceeds)
-        ));
-    }
-    result.extend(moved);
-    // Card 17's Event is open to the next faction exactly when the authority lists it
-    // among that faction's options.
-    let event = match following {
-        Some(n) if n.options.iter().any(|o| o == "Event") => entry(
-            event_heading(n.faction),
-            format!(
-                "After a Special Activity, card 17's Event is open to {}, either text (R 2.3.4, 5.2).",
-                n.faction.name()
+    ));
+    if !pass {
+        // Card 17's Event is open to the next faction exactly when the authority lists
+        // it among that faction's options.
+        notes.push(match following {
+            Some(n) if n.options.iter().any(|o| o == "Event") => note(
+                "event",
+                format!(
+                    "After a Special Activity, card 17's Event is open to {}, either text (R 2.3.4, 5.2).",
+                    n.faction.name()
+                ),
             ),
-        ),
-        _ => entry(
-            "NO EVENT",
-            format!(
-                "No Event for {}: it follows only an Operation with Special Activity (R 2.3.4).",
-                following.map_or("the next faction", |n| n.faction.name())
+            _ => note(
+                "event",
+                format!(
+                    "No Event for {}: it follows only an Operation with Special Activity (R 2.3.4).",
+                    following.map_or("the next faction", |n| n.faction.name())
+                ),
             ),
-        ),
-    };
-    Some((
-        "26July · Terror ended".into(),
-        subtitle,
-        vec![
-            entry("RESULT", result.join("\n")),
-            entry("ELIGIBILITY", eligibility),
-            next,
-            event,
-        ],
+        });
+    }
+    Some(Ended::new(
+        if pass {
+            "26July · passed"
+        } else {
+            "26July · Terror ended"
+        },
+        "Shown, not executed: the card and Eligibility do not advance",
+        Faction::M26,
+        done,
+        notes,
     ))
 }
 
-/// The ended panel: the header, then each entry's caps label and value lines.
+/// The ended panel: the header, then the column of D's lists, the seat strip and the
+/// card's advance.
 fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface, s: f32, o: Vec2) {
-    let Some((heading, subtitle, entries)) = ending(view) else {
+    let Some(ended) = ending(view) else {
         return;
     };
-    let faction = if view.syndicate_ended_card() {
-        Faction::Syndicate
-    } else if view.eligibility.next_card.is_some() {
-        Faction::Directorio
-    } else {
-        Faction::M26
-    };
-    header(commands, art, faction, &heading, &subtitle, s, o);
-    let mut y = fig::ENDED_TOP;
-    for e in entries {
-        let label = words(
+    header(
+        commands,
+        art,
+        ended.faction,
+        &ended.heading,
+        &ended.subtitle,
+        s,
+        o,
+    );
+    // The rule notes in grey italic, as the decision panel draws them, each broken
+    // where its drawn line is full, so Bevy decides no break.
+    let [size, height] = acb::NOTE;
+    for line in &ended.column.lines {
+        let place = [rx(acb::ROW_X), ry(line.top), rs(acb::ROW_W), rs(size)];
+        let words = styled(
             commands,
             art,
-            Prose::named(&e.label),
-            [acb::ROW_X, y, acb::ROW_W, acb::CAPS_SIZE],
+            // Running text: every faction name is its emblem, as the ended panel
+            // drew its values before D (`ENDED_NOTE`).
+            line.words.clone(),
+            &art.italic,
             QUIET,
-            true,
-            acb::CAPS_SPACING,
+            place,
             s,
             o,
             5,
         );
-        commands
-            .entity(label)
-            .insert(Part(format!("ended-label:{}", e.label)));
-        let lines = briefing::lines(&e.text, fig::CHARS);
-        let value = words(
-            commands,
-            art,
-            lines.join("\n"),
-            [
-                acb::ROW_X,
-                y + acb::ENTRY_VALUE_TOP,
-                acb::ROW_W,
-                acb::VALUE_TEXT_SIZE,
-            ],
-            INK,
-            false,
-            0.,
-            s,
-            o,
-            5,
-        );
-        commands.entity(value).insert((
-            LineHeight::Px(rs(acb::VALUE_LINE) * s),
-            Part(format!("ended-value:{}", e.label)),
+        commands.entity(words).insert((
+            TextColor(QUIET),
+            line.kind,
+            TextLayout::no_wrap(),
+            Part(line.name.clone()),
         ));
-        y += acb::ENTRY_VALUE_TOP + acb::VALUE_LINE * lines.len() as f32 + acb::GAP;
+        style(commands, words, art, false, 0., 0., Some(rs(height) * s));
+    }
+    for list in &ended.column.lists {
+        choice::draw_list(commands, art, list, ended.faction, s, o);
     }
     if let Some(strip) = super::seat_cards::strip(view, ui) {
-        super::seat_cards::panel_strip(commands, art, strip, None, s, o);
+        super::seat_cards::panel_strip(commands, art, strip, None, 0., s, o);
     }
     if let Some(advance) = view
         .choices
@@ -1454,6 +1601,7 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
             &advance.label,
             true,
             "advance-card",
+            0.,
             s,
             o,
         );
@@ -1472,119 +1620,38 @@ fn reason(explanation: &str) -> String {
     }
 }
 
-/// A preview's lines under their labels: the authority's computed changes, then its
-/// notes. Notes that cite a rule's procedure become the tag's rules line.
-pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, Vec<String>) {
-    let mut entries = vec![];
+/// A previewed choice's entries in D · Ruled headings (spec #353): the commit's ON
+/// COMMIT list ([`OnCommit`]), then the rule notes under their labels:
+/// the Kidnap stakes' context, the next decision, what becomes unavailable and the
+/// authority's notes. Notes that cite a rule's procedure become the tag's rules line.
+/// The card 17 Event briefings use it too (`briefing.rs`).
+pub(super) fn previewed(
+    view: &Observation,
+    choice: &Choice,
+    preview: &Preview,
+) -> (Vec<Entry>, Vec<String>) {
+    let mut entries: Vec<Entry> = briefing::on_commit(OnCommit::of(choice))
+        .into_iter()
+        .collect();
     let mut rules = vec![];
-    let name = |id: &str| space_name(view, id).to_owned();
     if let Some(stakes) = &preview.kidnap {
         entries.push(entry(
             "TARGET",
             format!(
                 "{} in {}, which has {}",
                 stakes.target.name(),
-                name(&stakes.space),
+                space_name(view, &stakes.space),
                 resources(stakes.government)
             ),
         ));
-        entries.push(entry(
-            "POSSIBLE PROCEEDS",
-            format!(
-                "{} · guaranteed minimum {}",
-                briefing::proceeds(stakes),
-                stakes.minimum
-            ),
-        ));
-    }
-    let (own, others): (Vec<_>, Vec<_>) = preview
-        .resources
-        .iter()
-        .partition(|r| r.faction == Faction::M26);
-    for r in own {
-        entries.push(entry(
-            "COST",
-            format!("26July Resources: {} → {}", r.from, r.to),
-        ));
-    }
-    if !others.is_empty() {
-        entries.push(entry(
-            "RESOURCES",
-            others
-                .iter()
-                .map(|r| format!("{} Resources: {} → {}", r.faction.name(), r.from, r.to))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ));
-    }
-    let mut map = vec![];
-    let piece = |kind: Kind, state: State| match (kind, state) {
-        (Kind::Guerrilla, State::Underground) => "Underground Guerrilla".to_owned(),
-        (Kind::Guerrilla, State::Active) => "Active Guerrilla".to_owned(),
-        (kind, _) => format!("{kind:?}"),
-    };
-    for f in &preview.flips {
-        map.push(format!(
-            "{}: flip {} {} to {}",
-            name(&f.space),
-            f.count,
-            piece(f.kind, f.from),
-            piece(f.kind, f.to).replace(" Guerrilla", "")
-        ));
-    }
-    for r in &preview.removed {
-        map.push(format!(
-            "{}: {} {} {} returns to Available",
-            name(&r.space),
-            r.count,
-            r.faction.name(),
-            piece(r.kind, r.state)
-        ));
-    }
-    for space in &preview.terror {
-        map.push(format!("{}: Terror marker placed", name(space)));
-    }
-    for shift in &preview.support {
-        map.push(format!("{}: {}", name(&shift.space), shift.label));
-    }
-    let control =
-        |f: Option<Faction>| f.map_or("uncontrolled".into(), |f| format!("{} Control", f.name()));
-    for c in &preview.control {
-        map.push(format!(
-            "{}: {} → {}",
-            name(&c.space),
-            control(c.from),
-            control(c.to)
-        ));
-    }
-    if !map.is_empty() {
-        entries.push(entry("ON THE MAP", map.join("\n")));
-    }
-    if !preview.standings.is_empty() {
-        entries.push(entry(
-            "STANDING",
-            preview
-                .standings
-                .iter()
-                .map(|s| {
-                    format!(
-                        "{} victory standing {} → {} (margin {} → {})",
-                        s.faction.name(),
-                        s.score_from,
-                        s.score_to,
-                        s.margin_from,
-                        s.margin_to
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ));
-    }
-    if let Some(records) = preview.records {
-        entries.push(entry(
-            "RECORDS",
-            format!("{} ({})", records.name(), records.rule()),
-        ));
+        // Opening commits nothing: what the roll could take is its context. The roll
+        // lists its proceeds among its own items.
+        if preview.on_commit.is_empty() {
+            entries.push(entry(
+                "POSSIBLE PROCEEDS",
+                format!("{} · guaranteed minimum {}", stakes.range(), stakes.minimum),
+            ));
+        }
     }
     if let Some(next) = &preview.next {
         entries.push(entry(
@@ -1628,9 +1695,7 @@ pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, V
             "ZERO SPACES"
         } else if note.starts_with("Rolling before") {
             "OWES SANTIAGO'S TERROR"
-        } else if note.contains("Ineligible after this card") {
-            "26JULY"
-        } else if note.contains("withdrawn") {
+        } else if note.contains("withdrawn request") {
             "PENDING REQUEST"
         } else {
             rules.push(note.clone());
@@ -1669,7 +1734,7 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
                     String::new(),
                 ));
             };
-            let (entries, rules) = previewed(view, preview);
+            let (entries, rules) = previewed(view, roll, preview);
             return Some(briefing(
                 "Kidnap · Santiago de Cuba".into(),
                 entries,
@@ -1794,7 +1859,7 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
     }
     match &choice.preview {
         Some(preview) => {
-            let (entries, rules) = previewed(view, preview);
+            let (entries, rules) = previewed(view, choice, preview);
             let rules = if rules.is_empty() {
                 choice.explanation.clone()
             } else {
@@ -1840,13 +1905,70 @@ mod tests {
         let mut all: Vec<String> = b
             .entries
             .iter()
-            .map(|e| format!("{}: {} {}", e.label, e.text, e.chips.join(" · ")))
+            .map(|e| {
+                format!(
+                    "{}: {}{} {}",
+                    e.label,
+                    e.text,
+                    e.items.join("; "),
+                    e.chips.join(" · ")
+                )
+            })
             .collect();
         all.push(b.rules.clone());
         all.join(" | ")
     }
     fn step<'a>(steps: &'a [Step], action: &str) -> &'a Step {
         steps.iter().find(|s| s.action == action).unwrap()
+    }
+
+    /// The layout's 16:9 frame (revision 14 of #75's run): Oriente's Terror resolved,
+    /// then Kidnap rolled 4 before Santiago's Terror. The first section lists both under
+    /// DONE in the authority's words, the Terror item on two lines, and the rows sit at
+    /// their authored places, 43.2 below the list (spec #353).
+    #[test]
+    fn the_frame_state_lists_both_results_under_done() {
+        let mut game = crate::terror_chosen(Game::opening());
+        for (owner, n, id) in [
+            (Faction::M26, 1, "1:transfer"),
+            (Faction::M26, 2, "2:ask:3:1"),
+            (Faction::Syndicate, 3, "3:authorize:1"),
+            (Faction::M26, 4, "4:terror:oriente"),
+            (Faction::M26, 5, "5:kidnap"),
+            (Faction::M26, 6, "6:kidnap:roll"),
+        ] {
+            game.submit(owner, n, id).unwrap();
+        }
+        let view = game.observe();
+        let column = column(&view);
+        assert_eq!(column.lines.len(), 1);
+        assert_eq!(column.lines[0].kind, LineKind::Instruction);
+        let [list] = &column.lists[..] else {
+            panic!("one list: {column:?}")
+        };
+        assert_eq!(list.kind, LineKind::DoneResult);
+        assert_eq!(
+            list.said,
+            [
+                "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Active Opposition",
+                "Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources",
+            ]
+        );
+        assert_eq!(
+            list.items
+                .iter()
+                .map(|i| i.name.as_str())
+                .collect::<Vec<_>>(),
+            ["terror-record:oriente", "kidnap-record"]
+        );
+        // The Terror item breaks onto two lines, the Kidnap item fits one.
+        assert_eq!(list.items[0].words.lines().count(), 2);
+        assert_eq!(list.items[1].words.lines().count(), 1);
+        assert!(shift(&view).abs() < 0.01, "{}", shift(&view));
+        assert_eq!(
+            row(&view, "kidnap"),
+            Some([acb::ROW_X, fig::ROWS[0].0, acb::ROW_W, acb::ROW_H])
+        );
     }
 
     /// The layout's sections and rows follow the authored pitch: rows 97.2 frame
@@ -1862,13 +1984,7 @@ mod tests {
         }
         const { assert!(fig::ROWS[0].0 > acb::SUBTITLE[1]) };
         const { assert!(fig::ROWS[4].0 + acb::ROW_H < fig::CANCEL[1]) };
-        // The first section's lines sit between its label and Kidnap's row: the map
-        // line, then room for both resolved Terrors at the record pitch.
-        let [map_top, map_size] = fig::MAP_LINE;
-        let [record_top, pitch, _, record_line] = fig::RECORD;
-        assert!(map_top > fig::SECTIONS[0].2);
-        assert!(map_top + map_size * 1.2 <= record_top);
-        assert!(record_top + pitch + record_line <= fig::ROWS[0].0);
+        assert!(fig::MAP_LINE[0] > fig::SECTIONS[0].2);
         const { assert!(fig::CANCEL[1] + fig::CANCEL[3] < acb::COMMIT[1]) };
     }
 
@@ -2039,7 +2155,7 @@ mod tests {
         let b = tag_of(&crate::terror_chosen(Game::opening()), "end-terror");
         let all = words(&b);
         for fact in [
-            "RECORDS: Operation Only (R 2.3.4)",
+            "ON COMMIT: Records Operation Only (R 2.3.4); 26July becomes Ineligible for card 18",
             "NEXT: Directorio, 2nd Eligible, may: Pass (+1 if executed later) · Limited Operation",
             "NO EVENT: No Event for Directorio",
             "ZERO SPACES: No Terror resolved",
@@ -2069,7 +2185,7 @@ mod tests {
         let all = words(&b);
         for fact in [
             "TARGET: Government in Santiago de Cuba, which has 6 Resources",
-            "POSSIBLE PROCEEDS: 1–6 Resources · guaranteed minimum 1",
+            "ON COMMIT: 26July takes 1–6 Resources from Government by the die, at least 1; 1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
             "OWES SANTIAGO'S TERROR: Rolling before Santiago's Terror owes it",
             "EVENT FOR DIRECTORIO",
             "R 4.3.3",
@@ -2077,6 +2193,30 @@ mod tests {
             assert!(all.contains(fact), "{fact}: {all}");
         }
         assert!(!all.contains("No Resources"), "{all}");
+        // The roll's result is previewed under ON COMMIT (spec #353); what the die can
+        // take is no longer a separate context entry.
+        let lists: Vec<_> = b
+            .entries
+            .iter()
+            .filter(|e| e.kind.heading().is_some())
+            .collect();
+        assert_eq!(lists.len(), 1);
+        // Rule notes follow the list (spec #353, "Placement"): the list comes first and
+        // TARGET, a rule note, after it.
+        assert_eq!(b.entries[0].kind, LineKind::ON_COMMIT);
+        assert_eq!(b.entries[1].label, "TARGET");
+        assert_eq!(lists[0].kind, LineKind::ON_COMMIT);
+        assert_eq!(lists[0].label, "ON COMMIT");
+        assert!(!all.contains("POSSIBLE PROCEEDS"), "{all}");
+        // Before Kidnap opens, its step previews the opening, which commits nothing:
+        // the stakes are context and no list is drawn.
+        let before = tag_of(&crate::terror_chosen(Game::opening()), "kidnap");
+        assert!(
+            words(&before).contains("POSSIBLE PROCEEDS: 1–6 Resources · guaranteed minimum 1"),
+            "{}",
+            words(&before)
+        );
+        assert!(before.entries.iter().all(|e| e.kind.heading().is_none()));
         let commit = commit(&view, None, &Interface::default());
         assert_eq!(
             (commit.name.as_str(), commit.label.as_str()),
@@ -2177,71 +2317,507 @@ mod tests {
             words(&b)
         );
         assert!(b.rules.starts_with("Waiting for Syndicate"));
+        // End Terror withdraws the request: an item under ON COMMIT, and what does not
+        // move a rule note (spec #353).
+        let end = tag_of(&game, "end-terror");
+        let list = end
+            .entries
+            .iter()
+            .find(|e| e.kind.heading().is_some())
+            .unwrap();
+        assert_eq!(list.kind, LineKind::ON_COMMIT);
+        assert!(
+            list.items
+                .contains(&"The pending Transfer request is withdrawn (local policy, #58)".into()),
+            "{:?}",
+            list.items
+        );
+        assert!(
+            words(&end).contains(
+                "PENDING REQUEST: Nothing moves: the withdrawn request transfers no Resources."
+            ),
+            "{}",
+            words(&end)
+        );
     }
 
-    /// Card 20's ended panel names Syndicate's box as its report does: the glossary's
-    /// name with its local-policy label, with or without Profit.
-    #[test]
-    fn card_20_s_ended_panel_names_the_box_by_local_policy() {
-        for route in [
-            &["syndicate:construct", "construct:las-villas:place"][..],
-            &[
-                "syndicate:construct-profit",
-                "construct:las-villas:place",
-                "profit",
-                "profit:place:havana:syndicate:underground",
-                "profit:commit",
-            ][..],
-        ] {
-            let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
-            for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+    /// A drawn line's part name and words.
+    type Named = (String, String);
+
+    /// An ended panel's DONE items and rule notes, each `(part, words)`. Checks the
+    /// kinds and the order: one DONE list where the steps start, its items all done
+    /// results, then the rule notes below it (spec #353, #365).
+    fn read(ended: &Ended) -> (Vec<Named>, Vec<Named>) {
+        let [list] = ended.column.lists.as_slice() else {
+            panic!("one DONE list: {:?}", ended.column);
+        };
+        assert_eq!(list.kind, LineKind::DoneResult);
+        assert_eq!(list.top, fig::SECTIONS[0].2);
+        assert!(list.items.iter().all(|i| i.kind == LineKind::DoneResult));
+        assert!(
+            ended
+                .column
+                .lines
                 .iter()
-                .chain(&[
-                    "event:shaded",
-                    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-                ])
-                .chain(route)
-                .chain(&["end-construct"])
+                .all(|l| l.kind == LineKind::RuleNote)
+        );
+        if let (Some(item), Some(note)) = (list.items.last(), ended.column.lines.first()) {
+            let bottom = item.top + acb::ASSAULT_RECORD[1] * item.words.lines().count() as f32;
+            assert_eq!(note.top, bottom + acb::NOTE_GAP);
+        }
+        let done = list
+            .items
+            .iter()
+            .zip(&list.said)
+            .map(|(item, said)| (item.name.clone(), said.clone()))
+            .collect();
+        let notes = ended
+            .column
+            .lines
+            .iter()
+            .map(|l| (l.name.clone(), l.words.replace('\n', " ")))
+            .collect();
+        (done, notes)
+    }
+
+    fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+        expected
+            .iter()
+            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect()
+    }
+
+    fn names(notes: &[(String, String)]) -> Vec<&str> {
+        notes.iter().map(|(name, _)| name.as_str()).collect()
+    }
+
+    /// The played route to card 20 (#349's Havana tie), its first `n` decisions.
+    fn played(n: usize) -> Game {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in &crate::game::the_twelve::HAVANA_TIE_ACTIONS[..n] {
+            game.apply(action).unwrap();
+        }
+        game
+    }
+
+    /// #365 on 26July's ended panels at the opening: the Resources moved, the box
+    /// recorded (no longer the subtitle) and 26July's Eligibility for card 18 are DONE
+    /// items in the order they happened; what Directorio may do next is a rule note.
+    #[test]
+    fn twenty_six_july_s_ended_panels_list_the_box_and_eligibility_under_done() {
+        // Pass: +1 Resource (R 1.8, 2.3.3), and 26July stays Eligible (R 2.3.3).
+        let mut game = Game::opening();
+        game.submit(Faction::M26, 0, "0:pass").unwrap();
+        let ended = ending(&game.observe()).unwrap();
+        assert_eq!(ended.heading, "26July · passed");
+        assert_eq!(ended.faction, Faction::M26);
+        assert_eq!(
+            ended.subtitle,
+            "Shown, not executed: the card and Eligibility do not advance"
+        );
+        let (done, notes) = read(&ended);
+        assert_eq!(
+            done,
+            pairs(&[
+                ("resources-record:26july", "26July Resources 0 → 1"),
+                ("box-record", "Recorded Pass (R 2.3.3)"),
+                (
+                    "eligibility-record:26july",
+                    "26July stays Eligible for card 18"
+                ),
+            ])
+        );
+        assert_eq!(
+            names(&notes),
+            ["ended-note:no-operation", "ended-note:next"]
+        );
+        assert!(
+            notes[1]
+                .1
+                .starts_with("Next: Directorio, 1st Eligible, may: Pass"),
+            "{notes:?}"
+        );
+
+        // Terror ended with no space: Operation Only (R 2.3.4), which makes 26July
+        // Ineligible once card 17 ends (R 2.3.7); no Event follows it.
+        let mut game = crate::terror_chosen(Game::opening());
+        game.submit(Faction::M26, 1, "1:end-terror").unwrap();
+        let ended = ending(&game.observe()).unwrap();
+        assert_eq!(ended.heading, "26July · Terror ended");
+        let (done, notes) = read(&ended);
+        assert_eq!(
+            done,
+            pairs(&[
+                ("box-record", "Recorded Operation Only (R 2.3.4)"),
+                (
+                    "eligibility-record:26july",
+                    "26July becomes Ineligible for card 18"
+                ),
+            ])
+        );
+        assert_eq!(
+            names(&notes),
+            [
+                "ended-note:no-terror",
+                "ended-note:eligibility",
+                "ended-note:next",
+                "ended-note:event"
+            ]
+        );
+        assert_eq!(notes[1].1, super::super::eligibility::AFTER_THE_CARD);
+        assert!(
+            notes[2]
+                .1
+                .starts_with("Next: Directorio, 2nd Eligible, may:")
+        );
+        assert!(
+            notes[3].1.starts_with("No Event for Directorio"),
+            "{notes:?}"
+        );
+
+        // Terror ended after Oriente's Terror, paid with Syndicate's transfer of 1:
+        // R 3.3.4 Activates a Guerrilla, places a marker and shifts Oriente from
+        // Passive to Active Opposition. The Terror comes first, as it happened.
+        let mut game = crate::terror_chosen(Game::opening());
+        for action in [
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "end-terror",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let (done, notes) = read(&ending(&game.observe()).unwrap());
+        assert_eq!(
+            done,
+            pairs(&[
+                (
+                    "terror-record:oriente",
+                    "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Active Opposition"
+                ),
+                ("box-record", "Recorded Operation Only (R 2.3.4)"),
+                (
+                    "eligibility-record:26july",
+                    "26July becomes Ineligible for card 18"
+                ),
+            ])
+        );
+        assert_eq!(
+            names(&notes),
+            [
+                "ended-note:eligibility",
+                "ended-note:next",
+                "ended-note:event"
+            ]
+        );
+    }
+
+    /// #365 on card 17's played ended panels: the Event's effects, then the four
+    /// Eligibility adjustments for card 18 (R 2.3.7) and, after the shaded text, its
+    /// restriction (R 5.1), all DONE in Directorio's list.
+    #[test]
+    fn card_17_s_ended_panel_lists_the_event_eligibility_and_restriction() {
+        // The shaded text, "All 26July Guerrillas Active." (`CARD_17_SHADED`), flips
+        // every Underground 26July Guerrilla the position holds before it resolves, in
+        // map order: read from the position, not from the preview (the final review's
+        // G3).
+        assert!(crate::CARD_17_SHADED.starts_with("All 26July Guerrillas Active."));
+        let before = played(6).observe();
+        let mut expected: Vec<(String, String)> = before
+            .spaces
+            .iter()
+            .filter_map(|space| {
+                let n: u8 = space
+                    .pieces
+                    .iter()
+                    .filter(|p| {
+                        p.faction == Faction::M26
+                            && p.kind == crate::Kind::Guerrilla
+                            && p.state == crate::State::Underground
+                    })
+                    .map(|p| p.count)
+                    .sum();
+                let s = if n == 1 { "" } else { "s" };
+                (n > 0).then(|| {
+                    format!(
+                        "{}: {n} 26July Guerrilla{s} Underground → Active",
+                        space.name
+                    )
+                })
+            })
+            .enumerate()
+            .map(|(i, item)| (format!("shaded-activation:{}", i + 1), item))
+            .collect();
+        assert!(!expected.is_empty());
+        let eligibility = pairs(&[
+            (
+                "eligibility-record:government",
+                "Government · Eligible for card 18 · took no Operation or Event",
+            ),
+            (
+                "eligibility-record:26july",
+                "26July · Ineligible for card 18 · executed Terror",
+            ),
+            (
+                "eligibility-record:directorio",
+                "Directorio · Ineligible for card 18 · executed the Event",
+            ),
+            (
+                "eligibility-record:syndicate",
+                "Syndicate · Eligible for card 18 · took no Operation or Event",
+            ),
+        ]);
+        expected.extend(eligibility.clone());
+        expected.extend(pairs(&[(
+            "restriction-record",
+            "Card 17, Alberto Bayo, keeps 26July Ineligible through card 18, Pact of Caracas",
+        )]));
+        let ended = ending(&played(7).observe()).unwrap();
+        assert_eq!(ended.heading, "Directorio · Event complete");
+        assert_eq!(ended.faction, Faction::Directorio);
+        assert_eq!(
+            ended.subtitle,
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview"
+        );
+        let (done, notes) = read(&ended);
+        assert_eq!(done, expected);
+        assert!(notes.is_empty(), "{notes:?}");
+
+        // The unshaded free Rally for 26July, placing none in Sierra Maestra: nothing
+        // changed there, so the step is a rule note, not DONE (the final review's W3),
+        // as are its cost and penalty (R 5.5); no restriction.
+        let mut game = crate::terror_chosen(Game::opening_with_seed(5));
+        for action in [
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:0",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let (done, notes) = read(&ending(&game.observe()).unwrap());
+        assert_eq!(done, eligibility);
+        assert_eq!(
+            notes,
+            pairs(&[
+                (
+                    "ended-note:free-rally",
+                    "26July's free Rally costs 0 Resources and adds no eligibility penalty (R 5.5)."
+                ),
+                (
+                    "ended-note:rally-none:sierra-maestra",
+                    "Sierra Maestra: 26July chose to place 0 Guerrillas, so no piece moved."
+                ),
+            ])
+        );
+
+        // Placing 4 there changes the map: a DONE item in Directorio's list, since the
+        // Event is Directorio's action, naming whose Guerrillas they are, which Rally
+        // places Underground (R 3.3.1; the final review's W2).
+        let mut game = crate::terror_chosen(Game::opening_with_seed(5));
+        for action in [
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:4",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let ended = ending(&game.observe()).unwrap();
+        assert_eq!(ended.faction, Faction::Directorio);
+        let (done, _) = read(&ended);
+        assert_eq!(
+            done[0],
+            (
+                "rally-record:sierra-maestra".to_owned(),
+                "Sierra Maestra · placed 4 Underground 26July Guerrillas".to_owned()
+            )
+        );
+    }
+
+    /// #365 on card 18's played ended panel after Syndicate's Pass: +1 Resource
+    /// (R 1.8, 2.3.3), the Pass box, and card 19's Eligibility (R 2.3.7), the same
+    /// items the Pass listed ON COMMIT.
+    #[test]
+    fn syndicate_s_pass_ended_panel_lists_what_the_pass_did() {
+        let before = played(9).observe();
+        let syndicate = before.resources[Faction::Syndicate.index()];
+        let ended = ending(&played(10).observe()).unwrap();
+        assert_eq!(ended.heading, "Syndicate · passed");
+        assert_eq!(ended.faction, Faction::Syndicate);
+        let (done, notes) = read(&ended);
+        assert_eq!(
+            done,
+            pairs(&[
+                (
+                    "resources-record:syndicate",
+                    &format!("Syndicate Resources {syndicate} → {}", syndicate + 1),
+                ),
+                // Its margin is the lesser of open Casinos − 7 and Resources − 30 (R 7.2):
+                // 3 open Casinos give −4, so the Resource term binds, −15 → −14 (W4).
+                (
+                    "standing-record:syndicate",
+                    "Syndicate 3 → 3 (margin -15 → -14)"
+                ),
+                ("box-record", "Recorded Pass (R 2.3.3)"),
+                (
+                    "eligibility-record:government",
+                    "Government · Eligible for card 19 · Passed"
+                ),
+                (
+                    "eligibility-record:26july",
+                    "26July · Eligible for card 19 · took no Operation or Event"
+                ),
+                (
+                    "eligibility-record:directorio",
+                    "Directorio · Eligible for card 19 · took no Operation or Event"
+                ),
+                (
+                    "eligibility-record:syndicate",
+                    "Syndicate · Eligible for card 19 · Passed"
+                ),
+            ])
+        );
+        assert_eq!(names(&notes), ["ended-note:pact"]);
+    }
+
+    /// #365 on card 19's played ended panel: Directorio's paid Rally space, then card
+    /// 20's Eligibility (R 2.3.7; the Manifesto keeps 26July Eligible) under DONE; the
+    /// Resources left and the Manifesto's record (26July's earlier Event, #359's
+    /// Exception 1) are rule notes.
+    #[test]
+    fn card_19_s_ended_panel_lists_the_rally_and_card_20_s_eligibility() {
+        let view = played(19).observe();
+        let ended = ending(&view).unwrap();
+        assert_eq!(ended.heading, "Directorio · Rally finished");
+        let (done, notes) = read(&ended);
+        assert_eq!(
+            done,
+            pairs(&[
+                (
+                    "rally-record:camaguey-province",
+                    "Camagüey Province · paid 1 Resource · placed 2 Underground Guerrillas"
+                ),
+                (
+                    "eligibility-record:government",
+                    "Government · Eligible for card 20 · took no Operation or Event"
+                ),
+                (
+                    "eligibility-record:26july",
+                    "26July · Eligible for card 20 · the Manifesto keeps its executor Eligible"
+                ),
+                (
+                    "eligibility-record:directorio",
+                    "Directorio · Ineligible for card 20 · executed Rally"
+                ),
+                (
+                    "eligibility-record:syndicate",
+                    "Syndicate · Eligible for card 20 · took no Operation or Event"
+                ),
+            ])
+        );
+        let left = resources(view.resources[Faction::Directorio.index()]);
+        assert_eq!(
+            notes[0],
+            (
+                "ended-note:left".to_owned(),
+                format!("Directorio has {left} left.")
+            )
+        );
+        let records = view.manifesto.as_ref().unwrap().outcomes().len();
+        assert_eq!(notes.len(), 1 + records);
+        assert!(
+            notes[1..]
+                .iter()
+                .all(|(name, _)| name.starts_with("manifesto-record:"))
+        );
+    }
+
+    /// #365 on card 20's played ended panel (#349's position): each paid space and
+    /// Profit's placement as the decision panel listed them, then the box recorded and
+    /// card 21's Eligibility under DONE. The box is local policy, a rule note as at
+    /// Finish, with or without Profit.
+    #[test]
+    fn card_20_s_ended_panel_lists_construct_the_box_and_eligibility() {
+        for (route, profit) in [
+            (
+                &["syndicate:construct", "construct:las-villas:place"][..],
+                false,
+            ),
+            (
+                &[
+                    "syndicate:construct-profit",
+                    "construct:las-villas:place",
+                    "profit",
+                    "profit:place:havana:syndicate:underground",
+                    "profit:commit",
+                ][..],
+                true,
+            ),
+        ] {
+            let mut game = played(crate::game::the_twelve::HAVANA_TIE_ACTIONS.len());
+            for action in [
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            ]
+            .iter()
+            .chain(route)
             {
                 game.apply(action).unwrap();
             }
-            let (_, subtitle, entries) = ending(&game.observe()).unwrap();
-            assert!(subtitle.starts_with("Card 20 complete"), "{subtitle}");
-            assert_eq!(
-                entries[0].text.lines().next(),
-                Some("Operation + Special Activity (local policy)")
+            let paid: Vec<(String, String)> = choice::construct_done(&game.observe()).collect();
+            assert_eq!(paid.len(), if profit { 2 } else { 1 });
+            assert_eq!(paid[0].0, "construct-record:las-villas");
+            game.apply("end-construct").unwrap();
+            let view = game.observe();
+            let ended = ending(&view).unwrap();
+            assert_eq!(ended.faction, Faction::Syndicate);
+            assert!(
+                ended.subtitle.starts_with("Card 20 complete"),
+                "{}",
+                ended.subtitle
             );
-        }
-    }
-
-    /// The ended panels state the record, Eligibility and Directorio's options from
-    /// the observation (shown, not executed).
-    #[test]
-    fn the_ended_panel_states_the_record_and_directorio_next() {
-        let mut game = Game::opening();
-        game.submit(Faction::M26, 0, "0:pass").unwrap();
-        let (heading, _, entries) = ending(&game.observe()).unwrap();
-        assert_eq!(heading, "26July · passed");
-        assert_eq!(
-            entries[0].text.lines().next(),
-            Some("26July Resources: 0 → 1")
-        );
-        assert!(
-            entries[2]
-                .text
-                .starts_with("Directorio, 1st Eligible, may: Pass")
-        );
-        let mut game = crate::terror_chosen(Game::opening());
-        game.submit(Faction::M26, 1, "1:end-terror").unwrap();
-        let (heading, subtitle, entries) = ending(&game.observe()).unwrap();
-        assert_eq!(heading, "26July · Terror ended");
-        assert!(subtitle.starts_with("Operation Only recorded (R 2.3.4)"));
-        assert!(entries[0].text.starts_with("No Terror resolved"));
-        assert_eq!(entries[3].label, "NO EVENT");
-        for e in entries {
-            for line in briefing::lines(&e.text, fig::CHARS) {
-                assert!(line.chars().count() <= fig::CHARS, "{line}");
-            }
+            let (done, notes) = read(&ended);
+            assert_eq!(done[..paid.len()], paid[..]);
+            assert_eq!(
+                done[paid.len()],
+                (
+                    "box-record".to_owned(),
+                    "Recorded Operation + Special Activity (R 2.3.4)".to_owned()
+                )
+            );
+            let eligibility: Vec<&str> = done[paid.len() + 1..]
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect();
+            assert_eq!(
+                eligibility,
+                [
+                    "eligibility-record:government",
+                    "eligibility-record:26july",
+                    "eligibility-record:directorio",
+                    "eligibility-record:syndicate"
+                ]
+            );
+            assert_eq!(
+                done.last().unwrap().1,
+                "Syndicate · Ineligible for card 21 · executed Construct"
+            );
+            let left = resources(view.resources[Faction::Syndicate.index()]);
+            assert_eq!(
+                notes,
+                pairs(&[
+                    ("ended-note:box", crate::CARD_20_CONSTRUCT_BOX),
+                    ("ended-note:left", &format!("Syndicate has {left} left.")),
+                ])
+            );
         }
     }
 
@@ -2320,6 +2896,20 @@ mod tests {
     /// Eligible faction that is not 26July, and the map's markers) would misstate.
     #[test]
     fn the_ended_panel_reads_the_authority_s_record() {
+        let item = |view: &Observation, name: &str| -> Option<String> {
+            read(&ending(view).unwrap())
+                .0
+                .into_iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, said)| said)
+        };
+        let note = |view: &Observation, name: &str| -> Option<String> {
+            read(&ending(view).unwrap())
+                .1
+                .into_iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, words)| words)
+        };
         let mut game = Game::opening();
         game.submit(Faction::M26, 0, "0:pass").unwrap();
         let mut view = game.observe();
@@ -2335,16 +2925,9 @@ mod tests {
         view.resources[Faction::M26.index()] = 49;
         view.recorded_resources[0].from = 49;
         view.recorded_resources[0].to = 49;
-        let (_, _, entries) = ending(&view).unwrap();
         assert_eq!(
-            entries[0].text.lines().next(),
-            Some("26July Resources: 49 → 49")
-        );
-        assert_eq!(entries[1].text, "26July stays Eligible (R 2.3.3).");
-        assert!(
-            entries[2]
-                .text
-                .starts_with("Directorio, 1st Eligible, may:")
+            item(&view, "resources-record:26july").as_deref(),
+            Some("26July Resources 49 → 49")
         );
 
         let mut game = crate::terror_chosen(Game::opening());
@@ -2360,63 +2943,59 @@ mod tests {
         // The box says Special Activity, but the authority lists no Event: the old
         // derivation from the box offered it anyway.
         view.eligibility.m26_box = Some(SequenceBox::OperationWithSpecialActivity);
-        let (heading, subtitle, entries) = ending(&view).unwrap();
-        assert_eq!(heading, "26July · Terror ended");
-        assert!(
-            subtitle.starts_with("Operation with Special Activity recorded (R 2.3.4)"),
-            "{subtitle}"
-        );
+        assert_eq!(ending(&view).unwrap().heading, "26July · Terror ended");
         assert_eq!(
-            entries[1].text,
-            "26July becomes Ineligible after this card (R 2.3.7)."
+            item(&view, "box-record").as_deref(),
+            Some("Recorded Operation + Special Activity (R 2.3.4)")
         );
-        assert_eq!(entries[3].label, "NO EVENT");
+        assert!(
+            note(&view, "ended-note:event")
+                .unwrap()
+                .starts_with("No Event for Directorio")
+        );
         // The next faction is the authority's, not the first Eligible one that is not
         // 26July: changing the Eligibility record changes nothing here.
         view.eligibility.second = Some(Faction::Government);
-        let (_, _, entries) = ending(&view).unwrap();
         assert!(
-            entries[2]
-                .text
-                .starts_with("Directorio, 2nd Eligible, may:"),
-            "{}",
-            entries[2].text
+            note(&view, "ended-note:next")
+                .unwrap()
+                .starts_with("Next: Directorio, 2nd Eligible, may:")
         );
         view.next = Some(crate::Next {
             faction: Faction::Syndicate,
             role: "1st Eligible".into(),
             options: vec!["Pass (+1 if executed later)".into(), "Event".into()],
         });
-        let (_, _, entries) = ending(&view).unwrap();
         assert_eq!(
-            entries[2].text,
-            "Syndicate, 1st Eligible, may: Pass (+1 if executed later) · Event"
+            note(&view, "ended-note:next").as_deref(),
+            Some("Next: Syndicate, 1st Eligible, may: Pass (+1 if executed later) · Event.")
         );
-        assert_eq!(entries[3].label, "EVENT FOR SYNDICATE");
         assert!(
-            entries[3].text.contains("open to Syndicate"),
-            "{}",
-            entries[3].text
+            note(&view, "ended-note:event")
+                .unwrap()
+                .contains("open to Syndicate")
         );
         // The Terror resolved and what it paid are the authority's record, not the
         // map's markers counted at 1 Resource each.
         assert!(view.spaces.iter().all(|s| s.terror == 0));
-        assert!(entries[0].text.starts_with("No Terror resolved"));
+        assert!(note(&view, "ended-note:no-terror").is_some());
         view.resolved = vec![crate::Resolved {
             space: "santiago".into(),
             paid: 2,
         }];
-        let (_, _, entries) = ending(&view).unwrap();
-        assert_eq!(
-            entries[0].text.lines().next(),
-            Some("Terror resolved: Santiago de Cuba · paid 2 Resources")
-        );
-        view.eligibility.m26_next_card = None;
-        let (_, _, entries) = ending(&view).unwrap();
+        assert!(note(&view, "ended-note:no-terror").is_none());
         assert!(
-            !entries[1].text.contains("Ineligible"),
-            "{}",
-            entries[1].text
+            item(&view, "terror-record:santiago")
+                .unwrap()
+                .starts_with("Terror in Santiago de Cuba · paid 2 Resources")
+        );
+        // Eligibility not recorded: no item, and a note says so.
+        view.eligibility.m26_next_card = None;
+        assert!(item(&view, "eligibility-record:26july").is_none());
+        assert!(
+            note(&view, "ended-note:eligibility")
+                .unwrap()
+                .contains("not recorded yet")
         );
         // Nothing recorded yet: no ended panel.
         assert!(ending(&crate::terror_chosen(Game::opening()).observe()).is_none());
@@ -2473,24 +3052,42 @@ mod tests {
                 paid: 1
             }]
         );
-        let record = |view: &Observation| lines(view).into_iter().skip(1).collect::<Vec<_>>();
+        let record = |view: &Observation| {
+            lines(view)
+                .into_iter()
+                .filter(|(part, _)| part.starts_with("terror-record:"))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(lines(&view)[0].1, MAP_LINE);
+        // The Operation's spaces first, in the order resolved, then its Special
+        // Activity: the Kidnap rolled before Santiago's Terror is the last item.
+        assert_eq!(
+            lines(&view).last().unwrap(),
+            &(
+                "kidnap-record".to_owned(),
+                view.kidnap.as_ref().unwrap().done("Santiago de Cuba").text
+            )
+        );
+        // R 3.3.4 for 26July: Activate 1 Underground Guerrilla, place a Terror marker
+        // and shift toward Active Opposition: Santiago, Neutral at the opening, ends at
+        // Passive Opposition.
+        let did = " · 1 Guerrilla Activated · Terror marker placed · now Passive Opposition";
         assert_eq!(
             record(&view),
             [(
                 "terror-record:santiago".to_owned(),
-                "Terror in Santiago de Cuba · paid 1 Resource".to_owned()
+                format!("Terror in Santiago de Cuba · paid 1 Resource{did}")
             )]
         );
         assert_eq!(
             step(&steps(&view), "end-terror").status,
-            Status::Note("records Operation with Special Activity".into(), false)
+            Status::Note("records Operation + Special Activity".into(), false)
         );
         // What it paid is the authority's record, not the cost of a Terror.
         view.resolved[0].paid = 2;
         assert_eq!(
             record(&view)[0].1,
-            "Terror in Santiago de Cuba · paid 2 Resources"
+            format!("Terror in Santiago de Cuba · paid 2 Resources{did}")
         );
         // In the order resolved, not the map's order.
         view.resolved.insert(
@@ -2500,16 +3097,11 @@ mod tests {
                 paid: 1,
             },
         );
-        assert_eq!(
-            record(&view)
-                .iter()
-                .map(|(_, w)| w.as_str())
-                .collect::<Vec<_>>(),
-            [
-                "Terror in Oriente · paid 1 Resource",
-                "Terror in Santiago de Cuba · paid 2 Resources"
-            ]
-        );
+        let spaces: Vec<String> = record(&view)
+            .iter()
+            .map(|(_, w)| w.split(" · ").next().unwrap().to_owned())
+            .collect();
+        assert_eq!(spaces, ["Terror in Oriente", "Terror in Santiago de Cuba"]);
         // A marker on the map is not a record; the popover keeps the resolution as
         // history even without its marker.
         use super::super::popover::Mark;

@@ -25,7 +25,7 @@ fn signed(value: i16) -> String {
         value.to_string()
     }
 }
-fn color(faction: Faction) -> Color {
+pub(super) fn color(faction: Faction) -> Color {
     // The selected faction identity palette never signals winning/losing.
     match faction {
         Faction::Government => palette::GOVERNMENT,
@@ -242,7 +242,8 @@ pub(super) fn draw(
     ui: Res<Interface>,
     art: Res<Art>,
     window: Single<&Window, With<PrimaryWindow>>,
-    roots: Query<Entity, With<Tag>>,
+    // The tag's parts carry `Tag` too; despawning the roots takes them with it.
+    roots: Query<Entity, (With<Tag>, Without<ChildOf>)>,
     mut previous: Local<Option<Shown>>,
 ) {
     let scale = reference_pixel(&window);
@@ -287,7 +288,10 @@ pub(super) fn draw(
         offset,
         1,
     );
-    commands.entity(cue).remove::<UiRoot>().insert(Tag);
+    commands
+        .entity(cue)
+        .remove::<UiRoot>()
+        .insert((Tag, layers::Beneath));
     let plate = picture(
         &mut commands,
         &art,
@@ -297,7 +301,10 @@ pub(super) fn draw(
         Vec2::ZERO,
         7,
     );
-    commands.entity(plate).remove::<UiRoot>().insert(Tag);
+    // Plate, rules and text on one layer, so nothing draws between them (#354).
+    let layer = layers::layer(&mut commands, 9, Tag);
+    layers::onto(&mut commands, layer, plate, 7);
+    commands.entity(plate).insert(Tag);
     let mut words = |content: Prose, left: f32, top: f32, width: f32, size: f32, ink: Color| {
         let entity = text(
             &mut commands,
@@ -311,10 +318,8 @@ pub(super) fn draw(
             Vec2::ZERO,
             9,
         );
-        commands
-            .entity(entity)
-            .remove::<UiRoot>()
-            .insert((Tag, TextColor(ink)));
+        layers::onto(&mut commands, layer, entity, 9);
+        commands.entity(entity).insert((Tag, TextColor(ink)));
     };
     // The VectorCraft-authored tag's own text colours, which foundation 4 keeps until a
     // layout decision reopens it (#53). They are not declared as `Atlas` variables: the
@@ -378,7 +383,8 @@ pub(super) fn draw(
             Vec2::ZERO,
             8,
         );
-        commands.entity(rule).remove::<UiRoot>().insert(Tag);
+        layers::onto(&mut commands, layer, rule, 8);
+        commands.entity(rule).insert(Tag);
     }
     commands.entity(plate).insert(shown);
 }

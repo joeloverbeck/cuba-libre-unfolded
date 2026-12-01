@@ -160,6 +160,39 @@ fn logical_bounds_at_scale(node: &ComputedNode, at: &UiGlobalTransform, scale: f
         center.y + half.y,
     ]
 }
+/// The rectangle a text node's glyphs cover, in logical window pixels: [left, top,
+/// right, bottom], or `None` before it has glyphs. Unlike its node's bounds, it ends
+/// where the drawn letters end, so a right-aligned text's left edge is its first
+/// letter's (#355).
+fn ink_bounds(
+    node: &ComputedNode,
+    at: &UiGlobalTransform,
+    layout: &bevy::text::TextLayoutInfo,
+) -> Option<[f32; 4]> {
+    let scale = node.inverse_scale_factor;
+    let origin = at.translation * scale - node.size() * scale / 2.;
+    // A space has no letter to cover.
+    let letters = layout
+        .glyphs
+        .iter()
+        .filter(|glyph| glyph.atlas_info.rect.area() > 0.);
+    letters
+        .fold(None, |ink, glyph| {
+            let half = glyph.atlas_info.rect.size() / 2.;
+            let [left, top] = (glyph.position - half).to_array();
+            let [right, bottom] = (glyph.position + half).to_array();
+            let [l, t, r, b] = ink.unwrap_or([left, top, right, bottom]);
+            Some([l.min(left), t.min(top), r.max(right), b.max(bottom)])
+        })
+        .map(|[l, t, r, b]| {
+            [
+                origin.x + l * scale,
+                origin.y + t * scale,
+                origin.x + r * scale,
+                origin.y + b * scale,
+            ]
+        })
+}
 /// A text's type size in logical window pixels, when it is set in pixels.
 pub(super) fn type_size(font: &TextFont) -> Option<f32> {
     match font.font_size {
@@ -394,6 +427,7 @@ impl SeatGame for Table {
             .map(|(text, node, at)| json!({"text":text.0,"bounds":logical_bounds(node, at)}))
             .collect::<Vec<_>>();
         let top = world.query::<&top::Shown>().iter(world).next().cloned();
+        let layers = layers::observe(world);
         let map_targets = world.resource::<highlights::Targeting>().targets.clone();
         let mut highlights = world
             .query::<(&highlights::Decal, &Visibility)>()
@@ -426,14 +460,22 @@ impl SeatGame for Table {
             markers
         };
         let popover = popover::observe(world);
+        let result_lists = results::observe(world);
         let eligibility = eligibility::observe(world);
         let transfer = transfer::observe(world);
         let briefing = world.query::<&choice::Shown>().iter(world).next().cloned();
         let mut choice_parts = world
-            .query::<(&choice::Part, &ComputedNode, &UiGlobalTransform, Option<&emblems::Plain>)>()
+            .query::<(&choice::Part, &ComputedNode, &UiGlobalTransform, Option<&emblems::Plain>, Option<&results::LineKind>, Option<&bevy::text::TextLayoutInfo>)>()
             .iter(world)
-            .map(|(part, node, at, text)| {
-                (part.0.clone(), json!({"part":part.0,"text":text.map(|t| &t.0),"bounds":logical_bounds(node, at)}))
+            .map(|(part, node, at, text, kind, layout)| {
+                let mut entry = json!({"part":part.0,"text":text.map(|t| &t.0),"bounds":logical_bounds(node, at)});
+                if let Some(kind) = kind {
+                    entry["line_kind"] = json!(kind);
+                }
+                if let Some(ink) = layout.and_then(|layout| ink_bounds(node, at, layout)) {
+                    entry["ink"] = json!(ink);
+                }
+                (part.0.clone(), entry)
             })
             .collect::<Vec<_>>();
         choice_parts.sort_by(|a, b| a.0.cmp(&b.0));
@@ -547,6 +589,7 @@ impl SeatGame for Table {
         let water_frame = world.get_resource::<Water>().map(|water| water.frame);
         // One more key would pass the macro's recursion limit, so the piles join after.
         let mut table = json!({"controls":controls,"surfaces":surfaces,"standings":standings,"map_viewport":map_viewport,"viewport":size.map(|s| [s.x,s.y]),"status":status,"victory":victory,"victory_count":victory_count,"victory_text":victory_text,"top":top,"briefing":briefing,"choice":choice::observe(ui),"choice_parts":choice_parts,"eligibility":eligibility,"map_targets":map_targets,"highlights":highlights,"removal":removal,"markers":markers,"popover":popover,"transfer":transfer,"top_text":top_text,"inline_text":inline_text,"counts":counts,"top_parts":top_parts,"water_frame":water_frame,"terror":terror,"die":die,"settled":pending.is_empty(),"pending":pending,"card":card,"main_view":main_view,"hover":ui.hover.visible(),"notice":ui.notice.text,"error":play.error,"camera":{"yaw":pose.yaw,"pitch":pose.pitch,"distance":pose.distance,"target":[pose.target.x,pose.target.y,pose.target.z]},"native_limits":"windowless real Bevy input/render path; no physical mouse comfort or owner acceptance"});
+        table["result_lists"] = result_lists;
         if offshore
             .as_object()
             .is_some_and(|stations| !stations.is_empty())
@@ -567,6 +610,8 @@ impl SeatGame for Table {
         // #174: the notice slip as drawn, and Save · quit's plate.
         table["slip"] = slip;
         table["save_quit"] = save_quit;
+        // #354: the layers each open hover tag and popover draws its plate and text on.
+        table["layers"] = layers;
         table["twelve_callouts"] = callouts;
         // #346: Profit mode's reasons beside the open-Casino spaces it cannot use.
         table["profit_callouts"] = profit_callouts;

@@ -25,7 +25,7 @@ fn choice_focus(view: &Value) -> String {
 /// and returns every stop focus passed through, `stop` last.
 pub(super) fn tab_to(app: &mut Native, stop: &str) -> Vec<String> {
     let mut passed = vec![];
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     for _ in 0..40 {
         let focus = choice_focus(&tab_at(app, revision));
         passed.push(focus.clone());
@@ -40,7 +40,7 @@ pub(super) fn tab_to(app: &mut Native, stop: &str) -> Vec<String> {
 /// returns the stops in order.
 pub(super) fn tab_round(app: &mut Native) -> Vec<String> {
     let mut passed: Vec<String> = vec![];
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     for _ in 0..60 {
         let focus = choice_focus(&tab_at(app, revision));
         if passed.first() == Some(&focus) {
@@ -54,7 +54,7 @@ pub(super) fn tab_round(app: &mut Native) -> Vec<String> {
 /// Presses `key` (Enter or Space) on the focused control `focused`, as a player does,
 /// and returns the settled table.
 pub(super) fn press(app: &mut Native, key: &str, focused: &str) -> Value {
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.request(
         json!({"op":"key","revision":revision,"key":key,"focused":focused}),
         true,
@@ -86,6 +86,7 @@ fn native_keyboard_reaches_santiago_and_commits_terror() {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Keyboard map native evidence: {}", app.root.display());
     let no_space = |order: &[String], when: &str| {
@@ -145,7 +146,7 @@ fn native_keyboard_reaches_santiago_and_commits_terror() {
     // A focused space shows its tag, as hover does; nothing is decided.
     let saved = std::fs::read(&app.save).unwrap();
     tab_to(&mut app, "space:oriente");
-    let oriente = app.observe();
+    let oriente = app.table();
     assert_eq!(oriente["table"]["choice"]["focused_space"], "oriente");
     assert_eq!(oriente["table"]["status"]["space"], "oriente");
     assert_eq!(oriente["table"]["popover"], Value::Null);
@@ -158,7 +159,7 @@ fn native_keyboard_reaches_santiago_and_commits_terror() {
     // Escape closes it and returns focus to the space.
     app.request(json!({"op":"key","revision":1,"key":"Escape"}), true);
     app.request(json!({"op":"settle"}), true);
-    let escaped = app.observe();
+    let escaped = app.table();
     assert_eq!(escaped["table"]["popover"], Value::Null);
     assert_eq!(escaped["table"]["choice"]["focus"], "space:oriente");
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
@@ -166,7 +167,7 @@ fn native_keyboard_reaches_santiago_and_commits_terror() {
     // Santiago with the keyboard: its tag, then Enter opens its popover, Space closes
     // it, Space opens it again, as clicks do.
     tab_to(&mut app, "space:santiago");
-    let focused = app.observe();
+    let focused = app.table();
     assert_eq!(focused["table"]["choice"]["focused_space"], "santiago");
     assert_eq!(focused["table"]["status"]["space"], "santiago");
     app.capture("focused-santiago");
@@ -188,7 +189,7 @@ fn native_keyboard_reaches_santiago_and_commits_terror() {
     // a stop. Its Roll is the panel's commit.
     tab_to(&mut app, "popover:row:kidnap");
     assert_eq!(
-        app.observe()["table"]["choice"]["focus"],
+        app.table()["table"]["choice"]["focus"],
         "popover:row:kidnap"
     );
     tab_to(&mut app, "popover:commit");
@@ -213,10 +214,10 @@ fn native_keyboard_reaches_santiago_and_commits_terror() {
     // A popover the pointer opened, closed by Escape, leaves focus where it was.
     assert_eq!(landed["table"]["choice"]["focus"], Value::Null);
     app.activate("space:santiago", revision);
-    assert_eq!(app.observe()["table"]["popover"]["space"], "santiago");
+    assert_eq!(app.table()["table"]["popover"]["space"], "santiago");
     app.request(json!({"op":"key","revision":revision,"key":"Escape"}), true);
     app.request(json!({"op":"settle"}), true);
-    let escaped = app.observe();
+    let escaped = app.table();
     assert_eq!(escaped["table"]["popover"], Value::Null);
     assert_eq!(escaped["table"]["choice"]["focus"], Value::Null);
     app.point("area:propaganda");

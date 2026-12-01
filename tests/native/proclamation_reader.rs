@@ -108,7 +108,7 @@ fn native_reads_proclamations_in_order_over_the_pending_giver_choice() {
     assert_eq!(app.key("ArrowRight")["table"]["proclamations"]["open"], 2);
     assert_eq!(app.key("ArrowLeft")["table"]["proclamations"]["open"], 1);
     app.key("Escape");
-    assert_eq!(app.observe()["observation"], pending);
+    assert_eq!(app.table()["observation"], pending);
     let keyboard = app.key("KeyR");
     assert_eq!(keyboard["table"]["proclamations"]["open"], 1);
     assert_eq!(app.key("Escape")["observation"], pending);
@@ -118,12 +118,12 @@ fn native_reads_proclamations_in_order_over_the_pending_giver_choice() {
     app.activate(RETURN, revision);
     app.activate(INBOX, revision);
     app.activate("proclamation:next", revision);
-    let middle = app.observe();
+    let middle = app.table();
     assert_eq!(middle["table"]["proclamations"]["open"], 2);
     assert_eq!(middle["observation"], pending);
     app.capture("archive-middle-with-both-controls");
     app.activate("proclamation:previous", revision);
-    assert_eq!(app.observe()["table"]["proclamations"]["open"], 1);
+    assert_eq!(app.table()["table"]["proclamations"]["open"], 1);
     app.quit();
 }
 
@@ -160,7 +160,11 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
         // request queued for the table, then let the second client reach the same
         // inbox before running one frame.
         let deadline = Instant::now() + Duration::from_secs(10);
-        while app.observe()["pending"] != json!(["faction seats"]) {
+        // The sessions' requests reach the table from another driver (#314).
+        while {
+            app.outside(super::Again::OtherDriver);
+            app.observe()["pending"] != json!(["faction seats"])
+        } {
             assert!(
                 Instant::now() < deadline,
                 "publication did not reach the table"
@@ -184,7 +188,7 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
             // Seat custody is still available during reading. Reclaiming it ends
             // the held identity and withdraws its queued authorization.
             app.activate("seat:syndicate:take-back", revision);
-            let reclaimed = app.observe();
+            let reclaimed = app.table();
             assert_eq!(reclaimed["table"]["proclamations"]["open"], 1);
             assert_eq!(seat(&reclaimed, "Syndicate")["holds_choice"], false);
             assert_eq!(reclaimed["observation"], position);
@@ -207,7 +211,7 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
             fs::rename(&app.save, &preserved).unwrap();
             app.activate(RETURN, revision);
             fs::rename(&preserved, &app.save).unwrap();
-            let failed = app.observe();
+            let failed = app.table();
             assert_eq!(failed["observation"], position);
             let reader = &failed["table"]["proclamations"];
             assert_eq!(reader["open"], 1);
@@ -250,7 +254,7 @@ fn native_resume_and_recovery_preserve_proclamations_and_the_pending_giver() {
     app.activate(RETURN, revision);
     app.choose("wait");
 
-    let before = app.observe();
+    let before = app.table();
     let pending = &before["observation"];
     let request = &pending["transfer"]["Authorizing"];
     assert_eq!(pending["owner"], "Syndicate");
@@ -281,7 +285,7 @@ fn native_resume_and_recovery_preserve_proclamations_and_the_pending_giver() {
 
     let revision = app.revision();
     app.activate(INBOX, revision);
-    let unread = app.observe();
+    let unread = app.table();
     assert_eq!(unread["table"]["proclamations"]["open"], 2);
     let reread = app.key("ArrowLeft");
     assert_eq!(reread["table"]["proclamations"]["open"], 1);
@@ -321,7 +325,7 @@ fn native_resume_and_recovery_preserve_proclamations_and_the_pending_giver() {
     assert_eq!(app.save_bytes(), both_read);
 
     app.choose("reopen");
-    let before_authorizing = app.observe();
+    let before_authorizing = app.table();
     assert_eq!(
         before_authorizing["observation"]["transfer"]["Authorizing"]["amount"],
         2
@@ -334,7 +338,7 @@ fn native_resume_and_recovery_preserve_proclamations_and_the_pending_giver() {
     let giver_revision = app.revision();
     let authorization = format!("{giver_revision}:authorize:2");
     app.choose("authorize:2");
-    let applied = app.observe();
+    let applied = app.table();
     assert_eq!(applied["observation"]["revision"], giver_revision + 1);
     assert!(applied["observation"]["transfer"].is_null());
     assert_eq!(applied["observation"]["resources"], json!([1, 6, 5, 13]));

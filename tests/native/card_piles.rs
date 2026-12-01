@@ -435,6 +435,7 @@ fn launch(prefix: &str) -> Native {
         save: root.join("task.json"),
         root,
         step: 0,
+        settled: None,
     };
     eprintln!("Card piles evidence: {}", app.root.display());
     app.launch_size("3840x2160");
@@ -442,8 +443,7 @@ fn launch(prefix: &str) -> Native {
 }
 
 fn settled(app: &mut Native) -> Value {
-    app.request(json!({"op":"settle"}), true);
-    app.observe()
+    app.settled_table()
 }
 
 /// Hovering each card on its pile opens its tag, which stays inside the window and
@@ -453,7 +453,7 @@ fn assert_tags_open(app: &mut Native, name: &str, before: &Value) {
     for (slot, key) in [("card:current", "current"), ("card:preview", "preview")] {
         app.point("area:propaganda");
         app.point(slot);
-        let shown = app.observe();
+        let shown = app.table();
         assert_eq!(shown["table"]["hover"], slot);
         assert_card_tag_placed(&shown, slot);
         let card = &shown["table"]["card"];
@@ -494,7 +494,7 @@ fn assert_tags_open(app: &mut Native, name: &str, before: &Value) {
         app.request(json!({"op":"key","revision":revision,"key":"Tab"}), true);
         // A focused card waits for the shared dwell before its tag opens.
         app.request(json!({"op":"settle"}), true);
-        focus = app.observe()["table"]["choice"]["focus"].clone();
+        focus = app.table()["table"]["choice"]["focus"].clone();
         if focus == "card:preview" {
             break;
         }
@@ -586,12 +586,12 @@ fn native_card_piles_match_layout_and_follow_the_match() {
     // (#144, `pile_tags`); pressing it changes nothing.
     for pile in ["pile:played", "pile:deck"] {
         app.point(pile);
-        let rested = app.observe();
+        let rested = app.table();
         assert!(rested["table"]["card"]["shown"].is_null(), "{pile}");
         assert_eq!(rested["table"]["hover"], pile);
         assert_eq!(rested["table"]["pile_tag"]["shown"]["pile"], pile);
         app.activate(pile, revision);
-        let pressed = app.observe();
+        let pressed = app.table();
         assert_eq!(pressed["observation"], rest["observation"], "{pile}");
         assert!(pressed["table"]["card"]["shown"].is_null(), "{pile}");
         assert_eq!(

@@ -49,7 +49,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
     assert_eq!(before["state"]["resources"], json!([1, 4, 5, 15]));
     let revision = before["revision"].as_u64().unwrap();
     let revision_arg = revision.to_string();
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     let saved = app.save_bytes();
     let previous = previous_path(&app.save);
     let kept = fs::read(&previous).unwrap();
@@ -94,7 +94,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
     assert_eq!(blocked["view"]["proclamations"]["can_publish"], true);
     assert_eq!(app.save_bytes(), saved);
     assert_eq!(fs::read(&previous).unwrap(), kept);
-    assert_eq!(app.observe()["observation"], pending);
+    assert_eq!(app.table()["observation"], pending);
     app.capture("save-busy-before-publication");
     lock.unlock().unwrap();
 
@@ -126,7 +126,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
     for field in ["revision", "decision", "choices", "state", "results"] {
         assert_eq!(repeated["view"][field], before[field], "{field}");
     }
-    assert_eq!(app.observe()["observation"], pending);
+    assert_eq!(app.table()["observation"], pending);
     app.capture("card-17-giver-after-publication");
     for player in [&government, &m26, &directorio, &syndicate] {
         let (code, refreshed) = app.ask(&["observe", player]);
@@ -167,7 +167,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
     // The game follows the checked amount, even though the published offer said two.
     app.decide(&successor, "authorize:0", "applied");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([1, 4, 5, 15])
     );
     app.choose("end-terror");
@@ -232,7 +232,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
     assert_eq!(before["state"]["resources"], json!([11, 4, 5, 3]));
     assert_eq!(havana_casino(before)["state"], "Closed");
     let revision = before["revision"].as_u64().unwrap();
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     app.capture("havana-closed-with-giver-decision");
     let offered = published(
         &mut app,
@@ -249,7 +249,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
         offered_view["proclamations"]["published"][2]["author"],
         "M26"
     );
-    assert_eq!(app.observe()["observation"], pending);
+    assert_eq!(app.table()["observation"], pending);
     assert_eq!(app.settle()["table"]["proclamations"]["open"], 3);
     app.key("Escape");
     let saved = app.save_bytes();
@@ -280,7 +280,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
     assert_eq!(havana_casino(&authorized["view"])["state"], "Closed");
     app.press_by_keyboard("space:havana");
     app.press_by_keyboard("popover:commit");
-    let paid = app.observe();
+    let paid = app.table();
     assert_eq!(paid["observation"]["resources"], json!([11, 2, 5, 0]));
     // The five-Resource payment is a separate choice from authorization.
     let (_, seen) = app.ask(&["observe", &resumed]);
@@ -386,6 +386,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            settled: None,
         },
         _socket: socket,
     };
@@ -406,27 +407,27 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     app.activate("transfer:tab:26july", revision);
     app.activate("transfer:direction:ask", revision);
     app.type_amount("2");
-    let before = app.observe();
+    let before = app.table();
     assert_eq!(
         before["table"]["transfer"]["state"]["commit"],
         format!("{revision}:ask:1:2")
     );
     app.capture("syndicate-asks-26july");
     app.choose("ask:1:2");
-    let asked = app.observe();
+    let asked = app.table();
     assert_eq!(asked["observation"]["owner"], "M26");
     assert_eq!(asked["observation"]["executing"], "Syndicate");
     assert_eq!(asked["observation"]["resources"], json!([11, 4, 5, 3]));
     app.capture("giver-previews-two");
     app.choose("authorize:2");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([11, 2, 5, 5])
     );
     app.press_by_keyboard("space:havana");
     app.press_by_keyboard("popover:commit");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([11, 2, 5, 0])
     );
     choose_row(&mut app, "end-construct");
@@ -445,7 +446,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     client_applies(&mut app, &syndicate, "syndicate:limited-operation");
     client_applies(&mut app, &syndicate, "transfer");
     client_applies(&mut app, &syndicate, "ask:1:2");
-    let interrupted = app.observe()["table"]["newspaper"]["open"].clone();
+    let interrupted = app.table()["table"]["newspaper"]["open"].clone();
     let report = &interrupted["report"];
     assert_eq!(report["action"], "construct");
     assert_eq!(report["faction"], "Syndicate");
@@ -465,7 +466,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     app.capture("edition-interrupts-at-giver");
     app.key("Escape");
     app.choose("wait");
-    let pending = app.observe()["observation"].clone();
+    let pending = app.table()["observation"].clone();
     let pending_bytes = app.save_bytes();
     app.quit();
 
@@ -475,7 +476,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     assert_eq!(app.observe()["table"]["transfer"]["state"]["pending"], true);
     app.choose("reopen");
     app.type_amount("3");
-    let preview = app.observe();
+    let preview = app.table();
     assert_eq!(
         preview["table"]["transfer"]["state"]["label"],
         "26July authorizes 3"
@@ -496,10 +497,10 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     let choice = format!("{stale}:authorize:3");
     let applied = client_applies(&mut app, &giver, "authorize:3");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([11, 1, 5, 6])
     );
-    assert_eq!(app.observe()["observation"]["owner"], "Syndicate");
+    assert_eq!(app.table()["observation"]["owner"], "Syndicate");
     let authorized_bytes = app.save_bytes();
     let (code, refused) = app.ask(&["choose", &giver, &stale, &choice]);
     assert_eq!(code, 1, "{refused}");
@@ -519,7 +520,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     app.activate("transfer:tab:26july", revision);
     app.activate("transfer:direction:give", revision);
     app.type_amount("2");
-    let blocked = app.observe();
+    let blocked = app.table();
     let state = &blocked["table"]["transfer"]["state"];
     assert_eq!(state["limit"], 1);
     assert_eq!(state["commit"], Value::Null);
@@ -533,11 +534,11 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     assert!(
         plan["lines"]
             .to_string()
-            .contains("Syndicate Resources 6 → 1.")
+            .contains("Syndicate Resources 6 → 1")
     );
     app.capture("havana-payment-preview");
     app.press_by_keyboard("popover:commit");
-    let paid = app.observe()["observation"].clone();
+    let paid = app.table()["observation"].clone();
     assert_eq!(paid["resources"], json!([11, 1, 5, 1]));
     assert_eq!(paid["construct_paid"][0]["space"], "havana");
     assert_eq!(paid["construct_paid"][0]["plan"], "Open");
@@ -548,7 +549,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     assert_eq!(app.observe()["observation"], paid);
     choose_row(&mut app, "transfer");
     app.choose("give:1:1");
-    let before_finish = app.observe()["observation"].clone();
+    let before_finish = app.table()["observation"].clone();
     assert_eq!(before_finish["resources"], json!([11, 2, 5, 0]));
     let previous = app.save_bytes();
     fs::write(app.root.join("before-finish.json"), &previous).unwrap();
@@ -576,7 +577,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
         serde_json::to_vec_pretty(&told).unwrap(),
     )
     .unwrap();
-    let finished = app.observe();
+    let finished = app.table();
     assert_eq!(
         finished["observation"]["eligible"],
         json!([false, true, true, false])
@@ -647,7 +648,7 @@ fn native_syndicate_withdraws_its_pending_limited_construct_request() {
         if directorio.is_none() {
             app.choose("wait");
         }
-        let pending = app.observe();
+        let pending = app.table();
         assert_eq!(pending["table"]["transfer"]["state"]["pending"], true);
         assert_eq!(pending["observation"]["owner"], "Directorio");
         assert_eq!(pending["observation"]["resources"], json!([11, 4, 5, 3]));
@@ -686,7 +687,7 @@ fn native_syndicate_withdraws_its_pending_limited_construct_request() {
             );
             app.settle();
         }
-        let withdrew = app.observe();
+        let withdrew = app.table();
         assert_eq!(withdrew["observation"]["owner"], "Syndicate");
         assert!(withdrew["observation"]["executing"].is_null());
         assert!(withdrew["observation"]["transfer"].is_null());
@@ -708,10 +709,7 @@ fn native_syndicate_withdraws_its_pending_limited_construct_request() {
         choose_row(&mut app, "syndicate:limited-operation");
         choose_row(&mut app, "transfer");
         app.choose("ask:1:4");
-        assert_eq!(
-            app.observe()["observation"]["transfer_terms"][0]["limit"],
-            4
-        );
+        assert_eq!(app.table()["observation"]["transfer_terms"][0]["limit"], 4);
         app.quit();
     }
 }
@@ -736,6 +734,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            settled: None,
         },
         _socket: socket,
     };
@@ -747,7 +746,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     app.activate("transfer:tab:26july", revision);
     app.activate("transfer:direction:ask", revision);
     app.type_amount("2");
-    let draft = app.observe();
+    let draft = app.table();
     let condition = "Resources move only when authorizations fund a legal payment.";
     let modal_condition = "Resources move if authorizations fund a legal\u{a0}payment.";
     assert!(transfer_part(&draft, "construct-funding").contains(modal_condition));
@@ -758,7 +757,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     app.capture("syndicate-conditional-request");
     app.choose("ask:1:2");
     app.type_amount("1");
-    let first = app.observe();
+    let first = app.table();
     assert_eq!(first["observation"]["owner"], "M26");
     assert_eq!(
         first["table"]["transfer"]["state"]["label"],
@@ -770,7 +769,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     );
     app.capture("26july-previews-one");
     app.choose("authorize:1");
-    let held = app.observe();
+    let held = app.table();
     assert_eq!(held["observation"]["resources"], json!([11, 4, 5, 3]));
     assert_eq!(held["observation"]["owner"], "Syndicate");
     assert_eq!(
@@ -807,11 +806,11 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
 
     client_applies(&mut app, &syndicate, "transfer");
     client_applies(&mut app, &syndicate, "ask:1:3");
-    let refusing = app.observe();
+    let refusing = app.table();
     assert_eq!(refusing["observation"]["transfer_terms"][0]["limit"], 3);
     app.key("Escape"); // Close the interrupted edition and answer as 26July.
     app.type_amount("5");
-    let refused = app.observe();
+    let refused = app.table();
     let transfer = &refused["table"]["transfer"]["state"];
     assert!(transfer["commit"].is_null());
     assert_eq!(refused["observation"]["owner"], "M26");
@@ -853,14 +852,14 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     app.capture("same-giver-signed-refusal");
     app.choose("decline");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([11, 4, 5, 3])
     );
     app.key("Escape");
 
     client_applies(&mut app, &syndicate, "transfer");
     client_applies(&mut app, &syndicate, "ask:2:5");
-    let edition = app.observe()["table"]["newspaper"].clone();
+    let edition = app.table()["table"]["newspaper"].clone();
     let interrupted = &edition["open"];
     assert_eq!(interrupted["report"]["faction"], "Syndicate");
     let summary = interrupted["report"]["summary"].as_str().unwrap();
@@ -892,7 +891,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     }
     app.key("Escape");
     app.choose("wait");
-    let pending = app.observe();
+    let pending = app.table();
     assert_eq!(pending["observation"]["owner"], "Directorio");
     let withdraw = format!("{}:back-to-choice", app.revision());
     assert!(
@@ -948,7 +947,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
         serde_json::to_vec_pretty(&reply).unwrap(),
     )
     .unwrap();
-    let settled = app.observe();
+    let settled = app.table();
     assert_eq!(settled["observation"]["resources"], json!([11, 3, 3, 6]));
     assert_eq!(
         settled["table"]["notice"],
@@ -969,11 +968,11 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     assert!(
         payment["table"]["popover"]["card"]["rows"][0]["lines"]
             .to_string()
-            .contains("Syndicate Resources 6 → 1.")
+            .contains("Syndicate Resources 6 → 1")
     );
     app.capture("settled-funding-havana-preview");
     app.press_by_keyboard("popover:commit");
-    let paid = app.observe()["observation"].clone();
+    let paid = app.table()["observation"].clone();
     assert_eq!(paid["resources"], json!([11, 3, 3, 1]));
     assert_eq!(paid["construct_paid"][0]["space"], "havana");
     assert_eq!(paid["construct_paid"][0]["plan"], "Open");
@@ -985,7 +984,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     assert_eq!(app.save_bytes(), paid_bytes);
     choose_row(&mut app, "transfer");
     app.choose("give:1:1");
-    let before_finish = app.observe()["observation"].clone();
+    let before_finish = app.table()["observation"].clone();
     assert_eq!(before_finish["resources"], json!([11, 4, 3, 0]));
     let previous = app.save_bytes();
     fs::write(app.root.join("before-finish.json"), &previous).unwrap();
@@ -1018,7 +1017,7 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
         serde_json::to_vec_pretty(&told).unwrap(),
     )
     .unwrap();
-    let finished = app.observe();
+    let finished = app.table();
     assert_eq!(
         finished["observation"]["eligible"],
         json!([false, true, true, false])
@@ -1099,7 +1098,7 @@ fn close_havana_with_assault(app: &mut Native) {
     app.choose("assault:havana:syndicate");
     choose_row(app, "end-assault");
     assert_eq!(
-        app.observe()["observation"]["resources"],
+        app.table()["observation"]["resources"],
         json!([11, 4, 5, 3])
     );
 }
