@@ -611,9 +611,11 @@ fn last_row_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
 /// How far the decision panel grows below its authored foot, in reference px. When the
 /// result lists push the rows down, the panel keeps 16 reference px ([`fig::ROWS_GAP`])
 /// between its last row and what is drawn beneath them: the commit, or while an agent
-/// decides (#206) the inert strip's hint, which a panel with rows always draws. The
-/// plate extends and that element moves down by this much (the owner's ruling on the
-/// #363 playtest, 2026-12-01). A panel whose rows fit does not grow.
+/// decides (#206) the inert strip's hint. The strip draws its hint whenever the panel
+/// lists options; with the pending withdrawal as its only row it draws none, and the
+/// panel still keeps the hint's place, so it may grow up to 26 reference px more than
+/// its plate needs. The plate extends and that element moves down by this much (the
+/// owner's ruling on the #363 playtest, 2026-12-01). A panel whose rows fit does not grow.
 pub(super) fn panel_growth(view: &Observation, ui: &Interface) -> f32 {
     let Some(last) = last_row_bottom(view, ui) else {
         return 0.;
