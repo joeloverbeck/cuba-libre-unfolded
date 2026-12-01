@@ -45,10 +45,12 @@ impl serde::Serialize for LineKind {
 }
 
 /// An offered commit's ON COMMIT list: the rules authority's `Preview::on_commit` for
-/// that commit (`Choice::on_commit`), whole and in order. It is the only source of ON
-/// COMMIT lines, so no line under that heading holds words other than an offered
-/// commit's own item (foundation 2; spec #353). The type does not stop a surface
-/// from dropping, repeating or reordering lines it was given: the tests
+/// that commit (`Choice::on_commit`), whole and in order (foundation 2; spec #353).
+/// An ON COMMIT line kind can only originate here, paired with that commit's item.
+/// The kind is `Copy`, though, and `briefing::on_commit`, `PanelText::on_commit` and
+/// The Twelve's drawing copy it to label a list beside its words; the type does not
+/// bind the copy to those words, nor stop a surface from dropping, repeating or
+/// reordering lines: the tests
 /// `every_drawn_on_commit_list_is_its_offered_commit_s_own` and
 /// `every_on_commit_item_happens_and_every_listed_kind_of_change_is_listed` hold
 /// that each list is drawn whole, in order, and states what its commit makes.
