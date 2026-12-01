@@ -4214,8 +4214,10 @@ fn assert_twelve_frame_drawn(app: &Native, capture: &str, [left, top, right, bot
         ("Directorio value", [662, 520, 88, 64], [689, 534, 707, 564]),
         ("Directorio +", [760, 524, 60, 56], [775, 541, 792, 558]),
         ("Syndicate value", [662, 654, 88, 64], [689, 668, 707, 698]),
-        ("Back", [44, 1034, 180, 64], [96, 1052, 168, 1078]),
-        ("Remove", [252, 1034, 660, 64], [426, 1052, 726, 1078]),
+        // Back and Remove stand 86 frame units lower in "Havana A · ON COMMIT (#362)",
+        // below the result list.
+        ("Back", [44, 1206, 180, 64], [96, 1224, 168, 1250]),
+        ("Remove", [252, 1206, 660, 64], [426, 1224, 726, 1250]),
     ] {
         let drawn = glyphs(region);
         let close = drawn.is_some_and(|d| d.iter().zip(exported).all(|(a, b)| a.abs_diff(b) <= 2));

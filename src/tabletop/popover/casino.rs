@@ -348,7 +348,8 @@ fn caption(
 ) -> Entity {
     let [x, y, w] = at;
     let node = slot(commands, parent, s, [x, y, w, 0.]);
-    words(
+    // Broken in the caption's width where the next unit would not fit (#362).
+    words_in(
         commands,
         ink,
         node,
@@ -359,6 +360,7 @@ fn caption(
         size * s,
         color,
         true,
+        Some(w * s),
     )
 }
 

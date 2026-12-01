@@ -64,6 +64,11 @@ pub(super) mod frame {
     pub const TOP: f32 = 9.;
     /// The rule's height.
     pub const RULE: f32 = 3.;
+    /// The text column of a 340-wide card, inside its 1 px stroke and its insets, in
+    /// which a line breaks where its next unit would not fit (#362); and a chosen
+    /// row's preview's indent within it.
+    pub const TEXT: f32 = WIDTH - 2. - 2. * INSET;
+    pub const PREVIEW_INDENT: f32 = 18.;
     /// D · Ruled headings in a row's preview (#362, the frame "A-P8 La Habana
     /// Construct, ON COMMIT (#362)"): a list's heading in bold small capitals and its
     /// letter spacing, and the gap from the heading to the list.
@@ -130,6 +135,16 @@ pub(super) mod plate {
 /// A named part of the drawn popover, for the seat and the layout comparison.
 #[derive(Component, Clone)]
 pub(super) struct Part(pub String);
+
+/// The text column of `card`, in reference pixels: [`frame::TEXT`], or the narrower
+/// protected tag's.
+fn text_width(card: &Card) -> f32 {
+    if card.kind == CardKind::Protected {
+        frame::TAG_WIDTH - 2. - 2. * frame::INSET
+    } else {
+        frame::TEXT
+    }
+}
 
 /// Draws a plate as the next child of `parent`, over its whole box (and past it by the
 /// plate's outset; a negative one draws it inside). Drawn before the content it lies
@@ -1203,9 +1218,9 @@ pub(super) struct Ink<'a> {
     pub art: &'a Art,
 }
 
-/// Spawns a line of popover text in the card's flow. Faction names become #60's inline
-/// emblems by `naming` (story 60), except 26July on a red button; the words keep every
-/// name for the seat (`emblems::Plain`).
+/// Spawns a line of popover text in the card's flow, drawn whole on one line. Faction
+/// names become #60's inline emblems by `naming` (story 60), except 26July on a red
+/// button; the words keep every name for the seat (`emblems::Plain`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn words(
     commands: &mut Commands,
@@ -1219,15 +1234,53 @@ pub(super) fn words(
     color: Color,
     grow: bool,
 ) -> Entity {
+    words_in(
+        commands, ink, parent, text, naming, red, font, size, color, grow, None,
+    )
+}
+
+/// As [`words`], broken into lines where the next unit would not fit `width` (in the
+/// units of `size`), measured in the face and size it is drawn in with each inline
+/// emblem at its drawn width, and drawn as broken (`TextLayout::no_wrap`), as the
+/// panels' lines are (#356, #362). A citation stays whole and a last line keeps two
+/// words where they fit (`lettering::Column`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn words_in(
+    commands: &mut Commands,
+    ink: &Ink,
+    parent: Entity,
+    text: &str,
+    naming: Naming,
+    red: bool,
+    font: &Handle<Font>,
+    size: f32,
+    color: Color,
+    grow: bool,
+    width: Option<f32>,
+) -> Entity {
+    let face = if *font == ink.art.italic {
+        super::lettering::Face::Italic
+    } else if *font == ink.art.font {
+        super::lettering::Face::Regular
+    } else {
+        super::lettering::Face::Bold
+    };
+    let drawn = match width {
+        Some(width) => super::lettering::Column {
+            size,
+            width,
+            naming,
+        }
+        .lines_in(face, text, &[false; 4])
+        .join("\n"),
+        None => text.to_owned(),
+    };
     let font = TextFont {
         font: font.clone().into(),
         font_size: size.into(),
         ..default()
     };
-    // Bevy breaks the line by its drawn width in the card; it splits no citation and
-    // leaves no word, compound's part or citation alone on the last line (#356), but
-    // for a break after an inline emblem, which it always allows (`with_held_breaks`).
-    let segments = emblems::segments(&super::lettering::with_held_breaks(text), naming, red);
+    let segments = emblems::segments(&drawn, naming, red);
     let (first, rest) = match segments.split_first() {
         Some((emblems::Segment::Words(words), rest)) => (words.clone(), rest),
         _ => (String::new(), &segments[..]),
@@ -1238,6 +1291,7 @@ pub(super) fn words(
             emblems::Plain(text.into()),
             font.clone(),
             TextColor(color),
+            TextLayout::no_wrap(),
             Node {
                 flex_grow: if grow { 1. } else { 0. },
                 flex_shrink: if grow { 1. } else { 0. },
@@ -1454,7 +1508,7 @@ fn spawn(
         ))
         .id();
     // A title introduces its subject, so it keeps faction names (#60).
-    words(
+    words_in(
         commands,
         &ink,
         header,
@@ -1465,8 +1519,9 @@ fn spawn(
         15. * s,
         INK,
         false,
+        Some(text_width(card) * s),
     );
-    words(
+    words_in(
         commands,
         &ink,
         header,
@@ -1477,6 +1532,7 @@ fn spawn(
         11. * s,
         QUIET,
         false,
+        Some(text_width(card) * s),
     );
     match card.kind {
         CardKind::Space => space_rows(commands, &ink, body, card, bold, s),
@@ -1499,7 +1555,7 @@ fn spawn(
             ChildOf(body),
         ))
         .id();
-    words(
+    words_in(
         commands,
         &ink,
         footer,
@@ -1510,6 +1566,7 @@ fn spawn(
         11. * s,
         QUIET,
         false,
+        Some(text_width(card) * s),
     );
 }
 
@@ -1528,7 +1585,7 @@ fn lines(
     faction: Faction,
     named: bool,
     bold: &Handle<Font>,
-    s: f32,
+    (width, s): (f32, f32),
 ) {
     let regular = ink.art.font.clone();
     let mut notes = 0;
@@ -1543,13 +1600,21 @@ fn lines(
                 .collect();
             i += items.len();
             list(
-                commands, ink, parent, *kind, &items, faction, named, bold, s,
+                commands,
+                ink,
+                parent,
+                *kind,
+                &items,
+                faction,
+                named,
+                bold,
+                (width, s),
             );
             continue;
         }
         i += 1;
         let note = *kind == LineKind::RuleNote;
-        let line = words(
+        let line = words_in(
             commands,
             ink,
             parent,
@@ -1564,6 +1629,7 @@ fn lines(
             } * s,
             if note { QUIET } else { INK },
             false,
+            Some(width * s),
         );
         commands.entity(line).insert(*kind);
         if named && note {
@@ -1588,7 +1654,7 @@ fn list(
     faction: Faction,
     named: bool,
     bold: &Handle<Font>,
-    s: f32,
+    (width, s): (f32, f32),
 ) {
     let (Some(heading), Some(slug), Some(mark)) = (kind.heading(), kind.slug(), kind.mark()) else {
         return;
@@ -1712,7 +1778,7 @@ fn list(
                 ChildOf(row),
             ))
             .id();
-        let line = words(
+        let line = words_in(
             commands,
             ink,
             row,
@@ -1723,6 +1789,7 @@ fn list(
             frame::LINE_SIZE * s,
             INK,
             true,
+            Some((width - frame::TEXT_X) * s),
         );
         commands.entity(line).insert(kind);
         if named {
@@ -1865,7 +1932,10 @@ fn space_rows(
             .id();
         mark(commands, ink.art, head, row.mark, s);
         let quiet_head = matches!(row.mark, Mark::Unavailable | Mark::Done);
-        words(
+        // The action grows beside its mark and its kind; it breaks in the room they
+        // leave.
+        let kind = super::lettering::width(&row.kind, 11., Naming::Emblems, &[false; 4]);
+        words_in(
             commands,
             ink,
             head,
@@ -1876,6 +1946,7 @@ fn space_rows(
             13. * s,
             if quiet_head { QUIET } else { INK },
             true,
+            Some((frame::TEXT - 10. - 8. - 8. - kind) * s),
         );
         words(
             commands,
@@ -1899,7 +1970,7 @@ fn space_rows(
                     Node {
                         flex_direction: FlexDirection::Column,
                         row_gap: px(4. * s),
-                        padding: UiRect::left(px(18. * s)),
+                        padding: UiRect::left(px(frame::PREVIEW_INDENT * s)),
                         ..default()
                     },
                     Pickable::IGNORE,
@@ -1909,6 +1980,11 @@ fn space_rows(
         } else {
             node
         };
+        let width = if row.chosen {
+            frame::TEXT - frame::PREVIEW_INDENT
+        } else {
+            frame::TEXT
+        };
         lines(
             commands,
             ink,
@@ -1917,7 +1993,7 @@ fn space_rows(
             row.owner,
             row.chosen || row.mark == Mark::Done,
             bold,
-            s,
+            (width, s),
         );
         if !row.remedies.is_empty() || row.no_remedy.is_some() {
             let remedies = commands
@@ -1935,7 +2011,7 @@ fn space_rows(
                 ))
                 .id();
             let lead = row.no_remedy.as_deref().unwrap_or("In this task:");
-            words(
+            words_in(
                 commands,
                 ink,
                 remedies,
@@ -1946,6 +2022,7 @@ fn space_rows(
                 11. * s,
                 QUIET,
                 false,
+                Some(frame::TEXT * s),
             );
             for remedy in &row.remedies {
                 let chip = commands
@@ -2189,7 +2266,16 @@ fn piece_body(
             ChildOf(node),
         ))
         .id();
-    lines(commands, ink, preview, &row.lines, row.owner, true, bold, s);
+    lines(
+        commands,
+        ink,
+        preview,
+        &row.lines,
+        row.owner,
+        true,
+        bold,
+        (text_width(card), s),
+    );
     let (Some(label), Some(choice)) = (&row.button, &row.choice) else {
         return;
     };
@@ -2536,8 +2622,8 @@ pub(super) fn observe(world: &mut World) -> Option<serde_json::Value> {
         _ => None,
     };
     // The named parts, for the comparison with `atlas-popover.layout.json`, with the
-    // text a part draws, its lines as drawn. The no-break spaces `words` draws read
-    // as the spaces they stand for, and its word joiners as nothing.
+    // text a part draws: the words a line drawn by `words` stands for, or the text a
+    // node draws, its lines as drawn.
     // A line's kind (spec #353) is reported as `line_kind`, beside the row's `kind`.
     type Drawn = (String, [f32; 4], Option<String>, Option<LineKind>);
     let mut parts: Vec<Drawn> = world
@@ -2555,8 +2641,7 @@ pub(super) fn observe(world: &mut World) -> Option<serde_json::Value> {
             // emblems included.
             let text = plain
                 .map(|p| p.0.clone())
-                .or_else(|| text.map(|t| t.0.clone()))
-                .map(|t| super::lettering::plain(&t));
+                .or_else(|| text.map(|t| t.0.clone()));
             (part.0.clone(), bounds(node, at), text, kind.copied())
         })
         .collect();
@@ -3209,6 +3294,36 @@ mod tests {
             "{:?}",
             preview.notes
         );
+    }
+
+    /// #362: a popover's line breaks where its next unit would not fit the card's text
+    /// column, measured with each inline emblem at its drawn width, so no line starts
+    /// after an emblem mid-phrase ("'s open Casinos"), no citation splits and the last
+    /// line keeps two words. The Control explanation of a Construct preview, a grey
+    /// italic note in the chosen row's preview column.
+    #[test]
+    fn a_popover_line_breaks_only_where_the_next_unit_does_not_fit() {
+        let note = "Control stays as it is: a closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7).";
+        let column = super::super::lettering::Column {
+            size: frame::NOTE_SIZE,
+            width: frame::TEXT - frame::PREVIEW_INDENT,
+            naming: Naming::Emblems,
+        };
+        let lines = column.lines_in(super::super::lettering::Face::Italic, note, &[false; 4]);
+        assert!(lines.len() > 1, "{lines:?}");
+        assert_eq!(lines.join(" "), note);
+        for line in &lines {
+            assert!(!line.starts_with('\''), "{lines:?}");
+            assert!(
+                !line.ends_with(" R") && !line.starts_with("1."),
+                "{lines:?}"
+            );
+        }
+        assert!(
+            lines.last().unwrap().split_whitespace().count() >= 2,
+            "{lines:?}"
+        );
+        assert!(lines.iter().any(|l| l.contains("Syndicate's")), "{lines:?}");
     }
 
     /// A click opens a no-effect space's popover, as it does a selectable or blocked
