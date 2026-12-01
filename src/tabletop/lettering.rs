@@ -129,7 +129,7 @@ impl Column {
             })
             .collect();
         let drawn = |span: Range<usize>| self.width_in(face, &joined(&span), &before[span.start]);
-        let mut spans = filled(units.len(), |_| self.width, &drawn);
+        let mut spans = filled(units.len(), |_| self.width, drawn);
         // A last line of one word takes units from the line before until it holds
         // two words, while they fit and the line before keeps one.
         let one_word = |span: &Range<usize>| {
