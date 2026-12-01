@@ -562,6 +562,9 @@ fn native_construct_lists_paid_spaces_under_done() {
     let gap = part("option:profit")[1] - part("construct-record:pinar-del-rio")[3];
     assert!((gap - 16. * 2.7 * ratio).abs() <= 2., "gap {gap} px");
     app.capture("construct-done");
+    // The rule is drawn solid in Syndicate's colour: one unbroken run down its middle.
+    let rule = part("results-rule:done");
+    assert_eq!(rule_runs(&app, "construct-done", rule, [65, 117, 87]), 1);
 }
 
 /// Compares the parts of `view` with the layout record's `section` at 3840×2160,

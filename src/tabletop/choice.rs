@@ -162,12 +162,12 @@ pub(super) const VALUES: Column = Column {
     width: TAG_TEXT_W,
     naming: Naming::FirstMention,
 };
-/// The briefing's rules line, which names every faction.
-pub(super) const RULES: Column = Column {
+/// The briefing's rules line, a rule note in Lato Italic, which names every faction.
+pub(super) const RULES: Italic = Italic(Column {
     size: fig::RULES_SIZE,
     width: TAG_TEXT_W,
     naming: Naming::Names,
-};
+});
 /// A line of the decision panel's record, across the rows' width.
 const RECORD: Column = Column {
     size: fig::ASSAULT_RECORD[2],
@@ -773,9 +773,9 @@ pub(super) fn manifesto_record_words(view: &Observation, outcome: &ManifestoOutc
     }
 }
 
-/// Construct and the Manifesto reuse Assault's record column above the action rows.
-/// Construct draws it as D's lists (#357); the other panels' records keep the record
-/// column until their own conversion (spec #353).
+/// The lines above the action rows. Construct and Profit mode are drawn as D's lists
+/// (#357, #358); The Twelve, paid Rally, the Manifesto and Assault use Assault's
+/// record column.
 fn panel_lines(view: &Observation) -> PanelText {
     // Card 20's Construct keeps its own record: The Twelve's is on the Sequence of Play.
     if let Some(record) = twelve_record(view).filter(|_| view.executing.is_none()) {
@@ -1536,29 +1536,28 @@ pub(super) fn panel(
         } else {
             line.words
         };
-        let words = text(
-            commands,
-            art,
-            Prose::named(content),
-            rx(fig::ROW_X),
-            ry(line.top),
-            rs(fig::ROW_W),
-            rs(size),
-            s,
-            o,
-            5,
-        );
+        let place = [rx(fig::ROW_X), ry(line.top), rs(fig::ROW_W), rs(size)];
+        let words = if note {
+            // Every run of a note, its emblems' neighbours included, in grey italic.
+            styled(
+                commands,
+                art,
+                Prose::named(content),
+                &art.italic,
+                QUIET,
+                place,
+                s,
+                o,
+                5,
+            )
+        } else {
+            let [x, y, w, size] = place;
+            text(commands, art, Prose::named(content), x, y, w, size, s, o, 5)
+        };
         commands.entity(words).insert((
             TextColor(if instruction || note { QUIET } else { INK }),
             line.kind,
         ));
-        if note {
-            commands.entity(words).insert(TextFont {
-                font: art.italic.clone().into(),
-                font_size: (rs(size) * s).into(),
-                ..default()
-            });
-        }
         if !instruction {
             // Drawn as `RECORD` or `NOTE` broke it (`lettering`).
             commands.entity(words).insert(TextLayout::no_wrap());
@@ -2794,19 +2793,24 @@ pub(super) fn draw(
     if briefing.rules.is_empty() {
         y += fig::PAD[2] - fig::GAP;
     } else {
+        // The rules line is the tag's rule note, in grey Lato Italic (spec #353).
         let lines = RULES.lines(&briefing.rules, &[false; 4]);
-        let rules = words(
+        let p = at(left_x, y);
+        let rules = styled(
             &mut commands,
-            &lines.join("\n"),
-            left_x,
-            y,
-            width,
-            fig::RULES_SIZE,
+            &art,
+            Prose::named(lines.join("\n")),
+            &art.italic,
             QUIET,
-            false,
-            0.,
+            [p.x, p.y, rs(width) * s, rs(fig::RULES_SIZE) * s],
+            1.,
+            Vec2::ZERO,
+            6,
         );
+        layers::onto(&mut commands, layer, rules, 6);
         commands.entity(rules).insert((
+            Tag,
+            results::LineKind::RuleNote,
             LineHeight::Px(rs(fig::RULES_LINE) * s),
             TextLayout::no_wrap(),
         ));
