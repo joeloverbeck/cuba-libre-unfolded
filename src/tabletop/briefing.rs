@@ -11,8 +11,7 @@
 use super::results::LineKind;
 use crate::game::CARD_17_UNSHADED;
 use crate::{
-    CARD_17_SHADED, Choice, Faction, Flip, KidnapStakes, Observation, Preview, ResultItem,
-    TERROR_COST, resources,
+    CARD_17_SHADED, Choice, Faction, Flip, Observation, Preview, ResultItem, TERROR_COST, resources,
 };
 
 /// One labelled entry: PURPOSE, COST, STEPS, OPTION, STATUS and the like, or a step's
@@ -207,28 +206,28 @@ fn terror(view: &Observation, m26: u8) -> Briefing {
     }
 }
 
-/// Kidnap's possible proceeds, from the rules authority's stakes when it offers them
-/// (opening Kidnap and its roll); otherwise the authority's stakes in the observation
-/// (R 4.3.3: a die 1–6, at most what Government has).
-fn kidnap_result(view: &Observation) -> String {
+/// Kidnap's result in the rules authority's words (spec #353). Once rolled, a DONE
+/// item (`Kidnap::done`). Before, what the roll commits, as an ON COMMIT list: the
+/// roll's own preview (`Preview::on_commit`) when it is offered, otherwise what the
+/// roll would take from current Resources (`KidnapStakes::roll_item`, R 4.3.3). When
+/// Kidnap cannot be taken, the authority's reason, a rule note under STATUS.
+fn kidnap_result(view: &Observation) -> Entry {
     if let Some(roll) = &view.kidnap {
-        return format!(
-            "Rolled {}: Government gave {}.",
-            roll.die,
-            resources(roll.proceeds)
-        );
+        let space = view
+            .spaces
+            .iter()
+            .find(|s| s.id == crate::KIDNAP_SPACE)
+            .map_or(crate::KIDNAP_SPACE, |s| s.name.as_str());
+        return list(LineKind::DoneResult, &[roll.done(space)]);
     }
-    let stakes = listed(view, "kidnap:roll")
-        .or_else(|| listed(view, "kidnap"))
+    if let Some(roll) = listed(view, "kidnap:roll").filter(|c| !c.on_commit().is_empty()) {
+        return list(LineKind::OnCommitResult, roll.on_commit());
+    }
+    let stakes = listed(view, "kidnap")
         .and_then(|c| c.preview.as_ref())
         .and_then(|p| p.kidnap.as_ref());
     if let Some(stakes) = stakes {
-        return format!(
-            "Proceeds {} while Government has {}; at least {}.",
-            proceeds(stakes),
-            stakes.government,
-            stakes.minimum
-        );
+        return list(LineKind::OnCommitResult, &[stakes.roll_item()]);
     }
     if let Some(choice) = listed(view, "kidnap").filter(|c| !c.supported) {
         // The rules authority's reason, without the space it names: its first sentence
@@ -246,16 +245,11 @@ fn kidnap_result(view: &Observation) -> String {
                 " The Terror it accompanies needs an Underground Guerrilla and guaranteed payment.",
             );
         }
-        return result;
+        return entry("STATUS", result);
     }
     match &view.kidnap_stakes {
-        Some(stakes) => format!(
-            "Proceeds {} while Government has {}; at least {}.",
-            proceeds(stakes),
-            stakes.government,
-            stakes.minimum
-        ),
-        None => "Not offered now.".into(),
+        Some(stakes) => list(LineKind::OnCommitResult, &[stakes.roll_item()]),
+        None => entry("STATUS", "Not offered now."),
     }
 }
 
@@ -275,7 +269,7 @@ fn kidnap(view: &Observation, m26: u8) -> Briefing {
             "STEPS",
             "Needs more 26July Guerrillas than Police there. Open it to preview, then roll one die; the target gives up to the result.",
         ),
-        entry("RESULT", kidnap_result(view)),
+        kidnap_result(view),
         entry(
             "NEXT",
             format!(
@@ -726,12 +720,6 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     })
 }
 
-/// A Kidnap roll's possible proceeds as a range of Resources, such as "1–6 Resources"
-/// or "0 Resources" once Government has none.
-pub(super) fn proceeds(stakes: &KidnapStakes) -> String {
-    stakes.range()
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::choice::{TAG_TEXT_W, VALUES, fig, title_column};
@@ -748,6 +736,17 @@ mod tests {
             .chain([briefing.title.clone(), briefing.rules.clone()])
             .collect::<Vec<_>>()
             .join(" | ")
+    }
+
+    /// The items of `option`'s result list under `heading`.
+    fn items(view: &Observation, option: &str, heading: &str) -> Vec<String> {
+        content(view, option)
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|e| e.label == heading && e.kind != LineKind::RuleNote)
+            .unwrap_or_else(|| panic!("{option} has no {heading} list"))
+            .items
     }
 
     fn get(view: &Observation, option: &str, label: &str) -> String {
@@ -982,9 +981,12 @@ mod tests {
         let mut game = Game::opening();
         let view = game.observe();
         assert!(get(&view, "terror", "COST").contains("26July has 0."));
+        // Before the roll, what it would take is the briefing's ON COMMIT list, in
+        // the authority's words: a die 1–6 against Government's 6 takes 1–6, at least
+        // 1 (R 4.3.3).
         assert_eq!(
-            get(&view, "terror:kidnap", "RESULT"),
-            "Proceeds 1–6 Resources while Government has 6; at least 1."
+            items(&view, "terror:kidnap", "ON COMMIT"),
+            ["26July takes 1–6 Resources from Government by the die, at least 1"]
         );
         step(&mut game, "terror");
         for action in ["transfer", "ask:0:2", "authorize:2"] {
@@ -994,8 +996,8 @@ mod tests {
         assert_eq!(view.resources, [4, 2, 5, 15]);
         assert!(get(&view, "terror", "COST").contains("26July has 2."));
         assert_eq!(
-            get(&view, "terror:kidnap", "RESULT"),
-            "Proceeds 1–4 Resources while Government has 4; at least 1."
+            items(&view, "terror:kidnap", "ON COMMIT"),
+            ["26July takes 1–4 Resources from Government by the die, at least 1"]
         );
         step(&mut game, "terror:oriente");
         let view = game.observe();
@@ -1004,7 +1006,7 @@ mod tests {
             step(&mut game, action);
         }
         let view = game.observe();
-        let result = get(&view, "terror:kidnap", "RESULT");
+        let result = get(&view, "terror:kidnap", "STATUS");
         assert_eq!(
             result,
             "Unavailable now. 1 Underground Guerrilla vs 1 Police; must outnumber."
@@ -1020,6 +1022,40 @@ mod tests {
                 .explanation
                 .starts_with("1 Underground Guerrilla vs 1 Police;")
         );
+    }
+
+    /// The 0577 review's item 5: Kidnap's result is the rules authority's, never the
+    /// tag's own sentence. Before the roll, the roll's preview is the ON COMMIT list:
+    /// a die 1–6 against Government's 6 takes 1–6, at least 1 (R 4.3.3), and rolling
+    /// before Santiago's Terror reserves its Resource and Guerrilla (the accepted
+    /// commitment policy). Once rolled it is a DONE item: seed 3 rolls 4 (#8's faces),
+    /// so Government pays 4. The list comes before the labelled rule notes.
+    #[test]
+    fn kidnap_s_result_is_on_commit_before_the_roll_and_done_after() {
+        let mut game = crate::terror_chosen(Game::opening_with_seed(3));
+        step(&mut game, "kidnap");
+        let view = game.observe();
+        assert_eq!(
+            items(&view, "terror:kidnap", "ON COMMIT"),
+            [
+                "26July takes 1–6 Resources from Government by the die, at least 1",
+                "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
+            ]
+        );
+        step(&mut game, "kidnap:roll");
+        let view = game.observe();
+        assert_eq!(
+            items(&view, "terror:kidnap", "DONE"),
+            ["Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources"]
+        );
+        let briefing = content(&view, "terror:kidnap").unwrap();
+        assert_eq!(briefing.entries[0].kind, LineKind::DoneResult);
+        assert!(
+            briefing.entries[1..]
+                .iter()
+                .all(|e| e.kind == LineKind::RuleNote)
+        );
+        assert!(briefing.entries.iter().all(|e| e.label != "RESULT"));
     }
 
     #[test]

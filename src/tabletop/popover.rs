@@ -528,7 +528,7 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
         }
         lines.push(note(format!(
             "The roll takes {} from {} (has {}); at least {}. R 4.3.3",
-            super::briefing::proceeds(stakes),
+            stakes.range(),
             stakes.target.name(),
             stakes.government,
             stakes.minimum

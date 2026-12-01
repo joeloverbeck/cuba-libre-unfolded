@@ -1562,11 +1562,7 @@ pub(super) fn previewed(view: &Observation, preview: &Preview) -> (Vec<Entry>, V
         if preview.on_commit.is_empty() {
             entries.push(entry(
                 "POSSIBLE PROCEEDS",
-                format!(
-                    "{} · guaranteed minimum {}",
-                    briefing::proceeds(stakes),
-                    stakes.minimum
-                ),
+                format!("{} · guaranteed minimum {}", stakes.range(), stakes.minimum),
             ));
         }
     }
