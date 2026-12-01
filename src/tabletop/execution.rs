@@ -1184,7 +1184,8 @@ pub(super) fn ending(view: &Observation) -> Option<(String, String, Vec<Entry>)>
                     .collect::<Vec<_>>()
                     .join("\n")
             };
-            if let Some(profit) = super::choice::profit_record(view) {
+            // Each item the committed Profit did, on its own line (#358).
+            for (_, profit) in super::choice::profit_done(view) {
                 paid.push('\n');
                 paid.push_str(&profit);
             }

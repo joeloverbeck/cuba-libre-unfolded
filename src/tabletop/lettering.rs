@@ -25,6 +25,9 @@ use unfolded_lettering::{Setting, broken};
 /// laid out; [`tests::the_compiled_face_is_the_admitted_one`] holds it to the
 /// launch manifest's hash, and launch admits no other file under that name.
 const REGULAR: &[u8] = include_bytes!("../../art/atlas/Lato-Regular.ttf");
+/// The Atlas's Lato Italic, the rule notes' face (spec #353), held to the manifest as
+/// [`REGULAR`] is.
+const ITALIC: &[u8] = include_bytes!("../../art/atlas/Lato-Italic.ttf");
 
 /// A column of text in Lato Regular: its type size, its width, and how its faction
 /// names are drawn. The size and width are in the same units, such as a FigCraft
@@ -45,13 +48,17 @@ impl Column {
     /// The Twelve's popover). `seen` holds the factions already mentioned in the
     /// texts drawn before this one, for [`Naming::FirstMention`].
     pub(super) fn lines(self, text: &str, seen: &[bool; 4]) -> Vec<String> {
+        self.lines_in(REGULAR, text, seen)
+    }
+
+    fn lines_in(self, face: &[u8], text: &str, seen: &[bool; 4]) -> Vec<String> {
         let mut seen = *seen;
         text.split('\n')
-            .flat_map(|paragraph| self.paragraph(paragraph, &mut seen))
+            .flat_map(|paragraph| self.paragraph(face, paragraph, &mut seen))
             .collect()
     }
 
-    fn paragraph(self, text: &str, seen: &mut [bool; 4]) -> Vec<String> {
+    fn paragraph(self, face: &[u8], text: &str, seen: &mut [bool; 4]) -> Vec<String> {
         let words = words(text);
         // The factions mentioned before each word, so that any run of words is
         // measured as it draws wherever a line starts.
@@ -63,7 +70,8 @@ impl Column {
             })
             .collect();
         let drawn = |span: Range<usize>| {
-            width(
+            width_in(
+                face,
                 &words[span.clone()].join(" "),
                 self.size,
                 self.naming,
@@ -94,6 +102,17 @@ impl Column {
     }
 }
 
+/// A column of text drawn in Lato Italic, broken as [`Column::lines`] breaks it and
+/// measured in the italic face.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Italic(pub Column);
+
+impl Italic {
+    pub(super) fn lines(self, text: &str, seen: &[bool; 4]) -> Vec<String> {
+        self.0.lines_in(ITALIC, text, seen)
+    }
+}
+
 /// The places of the words a line holds, from the line of places [`broken`] gives.
 fn span(line: &str) -> Range<usize> {
     let mut places = line.split(' ').map(|place| place.parse::<usize>().unwrap());
@@ -104,9 +123,14 @@ fn span(line: &str) -> Range<usize> {
 /// How wide `words` draw on one line in Lato Regular at `size`: their letters as
 /// `swash` shapes them, and each faction emblem 0.9 × `size` wide. `naming` and
 /// `seen` decide which names draw as emblems, as [`emblems::segments_after`] does.
+#[cfg(test)]
 pub(super) fn width(words: &str, size: f32, naming: Naming, seen: &[bool; 4]) -> f32 {
+    width_in(REGULAR, words, size, naming, seen)
+}
+
+fn width_in(face: &[u8], words: &str, size: f32, naming: Naming, seen: &[bool; 4]) -> f32 {
     let setting = Setting {
-        file: REGULAR,
+        file: face,
         weight: 400,
         size,
     };
@@ -196,13 +220,15 @@ mod tests {
     #[test]
     fn the_compiled_face_is_the_admitted_one() {
         use sha2::{Digest, Sha256};
-        let hash = format!("{:x}", Sha256::digest(REGULAR));
-        assert!(
-            crate::assets::MANIFEST
-                .lines()
-                .any(|line| line == format!("{hash}  art/atlas/Lato-Regular.ttf")),
-            "{hash}"
-        );
+        for (face, file) in [(REGULAR, "Lato-Regular.ttf"), (ITALIC, "Lato-Italic.ttf")] {
+            let hash = format!("{:x}", Sha256::digest(face));
+            assert!(
+                crate::assets::MANIFEST
+                    .lines()
+                    .any(|line| line == format!("{hash}  art/atlas/{file}")),
+                "{file} {hash}"
+            );
+        }
     }
 
     /// A line exactly as wide as the column fits; a column a little narrower breaks

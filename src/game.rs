@@ -1004,6 +1004,14 @@ pub struct Choice {
     /// The consequences of an irreversible step, computed by applying it to a copy of
     /// the match, including Pass, Terror and Assault effects, and voluntary removal.
     pub preview: Option<Preview>,
+    /// What committing the choice does, one effect per item, in the rules authority's
+    /// words (spec #353), where the authority states it as items: Profit's commit.
+    /// The explanation states the same facts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub on_commit: Vec<ResultItem>,
+    /// The rule notes that follow those items, also stated in the explanation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rule_notes: Vec<String>,
 }
 impl Choice {
     #[cfg(feature = "tabletop")]
@@ -2794,6 +2802,8 @@ impl Game {
             remedies: vec![],
             site: None,
             preview: None,
+            on_commit: vec![],
+            rule_notes: vec![],
         }
     }
     /// 26July's complete option set as 1st Eligible on card 17 (R 2.3.4): Pass, the

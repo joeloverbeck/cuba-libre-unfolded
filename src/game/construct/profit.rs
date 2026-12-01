@@ -23,6 +23,19 @@ const CLOSE_GAIN: u8 = 3;
 pub(in crate::game) const OWED_POLICY: &str = "Profit is committed, so Construct must still pay for a space: keep a legal space and 5 Resources (local policy).";
 /// Why Profit cannot commit before Construct has paid for a space.
 const EARLY_REFUSAL: &str = "Profit needs Construct in at least one space (R 4.1), and no space could be paid after it. Before Construct's first payment, Profit commits only while a legal space and 5 Resources remain for it (local policy).";
+/// The last ON COMMIT item of Profit's commit: the Special Activity is then used.
+const USED: &str = "Profit is then used for this action (R 4.1, 4.5.1)";
+/// The rule note of a Profit committed before Construct's first payment.
+const OWED: &str = "Construct must then pay for a space before Finish (R 4.1).";
+/// What Profit mode says while nothing is selected on `side`.
+fn unselected(side: ProfitSide) -> &'static str {
+    match side {
+        ProfitSide::Place => "Selected · 1 or 2 spaces: none yet. One piece per space (R 4.5.1).",
+        ProfitSide::Close => {
+            "Selected: none yet. Each open Casino or Syndicate Cash is +3 (R 4.5.1)."
+        }
+    }
+}
 /// Why an empty Close is refused: it would do only what leaving Profit mode does.
 const EMPTY_CLOSE: &str = "Choose a +3 tag on the map. Profit closes at least one Casino or Cash; to do nothing, leave Profit mode (local policy).";
 
@@ -366,11 +379,19 @@ pub struct ProfitView {
     pub holders: Vec<HolderRow>,
     /// In Profit mode on the Close side, each open Casino's and Syndicate Cash's +3 tag.
     pub tags: Vec<CloseTag>,
-    /// What the selection would do, or what the committed Profit did, as the panel
-    /// states it.
-    pub outcome: Option<String>,
+    /// In Profit mode, what the selection would do: one effect per item, in the order
+    /// the panel lists them under ON COMMIT (spec #353). Empty while nothing is
+    /// selected, or once Profit is committed.
+    pub outcome: Vec<ResultItem>,
+    /// In Profit mode with nothing selected, what the selection is to hold:
+    /// "Selected: none yet. Each open Casino or Syndicate Cash is +3 (R 4.5.1)."
+    pub unselected: Option<String>,
     /// Each committed item, as the record states it.
     pub record: Vec<String>,
+    /// Each committed item as a done result: "Profit · Havana: 1 Cash under
+    /// Syndicate's Guerrilla, Syndicate owns it", one per Cash placed, Casino closed or
+    /// Cash removed.
+    pub done: Vec<ResultItem>,
 }
 
 /// The pieces of `space` that can receive Cash, one per holder group as the table
@@ -679,14 +700,21 @@ impl Game {
         } else {
             vec![]
         };
-        let outcome = match state {
-            ProfitState::Selecting(selection) => Some(self.selection_outcome(selection)),
-            _ => None,
+        let (outcome, unselected) = match state {
+            ProfitState::Selecting(selection) if selection.is_empty() => {
+                (vec![], Some(unselected(selection.side()).to_owned()))
+            }
+            ProfitState::Selecting(selection) => (self.selection_items(selection), None),
+            _ => (vec![], None),
         };
         let record = match state {
             ProfitState::Committed(selection) => self.selection_sentences(selection),
             _ => vec![],
         };
+        let done = record
+            .iter()
+            .map(|sentence| ResultItem::new(format!("Profit · {sentence}")))
+            .collect();
         Some(ProfitView {
             mode,
             committed: self.profit_committed(),
@@ -713,7 +741,9 @@ impl Game {
             holders,
             tags,
             outcome,
+            unselected,
             record,
+            done,
         })
     }
 
@@ -923,22 +953,34 @@ impl Game {
                 )
             }
         };
-        self.offer(
-            COMMIT,
-            label,
-            refusal.is_none(),
-            refusal.unwrap_or_else(|| {
-                let owed = if self.construct_paid().is_empty() {
-                    " Construct must then pay for a space before Finish (R 4.1)."
-                } else {
-                    ""
-                };
-                format!(
-                    "At once: {}. Profit is then used for this action (R 4.1, 4.5.1).{owed}",
-                    self.selection_outcome(selection)
-                )
-            }),
-        )
+        let Some(refusal) = refusal else {
+            // What the commit does, one effect per item, then that Profit is used; a
+            // commit before Construct's first payment notes what it still owes.
+            let mut on_commit = self.selection_items(selection);
+            let effects: Vec<&str> = on_commit.iter().map(|item| item.text.as_str()).collect();
+            let explanation = format!("At once: {}. {USED}.", effects.join("; "));
+            on_commit.push(ResultItem::new(USED));
+            let notes: Vec<String> = self
+                .construct_paid()
+                .is_empty()
+                .then(|| OWED.to_owned())
+                .into_iter()
+                .collect();
+            let mut choice = self.offer(
+                COMMIT,
+                label,
+                true,
+                [explanation]
+                    .into_iter()
+                    .chain(notes.iter().cloned())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            choice.on_commit = on_commit;
+            choice.rule_notes = notes;
+            return choice;
+        };
+        self.offer(COMMIT, label, false, refusal)
     }
 
     /// Each item of `selection`, as the record states it.
@@ -950,24 +992,18 @@ impl Game {
         }
     }
 
-    /// What `selection` would do: who would hold the Cash and the Cash left Available,
-    /// or Syndicate's Resources (and the cap), open Casinos, Control and standings.
-    fn selection_outcome(&self, selection: &Selection) -> String {
+    /// What `selection` would do, one effect per item, each starting with a capital
+    /// (spec #353): who would hold each Cash and the Cash left Available, or
+    /// Syndicate's Resources (and the cap), open Casinos, Cash Available, Control and
+    /// standings. Margins print with an ASCII "-", as the standings do.
+    fn selection_items(&self, selection: &Selection) -> Vec<ResultItem> {
         if selection.is_empty() {
-            return match selection.side() {
-                ProfitSide::Place => {
-                    "Selected · 1 or 2 spaces: none yet. One piece per space (R 4.5.1)."
-                }
-                ProfitSide::Close => {
-                    "Selected: none yet. Each open Casino or Syndicate Cash is +3 (R 4.5.1)."
-                }
-            }
-            .into();
+            return vec![];
         }
         let after = self.profit_after(selection);
         let available = self.available_change(&after);
         let Selection::Close(items) = selection else {
-            let held: Vec<String> = selection
+            return selection
                 .placements()
                 .iter()
                 .map(|p| {
@@ -977,8 +1013,9 @@ impl Game {
                         self.space_named(&p.space).name
                     )
                 })
+                .chain([available])
+                .map(ResultItem::new)
                 .collect();
-            return format!("{}. {available}.", held.join("; "));
         };
         let open = |game: &Game| {
             game.spaces
@@ -994,7 +1031,7 @@ impl Game {
         if let Some(capped) = self.capped_gain(items.len()) {
             parts[0].push_str(&format!(" ({capped}, R 4.5.1)"));
         }
-        parts.push(format!("open Casinos {} → {}", open(self), open(&after)));
+        parts.push(format!("Open Casinos {} → {}", open(self), open(&after)));
         if after.cash_available() != self.cash_available() {
             parts.push(available);
         }
@@ -1021,7 +1058,7 @@ impl Game {
                 ));
             }
         }
-        format!("{}.", parts.join(" · "))
+        parts.into_iter().map(ResultItem::new).collect()
     }
 
     /// Why Profit cannot commit this selection now (R 4.5.1–4.5.2), checked before
@@ -1334,6 +1371,10 @@ mod tests {
     const LA_HABANA_CASINO: &str = "profit:close:la-habana:casino:1";
     const HAVANA_CASINO: &str = "profit:close:havana:casino:1";
 
+    fn texts(items: &[ResultItem]) -> Vec<&str> {
+        items.iter().map(|item| item.text.as_str()).collect()
+    }
+
     /// Syndicate's 2nd Eligible decision on card 20, after The Twelve returned `mix`.
     fn decision(mix: &str) -> Game {
         let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
@@ -1482,9 +1523,10 @@ mod tests {
             .collect();
         assert_eq!(chosen, ["profit:place:havana:syndicate:underground"]);
         assert_eq!(
-            view.outcome.as_deref(),
-            Some("Syndicate holds 1 Cash in Havana. Cash Available 4 → 3.")
+            texts(&view.outcome),
+            ["Syndicate holds 1 Cash in Havana", "Cash Available 4 → 3"]
         );
+        assert_eq!(view.unselected, None);
         let commit = game
             .observe()
             .choices
@@ -1620,8 +1662,33 @@ mod tests {
         ok(&mut game, "profit:unselect:la-habana");
         ok(&mut game, "profit:place:la-habana:government:police");
         assert_eq!(offered(&game, COMMIT).label, "Profit · Place 2 Cash");
+        // Spec #353: each placement is its own ON COMMIT item, and with no space paid
+        // yet the commit notes what Construct still owes.
+        let commit = offered(&game, COMMIT);
+        let items = [
+            "Syndicate holds 1 Cash in Havana",
+            "Government holds 1 Cash in La Habana",
+            "Cash Available 4 → 2",
+            USED,
+        ];
+        assert_eq!(texts(&commit.on_commit), items);
+        assert_eq!(commit.rule_notes, [OWED]);
+        assert_eq!(
+            commit.explanation,
+            format!("At once: {}. {USED}. {OWED}", items[..3].join("; "))
+        );
         assert_eq!(game.cash_available(), 4);
         ok(&mut game, COMMIT);
+        // Spec #353, review of #357: each committed placement is its own DONE item.
+        let view = game.observe().profit.unwrap();
+        assert_eq!(
+            texts(&view.done),
+            [
+                "Profit · Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it",
+                "Profit · La Habana: 1 Cash under Government's Police, Government owns it",
+            ]
+        );
+        assert!(view.outcome.is_empty());
         assert_eq!(
             held(&game),
             [
@@ -1630,6 +1697,81 @@ mod tests {
             ]
         );
         assert_eq!(game.cash_available(), 2);
+    }
+
+    /// Spec #353, from the #349 photographs' position (played: the Havana tie, The
+    /// Twelve's split return, Santiago de Cuba and Pinar del Río paid, 6 Resources
+    /// left): Profit's outcome is one effect per item, each starting with a capital,
+    /// with no "At once:" and no doubled full stop. The commit adds that Profit is
+    /// then used. The owner's photograph of the Close briefing read "Syndicate
+    /// Resources 6 → 15 · open Casinos 3 → 0 · Pinar del Río: Control → none · La
+    /// Habana: Control → none · margin -24 → -15.. Profit is then used …".
+    #[test]
+    fn profit_s_outcome_is_one_item_per_effect_at_the_photographed_position() {
+        let mut game = decision(SPLIT);
+        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, "construct:santiago:place");
+        ok(&mut game, "construct:pinar-del-rio:place");
+        assert_eq!(syndicate(&game), 6);
+        ok(&mut game, USE);
+        let view = game.observe().profit.unwrap();
+        assert!(view.outcome.is_empty());
+        assert_eq!(
+            view.unselected.as_deref(),
+            Some(unselected(ProfitSide::Place))
+        );
+        ok(&mut game, "profit:place:havana:syndicate:underground");
+        let place = ["Syndicate holds 1 Cash in Havana", "Cash Available 4 → 3"];
+        assert_eq!(texts(&game.observe().profit.unwrap().outcome), place);
+        let commit = offered(&game, COMMIT);
+        assert_eq!(commit.label, "Profit · Place 1 Cash");
+        assert_eq!(texts(&commit.on_commit), [place[0], place[1], USED]);
+        assert!(commit.rule_notes.is_empty());
+        assert_eq!(
+            commit.explanation,
+            "At once: Syndicate holds 1 Cash in Havana; Cash Available 4 → 3. Profit is then used for this action (R 4.1, 4.5.1)."
+        );
+
+        ok(&mut game, CLOSE_SIDE);
+        for action in [
+            LA_HABANA_CASINO,
+            "profit:close:pinar-del-rio:casino:1",
+            HAVANA_CASINO,
+        ] {
+            ok(&mut game, action);
+        }
+        let close = [
+            "Syndicate Resources 6 → 15",
+            "Open Casinos 3 → 0",
+            "Pinar del Río: Syndicate Control → none",
+            "La Habana: Syndicate Control → none",
+            "Syndicate margin -24 → -15",
+        ];
+        assert_eq!(texts(&game.observe().profit.unwrap().outcome), close);
+        let commit = offered(&game, COMMIT);
+        assert_eq!(commit.label, "Profit · Close 3 Casinos (+9)");
+        assert_eq!(texts(&commit.on_commit)[..5], close);
+        assert_eq!(texts(&commit.on_commit)[5], USED);
+        // The held seats' explanation keeps every fact, with no doubled punctuation.
+        for item in close {
+            assert!(commit.explanation.contains(item), "{}", commit.explanation);
+        }
+        assert!(!commit.explanation.contains(".."), "{}", commit.explanation);
+        assert!(
+            !commit.explanation.contains(" · "),
+            "{}",
+            commit.explanation
+        );
+        ok(&mut game, COMMIT);
+        assert_eq!(syndicate(&game), 15);
+        assert_eq!(
+            texts(&game.observe().profit.unwrap().done),
+            [
+                "Profit · La Habana: 1 open Casino closed",
+                "Profit · Pinar del Río: 1 open Casino closed",
+                "Profit · Havana: 1 open Casino closed",
+            ]
+        );
     }
 
     /// Profit before Construct: committed with no paid space, Finish is refused
@@ -1805,10 +1947,13 @@ mod tests {
                 .any(|t| t.action == LA_HABANA_CASINO && t.selected)
         );
         assert_eq!(
-            view.outcome.as_deref(),
-            Some(
-                "Syndicate Resources 11 → 14 · open Casinos 3 → 2 · La Habana: Syndicate Control → none · Syndicate margin -19 → -16."
-            )
+            texts(&view.outcome),
+            [
+                "Syndicate Resources 11 → 14",
+                "Open Casinos 3 → 2",
+                "La Habana: Syndicate Control → none",
+                "Syndicate margin -19 → -16"
+            ]
         );
         let commit = offered(&game, COMMIT);
         assert_eq!(commit.label, "Profit · Close 1 Casino (+3)");
@@ -1946,12 +2091,10 @@ mod tests {
             offered(&game, COMMIT).label,
             "Profit · Close 3 Casinos (+4)"
         );
-        let outcome = game.observe().profit.unwrap().outcome.unwrap();
-        assert!(
-            outcome.starts_with(
-                "Syndicate Resources 45 → 49 (+4 of +9: Resources stop at 49, R 4.5.1)"
-            ),
-            "{outcome}"
+        let profit = game.observe().profit.unwrap();
+        assert_eq!(
+            texts(&profit.outcome)[0],
+            "Syndicate Resources 45 → 49 (+4 of +9: Resources stop at 49, R 4.5.1)",
         );
         let notes = game
             .observe()
