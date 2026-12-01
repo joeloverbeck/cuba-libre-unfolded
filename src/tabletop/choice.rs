@@ -188,7 +188,8 @@ pub(super) fn title_column(rule: &str) -> Column {
         naming: Naming::Names,
     }
 }
-/// A result list's item of `kind`, in the record's type across its item column. Its
+/// A result list's item of `kind`, in the item type (`fig::ASSAULT_RECORD`) across its
+/// item column. Its
 /// faction names follow the column's first mention (#60), as a briefing's do.
 fn list_item(kind: LineKind) -> Column {
     Column {

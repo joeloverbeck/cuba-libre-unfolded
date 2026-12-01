@@ -383,8 +383,9 @@ impl SequenceBox {
             Self::OperationWithSpecialActivity => "Operation with Special Activity",
         }
     }
-    /// The box's name as `GLOSSARY.md` gives it, for a result item: "Operation +
-    /// Special Activity" rather than the record's "Operation with Special Activity".
+    /// The box's name as `GLOSSARY.md` gives it, for a done or on-commit result:
+    /// "Operation + Special Activity" rather than [`SequenceBox::name`]'s "Operation
+    /// with Special Activity", which the editions and reports keep.
     pub fn term(self) -> &'static str {
         match self {
             Self::OperationWithSpecialActivity => "Operation + Special Activity",
