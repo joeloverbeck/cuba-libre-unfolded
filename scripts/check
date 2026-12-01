@@ -125,6 +125,9 @@ timed fmt cargo fmt --all --check
 # the table's tests and changes none of the others (#187).
 timed "clippy without tabletop" cargo clippy --locked --all-targets -- -D warnings
 timed "clippy with tabletop" cargo clippy --locked --all-targets --features tabletop -- -D warnings
+# `occupancy-review` gates the opt-in regressions and the app code behind the
+# read-only occupancy fixture; no other check builds that feature (#367's retrospective).
+timed "clippy with occupancy-review" cargo clippy --locked --all-targets --features occupancy-review -- -D warnings
 timed "test build" cargo test --locked --features tabletop --no-run
 timed "tests" cargo test --locked --features tabletop
 # The execution record's ended panels against their saved FigCraft design (#366). With
