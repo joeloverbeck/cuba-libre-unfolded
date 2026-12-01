@@ -2544,11 +2544,17 @@ pub(super) fn observe(world: &mut World) -> Option<serde_json::Value> {
             &ComputedNode,
             &UiGlobalTransform,
             Option<&Text>,
+            Option<&emblems::Plain>,
             Option<&LineKind>,
         )>()
         .iter(world)
-        .map(|(part, node, at, text, kind)| {
-            let text = text.map(|t| t.0.replace('\u{a0}', " "));
+        .map(|(part, node, at, text, plain, kind)| {
+            // A line drawn by `words` reports all its words, those beside its inline
+            // emblems included.
+            let text = plain
+                .map(|p| p.0.clone())
+                .or_else(|| text.map(|t| t.0.clone()))
+                .map(|t| t.replace('\u{a0}', " "));
             (part.0.clone(), bounds(node, at), text, kind.copied())
         })
         .collect();

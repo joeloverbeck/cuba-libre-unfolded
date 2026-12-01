@@ -150,7 +150,7 @@ fn native_force_travel_follows_the_committed_manifesto_placement() {
     assert!(
         popover_row(&proposed, "2 Bases")["lines"]
             .to_string()
-            .contains("2 Bases · Available 4 → 2")
+            .contains("Directorio Bases Available 4 → 2")
     );
 
     let revision = app.revision();

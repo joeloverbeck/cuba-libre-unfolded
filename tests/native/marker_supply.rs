@@ -134,7 +134,7 @@ fn native_marker_supply_matches_layout_and_follows_each_terror() {
         let row = super::popover_row(&pinned, "Terror");
         assert_eq!(row["chosen"], true, "{row}");
         assert!(
-            row["lines"].to_string().contains("Place a Terror marker"),
+            row["lines"].to_string().contains("Terror marker placed"),
             "{row}"
         );
         top_band(&mut app, &format!("{space}-preview"));
@@ -203,7 +203,7 @@ fn native_terror_leaves_the_supply_after_commit_and_reopens_settled() {
     assert_eq!(drawn_count(&preview, "santiago"), None);
     assert!(preview["table"]["marker_travel"][0].is_null());
     let row = super::popover_row(&preview, "Terror");
-    assert!(row["lines"].to_string().contains("Place a Terror marker"));
+    assert!(row["lines"].to_string().contains("Terror marker placed"));
     app.capture("1-santiago-preview");
 
     // R 3.3.4: spend 1, flip 1 Underground Guerrilla, place 1 from the supply
