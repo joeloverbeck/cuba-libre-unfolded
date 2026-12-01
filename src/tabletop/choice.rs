@@ -676,7 +676,7 @@ impl PanelText {
 
     /// A column of D's lists with no instruction: its first list or note stands at
     /// the map line's place.
-    fn uninstructed() -> Self {
+    pub(super) fn uninstructed() -> Self {
         Self {
             bottom: Some(fig::ASSAULT_MAP_LINE[0] - fig::LIST_GAP),
             ..Self::default()
@@ -695,7 +695,7 @@ impl PanelText {
 
     /// Adds rule notes under the column, after its lists, one paragraph each, with
     /// the notes' gap above the first only.
-    fn notes(&mut self, notes: impl IntoIterator<Item = (String, String)>) {
+    pub(super) fn notes(&mut self, notes: impl IntoIterator<Item = (String, String)>) {
         let bottom = self.bottom.expect("Notes follow a column of D's lists");
         let mut top = bottom + fig::NOTE_GAP;
         for (name, words) in notes {

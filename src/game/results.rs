@@ -52,6 +52,66 @@ fn record_item(record: SequenceBox) -> ResultItem {
     ResultItem::new(format!("Records {} ({})", record.name(), record.rule()))
 }
 
+/// Card 20's 2nd Eligible Construct names no box in the rules: the rule note its
+/// Finish and its ended panel state.
+pub const CARD_20_CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit (local policy; R 2.3.4).";
+
+impl SequenceBox {
+    /// The box an action was recorded in, as one done item, the past of what its
+    /// commit says it records: "Recorded Operation Only (R 2.3.4)". The ended panel
+    /// lists it (#365).
+    pub fn recorded(self) -> ResultItem {
+        ResultItem::new(format!("Recorded {} ({})", self.name(), self.rule()))
+    }
+}
+
+impl ResourceChange {
+    /// This change as one item: "Syndicate Resources 16 → 17".
+    pub fn item(&self) -> ResultItem {
+        resources_item(self)
+    }
+}
+
+/// `faction`'s Eligibility for `card`, recorded before the card's adjustment, as one
+/// item: "26July stays Eligible for card 18" after a Pass (R 2.3.3), or "26July
+/// becomes Ineligible for card 18" after an Operation (R 2.3.7). Card 17's Pass lists
+/// it on commit, and 26July's ended panel as done.
+pub fn next_card_item(faction: Faction, eligible: bool, card: u8) -> ResultItem {
+    let becomes = if eligible {
+        "stays Eligible"
+    } else {
+        "becomes Ineligible"
+    };
+    ResultItem::new(format!("{} {becomes} for card {card}", faction.name()))
+}
+
+impl Flip {
+    /// Pieces that changed face in `space_name`, as one item, worded as the space
+    /// popovers word them (#362): "Havana: 2 26July Guerrillas Underground → Active".
+    pub fn item(&self, space_name: &str) -> ResultItem {
+        ResultItem::new(format!(
+            "{space_name}: {} {}→ {}",
+            pieces(self.faction, self.kind, State::Ordinary, self.count),
+            face(self.from),
+            face(self.to).trim_end()
+        ))
+    }
+}
+
+impl EligibilityRestriction {
+    /// The restriction an Event on `card` recorded, as one item: "Card 17, Alberto
+    /// Bayo, keeps 26July Ineligible through card 18, Pact of Caracas" (R 5.1).
+    pub fn item(&self, card: u8) -> ResultItem {
+        ResultItem::new(format!(
+            "Card {card}, {}, keeps {} Ineligible through card {}, {}",
+            title(card),
+            self.faction.name(),
+            self.through_card,
+            title(self.through_card)
+        ))
+    }
+}
+
 impl Game {
     /// Pieces that change face in place, one item per space and group, as the space
     /// popovers word them (#362): "Havana: 2 26July Guerrillas Underground → Active"
@@ -61,13 +121,7 @@ impl Game {
     }
 
     fn flip_item(&self, f: &Flip) -> ResultItem {
-        ResultItem::new(format!(
-            "{}: {} {}→ {}",
-            self.space_named(&f.space).name,
-            pieces(f.faction, f.kind, State::Ordinary, f.count),
-            face(f.from),
-            face(f.to).trim_end()
-        ))
+        f.item(&self.space_named(&f.space).name)
     }
 
     /// What committing `choice` does, as items, and the rule notes that follow them
@@ -104,14 +158,8 @@ impl Game {
             "pass" if self.current_card == 17 => {
                 changes(&mut items);
                 recorded(&mut items);
-                match preview.m26_next_card {
-                    Some(true) => items.push(ResultItem::new(format!(
-                        "26July stays Eligible for card {next}"
-                    ))),
-                    Some(false) => items.push(ResultItem::new(format!(
-                        "26July becomes Ineligible for card {next}"
-                    ))),
-                    None => {}
+                if let Some(eligible) = preview.m26_next_card {
+                    items.push(next_card_item(Faction::M26, eligible, next));
                 }
             }
             "syndicate:pass" => {
@@ -163,7 +211,7 @@ impl Game {
                     )));
                 }
                 if preview.records == Some(SequenceBox::OperationWithSpecialActivity) {
-                    notes.push("The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit (local policy; R 2.3.4).".into());
+                    notes.push(CARD_20_CONSTRUCT_BOX.into());
                 }
                 if self.construct_paid().is_empty() {
                     notes.push(construct::EMPTY_FINISH_POLICY.into());
