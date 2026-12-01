@@ -131,10 +131,11 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     // the lines it was broken into by drawn width, and the line holding
     // "Government- or" goes on with "Syndicate-", breaking after the compound's
     // hyphen (corrections item 11), or with the whole "Syndicate-controlled" where it
-    // fits. The title ends before "Card 20 · R 2.3.4", and "Construct · without a
-    // Special Activity", wider than its column beside the reference (the unit test
-    // `no_title_crosses_its_rule_reference`), wraps below it with no word alone on a
-    // line (#355).
+    // fits. The title ends before "Card 20 · R 2.3.4" (`assert_briefing_lines_fit`;
+    // the unit test `no_title_crosses_its_rule_reference` holds the same of every
+    // played briefing's measured title lines, without showing any title wraps), and
+    // "Construct · without a Special Activity" wraps below it with no word alone on
+    // a line (#355), which this test asserts of the drawn title itself.
     for (option, name, title, wraps) in [
         (
             "syndicate:construct",
