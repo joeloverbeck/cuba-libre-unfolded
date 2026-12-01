@@ -848,16 +848,18 @@ mod tests {
         let settled = json!({"table": {"settled": true}});
         let mut app = App::new();
         received(&mut app, "capture", &settled);
+        assert_eq!(kept(&app), Some(&settled), "the capture's table is read");
         refused(&app, "observe");
         refused(&app, "settle");
         guard(&app, &json!({"op": "point"}));
 
         app.update();
+        assert_eq!(kept(&app), None, "frames ran since");
         guard(&app, &json!({"op": "observe"}));
 
         received(&mut app, "settle", &settled);
         refused(&app, "observe");
-        changed(&mut app);
+        table_changed(&mut app);
         guard(&app, &json!({"op": "settle"}));
 
         received(&mut app, "advance", &settled);
@@ -921,27 +923,45 @@ mod tests {
         reply
     }
 
-    /// Present while the last in-process reply is a settled table that nothing since
-    /// can have changed; it holds the world's change tick when that reply came, which
-    /// frames the test runs itself (`app.update()`) advance.
+    /// The last in-process reply while it is a settled table, and the world's change
+    /// tick when it came, which frames the test runs itself (`app.update()`) advance.
     #[derive(Resource)]
-    struct SettledReply(bevy::ecs::change_detection::Tick);
+    struct SettledReply {
+        reply: Value,
+        tick: bevy::ecs::change_detection::Tick,
+    }
+
+    /// The settled reply nothing since can have changed, if the last reply was one.
+    fn kept(app: &App) -> Option<&Value> {
+        let world = app.world();
+        world
+            .get_resource::<SettledReply>()
+            .filter(|settled| settled.tick == world.read_change_tick())
+            .map(|settled| &settled.reply)
+    }
+
+    /// The table settled, without repeating a settle (#314): the reply of the request
+    /// that settled it when nothing has changed since, otherwise a settle's reply.
+    #[track_caller]
+    fn settled(seat: &mut shared::Seat<Table>, app: &mut App) -> Value {
+        match kept(app) {
+            Some(reply) => reply.clone(),
+            None => ask(seat, app, json!({"op":"settle"})),
+        }
+    }
 
     /// Every full reply carries the whole observation and table, so once a reply is a
     /// settled table, an `observe` or another `settle` only repeats it (#314). Read the
-    /// table from the reply of the request that settled it, run frames, or declare a
-    /// change made to the table in process with [`changed`].
+    /// table from the reply of the request that settled it ([`settled`]), run frames,
+    /// or declare a change made to the table in process with [`table_changed`].
     #[track_caller]
     fn guard(app: &App, request: &Value) {
         let op = request["op"].as_str().unwrap_or_default();
-        if matches!(op, "observe" | "settle")
-            && let Some(SettledReply(tick)) = app.world().get_resource::<SettledReply>()
-            && *tick == app.world().read_change_tick()
-        {
+        if matches!(op, "observe" | "settle") && kept(app).is_some() {
             panic!(
                 "#314: `{op}` after a settled reply with no request between only repeats \
                  that reply; read the table from the reply of the request that settled it, \
-                 or call `changed` after changing the table in process"
+                 or call `table_changed` after changing the table in process"
             );
         }
     }
@@ -952,15 +972,19 @@ mod tests {
         let world = app.world_mut();
         if matches!(op, "settle" | "advance" | "capture") && reply["table"]["settled"] == true {
             let tick = world.read_change_tick();
-            world.insert_resource(SettledReply(tick));
+            world.insert_resource(SettledReply {
+                reply: reply.clone(),
+                tick,
+            });
         } else {
             world.remove_resource::<SettledReply>();
         }
     }
 
-    /// The test changed the table in process, such as a fixture's count or the window's
-    /// size, which no reply shows: the next read or settle sends its request.
-    fn changed(app: &mut App) {
+    /// The table changed in a way no reply shows: the test changed it in process, such
+    /// as a fixture's count or the window's size, or its own connection acts on it. The
+    /// next read or settle sends its request.
+    fn table_changed(app: &mut App) {
         app.world_mut().remove_resource::<SettledReply>();
     }
 
@@ -1373,11 +1397,10 @@ mod tests {
         // Landed: to 2560x1080.
         ask(&mut seat, &mut app, json!({"op":"settle"}));
         resize(&mut app, sizes[2]);
-        // The table was settled, so it is stepped to see the new size before it settles.
-        let stepped = ask(&mut seat, &mut app, json!({"op":"advance","steps":8}));
-        assert_eq!(stepped["status"], "advanced", "{stepped}");
-        ask(&mut seat, &mut app, json!({"op":"settle"}));
-        let landed = ask(&mut seat, &mut app, json!({"op":"observe"}));
+        // The table was settled, so it is stepped to see the new size; the steps settle it.
+        let landed = ask(&mut seat, &mut app, json!({"op":"advance","steps":8}));
+        assert_eq!(landed["status"], "advanced", "{landed}");
+        assert_eq!(landed["table"]["settled"], true, "{landed}");
         assert_eq!(landed["table"]["die"]["landed"], true, "{landed}");
         let at_landing = count_bounds(&landed);
         assert_counts_at(&at_landing, &opened[2], "resized after landing");
@@ -1394,8 +1417,7 @@ mod tests {
             json!({"op":"activate","revision":3,"component":"kidnap-die:continue"}),
         );
         assert_eq!(done["status"], "activated", "{done}");
-        ask(&mut seat, &mut app, json!({"op":"settle"}));
-        let continued = ask(&mut seat, &mut app, json!({"op":"observe"}));
+        let continued = ask(&mut seat, &mut app, json!({"op":"settle"}));
         assert!(continued["table"]["die"].is_null(), "{continued}");
         assert_counts_at(&count_bounds(&continued), &at_landing, "after Continue");
     }
@@ -1560,8 +1582,7 @@ mod tests {
             let skipped = ask(&mut app, skip);
             assert_eq!(skipped["status"], status, "{by}: {skipped}");
             assert_eq!(skipped["revision"], 3, "{by}: a skip acts on no decision");
-            ask(&mut app, json!({"op":"settle"}));
-            let landed = ask(&mut app, json!({"op":"observe"}));
+            let landed = ask(&mut app, json!({"op":"settle"}));
             let die = &landed["table"]["die"];
             assert_eq!(die["landed"], true, "{by}: {die}");
             assert_eq!(die["seek"], die["duration"], "{by}: skipped to the end");

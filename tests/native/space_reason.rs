@@ -238,7 +238,7 @@ fn native_space_tags_say_why_each_space_is_in_its_state() {
         "assault-ec-no-effect",
     );
     // The transfer is an option row of the action-choice panel: pinned, then committed.
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("option:transfer", revision);
     app.choose("transfer");
     app.choose("ask:1:3");
@@ -343,7 +343,7 @@ fn native_space_tags_say_why_each_space_is_in_its_state() {
         "assault-havana-unpayable",
     );
     let saved = fs::read(&app.save).unwrap();
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("space:havana", revision);
     let opened = app.table();
     assert_eq!(opened["table"]["popover"]["space"], "havana");

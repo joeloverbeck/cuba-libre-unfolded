@@ -87,7 +87,7 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
     assert!(limits.iter().any(|part| part["part"] == "limit:cap"));
     assert!(limits.iter().all(|part| part["part"] != "limit:reserve"));
     app.capture("26july-authorizes-government-request");
-    let giver = app.observe()["observation"].clone();
+    let giver = app.table()["observation"].clone();
     app.choose("authorize:3");
     let receipt = app.table()["observation"].clone();
     assert_eq!(receipt["owner"], "Government");

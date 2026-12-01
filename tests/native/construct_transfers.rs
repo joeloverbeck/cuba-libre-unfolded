@@ -105,7 +105,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
     );
     let end = Instant::now() + Duration::from_secs(30);
     while app.save_bytes() == saved {
-        app.settle();
+        app.agents();
         assert!(Instant::now() < end, "publication never reached the save");
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -141,9 +141,9 @@ fn native_public_proclamations_preserve_the_givers_decision() {
         .unwrap();
     }
     assert!(idle.ended().is_none(), "publication woke the idle seat");
-    assert_eq!(seat(&app.settle(), "Directorio")["waits"], true);
+    assert_eq!(seat(&app.settled_table(), "Directorio")["waits"], true);
 
-    assert_eq!(app.settle()["table"]["proclamations"]["open"], 1);
+    assert_eq!(app.settled_table()["table"]["proclamations"]["open"], 1);
     app.key("Escape");
     let acknowledged = app.save_bytes();
     assert_ne!(acknowledged, written);
@@ -182,7 +182,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
     assert_eq!(silent["view"]["proclamations"]["published"], words);
     // The committed Event earns the ordinary edition. The received speech
     // had already been read, and the silent Event still earns its edition.
-    assert!(!app.settle()["table"]["newspaper"]["open"].is_null());
+    assert!(!app.settled_table()["table"]["newspaper"]["open"].is_null());
     app.key("Escape");
     app.key(DIRECTORIO);
     let closed = app.revision();
@@ -214,7 +214,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
             .len(),
         2
     );
-    assert_eq!(app.settle()["table"]["proclamations"]["open"], 2);
+    assert_eq!(app.settled_table()["table"]["proclamations"]["open"], 2);
     app.key("Escape");
     app.key(SYNDICATE);
 
@@ -250,7 +250,7 @@ fn native_public_proclamations_preserve_the_givers_decision() {
         "M26"
     );
     assert_eq!(app.table()["observation"], pending);
-    assert_eq!(app.settle()["table"]["proclamations"]["open"], 3);
+    assert_eq!(app.settled_table()["table"]["proclamations"]["open"], 3);
     app.key("Escape");
     let saved = app.save_bytes();
     app.quit();
@@ -622,7 +622,7 @@ fn client_applies(app: &mut Native, player: &str, action: &str) -> Value {
         "{action}: {reply}"
     );
     assert_eq!(
-        app.settle()["observation"]["revision"],
+        app.settled_table()["observation"]["revision"],
         before + 1,
         "{action}"
     );

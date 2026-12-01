@@ -169,7 +169,7 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
         card_piles::assert_piles_drawn(&app, "card-18-restarted", &resumed);
         {
             let action = "government:assault";
-            let current = app.observe()["observation"]["revision"].as_u64().unwrap();
+            let current = app.table()["observation"]["revision"].as_u64().unwrap();
             app.activate(&format!("option:{action}"), current);
             app.choose(action);
         }
@@ -203,7 +203,7 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
         assert_eq!(fs::read(previous_path(&app.save)).unwrap(), previous);
         app.capture("unfunded-assault-payment-refused");
         // Close Santiago's popover, which would win over Finish Assault's briefing.
-        let current = app.observe()["observation"]["revision"].as_u64().unwrap();
+        let current = app.table()["observation"]["revision"].as_u64().unwrap();
         app.request(json!({"op":"key","revision":current,"key":"Escape"}), true);
         app.request(json!({"op":"settle"}), true);
 
@@ -3979,8 +3979,9 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             app.capture("rally-finish-briefing");
             // Finish is pinned already: settle the capture's frames, then commit it. A
             // capture runs frames and can start a hover dwell, which this settle ends
-            // (#360's runs found a commit refused "table busy" after a capture).
-            app.settle();
+            // (#360's runs found a commit refused "table busy" after a capture); a
+            // capture whose reply is settled is reused instead (#367).
+            app.settled_table();
             app.choose("paid-rally:finish")
         };
         let outcome = &finished["observation"];
@@ -4374,7 +4375,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     let landed = app.settle();
     assert_eq!(landed["observation"]["current_card"], 20);
     choose_row(&mut app, "event:shaded");
-    let open = app.settle();
+    let open = app.settled_table();
     let at = open["observation"]["revision"].as_u64().unwrap();
     assert_eq!(open["observation"]["owner"], "M26");
     assert_eq!(open["observation"]["executing"], "M26");
@@ -4716,7 +4717,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     );
     tab_to(&mut app, "popover:commit");
     press(&mut app, "Enter", "popover:commit");
-    let mut done = app.settle();
+    let mut done = app.settled_table();
     if !done["table"]["newspaper"]["open"].is_null() {
         assert_eq!(
             done["table"]["newspaper"]["open"]["report"]["faction"],
@@ -4847,7 +4848,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         format!("{at}:{TWO}")
     );
     app.activate("popover:commit", at);
-    let mut pointed = app.settle();
+    let mut pointed = app.settled_table();
     if !pointed["table"]["newspaper"]["open"].is_null() {
         pointed = app.key("Escape");
     }
@@ -4910,7 +4911,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"]["current_card"], 20);
     choose_row(&mut app, "event:shaded");
-    let open = app.settle();
+    let open = app.settled_table();
     let at = open["observation"]["revision"].as_u64().unwrap();
     let targets: Vec<&str> = open["observation"]["the_twelve"]["targets"]
         .as_array()
@@ -5001,7 +5002,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     app.capture("the-twelve-side-removal-preview");
     app.activate("popover:commit", revision);
     choose_row(&mut app, "done-removal");
-    let refreshed = app.settle();
+    let refreshed = app.settled_table();
     let now = refreshed["observation"]["revision"].as_u64().unwrap();
     assert_eq!(refreshed["observation"]["owner"], "M26");
     assert_eq!(refreshed["observation"]["executing"], "M26");
@@ -5165,7 +5166,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
         format!("{at}:{SPLIT}")
     );
     app.activate("popover:commit", at);
-    let mut done = app.settle();
+    let mut done = app.settled_table();
     if !done["table"]["newspaper"]["open"].is_null() {
         done = app.key("Escape");
     }

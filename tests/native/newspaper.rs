@@ -76,7 +76,11 @@ impl Sessions {
                     app.choose(action);
                 }
             }
-            assert_eq!(app.settle()["observation"]["revision"], at + 1, "{action}");
+            assert_eq!(
+                app.settled_table()["observation"]["revision"],
+                at + 1,
+                "{action}"
+            );
         }
     }
 }
@@ -284,7 +288,7 @@ fn derived(save: &Path, report: &Value) -> Value {
 /// The open edition prints the report the save's decisions give, and nothing else; and the
 /// check finds each figure planted wrong in it.
 fn check(app: &mut Native) -> Value {
-    let view = app.settle();
+    let view = app.settled_table();
     let report = report(&view);
     assert_eq!(derived(&app.save, &report), report);
     says_only(&view, &report).unwrap();
@@ -310,7 +314,7 @@ fn native_the_newspaper_matches_the_selected_layout() {
     }
     // The pieces and the die are settled when it opens, and it is the one edition there is.
     let report = check(&mut app);
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(view["table"]["settled"], true);
     assert_eq!(paper(&view)["open"]["number"], 1);
     assert_eq!(paper(&view)["pile"], 0);
@@ -325,11 +329,11 @@ fn native_the_newspaper_matches_the_selected_layout() {
 
     // The human's Directorio has no edition, and the card's own leave with the card.
     sessions.play(&mut app, &["event:shaded", "resolve-shaded"]);
-    let view = app.settle();
+    let view = app.settled_table();
     closed(&view);
     assert_eq!(paper(&view)["pile"], 1);
     sessions.play(&mut app, &["advance-card"]);
-    let view = app.settle();
+    let view = app.settled_table();
     closed(&view);
     assert_eq!(paper(&view)["pile"], 0, "the card's editions left with it");
     assert!(parts(&view).is_empty(), "{:?}", parts(&view));
@@ -337,12 +341,12 @@ fn native_the_newspaper_matches_the_selected_layout() {
     sessions.play(&mut app, &["government:pass"]);
     let report = check(&mut app);
     app.capture("pass");
-    plant(&app.settle(), &report);
+    plant(&app.settled_table(), &report);
     let revision = app.revision();
     app.activate("edition", revision);
-    closed(&app.settle());
+    closed(&app.settled_table());
     app.activate("editions", revision);
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(paper(&view)["open"]["reopened"], true);
     app.capture("pass-reopened");
     compare(&view, "pass");
@@ -524,7 +528,7 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
             &json!("26July asks Government for 2 Resources. Government decides.")
         )
     );
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(paper(&view)["open"]["number"], 1);
     // It is open over the modal that asks for the decision, which waits beneath it.
     assert_eq!(view["table"]["transfer"]["state"]["shown"], true);
@@ -543,7 +547,7 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
     );
     closed(&view);
     sessions.play(&mut app, &["reopen", "authorize:1"]);
-    closed(&app.settle());
+    closed(&app.settled_table());
     // It asks again, which is another decision of the human's.
     sessions.play(&mut app, &["transfer", "ask:0:1"]);
     let report = check(&mut app);
@@ -556,7 +560,7 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
     // It asks an agent's Syndicate, which the human then takes back: the decision is theirs
     // from then, and has its edition.
     sessions.play(&mut app, &["decline", "transfer", "ask:3:1"]);
-    closed(&app.settle());
+    closed(&app.settled_table());
     app.key(SYNDICATE);
     sessions.0.remove("Syndicate");
     let report = check(&mut app);
@@ -568,11 +572,11 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
     sessions.play(&mut app, &["authorize:1", "end-terror"]);
     let report = check(&mut app);
     assert_eq!(report["headline"], "26July ends Terror");
-    assert_eq!(paper(&app.settle())["open"]["number"], 4);
+    assert_eq!(paper(&app.settled_table())["open"]["number"], 4);
     app.key("Escape");
     // Directorio has nothing to choose after Terror without Kidnap: the build ends.
     sessions.join(&mut app, "Directorio");
-    closed(&app.settle());
+    closed(&app.settled_table());
     app.quit();
 
     // The human's own Terror with Kidnap has none, with an agent's Syndicate its giver.
@@ -597,10 +601,10 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
             "end-terror",
         ],
     );
-    closed(&app.settle());
-    assert_eq!(paper(&app.settle())["pile"], 0);
+    closed(&app.settled_table());
+    assert_eq!(paper(&app.settled_table())["pile"], 0);
     sessions.play(&mut app, &["event:unshaded"]);
-    closed(&app.settle());
+    closed(&app.settled_table());
     sessions.play(&mut app, &["rally:beneficiary:26july"]);
     let report = check(&mut app);
     assert_eq!(
@@ -669,7 +673,7 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
         report["headline"],
         "Directorio executes the Event, shaded text"
     );
-    assert_eq!(paper(&app.settle())["open"]["number"], 2);
+    assert_eq!(paper(&app.settled_table())["open"]["number"], 2);
     app.capture("shaded-event");
     app.key("Escape");
     sessions.play(&mut app, &["advance-card"]);
@@ -692,7 +696,7 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
         "Government executes Assault: Havana so far"
     );
     assert_eq!(
-        paper(&app.settle())["open"]["number"],
+        paper(&app.settled_table())["open"]["number"],
         1,
         "a card's own count"
     );
@@ -706,7 +710,7 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
         report["headline"],
         "Government ends Assault: Santiago de Cuba"
     );
-    assert_eq!(paper(&app.settle())["open"]["number"], 2);
+    assert_eq!(paper(&app.settled_table())["open"]["number"], 2);
     app.capture("assault-ends");
     app.key("Escape");
     assert_by_hand_of(&app.save, ROLLS_2);
@@ -824,7 +828,7 @@ fn native_an_open_edition_holds_every_decision_until_it_is_put_away() {
     let camera = |view: &Value| view["table"]["camera"].clone();
     let at_rest = camera(&app.table());
     app.decide(&directorio, "event:shaded", "held");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(holding(&view), ["an edition"]);
     assert_eq!(seat(&view, "Directorio")["holds_choice"], true);
     assert_eq!(view["observation"]["revision"], revision);
@@ -878,20 +882,20 @@ fn native_an_open_edition_holds_every_decision_until_it_is_put_away() {
     assert_eq!(seat(&view, "Syndicate")["state"], "awaiting");
     assert_eq!(report(&view), first);
     app.key(SYNDICATE);
-    assert_eq!(report(&app.settle()), first);
+    assert_eq!(report(&app.settled_table()), first);
     assert_eq!(app.save_bytes(), saved);
     app.capture("holding-an-agents-choice");
 
     // Put away by a click, the held choice is applied, and no other.
     app.activate("edition", revision);
-    let view = app.settle();
+    let view = app.settled_table();
     closed(&view);
     assert_eq!(view["observation"]["revision"], revision + 1, "{view}");
     assert_eq!(decisions(&app.save).last().unwrap(), "event:shaded");
     sessions.play(&mut app, &["resolve-shaded"]);
     let second = check(&mut app);
-    assert_eq!(paper(&app.settle())["open"]["number"], 2);
-    assert_eq!(paper(&app.settle())["pile"], 1);
+    assert_eq!(paper(&app.settled_table())["open"]["number"], 2);
+    assert_eq!(paper(&app.settled_table())["pile"], 1);
 
     // Every way of putting it away decides nothing and reaches nothing beneath: the card
     // is the human's to turn, and stays. Enter and Space do not press the pile that opened
@@ -937,24 +941,24 @@ fn native_an_open_edition_holds_every_decision_until_it_is_put_away() {
     // the next. A click on the page or on the pile puts it away.
     for away in ["edition", "editions"] {
         app.activate("editions", revision);
-        let view = app.settle();
+        let view = app.settled_table();
         assert_eq!(report(&view), second);
         let tabs = parts(&view);
         assert_eq!(tabs["edition-tab:2-label"]["text"], "No. 2 · Event ends");
         assert_eq!(tabs["edition-tab:1-label"]["text"], "No. 1 · Terror ends");
         app.activate("edition-tab:1", revision);
-        let view = app.settle();
+        let view = app.settled_table();
         assert_eq!(report(&view), first);
         app.capture(&format!("reopened-{away}"));
         assert_eq!(report(&app.key("Tab")), second);
         assert_eq!(report(&app.key("Tab")), first);
         app.activate(away, revision);
-        let view = app.settle();
+        let view = app.settled_table();
         untouched(&mut app, &view, away);
     }
     // It opens over nothing that was held: the card is turned, and its editions are gone.
     sessions.play(&mut app, &["advance-card"]);
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(paper(&view)["pile"], 0);
     assert_eq!(view["table"]["main_view"]["areas"]["editions"], Value::Null);
     app.quit();
@@ -984,7 +988,7 @@ fn native_an_open_edition_holds_every_decision_until_it_is_put_away() {
     // What follows is told from there, whoever played what led there.
     let mut sessions = Sessions::default();
     sessions.join(&mut app, "M26");
-    closed(&app.settle());
+    closed(&app.settled_table());
     sessions.join(&mut app, "Directorio");
     sessions.play(&mut app, &["event:shaded", "resolve-shaded"]);
     let next = check(&mut app);
@@ -992,9 +996,9 @@ fn native_an_open_edition_holds_every_decision_until_it_is_put_away() {
         (&next["from_revision"], &next["faction"]),
         (&json!(5), &json!("Directorio"))
     );
-    assert_eq!(paper(&app.settle())["open"]["number"], 1);
+    assert_eq!(paper(&app.settled_table())["open"]["number"], 1);
     away(&mut app, "Space");
-    assert_eq!(paper(&app.settle())["pile"], 1);
+    assert_eq!(paper(&app.settled_table())["pile"], 1);
     let revision = app.revision();
     let quit = app.request(
         json!({"op":"activate","revision":revision,"component":"quit"}),
@@ -1064,7 +1068,7 @@ fn native_the_longest_editions_are_read_at_real_size() {
         for action in live {
             // Each action before the last has its edition too.
             if std::mem::take(&mut ended) {
-                let lead_up = app.settle();
+                let lead_up = app.settled_table();
                 assert_eq!(paper(&lead_up)["open"]["number"], 1, "{name}");
                 closed(&app.key("Escape"));
             }
@@ -1079,7 +1083,7 @@ fn native_the_longest_editions_are_read_at_real_size() {
             game.submit(choice.owner, seen.revision, &choice.id)
                 .unwrap();
         }
-        let mut view = app.settle();
+        let mut view = app.settled_table();
         assert_eq!(decisions(&app.save), actions, "{name}");
         let report = report(&view);
         assert_eq!(report["from_revision"], report_start, "{name}");

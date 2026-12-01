@@ -71,7 +71,7 @@ fn shot(app: &mut Native, name: &str) {
         .crop_imm(2880, 400, 960, 1200)
         .save(app.root.join(format!("{name}-panel.png")))
         .unwrap();
-    let popover = app.observe()["table"]["popover"]["bounds"].clone();
+    let popover = app.table()["table"]["popover"]["bounds"].clone();
     let (x, y) = match popover.as_array() {
         Some(_) => {
             let [left, top, right, bottom] = rect_of(&popover);

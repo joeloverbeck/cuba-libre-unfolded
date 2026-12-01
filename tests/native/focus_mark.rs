@@ -141,7 +141,7 @@ fn modal_to(app: &mut Native, stop: &str) -> Value {
 }
 
 fn escape(app: &mut Native) {
-    let revision = app.observe()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.request(json!({"op":"key","revision":revision,"key":"Escape"}), true);
     app.request(json!({"op":"settle"}), true);
 }

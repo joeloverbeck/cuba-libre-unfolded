@@ -41,7 +41,7 @@ fn native_reads_proclamations_in_order_over_the_pending_giver_choice() {
     );
     assert!(second.chars().count() < 400);
     publish(&mut app, &m26, revision, first);
-    let view = app.settle();
+    let view = app.settled_table();
     let reader = &view["table"]["proclamations"];
     assert_eq!(reader["open"], 1, "{reader}");
     assert_eq!(reader["documents"][0]["author"], "M26");
@@ -56,13 +56,13 @@ fn native_reads_proclamations_in_order_over_the_pending_giver_choice() {
     app.capture("first-broadsheet-over-giver");
 
     publish(&mut app, &directorio, revision, second);
-    let queued = app.settle();
+    let queued = app.settled_table();
     assert_eq!(queued["table"]["proclamations"]["open"], 1);
     assert_eq!(queued["table"]["proclamations"]["unread"], 2);
     assert_eq!(queued["observation"], pending);
 
     app.activate(RETURN, revision);
-    let between = app.settle();
+    let between = app.settled_table();
     assert_eq!(between["table"]["proclamations"]["open"], Value::Null);
     assert_eq!(between["table"]["proclamations"]["unread"], 1);
     assert_eq!(between["table"]["transfer"], before["table"]["transfer"]);
@@ -71,7 +71,7 @@ fn native_reads_proclamations_in_order_over_the_pending_giver_choice() {
 
     // The last arrival can stay unread while the ordinary table is available.
     app.activate(INBOX, revision);
-    let next = app.settle();
+    let next = app.settled_table();
     let reader = &next["table"]["proclamations"];
     assert_eq!(reader["open"], 2, "{reader}");
     assert_eq!(reader["documents"][0]["read"], true);
@@ -98,7 +98,7 @@ fn native_reads_proclamations_in_order_over_the_pending_giver_choice() {
     app.capture("pending-giver-focus-restored");
 
     app.activate(INBOX, revision);
-    let reread = app.settle();
+    let reread = app.settled_table();
     assert_eq!(reread["table"]["proclamations"]["open"], 1);
     assert_eq!(
         reread["table"]["proclamations"]["documents"][0]["read"],
@@ -138,7 +138,7 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
         };
         let mut app = pending_giver(prefix);
         let giver = app.seat_agent(SYNDICATE, "syndicate");
-        let before = app.settle();
+        let before = app.settled_table();
         assert!(holding(&before).is_empty());
         let position = before["observation"].clone();
         assert_eq!(position["resources"], json!([1, 4, 5, 15]));
@@ -177,7 +177,7 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
         assert_eq!(held["observation"], position);
         assert_eq!(held["table"]["proclamations"]["open"], 1);
         assert_eq!(seat(&held, "Syndicate")["holds_choice"], true);
-        assert_eq!(holding(&app.settle()), ["a proclamation"]);
+        assert_eq!(holding(&app.settled_table()), ["a proclamation"]);
         let (code, publication) = app.answered(&mut offered);
         assert_eq!((code, &publication["status"]), (0, &json!("published")));
         let (code, submission) = app.answered(&mut selected);
@@ -193,12 +193,12 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
             assert_eq!(seat(&reclaimed, "Syndicate")["holds_choice"], false);
             assert_eq!(reclaimed["observation"], position);
             app.key("Escape");
-            let restored = app.settle();
+            let restored = app.settled_table();
             assert_eq!(restored["observation"], position);
             assert_eq!(restored["table"]["transfer"]["state"]["shown"], true);
             let (_, ended) = app.ask(&["choose", &giver, &revision_arg, &id]);
             assert_eq!(ended["status"], "closed", "{ended}");
-            assert_eq!(app.settle()["observation"], position);
+            assert_eq!(app.settled_table()["observation"], position);
             app.capture("reclaimed-giver-choice-still-pending");
         } else {
             // A missing main record makes the shared replacement refuse. The
@@ -225,7 +225,7 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
             app.capture("failed-acknowledgement-keeps-choice-held");
 
             app.key("Escape");
-            let applied = app.settle();
+            let applied = app.settled_table();
             assert!(applied["table"]["proclamations"]["save_error"].is_null());
             assert_eq!(applied["table"]["proclamations"]["unread"], 0);
             assert_eq!(applied["observation"]["revision"], revision + 1);
@@ -233,7 +233,7 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
             assert_eq!(seat(&applied, "Syndicate")["holds_choice"], false);
             let (_, repeated) = app.ask(&["choose", &giver, &revision_arg, &id]);
             assert_eq!(repeated["status"], "refused", "{repeated}");
-            assert_eq!(app.settle()["observation"], applied["observation"]);
+            assert_eq!(app.settled_table()["observation"], applied["observation"]);
             app.capture("held-authorization-applied-once");
         }
         app.quit();

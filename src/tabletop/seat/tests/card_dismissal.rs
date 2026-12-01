@@ -40,8 +40,7 @@ fn native_escape_closes_a_pinned_card_while_hover_dwell_is_pending() {
     assert!(pinned["table"]["hover"].is_null());
     key(&mut app, KeyCode::Escape, Key::Escape, None);
     app.update();
-    ask(&mut seat, &mut app, json!({"op":"advance","steps":60}));
-    let dismissed = ask(&mut seat, &mut app, json!({"op":"observe"}));
+    let dismissed = ask(&mut seat, &mut app, json!({"op":"advance","steps":60}));
     assert!(dismissed["table"]["card"]["shown"].is_null());
 
     click_current(&mut app);
@@ -54,8 +53,7 @@ fn native_escape_closes_a_pinned_card_while_hover_dwell_is_pending() {
 
     key(&mut app, KeyCode::Escape, Key::Escape, None);
     app.update();
-    ask(&mut seat, &mut app, json!({"op":"advance","steps":60}));
-    let opened = ask(&mut seat, &mut app, json!({"op":"observe"}));
+    let opened = ask(&mut seat, &mut app, json!({"op":"advance","steps":60}));
     assert_eq!(opened["table"]["card"]["shown"]["card"], "card:preview");
     assert_eq!(opened["table"]["card"]["shown"]["pinned"], false);
     assert_eq!(opened["observation"], opening["observation"]);

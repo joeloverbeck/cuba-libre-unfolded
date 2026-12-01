@@ -212,7 +212,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     );
     let at = app.revision();
     app.activate("space:las-villas", at);
-    let preview = app.settle();
+    let preview = app.settled_table();
     let row = &preview["table"]["popover"]["card"]["rows"][0];
     assert_eq!(row["choice"], format!("{at}:construct:las-villas:place"));
     assert_eq!(row["button"], "Pay 5 · Place 1 closed Casino");
@@ -231,7 +231,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     )
     .unwrap();
     app.activate("popover:commit", at);
-    let paid = app.settle();
+    let paid = app.settled_table();
     assert_eq!(paid["observation"]["resources"][3], 11);
     assert_eq!(casinos(&paid, "las-villas"), (0, 1));
     assert!(
@@ -288,7 +288,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     );
     let pre_finish = app.save_bytes();
     app.decide(&syndicate, "end-construct", "applied");
-    let mut ended = app.settle();
+    let mut ended = app.settled_table();
     if !ended["table"]["newspaper"]["open"].is_null() {
         // The edition starts where the human's own part of the action ended.
         assert_eq!(
@@ -483,7 +483,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     );
     // The seat's command ran in its own client, which the table answers between
     // frames: settle the table it leaves.
-    let shown = app.settle();
+    let shown = app.settled_table();
     assert_eq!(
         strip_title(&shown).as_deref(),
         Some("Government: Build ends here")
@@ -916,7 +916,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     let decision = app.settle();
     assert_eq!(decision["observation"]["resources"][3], 16);
     choose_row(&mut app, "syndicate:construct-profit");
-    let open = app.settle();
+    let open = app.settled_table();
     assert_eq!(
         choice_part(&open, "choice-subtitle")["text"],
         "2nd Eligible · Operation with a Special Activity (R 2.3.4)\n16 Resources · Construct costs 5 per space (R 3.3.5)"
@@ -924,13 +924,13 @@ fn native_construct_with_profit_places_cash_in_havana() {
     let at = app.revision();
     app.activate("space:las-villas", at);
     app.activate("popover:commit", at);
-    let paid = app.settle();
+    let paid = app.settled_table();
     assert_eq!(paid["observation"]["resources"][3], 11);
 
     // "Use Profit" opens Profit mode: Construct pauses, the map marks Havana and tags
     // the open-Casino spaces that cannot hold Cash with the reason.
     choose_row(&mut app, "profit");
-    let mode = app.settle();
+    let mode = app.settled_table();
     assert_eq!(mode["observation"]["profit"]["mode"], true);
     assert_eq!(selectable(&mode), ["havana"]);
     let callouts: Vec<&str> = mode["table"]["profit_callouts"]
@@ -968,7 +968,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
         "Close · up to +9"
     );
     // Review W2: a settled reply reports the callouts where the next one draws them.
-    let again = app.settle();
+    let again = app.settled_table();
     assert_eq!(
         mode["table"]["profit_callouts"], again["table"]["profit_callouts"],
         "the settled callouts moved"
@@ -978,7 +978,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     // Havana's popover: one row per group, naming who would own the Cash.
     let at = app.revision();
     app.activate("space:havana", at);
-    let havana = app.settle();
+    let havana = app.settled_table();
     let mut rows = popover_rows(&havana);
     rows.sort();
     assert_eq!(
@@ -998,7 +998,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     );
     let syndicate_row = "profit:place:havana:syndicate:underground";
     app.activate(&format!("popover:row:{syndicate_row}"), at);
-    let chosen = app.settle();
+    let chosen = app.settled_table();
     let row = chosen["table"]["popover"]["card"]["rows"]
         .as_array()
         .unwrap()
@@ -1010,7 +1010,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     assert_eq!(row["button"], "Choose · Syndicate Guerrilla · Underground");
     app.capture("profit-havana-popover");
     app.activate("popover:commit", at);
-    let selected = app.settle();
+    let selected = app.settled_table();
     assert_eq!(
         selected["observation"]["profit"]["placements"][0]["faction"],
         "Syndicate"
@@ -1030,7 +1030,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     // Review P2: the selection's × row removes it, by pointer and by keyboard.
     app.settle();
     choose_row(&mut app, "profit:unselect:havana");
-    let removed = app.settle();
+    let removed = app.settled_table();
     assert_eq!(removed["observation"]["profit"]["placements"], json!([]));
     assert_eq!(removed["observation"]["profit"]["mode"], true);
     let at = app.revision();
@@ -1040,13 +1040,13 @@ fn native_construct_with_profit_places_cash_in_havana() {
     app.press_by_keyboard("option:profit:unselect:havana");
     let at = app.revision();
     app.press_by_keyboard(&format!("{at}:profit:unselect:havana"));
-    let removed = app.settle();
+    let removed = app.settled_table();
     assert_eq!(removed["observation"]["profit"]["placements"], json!([]));
     let at = app.revision();
     app.activate("space:havana", at);
     app.activate(&format!("popover:row:{syndicate_row}"), at);
     app.activate("popover:commit", at);
-    let selected = app.settle();
+    let selected = app.settled_table();
     assert_eq!(
         selected["observation"]["profit"]["placements"][0]["faction"],
         "Syndicate"
@@ -1065,7 +1065,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     app.press_by_keyboard("option:profit:leave");
     let at = app.revision();
     app.press_by_keyboard(&format!("{at}:profit:leave"));
-    let left = app.settle();
+    let left = app.settled_table();
     assert!(left["observation"]["profit"]["mode"] == false);
     assert_eq!(left["observation"]["cash_available"], 4);
     app.press_by_keyboard("option:profit");
@@ -1075,7 +1075,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     app.press_by_keyboard("space:havana");
     app.press_by_keyboard(&format!("popover:row:{syndicate_row}"));
     app.press_by_keyboard("popover:commit");
-    let keyed = app.settle();
+    let keyed = app.settled_table();
     assert_eq!(keyed["observation"]["revision"], at + 1);
     assert_eq!(
         keyed["observation"]["profit"]["placements"],
@@ -1117,7 +1117,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
         .collect();
     assert!(offered.contains(&"profit:commit"), "{offered:?}");
     app.decide(&syndicate, "profit:commit", "applied");
-    let mut placed = app.settle();
+    let mut placed = app.settled_table();
     if !placed["table"]["newspaper"]["open"].is_null() {
         // The edition states the committed Cash and its owner.
         let edition = placed["table"]["newspaper"]["open"].to_string();
@@ -1182,7 +1182,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     // Finish ends card 20 with Construct's Eligibility; Syndicate's action is drawn in
     // the Operation + Special Activity box.
     choose_row(&mut app, "end-construct");
-    let mut ended = app.settle();
+    let mut ended = app.settled_table();
     if !ended["table"]["newspaper"]["open"].is_null() {
         ended = app.key("Escape");
     }
@@ -1239,7 +1239,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
     app.activate("popover:row:profit:place:havana:syndicate:underground", at);
     app.activate("popover:commit", at);
     assert_eq!(
-        app.settle()["observation"]["profit"]["placements"]
+        app.settled_table()["observation"]["profit"]["placements"]
             .as_array()
             .unwrap()
             .len(),
@@ -1248,7 +1248,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
 
     // The switch: Close clears the Place selection and draws a +3 tag per open Casino.
     choose_row(&mut app, "profit:side:close");
-    let close = app.settle();
+    let close = app.settled_table();
     let profit = &close["observation"]["profit"];
     assert_eq!(profit["side"], "close");
     assert_eq!(profit["placements"], json!([]));
@@ -1289,7 +1289,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
             ),
         ]
     );
-    let again = app.settle();
+    let again = app.settled_table();
     assert_eq!(
         close["table"]["profit_tags"], again["table"]["profit_tags"],
         "the settled tags moved"
@@ -1299,7 +1299,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
     // A click on La Habana's tag selects it; the panel lists it and the outcome.
     let at = app.revision();
     app.activate(&format!("profit-tag:{LA_HABANA}"), at);
-    let selected = app.settle();
+    let selected = app.settled_table();
     assert_eq!(selected["observation"]["revision"], at + 1);
     assert!(
         tags(&selected)
@@ -1335,7 +1335,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
 
     // By keyboard, Havana's tag toggles on and off again.
     app.press_by_keyboard(&format!("profit-tag:{HAVANA}"));
-    let toggled = app.settle();
+    let toggled = app.settled_table();
     assert_eq!(
         toggled["observation"]["profit"]["closings"]
             .as_array()
@@ -1344,7 +1344,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
         2
     );
     app.press_by_keyboard(&format!("profit-tag:{HAVANA}"));
-    let back = app.settle();
+    let back = app.settled_table();
     assert_eq!(
         back["observation"]["profit"]["closings"],
         selected["observation"]["profit"]["closings"]
@@ -1382,7 +1382,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
         .clone();
     assert_eq!(commit["label"], "Profit · Close 1 Casino (+3)");
     app.decide(&syndicate, "profit:commit", "applied");
-    let mut closed = app.settle();
+    let mut closed = app.settled_table();
     if !closed["table"]["newspaper"]["open"].is_null() {
         let edition = closed["table"]["newspaper"]["open"].to_string();
         assert!(
@@ -1408,7 +1408,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
         Some("Needs Government or Syndicate Control (R 3.3.5)."),
         "profit-closed-la-habana-refused",
     );
-    let closed = app.settle();
+    let closed = app.settled_table();
 
     let bytes = app.save_bytes();
     app.quit();
@@ -1418,7 +1418,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
     assert_eq!(app.save_bytes(), bytes);
 
     choose_row(&mut app, "end-construct");
-    let mut ended = app.settle();
+    let mut ended = app.settled_table();
     if !ended["table"]["newspaper"]["open"].is_null() {
         ended = app.key("Escape");
     }

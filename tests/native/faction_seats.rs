@@ -247,7 +247,7 @@ fn native_an_agent_session_plays_a_handed_over_faction() {
             .contains("already plays Directorio")
     );
     app.key(GOVERNMENT);
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(seat(&view, "Directorio")["state"], "at-table");
     assert_eq!(seat(&view, "Government")["state"], "human");
 
@@ -264,7 +264,7 @@ fn native_an_agent_session_plays_a_handed_over_faction() {
     }
     let (code, told) = app.answered(&mut waiting);
     assert_eq!((code, &told["status"]), (0, &json!("decision")));
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(seat(&view, "Directorio")["state"], "thinking");
     assert_eq!(view["table"]["faction_seats"]["awaits"], "Directorio");
     // After a rolled Kidnap the observation holds the generator's state; no view does.
@@ -278,7 +278,7 @@ fn native_an_agent_session_plays_a_handed_over_faction() {
     app.activate("option:event:shaded", revision);
     app.offers_nothing();
     app.capture("an-agent-decides");
-    let mut view = app.observe();
+    let mut view = app.table();
     while view["table"]["choice"]["focus"] != "seat-strip:take-back" {
         app.request(json!({"op":"key","revision":revision,"key":"Tab"}), true);
         view = app.settle();
@@ -289,7 +289,7 @@ fn native_an_agent_session_plays_a_handed_over_faction() {
     let sent = format!("{revision}:event:unshaded");
     let (code, answer) = app.ask(&["choose", &player, &revision.to_string(), &sent]);
     assert_eq!((code, &answer["status"]), (0, &json!("held")), "{answer}");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(seat(&view, "Directorio")["holds_choice"], true);
     assert_eq!(holding(&view), ["a pinned or opened briefing"]);
     assert_eq!(view["observation"]["revision"], revision);
@@ -309,7 +309,7 @@ fn native_an_agent_session_plays_a_handed_over_faction() {
     let own = format!("{at}:rally:beneficiary:directorio");
     let mut waiting = app.player("w", &["choose", &player, &at, &own, "--wait"]);
     app.until_waiting("Directorio");
-    let view = app.settle();
+    let view = app.settled_table();
     // Directorio has no Base: its Rally completes the Event, and the human turns the card.
     assert_eq!(view["observation"]["choices"][0]["id"], "7:advance-card");
     assert_eq!(view["table"]["faction_seats"]["awaits"], Value::Null);
@@ -375,7 +375,7 @@ fn native_an_agent_session_plays_a_handed_over_faction() {
     let syndicate = app.seat_agent(SYNDICATE, "syndicate");
     let (_, seen) = app.ask(&["observe", &syndicate]);
     assert_eq!(seen["view"]["decision"]["stands"], "open");
-    assert_eq!(seat(&app.settle(), "Syndicate")["state"], "thinking");
+    assert_eq!(seat(&app.settled_table(), "Syndicate")["state"], "thinking");
     let (code, _) = app.ask(&["observe", &government]);
     assert_eq!(code, 1, "an identity ends with its table");
     assert_eq!(app.save_bytes(), saved);
@@ -389,7 +389,7 @@ fn native_closing_the_table_answers_a_queued_player_choice() {
     let (code, observed) = app.ask(&["observe", &player]);
     assert_eq!(code, 0, "{observed}");
     assert_eq!(observed["view"]["decision"]["yours"], true, "{observed}");
-    let settled = app.settle();
+    let settled = app.settled_table();
     assert_eq!(settled["pending"], json!([]), "{settled}");
     let revision = settled["observation"]["revision"].as_u64().unwrap();
     let choice = format!("{revision}:pass");
@@ -446,7 +446,7 @@ fn native_an_agents_choice_waits_for_the_table_and_the_human() {
     let mut app = start("faction-seats-held-", "issue-203", "1920x1280");
     let m26 = app.seat_agent(M26, "26july");
     app.decide(&m26, "terror", "applied");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(view["table"]["choice"]["pinned"], Value::Null);
 
     // A space popover, whose rows are read and which has no button for 26July.
@@ -455,14 +455,14 @@ fn native_an_agents_choice_waits_for_the_table_and_the_human() {
     app.offers_nothing();
     app.capture("an-agents-popover");
     app.decide(&m26, "transfer", "held");
-    assert_eq!(holding(&app.settle()), ["an open popover"]);
+    assert_eq!(holding(&app.settled_table()), ["an open popover"]);
     // Looking around holds nothing more and lets nothing through.
     app.request(json!({"op":"key","revision":1,"key":"ArrowLeft"}), true);
     let view = app.settle();
     assert_eq!(view["observation"]["revision"], 1);
     app.activate("space:santiago", 1);
     // Its own transfer is not drawn as the modal, and no key of the human's closes it.
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(view["observation"]["revision"], 2, "{view}");
     assert_eq!(view["table"]["transfer"]["state"]["shown"], false);
     app.offers_nothing();
@@ -472,12 +472,12 @@ fn native_an_agents_choice_waits_for_the_table_and_the_human() {
     // moves the match on, so that choice is released and not applied.
     app.decide(&m26, "ask:0:3", "applied");
     // The edition that tells the human of it lies over the modal, and is put away (#208).
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(holding(&view), ["the transfer modal", "an edition"]);
     let view = app.key("Escape");
     assert_eq!(view["observation"]["revision"], 3);
     app.decide(&m26, "end-terror", "held");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(holding(&view), ["the transfer modal"]);
     assert_eq!(seat(&view, "M26")["state"], "at-table");
     let view = app.key("Escape");
@@ -497,7 +497,7 @@ fn native_an_agents_choice_waits_for_the_table_and_the_human() {
     let revision = app.revision();
     app.activate("card:preview", revision);
     app.decide(&m26, "kidnap", "held");
-    assert_eq!(holding(&app.settle()), ["a pinned card tag"]);
+    assert_eq!(holding(&app.settled_table()), ["a pinned card tag"]);
     let view = app.key("Escape");
     assert_eq!(view["observation"]["kidnap_open"], true, "{view}");
     // Its own Kidnap step pins nothing of the human's.
@@ -507,13 +507,12 @@ fn native_an_agents_choice_waits_for_the_table_and_the_human() {
     let revision = app.revision();
     app.activate("step:kidnap", revision);
     app.decide(&m26, "kidnap:cancel", "held");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(holding(&view), ["a pinned or opened briefing"]);
     assert_eq!(view["table"]["choice"]["pinned"], "kidnap");
     let view = app.key("Escape");
     assert_eq!(view["observation"]["kidnap_open"], false, "{view}");
     // Two choices that reach one frame: the second waits for what the first changed.
-    app.settle();
     let at = app.revision();
     let mut pair = [(at, "kidnap"), (at + 1, "kidnap:cancel")].map(|(at, action)| {
         let sent = app.player(
@@ -530,13 +529,18 @@ fn native_an_agents_choice_waits_for_the_table_and_the_human() {
         (&json!("applied"), &json!("held")),
         "{second}"
     );
-    let revision = app.settle()["observation"]["revision"].as_u64().unwrap();
+    let revision = app.settled_table()["observation"]["revision"]
+        .as_u64()
+        .unwrap();
     assert_eq!(revision, at + 2);
     app.activate("briefing-ribbon", revision);
     app.decide(&m26, "kidnap", "held");
-    assert_eq!(holding(&app.settle()), ["a pinned or opened briefing"]);
+    assert_eq!(
+        holding(&app.settled_table()),
+        ["a pinned or opened briefing"]
+    );
     app.activate("briefing-ribbon", revision);
-    assert_eq!(app.settle()["observation"]["kidnap_open"], true);
+    assert_eq!(app.settled_table()["observation"]["kidnap_open"], true);
 
     // A hover that dwells holds nothing, over a map the human just zoomed.
     let revision = app.revision();
@@ -641,7 +645,7 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
     let view = app.key(M26);
     assert_eq!(seat(&view, "M26")["state"], "human");
     app.activate("space:santiago", 1);
-    assert_eq!(app.settle()["observation"]["revision"], 1);
+    assert_eq!(app.settled_table()["observation"]["revision"], 1);
     let (_, answer) = app.ask(&["observe", &m26]);
     assert_eq!(answer["status"], "closed");
     assert!(
@@ -659,7 +663,7 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
     app.key(M26);
     let revision = app.revision();
     app.offers_nothing();
-    assert_eq!(seat(&app.settle(), "M26")["state"], "awaiting");
+    assert_eq!(seat(&app.settled_table(), "M26")["state"], "awaiting");
     app.key(M26);
     let roll = format!("{revision}:kidnap:roll");
     app.request(
@@ -677,7 +681,7 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
     // The landed die's result holds an agent's choice for a while, which settling runs.
     let m26 = app.seat_agent(M26, "26july");
     app.decide(&m26, "terror:santiago", "held");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(view["observation"]["revision"], revision + 2, "{view}");
     app.key(M26);
 
@@ -688,7 +692,7 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
     dead.0.kill().unwrap();
     dead.0.wait().unwrap();
     let end = Instant::now() + Duration::from_secs(10);
-    while seat(&app.settle(), "Directorio")["waits"] == true {
+    while seat(&app.agents(), "Directorio")["waits"] == true {
         assert!(Instant::now() < end, "a dead client's wait is held");
     }
     app.choose("end-terror");

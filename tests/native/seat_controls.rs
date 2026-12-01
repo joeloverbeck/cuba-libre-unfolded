@@ -220,7 +220,7 @@ fn native_the_slip_and_save_quits_tag_clear_the_seat_cards() {
                 app.press(&format!("seat:{seat}:copy"));
                 app.activate("option:rally", 0);
                 app.activate("choice-commit", 0);
-                let view = app.settle();
+                let view = app.settled_table();
                 let [left, _, _, foot] = rect_of(&view["table"]["slip"]["bounds"]);
                 let sheet = parts(&view)["seat-line"].1;
                 assert!(sheet[0] < left && left < sheet[2] && foot < sheet[3]);
@@ -278,7 +278,7 @@ fn native_the_seat_controls_match_the_selected_layout() {
     // A refusal's slip opens above the cards.
     app.activate("option:rally", 0);
     app.activate("choice-commit", 0);
-    let view = app.settle();
+    let view = app.settled_table();
     clear_of_the_cards(&view, "slip", rect_of(&view["table"]["slip"]["bounds"]));
     app.capture("the-slip-over-the-seats");
     app.activate("notice-slip", 0);
@@ -301,7 +301,7 @@ fn native_the_seat_controls_match_the_selected_layout() {
     app.point("area:standings");
     let view = {
         assert_eq!(view["table"]["seat_cards"]["line"]["faction"], "Government");
-        app.settle()
+        app.settled_table()
     };
     app.capture("selected-layout");
 
@@ -439,7 +439,7 @@ fn native_the_seat_controls_match_the_selected_layout() {
     app.capture("syndicates-line");
     app.press("seat-line:copy");
     app.join("syndicate");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(view["table"]["seat_cards"]["line"], Value::Null);
     app.quit();
 }
@@ -456,7 +456,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
         assert_eq!(seat(&view, name)["state"], "awaiting");
         assert_eq!(state_words(&view, slug), "Awaiting an agent");
     }
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(
         says(&view, "seat-strip-title").unwrap(),
         "26July: Awaiting an agent"
@@ -472,7 +472,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     for _ in 0..20 {
         app.request(json!({"op":"advance","steps":60}), true);
     }
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(
         (view["observation"].clone(), app.save_bytes()),
         (before, saved)
@@ -491,16 +491,15 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
 
     // 26July's agent joins and thinks; its wait is told, and it plays to the handoff.
     let m26 = app.join("26july");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(state_words(&view, "26july"), "Thinking");
     assert_eq!(says(&view, "seat-strip-title").unwrap(), "26July: Thinking");
     assert_eq!(state_words(&view, "government"), "Awaiting an agent");
     let directorio = app.join("directorio");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(state_words(&view, "directorio"), "Agent at the table");
     for action in ["terror", "kidnap", "kidnap:roll"] {
         app.decide(&m26, action, "applied");
-        app.settle();
     }
     app.capture("an-agents-terror");
     // Directorio's session waits, and its command dies before the decision comes: its seat
@@ -510,7 +509,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     dead.0.kill().unwrap();
     dead.0.wait().unwrap();
     let end = Instant::now() + Duration::from_secs(10);
-    while seat(&app.settle(), "Directorio")["waits"] == true {
+    while seat(&app.agents(), "Directorio")["waits"] == true {
         assert!(Instant::now() < end, "a dead client's wait is held");
     }
     let since = Instant::now();
@@ -519,16 +518,15 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
         let revision = app.revision().to_string();
         let id = format!("{revision}:{action}");
         app.ask(&["choose", &m26, &revision, &id]);
-        app.settle();
         assert_eq!(decisions(&app.save).last().unwrap(), action);
     }
     // 26July's edition is put away.
     app.key("Escape");
 
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(state_words(&view, "directorio"), "Thinking");
     std::thread::sleep(Duration::from_secs(61).saturating_sub(since.elapsed()));
-    let view = app.settle();
+    let view = app.again(super::Again::Elapsed);
     assert_eq!(seat(&view, "Directorio")["state"], "silent");
     assert_eq!(state_words(&view, "directorio"), "Silent · 1 min");
     assert_eq!(
@@ -546,14 +544,14 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     // the silence.
     assert_eq!(decisions(&app.save).last().unwrap(), "end-terror");
     app.ask(&["observe", &directorio]);
-    assert_eq!(state_words(&app.settle(), "directorio"), "Thinking");
+    assert_eq!(state_words(&app.settled_table(), "directorio"), "Thinking");
 
     // The human reads a pinned briefing, which holds its choice, and takes it back on the
     // strip: nothing was applied, and the panel offers the same options to the human.
     let revision = app.revision();
     app.activate("option:event:shaded", revision);
     app.decide(&directorio, "event:unshaded", "held");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(holding(&view), ["a pinned or opened briefing"]);
     let view = app.press("seat-strip:take-back");
     assert_eq!(seat(&view, "Directorio")["state"], "human");
@@ -563,7 +561,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     assert_eq!(told["status"], "closed");
     assert!(told["reason"].as_str().unwrap().contains("was not applied"));
     app.key("Escape");
-    assert_eq!(app.settle()["observation"]["revision"], revision);
+    assert_eq!(app.settled_table()["observation"]["revision"], revision);
     for choice in ["event:shaded", "resolve-shaded"] {
         let revision = app.revision();
         app.activate(&format!("option:{choice}"), revision);
@@ -592,7 +590,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     // on the map without a button. It ends the Operation and hands off to Syndicate.
     let government = app.join("government");
     app.decide(&government, "government:assault", "applied");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(
         says(&view, "seat-strip-title").unwrap(),
         "Government: Thinking"
@@ -611,10 +609,8 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     // Closing the popover lets the choice it holds be applied.
     app.decide(&government, "done-removal", "held");
     app.activate("piece:santiago Government Troops Ordinary", revision);
-    app.settle();
     assert_eq!(decisions(&app.save).last().unwrap(), "done-removal");
     app.decide(&government, "end-assault", "applied");
-    app.settle();
     app.key("Escape");
     let syndicate = app.join("syndicate");
     app.decide(&syndicate, "syndicate:pass", "applied");
@@ -659,7 +655,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     app.decide(&syndicate, "manifesto:decline", "applied");
     app.decide(&government, "manifesto:decline", "applied");
 
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(view["observation"]["owner"], "Directorio");
     assert_eq!(seat(&view, "Directorio")["state"], "thinking");
     assert_eq!(
@@ -680,7 +676,7 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
         let (_, action) = id.split_once(':').unwrap();
         app.decide(&directorio, action, "applied");
     }
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(view["observation"]["resources"][2], 0);
     let supported: Vec<_> = view["observation"]["choices"]
         .as_array()
@@ -879,7 +875,7 @@ fn native_a_seat_changes_hands_by_keyboard_and_at_any_time() {
     // waits for, and the human may withdraw.
     app.key(GOVERNMENT);
     app.choose("ask:0:3");
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(view["table"]["transfer"]["state"]["shown"], false);
     assert_eq!(
         says(&view, "seat-strip-title").unwrap(),
@@ -893,7 +889,7 @@ fn native_a_seat_changes_hands_by_keyboard_and_at_any_time() {
     app.capture("an-agent-answers");
     let revision = app.revision();
     app.activate("step:back-to-choice", revision);
-    let view = app.settle();
+    let view = app.settled_table();
     assert_eq!(says(&view, "seat-strip-title"), None);
     app.capture("the-humans-withdrawal");
     app.request(

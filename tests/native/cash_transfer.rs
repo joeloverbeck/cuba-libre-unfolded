@@ -74,7 +74,7 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
     let at = app.revision();
     // The holder stands as its own group of 1 on the group's slot (#345).
     app.activate("piece:havana Syndicate Guerrilla Underground holder 1", at);
-    let open = app.settle();
+    let open = app.settled_table();
     let card = &open["table"]["popover"]["card"];
     assert_eq!(card["title"], "Syndicate Guerrilla · Underground");
     assert_eq!(
@@ -113,7 +113,7 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
 
     let troops = format!("{HOLDER}:cash:government:troops");
     app.activate(&format!("popover:row:{troops}"), at);
-    let chosen = app.settle();
+    let chosen = app.settled_table();
     let row = chosen["table"]["popover"]["card"]["rows"]
         .as_array()
         .unwrap()
@@ -266,7 +266,7 @@ fn native_a_returned_holder_s_cash_moves_where_syndicate_chooses() {
         &format!("{HOLDER}:cash:government:police"),
         "applied",
     );
-    let police = app.settle();
+    let police = app.settled_table();
     assert_eq!(
         wads(&police),
         [(
@@ -312,7 +312,7 @@ fn native_syndicate_returns_the_holder_while_its_other_guerrilla_stays() {
     let at = app.revision();
     // The group's body on its slot opens its popover; the holder stands beside it (#345).
     app.activate("piece:havana Syndicate Guerrilla Underground", at);
-    let open = app.settle();
+    let open = app.settled_table();
     assert_eq!(open["table"]["popover"]["card"]["kind"], "holder-return");
     assert_eq!(
         popover_rows(&open)
@@ -338,7 +338,7 @@ fn native_syndicate_returns_the_holder_while_its_other_guerrilla_stays() {
     app.capture("holder-choice-popover");
     let available = format!("{HOLDER}:cash:available");
     app.activate(&format!("popover:row:{available}"), at);
-    let chosen = app.settle();
+    let chosen = app.settled_table();
     let row = chosen["table"]["popover"]["card"]["rows"]
         .as_array()
         .unwrap()
@@ -356,7 +356,7 @@ fn native_syndicate_returns_the_holder_while_its_other_guerrilla_stays() {
     );
     app.capture("holder-choice-available");
     app.activate("popover:commit", at);
-    let removed = app.settle();
+    let removed = app.settled_table();
     assert!(wads(&removed).is_empty());
     assert_eq!(removed["observation"]["cash_available"], 4);
     let havana = removed["observation"]["spaces"]
