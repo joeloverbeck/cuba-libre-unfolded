@@ -714,25 +714,13 @@ impl Game {
         action == FINISH || payment(action).is_some() || action == profit::COMMIT
     }
 
-    pub(super) fn construct_payment_notes(
-        &self,
-        after: &Self,
-        action: &str,
-    ) -> Option<Vec<String>> {
+    pub(super) fn construct_payment_notes(&self, action: &str) -> Option<Vec<String>> {
         let (id, plan) = payment(action)?;
         let space = self.spaces.iter().find(|s| s.id == id)?;
-        let result = after.spaces.iter().find(|s| s.id == id)?;
         let before_available = self.casino_inventory();
-        let after_available = after.casino_inventory();
+        // The Casinos placed or opened here and the Casinos Available are the
+        // preview's items (`Preview::items`); these are its rule notes.
         let mut notes = vec![
-            format!(
-                "Casinos here · {} → {} open · {} → {} closed.",
-                casinos(space, State::Open),
-                casinos(result, State::Open),
-                casinos(space, State::Closed),
-                casinos(result, State::Closed)
-            ),
-            format!("Casinos in Available Forces: {before_available} → {after_available}."),
             match plan {
                 ConstructPlan::Place => "Control stays as it is: a closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7).",
                 ConstructPlan::Open => "Once open, this Casino counts for Control and among Syndicate's open Casinos (R 1.4.4, 1.7).",
