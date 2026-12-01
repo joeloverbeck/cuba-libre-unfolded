@@ -1026,8 +1026,9 @@ pub struct Choice {
     /// the match, including Pass, Terror and Assault effects, and voluntary removal.
     pub preview: Option<Preview>,
     /// What committing the choice does, one effect per item, in the rules authority's
-    /// words (spec #353), where the authority states it as items: Profit's commit.
-    /// The explanation states the same facts.
+    /// words (spec #353), where the authority states it as items: Profit's commit, the
+    /// Passes, Finish Assault, Construct and Rally, and the card 17 shaded Event's
+    /// activation (`Game::state_commit`). The explanation states the same facts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub on_commit: Vec<ResultItem>,
     /// The rule notes that follow those items, also stated in the explanation.
@@ -1559,6 +1560,7 @@ impl Game {
             .into_iter()
             .map(|mut choice| {
                 choice.preview = self.preview(&choice);
+                self.state_commit(&mut choice);
                 choice
             })
             .collect();

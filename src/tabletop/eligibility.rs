@@ -270,7 +270,25 @@ fn ineligible_note(track: &Track, card: u8) -> String {
     }
 }
 
-/// The card's four adjustments, shown in its completion preview and result.
+/// The card's four adjustments for `card` as a result list of `kind` (spec #353), one
+/// item per faction in the authority's words ([`CardEndEligibility::item`]): ON COMMIT
+/// in a Finish or Pass briefing, which the authority states in `Choice.on_commit`, and
+/// DONE once the card has ended.
+#[allow(
+    dead_code,
+    reason = "the ended panel (#365) lists the card's result with it"
+)]
+pub(super) fn result_list(
+    kind: super::results::LineKind,
+    card: u8,
+    results: [CardEndEligibility; 4],
+) -> super::briefing::Entry {
+    let items: Vec<crate::ResultItem> = results.iter().map(|r| r.item(card)).collect();
+    super::briefing::list(kind, &items)
+}
+
+/// The card's four adjustments as one labelled text, as the ended panel shows them
+/// until it lists them with [`result_list`] (#365).
 pub(super) fn result_entry(card: u8, results: [CardEndEligibility; 4]) -> super::briefing::Entry {
     let lines = results
         .into_iter()

@@ -375,9 +375,31 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], decision["observation"]);
     let at = decision["observation"]["revision"].as_u64().unwrap();
-    app.press_by_keyboard("option:syndicate:pass");
-    let pinned = app.observe();
+    let pinned = app.press_by_keyboard("option:syndicate:pass");
     assert_eq!(pinned["table"]["choice"]["pinned"], "syndicate:pass");
+    // #360: the Pass briefing lists its commit under ON COMMIT, in the authority's
+    // items, and its rule notes after them.
+    let commit = pinned["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["part"] == "briefing-results-label:on-commit")
+        .unwrap_or_else(|| panic!("{}", pinned["table"]["result_lists"]))
+        .clone();
+    assert_eq!(
+        commit["items"],
+        json!([
+            "Syndicate Resources 16 → 17",
+            "Records Pass (R 2.3.3)",
+            "Syndicate stays Eligible"
+        ])
+    );
+    assert_eq!(
+        choice_part(&pinned, "briefing-rules")["line_kind"],
+        "rule-note"
+    );
+    assert_briefing_lines_fit(&pinned);
+    app.capture("syndicate-pass-briefing");
     let pass_preview = pinned["observation"]["choices"]
         .as_array()
         .unwrap()
@@ -413,12 +435,20 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     // Syndicate's Pass leaves Government's balance as it was.
     let government_resources = &decision["observation"]["resources"][0];
     assert_eq!(view["resources"][0], *government_resources);
+    // Syndicate's Pass and The Twelve's return record earlier actions: rule notes
+    // under the subtitle and at the map line's place (#360, #359's Exception 1).
     assert_eq!(
         choice_part(&passed, "choice-subtitle")["text"],
-        format!(
-            "Syndicate Passed · +1 (16 → 17) (R 2.3.3)\nGovernment has {government_resources} Resources"
-        )
+        format!("Government has {government_resources} Resources")
     );
+    let note = choice_part(&passed, "choice-subtitle-note");
+    assert_eq!(note["text"], "Syndicate Passed · +1 (16 → 17) (R 2.3.3)");
+    assert_eq!(note["line_kind"], "rule-note");
+    let record = choice_part(&passed, "twelve-record");
+    assert_eq!(record["line_kind"], "rule-note");
+    assert_eq!(passed["table"]["result_lists"], json!([]));
+    matches_layout(&passed, "twelve");
+    app.capture("government-decides-after-pass");
     let track = &passed["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], false);
     assert_eq!(track["occupied"], "eligibility:pass");
@@ -608,11 +638,26 @@ fn native_construct_lists_paid_spaces_under_done() {
     assert_eq!(rule_runs(&app, "construct-done", rule, [65, 117, 87]), 1);
 }
 
+/// Activates `component` at `revision` and returns the reply of the request that
+/// settled it, which carries the whole table (#314).
+fn activated(app: &mut Native, component: &str, revision: u64) -> Value {
+    app.request(
+        json!({"op":"activate","revision":revision,"component":component}),
+        true,
+    );
+    app.settle()
+}
+
+/// The observation's revision in a seat reply.
+fn revision_of(view: &Value) -> u64 {
+    view["observation"]["revision"].as_u64().unwrap()
+}
+
 /// Compares the parts of `view` with the layout record's `section` at 3840×2160,
-/// within 2 px: images on all four edges, stretched plates on left, top and right,
+/// within 2 px: images and stretched plates on all four edges,
 /// text on left and top, right-aligned text on top and right. Returns the measured
 /// bounds for the evidence file.
-fn matches_layout(view: &Value, section: &str) -> Vec<Value> {
+pub(super) fn matches_layout(view: &Value, section: &str) -> Vec<Value> {
     let layout: Value = serde_json::from_str(include_str!(
         "../../art/atlas/atlas-action-choice.layout.json"
     ))
@@ -621,7 +666,9 @@ fn matches_layout(view: &Value, section: &str) -> Vec<Value> {
     let mut measured = vec![];
     for (group, edges) in [
         ("parts", &[0, 1, 2, 3][..]),
-        ("stretched", &[0, 1, 2][..]),
+        // The tag's plate grows with its content: the frames show the content they
+        // hold, so the bottom is compared too (#358 review, item 6).
+        ("stretched", &[0, 1, 2, 3][..]),
         ("text", &[0, 1][..]),
         ("right_text", &[1, 2][..]),
     ] {
@@ -693,8 +740,7 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
     let at = app.revision();
     app.activate("space:havana", at);
     app.activate("popover:row:profit:place:havana:syndicate:underground", at);
-    app.activate("popover:commit", at);
-    let panel = app.settle();
+    let panel = activated(&mut app, "popover:commit", at);
     assert_eq!(panel["observation"]["resources"][3], 6);
 
     // The seat: each line's kind, and DONE then ON COMMIT with the authority's items.
@@ -750,10 +796,9 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
 
     // The Place commit's briefing, pinned: its effects and then that Profit is used.
     let used = "Profit is then used for this action (R 4.1, 4.5.1)";
-    app.settle();
-    let at = app.revision();
-    app.activate("option:profit:commit", at);
-    let pinned = app.observe();
+    // The captures above ran frames: a hover dwell may have started, so settle first.
+    let at = revision_of(&app.settle());
+    let pinned = activated(&mut app, "option:profit:commit", at);
     let briefing = |view: &Value| -> Vec<String> {
         view["table"]["result_lists"]
             .as_array()
@@ -780,15 +825,16 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
 
     // The Close side with La Habana's, Pinar del Río's and Havana's Casinos.
     choose_row(&mut app, "profit:side:close");
+    let mut at = app.revision();
     for space in ["la-habana", "pinar-del-rio", "havana"] {
-        let at = app.revision();
-        app.activate(&format!("profit-tag:profit:close:{space}:casino:1"), at);
-        app.settle();
+        let tagged = activated(
+            &mut app,
+            &format!("profit-tag:profit:close:{space}:casino:1"),
+            at,
+        );
+        at = revision_of(&tagged);
     }
-    app.settle();
-    let at = app.revision();
-    app.activate("option:profit:commit", at);
-    let close = app.observe();
+    let close = activated(&mut app, "option:profit:commit", at);
     let items = [
         "Syndicate Resources 6 → 15",
         "Open Casinos 3 → 0",

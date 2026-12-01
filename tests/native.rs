@@ -155,7 +155,8 @@ fn assert_briefing_lines_fit(view: &Value) {
     assert_briefing_title_clear(view);
 }
 
-/// No value of the open AC-B briefing is drawn on more lines than it was broken into:
+/// No value or result item of the open AC-B briefing is drawn on more lines than it
+/// was broken into:
 /// a line too wide for its box would wrap again and strand a word (#166's playtest).
 /// A line of plain text is 20 reference pixels and one with emblems 18 (the emblem
 /// spans do not carry the text's line height), so fewer than nine broken lines cannot
@@ -166,7 +167,10 @@ fn assert_briefing_values_fit(view: &Value) {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|p| p["part"].as_str().unwrap().starts_with("briefing-value:"))
+        .filter(|p| {
+            let part = p["part"].as_str().unwrap();
+            part.starts_with("briefing-value:") || part.starts_with("briefing-result:")
+        })
         .collect();
     assert!(!values.is_empty(), "no briefing is open");
     for value in values {
@@ -485,13 +489,13 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
     assert_eq!(committed["observation"]["finished"], true);
     assert!(committed["observation"]["eligibility"]["next_card"].is_null());
     assert!(committed["observation"]["eligibility"]["event_restriction"].is_null());
-    let subtitle = choice_part(&committed, "choice-subtitle")["text"]
-        .as_str()
-        .unwrap();
-    assert!(
-        subtitle.contains("Santiago de Cuba · 1 Underground Guerrilla → Active"),
-        "missing pending flip on the panel: {subtitle}"
+    // The pending flips are the panel's ON COMMIT items (#360).
+    let flip = choice_part(&committed, "shaded-activation:1");
+    assert_eq!(
+        flip["text"], "Santiago de Cuba: 1 26July Guerrilla Underground → Active",
+        "missing pending flip on the panel"
     );
+    assert_eq!(flip["line_kind"], "on-commit-result");
     app.capture("shaded-chosen");
     app.activate("option:resolve-shaded", revision + 1);
     app.choose("resolve-shaded");
@@ -5055,7 +5059,16 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     app.activate("option:pass", 0);
     let pass = app.observe();
     assert_eq!(pass["table"]["choice"]["pinned"], "pass");
-    assert!(briefing(&pass).contains("RESULT: +1 Resource (0 → 1). 26July stays Eligible."));
+    // Since #360 its commit is an ON COMMIT list of the authority's items.
+    assert!(briefing(&pass).contains("ON COMMIT: "));
+    assert_eq!(
+        pass["table"]["briefing"]["entries"][2]["items"],
+        json!([
+            "26July Resources 0 → 1",
+            "Records Pass (R 2.3.3)",
+            "26July stays Eligible for card 18"
+        ])
+    );
     assert_eq!(
         part_text(&pass, "choice-commit-label"),
         "Pass · +1 Resource"

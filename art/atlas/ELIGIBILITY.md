@@ -40,7 +40,7 @@ Accepted components are reused: the faction emblems, the top-display tag plate (
 
 ## Limits
 
-- **Italic:** the "acted" note, the Ineligible note and the tag's last line are italic in the layout. The runtime draws them in Lato Regular because no italic face is admitted.
+- **Italic:** the "acted" note, the Ineligible note and the tag's last line are italic in the layout. The runtime draws them in Lato Regular. Lato Italic is admitted since #358, but spec #353 left this tag unchanged.
 - **Tag text:** the layout's tag text is example content. The runtime's wording follows the observation. It adds "Government is now 2nd Eligible" to the Pass tag, and labels the zero-space reading as local policy in the Operation Only tag. Inline emblems follow #60's first-mention rule, so the body can wrap one line longer than the layout.
 - **Other aspects:** foundation 4 requires only the 16:9 frame. At 3:2 (1920×1280), the camera frames Cuba wider. The track then covers Pinar del Río's pieces, and its boxes take their hover. #70 records this as an open limit with a capture; it does not invent a 3:2 layout.
 - **Keyboard:** the boxes are reached by pointer through the seat (point and activate). Tab does not reach them, as it does not reach the top display's hover targets.

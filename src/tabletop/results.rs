@@ -1,11 +1,11 @@
 //! Line kinds and result lists in the selected design **D · Ruled headings** (#352,
 //! spec #353).
 //!
-//! Each line the decision panel and the briefing tag draw is written with its kind
-//! where it is built: an instruction, a done result, an on-commit result or a rule
-//! note. Nothing reads the kind out of the words, as for notices (#174). Results are
-//! grouped in lists under a small-capital heading, DONE or ON COMMIT; their items are
-//! the rules authority's (`crate::ResultItem`): one step's result, such as a paid
+//! Each line the decision panel draws, and each entry of a briefing tag, is written
+//! with its kind where it is built: an instruction, a done result, an on-commit result
+//! or a rule note. Nothing reads the kind out of the words, as for notices (#174).
+//! Results are grouped in lists under a small-capital heading, DONE or ON COMMIT; their
+//! items are the rules authority's (`crate::ResultItem`): one step's result, such as a paid
 //! Construct space, or one effect of an outcome, such as "Open Casinos 3 → 0".
 //!
 //! The development seat reports a drawn line's kind as `line_kind` beside its part,
