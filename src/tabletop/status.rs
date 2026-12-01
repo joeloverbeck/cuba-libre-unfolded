@@ -381,6 +381,7 @@ pub(super) fn draw(
     );
     commands.entity(line).remove::<UiRoot>().insert((
         Tag,
+        layers::Beneath,
         UiTransform {
             rotation: Rot2::radians((b - a).to_angle()),
             ..default()
@@ -395,7 +396,10 @@ pub(super) fn draw(
         Vec2::ZERO,
         5,
     );
-    commands.entity(anchor).remove::<UiRoot>().insert(Tag);
+    commands
+        .entity(anchor)
+        .remove::<UiRoot>()
+        .insert((Tag, layers::Beneath));
     // The plates and their text on one layer, so nothing draws between them (#354);
     // the leader and its anchor stay beneath, on the map's side.
     let layer = layers::layer(&mut commands, 6, Tag);

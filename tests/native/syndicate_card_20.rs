@@ -1107,8 +1107,9 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
     app.capture("profit-close-card-20-complete");
 }
 
-/// The open surface `surface` of `table.layers`: its plate and text lines are drawn on
-/// one global layer (#354), so no other tag, popover or panel can draw between them.
+/// The open surface `surface` of `table.layers`: its plate, its other drawn parts and its
+/// text lines are on one global layer (#354), so no other tag, popover or panel can draw
+/// between them.
 fn assert_one_layer(view: &Value, surface: &str) {
     let layers = &view["table"]["layers"];
     let entry = layers
@@ -1120,7 +1121,7 @@ fn assert_one_layer(view: &Value, surface: &str) {
     assert_eq!(
         entry["layers"].as_array().unwrap().len(),
         1,
-        "{surface} draws its plate and text on several layers: {entry}"
+        "{surface} draws its parts on several layers: {entry}"
     );
     assert!(entry["texts"].as_u64().unwrap() > 0, "{entry}");
 }
