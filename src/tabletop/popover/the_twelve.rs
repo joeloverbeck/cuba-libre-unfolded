@@ -17,6 +17,7 @@ use super::super::lettering::{Column, Face};
 use super::super::palette::DESK;
 use super::*;
 use crate::{Group, Space, State, TwelveTarget};
+use bevy::text::LineHeight;
 
 pub(super) const WIDTH: f32 = 478.;
 /// The frame's height with two groups; each further group adds one row's pitch.
@@ -35,8 +36,9 @@ pub(super) struct Quantities {
     pub tied_with: Vec<String>,
     pub groups: Vec<GroupRow>,
     pub selected: u8,
-    /// What the complete mix returns and what stays, as its preview states it.
-    pub leaves: Option<String>,
+    /// What committing the complete mix does, the authority's ON COMMIT items (spec
+    /// #353), and what stays, a rule note; none while the selection is incomplete.
+    pub on_commit: Vec<String>,
     pub stays: Option<String>,
 }
 
@@ -75,54 +77,85 @@ pub(super) fn fit(card: &Card, s: f32, room: f32) -> f32 {
     s.min(room / height(card))
 }
 
-/// A result line's column, design A's text area, and the Lato face it is set in:
-/// the count and what stays are Lato 17 and 16, what returns is Lato Bold 18. Faction
-/// names are written out, as the frame words them.
+/// A line's column, design A's text area, and the Lato face it is set in: the count
+/// is Lato 17; an ON COMMIT item is Lato 16 after its mark, and what stays a rule
+/// note in Lato Italic 16 (#362). Faction names are written out, as the frame words
+/// them.
 #[derive(Clone, Copy)]
 struct Set {
     column: Column,
     face: Face,
 }
 
-const fn set(face: Face, size: f32) -> Set {
+const fn set(face: Face, size: f32, width: f32) -> Set {
     Set {
         column: Column {
             size,
-            width: TEXT_WIDTH,
+            width,
             naming: Naming::Names,
         },
         face,
     }
 }
 
-const COUNT: Set = set(Face::Regular, 17.);
-const LEAVES: Set = set(Face::Bold, 18.);
-const STAYS: Set = set(Face::Regular, 16.);
+const COUNT: Set = set(Face::Regular, 17., TEXT_WIDTH);
+const ITEM: Set = set(Face::Regular, 16., ITEM_WIDTH);
+const STAYS: Set = set(Face::Italic, 16., TEXT_WIDTH);
 
-/// The sentences that can outrun a line, broken before the frame's width ends, and
-/// the height each break adds: the count with its tie, what returns and what stays.
-/// The breaks are made here and drawn as they are, so the drawn lines are these and
-/// nothing below them is covered.
+/// D · Ruled headings in design A (#362, the frame "Havana A · ON COMMIT (#362)" of
+/// `the-twelve.figcraft`), in frame units: the rule's left and width, each item's
+/// mark (left, top below the item's, size), its words' left and width, the line
+/// height of items and the note, the gap between items and before the note, and the
+/// dash's period, which the 189-pixel export draws.
+const RULE_X: f32 = 21.;
+const RULE_W: f32 = 2.;
+const MARK: [f32; 3] = [29., 2., 16.];
+const ITEM_X: f32 = 53.;
+const ITEM_WIDTH: f32 = 405.;
+const RESULT_LINE: f32 = 20.;
+const ITEM_GAP: f32 = 4.;
+const NOTE_GAP: f32 = 6.;
+const DASH_PERIOD: f32 = 6.;
+/// The height design A gave the result, from its first line to the gap above Back:
+/// what returns and what stays, 22 + 6 + 20 units.
+const RESULT: f32 = 48.;
+
+/// The height that wrapped and listed lines add to the frame: the count's broken
+/// lines, and the result's height past design A's (the ON COMMIT items, each broken
+/// in its column, and the note). The breaks are made here and drawn as they are, so
+/// the drawn lines are these and nothing below them is covered.
 struct Wraps {
     count: f32,
-    leaves: f32,
-    stays: f32,
+    /// Each item's top below the first's, and the note's.
+    items: Vec<f32>,
+    note: f32,
+    end: f32,
 }
 
 impl Wraps {
     fn of(quantities: &Quantities) -> Self {
-        let added = |words: Option<&str>, set: Set, line: f32| {
-            words.map_or(0., |w| line * (lines(w, set).len() as f32 - 1.))
-        };
+        let count = 22. * (lines(&count_words(quantities), COUNT).len() as f32 - 1.);
+        let mut y = 0.;
+        let mut items = vec![];
+        for item in &quantities.on_commit {
+            items.push(y);
+            y += RESULT_LINE * lines(item, ITEM).len() as f32 + ITEM_GAP;
+        }
+        let note = y - ITEM_GAP + NOTE_GAP;
+        let end = quantities.stays.as_deref().map_or(RESULT, |stays| {
+            note + RESULT_LINE * lines(stays, STAYS).len() as f32
+        });
         Self {
-            count: added(Some(&count_words(quantities)), COUNT, 22.),
-            leaves: added(quantities.leaves.as_deref(), LEAVES, 22.),
-            stays: added(quantities.stays.as_deref(), STAYS, 20.),
+            count,
+            items,
+            note,
+            end,
         }
     }
 
+    /// How much taller than design A's the result is.
     fn result(&self) -> f32 {
-        self.leaves + self.stays
+        self.end - RESULT
     }
 }
 
@@ -236,13 +269,27 @@ pub(super) fn content(
             })
         })
         .flatten();
-    let (leaves, stays) = match choice.and_then(|c| c.preview.as_ref()) {
-        Some(preview) => {
-            let (leaves, stays) = consequences(place, &target.groups, &chosen, preview);
-            (Some(leaves), Some(stays))
-        }
-        None => (None, None),
+    let (on_commit, stays) = match choice.and_then(|c| c.preview.as_ref()) {
+        Some(preview) => (
+            preview
+                .on_commit
+                .iter()
+                .map(|item| item.text.clone())
+                .collect(),
+            Some(stays(place, &target.groups, &chosen, preview)),
+        ),
+        None => (vec![], None),
     };
+    // The row's lines carry the kinds the seat reads (spec #353).
+    let lines = on_commit
+        .iter()
+        .map(|item: &String| (LineKind::OnCommitResult, item.clone()))
+        .chain(
+            stays
+                .iter()
+                .map(|words| (LineKind::RuleNote, words.clone())),
+        )
+        .collect();
     let owner = choice.map_or(view.owner, |c| c.owner);
     Some(Card {
         kind: CardKind::TheTwelve,
@@ -258,7 +305,7 @@ pub(super) fn content(
             chosen: true,
             head: String::new(),
             kind: String::new(),
-            lines: Vec::new(),
+            lines,
             remedies: Vec::new(),
             no_remedy: None,
             button: Some(format!("Remove {}", plural(target.quota, "Guerrilla"))),
@@ -273,22 +320,17 @@ pub(super) fn content(
             tied_with,
             groups,
             selected: total,
-            leaves,
+            on_commit,
             stays,
         }),
     })
 }
 
-/// "1 Directorio and 1 Syndicate go to Available." and what stays, with Control and
-/// any change in standing. What returns, a change of Control and the standings come
-/// from the preview the authority computed for the mix. What stays is `groups` less
-/// `chosen`, and, with no change of Control, its holder is the space's current one.
-fn consequences(
-    place: &Space,
-    groups: &[Group],
-    chosen: &[u8],
-    preview: &crate::Preview,
-) -> (String, String) {
+/// What stays after the mix, a rule note (spec #353): the space's groups less
+/// `chosen` ("1 of each stays here."), and, when the authority's preview changes no
+/// Control there, who keeps it. A change of Control and the standings are the
+/// preview's ON COMMIT items.
+fn stays(place: &Space, groups: &[Group], chosen: &[u8], preview: &crate::Preview) -> String {
     // A face is named only where its faction has both faces here.
     let both = |faction: Faction| groups.iter().filter(|g| g.faction == faction).count() > 1;
     let named = |faction: Faction, state: State, n: u8| {
@@ -298,18 +340,6 @@ fn consequences(
             format!("{n} {}", faction.name())
         }
     };
-    let returned: Vec<String> = preview
-        .removed
-        .iter()
-        .filter(|r| r.space == place.id)
-        .map(|r| named(r.faction, r.state, r.count))
-        .collect();
-    let one = chosen.iter().sum::<u8>() == 1;
-    let leaves = format!(
-        "{} {} to Available.",
-        join(&returned),
-        if one { "goes" } else { "go" }
-    );
     let left: Vec<(&Group, u8)> = groups
         .iter()
         .zip(chosen)
@@ -332,27 +362,13 @@ fn consequences(
         [(_, 1)] => format!("{} stays here.", join(&remaining)),
         _ => format!("{} stay here.", join(&remaining)),
     };
-    let name = |control: Option<Faction>| control.map_or("No faction", Faction::name);
-    match preview.control.iter().find(|c| c.space == place.id) {
-        Some(change) => stays.push_str(&format!(
-            " Control: {} → {}.",
-            name(change.from),
-            name(change.to)
-        )),
-        None => match place.control() {
+    if !preview.control.iter().any(|c| c.space == place.id) {
+        match place.control() {
             Some(owner) => stays.push_str(&format!(" {} keeps Control.", owner.name())),
             None => stays.push_str(" It stays Uncontrolled."),
-        },
+        }
     }
-    for change in &preview.standings {
-        stays.push_str(&format!(
-            " {} standing {} → {}.",
-            change.faction.name(),
-            change.score_from,
-            change.score_to
-        ));
-    }
-    (leaves, stays)
+    stays
 }
 
 fn join(parts: &[String]) -> String {
@@ -543,6 +559,7 @@ pub(super) fn draw(
     };
     let bold = l.bold.clone();
     let regular = art.font.clone();
+    let italic = art.italic.clone();
     let serif = art.headline.clone();
     let extra = ROW_PITCH * (quantities.groups.len() as f32 - 2.);
     let full = height(card);
@@ -683,35 +700,78 @@ pub(super) fn draw(
         "twelve-selected",
     );
     l.solid(middle, [20., 419. - MIDDLE + extra, 438., 1.], "", RULE);
-    l.text(
-        middle,
-        [21., 431. - MIDDLE + extra, 300., 16.],
-        "IF YOU REMOVE",
-        (13., &bold, QUIET),
-        "",
-    );
     // Each wrapped result line moves what follows down by its height.
     let below = 454. + extra + wraps.count;
-    match (&quantities.leaves, &quantities.stays) {
-        (Some(leaves), Some(stays)) => {
-            l.measured(
-                body,
-                [21., below, 440., 22. + wraps.leaves],
-                leaves,
-                (LEAVES, &bold, INK),
-                "twelve-leaves",
+    match (&quantities.stays, card.rows[0].choice.is_some()) {
+        (Some(stays), true) => {
+            // D · Ruled headings (#362): ON COMMIT where design A wrote IF YOU REMOVE,
+            // the authority's items beside 26July's dashed rule, then what stays.
+            let kind = LineKind::OnCommitResult;
+            let label = l.text(
+                middle,
+                [21., 431. - MIDDLE + extra, 300., 16.],
+                "ON COMMIT",
+                (13., &bold, QUIET),
+                "popover-results-label:on-commit",
             );
-            l.measured(
+            l.commands.entity(label).insert(results::Listed {
+                part: "popover-results-label:on-commit".into(),
+                kind,
+                items: quantities.on_commit.clone(),
+            });
+            let owner = card.rows[0].owner;
+            let rule = l.node(
                 body,
-                [21., below + 28. + wraps.leaves, 440., 20. + wraps.stays],
+                [RULE_X, below, RULE_W, wraps.note - NOTE_GAP],
+                "popover-results-rule:on-commit",
+            );
+            let dash = kind.dash(owner).expect("ON COMMIT has a dash");
+            let tile = DASH_PERIOD * l.scale / frame::DASH_IMAGE;
+            let image =
+                ImageNode::new(l.art.images[&dash].clone()).with_mode(NodeImageMode::Tiled {
+                    tile_x: false,
+                    tile_y: true,
+                    stretch_value: tile,
+                });
+            l.commands.entity(rule).insert(image);
+            for (n, (item, top)) in quantities.on_commit.iter().zip(&wraps.items).enumerate() {
+                let [x, dy, size] = MARK;
+                let mark = l.node(
+                    body,
+                    [x, below + top + dy, size, size],
+                    &format!("popover-results-mark:on-commit:{n}"),
+                );
+                let file = kind.mark().expect("ON COMMIT has a mark");
+                l.commands
+                    .entity(mark)
+                    .insert(ImageNode::new(l.art.images[file].clone()));
+                let height = RESULT_LINE * lines(item, ITEM).len() as f32;
+                let words = l.measured(
+                    body,
+                    [ITEM_X, below + top, ITEM_WIDTH, height],
+                    item,
+                    (ITEM, &regular, INK),
+                    &format!("popover-result:on-commit:{n}"),
+                );
+                l.commands
+                    .entity(words)
+                    .insert((kind, LineHeight::Px(RESULT_LINE * l.scale)));
+            }
+            let note = l.measured(
+                body,
+                [21., below + wraps.note, 440., wraps.end - wraps.note],
                 stays,
-                (STAYS, &regular, INK),
-                "twelve-stays",
+                (STAYS, &italic, QUIET),
+                "popover-note:0",
             );
+            l.commands
+                .entity(note)
+                .insert((LineKind::RuleNote, LineHeight::Px(RESULT_LINE * l.scale)));
         }
         _ => {
+            // While the selection is incomplete, an instruction in design A's place.
             let left = quantities.quota - quantities.selected;
-            l.text(
+            let words = l.text(
                 body,
                 [21., below, 440., 22.],
                 format!(
@@ -719,8 +779,9 @@ pub(super) fn draw(
                     plural(left, "Guerrilla")
                 ),
                 (18., &bold, QUIET),
-                "twelve-leaves",
+                "twelve-instruction",
             );
+            l.commands.entity(words).insert(LineKind::Instruction);
         }
     }
     let foot = 515. + extra + wraps.count + wraps.result();
@@ -844,15 +905,27 @@ mod tests {
             commit_of(&card),
             Action::Submit(Faction::M26, revision, id) if revision == view.revision && id == expected
         ));
-        assert_eq!(
-            full.leaves.as_deref(),
-            Some(
-                "1 26July Underground, 1 26July Active and 1 Directorio Underground go to Available."
-            )
+        // The result is the authority's ON COMMIT list for the mix, and what stays
+        // a rule note; the change of Control is an item, so the note does not repeat it.
+        let preview = view
+            .choices
+            .iter()
+            .find(|c| c.id == expected)
+            .and_then(|c| c.preview.as_ref())
+            .unwrap();
+        let items: Vec<String> = preview.on_commit.iter().map(|i| i.text.clone()).collect();
+        assert_eq!(full.on_commit, items);
+        assert!(
+            items.contains(&"Matanzas: none → Syndicate Control".to_owned()),
+            "{items:?}"
         );
-        assert_eq!(
-            full.stays.as_deref(),
-            Some("1 of each stays here. Control: No faction → Syndicate.")
+        assert_eq!(full.stays.as_deref(), Some("1 of each stays here."));
+        let kinds: Vec<LineKind> = card.rows[0].lines.iter().map(|(k, _)| *k).collect();
+        assert_eq!(kinds.last(), Some(&LineKind::RuleNote));
+        assert!(
+            kinds[..kinds.len() - 1]
+                .iter()
+                .all(|k| *k == LineKind::OnCommitResult)
         );
     }
 
@@ -862,7 +935,6 @@ mod tests {
     fn sentences_that_fit_the_text_width_keep_one_line() {
         for (words, set) in [
             ("4 Guerrillas here  ·  Tied with Camagüey Province", COUNT),
-            ("1 Directorio and 1 Syndicate go to Available.", LEAVES),
             ("1 of each stays here. Government keeps Control.", STAYS),
             ("2 Directorio stay here. Government keeps Control.", STAYS),
         ] {
@@ -870,8 +942,8 @@ mod tests {
         }
     }
 
-    /// A three-way tie's count, the crowded fixture's return and a Control change in
-    /// what stays are wider than the text area (#301, #302): they break at spaces,
+    /// A three-way tie's count, an ON COMMIT item and a long remainder in what stays
+    /// are wider than their columns (#301, #302, #362): they break at spaces,
     /// every line within the width, every word kept in order.
     #[test]
     fn sentences_wider_than_the_text_width_break_within_it() {
@@ -881,20 +953,20 @@ mod tests {
                 COUNT,
             ),
             (
-                "1 26July Underground, 1 26July Active and 1 Directorio Underground go to Available.",
-                LEAVES,
+                "Havana: 1 Underground Directorio Guerrilla returns to Available",
+                ITEM,
             ),
             (
-                "2 26July Underground stay here. Control: 26July → Government.",
+                "2 26July Underground and 1 Directorio Active stay here. It stays Uncontrolled.",
                 STAYS,
             ),
         ] {
             let width = |line: &str| set.column.width_in(set.face, line, &[false; 4]);
-            assert!(width(words) > TEXT_WIDTH, "{words}");
+            assert!(width(words) > set.column.width, "{words}");
             let broken = lines(words, set);
             assert!(broken.len() > 1, "{broken:?}");
             for line in &broken {
-                assert!(width(line) <= TEXT_WIDTH, "{line}: {}", width(line));
+                assert!(width(line) <= set.column.width, "{line}: {}", width(line));
             }
             let kept: Vec<&str> = broken.iter().flat_map(|l| l.split_whitespace()).collect();
             assert_eq!(kept, words.split_whitespace().collect::<Vec<_>>());

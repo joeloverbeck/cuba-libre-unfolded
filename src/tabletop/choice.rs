@@ -901,16 +901,29 @@ fn panel_lines(view: &Observation) -> PanelText {
         }));
         return text;
     }
-    if view
-        .manifesto
-        .as_ref()
-        .is_some_and(|event| !event.complete())
-        && view.choices.iter().any(|c| c.supported && c.site.is_some())
-    {
-        return PanelText::instructed(
-            "manifesto-map-line",
-            "Choose a highlighted space to inspect its legal mixes.".into(),
+    if let Some(event) = view.manifesto.as_ref().filter(|event| !event.complete()) {
+        // While the Event is in progress, each placement or decline made so far is a
+        // DONE item in the authority's words (corrections item 13).
+        let mut text = if view.choices.iter().any(|c| c.supported && c.site.is_some()) {
+            PanelText::instructed(
+                "manifesto-map-line",
+                "Choose a highlighted space to inspect its legal mixes.".into(),
+            )
+        } else {
+            PanelText::uninstructed()
+        };
+        text.list(
+            LineKind::DoneResult,
+            event.outcomes().iter().map(|outcome| {
+                (
+                    format!("manifesto-done:{}", outcome.faction().slug()),
+                    outcome.done(&view.spaces).text,
+                )
+            }),
         );
+        if !text.is_empty() {
+            return text;
+        }
     }
     if let Some(resolve) = view
         .choices
@@ -4384,6 +4397,40 @@ mod tests {
         assert!(words[3].ends_with("· declined placement"), "{words:?}");
         // The first note stands at the map line's place; the rows follow the last.
         assert_eq!(text.lines[0].top, fig::ASSAULT_MAP_LINE[0]);
+        let first_row = panel_rows(&view).next().unwrap().1;
+        assert_eq!(first_row, text.bottom.unwrap() + fig::ROWS_GAP);
+    }
+
+    /// Corrections item 13: while the Manifesto is in progress, each placement or
+    /// decline made so far is a DONE item in the authority's words, after the map line
+    /// (played: the Havana tie route to card 19, a decline and Camagüey Province's
+    /// Guerrilla and Base, with the next faction deciding).
+    #[test]
+    fn the_manifesto_in_progress_lists_its_outcomes_under_done() {
+        let view = played(14).observe();
+        let event = view.manifesto.as_ref().unwrap();
+        assert!(!event.complete());
+        let text = panel_lines(&view);
+        assert_eq!(text.lists.len(), 1);
+        let list = &text.lists[0];
+        assert_eq!(list.kind, LineKind::DoneResult);
+        let expected: Vec<String> = event
+            .outcomes()
+            .iter()
+            .map(|outcome| outcome.done(&view.spaces).text)
+            .collect();
+        assert_eq!(list.said, expected);
+        assert_eq!(expected.len(), 2);
+        assert!(
+            expected[0].ends_with(" declined its placement"),
+            "{expected:?}"
+        );
+        assert!(
+            expected[1].starts_with("Camagüey Province · ")
+                && expected[1].contains(" placed 1 Underground Guerrilla + 1 Base"),
+            "{expected:?}"
+        );
+        // The rows follow the list 16 reference px below.
         let first_row = panel_rows(&view).next().unwrap().1;
         assert_eq!(first_row, text.bottom.unwrap() + fig::ROWS_GAP);
     }

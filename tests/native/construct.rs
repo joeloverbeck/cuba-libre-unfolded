@@ -766,7 +766,7 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             assert!(
                 stack["rows"][1]["lines"]
                     .to_string()
-                    .contains("goes from 6 to 8")
+                    .contains("Pinar del Río: 2 closed Syndicate Casinos return to Available")
             );
             app.capture("pinar-closed-stack-preview");
             app.activate(RETURN, revision);
@@ -798,7 +798,7 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             assert!(
                 card["rows"][0]["lines"]
                     .to_string()
-                    .contains("Both choices end Syndicate Control here")
+                    .contains("Pinar del Río: Syndicate Control → none")
             );
             assert!(card["rows"][0]["lines"].to_string().contains("3 → 2"));
             assert_eq!(card["rows"][1]["button"], "Close 1 Casino in place");
@@ -811,7 +811,7 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             assert!(
                 card["rows"][2]["lines"]
                     .to_string()
-                    .contains("goes from 7 to 8")
+                    .contains("Pinar del Río: 1 open Syndicate Casino returns to Available")
             );
             assert_eq!(card["footer"], "0 Resources · no Profit");
             compare_casino_layout(&preview);
@@ -996,5 +996,45 @@ fn compare_casino_layout(native: &Value) {
                 "{name}: {measured:?} vs {expected:?}"
             );
         }
+    }
+    // D's lists in layout C (#362), in the frame's units from the card: marks and rules
+    // on their edges, text on its left and top, which Bevy's metrics do not move.
+    let scale = source["scale"].as_f64().unwrap();
+    for (group, edges) in [
+        ("parts", &[0, 1, 2, 3][..]),
+        ("stretched", &[0, 1, 2][..]),
+        ("text", &[0, 1][..]),
+    ] {
+        let Some(recorded) = source["lists"][group].as_object() else {
+            continue;
+        };
+        for (name, reference) in recorded {
+            let [left, top, width, height] = rect_of(reference).map(|v| v * scale);
+            let expected = [x + left, y + top, x + left + width, y + top + height];
+            let part = popover["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|part| part["part"] == name.as_str())
+                .unwrap_or_else(|| panic!("no {name}: {}", popover["parts"]));
+            let measured = rect_of(&part["bounds"]);
+            for &edge in edges {
+                assert!(
+                    (measured[edge] - expected[edge]).abs() <= tolerance,
+                    "{name} edge {edge}: {measured:?} vs {expected:?}"
+                );
+            }
+        }
+    }
+    // The seat lists both ON COMMIT lists as the card words them.
+    let lists = native["table"]["result_lists"].as_array().unwrap();
+    for part in [
+        "popover-results-label:on-commit",
+        "popover-casino-return-results-label:on-commit",
+    ] {
+        assert!(
+            lists.iter().any(|list| list["part"] == part),
+            "{part}: {lists:?}"
+        );
     }
 }

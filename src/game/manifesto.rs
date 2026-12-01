@@ -35,6 +35,26 @@ impl ManifestoOutcome {
             Self::Placed(placement) => placement.faction,
         }
     }
+
+    /// The outcome as a DONE item while the Event is in progress (spec #353,
+    /// corrections item 13), one step each: "Santiago de Cuba · 26July placed 1
+    /// Underground Guerrilla + 1 Base", or "Government declined its placement".
+    pub(crate) fn done(&self, spaces: &[Space]) -> ResultItem {
+        ResultItem::new(match self {
+            Self::Placed(placement) => {
+                let space = spaces
+                    .iter()
+                    .find(|space| space.id == placement.space)
+                    .map_or(placement.space.as_str(), |space| space.name.as_str());
+                format!(
+                    "{space} · {} placed {}",
+                    placement.faction.name(),
+                    placement.piece_description()
+                )
+            }
+            Self::Declined(faction) => format!("{} declined its placement", faction.name()),
+        })
+    }
 }
 
 impl Manifesto {
