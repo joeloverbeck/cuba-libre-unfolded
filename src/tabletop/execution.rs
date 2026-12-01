@@ -2248,12 +2248,7 @@ mod tests {
         assert_eq!(entries[3].label, "NO EVENT");
         for e in entries {
             for line in ENDED_VALUES.lines(&e.text, &[false; 4]) {
-                let drawn = super::super::lettering::width(
-                    &line,
-                    ENDED_VALUES.size,
-                    ENDED_VALUES.naming,
-                    &[false; 4],
-                );
+                let drawn = ENDED_VALUES.width(&line, &[false; 4]);
                 assert!(drawn <= ENDED_VALUES.width, "{line}: {drawn}");
             }
         }

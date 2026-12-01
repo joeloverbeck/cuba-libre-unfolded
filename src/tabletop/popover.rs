@@ -1381,8 +1381,8 @@ pub(super) fn words(
         ..default()
     };
     // Bevy breaks the line by its drawn width in the card; it splits no citation and
-    // leaves no word alone on the last line (#356).
-    let segments = emblems::segments(&super::lettering::bound(text), naming, red);
+    // leaves no word or citation alone on the last line (#356).
+    let segments = emblems::segments(&super::lettering::with_no_break_spaces(text), naming, red);
     let (first, rest) = match segments.split_first() {
         Some((emblems::Segment::Words(words), rest)) => (words.clone(), rest),
         _ => (String::new(), &segments[..]),
@@ -1539,9 +1539,7 @@ fn spawn(
                 width: px(width * s),
                 height: match card.kind {
                     CardKind::PaidRally => px(paid_rally::HEIGHT * s),
-                    CardKind::TheTwelve => {
-                        px(the_twelve::height(card, the_twelve::Faces::of(art)) * s)
-                    }
+                    CardKind::TheTwelve => px(the_twelve::height(card) * s),
                     _ if casino => px(casino::height(card) * s),
                     _ => Val::Auto,
                 },
@@ -2346,7 +2344,7 @@ pub(super) fn draw(
         space.and_then(|space| {
             content(view, &space, popover.selected.as_deref()).map(|card| {
                 let s = if card.twelve.is_some() {
-                    the_twelve::fit(&card, the_twelve::Faces::of(&art), s, room)
+                    the_twelve::fit(&card, s, room)
                 } else {
                     s
                 };

@@ -309,8 +309,9 @@ fn caption(
     )
 }
 
-/// A line [`drawn`] broke, drawn as broken: Bevy breaks none of them again.
-fn measured(commands: &mut Commands, words: Entity, tone: Tone) {
+/// A line [`drawn`] broke, drawn as broken: Bevy breaks none of them again. The bold
+/// control line, which [`drawn`] leaves whole, is the one Bevy still wraps.
+fn no_wrap_unless_strong(commands: &mut Commands, words: Entity, tone: Tone) {
     if tone != Tone::Strong {
         commands.entity(words).insert(TextLayout::no_wrap());
     }
@@ -348,7 +349,7 @@ fn action(
             13.,
             if tone == Tone::Secondary { QUIET } else { INK },
         );
-        measured(commands, words, tone);
+        no_wrap_unless_strong(commands, words, tone);
     }
     let button = slot(
         commands,
@@ -479,7 +480,7 @@ pub(super) fn draw(
             13.,
             color,
         );
-        measured(commands, words, *tone);
+        no_wrap_unless_strong(commands, words, *tone);
     }
     let offset = layout.offset();
     if let Some(close) = layout.close {

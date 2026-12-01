@@ -12,10 +12,11 @@
 //! Control and any change in standing. The popover works out what stays, the space's
 //! groups less the selection, and, when the preview changes no Control, names the
 //! space's current controller.
+use super::super::emblems::Naming;
+use super::super::lettering::{Column, Face};
 use super::super::palette::DESK;
 use super::*;
 use crate::{Group, Space, State, TwelveTarget};
-use unfolded_lettering::{Setting, broken};
 
 pub(super) const WIDTH: f32 = 478.;
 /// The frame's height with two groups; each further group adds one row's pitch.
@@ -55,11 +56,11 @@ pub(super) struct GroupRow {
 /// The card's height: the frame's with two groups, one row's pitch more for each
 /// further group or less for a single group, and one line's height for each line a
 /// wrapped sentence adds.
-pub(super) fn height(card: &Card, faces: Faces) -> f32 {
+pub(super) fn height(card: &Card) -> f32 {
     let Some(quantities) = &card.twelve else {
         return HEIGHT;
     };
-    let wraps = Wraps::of(quantities, faces);
+    let wraps = Wraps::of(quantities);
     HEIGHT + ROW_PITCH * (quantities.groups.len() as f32 - 2.) + wraps.count + wraps.result()
 }
 
@@ -70,43 +71,33 @@ pub(super) fn height(card: &Card, faces: Faces) -> f32 {
 /// 685.5 frame units at scale 2: two groups (566 units) fit unless wrapped lines add
 /// more than 119 units, three (633) unless they add more than 52, and four or more
 /// (700 and up) always shrink.
-pub(super) fn fit(card: &Card, faces: Faces, s: f32, room: f32) -> f32 {
-    s.min(room / height(card, faces))
+pub(super) fn fit(card: &Card, s: f32, room: f32) -> f32 {
+    s.min(room / height(card))
 }
 
-/// The files of the faces the result lines are set in, Lato Regular and Bold, as the
-/// Atlas assets verified them. Each line is measured in its face and size.
+/// A result line's column, design A's text area, and the Lato face it is set in:
+/// the count and what stays are Lato 17 and 16, what returns is Lato Bold 18. Faction
+/// names are written out, as the frame words them.
 #[derive(Clone, Copy)]
-pub(super) struct Faces<'a> {
-    pub regular: &'a [u8],
-    pub bold: &'a [u8],
+struct Set {
+    column: Column,
+    face: Face,
 }
 
-impl<'a> Faces<'a> {
-    pub(super) fn of(art: &'a Art) -> Self {
-        Self {
-            regular: &art.verified.files["Lato-Regular.ttf"],
-            bold: &art.verified.files["Lato-Bold.ttf"],
-        }
-    }
-
-    /// The count and what stays are Lato 17 and 16; what returns is Lato Bold 18.
-    fn count_setting(self) -> Setting<'a> {
-        lato(self.regular, 400, 17.)
-    }
-
-    fn leaves_setting(self) -> Setting<'a> {
-        lato(self.bold, 700, 18.)
-    }
-
-    fn stays_setting(self) -> Setting<'a> {
-        lato(self.regular, 400, 16.)
+const fn set(face: Face, size: f32) -> Set {
+    Set {
+        column: Column {
+            size,
+            width: TEXT_WIDTH,
+            naming: Naming::Names,
+        },
+        face,
     }
 }
 
-fn lato(file: &[u8], weight: u16, size: f32) -> Setting<'_> {
-    Setting { file, weight, size }
-}
+const COUNT: Set = set(Face::Regular, 17.);
+const LEAVES: Set = set(Face::Bold, 18.);
+const STAYS: Set = set(Face::Regular, 16.);
 
 /// The sentences that can outrun a line, broken before the frame's width ends, and
 /// the height each break adds: the count with its tie, what returns and what stays.
@@ -119,14 +110,14 @@ struct Wraps {
 }
 
 impl Wraps {
-    fn of(quantities: &Quantities, faces: Faces) -> Self {
-        let added = |words: Option<&str>, set: Setting, line: f32| {
+    fn of(quantities: &Quantities) -> Self {
+        let added = |words: Option<&str>, set: Set, line: f32| {
             words.map_or(0., |w| line * (lines(w, set).len() as f32 - 1.))
         };
         Self {
-            count: added(Some(&count_words(quantities)), faces.count_setting(), 22.),
-            leaves: added(quantities.leaves.as_deref(), faces.leaves_setting(), 22.),
-            stays: added(quantities.stays.as_deref(), faces.stays_setting(), 20.),
+            count: added(Some(&count_words(quantities)), COUNT, 22.),
+            leaves: added(quantities.leaves.as_deref(), LEAVES, 22.),
+            stays: added(quantities.stays.as_deref(), STAYS, 20.),
         }
     }
 
@@ -139,30 +130,12 @@ impl Wraps {
 /// within.
 const TEXT_WIDTH: f32 = 440.;
 
-/// `words` in lines no wider than the text area, by their width shaped with this
-/// face's kerning at this size ([`Setting::shaped_width`]), with the spacing within a
-/// line kept. A broken sentence keeps at least two words on its last line where the
-/// two fit together: a single word there reads as a fragment. The lines are drawn
-/// as broken, so the card's height counts the drawn lines.
-fn lines(words: &str, set: Setting) -> Vec<String> {
-    let width = |line: &str| set.shaped_width(line, 0.);
-    keep_two_last(broken(words, |_| TEXT_WIDTH, width), width)
-}
-
-/// `lines` with a last line of one word given the word before it, where the two are
-/// no wider than the text area by `width`.
-fn keep_two_last(mut lines: Vec<String>, width: impl Fn(&str) -> f32) -> Vec<String> {
-    if let [.., previous, last] = lines.as_mut_slice()
-        && !last.contains(' ')
-        && let Some(cut) = previous.rfind(' ')
-    {
-        let joined = format!("{} {last}", &previous[cut + 1..]);
-        if width(&joined) <= TEXT_WIDTH {
-            *last = joined;
-            previous.truncate(previous[..cut].trim_end().len());
-        }
-    }
-    lines
+/// `words` in lines no wider than the text area, measured in their face and size and
+/// broken as every measured text is ([`Column::lines`]): with the spacing within a
+/// line kept and two words on a broken sentence's last line where they fit. The
+/// lines are drawn as broken, so the card's height counts the drawn lines.
+fn lines(words: &str, set: Set) -> Vec<String> {
+    set.column.lines_in(set.face, words, &[false; 4])
 }
 
 /// "4 Guerrillas here  ·  Tied with Camagüey Province", as the frame words it.
@@ -543,11 +516,11 @@ impl Layout<'_, '_, '_> {
         parent: Entity,
         bounds: Bounds,
         words: &str,
-        (set, font, color): (Setting, &Handle<Font>, Color),
+        (set, font, color): (Set, &Handle<Font>, Color),
         part: &str,
     ) -> Entity {
         let broken = lines(words, set).join("\n");
-        let node = self.text(parent, bounds, broken, (set.size, font, color), part);
+        let node = self.text(parent, bounds, broken, (set.column.size, font, color), part);
         self.commands.entity(node).insert(TextLayout::no_wrap());
         node
     }
@@ -572,12 +545,11 @@ pub(super) fn draw(
     let regular = art.font.clone();
     let serif = art.headline.clone();
     let extra = ROW_PITCH * (quantities.groups.len() as f32 - 2.);
-    let faces = Faces::of(art);
-    let full = height(card, faces);
+    let full = height(card);
     // The frame's one-unit ink outer rule, then its paper inside it.
     let rule = l.solid(body, [0., 0., WIDTH, full], "twelve-paper", INK);
     l.solid(rule, [1., 1., WIDTH - 2., full - 2.], "", PAPER);
-    let wraps = Wraps::of(quantities, faces);
+    let wraps = Wraps::of(quantities);
     let band = l.solid(body, [0., 0., WIDTH, 47.], "twelve-heading", INK);
     l.text(
         band,
@@ -608,7 +580,7 @@ pub(super) fn draw(
         body,
         [22., 109., 440., 22. + wraps.count],
         &count_words(quantities),
-        (faces.count_setting(), &regular, INK),
+        (COUNT, &regular, INK),
         "twelve-count",
     );
     // The quota, the rows and the selection, at the frame's places less `MIDDLE`.
@@ -726,14 +698,14 @@ pub(super) fn draw(
                 body,
                 [21., below, 440., 22. + wraps.leaves],
                 leaves,
-                (faces.leaves_setting(), &bold, INK),
+                (LEAVES, &bold, INK),
                 "twelve-leaves",
             );
             l.measured(
                 body,
                 [21., below + 28. + wraps.leaves, 440., 20. + wraps.stays],
                 stays,
-                (faces.stays_setting(), &regular, INK),
+                (STAYS, &regular, INK),
                 "twelve-stays",
             );
         }
@@ -806,12 +778,6 @@ mod tests {
         focusable(card, card.twelve.as_ref().unwrap())
     }
 
-    /// The Atlas's own Lato files, which the verified assets admit by their hashes.
-    const FACES: Faces = Faces {
-        regular: include_bytes!("../../../art/atlas/Lato-Regular.ttf"),
-        bold: include_bytes!("../../../art/atlas/Lato-Bold.ttf"),
-    };
-
     /// A crowded list, a rule fixture: one Guerrilla of each faction and face in
     /// Matanzas, six groups and a quota of three. The card stays within the map's
     /// clear area, every stepper and Remove are keyboard stops, and the incomplete
@@ -833,9 +799,9 @@ mod tests {
         let mut card = super::super::content(&view, "matanzas", None).unwrap();
         // At 16:9 the clear area holds 1398 of 2160 pixels less two 13.5-pixel
         // margins: 1371 of the 1668 that six rows would take at the frame's scale, 2.
-        assert_eq!(height(&card, FACES), 834.);
-        assert!((fit(&card, FACES, 2., 1371.) - 1371. / 834.).abs() < 1e-6);
-        assert_eq!(fit(&card, FACES, 1., 1371.), 1.);
+        assert_eq!(height(&card), 834.);
+        assert!((fit(&card, 2., 1371.) - 1371. / 834.).abs() < 1e-6);
+        assert_eq!(fit(&card, 1., 1371.), 1.);
         let names: Vec<String> = stops(&card).into_iter().map(|(n, _)| n).collect();
         assert_eq!(names.len(), 6 * 2 + 2);
         assert_eq!(names[0], "popover:group:26july-underground:minus");
@@ -895,22 +861,10 @@ mod tests {
     #[test]
     fn sentences_that_fit_the_text_width_keep_one_line() {
         for (words, set) in [
-            (
-                "4 Guerrillas here  ·  Tied with Camagüey Province",
-                FACES.count_setting(),
-            ),
-            (
-                "1 Directorio and 1 Syndicate go to Available.",
-                FACES.leaves_setting(),
-            ),
-            (
-                "1 of each stays here. Government keeps Control.",
-                FACES.stays_setting(),
-            ),
-            (
-                "2 Directorio stay here. Government keeps Control.",
-                FACES.stays_setting(),
-            ),
+            ("4 Guerrillas here  ·  Tied with Camagüey Province", COUNT),
+            ("1 Directorio and 1 Syndicate go to Available.", LEAVES),
+            ("1 of each stays here. Government keeps Control.", STAYS),
+            ("2 Directorio stay here. Government keeps Control.", STAYS),
         ] {
             assert_eq!(lines(words, set), [words]);
         }
@@ -924,18 +878,18 @@ mod tests {
         for (words, set) in [
             (
                 "4 Guerrillas here  ·  Tied with Havana and Camagüey Province",
-                FACES.count_setting(),
+                COUNT,
             ),
             (
                 "1 26July Underground, 1 26July Active and 1 Directorio Underground go to Available.",
-                FACES.leaves_setting(),
+                LEAVES,
             ),
             (
                 "2 26July Underground stay here. Control: 26July → Government.",
-                FACES.stays_setting(),
+                STAYS,
             ),
         ] {
-            let width = |line: &str| set.shaped_width(line, 0.);
+            let width = |line: &str| set.column.width_in(set.face, line, &[false; 4]);
             assert!(width(words) > TEXT_WIDTH, "{words}");
             let broken = lines(words, set);
             assert!(broken.len() > 1, "{broken:?}");
@@ -945,31 +899,5 @@ mod tests {
             let kept: Vec<&str> = broken.iter().flat_map(|l| l.split_whitespace()).collect();
             assert_eq!(kept, words.split_whitespace().collect::<Vec<_>>());
         }
-    }
-
-    /// A broken sentence never strands one word on its last line, which a player
-    /// reads as a fragment, when the word before it fits there too. Counted by hand
-    /// with 10 units a character, so 44 characters fill the 440-unit text area:
-    /// nine "abcd" are 44 characters, and a tenth breaks after the ninth.
-    #[test]
-    fn a_broken_sentence_keeps_two_words_on_its_last_line_where_they_fit() {
-        let by_hand = |line: &str| 10. * line.chars().count() as f32;
-        let nine = ["abcd"; 9].join(" ");
-        assert_eq!(
-            keep_two_last(broken(&nine, |_| TEXT_WIDTH, by_hand), by_hand),
-            std::slice::from_ref(&nine)
-        );
-        let ten = ["abcd"; 10].join(" ");
-        assert_eq!(
-            keep_two_last(broken(&ten, |_| TEXT_WIDTH, by_hand), by_hand),
-            [["abcd"; 8].join(" "), "abcd abcd".to_owned()]
-        );
-        // "abcd " and a 40-character word are 45 characters: the word stays alone.
-        let long = "x".repeat(40);
-        let words = format!("{nine} {long}");
-        assert_eq!(
-            keep_two_last(broken(&words, |_| TEXT_WIDTH, by_hand), by_hand),
-            [nine, long]
-        );
     }
 }

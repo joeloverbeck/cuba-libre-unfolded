@@ -160,6 +160,39 @@ fn logical_bounds_at_scale(node: &ComputedNode, at: &UiGlobalTransform, scale: f
         center.y + half.y,
     ]
 }
+/// The rectangle a text node's glyphs cover, in logical window pixels: [left, top,
+/// right, bottom], or `None` before it has glyphs. Unlike its node's bounds, it ends
+/// where the drawn letters end, so a right-aligned text's left edge is its first
+/// letter's (#355).
+fn ink_bounds(
+    node: &ComputedNode,
+    at: &UiGlobalTransform,
+    layout: &bevy::text::TextLayoutInfo,
+) -> Option<[f32; 4]> {
+    let scale = node.inverse_scale_factor;
+    let origin = at.translation * scale - node.size() * scale / 2.;
+    // A space has no letter to cover.
+    let letters = layout
+        .glyphs
+        .iter()
+        .filter(|glyph| glyph.atlas_info.rect.area() > 0.);
+    letters
+        .fold(None, |ink, glyph| {
+            let half = glyph.atlas_info.rect.size() / 2.;
+            let [left, top] = (glyph.position - half).to_array();
+            let [right, bottom] = (glyph.position + half).to_array();
+            let [l, t, r, b] = ink.unwrap_or([left, top, right, bottom]);
+            Some([l.min(left), t.min(top), r.max(right), b.max(bottom)])
+        })
+        .map(|[l, t, r, b]| {
+            [
+                origin.x + l * scale,
+                origin.y + t * scale,
+                origin.x + r * scale,
+                origin.y + b * scale,
+            ]
+        })
+}
 /// A text's type size in logical window pixels, when it is set in pixels.
 pub(super) fn type_size(font: &TextFont) -> Option<f32> {
     match font.font_size {
@@ -432,12 +465,15 @@ impl SeatGame for Table {
         let transfer = transfer::observe(world);
         let briefing = world.query::<&choice::Shown>().iter(world).next().cloned();
         let mut choice_parts = world
-            .query::<(&choice::Part, &ComputedNode, &UiGlobalTransform, Option<&emblems::Plain>, Option<&results::LineKind>)>()
+            .query::<(&choice::Part, &ComputedNode, &UiGlobalTransform, Option<&emblems::Plain>, Option<&results::LineKind>, Option<&bevy::text::TextLayoutInfo>)>()
             .iter(world)
-            .map(|(part, node, at, text, kind)| {
+            .map(|(part, node, at, text, kind, layout)| {
                 let mut entry = json!({"part":part.0,"text":text.map(|t| &t.0),"bounds":logical_bounds(node, at)});
                 if let Some(kind) = kind {
                     entry["line_kind"] = json!(kind);
+                }
+                if let Some(ink) = layout.and_then(|layout| ink_bounds(node, at, layout)) {
+                    entry["ink"] = json!(ink);
                 }
                 (part.0.clone(), entry)
             })
