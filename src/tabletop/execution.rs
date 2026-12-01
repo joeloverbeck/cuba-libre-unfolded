@@ -2114,6 +2114,10 @@ mod tests {
         // take is no longer a separate context entry.
         let lists: Vec<_> = b.entries.iter().filter(|e| e.kind.is_some()).collect();
         assert_eq!(lists.len(), 1);
+        // Rule notes follow the list (spec #353, "Placement"): the list comes first and
+        // TARGET, a rule note, after it.
+        assert_eq!(b.entries[0].kind, Some(LineKind::OnCommitResult));
+        assert_eq!(b.entries[1].label, "TARGET");
         assert_eq!(lists[0].kind, Some(LineKind::OnCommitResult));
         assert_eq!(lists[0].label, "ON COMMIT");
         assert!(!all.contains("POSSIBLE PROCEEDS"), "{all}");

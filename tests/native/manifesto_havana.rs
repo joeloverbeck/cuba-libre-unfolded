@@ -56,7 +56,11 @@ fn native_manifesto_havana_restarts_with_both_base_slots_filled() {
     let row = popover_row(&directorio, "2 Bases");
     assert_eq!(row["button"], "Place these pieces");
     let preview = row["lines"].to_string();
-    assert!(preview.contains("2 Bases · Available 4 → 2"), "{preview}");
+    assert!(preview.contains("2 Directorio Bases placed"), "{preview}");
+    assert!(
+        preview.contains("Directorio Bases Available 4 → 2"),
+        "{preview}"
+    );
     assert!(
         preview.contains("Directorio 1 → 3 (margin -8 → -6)"),
         "{preview}"
@@ -77,7 +81,8 @@ fn native_manifesto_havana_restarts_with_both_base_slots_filled() {
     assert_eq!(row["button"], "Place these pieces");
     let preview = row["lines"].to_string();
     assert!(
-        preview.contains("2 Underground Guerrillas · Available 6 → 4"),
+        preview.contains("2 Underground Syndicate Guerrillas placed")
+            && preview.contains("Syndicate Guerrillas Available 6 → 4"),
         "{preview}"
     );
     app.capture("havana-syndicate-intervening-placement");
@@ -158,8 +163,10 @@ fn native_manifesto_havana_restarts_with_both_base_slots_filled() {
     let lines = row["lines"].to_string();
     for fact in [
         STACKING,
-        "1 Troop · Available 3 → 2",
-        "1 Police cube · Available 8 → 7",
+        "1 Government Troop placed",
+        "1 Government Police cube placed",
+        "Government Troops Available 3 → 2",
+        "Government Police cubes Available 8 → 7",
         "Control and standings stay as shown.",
     ] {
         assert!(lines.contains(fact), "{fact}: {lines}");

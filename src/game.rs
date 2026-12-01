@@ -1204,11 +1204,12 @@ pub struct Preview {
     /// Supply and Construct options after the selected piece-management decision.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub management: Option<ManagementPreview>,
-    /// What committing the step does, one effect per item in the rules authority's
-    /// words (spec #353): the changes above worded as items, then what they do not
-    /// show, such as 26July's Ineligibility after End Terror or the proceeds a Kidnap
-    /// roll can take. The interface draws it as the ON COMMIT list, as Profit's
-    /// `Choice::on_commit` is.
+    /// What committing the step does, the one ON COMMIT list in the rules authority's
+    /// words, one effect per item (spec #353): the changes above worded as items
+    /// (`Game::preview_items`), then what they do not show, such as the box recorded,
+    /// 26July's Ineligibility after End Terror or the proceeds a Kidnap roll can take.
+    /// The step tags, the space and piece popovers and the seats read it, as Profit's
+    /// `Choice::on_commit` is read; the notes never repeat it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub on_commit: Vec<ResultItem>,
     /// Facts with rule references, such as the zero-space warning.
@@ -2224,94 +2225,24 @@ impl Game {
             preview.management = self.management_preview(after, action);
         }
         preview.notes = self.notes(after, action);
-        preview.on_commit = self.on_commit(&preview, action);
+        preview.on_commit = self.on_commit(after, &preview, action);
         preview
     }
-    /// What committing a step does, the whole ON COMMIT list in the authority's words
-    /// (spec #353), one effect per item: each Resource change (26July's first), each
-    /// change on the map, each victory standing and the box recorded, then End Terror's
-    /// Ineligibility for 26July (R 2.3.7) and the withdrawal of a pending Transfer
-    /// request (local policy, #58). The notes keep only the explanations.
-    fn on_commit(&self, preview: &Preview, action: &str) -> Vec<ResultItem> {
-        let name = |id: &str| {
-            self.spaces
-                .iter()
-                .find(|s| s.id == id)
-                .map_or(id, |s| s.name.as_str())
-                .to_owned()
-        };
-        let piece = |kind: Kind, state: State| match (kind, state) {
-            (Kind::Guerrilla, State::Underground) => "Underground Guerrilla".to_owned(),
-            (Kind::Guerrilla, State::Active) => "Active Guerrilla".to_owned(),
-            (kind, _) => format!("{kind:?}"),
-        };
-        let control = |f: Option<Faction>| {
-            f.map_or_else(
-                || "uncontrolled".to_owned(),
-                |f| format!("{} Control", f.name()),
-            )
-        };
-        let (own, others): (Vec<_>, Vec<_>) = preview
-            .resources
-            .iter()
-            .partition(|r| r.faction == Faction::M26);
-        let mut items: Vec<String> = own
-            .into_iter()
-            .chain(others)
-            .map(|r| format!("{} Resources {} → {}", r.faction.name(), r.from, r.to))
-            .collect();
-        items.extend(preview.flips.iter().map(|f| {
-            format!(
-                "{}: flip {} {} to {}",
-                name(&f.space),
-                f.count,
-                piece(f.kind, f.from),
-                piece(f.kind, f.to).replace(" Guerrilla", "")
-            )
-        }));
-        items.extend(preview.removed.iter().map(|r| {
-            format!(
-                "{}: {} {} {} returns to Available",
-                name(&r.space),
-                r.count,
-                r.faction.name(),
-                piece(r.kind, r.state)
-            )
-        }));
-        items.extend(
-            preview
-                .terror
-                .iter()
-                .map(|space| format!("{}: Terror marker placed", name(space))),
-        );
-        items.extend(
-            preview
-                .support
-                .iter()
-                .map(|shift| format!("{}: {}", name(&shift.space), shift.label)),
-        );
-        items.extend(preview.control.iter().map(|c| {
-            format!(
-                "{}: {} → {}",
-                name(&c.space),
-                control(c.from),
-                control(c.to)
-            )
-        }));
-        items.extend(preview.standings.iter().map(|s| {
-            format!(
-                "{} victory standing {} → {} (margin {} → {})",
-                s.faction.name(),
-                s.score_from,
-                s.score_to,
-                s.margin_from,
-                s.margin_to
-            )
-        }));
+    /// What committing a step does, the one ON COMMIT list in the authority's words
+    /// (spec #353), one effect per item: the computed changes (`Game::preview_items`),
+    /// the box recorded, then End Terror's Ineligibility for 26July (R 2.3.7) and the
+    /// withdrawal of a pending Transfer request (local policy, #58). The step tags, the
+    /// space and piece popovers and the seats all read this list; the notes keep only
+    /// the explanations.
+    fn on_commit(&self, after: &Game, preview: &Preview, action: &str) -> Vec<ResultItem> {
+        let mut items = self.preview_items(after, action, preview);
         if let Some(records) = preview.records {
-            items.push(format!("Records {} ({})", records.name(), records.rule()));
+            items.push(ResultItem::new(format!(
+                "Records {} ({})",
+                records.name(),
+                records.rule()
+            )));
         }
-        let mut items: Vec<ResultItem> = items.into_iter().map(ResultItem::new).collect();
         if action == "end-terror" {
             items.push(ResultItem::new(
                 "26July becomes Ineligible after this card (R 2.3.7)",
@@ -2355,13 +2286,13 @@ impl Game {
             }
             _ if action == construct::PROFIT_COMMIT => self.profit_notes(after),
             _ if Self::is_construct_action(action) => {
-                self.construct_payment_notes(after, action).unwrap_or_default()
+                self.construct_payment_notes(action).unwrap_or_default()
             }
             _ if self.construct_is_open()
                 && (action.starts_with("remove:") || action.starts_with("close-casino:")) =>
             {
                 let mut notes = vec!["0 Resources · no Profit.".to_owned()];
-                notes.extend(self.holder_return_notes(after, action));
+                notes.extend(self.holder_return_notes(action));
                 notes
             }
             _ => return None,

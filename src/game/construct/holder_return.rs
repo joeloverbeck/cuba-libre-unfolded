@@ -18,6 +18,8 @@ use crate::game::pile_facts::ordinal;
 const HOLDER: &str = ":holder:";
 const CASH: &str = ":cash:";
 const AVAILABLE: &str = "available";
+/// The rule a holder's return follows for its Cash, a rule note beside its items.
+const CASH_MOVES: &str = "A removed piece's Cash goes at once to another Guerrilla or cube in its space, or back to Available (R 4.5.2).";
 /// The refusal of a return that would take a holder without its Cash's destination.
 pub(in crate::game) const CHOOSE_DESTINATION: &str =
     "Choose who receives its Cash, or remove it to Available (R 4.5.2).";
@@ -317,9 +319,14 @@ impl Game {
         self.return_own_pieces(SYNDICATE, plain(selection))
     }
 
-    /// What a holder's return states: where the Cash goes and who owns it, or the Cash
-    /// Available, and the warning when no Syndicate Guerrilla stays to receive it.
-    pub(in crate::game) fn holder_return_notes(&self, after: &Game, action: &str) -> Vec<String> {
+    /// What a holder's return does with its Cash, one effect per item (spec #353):
+    /// where the Cash goes and who then owns it, or that it goes back to Available and
+    /// the Cash Available.
+    pub(in crate::game) fn holder_return_items(
+        &self,
+        after: &Game,
+        action: &str,
+    ) -> Vec<ResultItem> {
         let Some(taken) = holder_return(&self.spaces, action) else {
             return vec![];
         };
@@ -327,20 +334,37 @@ impl Game {
             return vec![];
         };
         let name = &self.spaces[taken.space].name;
-        let mut notes = vec![match destination {
-            CashDestination::Available => format!(
-                "{name}: {} goes back to Available. Cash Available {} → {} (R 4.5.2).",
-                cash_words(taken.cash),
-                self.cash_available(),
-                after.cash_available()
-            ),
-            CashDestination::Holder(p) => format!(
-                "{name}: {} goes {}. {} owns it (R 4.5.2).",
+        match destination {
+            CashDestination::Available => vec![
+                ResultItem::new(format!(
+                    "{name}: {} goes back to Available",
+                    cash_words(taken.cash)
+                )),
+                ResultItem::new(format!(
+                    "Cash Available {} → {}",
+                    self.cash_available(),
+                    after.cash_available()
+                )),
+            ],
+            CashDestination::Holder(p) => vec![ResultItem::new(format!(
+                "{name}: {} goes {}, {} owns it",
                 cash_words(taken.cash),
                 p.under(),
                 p.faction.name()
-            ),
-        }];
+            ))],
+        }
+    }
+
+    /// What a holder's return notes besides its items: the rule that moves the Cash,
+    /// and the warning when no Syndicate Guerrilla stays to receive it.
+    pub(in crate::game) fn holder_return_notes(&self, action: &str) -> Vec<String> {
+        let Some(taken) = holder_return(&self.spaces, action) else {
+            return vec![];
+        };
+        if taken.destination.is_none() {
+            return vec![];
+        }
+        let mut notes = vec![CASH_MOVES.to_owned()];
         if destinations(&taken.after).len() > 1 {
             notes.extend(no_syndicate_left(&taken.after));
         }
@@ -509,10 +533,14 @@ mod tests {
         ));
         let preview = troops.preview.as_ref().unwrap();
         assert!(
-            preview.notes.contains(
-                &"Havana: 1 Cash goes under Government's Troops. Government owns it (R 4.5.2)."
-                    .to_owned()
-            ),
+            preview.on_commit.contains(&ResultItem::new(
+                "Havana: 1 Cash goes under Government's Troops, Government owns it"
+            )),
+            "{:?}",
+            preview.on_commit
+        );
+        assert!(
+            preview.notes.contains(&CASH_MOVES.to_owned()),
             "{:?}",
             preview.notes
         );
@@ -532,9 +560,13 @@ mod tests {
             available.cash_destination(),
             Some(CashDestination::Available)
         );
-        assert!(available.preview.as_ref().unwrap().notes.contains(
-            &"Havana: 1 Cash goes back to Available. Cash Available 3 → 4 (R 4.5.2).".to_owned()
-        ));
+        let items = &available.preview.as_ref().unwrap().on_commit;
+        for item in [
+            "Havana: 1 Cash goes back to Available",
+            "Cash Available 3 → 4",
+        ] {
+            assert!(items.contains(&ResultItem::new(item)), "{items:?}");
+        }
 
         // A return without a destination, a wrong seat, a stale revision and an absent
         // receiver change nothing.

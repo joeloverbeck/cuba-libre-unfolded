@@ -218,7 +218,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert_eq!(row["choice"], format!("{at}:construct:las-villas:place"));
     assert_eq!(row["button"], "Pay 5 · Place 1 closed Casino");
     let lines = row["lines"].to_string();
-    assert!(lines.contains("Syndicate Resources 16 → 11."), "{lines}");
+    assert!(lines.contains("Syndicate Resources 16 → 11"), "{lines}");
     assert!(
         lines.contains("a closed Casino counts for neither Control nor Syndicate's open Casinos"),
         "{lines}"
@@ -1382,6 +1382,158 @@ fn assert_one_layer(view: &Value, surface: &str) {
         "{surface} draws its parts on several layers: {entry}"
     );
     assert!(entry["texts"].as_u64().unwrap() > 0, "{entry}");
+}
+
+/// #362, D · Ruled headings in a space popover, at the #349 photographs' position
+/// (played: the Havana tie, The Twelve's return, then Construct). La Habana's chosen
+/// row lists the authority's items under ON COMMIT beside the dashed rule in
+/// Syndicate's colour, above **Pay 5 · Place 1 closed Casino**, with the Control
+/// explanation as a grey italic rule note. The popover matches the frame "A-P8 La
+/// Habana Construct, ON COMMIT (#362)" of `atlas-popover.figcraft` within 2 px.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; a space popover's ON COMMIT list at 4K"]
+fn native_la_habana_s_construct_popover_lists_its_results_on_commit() {
+    const SYNDICATE_RGB: [u8; 3] = [65, 117, 87];
+    let mut app = super::available_forces::unlaunched("popover-on-commit-", "issue-362");
+    reach_syndicate_decision(&app.save);
+    app.launch_size("3840x2160");
+    choose_row(&mut app, "syndicate:construct");
+    let at = app.revision();
+    app.activate("space:la-habana", at);
+    let open = app.settle();
+    let popover = &open["table"]["popover"];
+    assert_eq!(popover["space"], "la-habana", "{popover}");
+
+    // The seat: the authority's items, and each drawn line's kind.
+    let items = [
+        "Syndicate Resources 16 → 11",
+        "La Habana: 1 closed Syndicate Casino placed",
+        "Syndicate Casinos Available 7 → 6",
+        "Syndicate 3 → 3 (margin -14 → -19)",
+    ];
+    let listed = open["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["part"] == "popover-results-label:on-commit")
+        .unwrap_or_else(|| panic!("{}", open["table"]["result_lists"]))
+        .clone();
+    assert_eq!(
+        listed,
+        json!({"part": "popover-results-label:on-commit", "kind": "on-commit-result", "heading": "ON COMMIT", "items": items})
+    );
+    let parts = popover["parts"].as_array().unwrap();
+    let part = |name: &str| {
+        parts
+            .iter()
+            .find(|p| p["part"] == name)
+            .unwrap_or_else(|| panic!("no {name}: {parts:?}"))
+            .clone()
+    };
+    for (n, item) in items.iter().enumerate() {
+        let drawn = part(&format!("popover-result:on-commit:{n}"));
+        assert_eq!(drawn["line_kind"], "on-commit-result");
+        assert_eq!(drawn["text"].as_str().unwrap().replace('\n', " "), *item);
+    }
+    let note = part("popover-note:0");
+    assert_eq!(note["line_kind"], "rule-note");
+    assert_eq!(
+        note["text"],
+        "Control stays as it is: a closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7)."
+    );
+    assert_eq!(part("popover-results-label:on-commit")["text"], "ON COMMIT");
+    // The list, then the note, then the button.
+    let bounds = |name: &str| rect_of(&part(name)["bounds"]);
+    assert!(
+        bounds("popover-results-label:on-commit")[3] <= bounds("popover-result:on-commit:0")[1]
+    );
+    assert!(bounds("popover-result:on-commit:3")[3] <= bounds("popover-note:0")[1]);
+    let last_note = parts
+        .iter()
+        .filter(|p| p["part"].as_str().unwrap().starts_with("popover-note:"))
+        .map(|p| rect_of(&p["bounds"])[3])
+        .fold(0., f64::max);
+    assert!(last_note <= bounds("popover-commit")[1]);
+    let chosen = popover["card"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["chosen"] == true)
+        .unwrap()
+        .clone();
+    assert_eq!(chosen["button"], "Pay 5 · Place 1 closed Casino");
+    app.capture("la-habana-construct-popover");
+    fs::write(
+        app.root.join("la-habana-construct-popover.json"),
+        serde_json::to_vec_pretty(popover).unwrap(),
+    )
+    .unwrap();
+
+    // The frame: each recorded part within 2 px at 3840 × 2160 (the reference
+    // × 1.6875), relative to the card or to the chosen row, on the edges the record
+    // names (`atlas-popover.layout.json`, `construct`).
+    let record: Value =
+        serde_json::from_str(include_str!("../../art/atlas/atlas-popover.layout.json")).unwrap();
+    let s = (3840f64 / 1920.).min(2160. / 1280.);
+    let card = rect_of(&popover["bounds"]);
+    let row = bounds("popover-row-chosen");
+    let mut measured = vec![];
+    for (origin, at) in [("card", card), ("row", row)] {
+        for (group, edges) in [
+            ("parts", &[0, 1, 2, 3][..]),
+            ("stretched", &[0, 1, 2][..]),
+            ("text", &[0, 1][..]),
+            ("column", &[0, 2][..]),
+            ("column_text", &[0][..]),
+        ] {
+            let Some(recorded) = record["construct"][origin][group].as_object() else {
+                continue;
+            };
+            for (name, r) in recorded {
+                let r: Vec<f64> = r
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap() * s)
+                    .collect();
+                let expected = [
+                    at[0] + r[0],
+                    at[1] + r[1],
+                    at[0] + r[0] + r[2],
+                    at[1] + r[1] + r[3],
+                ];
+                let native = if name == "popover-card" {
+                    card
+                } else {
+                    bounds(name)
+                };
+                measured.push(
+                    json!({"part": name, "native": native, "layout": expected, "edges": edges}),
+                );
+                for &edge in edges {
+                    assert!(
+                        (native[edge] - expected[edge]).abs() <= 2.,
+                        "{name} edge {edge}: native {native:?} differs from layout {expected:?} by more than 2 px"
+                    );
+                }
+            }
+        }
+    }
+    assert!(measured.len() > 10, "{measured:?}");
+    // ON COMMIT's rule in Syndicate's colour: one run per dash of a 7-reference-px
+    // period.
+    let rule = bounds("popover-results-rule:on-commit");
+    let dashes = rule_runs(&app, "la-habana-construct-popover", rule, SYNDICATE_RGB);
+    let periods = (rule[3] - rule[1]) / (7. * s);
+    assert!(
+        (dashes as f64 - periods).abs() <= 1.,
+        "{dashes} dashes in {periods} periods"
+    );
+    fs::write(
+        app.root.join("popover-on-commit-bounds.json"),
+        serde_json::to_vec_pretty(&measured).unwrap(),
+    )
+    .unwrap();
 }
 
 #[test]

@@ -125,8 +125,11 @@ fn native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order
     assert_eq!(row["choice"], first_id);
     assert_eq!(row["button"], "Pay 5 · Place 1 closed Casino");
     let lines = row["lines"].to_string();
-    assert!(lines.contains("Syndicate Resources 15 → 10."), "{lines}");
-    assert!(lines.contains("0 → 0 open · 0 → 1 closed"), "{lines}");
+    assert!(lines.contains("Syndicate Resources 15 → 10"), "{lines}");
+    assert!(
+        lines.contains("Camagüey City: 1 closed Syndicate Casino placed"),
+        "{lines}"
+    );
     assert_eq!(inspected["observation"], open["observation"]);
     assert_eq!(app.save_bytes(), saved);
     app.capture("camaguey-payment-preview");
@@ -178,8 +181,11 @@ fn native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order
     let second_action = "construct:havana:place";
     assert_eq!(row["choice"], format!("{first_revision}:{second_action}"));
     let lines = row["lines"].to_string();
-    assert!(lines.contains("Syndicate Resources 10 → 5."), "{lines}");
-    assert!(lines.contains("1 → 1 open · 0 → 1 closed"), "{lines}");
+    assert!(lines.contains("Syndicate Resources 10 → 5"), "{lines}");
+    assert!(
+        lines.contains("Havana: 1 closed Syndicate Casino placed"),
+        "{lines}"
+    );
     assert_eq!(shown["observation"], restarted["observation"]);
     app.capture("havana-payment-preview");
     app.key("Escape");
@@ -353,7 +359,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
         (
             "open",
             "Open 1 closed Casino",
-            "Casinos here · 0 → 1 open · 1 → 0 closed.",
+            "Havana: 1 Syndicate Casino closed → open",
             7,
             3,
             false,
@@ -361,7 +367,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
         (
             "place",
             "Place 1 closed Casino",
-            "Casinos here · 0 → 0 open · 1 → 2 closed.",
+            "Havana: 1 closed Syndicate Casino placed",
             6,
             2,
             true,
@@ -478,10 +484,13 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
         assert_eq!(selected["chosen"], true);
         assert_eq!(selected["button"], format!("Pay 5 · {label}"));
         let text = selected["lines"].to_string();
-        assert!(text.contains("Syndicate Resources 15 → 10."), "{text}");
+        // ON COMMIT items, one effect each (spec #353): the payment, the Casino
+        // opened or placed here, and the Casinos Available when a placement takes one.
+        assert!(text.contains("Syndicate Resources 15 → 10"), "{text}");
         assert!(text.contains(count_line), "{text}");
-        assert!(
-            text.contains(&format!("Casinos in Available Forces: 7 → {available}.")),
+        assert_eq!(
+            text.contains(&format!("Syndicate Casinos Available 7 → {available}")),
+            available != 7,
             "{text}"
         );
         assert_eq!(shown["observation"], initial["observation"]);
@@ -501,11 +510,15 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
                 .unwrap();
             assert_eq!(choice["supported"], true);
             assert_eq!(choice["preview"]["resources"][0]["to"], 10);
+            // The held seat keeps the fact, as the authority's item (spec #353).
             assert!(
-                choice["preview"]["notes"][0]
-                    .as_str()
+                choice["preview"]["on_commit"]
+                    .as_array()
                     .unwrap()
-                    .contains(count_line)
+                    .iter()
+                    .any(|item| item == count_line),
+                "{}",
+                choice["preview"]
             );
             app.offers_nothing();
             app.decide(&player, &action, "applied");
