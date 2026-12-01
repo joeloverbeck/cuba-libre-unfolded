@@ -461,3 +461,54 @@ fn the_roll_saves_the_revision_it_created_and_a_restart_keeps_it() {
     drop(session);
     assert_eq!(Session::open(&path, None).unwrap().observe(), rolled);
 }
+
+/// Spec #353: Kidnap's roll result is an ON COMMIT item before the roll and a DONE
+/// item once rolled. Expected from R 4.3.3 and #8's faces: Government has 6, so the
+/// die takes 1–6, at least 1; seed 3 rolls 4, so Government 6 → 2 and 26July 0 → 4.
+/// Rolling before Santiago's Terror reserves its Resource and Guerrilla (#8's
+/// commitment policy), which opening does not.
+#[test]
+fn the_roll_is_an_on_commit_item_before_and_a_done_item_after() {
+    let mut game = crate::terror_chosen(Game::opening_with_seed(3));
+    let items = |game: &Game, action: &str| -> Vec<String> {
+        let view = game.observe();
+        let id = format!("{}:{action}", view.revision);
+        let choice = view.choices.iter().find(|c| c.id == id).unwrap();
+        let preview = choice.preview.as_ref().unwrap();
+        preview.on_commit.iter().map(|i| i.text.clone()).collect()
+    };
+    // Opening rolls nothing, so it commits no item.
+    assert!(items(&game, "kidnap").is_empty());
+    choose(&mut game, "kidnap");
+    assert_eq!(
+        items(&game, "kidnap:roll"),
+        [
+            "26July takes 1–6 Resources from Government by the die, at least 1",
+            "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
+        ]
+    );
+    let (_, notes) = stakes(&game, "kidnap:roll");
+    let notes = notes.join(" ");
+    assert!(
+        notes.contains("End Terror is refused until it resolves"),
+        "{notes}"
+    );
+    assert!(!notes.contains("stay reserved"), "{notes}");
+    choose(&mut game, "kidnap:roll");
+    let rolled = game.observe().kidnap.unwrap();
+    assert_eq!(
+        rolled.done("Santiago de Cuba").text,
+        "Kidnap in Santiago de Cuba · rolled 4 · Government Resources 6 → 2 · 26July Resources 0 → 4"
+    );
+
+    // After Santiago's Terror the roll owes nothing: only the proceeds, here 1–2 once
+    // Government has given 4 away.
+    let mut late = crate::terror_chosen(Game::opening_with_seed(1));
+    transfer(&mut late, Faction::Government, Faction::M26, 4);
+    choose(&mut late, "terror:santiago");
+    choose(&mut late, "kidnap");
+    assert_eq!(
+        items(&late, "kidnap:roll"),
+        ["26July takes 1–2 Resources from Government by the die, at least 1"]
+    );
+}

@@ -2203,10 +2203,12 @@ mod tests {
             .find(|c| c.action() == "remove:sierra-maestra:base:1")
             .unwrap();
         let (entries, _) = execution::previewed(&view, base.preview.as_ref().unwrap());
+        // An ON COMMIT item since spec #353.
         assert!(
             entries.iter().any(|e| e
-                .text
-                .contains("Sierra Maestra: 1 26July Base returns to Available")),
+                .items
+                .iter()
+                .any(|item| item == "Sierra Maestra: 1 26July Base returns to Available")),
             "{entries:?}"
         );
         assert_eq!(

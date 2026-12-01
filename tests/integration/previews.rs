@@ -483,14 +483,18 @@ fn zero_space_end_terror_warns_and_offers_going_back_only_before_an_effect() {
     let p = preview(&game, "end-terror");
     assert_eq!(p.records, Some(SequenceBox::OperationOnly));
     let notes = p.notes.join(" ");
-    for fact in [
-        "No Terror resolved",
-        "no effect",
-        "no Pass income",
-        "26July becomes Ineligible after this card",
-    ] {
+    for fact in ["No Terror resolved", "no effect", "no Pass income"] {
         assert!(notes.contains(fact), "{fact}: {notes}");
     }
+    // What End Terror commits beyond its computed changes is an item (spec #353).
+    assert_eq!(
+        p.on_commit
+            .iter()
+            .map(|i| i.text.as_str())
+            .collect::<Vec<_>>(),
+        ["26July becomes Ineligible after this card (R 2.3.7)"]
+    );
+    assert!(!notes.contains("Ineligible"), "{notes}");
     assert!(notes.contains("Back to the action choice"), "{notes}");
     assert!(choice(&game, "back-to-choice").supported);
     assert!(p.resources.is_empty() && p.standings.is_empty() && p.terror.is_empty());

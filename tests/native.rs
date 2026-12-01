@@ -989,10 +989,21 @@ fn tag_text(shown: &Value) -> String {
                     .join(" · ")
             })
             .unwrap_or_default();
+        // A result list (spec #353) gives its items, each as the authority words it.
+        let items = entry["items"]
+            .as_array()
+            .map(|i| {
+                i.iter()
+                    .map(|i| i.as_str().unwrap())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
+            .unwrap_or_default();
         words.push(format!(
-            "{}: {}{}",
+            "{}: {}{}{}",
             entry["label"].as_str().unwrap(),
             entry["text"].as_str().unwrap().replace('\n', " "),
+            items,
             chips
         ));
     }
@@ -4011,13 +4022,13 @@ fn native_previews_disabled_targets_and_end_terror() {
     let after = app.observe();
     assert_eq!(after["observation"]["standings"][1]["score"], 8);
     let only = card(&mut app, "end-terror", "end-terror-after-terror");
-    assert!(only.contains("RECORDS: Operation Only"), "{only}");
+    assert!(only.contains("Records Operation Only"), "{only}");
     assert!(!only.contains("No Terror resolved"), "{only}");
     app.choose("kidnap");
     app.roll();
     let special = card(&mut app, "end-terror", "end-terror-after-kidnap");
     assert!(
-        special.contains("RECORDS: Operation with Special Activity"),
+        special.contains("Records Operation with Special Activity"),
         "{special}"
     );
     assert!(
@@ -5550,7 +5561,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
     // action panel.
     let end = app.tag("end-terror", "end-terror-after-kidnap");
     for fact in [
-        "RECORDS: Operation with Special Activity (R 2.3.4)",
+        "Records Operation with Special Activity (R 2.3.4)",
         "EVENT FOR DIRECTORIO",
         "Ineligible after this card",
     ] {
