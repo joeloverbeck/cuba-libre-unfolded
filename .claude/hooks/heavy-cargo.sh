@@ -8,17 +8,18 @@
 # - Single quotes, double quotes (with their escapes) and $'...' are read across
 #   lines. `#` starting a word comments to the end of the line. A backslash escapes
 #   the next character and joins a line to the next.
-# - Arithmetic, `((...))` and `$((...))`, is skipped, and so is `${...}`. A `<<<`
-#   here-string opens nothing. `<<` and `<<-` open a heredoc, with or without spaces
-#   and with a quoted or escaped delimiter; each body is skipped after the line that
-#   opens it.
+# - Arithmetic, `((...))` and `$((...))`, `${...}` and array literals are read only
+#   for the substitutions in them. A `<<<` here-string opens nothing. `<<` and `<<-`
+#   open a heredoc, with or without spaces and with a quoted or escaped delimiter;
+#   each body is skipped after the line that opens it, inside a substitution too.
 # - Commands split at newlines, `;`, `&`, `&&`, `|`, `||`, `|&`, `(` and `)`.
 #   Redirections and their targets are dropped. Only the command word is read, after
 #   quote removal, so a word that only mentions cargo, such as an argument, a commit
 #   message or a heredoc line, is allowed.
 # - Every `$(...)`, backtick and `<(...)`/`>(...)` outside single quotes and heredoc
 #   bodies is read as a command of its own, even in a scripts/heavy command, since
-#   bash runs it first. So is the literal string of a `sh -c` or `bash -c`.
+#   bash runs it first. So is the literal string of a `sh -c`, a `bash -c` or an
+#   `env -S`. In a substitution, the `)` ending a `case` pattern closes nothing.
 # - Before the command word, `!`, `{`, `}`, `if`, `then`, `elif`, `else`, `fi`,
 #   `while`, `until`, `do`, `done` and `esac`, then assignments, are skipped, and so
 #   are these wrappers with their options: env, timeout (and its duration), nice,
@@ -28,19 +29,20 @@
 #   is allowed whole. A `heavy` at another path, such as `/tmp/heavy`, is read
 #   through like a wrapper.
 # - A command whose word is `cargo` or a path ending in `/cargo` is refused, unless it
-#   has no subcommand, asks for help or a version (-V, --version, -h, --help, --list,
-#   --explain), or its subcommand builds nothing: fmt, update, metadata, tree,
-#   version, help, search, locate-project, pkgid, generate-lockfile, fetch,
-#   verify-project, clean or install. Aliases (b, c, r, t) and third-party
-#   subcommands are refused.
+#   has no subcommand, has -V, --version, -h, --help, --list or --explain before any
+#   `--`, or its subcommand is one of these. All but install build nothing: fmt,
+#   update, metadata, tree, version, help, search, locate-project, pkgid,
+#   generate-lockfile, fetch, verify-project and clean. install builds, but
+#   docs/agents/art-tools.md runs it in editor checkouts, which have no
+#   scripts/heavy. Aliases (b, c, r, t) and third-party subcommands are refused.
 # - It fails open: a payload with no command, or that is not JSON, is allowed.
 #
 # Not covered (#388): variables, eval, aliases and functions holding a command
-# (`$CARGO build`); `bash -c "$cmd"`; `find -exec`, `env -S` and other interpreters;
-# wrappers not named above; substitutions inside `${...}`, array literals and
-# unquoted heredoc bodies (the global quoted-heredoc hook refuses those bodies);
-# `case` patterns with a `(`; heredocs opened inside a substitution; and commands
-# other than cargo, such as a bare scripts/check.
+# (`$CARGO build`); `bash -c "$cmd"`; `find -exec` and other interpreters; wrappers
+# and keywords not named above, such as `coproc`; a `$((` that bash would read as a
+# command substitution; substitutions in unquoted heredoc bodies (the global
+# quoted-heredoc hook refuses those bodies); and commands other than cargo, such as
+# a bare scripts/check.
 #
 # The cases are .claude/hooks/heavy-cargo-cases.sh, which scripts/check runs.
 cmd=$(jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
@@ -52,34 +54,75 @@ function flush() { if (inw) addtok("W", cur); cur = ""; inw = 0; quoted = 0 }
 # Each *end function returns the index of the last character of its construct, or
 # length + 1 when it is unclosed.
 function sqend(s, i,   j) { j = index(substr(s, i), SQ); return j ? i + j - 1 : length(s) + 1 }
-function dqend(s, i,   n, c) {
+# The end of a double-quoted or backtick string whose quote q opened before i.
+function qend(s, i, q,   n, c) {
   for (n = length(s); i <= n; i++) {
     c = substr(s, i, 1)
     if (c == "\\") i++
-    else if (c == "\"") return i
+    else if (c == q) return i
   }
   return n + 1
 }
-function bqend(s, i,   n, c) {
+# The end of arithmetic from inside its opening `((`.
+function arithend(s, i,   n, c, d) {
+  d = 2
   for (n = length(s); i <= n; i++) {
     c = substr(s, i, 1)
     if (c == "\\") i++
-    else if (c == BQ) return i
+    else if (c == "(") d++
+    else if (c == ")" && --d == 0) return i
   }
   return n + 1
+}
+# Whether the reserved word w starts a word at i.
+function wordat(s, i, w,   after) {
+  after = substr(s, i + length(w), 1)
+  return substr(s, i, length(w)) == w && (i == 1 || index(" \t\n;&|(", substr(s, i - 1, 1))) &&
+    (after == "" || index(" \t\n;&|()", after))
 }
 # From inside an opening `(` or `{` at depth d, to the closer that returns to 0.
-function closer(s, i, d, open, shut,   n, c) {
+# Quotes, comments, arithmetic, heredoc bodies and the `)` ending a `case` pattern
+# close nothing.
+function closer(s, i, d, open, shut,   n, c, k, nh, cases) {
+  nh = cases = 0
   for (n = length(s); i <= n; i++) {
     c = substr(s, i, 1)
     if (c == "\\") i++
     else if (c == SQ) i = sqend(s, i + 1)
-    else if (c == "\"") i = dqend(s, i + 1)
-    else if (c == BQ) i = bqend(s, i + 1)
+    else if (c == "\"" || c == BQ) i = qend(s, i + 1, c)
+    else if (c == "#" && (i == 1 || index(" \t\n;&|(", substr(s, i - 1, 1)))) {
+      while (i < n && substr(s, i + 1, 1) != "\n") i++
+    } else if (c == "$" && substr(s, i + 1, 2) == "((") i = arithend(s, i + 3)
+    else if (c == "<" && substr(s, i, 3) == "<<<") i += 2
+    else if (c == "<" && substr(s, i + 1, 1) == "<") {
+      i += 2; k = (substr(s, i, 1) == "-")
+      if (k) i++
+      while (substr(s, i, 1) == " " || substr(s, i, 1) == "\t") i++
+      i = hdword(s, i) - 1; cdelim[++nh] = hdw; cdash[nh] = k
+    } else if (c == "\n" && nh) {
+      for (k = 1; k <= nh; k++) i = skipbody(s, i + 1, cdelim[k], cdash[k]) - 1
+      nh = 0
+    } else if (open == "(" && wordat(s, i, "case")) { casedepth[++cases] = d; i += 3 }
+    else if (cases && wordat(s, i, "esac")) { cases--; i += 3 }
+    else if (c == ")" && cases && d == casedepth[cases]) continue
     else if (c == open) d++
     else if (c == shut && --d == 0) return i
   }
   return n + 1
+}
+# Queues each command substitution in t, which arithmetic, `${...}` or an array
+# literal holds.
+function subs(t,   n, i, c, e) {
+  n = length(t)
+  for (i = 1; i <= n; i++) {
+    c = substr(t, i, 1)
+    if (c == "\\") i++
+    else if (c == SQ) i = sqend(t, i + 1)
+    else if (c == BQ) { e = qend(t, i + 1, BQ); push(unbq(substr(t, i + 1, e - i - 1))); i = e }
+    else if (c == "$" && substr(t, i + 1, 1) == "(" && substr(t, i + 2, 1) != "(") {
+      e = closer(t, i + 2, 1, "(", ")"); push(substr(t, i + 2, e - i - 2)); i = e
+    }
+  }
 }
 # A backtick body, with the escapes bash removes from it.
 function unbq(t,   out, i, c, d) {
@@ -94,13 +137,13 @@ function unbq(t,   out, i, c, d) {
 # and returns the index after it.
 function expand(s, i, indq,   c2, e, n, c) {
   if (substr(s, i, 1) == BQ) {
-    e = bqend(s, i + 1); push(unbq(substr(s, i + 1, e - i - 1)))
+    e = qend(s, i + 1, BQ); push(unbq(substr(s, i + 1, e - i - 1)))
     cur = cur substr(s, i, e - i + 1); return e + 1
   }
   c2 = substr(s, i + 1, 1)
-  if (c2 == "(" && substr(s, i + 2, 1) == "(") e = closer(s, i + 3, 2, "(", ")")
+  if (c2 == "(" && substr(s, i + 2, 1) == "(") { e = arithend(s, i + 3); subs(substr(s, i + 3, e - i - 3)) }
   else if (c2 == "(") { e = closer(s, i + 2, 1, "(", ")"); push(substr(s, i + 2, e - i - 2)) }
-  else if (c2 == "{") e = closer(s, i + 2, 1, "{", "}")
+  else if (c2 == "{") { e = closer(s, i + 2, 1, "{", "}"); subs(substr(s, i + 2, e - i - 2)) }
   else if (!indq && c2 == "\"") { quoted = 1; return dq(s, i + 2) }
   else if (!indq && c2 == SQ) {
     quoted = 1; n = length(s)
@@ -137,7 +180,7 @@ function hdword(s, i,   n, c, e) {
     if (index(" \t\n;&|<>()", c)) break
     if (c == "\\") { hdw = hdw substr(s, i + 1, 1); i += 2 }
     else if (c == SQ) { e = sqend(s, i + 1); hdw = hdw substr(s, i + 1, e - i - 1); i = e + 1 }
-    else if (c == "\"") { e = dqend(s, i + 1); hdw = hdw substr(s, i + 1, e - i - 1); i = e + 1 }
+    else if (c == "\"") { e = qend(s, i + 1, "\""); hdw = hdw substr(s, i + 1, e - i - 1); i = e + 1 }
     else { hdw = hdw c; i++ }
   }
   return i
@@ -189,37 +232,43 @@ function lex(s,   n, i, c, d, e, nh, k) {
       flush(); addtok("S", c); i++
       if (d == c || d == "&") i++
     } else if (c == "(" && inw && cur ~ /=$/) {
-      e = closer(s, i + 1, 1, "(", ")"); cur = cur substr(s, i, e - i + 1); i = e + 1
+      e = closer(s, i + 1, 1, "(", ")"); subs(substr(s, i + 1, e - i - 1))
+      cur = cur substr(s, i, e - i + 1); i = e + 1
     } else if (c == "(" && !inw && d == "(") {
-      e = closer(s, i + 2, 2, "(", ")"); cur = substr(s, i, e - i + 1); inw = 1; i = e + 1
+      e = arithend(s, i + 2); subs(substr(s, i + 2, e - i - 2))
+      cur = substr(s, i, e - i + 1); inw = 1; i = e + 1
     } else if (c == "(" || c == ")") { flush(); addtok("S", c); i++ }
     else { cur = cur c; inw = 1; i++ }
   }
   flush()
 }
-function wrapper(base, p, m,   w) {
+# Skips the options of a wrapper, and what it takes before its command; returns the
+# index of its command word.
+function wrapper(base, p, m,   w, v) {
   for (; p <= m; p++) {
     w = words[p]
     if (w == "--") { p++; break }
     if (w !~ /^-./) break
     if (base == "command" && w ~ /[vV]/) return m + 1
-    if (index(valued[base], " " w " ")) p++
+    if (base == "env" && w ~ /^(-S|--split-string)/) {
+      v = w; sub(/^(-S|--split-string=?)/, "", v); push(v == "" ? words[p + 1] : v)
+    }
+    if (index(wrapper_options[base], " " w " ")) p++
   }
   if (base == "timeout") p++
   if (base == "env" || base == "sudo") while (p <= m && words[p] ~ ASSIGN) p++
   return p
 }
-function cargo(p, m,   w, name) {
-  if (p <= m && words[p] ~ /^\+/) p++
-  for (; p <= m && words[p] ~ /^-/; p++) {
-    w = words[p]; sub(/=.*/, "", w)
+# The refused `cargo <subcommand>` of a cargo command, or "" when it builds nothing.
+function cargo(p, m,   k, w) {
+  for (k = p; k <= m && words[k] != "--"; k++) {
+    w = words[k]; sub(/=.*/, "", w)
     if (w in info) return ""
-    if (w == words[p] && (w in cvalued)) p++
   }
+  if (p <= m && words[p] ~ /^\+/) p++
+  for (; p <= m && words[p] ~ /^-/; p++) if (words[p] in cvalued) p++
   if (p > m || words[p] in exempt) return ""
-  name = words[p]
-  for (p++; p <= m && words[p] != "--"; p++) if (words[p] == "-h" || words[p] == "--help") return ""
-  return "cargo " name
+  return "cargo " words[p]
 }
 function shell(p, m,   w, c) {
   for (c = 0; p <= m; p++) {
@@ -239,7 +288,7 @@ function command(m,   p, w, base) {
     if (w ~ /(^|\/)scripts\/(heavy|detached)$/) return ""
     if (base == "cargo") return cargo(p + 1, m)
     if (base == "sh" || base == "bash") return shell(p + 1, m)
-    if (!(base in valued)) return ""
+    if (!(base in wrapper_options)) return ""
     p = wrapper(base, p + 1, m)
   }
   return ""
@@ -263,19 +312,19 @@ BEGIN {
   set(info, "-V --version -h --help --list --explain")
   set(keyword, "! { } if then elif else fi while until do done esac")
   # Each wrapper, with its options that take the next word as their value.
-  valued["env"] = " -u --unset -C --chdir -S --split-string "
-  valued["timeout"] = " -s --signal -k --kill-after "
-  valued["nice"] = " -n --adjustment "
-  valued["stdbuf"] = " -i -o -e --input --output --error "
-  valued["time"] = " -f --format -o --output "
-  valued["command"] = " "
-  valued["exec"] = " -a "
-  valued["sudo"] = " -u --user -g --group -C --close-from -D --chdir -h --host -p --prompt -r --role -t --type -U --other-user -T --command-timeout "
-  valued["xargs"] = " -a --arg-file -d --delimiter -E -I -L --max-lines -n --max-args -P --max-procs -s --max-chars --process-slot-var "
-  valued["systemd-run"] = " -p --property -E --setenv -u --unit -H --host -M --machine --description --slice --uid --gid --nice --working-directory --service-type "
-  valued["nohup"] = " "
+  wrapper_options["env"] = " -u --unset -C --chdir -S --split-string "
+  wrapper_options["timeout"] = " -s --signal -k --kill-after "
+  wrapper_options["nice"] = " -n --adjustment "
+  wrapper_options["stdbuf"] = " -i -o -e --input --output --error "
+  wrapper_options["time"] = " -f --format -o --output "
+  wrapper_options["command"] = " "
+  wrapper_options["exec"] = " -a "
+  wrapper_options["sudo"] = " -u --user -g --group -C --close-from -D --chdir -h --host -p --prompt -r --role -t --type -U --other-user -T --command-timeout "
+  wrapper_options["xargs"] = " -a --arg-file -d --delimiter -E -I -L --max-lines -n --max-args -P --max-procs -s --max-chars --process-slot-var "
+  wrapper_options["systemd-run"] = " -p --property -E --setenv -u --unit -H --host -M --machine --description --slice --uid --gid --nice --working-directory --service-type "
+  wrapper_options["nohup"] = " "
   # A heavy at any other path than scripts/heavy is read through, not trusted.
-  valued["heavy"] = " "
+  wrapper_options["heavy"] = " "
 }
 { src = (NR == 1) ? $0 : src "\n" $0 }
 END {
