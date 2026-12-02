@@ -946,6 +946,25 @@ pub struct Git<'a> {
     pub revision: &'a str,
 }
 
+impl Git<'_> {
+    fn git(&self) -> std::process::Command {
+        let mut command = std::process::Command::new("git");
+        command.arg("-C").arg(self.root);
+        command
+    }
+
+    /// Whether the base revision has the path.
+    fn in_base(&self, path: &str) -> Result<bool> {
+        let object = format!("{}:{path}", self.revision);
+        Ok(self
+            .git()
+            .args(["cat-file", "-e", &object])
+            .status()
+            .context("running git cat-file")?
+            .success())
+    }
+}
+
 impl Sources for Git<'_> {
     fn current(&self, path: &str) -> Result<Option<String>> {
         match std::fs::read_to_string(self.root.join(path)) {
@@ -956,19 +975,12 @@ impl Sources for Git<'_> {
     }
 
     fn base(&self, path: &str) -> Result<Option<String>> {
-        let object = format!("{}:{path}", self.revision);
-        let exists = std::process::Command::new("git")
-            .arg("-C")
-            .arg(self.root)
-            .args(["cat-file", "-e", &object])
-            .status()
-            .context("running git cat-file")?;
-        if !exists.success() {
+        if !self.in_base(path)? {
             return Ok(None);
         }
-        let output = std::process::Command::new("git")
-            .arg("-C")
-            .arg(self.root)
+        let object = format!("{}:{path}", self.revision);
+        let output = self
+            .git()
             .args(["show", &object])
             .output()
             .context("running git show")?;
@@ -1001,21 +1013,12 @@ impl Sources for Git<'_> {
     }
 
     fn differs(&self, path: &str) -> Result<bool> {
-        let git = || {
-            let mut command = std::process::Command::new("git");
-            command.arg("-C").arg(self.root);
-            command
-        };
-        let object = format!("{}:{path}", self.revision);
-        let tracked = git()
-            .args(["cat-file", "-e", &object])
-            .status()
-            .context("running git cat-file")?;
-        if !tracked.success() {
+        if !self.in_base(path)? {
             // `git diff` does not see a file the base lacks, such as an untracked one.
             return self.present(path);
         }
-        let status = git()
+        let status = self
+            .git()
             .args(["diff", "--quiet", "--no-renames", self.revision, "--", path])
             .status()
             .context("running git diff")?;
@@ -1073,8 +1076,8 @@ pub fn render(report: &Report, since: &str) -> String {
     if !report.other.is_empty() {
         out.push_str(
             "changed outside the native tests; regressions these reach are not listed, so also \
-             run the wider focused selectors; the verdict below says whether delivery needs the \
-             complete suite:\n",
+             run the wider focused selectors; for delivery, see the native-changing verdict \
+             below:\n",
         );
         for path in &report.other {
             out.push_str(&format!("  {path}\n"));

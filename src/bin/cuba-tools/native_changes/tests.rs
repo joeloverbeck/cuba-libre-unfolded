@@ -606,11 +606,11 @@ fn a_predicate_moved_out_of_a_test_module_into_game_code_is_native_changing() {
 const APP_BINARY: &str = r#"
     mod view;
     const LAYOUT: &str = include_str!("../../art/atlas/main.layout.json");
-    const FONT: &[u8] = include_bytes!(concat!("../../art/atlas/", "Lato.ttf"));
     fn main() {}
 "#;
 const VIEW: &str = "pub fn show() -> u8 { 5 }";
-const TOOLS: &str = "#[path = \"cuba-tools/report.rs\"]\nmod report;\nfn main() {}";
+const TOOLS: &str = "#[path = \"cuba-tools/native_changes.rs\"]\nmod native_changes;\n\
+                     fn seat() -> u32 { 180 }\nfn main() {}";
 const INTEGRATION: &str = "mod flow;";
 
 /// Every crate tree the verdict knows, unchanged.
@@ -619,7 +619,7 @@ fn crates() -> Memory {
         .both("src/bin/cuba-libre.rs", APP_BINARY)
         .both("src/bin/view.rs", VIEW)
         .both("src/bin/cuba-tools.rs", TOOLS)
-        .both("src/bin/cuba-tools/report.rs", "pub fn report() {}")
+        .both("src/bin/cuba-tools/native_changes.rs", "pub fn report() {}")
         .both("tests/integration/main.rs", INTEGRATION)
         .both("tests/integration/flow.rs", "#[test]\nfn flows() {}")
         .both("art/atlas/main.layout.json", "{}")
@@ -789,13 +789,16 @@ fn a_file_game_code_includes_by_a_literal_path_is_native_changing() {
     assert_eq!(kind, Kind::NativeChanging);
     assert_eq!(
         native,
-        ["art/atlas/main.layout.json: included by game code in src/bin/cuba-libre.rs"]
+        [
+            "art/atlas/main.layout.json: included by src/bin/cuba-libre.rs, which the app or the \
+          native harness builds"
+        ]
     );
 }
 
 #[test]
 fn unclassified_paths_cannot_be_told_and_are_never_not_native_changing() {
-    // An Atlas file no include names, one a non-literal include reads, the manifest and a script.
+    // Atlas files no include names, the manifest and a script.
     let changed = [
         "Cargo.toml",
         "art/atlas/Lato.ttf",
@@ -809,8 +812,8 @@ fn unclassified_paths_cannot_be_told_and_are_never_not_native_changing() {
     let (kind, native, unclassified) = verdict(&sources, &changed);
     assert_eq!(kind, Kind::CannotTell);
     assert!(native.is_empty(), "{native:?}");
-    let reason = "neither a module of a crate this tool knows nor a file game code includes by \
-                  a literal path";
+    let reason = "neither a module of a crate this tool knows nor a file that game or harness \
+                  code includes by a literal path";
     assert_eq!(
         unclassified,
         changed.map(|path| format!("{path}: {reason}"))
@@ -829,17 +832,20 @@ fn a_deleted_path_cannot_be_told() {
 }
 
 #[test]
-fn changes_in_the_tools_and_integration_crates_are_not_native_changing() {
+fn changes_in_this_tool_and_the_integration_crate_are_not_native_changing() {
     let sources = crates()
         .now(
-            "src/bin/cuba-tools/report.rs",
+            "src/bin/cuba-tools/native_changes.rs",
             "pub fn report() { todo!() }",
         )
         .now(
             "tests/integration/flow.rs",
             "#[test]\nfn flows() { assert!(true) }",
         );
-    let changed = ["src/bin/cuba-tools/report.rs", "tests/integration/flow.rs"];
+    let changed = [
+        "src/bin/cuba-tools/native_changes.rs",
+        "tests/integration/flow.rs",
+    ];
     let (kind, native, unclassified) = verdict(&sources, &changed);
     assert_eq!(
         (kind, native, unclassified),
@@ -908,8 +914,107 @@ fn an_included_file_outside_the_suite_inputs_is_native_changing() {
     assert_eq!(
         native,
         [
-            "docs/guide.md: included by game code in src/table.rs, though the suite inputs leave \
-          it out"
+            "docs/guide.md: included by src/table.rs, which the app or the native harness \
+             builds, though the suite inputs leave it out"
         ]
+    );
+}
+
+#[test]
+fn a_file_the_harness_includes_is_native_changing() {
+    let harness =
+        format!("{HARNESS}\n    const PROBE: &str = include_str!(\"../art/probe.json\");");
+    let sources = crates()
+        .both(APP_ROOT, &harness)
+        .now("art/probe.json", "{\"x\": 1}")
+        .was("art/probe.json", "{}");
+    let (kind, native, _) = verdict(&sources, &["art/probe.json"]);
+    assert_eq!(kind, Kind::NativeChanging);
+    assert_eq!(
+        native,
+        ["art/probe.json: included by tests/native.rs, which the app or the native harness builds"]
+    );
+}
+
+#[test]
+fn includes_in_attributes_count() {
+    // An inner doc attribute and a `mod` item's attribute.
+    let view = format!("#![doc = include_str!(\"../../art/view.md\")]\n{VIEW}");
+    let lib =
+        "pub mod table;\npub mod rules;\n#[doc = include_str!(\"../art/rules.md\")]\nmod notes {}";
+    let sources = crates()
+        .both("src/bin/view.rs", &view)
+        .both("src/lib.rs", lib)
+        .both("art/view.md", "a")
+        .both("art/rules.md", "b");
+    let (kind, native, _) = verdict(&sources, &["art/rules.md", "art/view.md"]);
+    assert_eq!(kind, Kind::NativeChanging);
+    assert_eq!(
+        native,
+        [
+            "art/rules.md: included by src/lib.rs, which the app or the native harness builds",
+            "art/view.md: included by src/bin/view.rs, which the app or the native harness builds"
+        ]
+    );
+}
+
+#[test]
+fn a_non_literal_include_cannot_be_told() {
+    let view = format!(
+        "{VIEW}\nconst FONT: &[u8] = include_bytes!(concat!(\"../../art/\", \"Lato.ttf\"));"
+    );
+    let sources = crates().both("src/bin/view.rs", &view);
+    let (kind, native, unclassified) = verdict(&sources, &[]);
+    assert_eq!(kind, Kind::CannotTell);
+    assert!(native.is_empty(), "{native:?}");
+    assert_eq!(
+        unclassified,
+        [
+            "src/bin/view.rs includes a file by a path that is not a literal, so whether that file \
+          changed is not known"
+        ]
+    );
+}
+
+#[test]
+fn removing_one_of_two_cfg_variants_with_one_name_is_native_changing() {
+    let before = "#[cfg(feature = \"a\")]\npub fn show() -> u8 { 5 }\n\
+                  #[cfg(not(feature = \"a\"))]\npub fn show() -> u8 { 6 }";
+    let after = "#[cfg(not(feature = \"a\"))]\npub fn show() -> u8 { 6 }";
+    let sources = crates()
+        .now("src/bin/view.rs", after)
+        .was("src/bin/view.rs", before);
+    let (kind, native, _) = verdict(&sources, &["src/bin/view.rs"]);
+    assert_eq!(kind, Kind::NativeChanging);
+    assert_eq!(
+        native,
+        ["changed `show` in module `view` (src/bin/view.rs)"]
+    );
+}
+
+#[test]
+fn a_rust_file_in_no_known_crate_cannot_be_told() {
+    // Such as a new binary: no root this tool walks declares it.
+    let sources = crates().now("src/bin/cuba-new.rs", "fn main() {}");
+    let (kind, _, unclassified) = verdict(&sources, &["src/bin/cuba-new.rs"]);
+    assert_eq!(kind, Kind::CannotTell);
+    assert_eq!(
+        unclassified,
+        [
+            "src/bin/cuba-new.rs: neither a module of a crate this tool knows nor a file that game \
+          or harness code includes by a literal path"
+        ]
+    );
+}
+
+#[test]
+fn a_change_to_the_seat_command_the_harness_runs_is_native_changing() {
+    let after = TOOLS.replace("fn seat() -> u32 { 180 }", "fn seat() -> u32 { 240 }");
+    let sources = crates().now("src/bin/cuba-tools.rs", &after);
+    let (kind, native, _) = verdict(&sources, &["src/bin/cuba-tools.rs"]);
+    assert_eq!(kind, Kind::NativeChanging);
+    assert_eq!(
+        native,
+        ["changed `seat` in the crate root (src/bin/cuba-tools.rs)"]
     );
 }

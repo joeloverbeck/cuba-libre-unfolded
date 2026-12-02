@@ -10,23 +10,27 @@
 //! that does arrive is classified:
 //!
 //! - in the module tree of `tests/native.rs` (the harness): native-changing;
-//! - in the module tree of the library or of an app binary (`cuba-libre`, and `cuba-player`,
-//!   which the harness runs): native-changing when an item outside `#[cfg(test)]` code is new,
+//! - in the module tree of the library or of a binary counted as game code (`cuba-libre`;
+//!   `cuba-player`, which the harness runs; and `cuba-tools`, whose `seat` and `seat-wait`
+//!   commands it runs): native-changing when an item outside `#[cfg(test)]` code is new,
 //!   changed or removed, or anything outside named items changed. Only an exact `#[cfg(test)]`
 //!   marks test code, on an item, an `impl` item or a module (whose whole tree is then test
-//!   code); `cfg(any(test, …))` does not. Items are compared by their tokens, so comments and
-//!   layout do not count, but a `#[cfg(test)]` statement inside a game function does;
-//! - only in `#[cfg(test)]` modules of those trees, or in the tree of `cuba-tools` or of the
+//!   code); `cfg(any(test, …))` does not. Items are compared by their tokens, so plain comments
+//!   and layout do not count, but doc comments (`///`, `//!`) and a `#[cfg(test)]` statement
+//!   inside a game function do;
+//! - only in `#[cfg(test)]` modules of those trees, in the `native_changes` module of
+//!   `cuba-tools` (this tool, which only the `native-changes` command uses) or in the
 //!   integration tests: not native-changing;
-//! - named by a literal `include_str!`, `include_bytes!` or `include!` path in game code of
-//!   those trees: native-changing;
-//! - anything else, a deleted path included: what this cannot tell. An include whose path is
-//!   not a literal therefore leaves the file it reads under "cannot tell".
+//! - named by a literal `include_str!`, `include_bytes!` or `include!` path in game code or in
+//!   the harness, attributes included: native-changing;
+//! - anything else, a deleted path included: what this cannot tell. A file that game or
+//!   harness code includes by a path that is not a literal is also reported under "cannot
+//!   tell", since neither its name nor whether it changed is known.
 //!
 //! Every module of the library counts, whether or not the app calls it: the app builds the
 //! whole library.
 use super::{
-    APP_ROOT, LIBRARY_ROOT, ModuleAt, Owner, Sources, Walk, collect, describe, inline_items,
+    APP_ROOT, Items, LIBRARY_ROOT, ModuleAt, Owner, Sources, Walk, collect, describe, inline_items,
     is_cfg_test, normalize,
 };
 use anyhow::Result;
@@ -35,11 +39,21 @@ use quote::ToTokens;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
-/// The crate roots the game app builds besides the library: the app and the player client the
-/// native harness runs.
-pub const APP_BINARIES: [&str; 2] = ["src/bin/cuba-libre.rs", "src/bin/cuba-player.rs"];
+/// The binaries counted as game code: the app, the player client the native harness runs, and
+/// `cuba-tools`, whose `seat` and `seat-wait` commands it runs.
+const APP_BINARIES: [&str; 3] = [
+    "src/bin/cuba-libre.rs",
+    "src/bin/cuba-player.rs",
+    TOOLS_ROOT,
+];
+const TOOLS_ROOT: &str = "src/bin/cuba-tools.rs";
+/// The module of `cuba-tools` that only its `native-changes` command uses, which the harness
+/// never runs: not native-changing (the owner's ruling of 2026-12-02 on #384, after #366).
+const TOOLS_OWN_MODULE: &str = "native_changes";
+/// How the verdict names the code an included file belongs to.
+const BUILT: &str = "the app or the native harness builds";
 /// The crate roots that neither the app nor the native harness builds.
-pub const OTHER_ROOTS: [&str; 2] = ["src/bin/cuba-tools.rs", "tests/integration/main.rs"];
+const OTHER_ROOTS: [&str; 1] = ["tests/integration/main.rs"];
 
 /// The verdict and what it rests on.
 #[derive(Debug, Default)]
@@ -92,8 +106,10 @@ struct Trees<'a> {
     game: Vec<ModuleAt>,
     /// Game files whose current text does not parse.
     unparsed: BTreeSet<String>,
-    /// Each file game code includes by a literal path, with a file that includes it.
+    /// Each file game or harness code includes by a literal path, with a file that includes it.
     included: BTreeMap<String, String>,
+    /// Game and harness files that include a file by a path that is not a literal.
+    opaque: BTreeSet<String>,
     /// Each module visited, with the highest class it was visited in.
     visited: HashMap<(String, Vec<String>), Class>,
 }
@@ -118,13 +134,34 @@ impl Trees<'_> {
             }
             return Ok(());
         };
-        if class == Class::Game {
-            self.game.push(at.clone());
-            let mut found = Vec::new();
-            for item in strip(&items) {
-                if !matches!(item, syn::Item::Mod(_)) {
-                    includes(item.to_token_stream(), &mut found);
-                }
+        if matches!(class, Class::Game | Class::Harness) {
+            if class == Class::Game {
+                self.game.push(at.clone());
+            }
+            // Game code without its `#[cfg(test)]` parts; all of the harness. A `mod` item's
+            // own attributes belong here, its content to the child module.
+            let kept = if class == Class::Game {
+                strip(&items)
+            } else {
+                items.clone()
+            };
+            let mut streams: Vec<TokenStream> = kept
+                .iter()
+                .map(|item| match item {
+                    syn::Item::Mod(m) => m.attrs.iter().map(ToTokens::to_token_stream).collect(),
+                    other => other.to_token_stream(),
+                })
+                .collect();
+            if at.inline.is_empty() {
+                let attrs = &self.walk.parsed[&at.file].attrs;
+                streams.extend(attrs.iter().map(ToTokens::to_token_stream));
+            }
+            let (mut found, mut opaque) = (Vec::new(), false);
+            for stream in streams {
+                includes(stream, &mut found, &mut opaque);
+            }
+            if opaque {
+                self.opaque.insert(at.file.clone());
             }
             let directory = Path::new(&at.file).parent().unwrap_or(Path::new(""));
             for path in found {
@@ -137,8 +174,15 @@ impl Trees<'_> {
             let syn::Item::Mod(declared) = item else {
                 continue;
             };
-            let child_class = if class == Class::Game && is_cfg_test(&declared.attrs) {
+            let child_class = if class != Class::Game {
+                class
+            } else if is_cfg_test(&declared.attrs) {
                 Class::Test
+            } else if at.file == TOOLS_ROOT
+                && at.inline.is_empty()
+                && declared.ident == TOOLS_OWN_MODULE
+            {
+                Class::Other
             } else {
                 class
             };
@@ -165,23 +209,24 @@ impl Trees<'_> {
         } else {
             format!("module `{}` ({})", at.display(), at.file)
         };
-        let before: HashMap<(&Option<Owner>, &str), &str> = was
-            .symbols
-            .iter()
-            .map(|s| ((&s.owner, s.name.as_str()), s.tokens.as_str()))
-            .collect();
-        let mut current = HashSet::new();
+        // Items are grouped by owner and name: `cfg` variants can share both.
+        let (before, after) = (by_key(&was), by_key(&now));
+        let mut reported = HashSet::new();
         for s in &now.symbols {
-            current.insert((&s.owner, s.name.as_str()));
-            let change = match before.get(&(&s.owner, s.name.as_str())) {
+            let key = (&s.owner, s.name.as_str());
+            if !reported.insert(key) {
+                continue;
+            }
+            let change = match before.get(&key) {
                 None => "new",
-                Some(tokens) if *tokens != s.tokens => "changed",
+                Some(tokens) if *tokens != after[&key] => "changed",
                 Some(_) => continue,
             };
             out.push(format!("{change} {} in {place}", describe(s)));
         }
         for s in &was.symbols {
-            if !current.contains(&(&s.owner, s.name.as_str())) {
+            let key = (&s.owner, s.name.as_str());
+            if !after.contains_key(&key) && reported.insert(key) {
                 out.push(format!("removed {} in {place}", describe(s)));
             }
         }
@@ -214,6 +259,7 @@ pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict>
         game: Vec::new(),
         unparsed: BTreeSet::new(),
         included: BTreeMap::new(),
+        opaque: BTreeSet::new(),
         visited: HashMap::new(),
     };
     let roots = [(APP_ROOT, Class::Harness), (LIBRARY_ROOT, Class::Game)]
@@ -228,7 +274,7 @@ pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict>
         if let Some(by) = trees.included.get(path) {
             verdict
                 .native
-                .push(format!("{path}: included by game code in {by}"));
+                .push(format!("{path}: included by {by}, which {BUILT}"));
             continue;
         }
         match trees.class.get(path) {
@@ -253,8 +299,8 @@ pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict>
                 "{path}: deleted, so what built or read it is not known"
             )),
             None => verdict.unclassified.push(format!(
-                "{path}: neither a module of a crate this tool knows nor a file game code \
-                 includes by a literal path"
+                "{path}: neither a module of a crate this tool knows nor a file that game or \
+                 harness code includes by a literal path"
             )),
         }
     }
@@ -263,9 +309,16 @@ pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict>
     for (path, by) in &trees.included {
         if !changed.contains(path.as_str()) && sources.differs(path)? {
             verdict.native.push(format!(
-                "{path}: included by game code in {by}, though the suite inputs leave it out"
+                "{path}: included by {by}, which {BUILT}, though the suite inputs leave it out"
             ));
         }
+    }
+    // Which file a non-literal include reads is not known, nor whether it changed.
+    for file in &trees.opaque {
+        verdict.unclassified.push(format!(
+            "{file} includes a file by a path that is not a literal, so whether that file \
+             changed is not known"
+        ));
     }
     Ok(verdict)
 }
@@ -316,7 +369,8 @@ fn item_attributes(item: &syn::Item) -> &[syn::Attribute] {
 }
 
 /// The literal paths of `include_str!`, `include_bytes!` and `include!` calls in the tokens.
-fn includes(tokens: TokenStream, found: &mut Vec<String>) {
+/// `opaque` is set when such a call's path is not one string literal.
+fn includes(tokens: TokenStream, found: &mut Vec<String>, opaque: &mut bool) {
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     for (i, tree) in trees.iter().enumerate() {
         match tree {
@@ -329,12 +383,14 @@ fn includes(tokens: TokenStream, found: &mut Vec<String>) {
                 if let (Some(TokenTree::Punct(bang)), Some(TokenTree::Group(arguments))) =
                     (trees.get(i + 1), trees.get(i + 2))
                     && bang.as_char() == '!'
-                    && let Some(path) = literal_path(arguments.stream())
                 {
-                    found.push(path);
+                    match literal_path(arguments.stream()) {
+                        Some(path) => found.push(path),
+                        None => *opaque = true,
+                    }
                 }
             }
-            TokenTree::Group(g) => includes(g.stream(), found),
+            TokenTree::Group(g) => includes(g.stream(), found, opaque),
             _ => {}
         }
     }
@@ -354,4 +410,18 @@ fn literal_path(arguments: TokenStream) -> Option<String> {
     syn::parse_str::<syn::LitStr>(&literal.to_string())
         .ok()
         .map(|s| s.value())
+}
+
+/// Each owner and name's item tokens, sorted.
+fn by_key(items: &Items) -> HashMap<(&Option<Owner>, &str), Vec<&str>> {
+    let mut out: HashMap<(&Option<Owner>, &str), Vec<&str>> = HashMap::new();
+    for s in &items.symbols {
+        out.entry((&s.owner, s.name.as_str()))
+            .or_default()
+            .push(&s.tokens);
+    }
+    for tokens in out.values_mut() {
+        tokens.sort_unstable();
+    }
+    out
 }
