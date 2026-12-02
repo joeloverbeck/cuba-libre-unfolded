@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run a long command as a user service that outlives the launching shell, and wait for it.
 # docs/agents/parallel-work.md ("Detached local checks") and docs/agents/issue-tracker.md
-# ("Merge") say when to use each form.
+# ("Draft PR during final verification") say when to use each form.
 #
 #   scripts/detached [--setenv=NAME=VALUE]... COMMAND [ARG]...
 #       runs `scripts/heavy COMMAND ARG...` from this clean checkout; the run ends with
@@ -13,8 +13,8 @@
 #
 # Each run gets a directory RUN under <main checkout>/local/verification (`check.*` or
 # `ci-PR.*`) holding `start` (revision, checkout, start time), `run.log` and, once the
-# command ends, `exit`. Its service is `cuba-<RUN's name>.service`. While it is active, the
-# pre-commit hook refuses commits in its checkout, since a new commit voids the run.
+# command ends, `exit`. Its service is `cuba-<RUN's name>.service`. While a check is active,
+# the pre-commit hook refuses commits in its checkout, since a new commit voids the check.
 set -euo pipefail
 
 die() {
@@ -22,7 +22,8 @@ die() {
   exit 1
 }
 
-# Inside the service: record the command's status in `exit` however it ends.
+# Inside the service: record the command's status in `exit`. A shell that systemd kills, 90 s
+# into a `systemctl --user stop` while the command still runs, records none.
 in_service() {
   local guard=$1
   run=$2 revision=$3
