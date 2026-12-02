@@ -25,13 +25,13 @@
 //! whole library.
 use super::{
     APP_ROOT, LIBRARY_ROOT, ModuleAt, Owner, Sources, Walk, collect, describe, inline_items,
-    is_cfg_test, slash,
+    is_cfg_test, normalize,
 };
 use anyhow::Result;
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 /// The crate roots the game app builds besides the library: the app and the player client the
 /// native harness runs.
@@ -92,14 +92,19 @@ struct Trees<'a> {
     unparsed: BTreeSet<String>,
     /// Each file game code includes by a literal path, with a file that includes it.
     included: BTreeMap<String, String>,
-    visited: HashSet<(String, Vec<String>)>,
+    /// Each module visited, with the highest class it was visited in.
+    visited: HashMap<(String, Vec<String>), Class>,
 }
 
 impl Trees<'_> {
     fn visit(&mut self, at: &ModuleAt, class: Class) -> Result<()> {
-        if !self.visited.insert((at.file.clone(), at.inline.clone())) {
+        // A module reached again in a higher class, such as a library test module that an app
+        // binary also declares as game code, is walked again in that class.
+        let key = (at.file.clone(), at.inline.clone());
+        if self.visited.get(&key).is_some_and(|&seen| seen >= class) {
             return Ok(());
         }
+        self.visited.insert(key, class);
         if at.inline.is_empty() && self.walk.sources.current(&at.file)?.is_none() {
             return Ok(());
         }
@@ -207,7 +212,7 @@ pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict>
         game: Vec::new(),
         unparsed: BTreeSet::new(),
         included: BTreeMap::new(),
-        visited: HashSet::new(),
+        visited: HashMap::new(),
     };
     let roots = [(APP_ROOT, Class::Harness), (LIBRARY_ROOT, Class::Game)]
         .into_iter()
@@ -338,19 +343,4 @@ fn literal_path(arguments: TokenStream) -> Option<String> {
     syn::parse_str::<syn::LitStr>(&literal.to_string())
         .ok()
         .map(|s| s.value())
-}
-
-/// The path with `.` and `..` resolved, as repository paths are written.
-fn normalize(path: &Path) -> String {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            other => out.push(other),
-        }
-    }
-    slash(&out)
 }

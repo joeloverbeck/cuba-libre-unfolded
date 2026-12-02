@@ -344,7 +344,11 @@ impl<'a> Walk<'a> {
             } else {
                 directory
             };
-            return Ok(Some(at.file_child(&name, slash(&base.join(path)), true)));
+            return Ok(Some(at.file_child(
+                &name,
+                normalize(&base.join(path)),
+                true,
+            )));
         }
         let flat = slash(&directory.join(format!("{name}.rs")));
         if self.sources.current(&flat)?.is_some() {
@@ -380,6 +384,22 @@ impl<'a> Walk<'a> {
         }
         Ok(())
     }
+}
+
+/// The path with `.` and `..` resolved, as repository paths are written: `src/lib.rs` declares
+/// `#[path = "../tests/support/…"]` modules.
+fn normalize(path: &Path) -> String {
+    let mut out = std::path::PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    slash(&out)
 }
 
 fn slash(path: &Path) -> String {

@@ -872,3 +872,20 @@ fn the_rendering_ends_with_the_verdict_and_what_it_rests_on() {
          in module `view` (src/bin/view.rs)\n  cannot tell: Cargo.toml: why\n"
     )));
 }
+
+#[test]
+fn a_file_that_is_test_code_in_one_crate_and_game_code_in_another_is_game_code() {
+    let lib = "pub mod table;\npub mod rules;\n#[cfg(test)]\nmod shared;";
+    let binary = format!("{APP_BINARY}\n#[path = \"../shared.rs\"]\nmod shared;");
+    let sources = crates()
+        .both("src/lib.rs", lib)
+        .both("src/bin/cuba-libre.rs", &binary)
+        .now("src/shared.rs", "pub fn both() -> u8 { 2 }")
+        .was("src/shared.rs", "pub fn both() -> u8 { 1 }");
+    let (kind, native, _) = verdict(&sources, &["src/shared.rs"]);
+    assert_eq!(kind, Kind::NativeChanging);
+    assert_eq!(
+        native,
+        ["changed `both` in module `shared` (src/shared.rs)"]
+    );
+}
