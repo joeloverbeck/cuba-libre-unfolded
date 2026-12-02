@@ -900,24 +900,65 @@ fn a_file_that_is_test_code_in_one_crate_and_game_code_in_another_is_game_code()
 }
 
 #[test]
-fn an_included_file_outside_the_suite_inputs_is_native_changing() {
+fn an_included_file_outside_the_suite_inputs_is_a_note_not_a_verdict() {
     // `scripts/native` passes only suite inputs, which leave out `docs`, yet library code
-    // includes `docs/player-instructions.md`.
+    // includes `docs/player-instructions.md`. The verdict follows the suite pathspec (#392).
     let table = format!("{TABLE}\n    pub const GUIDE: &str = include_str!(\"../docs/guide.md\");");
     let sources = crates()
         .both("src/table.rs", &table)
         .now("docs/guide.md", "new words")
         .was("docs/guide.md", "old words")
         .both("docs/other.md", "unchanged");
-    let (kind, native, _) = verdict(&sources, &[]);
-    assert_eq!(kind, Kind::NativeChanging);
+    let report = run(&sources, &[]);
+    assert_eq!(report.verdict.kind(), Kind::NotNativeChanging);
+    assert!(
+        report.verdict.native.is_empty(),
+        "{:?}",
+        report.verdict.native
+    );
     assert_eq!(
-        native,
+        report.verdict.notes,
         [
             "docs/guide.md: included by src/table.rs, which the app or the native harness \
-             builds, though the suite inputs leave it out"
+             builds, but the suite inputs leave it out; if the native suite reads it, add it to \
+             them (the `among` pathspec in scripts/native)"
         ]
     );
+}
+
+#[test]
+fn adding_an_include_of_a_path_outside_the_suite_inputs_is_native_changing() {
+    // The included file itself never decides the verdict (#392); the game code that starts
+    // including it does.
+    let table = format!("{TABLE}\n    pub const GUIDE: &str = include_str!(\"../docs/guide.md\");");
+    let sources = crates()
+        .now("src/table.rs", &table)
+        .was("src/table.rs", TABLE)
+        .both("docs/guide.md", "words");
+    let report = run(&sources, &["src/table.rs"]);
+    assert_eq!(report.verdict.kind(), Kind::NativeChanging);
+    assert_eq!(
+        report.verdict.native,
+        ["new `GUIDE` in module `table` (src/table.rs)"]
+    );
+    assert!(
+        report.verdict.notes.is_empty(),
+        "{:?}",
+        report.verdict.notes
+    );
+}
+
+#[test]
+fn the_rendering_prints_notes_after_the_verdict_and_its_lines() {
+    let mut report = Report::default();
+    report.verdict.native = vec!["changed `show` in module `view` (src/bin/view.rs)".into()];
+    report.verdict.unclassified = vec!["Cargo.toml: why".into()];
+    report.verdict.notes = vec!["docs/guide.md: why".into()];
+    assert!(render(&report, "abc").ends_with(
+        "native-changing verdict: native-changing (docs/agents/native-tests.md, \"Tickets and \
+         deliveries\")\n  native-changing: changed `show` in module `view` (src/bin/view.rs)\n  \
+         cannot tell: Cargo.toml: why\nnote: docs/guide.md: why\n"
+    ));
 }
 
 #[test]
