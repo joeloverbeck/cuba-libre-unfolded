@@ -456,6 +456,17 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 enabled: false,
             }
         }
+        None if fangio_unshaded_open(view) && view.removal.is_none() && view.transfer.is_none() => {
+            Commit {
+                label: "Choose a City on the map".into(),
+                action: Action::Unsupported(
+                    "Open a City on the map to preview its shift and confirm it in its popover."
+                        .into(),
+                ),
+                name: "choice-commit".into(),
+                enabled: false,
+            }
+        }
         None if twelve_open(view) && view.removal.is_none() && view.transfer.is_none() => Commit {
             label: "Choose a space on the map".into(),
             action: Action::Unsupported(
@@ -530,6 +541,70 @@ fn pending_withdrawal<'a>(view: &'a Observation, ui: &Interface) -> Option<&'a C
     })
 }
 
+/// Whether Fangio's unshaded Event is open: its City is chosen on the map.
+fn fangio_unshaded_open(view: &Observation) -> bool {
+    view.fangio
+        .as_ref()
+        .is_some_and(|event| event.is_open() && event.text == crate::EventText::Unshaded)
+}
+
+/// The committed shift of Fangio's unshaded Event and its standing changes, as
+/// Directorio's handoff panel states them.
+fn fangio_record(view: &Observation) -> Option<Vec<(String, String)>> {
+    let shift = view.fangio.as_ref()?.shift.as_ref()?;
+    let space = view.spaces.iter().find(|s| s.id == shift.space)?;
+    let mut lines = vec![(
+        "fangio-record".into(),
+        if shift.from != shift.to {
+            format!(
+                "Government · Fangio · {} · {} → {}",
+                space.name,
+                crate::support_level(shift.from),
+                crate::support_level(shift.to)
+            )
+        } else {
+            format!(
+                "Government · Fangio · {} · already {} (no shift)",
+                space.name,
+                crate::support_level(shift.from)
+            )
+        },
+    )];
+    let pop = i16::from(space.population);
+    let ts_delta = pop * (i16::from(shift.to.max(0)) - i16::from(shift.from.max(0)));
+    let to_delta = pop * (i16::from((-shift.to).max(0)) - i16::from((-shift.from).max(0)));
+    if ts_delta != 0 {
+        let s = &view.standings[Faction::Government.index()];
+        lines.push((
+            "fangio-standing:government".into(),
+            format!(
+                "Government {} → {} (margin {} → {})",
+                s.score - ts_delta,
+                s.score,
+                s.margin - ts_delta,
+                s.margin
+            ),
+        ));
+    }
+    if to_delta != 0 {
+        let s = &view.standings[Faction::M26.index()];
+        lines.push((
+            "fangio-standing:26july".into(),
+            format!(
+                "26July {} → {} (margin {} → {})",
+                s.score - to_delta,
+                s.score,
+                s.margin - to_delta,
+                s.margin
+            ),
+        ));
+    }
+    if ts_delta == 0 && to_delta == 0 {
+        lines.push(("fangio-standing:none".into(), "Standings unchanged.".into()));
+    }
+    Some(lines)
+}
+
 /// Whether The Twelve's shaded Event is open: its spaces are chosen on the map.
 fn twelve_open(view: &Observation) -> bool {
     view.the_twelve
@@ -580,6 +655,7 @@ fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
     let tops = if view.current_card == 18
         || view.manifesto.is_some()
         || view.the_twelve.is_some()
+        || view.fangio.is_some()
         || view.event.as_ref().is_some_and(EventProgress::pending)
     {
         let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
@@ -954,6 +1030,20 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
+    if let Some(record) = fangio_record(view).filter(|_| view.executing.is_none()) {
+        let mut text = PanelText::uninstructed();
+        text.notes(record);
+        return text;
+    }
+    if fangio_unshaded_open(view) {
+        if view.removal.is_some() || view.transfer.is_some() {
+            return PanelText::default();
+        }
+        return PanelText::instructed(
+            "fangio-map-line",
+            "Choose a City on the map to preview and confirm the shift.".into(),
+        );
+    }
     // Card 20's Construct keeps its own record: The Twelve's is on the Sequence of Play.
     if let Some(record) = twelve_record(view).filter(|_| view.executing.is_none()) {
         let mut text = PanelText::uninstructed();
@@ -1481,6 +1571,19 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
         };
     }
     if view.current_card == 21 {
+        if let Some(event) = &view.fangio {
+            if event.is_resolved() {
+                let dr = resources(view.resources[Faction::Directorio.index()]);
+                return format!(
+                    "Government executed the {} Event on card 21\nDirectorio has {dr}",
+                    match event.text {
+                        crate::EventText::Unshaded => "unshaded",
+                        crate::EventText::Shaded => "shaded",
+                    }
+                );
+            }
+            return "Unshaded Event · shift a City toward Active Opposition\n1 level, or 2 levels with a 26July piece (R 1.6, 5.2)".into();
+        }
         let balance = resources(view.resources[Faction::Government.index()]);
         return format!(
             "1st Eligible on card 21 · {balance} · {} US Alliance\n26July and Syndicate acted on card 20 (R 2.3.7)",
@@ -1633,6 +1736,15 @@ pub(super) fn panel(
             let second = view.eligibility.second.unwrap_or(view.owner);
             format!("{} · 2nd Eligible", second.name())
         }
+        _ if view.current_card == 21
+            && view
+                .fangio
+                .as_ref()
+                .is_some_and(crate::FangioView::is_resolved) =>
+        {
+            let second = view.eligibility.second.unwrap_or(view.owner);
+            format!("{} · 2nd Eligible", second.name())
+        }
         _ if view.current_card == 21 => "Government · Fangio".into(),
         _ if view.current_card == 20 => "26July · The Twelve".into(),
         _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
@@ -1720,7 +1832,11 @@ pub(super) fn panel(
     );
     part(commands, subtitle, "choice-subtitle");
     for (name, top, words) in fig::SECTIONS.into_iter().filter(|_| {
-        !event_pending && !card_18 && view.manifesto.is_none() && view.the_twelve.is_none()
+        !event_pending
+            && !card_18
+            && view.manifesto.is_none()
+            && view.the_twelve.is_none()
+            && view.fangio.is_none()
     }) {
         let words = match name {
             "section:event" => format!(

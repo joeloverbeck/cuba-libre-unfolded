@@ -204,6 +204,7 @@ impl Game {
             "syndicate:pass" | paid_rally::FINISH | "resolve-shaded" => card_end,
             // The free Rally's last step completes card 17's unshaded Event.
             a if a.starts_with("rally:") => card_end,
+            a if fangio::resolves(a) => vec![next_card_item(Faction::Government, false, next)],
             // 26July's Event ends with The Twelve's return or the Manifesto's last
             // placement: 26July's Eligibility for the next card (R 2.3.7; the
             // Manifesto keeps its executor Eligible).

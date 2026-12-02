@@ -5469,3 +5469,360 @@ fn native_fangio_opens_from_card_20_construct_with_raul_preview() {
     );
     app.quit();
 }
+
+/// #400: from card 20's completed Construct with Profit, advance to card 21 (*Fangio*),
+/// open unshaded *Fangio*, reopen mid-Event, verify City-only targeting (Provinces and
+/// Economic Centers excluded), inspect Havana's popover by pointer and Santiago's
+/// one-level remainder popover by keyboard, confirm Havana's shift by keyboard, verify
+/// Sequence of Play, Directorio's 2nd Eligible handoff panel, briefings, faction seat,
+/// Proclamation, refusals, and reopen/reconnect; then verify a held Government client
+/// committing Camagüey City's shift opens a factual Edition for the human player.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; play unshaded Fangio and hand card 21 to Directorio"]
+fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
+    use super::construct_transfers::published;
+
+    let seed_card_21 = |save: &std::path::Path| {
+        let mut session = Session::create_seeded(save, Session::KIDNAP_ROLLS_1).unwrap();
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:pass",
+            "syndicate:pass",
+            "advance-card",
+            "m26:event",
+            "manifesto:decline",
+            "manifesto:place:camaguey-province:guerrilla-base",
+            "manifesto:place:havana:guerrilla-guerrilla",
+            "manifesto:decline",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:2",
+            "paid-rally:finish",
+            "advance-card",
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+            "profit:commit",
+            "end-construct",
+            "advance-card",
+        ] {
+            let seen = session.observe();
+            session
+                .submit(
+                    seen.owner,
+                    seen.revision,
+                    &format!("{}:{action}", seen.revision),
+                )
+                .unwrap();
+        }
+    };
+
+    let mut app = available_forces::unlaunched("fangio-unshaded-", "issue-400");
+    seed_card_21(&app.save);
+    app.launch_size("3840x2160");
+    let opening = app.settle();
+    let opening_rev = opening["observation"]["revision"].as_u64().unwrap();
+    assert_eq!(opening["observation"]["current_card"], 21);
+    assert_eq!(opening["observation"]["owner"], "Government");
+    assert_eq!(opening["observation"]["cash_available"], 3);
+
+    // Open unshaded Fangio by pointer (pin + commit).
+    app.activate("option:event:unshaded", opening_rev);
+    app.request(
+        json!({"op":"activate","revision":opening_rev,"choice":format!("{opening_rev}:event:unshaded")}),
+        true,
+    );
+    let open = app.settle();
+    let open_rev = open["observation"]["revision"].as_u64().unwrap();
+    assert_eq!(open_rev, opening_rev + 1);
+    assert_eq!(
+        open["observation"]["spaces"],
+        opening["observation"]["spaces"]
+    );
+    assert_eq!(open["observation"]["executing"], "Government");
+    assert_eq!(
+        open["observation"]["cards"]["current"]["words"]["status"],
+        "Event in progress: Government is executing the unshaded text"
+    );
+
+    // Map targets: all 3 Cities selectable; Provinces and ECs excluded.
+    let targets = open["table"]["map_targets"].as_array().unwrap();
+    let target_state = |id: &str| {
+        targets.iter().find(|t| t["space"] == id).unwrap()["state"]
+            .as_str()
+            .unwrap()
+    };
+    for city in ["havana", "camaguey-city", "santiago"] {
+        assert_eq!(target_state(city), "selectable", "{city}");
+    }
+    for excluded in [
+        "la-habana",
+        "oriente",
+        "ec-pinar-la-habana",
+        "ec-oriente-sierra",
+    ] {
+        assert_eq!(target_state(excluded), "not-involved", "{excluded}");
+    }
+
+    // Same-build reopen while unshaded Fangio is open restores the exact pending Event.
+    let open_obs = open["observation"].clone();
+    app.quit();
+    app.launch_size("3840x2160");
+    let reopened_open = app.settle();
+    assert_eq!(reopened_open["observation"], open_obs);
+
+    // Pointer: inspect Havana popover (Pop 6, Active Support -> Passive Support, -6 Total Support).
+    app.activate("space:havana", open_rev);
+    let havana_pop = app.table();
+    assert_eq!(havana_pop["table"]["popover"]["space"], "havana");
+    let on_commit = havana_pop["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["kind"] == "on-commit-result")
+        .expect("Havana popover ON COMMIT list");
+    let items: Vec<&str> = on_commit["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(
+        items.contains(&"Havana: Active Support → Passive Support")
+            && items.contains(&"Records Event (R 2.3.4)")
+            && items.contains(&"Government becomes Ineligible for card 22"),
+        "{items:?}"
+    );
+    app.capture("fangio-unshaded-havana-popover");
+    app.request(json!({"op":"key","revision":open_rev,"key":"Escape"}), true);
+    app.settle();
+
+    // Keyboard: Tab to Santiago (one-level remainder: Passive Opposition + 26July -> Active Opposition),
+    // open its popover with Enter, capture, then close with Escape.
+    let press = |app: &mut Native, key: &str, focused: Option<&str>| {
+        let rev = app.table()["observation"]["revision"].as_u64().unwrap();
+        let mut req = json!({"op":"key","revision":rev,"key":key});
+        if let Some(f) = focused {
+            req["focused"] = json!(f);
+        }
+        app.request(req, true);
+        app.settle()
+    };
+    let tab_to = |app: &mut Native, wanted: &str| {
+        for _ in 0..30 {
+            let seen = press(app, "Tab", None);
+            if seen["table"]["choice"]["focus"] == wanted {
+                return;
+            }
+        }
+        panic!("Tab did not reach {wanted}");
+    };
+    tab_to(&mut app, "space:santiago");
+    let santiago_pop = press(&mut app, "Enter", Some("space:santiago"));
+    assert_eq!(santiago_pop["table"]["popover"]["space"], "santiago");
+    let santiago_notes: Vec<&str> = santiago_pop["table"]["popover"]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["line_kind"] == "rule-note")
+        .filter_map(|p| p["text"].as_str())
+        .collect();
+    assert!(
+        santiago_notes
+            .iter()
+            .any(|n| n.contains("stopping at Active Opposition")),
+        "{santiago_notes:?}"
+    );
+    app.capture("fangio-unshaded-santiago-popover");
+    press(&mut app, "Escape", None);
+
+    // Seat Directorio as an agent and verify wrong-seat & stale submissions are refused
+    // without mutating the save.
+    let directorio = app.seat_agent("F3", "directorio");
+    let open_saved = app.save_bytes();
+    let (code, answer) = app.ask(&[
+        "choose",
+        &directorio,
+        &open_rev.to_string(),
+        &format!("{open_rev}:fangio:shift:havana"),
+    ]);
+    assert_ne!(code, 0, "wrong seat Directorio must be refused: {answer}");
+    assert_eq!(answer["status"], "refused", "{answer}");
+    app.request(
+        json!({"op":"activate","revision":opening_rev,"choice":format!("{opening_rev}:event:unshaded")}),
+        false,
+    );
+    assert_eq!(app.save_bytes(), open_saved);
+
+    // Keyboard commit: Tab to Havana, Enter to open popover, Tab to popover:commit, Enter to confirm.
+    tab_to(&mut app, "space:havana");
+    press(&mut app, "Enter", Some("space:havana"));
+    tab_to(&mut app, "popover:commit");
+    let handoff = press(&mut app, "Enter", Some("popover:commit"));
+    let handoff_rev = handoff["observation"]["revision"].as_u64().unwrap();
+    assert_eq!(handoff_rev, open_rev + 1);
+
+    let after = handoff["observation"].clone();
+    assert_eq!(after["owner"], "Directorio");
+    assert!(after["executing"].is_null());
+    assert_eq!(after["eligibility"]["government_box"], "Event");
+    assert_eq!(after["cash_available"], 3);
+    assert_eq!(
+        after["cards"]["current"]["words"]["status"],
+        "Event resolved: Government executed the unshaded text"
+    );
+    let havana_after = after["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "havana")
+        .unwrap();
+    assert_eq!(havana_after["support"], 1);
+
+    // Sequence of Play: Government no longer holds "1st", Directorio holds "2nd".
+    let track = &handoff["table"]["eligibility"]["track"];
+    assert!(track["rows"][2]["role"].is_null(), "{track}");
+    assert_eq!(track["rows"][3]["faction"], "Directorio");
+    assert_eq!(track["rows"][3]["role"], "2nd");
+
+    // Directorio handoff panel shows Havana's shift, standing change, and inspection options.
+    assert_eq!(
+        choice_part(&handoff, "choice-heading")["text"],
+        "Directorio · 2nd Eligible"
+    );
+    assert!(
+        choice_part(&handoff, "fangio-record")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Havana · Active Support → Passive Support"),
+        "{}",
+        choice_part(&handoff, "fangio-record")
+    );
+    assert!(
+        choice_part(&handoff, "fangio-standing:government")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Government "),
+        "{}",
+        choice_part(&handoff, "fangio-standing:government")
+    );
+    app.capture("fangio-unshaded-directorio-handoff");
+
+    // Inspect Directorio's Pass and Operation briefings (neither says WHY GOVERNMENT IS FIRST).
+    app.activate("option:directorio:operation", handoff_rev);
+    let dr_op = app.table();
+    let op_text = tag_text(&dr_op["table"]["briefing"]);
+    assert!(
+        op_text.contains("Rally, March, Attack or Terror")
+            && op_text.contains("Ambush, Assassinate or Subvert")
+            && !op_text.contains("WHY GOVERNMENT IS FIRST"),
+        "{op_text}"
+    );
+    app.capture("fangio-unshaded-directorio-operation");
+
+    // Check Directorio's real held faction seat view & brief.
+    let (_, dr_seen) = app.ask(&["observe", &directorio]);
+    let dr_view = &dr_seen["view"];
+    assert_eq!(dr_view["decision"]["faction"], "Directorio");
+    assert_eq!(dr_view["decision"]["stands"], "build-ends");
+    assert_eq!(dr_view["state"]["fangio"]["shift"]["space"], "havana");
+    assert_eq!(dr_view["state"]["fangio"]["shift"]["to"], 1);
+    assert_eq!(
+        dr_view["results"].as_array().unwrap().last().unwrap()["articles"][0]["title"],
+        "Fangio in Havana"
+    );
+    let dr_choices: Vec<&str> = dr_view["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
+        .collect();
+    assert_eq!(dr_choices, ["directorio:pass", "directorio:operation"]);
+
+    // Publish a Directorio proclamation on card 21 and verify repeated/stale/wrong-seat
+    // submissions are refused without mutating the save.
+    let speech = published(
+        &mut app,
+        &directorio,
+        handoff_rev,
+        21,
+        "Directorio inspects card 21 after Havana shifted.",
+    );
+    assert_eq!(speech["view"]["proclamations"]["can_publish"], false);
+    app.activate("proclamation:return", handoff_rev);
+    let handoff_saved = app.save_bytes();
+    for (rev, bad) in [
+        (open_rev, format!("{open_rev}:fangio:shift:havana")),
+        (handoff_rev, format!("{handoff_rev}:fangio:shift:santiago")),
+        (handoff_rev, format!("{handoff_rev}:directorio:pass")),
+    ] {
+        let (code, answer) = app.ask(&["choose", &directorio, &rev.to_string(), &bad]);
+        assert_ne!(code, 0, "{bad} must be refused: {answer}");
+        assert_eq!(answer["status"], "refused", "{bad}: {answer}");
+    }
+    assert_eq!(app.save_bytes(), handoff_saved);
+
+    // Same-build reopen and reconnect at handoff preserves the single shift and proclamation.
+    app.quit();
+    app.launch_size("3840x2160");
+    let reopened = app.settle();
+    assert_eq!(reopened["observation"], after);
+    let dr_again = app.seat_agent("F3", "directorio");
+    let (_, reseen) = app.ask(&["observe", &dr_again]);
+    assert_eq!(reseen["view"]["revision"], handoff_rev);
+    assert_eq!(reseen["view"]["state"]["fangio"]["shift"]["to"], 1);
+    assert_eq!(
+        reseen["view"]["proclamations"]["published"],
+        json!([{"card": 21, "author": "Directorio", "text": "Directorio inspects card 21 after Havana shifted."}])
+    );
+    app.quit();
+
+    // Second route: held Government client commits Camagüey City's shift and opens an Edition
+    // on the human table.
+    let mut seated = available_forces::unlaunched("fangio-unshaded-seat-", "issue-400");
+    seed_card_21(&seated.save);
+    seated.launch_size("3840x2160");
+    let start = seated.settle();
+    let r0 = start["observation"]["revision"].as_u64().unwrap();
+    let government = seated.seat_agent("F1", "government");
+    let (code, answer) = seated.ask(&[
+        "choose",
+        &government,
+        &r0.to_string(),
+        &format!("{r0}:event:unshaded"),
+    ]);
+    assert_eq!(code, 0, "held Government opens unshaded Fangio: {answer}");
+    let after_open = seated.settle_for_agents();
+    let r1 = after_open["observation"]["revision"].as_u64().unwrap();
+    assert_eq!(r1, r0 + 1);
+    let (code, answer) = seated.ask(&[
+        "choose",
+        &government,
+        &r1.to_string(),
+        &format!("{r1}:fangio:shift:camaguey-city"),
+    ]);
+    assert_eq!(
+        code, 0,
+        "held Government commits Camagüey City shift: {answer}"
+    );
+    let edition = seated.settle_for_agents();
+    assert!(
+        !edition["table"]["newspaper"]["open"].is_null(),
+        "Edition opens for human after held Government completes Fangio"
+    );
+    assert_eq!(
+        edition["table"]["newspaper"]["open"]["report"]["articles"][0]["title"],
+        "Fangio in Camagüey City"
+    );
+    seated.capture("fangio-unshaded-edition");
+    seated.quit();
+}

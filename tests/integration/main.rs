@@ -36,6 +36,7 @@ mod editions;
 mod eligibility;
 mod faction_seats;
 mod fangio_advance;
+mod fangio_unshaded;
 mod focus_mark;
 mod gltf;
 mod highlights;

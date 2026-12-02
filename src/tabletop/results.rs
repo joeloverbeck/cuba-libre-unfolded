@@ -328,6 +328,8 @@ mod tests {
                 "profit:commit",
                 "end-construct",
                 "advance-card",
+                "event:unshaded",
+                "fangio:shift:havana",
             ],
             &mut out,
         );

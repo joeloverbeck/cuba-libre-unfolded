@@ -87,6 +87,12 @@ fn family(choice: &Choice) -> String {
         return "the-twelve:remove:<space>:<mix>".into();
     }
     if action
+        .strip_prefix("fangio:shift:")
+        .is_some_and(|space| choice.space() == Some(space))
+    {
+        return "fangio:shift:<space>".into();
+    }
+    if action
         .strip_prefix("profit:place:")
         .and_then(|rest| rest.split_once(':'))
         .is_some_and(|(space, _)| choice.space() == Some(space))
@@ -237,13 +243,16 @@ fn continuation_families() -> BTreeSet<String> {
         .to_owned();
     explore::choose(&mut profit, &tag);
     offered.extend(families(&profit));
-    // Card 20 Construct completion advances to card 21 Fangio (#399).
+    // Card 20 Construct completion advances to card 21 Fangio (#399), then unshaded
+    // Fangio shifts a City and hands play to Directorio (#400).
     let mut card_21 = construct.clone();
     for action in [
         "syndicate:construct",
         "construct:las-villas:place",
         "end-construct",
         "advance-card",
+        "event:unshaded",
+        "fangio:shift:havana",
     ] {
         explore::choose(&mut card_21, action);
         offered.extend(families(&card_21));
