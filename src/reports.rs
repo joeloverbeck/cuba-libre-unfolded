@@ -21,7 +21,6 @@ mod words;
 #[cfg(feature = "tabletop")]
 pub(crate) use words::listing;
 
-use crate::TwelveView;
 use crate::game::manifesto::ManifestoOutcome;
 use crate::{
     ActionChoice, AssaultResolution, Choice, ConstructFunding, ConstructFundingReply,
@@ -29,6 +28,7 @@ use crate::{
     Game, Group, Kidnap, Kind, Manifesto, ManifestoPlacement, Next, Observation, PaidRally, Rally,
     RallyAction, Removal, Resolved, SequenceBox, Space, Standing, State, Transfer, title,
 };
+use crate::{FangioShadedView, TwelveView};
 use serde::Serialize;
 
 /// Which action a report is of.
@@ -214,6 +214,7 @@ struct Moment {
     manifesto: Option<Manifesto>,
     paid_rally: Option<PaidRally>,
     the_twelve: Option<TwelveView>,
+    fangio_shaded: Option<FangioShadedView>,
     eligibility: Eligibility,
     next: Option<Next>,
     passed: [bool; 4],
@@ -263,6 +264,7 @@ impl Moment {
             manifesto: seen.manifesto.clone(),
             paid_rally: seen.paid_rally.clone(),
             the_twelve: seen.the_twelve.clone(),
+            fangio_shaded: seen.fangio_shaded.clone(),
             eligibility: seen.eligibility.clone(),
             next: seen.next.clone(),
             passed: seen.passed,
@@ -330,6 +332,7 @@ impl Moment {
                 ) => Action::EventShaded,
                 Some(_) => Action::EventUnshaded,
             },
+            Faction::Government if self.fangio_shaded.is_some() => Action::EventShaded,
             // Assault is the one Operation this build plays for Government.
             Faction::Government
                 if self.executing == Some(faction) || self.eligibility.government_box.is_some() =>
@@ -479,6 +482,13 @@ enum Item {
     TwelveReturn {
         space: Option<String>,
         groups: Vec<Group>,
+    },
+    /// The shaded Event of Fangio: spaces acted in, each opened Casino or placed Cash
+    /// sentence, and Cash Available before and after.
+    FangioShaded {
+        spaces: Vec<String>,
+        lines: Vec<String>,
+        available: (u8, u8),
     },
     Granted(Faction),
     Rally {
@@ -741,6 +751,24 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
                     },
                 }),
         );
+    }
+    if let Some(fangio) = after.fangio_shaded.as_ref().filter(|event| event.committed)
+        && before
+            .fangio_shaded
+            .as_ref()
+            .is_none_or(|event| !event.committed)
+    {
+        let mut spaces: Vec<String> = fangio
+            .selections
+            .iter()
+            .map(|effect| name(effect.space()))
+            .collect();
+        spaces.dedup();
+        items.push(Item::FangioShaded {
+            spaces,
+            lines: fangio.record.clone(),
+            available: (before.cash_available, after.cash_available),
+        });
     }
     if let Some(removal) = after
         .the_twelve
@@ -1028,7 +1056,9 @@ fn spaces(items: &[Item]) -> Vec<String> {
             Item::TwelveReturn { space, .. } => space.iter().collect(),
             Item::Removed { groups, .. } => groups.iter().map(|(space, _)| space).collect(),
             Item::Shaded { flips } => flips.iter().map(|(space, _)| space).collect(),
-            Item::Profit { spaces, .. } => spaces.iter().collect(),
+            Item::Profit { spaces, .. } | Item::FangioShaded { spaces, .. } => {
+                spaces.iter().collect()
+            }
             Item::WentBack { .. }
             | Item::Pass(_)
             | Item::DeclinedPlacement(_)

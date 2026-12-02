@@ -10,7 +10,7 @@ pub use holder_return::{CashDestination, ReturnedCash};
 pub(crate) use holder_return::{
     destination as cash_destination, plain as plain_return, returned_cash,
 };
-pub(super) use profit::{COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, OWED_POLICY};
+pub(super) use profit::{COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, OWED_POLICY, cash_holders};
 pub use profit::{
     CashPlacement, CloseItem, CloseTag, CloseTarget, HolderRow, ProfitSide, ProfitState,
     ProfitView, Selection,

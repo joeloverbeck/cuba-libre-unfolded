@@ -1432,6 +1432,9 @@ mod reader {
         /// Profit's commit (R 4.5.1): the sentences its selection, seen before the
         /// commit, calls for; the space of each Casino it closes; Syndicate's gain.
         profit: Option<(Vec<String>, Vec<String>, i32)>,
+        /// Shaded Fangio's commit (Card 21): the sentences its selection calls for, and
+        /// the space of each closed Casino it opens.
+        fangio_shaded: Option<(Vec<String>, Vec<String>)>,
     }
 
     fn request(seen: &Observation) -> Option<(Faction, Faction)> {
@@ -1670,6 +1673,48 @@ mod reader {
                         );
                         done.profit = Some((lines, closed, gain));
                     }
+                    ("fangio", _)
+                        if parts.get(1) == Some(&"shaded") && parts.get(2) == Some(&"commit") =>
+                    {
+                        let fangio = seen
+                            .fangio_shaded
+                            .as_ref()
+                            .expect("shaded Fangio is open before commit");
+                        let mut lines = vec![];
+                        let mut opened = vec![];
+                        let mut cash = 0i32;
+                        for effect in &fangio.selections {
+                            let here = name(effect.space());
+                            done.at(&here);
+                            match effect {
+                                cuba_libre_unfolded::ShadedEffect::OpenCasino { .. } => {
+                                    opened.push(here.clone());
+                                    lines.push(format!("{here}: 1 closed Casino opened."));
+                                }
+                                cuba_libre_unfolded::ShadedEffect::PlaceCash(p) => {
+                                    cash += 1;
+                                    lines.push(format!("{}.", p.sentence(&here)));
+                                }
+                            }
+                        }
+                        if lines.is_empty() {
+                            lines.push(
+                                "No Casino space could open a closed Casino or place Available Cash (R 5.1.3)."
+                                    .into(),
+                            );
+                        } else if cash > 0 {
+                            lines.push(format!(
+                                "Cash Available {} → {}.",
+                                seen.cash_available,
+                                i32::from(seen.cash_available) - cash
+                            ));
+                        }
+                        assert_eq!(
+                            i32::from(seen.cash_available) - i32::from(next.cash_available),
+                            cash
+                        );
+                        done.fangio_shaded = Some((lines, opened));
+                    }
                     ("construct", _) => {
                         let here = name(parts[1]);
                         done.at(&here);
@@ -1803,7 +1848,9 @@ mod reader {
         let manifesto = card == 19 && !paid_rally;
         // Card 20: 26July is 1st Eligible and only its shaded Event is played.
         let twelve = card == 20 && twelve_resolved.is_none();
-        let executor = if twelve_resolved.is_some() {
+        let executor = if card == 21 {
+            Faction::Government
+        } else if twelve_resolved.is_some() {
             Faction::Syndicate
         } else if twelve {
             Faction::M26
@@ -1862,6 +1909,9 @@ mod reader {
                     .and_then(|(_, a)| (a == "directorio:rally").then_some("Rally")),
                 Faction::Directorio if made("event:shaded") => Some("the Event, shaded text"),
                 Faction::Directorio => made("event:unshaded").then_some("the Event, unshaded text"),
+                Faction::Government if card == 21 && made("event:shaded") => {
+                    Some("the Event, shaded text")
+                }
                 Faction::Government if made("government:pass") => Some("Pass"),
                 Faction::Government => made("government:assault").then_some("Assault"),
                 Faction::Syndicate if made("syndicate:pass") => Some("Pass"),
@@ -1885,7 +1935,7 @@ mod reader {
             Faction::M26 => 0,
             Faction::Directorio if paid_rally => manifesto_end.unwrap(),
             Faction::Directorio => 1 + all().position(|a| a == "end-terror").unwrap_or(0),
-            Faction::Government => 1 + all().position(|a| a == "advance-card").unwrap_or(0),
+            Faction::Government => 1 + all().rposition(|a| a == "advance-card").unwrap_or(0),
             Faction::Syndicate => 1 + syndicate_handoff.unwrap(),
         };
         let continues = from > began;
@@ -1912,7 +1962,8 @@ mod reader {
                 | "paid-rally:finish"
         ) || (executor == Faction::Directorio && ended(after))
             || manifesto_complete
-            || (twelve && last.starts_with("the-twelve:remove"));
+            || (twelve && last.starts_with("the-twelve:remove"))
+            || last == "fangio:shaded:commit";
         let kidnapped = all().any(|a| a == "kidnap:roll");
         // R 2.3.4: the box of a recorded action. Directorio's Event has none in this build.
         let recorded = match last {
@@ -1926,6 +1977,7 @@ mod reader {
             "end-construct" => Some("Limited Operation"),
             _ if manifesto_complete => Some("Event"),
             _ if twelve && complete => Some("Event"),
+            "fangio:shaded:commit" => Some("Event"),
             _ => None,
         };
         same("faction", &report.faction, &executor)?;
@@ -1935,16 +1987,20 @@ mod reader {
             18 => "Pact of Caracas",
             19 => "Sierra Maestra Manifesto",
             20 => "The Twelve",
+            21 => "Fangio",
             _ => return Err(format!("unexpected card {card}")),
         };
         same("card title", &report.card_title, &title)?;
-        let role = if !manifesto
+        let role = if card == 21 {
+            "1st Eligible"
+        } else if !manifesto
             && !twelve
             && (executor == Faction::Directorio
                 || syndicate_handoff.is_some_and(|index| {
                     played.decisions[index].1 == "end-assault"
                         || played.decisions[index].1.starts_with("the-twelve:remove")
-                })) {
+                }))
+        {
             "2nd Eligible"
         } else {
             "1st Eligible"
@@ -2205,6 +2261,9 @@ mod reader {
         }
         if done.profit.is_some() {
             due.push("Profit".into());
+        }
+        if done.fangio_shaded.is_some() {
+            due.push("Fangio".into());
         }
         due
     }
@@ -2476,6 +2535,18 @@ mod reader {
                 position.add(space, of.0, of.1, State::Closed, 1);
             }
             position.pay(Faction::Syndicate, -gain);
+            return same("sentences", &article.lines, lines);
+        }
+        if title == "Fangio" {
+            let (lines, opened) = done
+                .fangio_shaded
+                .as_ref()
+                .ok_or("no committed shaded Fangio")?;
+            for space in opened {
+                let of = (Faction::Syndicate, Kind::Casino);
+                position.add(space, of.0, of.1, State::Closed, -1);
+                position.add(space, of.0, of.1, State::Open, 1);
+            }
             return same("sentences", &article.lines, lines);
         }
         if let Some(held) = scan(title, "Construct in {}") {
@@ -2805,7 +2876,7 @@ mod reader {
         // R 2.3.3, 2.3.4 and 2.3.7, and the shaded text of card 17.
         let mut eligibility: Vec<String> = vec![];
         if recorded == Some("Event") {
-            eligibility.push("26July recorded the Event.".into());
+            eligibility.push(format!("{} recorded the Event.", executor.name()));
         } else if let Some(recorded) = recorded
             && (executor != Faction::Syndicate || before.current_card == 20)
         {
@@ -2844,6 +2915,9 @@ mod reader {
             }
             (_, Faction::M26, Some("Event")) => {
                 say("26July is Eligible for the next card.");
+                say("Next: Directorio, 2nd Eligible.");
+            }
+            (_, Faction::Government, Some("Event")) => {
                 say("Next: Directorio, 2nd Eligible.");
             }
             (_, Faction::M26, Some("Pass")) => {

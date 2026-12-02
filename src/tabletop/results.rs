@@ -328,6 +328,10 @@ mod tests {
                 "profit:commit",
                 "end-construct",
                 "advance-card",
+                "event:shaded",
+                "fangio:shaded:open:la-habana",
+                "fangio:shaded:cash:havana:directorio:underground",
+                "fangio:shaded:commit",
             ],
             &mut out,
         );

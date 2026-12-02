@@ -197,6 +197,12 @@ For the advance from card 20's completed Construct to *Fangio* (#399), run `card
 scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_fangio_opens_from_card_20_construct_with_raul_preview
 ```
 
+For *Fangio*'s shaded Event and Directorio's 2nd Eligible handoff (#401), run `fangio_shaded::native_fangio_shaded_edits_commits_and_hands_off_to_directorio`: from card 20 Construct with Profit (Las Villas closed Casino + Havana Syndicate Cash carried forward), it opens shaded *Fangio*, inspects Las Villas's closed-only Casino space popover and Havana's holder rows (including existing Cash stack), edits/replaces/removes selections by pointer and keyboard without board mutation, checks the combined `ON COMMIT` list, restarts with the edited selection and after commit, compares faction-seat observations, verifies Directorio's 2nd Eligible handoff panel and Editions, and refuses wrong-seat, stale and repeated submissions without mutation. Evidence goes to `local/verification/issue-401/` when run directly.
+
+```sh
+scripts/heavy scripts/native --test-threads=1 --exact fangio_shaded::native_fangio_shaded_edits_commits_and_hands_off_to_directorio
+```
+
 For The Twelve's shaded Event, also run:
 
 ```sh
@@ -294,6 +300,8 @@ Use the trace to identify the last app tests and the observed gap between their 
 ## Regression catalogue
 
 - `native_fangio_opens_from_card_20_construct_with_raul_preview` (#399) advances from card 20's completed Construct with Profit (carrying Cash forward) at 3840×2160, exercises valid and missing/tampered `card-22.png` (*Raúl*) admission before opening or creating a save, checks piles (22 played, 30 deck), printed order and Government's 1st Eligible explanation, compares both card tags (verifying *Raúl*'s inactive lasting-effect alternatives clear `hint`) and faction-seat views, inspects both Event briefings, refuses repeated advances, and reopens and reconnects without a repeated advance. Evidence goes to `local/verification/issue-399/` when run directly.
+
+- `native_fangio_shaded_edits_commits_and_hands_off_to_directorio` (#401) plays *Fangio*'s shaded Event at 3840×2160 from card 20 Construct with Profit (Las Villas closed-only Casino + Havana Syndicate Cash), exercises pointer and keyboard editing/replacing/removing without board mutation, inspects closed-only Casino and holder popovers and the execution panel's combined `ON COMMIT` list, restarts while editing and after the single commit, compares faction-seat views and Directorio's 2nd Eligible handoff panel, and refuses wrong-seat, stale and repeated submissions without mutation. Evidence goes to `local/verification/issue-401/` when run directly.
 
 - `native_ordinary_map_shows_inventory_roundels` (#269) checks for all thirteen map surfaces and drawn count plates in ordinary 3840×2160 play. The test checks two city bounds against the selected 4K frame and measures the quantity-to-plate ratio and text layout bounds. Evidence goes to `local/verification/issue-142/` when run directly.
 

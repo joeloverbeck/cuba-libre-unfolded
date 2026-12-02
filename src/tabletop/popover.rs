@@ -466,7 +466,14 @@ fn profit_mode(view: &Observation) -> bool {
     view.profit.as_ref().is_some_and(|profit| profit.mode)
 }
 
+/// Whether Fangio's shaded Event is open (#401): a Casino space's popover lists opening
+/// a closed Casino and placing Cash with a holder.
+fn fangio_shaded_open(view: &Observation) -> bool {
+    view.fangio_shaded.as_ref().is_some_and(|event| event.open)
+}
+
 const PROFIT_FOOTER: &str = "Chosen here; commit Profit in the panel.";
+const FANGIO_SHADED_FOOTER: &str = "Chosen here; commit Fangio in the panel.";
 
 /// Whether Syndicate executes Construct, on card 18 or card 20: the one Operation this
 /// build plays for it.
@@ -601,6 +608,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         .map(|c| c.id.clone());
     let assault = assault(view);
     let profit = profit_mode(view);
+    let fangio_shaded = fangio_shaded_open(view);
     let construct = construct(view) && !profit;
     let manifesto = view.manifesto.as_ref().and_then(|event| event.pending());
     // Profit's holder rows, as the authority lists them (B+, from A).
@@ -611,6 +619,13 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             .iter()
             .find(|row| row.action == choice.action())
     };
+    let fangio_row = |choice: &Choice| {
+        view.fangio_shaded
+            .as_ref()?
+            .rows
+            .iter()
+            .find(|row| row.action == choice.action())
+    };
     let head = |choice: &Choice| -> (String, String) {
         if profit {
             // A holder row names the piece and who would own the Cash.
@@ -618,6 +633,15 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 format!("{} owns it", row.placement.faction.name())
             });
             (choice.label.clone(), owner)
+        } else if fangio_shaded {
+            let kind = match fangio_row(choice).map(|row| &row.effect) {
+                Some(crate::ShadedEffect::OpenCasino { .. }) => "Free · 0 Resources".into(),
+                Some(crate::ShadedEffect::PlaceCash(placement)) => {
+                    format!("{} owns it", placement.faction.name())
+                }
+                None => String::new(),
+            };
+            (choice.label.clone(), kind)
         } else if assault {
             // The plan's own label: the factions targeted and a short capacity's
             // split, or "Removes nothing".
@@ -661,7 +685,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             remedies: vec![],
             no_remedy: None,
             button: is_chosen.then(|| {
-                if profit {
+                if profit || fangio_shaded {
                     format!("Choose · {}", choice.label)
                 } else if assault {
                     pay(choice)
@@ -718,8 +742,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     {
         let (head, _) = head(choice);
         // A Terror already resolved here is history, not a missing requirement; so is
-        // the piece already chosen for Profit.
-        let selected = profit && holder(choice).is_some_and(|row| row.selected);
+        // the piece or Casino already chosen for Profit or shaded Fangio.
+        let selected = (profit && holder(choice).is_some_and(|row| row.selected))
+            || (fangio_shaded && fangio_row(choice).is_some_and(|row| row.selected));
         let done = selected
             || (choice.action().starts_with("terror:")
                 && view.resolved.iter().any(|r| r.space == space));
@@ -772,6 +797,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let m26 = view.resources[Faction::M26.index()];
     let mut subtitle = if profit {
         "Profit · who holds the Cash".to_owned()
+    } else if fangio_shaded {
+        "Fangio · open a closed Casino or place 1 Cash".to_owned()
     } else if assault {
         format!(
             "{terrain} · Government executing Assault · Government has {}",
@@ -807,6 +834,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         cancel: false,
         footer: if profit {
             PROFIT_FOOTER.into()
+        } else if fangio_shaded {
+            FANGIO_SHADED_FOOTER.into()
         } else {
             FOOTER.into()
         },

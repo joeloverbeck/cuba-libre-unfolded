@@ -6,6 +6,7 @@ mod assault;
 mod cards;
 pub(crate) mod cash;
 mod construct;
+pub(crate) mod fangio_shaded;
 pub(crate) mod manifesto;
 mod paid_rally;
 mod pile_facts;
@@ -31,6 +32,7 @@ pub use construct::{
     ProfitSide, ProfitView, Selection,
 };
 pub use construct::{CashDestination, ReturnedCash};
+pub use fangio_shaded::{FangioShaded, FangioShadedRow, FangioShadedView, ShadedEffect};
 use manifesto::CARD_19_ORDER;
 pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 #[cfg(all(test, feature = "tabletop"))]
@@ -639,6 +641,9 @@ pub struct Game {
     /// The shaded Event of The Twelve on card 20, once 26July selects it.
     #[serde(deserialize_with = "Option::deserialize")]
     the_twelve: Option<TheTwelve>,
+    /// The shaded Event of Fangio on card 21, once Government selects it.
+    #[serde(deserialize_with = "Option::deserialize")]
+    fangio_shaded: Option<FangioShaded>,
     /// The spaces where 26July's Terror resolved, in the order resolved (#171): the
     /// execution panel lists them so, which the map's markers cannot tell.
     pub(crate) terror_resolved: Vec<String>,
@@ -871,6 +876,10 @@ pub struct Observation {
     /// the most Guerrillas with each one's quota and groups, and the committed return.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub the_twelve: Option<TwelveView>,
+    /// The shaded Event of Fangio on card 21 once Government selects it: editable
+    /// Casino/Cash selections while open, then the committed effects.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fangio_shaded: Option<FangioShadedView>,
     pub resources: [u8; 4],
     pub spaces: Vec<Space>,
     pub available: Vec<Group>,
@@ -1564,6 +1573,7 @@ impl Game {
             assault: None,
             construct: None,
             the_twelve: None,
+            fangio_shaded: None,
             terror_resolved: Vec::new(),
             available,
         }
@@ -1626,6 +1636,8 @@ impl Game {
             executing: self.executing(),
             event_executor: if manifesto.is_some() {
                 Some(manifesto::EXECUTOR)
+            } else if current_card == 21 {
+                self.fangio_shaded.as_ref().map(|_| fangio_shaded::EXECUTOR)
             } else if current_card == 20 {
                 self.the_twelve.as_ref().map(|_| the_twelve::EXECUTOR)
             } else {
@@ -1633,6 +1645,7 @@ impl Game {
             },
             manifesto: manifesto.cloned(),
             the_twelve: self.twelve_view(),
+            fangio_shaded: self.fangio_shaded_view(),
             paid_rally: paid_rally.cloned(),
             eligible: eligibility.eligible,
             eligibility,
@@ -1694,6 +1707,10 @@ impl Game {
             choices,
             next: self.next(),
             operation: match self.action {
+                _ if self.fangio_shaded_resolved() => {
+                    "Government executed Fangio: Directorio is 2nd Eligible on card 21"
+                }
+                _ if self.fangio_shaded_open() => "Government executes the shaded Event of Fangio",
                 _ if current_card == 21 => "Government is 1st Eligible on card 21",
                 _ if self.card_20_complete() => "Card 20 ended: Eligibility adjusted",
                 _ if current_card == 20 && self.construct_is_open() => {
@@ -1817,6 +1834,8 @@ impl Game {
                     .collect();
                 let reason = if let Some(rally) = rally {
                     Some(self.paid_rally_space_reason(rally, space, &here))
+                } else if self.fangio_shaded_open() {
+                    Some(self.fangio_shaded_reason(space))
                 } else if self.the_twelve_open() {
                     Some(self.the_twelve_space_reason(space, &here))
                 } else if self.current_card == 19 {
@@ -1961,7 +1980,17 @@ impl Game {
     /// decision (R 2.3.3–2.3.4).
     fn next(&self) -> Option<Next> {
         if self.current_card == 21 {
-            return None;
+            return self.fangio_shaded_resolved().then(|| Next {
+                faction: self
+                    .eligibility()
+                    .second
+                    .expect("Directorio is 2nd Eligible on card 21"),
+                role: "2nd Eligible".into(),
+                options: vec![
+                    "Pass".into(),
+                    "Operation (with or without a Special Activity)".into(),
+                ],
+            });
         }
         if self.current_card == 20 {
             // After the 1st Eligible's Event, the 2nd may execute an Operation, with
@@ -2080,8 +2109,9 @@ impl Game {
         let action = choice.id.split_once(':')?.1;
         let steps: &[&str] = match action {
             "kidnap" | "kidnap:roll" => return Some(self.kidnap_stakes(action)),
-            // Opening The Twelve's Event changes nothing: its mixes preview each return.
-            "event:shaded" if self.current_card == 20 => return None,
+            // Opening The Twelve's or Fangio's shaded Event changes nothing: its commit previews the effects.
+            "event:shaded" if matches!(self.current_card, 20 | 21) => return None,
+            _ if action == fangio_shaded::COMMIT => &[action],
             _ if the_twelve::resolves(action) => &[action],
             // Choosing card 17's shaded Event only opens it: Resolve shaded Event
             // is the commit that flips and ends the card (OPS-4 resume, item 1).
@@ -2235,6 +2265,9 @@ impl Game {
                 preview.records = is.m26_box;
                 preview.m26_next_card = is.m26_next_card;
             }
+        } else if action == fangio_shaded::COMMIT {
+            preview.records = after.eligibility().government_box;
+            preview.next = after.next();
         } else if the_twelve::resolves(action) {
             let e = after.eligibility();
             preview.records = e.m26_box;
@@ -2374,7 +2407,13 @@ impl Game {
     }
     /// The facts a preview states besides its computed changes, with rule references.
     fn notes(&self, after: &Game, action: &str) -> Vec<String> {
+        if action == fangio_shaded::COMMIT {
+            return self.fangio_shaded_notes(after);
+        }
         let mut notes = vec![];
+        if action == fangio_shaded::COMMIT {
+            return self.fangio_shaded_notes(after);
+        }
         if manifesto::is_placement(action) {
             let placement = after
                 .manifesto
@@ -2535,7 +2574,7 @@ impl Game {
     }
     pub(crate) fn executing(&self) -> Option<Faction> {
         if self.current_card == 21 {
-            return None;
+            return self.fangio_shaded_open().then_some(fangio_shaded::EXECUTOR);
         }
         if self.current_card == 20 {
             if self.construct_is_open() {
@@ -2659,6 +2698,7 @@ impl Game {
             let mut in_order = CARD_21_ORDER.into_iter().filter(|f| eligible[f.index()]);
             let first = in_order.next().expect("Government is Eligible on card 21");
             let second = in_order.next();
+            let resolved = self.fangio_shaded_resolved();
             return Eligibility {
                 order: CARD_21_ORDER,
                 eligible,
@@ -2666,7 +2706,7 @@ impl Game {
                 second,
                 m26_box: None,
                 m26_next_card: None,
-                government_box: None,
+                government_box: resolved.then_some(SequenceBox::Event),
                 syndicate_box: None,
                 next_card: None,
                 event_restriction: None,
@@ -2933,7 +2973,13 @@ impl Game {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
         } else if self.current_card == 21 {
-            self.eligibility().first
+            if self.fangio_shaded_resolved() {
+                self.eligibility()
+                    .second
+                    .expect("Directorio is 2nd Eligible on card 21")
+            } else {
+                self.eligibility().first
+            }
         } else if self.the_twelve_resolved() {
             self.eligibility()
                 .second
@@ -3214,6 +3260,12 @@ impl Game {
 
     pub(crate) fn choices(&self) -> Vec<Choice> {
         if self.current_card == 21 {
+            if self.fangio_shaded_resolved() {
+                return self.fangio_directorio_choices();
+            }
+            if self.fangio_shaded_open() {
+                return self.fangio_shaded_choices();
+            }
             return self.fangio_choices();
         }
         if self.current_card == 20 {
@@ -3433,11 +3485,12 @@ impl Game {
                     "{FANGIO_UNSHADED} Government may execute the Event as 1st Eligible (R 2.3.4, 5.2)."
                 ),
             ),
-            offer(
+            self.offer(
                 "event:shaded",
                 "Event · shaded",
+                true,
                 format!(
-                    "{FANGIO_SHADED} Government may execute the Event as 1st Eligible (R 2.3.4, 5.2)."
+                    "{FANGIO_SHADED} Government executes the shaded Event as 1st Eligible, choosing up to two distinct Casino spaces to the extent possible (R 2.3.4, 4.5.2, 5.1.3, 5.2)."
                 ),
             ),
             operation("train", "Train · Operation", "R 3.2.1.", true),
@@ -4182,7 +4235,12 @@ impl Game {
                     self.construct = None;
                 }
             }
-            // Card 17's shaded Event shares this action; card 20's opens The Twelve.
+            // Card 17's shaded Event shares this action; card 20's opens The Twelve;
+            // card 21's opens shaded Fangio.
+            "event:shaded" if self.current_card == 21 => {
+                self.fangio_shaded = Some(FangioShaded::default());
+            }
+            _ if fangio_shaded::is_action(action) => self.apply_fangio_shaded(action)?,
             "event:shaded" if self.current_card == 20 => {
                 self.the_twelve = Some(TheTwelve::default());
             }

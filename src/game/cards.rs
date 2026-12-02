@@ -504,8 +504,21 @@ impl Game {
         let eligibility = self.eligibility();
         let second = eligibility.second;
         if self.current_card() == 21 {
+            let faction = eligibility.first;
+            if self.fangio_shaded_resolved() {
+                return EventStatus::Resolved {
+                    faction,
+                    text: EventText::Shaded,
+                };
+            }
+            if self.fangio_shaded_open() {
+                return EventStatus::InProgress {
+                    faction,
+                    text: EventText::Shaded,
+                };
+            }
             return EventStatus::Open {
-                faction: eligibility.first,
+                faction,
                 role: Role::First,
             };
         }
