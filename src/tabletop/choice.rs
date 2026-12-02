@@ -1480,6 +1480,13 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
             "26July stays Eligible after executing the Event.".into()
         };
     }
+    if view.current_card == 21 {
+        let balance = resources(view.resources[Faction::Government.index()]);
+        return format!(
+            "1st Eligible on card 21 · {balance} · {} US Alliance\n26July and Syndicate acted on card 20 (R 2.3.7)",
+            view.alliance.name()
+        );
+    }
     if view.current_card == 18 {
         let balance = resources(view.resources[view.owner.index()]);
         if let Some(next) = &view.next {
@@ -1626,6 +1633,7 @@ pub(super) fn panel(
             let second = view.eligibility.second.unwrap_or(view.owner);
             format!("{} · 2nd Eligible", second.name())
         }
+        _ if view.current_card == 21 => "Government · Fangio".into(),
         _ if view.current_card == 20 => "26July · The Twelve".into(),
         _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
         _ if view.manifesto.is_some() => match &view.next {
@@ -1805,6 +1813,13 @@ pub(super) fn panel(
                 "INSPECT"
             };
             (choice.label.as_str(), (!choice.supported).then_some(pill))
+        } else if view.current_card == 21 {
+            let status = if choice.accompanies.is_some() {
+                "CONDITIONAL"
+            } else {
+                "INSPECT"
+            };
+            (choice.label.as_str(), (!choice.supported).then_some(status))
         } else if view.current_card == 20 {
             let status = match act {
                 "end-construct" => "PAY FIRST",
@@ -1997,7 +2012,9 @@ pub(super) fn panel(
     }
     if let Some(strip) = super::seat_cards::strip(view, ui) {
         let hint = panel_options(view).next().map(|_| {
-            if view.current_card == 20 && strip.1 == crate::faction_seats::SeatState::BuildEnds {
+            if matches!(view.current_card, 20 | 21)
+                && strip.1 == crate::faction_seats::SeatState::BuildEnds
+            {
                 "Hover or focus an option for its briefing.".to_owned()
             } else if view.removal.is_none()
                 && let Some(faction) = view.manifesto.as_ref().and_then(crate::Manifesto::pending)

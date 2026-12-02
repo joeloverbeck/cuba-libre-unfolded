@@ -87,6 +87,7 @@ The launcher checks and installs these private original faces and the original s
 | `card-19.png` | `10bf73402f7fbb79d14aad0b928bc8ea20949ea5bd888799a869a6f4e270bc3b` |
 | `card-20.png` | `84ecf6fadc70e7dea17c7033c3e99c9945a6caf4b8f3b9d933cfd82f212e3e3b` |
 | `card-21.png` (*Fangio*) | `a9c773165bc8eec1872c94411c21adfe42976f6b39c8ca2fdef6c27bd110a61f` |
+| `card-22.png` (*Raúl*) | `47a38691445a10764f6f06f505239369ed206d450268e605510392c03ec2e941` |
 | `cuba-libre-card-back.png` | `c905d7a7313480b254e49dc70c56c41fe77e3039b037b238485e148cc82dbaa9` |
 
 The faces remain outside Git. Each pile's top card shows one face at 300 px on the owner's display, and the card tag shows one at reading size. Both follow the saved cards' current and preview roles, preserve the faces' proportions, and round their corners so the black printed outside them never shows. The app checks every required face before gameplay.

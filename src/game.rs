@@ -15,7 +15,10 @@ mod results;
 pub(crate) mod the_twelve;
 mod titles;
 pub use assault::AssaultResolution;
-use cards::{CARD_20_ORDER, THE_TWELVE_SHADED, THE_TWELVE_UNSHADED};
+use cards::{
+    CARD_20_ORDER, CARD_21_ORDER, FANGIO_SHADED, FANGIO_UNSHADED, THE_TWELVE_SHADED,
+    THE_TWELVE_UNSHADED,
+};
 pub use cards::{
     CardFacts, CardWords, DECK_CARDS, EventKind, EventStatement, EventStatus, EventText,
     LastingEffect, PROPAGANDA_CARDS, Piles, Role, ShownCards, is_propaganda,
@@ -964,7 +967,7 @@ impl Observation {
         self.current_card == 19 && self.eligibility.next_card.is_some()
     }
 
-    /// Card 20 ends at Syndicate's Construct; this build stops before the card turn.
+    /// Card 20 ends at Syndicate's Construct, offering the advance to Fangio.
     pub(crate) fn card_20_complete(&self) -> bool {
         self.current_card == 20 && self.eligibility.next_card.is_some()
     }
@@ -1591,6 +1594,7 @@ impl Game {
         let deck = pile_facts::deck_facts(&played_pile, piles.deck, self.draw_deck[0]);
         // No Capability or Momentum is in effect in this build.
         let capabilities: Vec<String> = vec![];
+        let momentum: Vec<String> = vec![];
         let choices: Vec<Choice> = self
             .choices()
             .into_iter()
@@ -1648,7 +1652,7 @@ impl Game {
             preview_card: self.draw_deck[0],
             played_cards,
             draw_count: self.draw_deck.len(),
-            cards: self.shown_cards(current_card, self.draw_deck[0], &capabilities),
+            cards: self.shown_cards(current_card, self.draw_deck[0], &capabilities, &momentum),
             piles,
             played_pile,
             deck,
@@ -1685,11 +1689,12 @@ impl Game {
                 0,
             ),
             capabilities,
-            momentum: vec![],
+            momentum,
             finished: !after_card_18 && self.m26_action_ended,
             choices,
             next: self.next(),
             operation: match self.action {
+                _ if current_card == 21 => "Government is 1st Eligible on card 21",
                 _ if self.card_20_complete() => "Card 20 ended: Eligibility adjusted",
                 _ if current_card == 20 && self.construct_is_open() => {
                     "Syndicate executes Construct"
@@ -1750,7 +1755,7 @@ impl Game {
             } else {
                 self.assault_paid()
             },
-            construct_paid: if current_card == 19 {
+            construct_paid: if !matches!(current_card, 18 | 20) {
                 vec![]
             } else {
                 self.construct_paid().to_vec()
@@ -1955,6 +1960,9 @@ impl Game {
     /// The next faction's role and options after the acting faction records a
     /// decision (R 2.3.3–2.3.4).
     fn next(&self) -> Option<Next> {
+        if self.current_card == 21 {
+            return None;
+        }
         if self.current_card == 20 {
             // After the 1st Eligible's Event, the 2nd may execute an Operation, with
             // or without a Special Activity, or Pass (R 2.3.4).
@@ -2315,7 +2323,7 @@ impl Game {
         let card = self.current_card;
         let ends = if card == 20 {
             format!(
-                "Card 20 ends after Eligibility is adjusted. {} stays in preview, and this build stops before the card turn (R 2.3.7).",
+                "Card 20 ends after Eligibility is adjusted. {} stays in preview (R 2.3.7).",
                 titles::title(self.draw_deck[0])
             )
         } else {
@@ -2526,6 +2534,9 @@ impl Game {
         preview
     }
     pub(crate) fn executing(&self) -> Option<Faction> {
+        if self.current_card == 21 {
+            return None;
+        }
         if self.current_card == 20 {
             if self.construct_is_open() {
                 return Some(Faction::Syndicate);
@@ -2640,6 +2651,28 @@ impl Game {
     }
 
     pub(crate) fn eligibility(&self) -> Eligibility {
+        if self.current_card == 21 {
+            // Card 21 is reached only from card 20's completed Construct: 26July
+            // executed The Twelve and Syndicate executed Construct, so both are
+            // Ineligible and Government and Directorio are Eligible (R 2.3.7).
+            let eligible = [true, false, true, false];
+            let mut in_order = CARD_21_ORDER.into_iter().filter(|f| eligible[f.index()]);
+            let first = in_order.next().expect("Government is Eligible on card 21");
+            let second = in_order.next();
+            return Eligibility {
+                order: CARD_21_ORDER,
+                eligible,
+                first,
+                second,
+                m26_box: None,
+                m26_next_card: None,
+                government_box: None,
+                syndicate_box: None,
+                next_card: None,
+                event_restriction: None,
+                event_started: false,
+            };
+        }
         if self.current_card == 20 {
             let eligible = self
                 .card_19_adjustment()
@@ -2899,6 +2932,8 @@ impl Game {
     pub(crate) fn owner(&self) -> Faction {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
+        } else if self.current_card == 21 {
+            self.eligibility().first
         } else if self.the_twelve_resolved() {
             self.eligibility()
                 .second
@@ -3178,11 +3213,13 @@ impl Game {
     }
 
     pub(crate) fn choices(&self) -> Vec<Choice> {
+        if self.current_card == 21 {
+            return self.fangio_choices();
+        }
         if self.current_card == 20 {
             if self.the_twelve_resolved() {
                 return match self.syndicate_completion {
-                    // Card 20 has ended; this build stops before the card turn.
-                    Some(SyndicateCompletion::Construct) => vec![],
+                    Some(SyndicateCompletion::Construct) => vec![self.advance_choice()],
                     Some(SyndicateCompletion::Pass { .. }) => self.twelve_government_choices(),
                     None if self.construct_is_open() => self.construct_choices(),
                     None => self.twelve_syndicate_choices(),
@@ -3333,6 +3370,96 @@ impl Game {
         balance
             .saturating_add(GOVERNMENT_PASS_INCOME)
             .min(RESOURCE_CAP)
+    }
+
+    /// The options of the 1st Eligible Government on card 21, Fangio (R 2.3.3–4, 5.2).
+    pub(super) fn fangio_choices(&self) -> Vec<Choice> {
+        const INSPECT: &str = "This build offers inspection only.";
+        let balance = self.resources[Faction::Government.index()];
+        let after_pass = Self::government_pass_balance(balance);
+        let alliance = ALLIANCE;
+        let cost = alliance.coin_cost();
+        let offer = |id: &str, label: &str, rule: String| {
+            self.offer(id, label, false, format!("{rule} {INSPECT}"))
+        };
+        let operation = |id: &str, label: &str, rule: &str, per_space: bool| {
+            let charge = if per_space { "per space" } else { "total" };
+            let refusal = if balance < cost {
+                format!(" Government has {} and cannot pay.", resources(balance))
+            } else {
+                String::new()
+            };
+            offer(
+                &format!("government:{id}"),
+                label,
+                format!(
+                    "{rule} {} US Alliance: {} {charge} (R 6.3.1).{refusal}",
+                    alliance.name(),
+                    resources(cost),
+                ),
+            )
+        };
+        let activity = |id: &str, label: &str, rule: &str| {
+            let balance_status = if balance < cost {
+                format!(
+                    " Government has {} and cannot pay {} for an Operation.",
+                    resources(balance),
+                    resources(cost)
+                )
+            } else {
+                String::new()
+            };
+            offer(
+                &format!("government:{id}"),
+                label,
+                format!(
+                    "Requires an Operation in at least one space (R 4.1). {rule}{balance_status}"
+                ),
+            )
+        };
+        vec![
+            offer(
+                "government:pass",
+                "Pass",
+                format!(
+                    "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Directorio becomes 1st Eligible (R 1.8, 2.3.3).",
+                    resources(balance)
+                ),
+            ),
+            offer(
+                "event:unshaded",
+                "Event · unshaded",
+                format!(
+                    "{FANGIO_UNSHADED} Government may execute the Event as 1st Eligible (R 2.3.4, 5.2)."
+                ),
+            ),
+            offer(
+                "event:shaded",
+                "Event · shaded",
+                format!(
+                    "{FANGIO_SHADED} Government may execute the Event as 1st Eligible (R 2.3.4, 5.2)."
+                ),
+            ),
+            operation("train", "Train · Operation", "R 3.2.1.", true),
+            operation("garrison", "Garrison · Operation", "R 3.2.2.", false),
+            operation("sweep", "Sweep · Operation", "R 3.2.3.", true),
+            operation("assault", "Assault · Operation", "R 3.2.4.", true),
+            activity(
+                "transport",
+                "Transport · Special Activity",
+                "Transport may accompany any Government Operation (R 4.2.1).",
+            ),
+            activity(
+                "air-strike",
+                "Air Strike · Special Activity",
+                "Accompanies Garrison, Sweep or Assault. Air Strike occurs in a Province or economic center and requires an Alliance above Embargoed (R 4.2.2).",
+            ),
+            activity(
+                "reprisal",
+                "Reprisal · Special Activity",
+                "Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
+            ),
+        ]
     }
 
     /// The options of the 1st Eligible Government on card 18 (R 2.3.3–4).
@@ -4046,9 +4173,11 @@ impl Game {
                 }
                 self.draw_deck.remove(0);
                 self.current_card = next;
-                if next == 20 {
+                if matches!(next, 20 | 21) {
                     // Card 19's Eligibility was the last reader of card 18's Syndicate
-                    // record: card 20 records its own 2nd Eligible action there.
+                    // record; turning to card 20 clears it, and turning to card 21
+                    // clears card 20's transient Construct and Profit state so neither
+                    // leaks onto Fangio.
                     self.syndicate_completion = None;
                     self.construct = None;
                 }

@@ -124,7 +124,8 @@ fn a_returned_holder_s_cash_goes_where_syndicate_chooses_and_restarts_exactly() 
     act(&mut session, "done-removal");
     act(&mut session, "end-construct");
     let ended = session.observe();
-    assert!(ended.choices.is_empty());
+    assert_eq!(ended.choices.len(), 1);
+    assert_eq!(ended.choices[0].action(), "advance-card");
     assert_eq!(
         held(&ended),
         [("havana".into(), Directorio, Kind::Guerrilla, 1)]
@@ -187,5 +188,7 @@ fn syndicate_returns_the_holder_while_its_other_guerrilla_stays() {
     assert_eq!(session.observe(), after);
     act(&mut session, "done-removal");
     act(&mut session, "end-construct");
-    assert!(session.observe().choices.is_empty());
+    let ended = session.observe();
+    assert_eq!(ended.choices.len(), 1);
+    assert_eq!(ended.choices[0].action(), "advance-card");
 }
