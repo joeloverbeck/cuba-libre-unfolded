@@ -35,6 +35,7 @@ mod construct_transfers;
 mod editions;
 mod eligibility;
 mod faction_seats;
+mod fangio_advance;
 mod focus_mark;
 mod gltf;
 mod highlights;

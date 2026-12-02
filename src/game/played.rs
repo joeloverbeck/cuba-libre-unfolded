@@ -64,16 +64,26 @@ impl Played {
     }
 }
 
-/// The factions that may execute the Event of `card` in this build.
-pub(super) fn event_by(card: u8) -> Vec<Faction> {
+/// The factions that may execute `text` of the Event of `card` in this build.
+pub(super) fn event_by(card: u8, text: Option<EventText>) -> Vec<Faction> {
     if card == 19 {
         return vec![manifesto::EXECUTOR];
+    }
+    if card == 21 {
+        let playable = Game::opening()
+            .fangio_choices()
+            .iter()
+            .any(|option| option.supported && option.event_text() == Some(text));
+        return playable
+            .then_some(Faction::Government)
+            .into_iter()
+            .collect();
     }
     Faction::ALL
         .into_iter()
         .filter(|faction| {
             let (on, options) = &MENUS[faction.index()];
-            let events = |option: &Choice| option.supported && option.event_text().is_some();
+            let events = |option: &Choice| option.supported && option.event_text() == Some(text);
             *on == card && options.iter().any(events)
         })
         .collect()

@@ -196,7 +196,7 @@ impl Stands {
 
     /// Even at the inspection checkpoint, the new card has its own public allowance.
     pub(crate) fn permits_proclamation(self, card: u8) -> bool {
-        self == Self::Open || (card == 20 && self == Self::BuildEnds)
+        self == Self::Open || (matches!(card, 20 | 21) && self == Self::BuildEnds)
     }
 
     pub(crate) fn among(choices: &[Choice]) -> Self {
@@ -268,16 +268,19 @@ impl Decision {
             Some(Transfer::Authorizing { waited: true, .. })
         );
         let mut note = match stands {
-            Stands::BuildEnds if seen.card_20_complete() => format!(
-                "Card 20 has ended: Eligibility is adjusted for card 21 and {} is in preview. This build stops before the card turn, and no faction can act.",
-                seen.cards.preview.title
-            ),
             Stands::BuildEnds if seen.the_twelve.is_some() && seen.owner == faction => {
                 "You are 2nd Eligible after Syndicate's Pass. Inspect the action options. This build stops at your decision."
                     .to_owned()
             }
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
                 "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
+            ),
+            Stands::BuildEnds if seen.current_card == 21 && seen.owner == faction => {
+                "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7). Inspect the action options. This build stops at your decision."
+                    .to_owned()
+            }
+            Stands::BuildEnds if seen.current_card == 21 => format!(
+                "{decider} is 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7). This build stops at that faction's decision."
             ),
             Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
                 "You are 1st Eligible. Inspect the action options. This build stops at your decision."

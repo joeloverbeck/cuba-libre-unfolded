@@ -391,8 +391,10 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
     assert_eq!((ended.current_card, ended.preview_card), (20, 21));
     assert_eq!(ended.executing, None);
     assert_eq!(ended.next, None);
-    assert!(ended.choices.is_empty());
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
+    assert_eq!(ended.choices.len(), 1);
+    assert_eq!(ended.choices[0].action(), "advance-card");
+    assert!(ended.choices[0].supported);
+    assert_eq!(Stands::of(session.game()), Stands::Card);
     assert_eq!(ended.passed, [false; 4]);
     assert_eq!(ended.resources[Syndicate.index()], 1);
     assert_eq!(ended.spaces.len(), decision.spaces.len());
@@ -403,20 +405,12 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
     );
     assert_eq!(report.role, "2nd Eligible");
 
-    let at = ended.revision;
     refused(
         &mut session,
         &path,
         committed.owner,
         committed.revision,
         &committed.id,
-    );
-    refused(
-        &mut session,
-        &path,
-        Syndicate,
-        at,
-        &format!("{at}:advance-card"),
     );
     let reports = session.reports();
     drop(session);
@@ -606,7 +600,8 @@ fn construct_with_profit_places_cash_in_havana_and_restarts_exactly() {
     let pre_finish = std::fs::read(&path).unwrap();
     act(&mut session, "end-construct");
     let ended = session.observe();
-    assert!(ended.choices.is_empty());
+    assert_eq!(ended.choices.len(), 1);
+    assert_eq!(ended.choices[0].action(), "advance-card");
     assert_eq!(ended.eligible, [true, false, true, false]);
     assert_eq!(
         ended.eligibility.syndicate_box,
@@ -727,7 +722,8 @@ fn construct_with_profit_closes_la_habana_for_resources_and_restarts_exactly() {
     let pre_finish = std::fs::read(&path).unwrap();
     act(&mut session, "end-construct");
     let ended = session.observe();
-    assert!(ended.choices.is_empty());
+    assert_eq!(ended.choices.len(), 1);
+    assert_eq!(ended.choices[0].action(), "advance-card");
     assert_eq!(ended.eligible, [true, false, true, false]);
     assert_eq!(
         ended.profit.as_ref().unwrap().record,

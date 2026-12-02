@@ -325,7 +325,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
         after["eligibility"]["syndicate_box"],
         "OperationWithSpecialActivity"
     );
-    assert_eq!(after["choices"], json!([]));
+    super::card_advance::assert_card_advance_is_the_only_choice(&after);
     assert_eq!(after["resources"][3], 6);
     assert_eq!(casinos(&ended, "havana"), (1, 1));
     // Review C1: the Sequence of Play draws Syndicate's Construct in the Operation +
@@ -342,16 +342,15 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
         choice_part(&ended, "execution-heading")["text"],
         "Syndicate · Construct"
     );
-    // The endpoint's seat states: every client is told the card ended, and the held
-    // Syndicate seat shows that the build ends here.
+    // The endpoint's seat states: every client is told the human turns the card.
     for (player, faction) in [(&government, "Government"), (&syndicate, "Syndicate")] {
         let (_, told) = app.ask(&["observe", player]);
         let decision = &told["view"]["decision"];
-        assert_eq!(decision["stands"], "build-ends", "{faction}");
+        assert_eq!(decision["stands"], "card", "{faction}");
         assert_eq!(decision["yours"], false, "{faction}");
         assert_eq!(
             decision["note"],
-            "Card 20 has ended: Eligibility is adjusted for card 21 and Fangio is in preview. This build stops before the card turn, and no faction can act.",
+            "The human turns the card. Until then no faction has a choice to make.",
             "{faction}"
         );
         assert!(told["view"]["choices"].as_array().unwrap().is_empty());
@@ -365,7 +364,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     assert_eq!(report["role"], "2nd Eligible");
     assert_eq!(report["complete"], true);
     let seats = ended["table"]["seat_cards"].to_string();
-    assert!(seats.contains("Build ends here"), "{seats}");
+    assert!(seats.contains("Agent at the table"), "{seats}");
     app.capture("card-20-complete");
     let terminal = app.save_bytes();
     // A repeated Finish is stale; a restart shows the same result.
@@ -1207,7 +1206,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     }
     let after = &ended["observation"];
     assert_eq!(after["eligible"], json!([true, false, true, false]));
-    assert_eq!(after["choices"], json!([]));
+    super::card_advance::assert_card_advance_is_the_only_choice(after);
     assert_eq!(after["special_activity"], "Profit");
     let track = &ended["table"]["eligibility"]["track"];
     assert_eq!(track["occupied"], "eligibility:operation-special-activity");
@@ -1446,15 +1445,15 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
         ended["observation"]["eligible"],
         json!([true, false, true, false])
     );
-    assert_eq!(ended["observation"]["choices"], json!([]));
+    super::card_advance::assert_card_advance_is_the_only_choice(&ended["observation"]);
     assert_eq!(ended["observation"]["special_activity"], "Profit");
     let track = &ended["table"]["eligibility"]["track"];
     assert_eq!(track["occupied"], "eligibility:operation-special-activity");
     assert_eq!(track["occupant"], "Syndicate");
-    // The held Syndicate client is told the build ends here; nobody owns a decision.
+    // The held Syndicate client is told the human turns the card; nobody owns a decision.
     let syndicate = app.seat_agent(SYNDICATE, "syndicate");
     let (_, told) = app.ask(&["observe", &syndicate]);
-    assert_eq!(told["view"]["decision"]["stands"], "build-ends");
+    assert_eq!(told["view"]["decision"]["stands"], "card");
     assert_eq!(told["view"]["decision"]["yours"], false);
     assert!(told["view"]["choices"].as_array().unwrap().is_empty());
     app.capture("profit-close-card-20-complete");

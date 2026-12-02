@@ -237,6 +237,17 @@ fn continuation_families() -> BTreeSet<String> {
         .to_owned();
     explore::choose(&mut profit, &tag);
     offered.extend(families(&profit));
+    // Card 20 Construct completion advances to card 21 Fangio (#399).
+    let mut card_21 = construct.clone();
+    for action in [
+        "syndicate:construct",
+        "construct:las-villas:place",
+        "end-construct",
+        "advance-card",
+    ] {
+        explore::choose(&mut card_21, action);
+        offered.extend(families(&card_21));
+    }
     offered.extend(cash_transfer_families());
     offered
 }

@@ -327,6 +327,7 @@ mod tests {
                 "profit:close:pinar-del-rio:casino:1",
                 "profit:commit",
                 "end-construct",
+                "advance-card",
             ],
             &mut out,
         );

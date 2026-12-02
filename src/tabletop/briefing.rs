@@ -457,6 +457,29 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if view.executing == Some(Faction::Syndicate) {
         return construct_content(view, option);
     }
+    if view.current_card == 21 {
+        let choice = listed(view, option)?;
+        let (mut entries, rules) = option_entries(choice, "OPTION");
+        entries.push(entry(
+            "WHY GOVERNMENT IS FIRST",
+            "Fangio's order is 26July, Syndicate, Government, Directorio. 26July executed the Event and Syndicate executed Construct on card 20, so both are Ineligible (R 2.3.7). Government comes before Directorio.",
+        ));
+        return Some(Briefing {
+            option: option.into(),
+            title: if option == "government:pass" {
+                "Pass".into()
+            } else {
+                choice.label.clone()
+            },
+            rule: match option {
+                "government:pass" => "Card 21 · R 1.8, 2.3.3",
+                "event:unshaded" | "event:shaded" => "Card 21 · R 2.3.4, 5.2",
+                _ => "Card 21 · R 2.3.4",
+            },
+            entries,
+            rules,
+        });
+    }
     if view.current_card == 20 {
         let choice = listed(view, option)?;
         let (entries, rules) = option_entries(choice, "OPTION");

@@ -191,6 +191,12 @@ For the advance from card 19, also run:
 scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat
 ```
 
+For the advance from card 20's completed Construct to *Fangio* (#399), run `card_advance::native_fangio_opens_from_card_20_construct_with_raul_preview`: from card 20 Construct with Profit (carrying Cash forward), it verifies `card-22.png` (*Raúl*) admission and refusal before opening/creating a save, advances to *Fangio* (22 played, 30 deck, *Raúl* preview), checks Sequence of Play and Government's 1st Eligible explanation, compares both card tags (verifying *Raúl*'s two inactive lasting-effect alternatives fit cleanly above `hint`) and faction-seat facts, inspects both Event briefings, refuses repeated advances, and reopens and reconnects without repeating the advance. Evidence goes to `local/verification/issue-399/` when run directly.
+
+```sh
+scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_fangio_opens_from_card_20_construct_with_raul_preview
+```
+
 For The Twelve's shaded Event, also run:
 
 ```sh
@@ -286,6 +292,8 @@ tail -n 0 -F -s 0.2 "$timing_dir/app.log" |
 Use the trace to identify the last app tests and the observed gap between their completions. The timestamps measure observation time. A late attachment omits earlier rows, so compare the trace with `app.log` before using it. Reconcile the selected names with `app.log` and `library.log`, then match their outcomes and durations against `summary.txt`. Use the harness logs because renderer diagnostics can split console result lines. A tail gap describes that run. Measuring a suite-wide saving requires comparable before and after wall times.
 
 ## Regression catalogue
+
+- `native_fangio_opens_from_card_20_construct_with_raul_preview` (#399) advances from card 20's completed Construct with Profit (carrying Cash forward) at 3840×2160, exercises valid and missing/tampered `card-22.png` (*Raúl*) admission before opening or creating a save, checks piles (22 played, 30 deck), printed order and Government's 1st Eligible explanation, compares both card tags (verifying *Raúl*'s inactive lasting-effect alternatives clear `hint`) and faction-seat views, inspects both Event briefings, refuses repeated advances, and reopens and reconnects without a repeated advance. Evidence goes to `local/verification/issue-399/` when run directly.
 
 - `native_ordinary_map_shows_inventory_roundels` (#269) checks for all thirteen map surfaces and drawn count plates in ordinary 3840×2160 play. The test checks two city bounds against the selected 4K frame and measures the quantity-to-plate ratio and text layout bounds. Evidence goes to `local/verification/issue-142/` when run directly.
 

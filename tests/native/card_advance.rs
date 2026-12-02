@@ -990,6 +990,7 @@ fn assert_missing_or_changed_face_is_recoverable(
         "card-19.png",
         "card-20.png",
         "card-21.png",
+        "card-22.png",
         "cuba-libre-card-back.png",
     ] {
         if name != face {
@@ -1628,6 +1629,7 @@ fn assert_missing_or_changed_back_refuses(app: &Native, saved: &[u8], prior: &[u
         "card-19.png",
         "card-20.png",
         "card-21.png",
+        "card-22.png",
     ] {
         fs::copy(app.cards.join(name), wrong_cards.path().join(name)).unwrap();
     }
@@ -5189,4 +5191,281 @@ fn assert_side_rows_below_the_map_line(view: &Value) {
     let remove = rect_of(&choice_part(view, "option:remove")["bounds"]);
     assert!(line[3] <= transfer[1], "{line:?} {transfer:?}");
     assert!(transfer[3] <= remove[1], "{transfer:?} {remove:?}");
+}
+
+/// #399: from card 20's completed Construct with Profit (carrying Cash and a public
+/// Proclamation), exercise `card-22.png` (*Raúl*) admission and refusal, advance to
+/// card 21 (*Fangio*), compare both card tags and faction-seat facts, inspect both
+/// Event texts and why Government acts first, then reopen and reconnect without a
+/// repeated advance.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; advance from card 20 Construct to Fangio and inspect Raúl"]
+fn native_fangio_opens_from_card_20_construct_with_raul_preview() {
+    use super::construct_transfers::published;
+
+    let mut app = available_forces::unlaunched("fangio-advance-", "issue-399");
+    let mut session = Session::create_seeded(&app.save, Session::KIDNAP_ROLLS_1).unwrap();
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "event:shaded",
+        "resolve-shaded",
+        "advance-card",
+        "government:pass",
+        "syndicate:pass",
+        "advance-card",
+        "m26:event",
+        "manifesto:decline",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:place:havana:guerrilla-guerrilla",
+        "manifesto:decline",
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "advance-card",
+        "event:shaded",
+        "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:syndicate:underground",
+        "profit:commit",
+        "end-construct",
+    ] {
+        let seen = session.observe();
+        session
+            .submit(
+                seen.owner,
+                seen.revision,
+                &format!("{}:{action}", seen.revision),
+            )
+            .unwrap();
+    }
+    drop(session);
+
+    app.launch_size("3840x2160");
+    let finished = app.settle();
+    card_piles::assert_piles(&finished, 21, 31, 20, 21);
+    let before = finished["observation"].clone();
+    assert_card_advance_is_the_only_choice(&before);
+    assert_eq!(before["cash_available"], 3);
+    assert_eq!(before["special_activity"], "Profit");
+
+    let government = app.seat_agent("F1", "government");
+    let directorio = app.seat_agent("F3", "directorio");
+    let (_, waiting) = app.ask(&["observe", &government]);
+    assert_eq!(waiting["view"]["decision"]["stands"], "card");
+    assert_eq!(waiting["view"]["choices"], json!([]));
+    assert_eq!(waiting["view"]["proclamations"]["can_publish"], false);
+
+    // Private card 22 (Raúl) admission: missing or altered bytes refuse launch before
+    // opening or creating a save, preserving the existing save and its recovery record.
+    let saved = app.save_bytes();
+    let prior = fs::read(previous_path(&app.save)).unwrap();
+    assert_missing_or_changed_face_is_recoverable(&app, &saved, &prior, "card-22.png");
+
+    let revision = before["revision"].as_u64().unwrap();
+    commit_advance(&mut app, revision);
+    let landed = app.settle();
+    card_piles::assert_piles(&landed, 22, 30, 21, 22);
+    assert!(landed["table"]["newspaper"]["open"].is_null());
+
+    let after = landed["observation"].clone();
+    assert_eq!(after["revision"], revision + 1);
+    assert_eq!(after["current_card"], 21);
+    assert_eq!(after["preview_card"], 22);
+    assert_eq!(after["piles"]["played"], 22);
+    assert_eq!(after["piles"]["deck"], 30);
+    assert!(after.get("draw_deck").is_none());
+    for field in [
+        "spaces",
+        "available",
+        "resources",
+        "standings",
+        "cash_available",
+    ] {
+        assert_eq!(after[field], before[field], "{field}");
+    }
+    // Card 20 transient state is cleared on card 21.
+    assert_eq!(after["construct_paid"], json!([]));
+    assert!(after["special_activity"].is_null());
+    assert!(after["profit"].is_null());
+    assert!(after["the_twelve"].is_null());
+    assert_eq!(after["eligible"], json!([true, false, true, false]));
+    assert_eq!(
+        after["eligibility"]["order"],
+        json!(["M26", "Syndicate", "Government", "Directorio"])
+    );
+    assert_eq!(after["eligibility"]["first"], "Government");
+    assert_eq!(after["eligibility"]["second"], "Directorio");
+    assert_eq!(after["owner"], "Government");
+
+    // Sequence of Play shows printed order with 26July and Syndicate Ineligible and
+    // Government 1st / Directorio 2nd.
+    let track = &landed["table"]["eligibility"]["track"];
+    assert_eq!(track["adjusted"], false);
+    assert_eq!(track["ineligible"], json!(["M26", "Syndicate"]));
+    assert_eq!(track["rows"][2]["faction"], "Government");
+    assert_eq!(track["rows"][2]["role"], "1st");
+    assert_eq!(track["rows"][3]["faction"], "Directorio");
+    assert_eq!(track["rows"][3]["role"], "2nd");
+    assert_eq!(
+        choice_part(&landed, "choice-heading")["text"],
+        "Government · Fangio"
+    );
+    assert!(
+        choice_part(&landed, "choice-subtitle")["text"]
+            .as_str()
+            .unwrap()
+            .contains("26July and Syndicate acted on card 20"),
+        "{}",
+        choice_part(&landed, "choice-subtitle")
+    );
+    app.capture("fangio-landed");
+    card_piles::assert_piles_drawn(&app, "fangio-landed", &landed);
+
+    // Compare both card tags against the rules model and check Raúl's lasting-effect
+    // layout clears the hint cleanly.
+    app.activate("card:current", revision + 1);
+    let current_tag = app.table();
+    assert_card_tag_placed(&current_tag, "card:current");
+    assert_eq!(
+        current_tag["table"]["card"]["shown"]["title"],
+        "21 · Fangio"
+    );
+    assert_eq!(current_tag["table"]["card"]["shown"]["lasting"], "None");
+    assert_eq!(
+        current_tag["table"]["card"]["shown"]["status"],
+        "Event open to Government as 1st Eligible"
+    );
+    app.capture("fangio-card-tag");
+    close_card_tag(&mut app);
+
+    app.activate("card:preview", revision + 1);
+    let preview_tag = app.table();
+    assert_card_tag_placed(&preview_tag, "card:preview");
+    let raul_shown = &preview_tag["table"]["card"]["shown"];
+    assert_eq!(raul_shown["title"], "22 · Raúl");
+    assert_eq!(raul_shown["rules"], "R 2.3.8 · R 5.2 · R 5.3 · R 5.4");
+    let raul_lasting = raul_shown["lasting"].as_str().unwrap();
+    assert!(
+        raul_lasting.contains("Insurgent Capability")
+            && raul_lasting.contains("Government Momentum")
+            && raul_lasting.contains("Neither"),
+        "{raul_lasting}"
+    );
+    let card_part = |name: &str| {
+        preview_tag["table"]["card"]["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["part"] == name)
+            .unwrap_or_else(|| panic!("missing card part {name}"))
+    };
+    let rules_bounds = rect_of(&card_part("rules")["bounds"]);
+    let hint_bounds = rect_of(&card_part("hint")["bounds"]);
+    assert!(
+        rules_bounds[3] < hint_bounds[1],
+        "Raúl rules {rules_bounds:?} overlaps hint {hint_bounds:?}"
+    );
+    app.capture("raul-card-tag");
+    close_card_tag(&mut app);
+
+    // Inspect both Event texts at the table: each explains the text and why Government
+    // acts first despite being 3rd in printed order.
+    for (action, words, capture_name) in [
+        (
+            "event:unshaded",
+            "Active Opposition",
+            "fangio-event-unshaded",
+        ),
+        ("event:shaded", "Casinos", "fangio-event-shaded"),
+    ] {
+        app.activate(&format!("option:{action}"), revision + 1);
+        let inspected = app.table();
+        let text = tag_text(&inspected["table"]["briefing"]);
+        assert!(text.contains(words), "{action}: {text}");
+        assert!(
+            text.contains("WHY GOVERNMENT IS FIRST")
+                && text.contains("26July, Syndicate, Government, Directorio"),
+            "{action}: {text}"
+        );
+        app.capture(capture_name);
+    }
+
+    // Compare faction-seat views with card tags and public state.
+    let (_, govt_seen) = app.ask(&["observe", &government]);
+    let govt_view = &govt_seen["view"];
+    assert_eq!(govt_view["decision"]["faction"], "Government");
+    assert_eq!(govt_view["state"]["current_card"]["title"], "Fangio");
+    assert_eq!(
+        govt_view["state"]["current_card"]["words"]["status"],
+        current_tag["table"]["card"]["shown"]["status"]
+    );
+    assert_eq!(govt_view["state"]["preview_card"]["title"], "Raúl");
+    assert_eq!(
+        govt_view["state"]["preview_card"]["words"]["lasting"],
+        raul_shown["lasting"]
+    );
+    assert_eq!(
+        govt_view["state"]["preview_card"]["words"]["rules"],
+        raul_shown["rules"]
+    );
+    assert_eq!(govt_view["state"]["piles"]["played"], 22);
+    assert_eq!(govt_view["state"]["piles"]["deck"], 30);
+    assert!(govt_view["state"].get("draw_deck").is_none());
+    assert_eq!(govt_view["proclamations"]["can_publish"], true);
+    assert_eq!(govt_view["choices"].as_array().unwrap().len(), 10);
+
+    let (_, dr_seen) = app.ask(&["observe", &directorio]);
+    assert_eq!(dr_seen["view"]["choices"], json!([]));
+    assert_eq!(dr_seen["view"]["state"]["preview_card"]["title"], "Raúl");
+
+    // Repeated or stale advance-card is refused without mutating the save.
+    let advanced = app.save_bytes();
+    for at in [revision, revision + 1] {
+        app.request(
+            json!({"op":"activate","revision":at,"choice":format!("{at}:advance-card")}),
+            false,
+        );
+    }
+    assert_eq!(app.save_bytes(), advanced);
+    assert_eq!(fs::read(previous_path(&app.save)).unwrap(), saved);
+
+    // Publish a public proclamation on card 21, reopen the same-build save, and
+    // reconnect a faction client without a repeated advance.
+    let speech = published(
+        &mut app,
+        &government,
+        revision + 1,
+        21,
+        "Government reviews Fangio.",
+    );
+    assert_eq!(speech["view"]["proclamations"]["can_publish"], false);
+    app.activate("proclamation:return", revision + 1);
+    app.quit();
+
+    app.launch_size("3840x2160");
+    let reopened = app.settle();
+    assert_eq!(reopened["observation"], after);
+    assert!(
+        reopened["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| !c["id"].as_str().unwrap().ends_with(":advance-card"))
+    );
+    let reconnected = app.seat_agent("F1", "government");
+    let (_, reseen) = app.ask(&["observe", &reconnected]);
+    assert_eq!(reseen["view"]["state"]["current_card"]["title"], "Fangio");
+    assert_eq!(reseen["view"]["state"]["preview_card"]["title"], "Raúl");
+    assert_eq!(reseen["view"]["revision"], revision + 1);
+    assert_eq!(
+        reseen["view"]["proclamations"]["published"],
+        json!([{"card": 21, "author": "Government", "text": "Government reviews Fangio."}])
+    );
+    app.quit();
 }
