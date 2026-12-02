@@ -188,8 +188,8 @@ check_native_scope
 echo 'native scope: outside scripts/heavy the runner reruns itself there before Cargo starts'
 
 # `--changed-since` hands the runner's listings and the changed paths to `cuba-tools
-# native-changes`, here a fake that names regressions from CUBA_FIXTURE_CHANGES, and runs
-# exactly those, one at a time.
+# native-changes`, here a fake that names regressions from CUBA_FIXTURE_CHANGES and prints a
+# native-changing verdict, and runs exactly those, one at a time; both modes show the verdict.
 check_native_changed() (
   local scratch fixture output
   scratch=$(mktemp -d)
@@ -214,6 +214,7 @@ if [[ $1 == run ]]; then
   cp -- "$5" "$CUBA_FIXTURE_SEEN/library"
   printf '%b' "${CUBA_FIXTURE_CHANGES:-}" > "$6"
   echo "fake report since $2"
+  echo "native-changing verdict: cannot tell (fake)"
   exit
 fi
 tests=(alpha beta)
@@ -257,6 +258,8 @@ CARGO
   CUBA_FIXTURE_CHANGES='app\talpha\nlibrary\tgamma\n' \
     "$fixture/scripts/native" --changed-since HEAD --list > "$scratch/output" || fail '--list failed'
   grep -Fxq 'fake report since HEAD' "$scratch/output" || fail '--list printed no report'
+  grep -Fxq 'native-changing verdict: cannot tell (fake)' "$scratch/output" ||
+    fail '--list printed no native-changing verdict'
   if grep -q '^timings: ' "$scratch/output" || grep -q -- '--exact' "$scratch/seen/cargo"; then
     fail '--list ran regressions'
   fi
@@ -277,6 +280,8 @@ CARGO
     [[ $(tail -1 "$scratch/output") == "native regressions: $expected" &&
        $(tail -1 "$summary") == "native regressions: $expected" ]] || fail "expected '$expected'"
     if grep -q '^suite inputs' "$scratch/output"; then fail 'a changed run named suite inputs'; fi
+    grep -Fxq 'native-changing verdict: cannot tell (fake)' "$scratch/output" ||
+      fail 'a changed run printed no native-changing verdict'
   }
   check_changed 'changed since HEAD passed (2 tests)' 'app\talpha\nlibrary\tgamma\n'
   grep -q -- '--test native -- .*--test-threads=1 .*--exact alpha$' "$scratch/seen/cargo" ||

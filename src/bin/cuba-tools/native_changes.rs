@@ -12,7 +12,8 @@
 //! unchanged declaration (`x.rs` to `x/mod.rs`) included. It is also listed with the changed
 //! paths outside the native test sources, since those sources are the files that exist now.
 //! Whether a path was deleted is decided without reading it. Changes to game code are reported
-//! as paths and reach no regression here.
+//! as paths and reach no regression here. The report ends with the native-changing verdict
+//! (#384), which the `verdict` module documents.
 //!
 //! The native test sources are the app's test crate (`tests/native.rs` and every module it
 //! declares, `cfg`-gated ones included) and, in the library, each `#[cfg(test)]` module on the
@@ -1023,7 +1024,8 @@ pub fn render(report: &Report, since: &str) -> String {
     if !report.other.is_empty() {
         out.push_str(
             "changed outside the native tests; regressions these reach are not listed, so also \
-             run the wider focused selectors and, for delivery, the complete suite:\n",
+             run the wider focused selectors; the verdict below says whether delivery needs the \
+             complete suite:\n",
         );
         for path in &report.other {
             out.push_str(&format!("  {path}\n"));
