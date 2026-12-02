@@ -119,6 +119,8 @@ elif ((rc > 1)); then
   exit 1
 fi
 echo "Markdown links: no URL in parentheses outside a [text](URL) link"
+# The Claude Code hook that refuses a bare Cargo build (#388), before any build.
+.claude/hooks/heavy-cargo-cases.sh
 # A step that grows slower shows in the timings (#187), also when a later one fails.
 timings=
 trap 'echo "timings: ${timings:-none}; everything $SECONDS s"' EXIT
