@@ -8,10 +8,11 @@
 //! glob import. So a changed or removed trait-impl item, a changed glob import, a changed or
 //! removed module declaration and any other change outside named items are always reported as
 //! what this cannot tell, and so is a changed item no regression names. A deleted file is not
-//! compared and not reported: an item removed with it goes unreported unless its module's
-//! declaration changed or was removed. A module file moved under an unchanged declaration
-//! (`x.rs` to `x/mod.rs`) is such a case. Changes to game code are reported as paths and reach
-//! no regression here.
+//! compared: each one is reported as what this cannot tell, a module file moved under an
+//! unchanged declaration (`x.rs` to `x/mod.rs`) included. It is also listed with the changed game
+//! code, since the native test sources are the files that exist now. Whether a path was deleted
+//! is decided without reading it. Changes to game code are reported as paths and reach no
+//! regression here.
 //!
 //! The native test sources are the app's test crate (`tests/native.rs` and every module it
 //! declares, `cfg`-gated ones included) and, in the library, each `#[cfg(test)]` module on the
@@ -73,7 +74,7 @@ pub struct Report {
     pub uncertain: Vec<String>,
     /// Harness files with a changed or removed item other than a regression.
     pub harness: Vec<String>,
-    /// Changed paths outside the native test sources.
+    /// Changed paths outside the native test sources, every deleted path included.
     pub other: Vec<String>,
 }
 
