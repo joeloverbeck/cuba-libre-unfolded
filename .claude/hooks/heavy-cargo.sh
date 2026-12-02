@@ -41,9 +41,10 @@
 # Not covered (#388): variables, eval, aliases and functions holding a command
 # (`$CARGO build`); `bash -c "$cmd"`; `find -exec` and other interpreters; wrappers
 # and keywords not named above, such as `coproc`; a `$((` that bash would read as a
-# command substitution; substitutions in unquoted heredoc bodies (the global
-# quoted-heredoc hook refuses those bodies); and commands other than cargo, such as
-# a bare scripts/check.
+# command substitution; a `'$(...)'` in a double-quoted `${...}`, whose quotes bash
+# keeps as text and whose substitution it runs; substitutions in unquoted heredoc
+# bodies (the global quoted-heredoc hook refuses those bodies); and commands other
+# than cargo, such as a bare scripts/check.
 #
 # The cases are .claude/hooks/heavy-cargo-cases.sh, which scripts/check runs.
 cmd=$(jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
@@ -75,7 +76,6 @@ function arithend(s, i,   n, c, d) {
   }
   return n + 1
 }
-# Whether the reserved word w starts a word at i.
 # Whether i, at or after first, starts a word.
 function wordstart(s, i, first) { return i == first || index(WORDEND, substr(s, i - 1, 1)) }
 # Whether the reserved word w is the command word at i, in text that starts at first:
