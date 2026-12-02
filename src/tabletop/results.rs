@@ -283,12 +283,13 @@ mod tests {
             .unwrap_or_else(|e| panic!("{action}: {e}"));
     }
 
-    /// The real positions the tests reach on cards 17 to 20, each after the actions
+    /// The real positions the tests reach on cards 17 to 21, each after the actions
     /// that lead to it:
     /// - the played Havana tie (seed `KIDNAP_ROLLS_1`, #300): card 17's Terror with
     ///   Kidnap and the shaded Event, card 18's Passes, card 19's Manifesto and paid
     ///   Rally; then card 20's Event, The Twelve's split return, and either
     ///   Syndicate's Pass or Construct with Profit, both Profit sides and Finish;
+    ///   then card 21's *Fangio*, both shaded and unshaded Events;
     /// - card 18's Assault (seed 2, as `choice.rs`'s Assault tests reach it), each
     ///   offered Assault plan paid in turn, and Finish.
     fn positions() -> Vec<(String, Game)> {
@@ -327,9 +328,56 @@ mod tests {
                 "profit:close:pinar-del-rio:casino:1",
                 "profit:commit",
                 "end-construct",
+                "advance-card",
+                "event:shaded",
+                "fangio:shaded:open:la-habana",
+                "fangio:shaded:cash:havana:directorio:underground",
+                "fangio:shaded:commit",
             ],
             &mut out,
         );
+        // Also walk unshaded Fangio with side decisions, and shaded Fangio with a
+        // carried Government Cash holder removed mid-Event (obsolete -> replaced -> commit).
+        let mut fangio_unshaded = out
+            .iter()
+            .rev()
+            .find(|(action, _)| action == "advance-card")
+            .unwrap()
+            .1
+            .clone();
+        for action in [
+            "event:unshaded",
+            "transfer",
+            "ask:2:1",
+            "authorize:1",
+            "remove",
+            "remove:havana:troops:1",
+            "done-removal",
+            "fangio:shift:havana",
+        ] {
+            decide(&mut fangio_unshaded, action);
+            out.push((action.to_owned(), fangio_unshaded.clone()));
+        }
+        let mut fangio_holder = crate::game::the_twelve::fixture::holder_route(
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        );
+        for action in [
+            "remove:havana:underground:1:holder:1:cash:government:troops",
+            "done-removal",
+            "end-construct",
+            "advance-card",
+            "event:shaded",
+            "fangio:shaded:open:las-villas",
+            "fangio:shaded:cash:havana:government:troops:1",
+            "remove",
+            "remove:havana:troops:1:holder:1:cash:government:police",
+            "done-removal",
+            "fangio:shaded:cash:havana:government:police:1",
+            "fangio:shaded:commit",
+        ] {
+            decide(&mut fangio_holder, action);
+            out.push((format!("fangio-holder:{action}"), fangio_holder.clone()));
+        }
         // 26July gives Government 4 of the Kidnap's 5 back, so Government can pay.
         let mut assault = crate::terror_chosen(Game::opening_with_seed(2));
         for action in [
@@ -872,7 +920,24 @@ mod tests {
                         .map(|c| i16::from(c.cash))
                         .sum()
                 };
-                owned(a) == owned(b) + n
+                let receiver_kind = if dest.contains("Troops") {
+                    Some(Kind::Troops)
+                } else if dest.contains("Police") {
+                    Some(Kind::Police)
+                } else if dest.contains("Guerrilla") {
+                    Some(Kind::Guerrilla)
+                } else {
+                    None
+                };
+                if before.executing == Some(owner) {
+                    total(after, a) == total(before, b)
+                        && owned(a) == owned(b)
+                        && a.cash.iter().any(|c| {
+                            c.faction == owner && receiver_kind.is_none_or(|k| c.kind == k)
+                        })
+                } else {
+                    total(after, a) == total(before, b) && owned(a) == owned(b) + n
+                }
             });
         }
         // Pieces: "2 Underground 26July Guerrillas placed", "1 26July Base returns to

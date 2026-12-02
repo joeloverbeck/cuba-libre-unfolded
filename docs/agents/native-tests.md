@@ -191,6 +191,26 @@ For the advance from card 19, also run:
 scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat
 ```
 
+For the advance from card 20's completed Construct to *Fangio* (#399), run `card_advance::native_fangio_opens_from_card_20_construct_with_raul_preview`: from card 20 Construct with Profit (carrying Cash and a card 20 public Proclamation forward), it verifies `card-22.png` (*Raúl*) admission and refusal before opening/creating a save, advances to *Fangio* (22 played, 30 deck, *Raúl* preview), checks Sequence of Play and Government's 1st Eligible explanation, compares both card tags (verifying *Raúl*'s two inactive lasting-effect alternatives fit cleanly above `hint`) and faction-seat facts, inspects both Event briefings, refuses repeated advances, and reopens and reconnects without repeating the advance. Evidence goes to `local/verification/issue-399/` when run directly.
+
+```sh
+scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_fangio_opens_from_card_20_construct_with_raul_preview
+```
+
+For *Fangio*'s shaded Event and Directorio's 2nd Eligible handoff (#401), run `fangio_shaded::native_fangio_shaded_edits_commits_and_hands_off_to_directorio`. From card 20 Construct with Profit (Las Villas closed Casino + Havana Syndicate Cash carried forward), it opens shaded *Fangio*, checks single-line `reason_bounds` fit on space tags (open/cash, selected Cash, selected Open, refused Casino and non-Casino spaces), and inspects Las Villas's closed-only Casino popover and Havana's holder rows (including existing Cash stack).
+
+It then edits, replaces and removes selections by pointer and keyboard (including panel `option:fangio:shaded:unselect:las-villas`) without board mutation, checks the combined `ON COMMIT` list, restarts while editing and after commit, asserts and captures the shaded Fangio Edition at 4K, compares faction-seat views and Directorio's `join` seat brief, checks Directorio's 2nd Eligible handoff panel, and refuses wrong-seat, stale and repeated submissions without mutation. Evidence goes to `local/verification/issue-401/` when run directly.
+
+```sh
+scripts/heavy scripts/native --test-threads=1 --exact fangio_shaded::native_fangio_shaded_edits_commits_and_hands_off_to_directorio
+```
+
+For Government's mid-Event side decisions during either *Fangio* text, generalized R 4.5.2 Cash-holder removal, obsolete shaded selection refusal/replacement, and inspection-only voluntary Cash transfer visibility (#402), run `fangio_side::native_fangio_side_decisions_and_cash_holder_removal`:
+
+```sh
+scripts/heavy scripts/native --test-threads=1 --exact fangio_side::native_fangio_side_decisions_and_cash_holder_removal
+```
+
 For The Twelve's shaded Event, also run:
 
 ```sh
@@ -286,6 +306,14 @@ tail -n 0 -F -s 0.2 "$timing_dir/app.log" |
 Use the trace to identify the last app tests and the observed gap between their completions. The timestamps measure observation time. A late attachment omits earlier rows, so compare the trace with `app.log` before using it. Reconcile the selected names with `app.log` and `library.log`, then match their outcomes and durations against `summary.txt`. Use the harness logs because renderer diagnostics can split console result lines. A tail gap describes that run. Measuring a suite-wide saving requires comparable before and after wall times.
 
 ## Regression catalogue
+
+- `native_fangio_opens_from_card_20_construct_with_raul_preview` (#399) advances from card 20's completed Construct with Profit (carrying Cash and a card 20 public Proclamation forward) at 3840×2160, exercises valid and missing/tampered `card-22.png` (*Raúl*) admission before opening or creating a save, checks piles (22 played, 30 deck), printed order and Government's 1st Eligible explanation, compares both card tags (verifying *Raúl*'s inactive lasting-effect alternatives clear `hint`) and faction-seat views, inspects both Event briefings, refuses repeated advances, and reopens and reconnects without a repeated advance. Evidence goes to `local/verification/issue-399/` when run directly.
+- `native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio` (#400) plays unshaded *Fangio* from card 20's completed Construct with Profit at 3840×2160: opens `event:unshaded`, reopens mid-Event, verifies City-only targeting (Provinces and ECs excluded) and single-line `reason_bounds` fit on space tags, inspects Havana's popover by pointer and Santiago's clamped one-level remainder popover by keyboard (`Tab`/`Enter`), confirms Havana's shift by keyboard, checks Sequence of Play, Directorio's 2nd Eligible handoff panel, Pass and Operation briefings, held faction seat view and `join` brief, Edition and Proclamation, refuses wrong-seat/repeated/stale submissions without mutating the save, reopens and reconnects at handoff, and verifies a held Government seat committing Camagüey City's shift opens an Edition for the human. Evidence goes to `local/verification/issue-400/` when run directly.
+- `native_prepared_fangio_already_active_opposition_city_states_rule_note` (#400, in-process rule fixture) prepares Santiago de Cuba already at Active Opposition (`-2`) on card 21 at 3840×2160, verifies single-line `reason_bounds` fit on its space tag, verifies it stays choosable (`no-effect`) by pointer and keyboard (`Escape`/`Tab`/`Enter`), checks its clamped popover subtitle and distinguishes `ON COMMIT` from the rule note explaining why no shift occurs (R 1.6.1, 5.1.3), confirms the popover by keyboard, and checks Directorio's no-shift handoff record without mutating the save. Evidence goes to `local/verification/issue-400/` when run directly.
+
+- `native_fangio_shaded_edits_commits_and_hands_off_to_directorio` (#401) plays *Fangio*'s shaded Event at 3840×2160 from card 20 Construct with Profit (Las Villas closed-only Casino + Havana Syndicate Cash), verifies single-line `reason_bounds` fit on space tags (open/cash, selected Cash, selected Open, refused Casino and non-Casino spaces), exercises pointer and keyboard editing/replacing/removing (including panel `option:fangio:shaded:unselect:las-villas`) without board mutation, inspects closed-only Casino and holder popovers and the execution panel's combined `ON COMMIT` list, restarts while editing and after the single commit, asserts and captures the shaded Fangio Edition at 4K, compares faction-seat views and Directorio's `join` seat brief and 2nd Eligible handoff panel, and refuses wrong-seat, stale and repeated submissions without mutation. Evidence goes to `local/verification/issue-401/` when run directly.
+- `native_fangio_side_decisions_and_cash_holder_removal` (#402) plays both *Fangio* Event texts at 3840×2160 from card 20 Construct with Profit placing Cash under Government's Troops in Havana: inspects `option:cash-transfer` briefing and panel visibility across *Fangio* opening, execution, removal mode and Directorio's handoff (plus Cash-owning faction seats citing R 4.5.2, R 1.5.1 and local policy), exercises Resource transfers with real faction-seat givers (authorize, decline, disconnect/reconnect recovery including spaces, Cash state and pending selections), and removes a selected Government Cash-holding Troop via its `CardKind::HolderReturn` popover under R 4.5.2.
+  It submits `fangio:shaded:commit` while Havana is obsolete to verify refusal without mutating state, save, or Las Villas's closed Casino, verifies single-line `Selected · holder gone` `reason_bounds` fit, restarts while obsolete, unselects obsolete Havana by keyboard (`Tab`/`Enter`), replaces the selection and commits stacked Cash, and in unshaded *Fangio* exercises keyboard reach (`Tab`/`Enter`) for `option:transfer` and `option:remove` alongside pointer transfer-modal and piece-popover removal. Evidence goes to `local/verification/issue-402/` when run directly.
 
 - `native_ordinary_map_shows_inventory_roundels` (#269) checks for all thirteen map surfaces and drawn count plates in ordinary 3840×2160 play. The test checks two city bounds against the selected 4K frame and measures the quantity-to-plate ratio and text layout bounds. Evidence goes to `local/verification/issue-142/` when run directly.
 

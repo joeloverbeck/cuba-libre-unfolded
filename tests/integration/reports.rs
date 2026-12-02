@@ -766,6 +766,100 @@ fn repeated_transfers_are_told_together() {
     reader::check(&played, &report).unwrap();
 }
 
+#[test]
+fn fangio_unshaded_shifts_a_city_and_records_the_event() {
+    let played = Match::played(
+        Session::KIDNAP_ROLLS_1,
+        &[
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:pass",
+            "syndicate:pass",
+            "advance-card",
+            "m26:event",
+            "manifesto:decline",
+            "manifesto:place:camaguey-province:guerrilla-base",
+            "manifesto:place:havana:guerrilla-guerrilla",
+            "manifesto:decline",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:2",
+            "paid-rally:finish",
+            "advance-card",
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "syndicate:construct",
+            "construct:las-villas:place",
+            "end-construct",
+            "advance-card",
+            "event:unshaded",
+            "fangio:shift:havana",
+        ],
+    );
+    let report = played.last();
+    assert_eq!(report.card, 21);
+    assert_eq!(report.card_title, "Fangio");
+    assert_eq!(report.faction, Faction::Government);
+    assert_eq!(report.action, Action::EventUnshaded);
+    assert_eq!(report.recorded, Some("Event"));
+    assert_eq!(report.spaces, ["Havana"]);
+    assert_eq!(report.articles[0].title, "Fangio in Havana");
+    assert_eq!(
+        report.articles[0].lines,
+        ["Active Support → Passive Support (no 26July piece; 1 level)."]
+    );
+    reader::check(&played, &report).unwrap();
+
+    // Santiago (Pop 1, Passive Opposition with 26July Guerrilla) stops at Active Opposition.
+    let santiago = Match::played(
+        Session::KIDNAP_ROLLS_1,
+        &[
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:pass",
+            "syndicate:pass",
+            "advance-card",
+            "m26:event",
+            "manifesto:decline",
+            "manifesto:place:camaguey-province:guerrilla-base",
+            "manifesto:place:havana:guerrilla-guerrilla",
+            "manifesto:decline",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:2",
+            "paid-rally:finish",
+            "advance-card",
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "syndicate:construct",
+            "construct:las-villas:place",
+            "end-construct",
+            "advance-card",
+            "event:unshaded",
+            "fangio:shift:santiago",
+        ],
+    );
+    let report = santiago.last();
+    assert_eq!(report.articles[0].title, "Fangio in Santiago de Cuba");
+    assert_eq!(
+        report.articles[0].lines,
+        [
+            "Passive Opposition → Active Opposition (26July piece present; stops at Active Opposition)."
+        ]
+    );
+    reader::check(&santiago, &report).unwrap();
+}
+
 // --- Every reachable report ---------------------------------------------------------
 
 /// A deterministic source of picks.
@@ -1421,6 +1515,8 @@ mod reader {
         /// The Event's return: its space and group ids, or no space and none when no
         /// Guerrilla was on the map (R 5.1.3).
         twelve: Option<(Option<String>, Vec<String>)>,
+        /// Unshaded Fangio (card 21): the City shifted, from/to support and 26July presence.
+        fangio_shift: Option<(String, i8, i8, bool)>,
         kidnapped: bool,
         shaded: bool,
         granted: Option<Faction>,
@@ -1432,6 +1528,9 @@ mod reader {
         /// Profit's commit (R 4.5.1): the sentences its selection, seen before the
         /// commit, calls for; the space of each Casino it closes; Syndicate's gain.
         profit: Option<(Vec<String>, Vec<String>, i32)>,
+        /// Shaded Fangio's commit (Card 21): the sentences its selection calls for, and
+        /// the space of each closed Casino it opens.
+        fangio_shaded: Option<(Vec<String>, Vec<String>)>,
     }
 
     fn request(seen: &Observation) -> Option<(Faction, Faction)> {
@@ -1670,6 +1769,48 @@ mod reader {
                         );
                         done.profit = Some((lines, closed, gain));
                     }
+                    ("fangio", _)
+                        if parts.get(1) == Some(&"shaded") && parts.get(2) == Some(&"commit") =>
+                    {
+                        let fangio = seen
+                            .fangio_shaded
+                            .as_ref()
+                            .expect("shaded Fangio is open before commit");
+                        let mut lines = vec![];
+                        let mut opened = vec![];
+                        let mut cash = 0i32;
+                        for effect in &fangio.selections {
+                            let here = name(effect.space());
+                            done.at(&here);
+                            match effect {
+                                cuba_libre_unfolded::ShadedEffect::OpenCasino { .. } => {
+                                    opened.push(here.clone());
+                                    lines.push(format!("{here}: 1 closed Casino opened."));
+                                }
+                                cuba_libre_unfolded::ShadedEffect::PlaceCash(p) => {
+                                    cash += 1;
+                                    lines.push(format!("{}.", p.sentence(&here)));
+                                }
+                            }
+                        }
+                        if lines.is_empty() {
+                            lines.push(
+                                "No Casino space could open a closed Casino or place Available Cash (R 5.1.3)."
+                                    .into(),
+                            );
+                        } else if cash > 0 {
+                            lines.push(format!(
+                                "Cash Available {} → {}.",
+                                seen.cash_available,
+                                i32::from(seen.cash_available) - cash
+                            ));
+                        }
+                        assert_eq!(
+                            i32::from(seen.cash_available) - i32::from(next.cash_available),
+                            cash
+                        );
+                        done.fangio_shaded = Some((lines, opened));
+                    }
                     ("construct", _) => {
                         let here = name(parts[1]);
                         done.at(&here);
@@ -1746,6 +1887,22 @@ mod reader {
                         let groups = parts[3].split(',').map(str::to_owned).collect();
                         done.twelve = Some((Some(space), groups));
                     }
+                    ("fangio", _) if parts.get(1) == Some(&"shift") => {
+                        let space_id = parts[2];
+                        let before_space = seen.spaces.iter().find(|s| s.id == space_id).unwrap();
+                        let after_space = next.spaces.iter().find(|s| s.id == space_id).unwrap();
+                        let has_m26 = before_space
+                            .pieces
+                            .iter()
+                            .any(|p| p.faction == Faction::M26 && p.count > 0);
+                        done.at(&before_space.name);
+                        done.fangio_shift = Some((
+                            before_space.name.clone(),
+                            before_space.support,
+                            after_space.support,
+                            has_m26,
+                        ));
+                    }
                     ("resolve-shaded", _) => {
                         done.shaded = true;
                         for space in &seen.spaces {
@@ -1803,7 +1960,10 @@ mod reader {
         let manifesto = card == 19 && !paid_rally;
         // Card 20: 26July is 1st Eligible and only its shaded Event is played.
         let twelve = card == 20 && twelve_resolved.is_none();
-        let executor = if twelve_resolved.is_some() {
+        let fangio = card == 21;
+        let executor = if fangio {
+            Faction::Government
+        } else if twelve_resolved.is_some() {
             Faction::Syndicate
         } else if twelve {
             Faction::M26
@@ -1826,7 +1986,7 @@ mod reader {
         let chosen = |upto: usize| -> Option<&str> {
             let seen = &played.seen[upto];
             // Card 20's Syndicate decisions follow card 18's, so look on this card only.
-            let since = if card == 20 {
+            let since = if matches!(card, 20 | 21) {
                 1 + played.decisions[..upto]
                     .iter()
                     .rposition(|(_, a)| a == "advance-card")
@@ -1862,6 +2022,12 @@ mod reader {
                     .and_then(|(_, a)| (a == "directorio:rally").then_some("Rally")),
                 Faction::Directorio if made("event:shaded") => Some("the Event, shaded text"),
                 Faction::Directorio => made("event:unshaded").then_some("the Event, unshaded text"),
+                Faction::Government if fangio && made("event:shaded") => {
+                    Some("the Event, shaded text")
+                }
+                Faction::Government if fangio => {
+                    made("event:unshaded").then_some("the Event, unshaded text")
+                }
                 Faction::Government if made("government:pass") => Some("Pass"),
                 Faction::Government => made("government:assault").then_some("Assault"),
                 Faction::Syndicate if made("syndicate:pass") => Some("Pass"),
@@ -1885,6 +2051,7 @@ mod reader {
             Faction::M26 => 0,
             Faction::Directorio if paid_rally => manifesto_end.unwrap(),
             Faction::Directorio => 1 + all().position(|a| a == "end-terror").unwrap_or(0),
+            Faction::Government if fangio => 1 + all().rposition(|a| a == "advance-card").unwrap(),
             Faction::Government => 1 + all().position(|a| a == "advance-card").unwrap_or(0),
             Faction::Syndicate => 1 + syndicate_handoff.unwrap(),
         };
@@ -1912,7 +2079,8 @@ mod reader {
                 | "paid-rally:finish"
         ) || (executor == Faction::Directorio && ended(after))
             || manifesto_complete
-            || (twelve && last.starts_with("the-twelve:remove"));
+            || (twelve && last.starts_with("the-twelve:remove"))
+            || (fangio && (last == "fangio:shaded:commit" || last.starts_with("fangio:shift:")));
         let kidnapped = all().any(|a| a == "kidnap:roll");
         // R 2.3.4: the box of a recorded action. Directorio's Event has none in this build.
         let recorded = match last {
@@ -1926,6 +2094,7 @@ mod reader {
             "end-construct" => Some("Limited Operation"),
             _ if manifesto_complete => Some("Event"),
             _ if twelve && complete => Some("Event"),
+            _ if fangio && complete => Some("Event"),
             _ => None,
         };
         same("faction", &report.faction, &executor)?;
@@ -1935,16 +2104,20 @@ mod reader {
             18 => "Pact of Caracas",
             19 => "Sierra Maestra Manifesto",
             20 => "The Twelve",
+            21 => "Fangio",
             _ => return Err(format!("unexpected card {card}")),
         };
         same("card title", &report.card_title, &title)?;
-        let role = if !manifesto
+        let role = if card == 21 {
+            "1st Eligible"
+        } else if !manifesto
             && !twelve
             && (executor == Faction::Directorio
                 || syndicate_handoff.is_some_and(|index| {
                     played.decisions[index].1 == "end-assault"
                         || played.decisions[index].1.starts_with("the-twelve:remove")
-                })) {
+                }))
+        {
             "2nd Eligible"
         } else {
             "1st Eligible"
@@ -2200,11 +2373,17 @@ mod reader {
             Some((None, _)) => due.push("The Twelve".into()),
             None => {}
         }
+        if let Some((space, ..)) = &done.fangio_shift {
+            due.push(format!("Fangio in {space}"));
+        }
         if done.no_rally.is_some() {
             due.push("The free Rally".into());
         }
         if done.profit.is_some() {
             due.push("Profit".into());
+        }
+        if done.fangio_shaded.is_some() {
+            due.push("Fangio".into());
         }
         due
     }
@@ -2478,6 +2657,18 @@ mod reader {
             position.pay(Faction::Syndicate, -gain);
             return same("sentences", &article.lines, lines);
         }
+        if title == "Fangio" {
+            let (lines, opened) = done
+                .fangio_shaded
+                .as_ref()
+                .ok_or("no committed shaded Fangio")?;
+            for space in opened {
+                let of = (Faction::Syndicate, Kind::Casino);
+                position.add(space, of.0, of.1, State::Closed, -1);
+                position.add(space, of.0, of.1, State::Open, 1);
+            }
+            return same("sentences", &article.lines, lines);
+        }
         if let Some(held) = scan(title, "Construct in {}") {
             let space = held[0];
             let constructed = done
@@ -2540,6 +2731,35 @@ mod reader {
                     position.add(space, faction(held[0])?, kind, state, -n);
                 }
             }
+            return Ok(());
+        }
+        if let Some(held) = scan(title, "Fangio in {}") {
+            let space = held[0];
+            let (known, from, to, has_m26) = done.fangio_shift.as_ref().ok_or("no Fangio shift")?;
+            same("Event space", &space, &known.as_str())?;
+            same("lines", &lines.len(), &1)?;
+            let expected = if from == to {
+                format!(
+                    "{space} is already at {} and does not shift.",
+                    cuba_libre_unfolded::support_level(*from)
+                )
+            } else {
+                let levels = from - to;
+                let reason = if *has_m26 && levels == 1 {
+                    "26July piece present; stops at Active Opposition"
+                } else if *has_m26 {
+                    "26July piece present; 2 levels"
+                } else {
+                    "no 26July piece; 1 level"
+                };
+                format!(
+                    "{} → {} ({reason}).",
+                    cuba_libre_unfolded::support_level(*from),
+                    cuba_libre_unfolded::support_level(*to)
+                )
+            };
+            same("Fangio shift line", &lines[0], &expected.as_str())?;
+            *position.support.get_mut(space).unwrap() = i32::from(*to);
             return Ok(());
         }
         if title == "The Twelve" {
@@ -2805,7 +3025,7 @@ mod reader {
         // R 2.3.3, 2.3.4 and 2.3.7, and the shaded text of card 17.
         let mut eligibility: Vec<String> = vec![];
         if recorded == Some("Event") {
-            eligibility.push("26July recorded the Event.".into());
+            eligibility.push(format!("{} recorded the Event.", executor.name()));
         } else if let Some(recorded) = recorded
             && (executor != Faction::Syndicate || before.current_card == 20)
         {
@@ -2844,6 +3064,9 @@ mod reader {
             }
             (_, Faction::M26, Some("Event")) => {
                 say("26July is Eligible for the next card.");
+                say("Next: Directorio, 2nd Eligible.");
+            }
+            (_, Faction::Government, Some("Event")) => {
                 say("Next: Directorio, 2nd Eligible.");
             }
             (_, Faction::M26, Some("Pass")) => {

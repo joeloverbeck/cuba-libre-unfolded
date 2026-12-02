@@ -37,6 +37,10 @@ static MENUS: LazyLock<[(u8, Vec<Choice>); 4]> = LazyLock::new(|| {
 static CARD_20_SYNDICATE: LazyLock<Vec<Choice>> =
     LazyLock::new(|| Game::opening().syndicate_options(false));
 
+/// Government's options as 1st Eligible on card 21 (*Fangio*, #399).
+static CARD_21_GOVERNMENT: LazyLock<Vec<Choice>> =
+    LazyLock::new(|| Game::opening().fangio_choices());
+
 impl Played {
     /// Where this build plays `name`, an Operation or Special Activity of `faction`: an
     /// option that can be chosen, or that another of the menu opens, as Terror opens Kidnap.
@@ -64,16 +68,25 @@ impl Played {
     }
 }
 
-/// The factions that may execute the Event of `card` in this build.
-pub(super) fn event_by(card: u8) -> Vec<Faction> {
+/// The factions that may execute `text` of the Event of `card` in this build.
+pub(super) fn event_by(card: u8, text: Option<EventText>) -> Vec<Faction> {
     if card == 19 {
         return vec![manifesto::EXECUTOR];
+    }
+    if card == 21 {
+        let playable = CARD_21_GOVERNMENT
+            .iter()
+            .any(|option| option.supported && option.event_text() == Some(text));
+        return playable
+            .then_some(Faction::Government)
+            .into_iter()
+            .collect();
     }
     Faction::ALL
         .into_iter()
         .filter(|faction| {
             let (on, options) = &MENUS[faction.index()];
-            let events = |option: &Choice| option.supported && option.event_text().is_some();
+            let events = |option: &Choice| option.supported && option.event_text() == Some(text);
             *on == card && options.iter().any(events)
         })
         .collect()

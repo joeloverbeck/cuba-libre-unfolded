@@ -457,6 +457,98 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if view.executing == Some(Faction::Syndicate) {
         return construct_content(view, option);
     }
+    if view.current_card == 21 {
+        let choice = listed(view, option)?;
+        if option == crate::game::VOLUNTARY_CASH_TRANSFER {
+            let (entries, rules) = option_entries(choice, "OPTION");
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: "R 1.5.1, 4.5.2",
+                entries,
+                rules,
+            });
+        }
+        if option == "transfer"
+            || view.transfer.is_some()
+            || option == "remove"
+            || option == "done-removal"
+            || option.starts_with("remove:")
+        {
+            let (rule, label) = if option == "transfer" || view.transfer.is_some() {
+                ("R 1.5.1, 1.8", "GIVER'S DECISION")
+            } else {
+                ("R 1.4.1", "VOLUNTARY REMOVAL")
+            };
+            let (entries, rules) = option_entries(choice, label);
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule,
+                entries,
+                rules,
+            });
+        }
+        if let Some(fangio) = &view.fangio_shaded {
+            if fangio.open {
+                let entries = vec![if let Some(list) = on_commit(OnCommit::of(choice)) {
+                    list
+                } else {
+                    instruction("SELECTION", &choice.explanation)
+                }];
+                return Some(Briefing {
+                    option: option.into(),
+                    title: choice.label.clone(),
+                    rule: if option == crate::game::fangio_shaded::COMMIT {
+                        "Card 21 · R 1.4.4, 4.5.2, 5.1.3"
+                    } else {
+                        "Card 21 · R 5.1"
+                    },
+                    entries,
+                    rules: choice.rule_notes.join(" "),
+                });
+            }
+            let (mut entries, rules) = option_entries(choice, "OPTION");
+            entries.push(entry(
+                "2ND ELIGIBLE",
+                "Government executed Fangio's shaded Event. Directorio may Pass or execute an Operation, with a Special Activity if desired (R 2.3.3–2.3.4).",
+            ));
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: if option == "directorio:pass" {
+                    "Card 21 · R 1.8, 2.3.3"
+                } else {
+                    "Card 21 · R 2.3.4"
+                },
+                entries,
+                rules,
+            });
+        }
+        let (mut entries, rules) = option_entries(choice, "OPTION");
+        if view.fangio.is_none() {
+            entries.push(entry(
+                "WHY GOVERNMENT IS FIRST",
+                "Fangio's order is 26July, Syndicate, Government, Directorio. 26July executed the Event and Syndicate executed Construct on card 20, so both are Ineligible (R 2.3.7). Government comes before Directorio.",
+            ));
+        }
+        return Some(Briefing {
+            option: option.into(),
+            title: if option == "government:pass" {
+                "Pass".into()
+            } else {
+                choice.label.clone()
+            },
+            rule: match option {
+                "government:pass" | "directorio:pass" => "Card 21 · R 1.8, 2.3.3",
+                "directorio:operation" => "Card 21 · R 2.3.4, 4.1",
+                "event:unshaded" | "event:shaded" => "Card 21 · R 2.3.4, 5.2",
+                _ => "Card 21 · R 2.3.4",
+            },
+            entries,
+            rules,
+        });
+    }
     if view.current_card == 20 {
         let choice = listed(view, option)?;
         let (entries, rules) = option_entries(choice, "OPTION");

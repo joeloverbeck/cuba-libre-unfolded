@@ -33,6 +33,10 @@ mod construct;
 mod construct_transfers;
 #[path = "native/faction_seats.rs"]
 mod faction_seats;
+#[path = "native/fangio_shaded.rs"]
+mod fangio_shaded;
+#[path = "native/fangio_side.rs"]
+mod fangio_side;
 #[path = "native/focus_mark.rs"]
 mod focus_mark;
 #[path = "native/force_travel.rs"]
@@ -2444,6 +2448,7 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
         "card-19.png",
         "card-20.png",
         "card-21.png",
+        "card-22.png",
         "cuba-libre-card-back.png",
     ] {
         std::fs::copy(app.cards.join(name), changed_cards.path().join(name)).unwrap();

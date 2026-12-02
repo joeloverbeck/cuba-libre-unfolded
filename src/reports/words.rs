@@ -12,8 +12,9 @@ use crate::{
 /// Where a returned holder's Cash went and who owns it, or that it went back to
 /// Available (R 4.5.2).
 pub(super) fn returned_cash(returned: &crate::ReturnedCash) -> String {
+    let piece = kind_name(returned.kind, 1);
     let lead = format!(
-        "{}: the {} Cash returned with {}'s Guerrilla goes",
+        "{}: the {} Cash returned with {}'s {piece} goes",
         returned.space,
         returned.cash,
         returned.owner.name()
@@ -225,6 +226,49 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     })
                     .collect(),
             )),
+            Item::FangioShaded {
+                lines, available, ..
+            } => {
+                let mut lines: Vec<String> =
+                    lines.iter().map(|line| format!("{line}.")).collect();
+                if lines.is_empty() {
+                    lines.push(
+                        "No Casino space could open a closed Casino or place Available Cash (R 5.1.3)."
+                            .into(),
+                    );
+                } else if available.0 != available.1 {
+                    lines.push(format!("Cash Available {} → {}.", available.0, available.1));
+                }
+                Some(article("Fangio", lines))
+            }
+            Item::FangioShift {
+                space,
+                from,
+                to,
+                has_m26,
+            } => {
+                let line = if from == to {
+                    format!(
+                        "{space} is already at {} and does not shift.",
+                        support_level(*from)
+                    )
+                } else {
+                    let levels = from - to;
+                    let reason = if *has_m26 && levels == 1 {
+                        "26July piece present; stops at Active Opposition"
+                    } else if *has_m26 {
+                        "26July piece present; 2 levels"
+                    } else {
+                        "no 26July piece; 1 level"
+                    };
+                    format!(
+                        "{} → {} ({reason}).",
+                        support_level(*from),
+                        support_level(*to)
+                    )
+                };
+                Some(article(format!("Fangio in {space}"), vec![line]))
+            }
             Item::WentBack { request } => Some(article(
                 "Back to the action choice",
                 vec![match request {

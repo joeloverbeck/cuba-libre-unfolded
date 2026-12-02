@@ -155,6 +155,9 @@ impl Game {
             return self.profit_commit_items();
         }
         let mut items = self.preview_items(after, action, preview);
+        if action == fangio_shaded::COMMIT {
+            items.extend(self.fangio_shaded_cash_items(after));
+        }
         if let Some(record) = preview.records {
             items.push(record_item(record));
         }
@@ -204,6 +207,7 @@ impl Game {
             "syndicate:pass" | paid_rally::FINISH | "resolve-shaded" => card_end,
             // The free Rally's last step completes card 17's unshaded Event.
             a if a.starts_with("rally:") => card_end,
+            a if fangio::resolves(a) => vec![next_card_item(Faction::Government, false, next)],
             // 26July's Event ends with The Twelve's return or the Manifesto's last
             // placement: 26July's Eligibility for the next card (R 2.3.7; the
             // Manifesto keeps its executor Eligible).
@@ -217,7 +221,9 @@ impl Game {
                     .unwrap_or_default()
             }
             "government:pass" => vec![next_card_item(Faction::Government, true, next)],
-            "end-assault" => item(format!("Government becomes Ineligible for card {next}")),
+            "end-assault" | fangio_shaded::COMMIT => {
+                vec![next_card_item(Faction::Government, false, next)]
+            }
             construct::FINISH if card_end.is_empty() => {
                 item(format!("Syndicate becomes Ineligible for card {next}"))
             }

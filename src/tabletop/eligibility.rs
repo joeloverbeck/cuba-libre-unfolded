@@ -226,6 +226,7 @@ pub(super) fn track(view: &Observation) -> Track {
             eligible: e.eligible[faction.index()],
             role: if adjusted
                 || (Some(faction) == occupant && e.government_box.is_some())
+                || (faction == Faction::Government && e.government_box == Some(SequenceBox::Event))
                 || (faction == Faction::M26 && e.m26_box == Some(SequenceBox::Event))
             {
                 None
@@ -401,6 +402,8 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
             "Eligibility for card 20 was adjusted after card 19 (R 2.3.7)."
         } else if view.card_20_complete() {
             "Eligibility for card 21 was adjusted after card 20 (R 2.3.7)."
+        } else if view.current_card == 21 {
+            "Card 21 Eligibility set after card 20 (R 2.3.7)."
         } else if view.current_card == 20 {
             "Card 20 Eligibility set after card 19 (R 2.3.7)."
         } else if view.current_card == 19 {

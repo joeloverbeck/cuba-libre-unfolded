@@ -120,7 +120,7 @@ impl Game {
 
     fn move_managed_piece(&mut self, action: &str) -> Result<(), &'static str> {
         if let Some(selection) = action.strip_prefix(RETURN) {
-            return self.return_construct_pieces(selection);
+            return self.return_pieces_with_cash(SYNDICATE, selection);
         }
         let (space, group, count) = action
             .strip_prefix(CLOSE)

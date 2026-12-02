@@ -87,6 +87,12 @@ fn family(choice: &Choice) -> String {
         return "the-twelve:remove:<space>:<mix>".into();
     }
     if action
+        .strip_prefix("fangio:shift:")
+        .is_some_and(|space| choice.space() == Some(space))
+    {
+        return "fangio:shift:<space>".into();
+    }
+    if action
         .strip_prefix("profit:place:")
         .and_then(|rest| rest.split_once(':'))
         .is_some_and(|(space, _)| choice.space() == Some(space))
@@ -98,6 +104,22 @@ fn family(choice: &Choice) -> String {
     }
     if action.starts_with("profit:close:") {
         return "profit:close:<space>:<item>".into();
+    }
+    if action
+        .strip_prefix("fangio:shaded:open:")
+        .is_some_and(|space| choice.space() == Some(space))
+    {
+        return "fangio:shaded:open:<space>".into();
+    }
+    if action
+        .strip_prefix("fangio:shaded:cash:")
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(space, _)| choice.space() == Some(space))
+    {
+        return "fangio:shaded:cash:<space>:<faction>:<group>[:<n>]".into();
+    }
+    if action.starts_with("fangio:shaded:unselect:") {
+        return "fangio:shaded:unselect:<space>".into();
     }
     action.into()
 }
@@ -237,6 +259,43 @@ fn continuation_families() -> BTreeSet<String> {
         .to_owned();
     explore::choose(&mut profit, &tag);
     offered.extend(families(&profit));
+    // Card 20 Construct completion advances to card 21 Fangio (#399), then Government
+    // executes either unshaded (#400) or shaded (#401) Fangio and hands play to Directorio.
+    let mut card_21 = construct.clone();
+    for action in [
+        "syndicate:construct",
+        "construct:las-villas:place",
+        "end-construct",
+        "advance-card",
+    ] {
+        explore::choose(&mut card_21, action);
+        offered.extend(families(&card_21));
+    }
+    let mut card_21_unshaded = card_21.clone();
+    for action in [
+        "event:unshaded",
+        "transfer",
+        "ask:2:1",
+        "authorize:1",
+        "remove",
+        "done-removal",
+        "fangio:shift:havana",
+    ] {
+        explore::choose(&mut card_21_unshaded, action);
+        offered.extend(families(&card_21_unshaded));
+    }
+    for action in [
+        "event:shaded",
+        "fangio:shaded:open:las-villas",
+        "fangio:shaded:cash:havana:directorio:underground",
+        "remove",
+        "remove:havana:troops:1",
+        "done-removal",
+        "fangio:shaded:commit",
+    ] {
+        explore::choose(&mut card_21, action);
+        offered.extend(families(&card_21));
+    }
     offered.extend(cash_transfer_families());
     offered
 }
