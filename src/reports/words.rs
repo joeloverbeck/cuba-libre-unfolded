@@ -12,13 +12,7 @@ use crate::{
 /// Where a returned holder's Cash went and who owns it, or that it went back to
 /// Available (R 4.5.2).
 pub(super) fn returned_cash(returned: &crate::ReturnedCash) -> String {
-    let piece = match returned.kind {
-        Kind::Troops => "Troop",
-        Kind::Police => "Police cube",
-        Kind::Guerrilla => "Guerrilla",
-        Kind::Base => "Base",
-        Kind::Casino => "Casino",
-    };
+    let piece = kind_name(returned.kind, 1);
     let lead = format!(
         "{}: the {} Cash returned with {}'s {piece} goes",
         returned.space,

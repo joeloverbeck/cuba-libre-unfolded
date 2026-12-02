@@ -222,10 +222,11 @@ fn unshaded_fangio_side_decisions_preserve_giver_authority_restart_and_effects()
 /// Played route (AC 1, AC 2 & AC 4): card 20 Profit places 1 Cash under Government's
 /// Troops in Havana, carried into card 21. Government opens shaded Fangio, selects Las
 /// Villas Open Casino and Havana's Government Troop Cash holder, interrupts with
-/// voluntary removal, returns that Troop with R 4.5.2 Cash transfer to Government Police
-/// (and on a sibling branch removes Cash to Available), verifies the obsolete Havana
-/// selection is refused without partial Event effect (also across restart), replaces it,
-/// commits, and hands off to Directorio.
+/// voluntary removal, returns that Troop across all three R 4.5.2 destination classes
+/// (Government Police, another faction's piece in Havana on a sibling branch, and Cash
+/// Available on a second sibling branch), verifies the obsolete Havana selection is
+/// refused without partial Event effect (also across restart), replaces it, commits, and
+/// hands off to Directorio.
 #[test]
 fn shaded_fangio_removes_selected_government_cash_holder_and_refuses_obsolete_commit() {
     let dir = tempfile::tempdir().unwrap();
@@ -249,6 +250,13 @@ fn shaded_fangio_removes_selected_government_cash_holder_and_refuses_obsolete_co
             .iter()
             .any(|c| c.action() == "fangio:shaded:commit" && c.supported)
     );
+
+    // Snapshot the exact pre-removal played position for sibling R 4.5.2 branches
+    // (Cash to Available, and Cash to another faction's piece in Havana).
+    let avail_path = dir.path().join("shaded-holder-available.json");
+    let other_path = dir.path().join("shaded-holder-other-faction.json");
+    std::fs::copy(&path, &avail_path).unwrap();
+    std::fs::copy(&path, &other_path).unwrap();
 
     // Interrupt with voluntary removal; return Government's Troop holding Cash and move
     // its Cash to Government Police under R 4.5.2.
@@ -359,6 +367,106 @@ fn shaded_fangio_removes_selected_government_cash_holder_and_refuses_obsolete_co
         "{:?}",
         removal.lines
     );
+
+    // Sibling branch 1: return the selected Government Troop and remove its Cash to
+    // Available (R 4.5.2); Havana becomes obsolete and refuses commit without opening
+    // Las Villas's Casino.
+    let mut to_avail = Session::open(&avail_path, None).unwrap();
+    act(&mut to_avail, "remove");
+    act(
+        &mut to_avail,
+        "remove:havana:troops:1:holder:1:cash:available",
+    );
+    act(&mut to_avail, "done-removal");
+    let avail_obs = to_avail.observe();
+    assert!(held(&avail_obs).is_empty());
+    assert_eq!(avail_obs.cash_available, 4);
+    assert_eq!(
+        avail_obs.fangio_shaded.as_ref().unwrap().obsolete,
+        ["havana"]
+    );
+    refused(
+        &mut to_avail,
+        &avail_path,
+        Government,
+        avail_obs.revision,
+        "fangio:shaded:commit",
+    );
+    assert!(
+        avail_obs
+            .spaces
+            .iter()
+            .find(|s| s.id == "las-villas")
+            .unwrap()
+            .pieces
+            .iter()
+            .any(|p| p.kind == Kind::Casino && p.state == State::Closed && p.count == 1)
+    );
+    let avail_report = to_avail.reports().into_iter().last().unwrap();
+    let avail_removal = avail_report
+        .articles
+        .iter()
+        .find(|a| a.title == "Government removes its own pieces")
+        .unwrap();
+    assert!(
+        avail_removal.lines.iter().any(|l| l.contains(
+            "Havana: the 1 Cash returned with Government's Troop goes back to Available."
+        )),
+        "{:?}",
+        avail_removal.lines
+    );
+
+    // Sibling branch 2: return the selected Government Troop and transfer its Cash to
+    // another faction's piece in Havana (Directorio Underground Guerrilla, R 4.5.2);
+    // Directorio becomes the Cash owner, Havana becomes obsolete, and commit is refused
+    // without partial Event effect.
+    let mut to_other = Session::open(&other_path, None).unwrap();
+    act(&mut to_other, "remove");
+    act(
+        &mut to_other,
+        "remove:havana:troops:1:holder:1:cash:directorio:underground",
+    );
+    act(&mut to_other, "done-removal");
+    let other_obs = to_other.observe();
+    assert_eq!(
+        held(&other_obs),
+        [("havana".into(), Directorio, Kind::Guerrilla, 1, 1)]
+    );
+    assert_eq!(other_obs.cash_available, 3);
+    assert_eq!(
+        other_obs.fangio_shaded.as_ref().unwrap().obsolete,
+        ["havana"]
+    );
+    refused(
+        &mut to_other,
+        &other_path,
+        Government,
+        other_obs.revision,
+        "fangio:shaded:commit",
+    );
+    assert!(
+        other_obs
+            .spaces
+            .iter()
+            .find(|s| s.id == "las-villas")
+            .unwrap()
+            .pieces
+            .iter()
+            .any(|p| p.kind == Kind::Casino && p.state == State::Closed && p.count == 1)
+    );
+    let other_report = to_other.reports().into_iter().last().unwrap();
+    let other_removal = other_report
+        .articles
+        .iter()
+        .find(|a| a.title == "Government removes its own pieces")
+        .unwrap();
+    assert!(
+        other_removal.lines.iter().any(|l| l.contains(
+            "Havana: the 1 Cash returned with Government's Troop goes under Directorio's Guerrilla, Directorio owns it."
+        )),
+        "{:?}",
+        other_removal.lines
+    );
 }
 
 /// Played route (AC 3, EVID-9 recheck across all three new occurrences):
@@ -377,8 +485,61 @@ fn evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21
     let players = [Player::Agent, Player::Human, Player::Agent, Player::Human];
 
     // Occurrence 1: Cash carried from card 20 Profit into card 21 (owned by Syndicate).
+    // Already at card 21 opening (before opening an Event text), both Government
+    // (deciding) and Syndicate (Cash owner) see inspection-only `cash-transfer` citing
+    // R 4.5.2, R 1.5.1 and this policy; Directorio and 26July see empty choices.
+    let opening = session.observe();
+    assert!(
+        opening
+            .choices
+            .iter()
+            .any(|c| c.action() == "cash-transfer" && !c.supported)
+    );
+    for seat in [Government, Syndicate] {
+        let view = View::of(
+            &opening,
+            session.reports(),
+            session.proclamations(),
+            seat,
+            players,
+        );
+        let offer = view
+            .choices
+            .iter()
+            .find(|c| c.id.ends_with(":cash-transfer"))
+            .unwrap_or_else(|| panic!("{seat:?} should see cash-transfer at card 21 opening"));
+        assert!(!offer.supported);
+        assert!(offer.explanation.contains("R 4.5.2"));
+        assert!(offer.explanation.contains("R 1.5.1"));
+        assert!(offer.explanation.contains("“Voluntary Cash transfers”"));
+    }
+    for seat in [Directorio, M26] {
+        let view = View::of(
+            &opening,
+            session.reports(),
+            session.proclamations(),
+            seat,
+            players,
+        );
+        assert!(view.choices.is_empty(), "{seat:?}: {:?}", view.choices);
+    }
+    refused(
+        &mut session,
+        &path,
+        Government,
+        opening.revision,
+        "cash-transfer",
+    );
+    refused(
+        &mut session,
+        &path,
+        Syndicate,
+        opening.revision,
+        "cash-transfer",
+    );
+
     // During Fangio execution (and removal mode), both Government (deciding) and
-    // Syndicate (Cash owner!) see `cash-transfer` as inspection-only with R 4.5.2.
+    // Syndicate (Cash owner!) continue to see `cash-transfer` as inspection-only.
     act(&mut session, "event:shaded");
     let open = session.observe();
     for seat in [Government, Syndicate] {
@@ -450,8 +611,14 @@ fn evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21
     );
     act(&mut session, "done-removal");
 
-    // Occurrence 2 & 3: Shaded Fangio places newly placed Cash with Government's Troops
-    // (another faction!) and opens Las Villas, handing off to Directorio as 2nd Eligible.
+    // Snapshot before shaded Fangio placement so we test newly placed Cash held by
+    // Government on the main branch AND newly placed Cash held by Directorio on a
+    // sibling branch.
+    let dr_branch_path = dir.path().join("evid9-directorio-holder.json");
+    std::fs::copy(&path, &dr_branch_path).unwrap();
+
+    // Occurrence 2 & 3 (Government holder): Shaded Fangio places newly placed Cash with
+    // Government's Troops and opens Las Villas, handing off to Directorio as 2nd Eligible.
     act(&mut session, "fangio:shaded:open:las-villas");
     act(&mut session, "fangio:shaded:cash:havana:government:troops");
     act(&mut session, "fangio:shaded:commit");
@@ -466,7 +633,8 @@ fn evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21
         ]
     );
     // At Directorio's handoff, Directorio (deciding) AND Syndicate & Government (Cash
-    // owners) all see `cash-transfer` (`supported: false`) with R 4.5.2 and the build limit.
+    // owners) all see `cash-transfer` (`supported: false`) citing R 4.5.2, R 1.5.1 and
+    // this policy.
     for seat in [Directorio, Government, Syndicate] {
         let view = View::of(
             &handoff,
@@ -483,6 +651,8 @@ fn evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21
             .unwrap_or_else(|| panic!("{seat:?} should see cash-transfer at handoff"));
         assert!(!offer.supported);
         assert!(offer.explanation.contains("R 4.5.2"));
+        assert!(offer.explanation.contains("R 1.5.1"));
+        assert!(offer.explanation.contains("“Voluntary Cash transfers”"));
     }
     // 26July holds no Cash and is not deciding.
     let m26_view = View::of(
@@ -493,4 +663,58 @@ fn evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21
         players,
     );
     assert!(m26_view.choices.is_empty());
+
+    // Occurrence 2 & 3 (Directorio holder): Shaded Fangio places newly placed Cash with
+    // Directorio's Underground Guerrilla in Havana and opens Las Villas. At handoff,
+    // Directorio (deciding AND Cash owner) and Syndicate (Cash owner) both inspect
+    // `cash-transfer` citing R 4.5.2, R 1.5.1 and this policy; Government and 26July
+    // hold no Cash and see empty choices.
+    let mut dr_session = Session::open(&dr_branch_path, None).unwrap();
+    act(&mut dr_session, "fangio:shaded:open:las-villas");
+    act(
+        &mut dr_session,
+        "fangio:shaded:cash:havana:directorio:underground",
+    );
+    act(&mut dr_session, "fangio:shaded:commit");
+    let dr_handoff = dr_session.observe();
+    assert_eq!(dr_handoff.owner, Directorio);
+    assert_eq!(dr_handoff.cash_available, 2);
+    assert_eq!(
+        held(&dr_handoff),
+        [
+            ("havana".into(), Syndicate, Kind::Guerrilla, 1, 1),
+            ("havana".into(), Directorio, Kind::Guerrilla, 1, 1),
+        ]
+    );
+    for seat in [Directorio, Syndicate] {
+        let view = View::of(
+            &dr_handoff,
+            dr_session.reports(),
+            dr_session.proclamations(),
+            seat,
+            players,
+        );
+        assert_eq!(view.decision.stands, Stands::BuildEnds);
+        let offer = view
+            .choices
+            .iter()
+            .find(|c| c.id.ends_with(":cash-transfer"))
+            .unwrap_or_else(|| {
+                panic!("{seat:?} should see cash-transfer at Directorio-holder handoff")
+            });
+        assert!(!offer.supported);
+        assert!(offer.explanation.contains("R 4.5.2"));
+        assert!(offer.explanation.contains("R 1.5.1"));
+        assert!(offer.explanation.contains("“Voluntary Cash transfers”"));
+    }
+    for seat in [Government, M26] {
+        let view = View::of(
+            &dr_handoff,
+            dr_session.reports(),
+            dr_session.proclamations(),
+            seat,
+            players,
+        );
+        assert!(view.choices.is_empty(), "{seat:?}: {:?}", view.choices);
+    }
 }

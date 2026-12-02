@@ -424,6 +424,12 @@ impl Game {
             ));
         }
         let next = self.fangio_shaded_with(effect);
+        if next.len() > max {
+            return Some(format!(
+                "Only {max} {} can now resolve (R 5.1.3). Remove an obsolete or extra selected space in the panel first.",
+                spaces_word(max)
+            ));
+        }
         let cash_needed = next.iter().filter(|e| e.is_cash()).count();
         if cash_needed > usize::from(self.cash_available()) {
             let other = selections
@@ -1628,5 +1634,82 @@ mod tests {
                 .sum::<u8>(),
             troops_before - 1
         );
+    }
+
+    /// Rule fixture (#402): when two spaces are selected and mid-Event voluntary removal
+    /// drops `max_effects` from 2 to 1 (leaving one selected space obsolete while abundant
+    /// Cash stays Available), replacing the other selected space refuses with the R 5.1.3
+    /// reduced-capacity explanation — never a bogus Cash-exhaustion message — and succeeds
+    /// once the obsolete selection is removed.
+    #[test]
+    fn switching_selected_space_after_max_effects_drops_refuses_with_r513_not_cash_exhaustion() {
+        let mut game = plain_card_21();
+        // Leave only two Casino spaces able to resolve:
+        // - Las Villas: closed Casino + Government Troops
+        // - Havana: open Casino + 1 Government Troop (no closed Casino, no other holders)
+        clear_casinos_except(&mut game, &["havana", "las-villas"]);
+        let havana = game.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        for piece in &mut havana.pieces {
+            if !matches!(piece.kind, Kind::Troops | Kind::Police | Kind::Guerrilla) {
+                continue;
+            }
+            let keep = u8::from(piece.faction == Faction::Government && piece.kind == Kind::Troops);
+            let removed = piece.count.saturating_sub(keep);
+            if removed > 0 {
+                game.available
+                    .iter_mut()
+                    .find(|a| a.faction == piece.faction && a.kind == piece.kind)
+                    .unwrap()
+                    .count += removed;
+                piece.count = keep;
+            }
+        }
+        havana.pieces.retain(|p| p.count > 0);
+        assert_eq!(game.cash_available(), 4);
+
+        game.apply("event:shaded").unwrap();
+        assert_eq!(game.fangio_shaded_max_effects(), 2);
+        game.apply("fangio:shaded:cash:las-villas:government:troops")
+            .unwrap();
+        game.apply("fangio:shaded:cash:havana:government:troops")
+            .unwrap();
+        assert!(offered(&game, COMMIT).supported);
+
+        // Remove the lone Government Troop in Havana -> Havana has only an open Casino and
+        // no holders, so `max_effects` drops from 2 to 1 with all 4 Cash still Available!
+        game.apply("remove").unwrap();
+        game.apply("remove:havana:troops:1").unwrap();
+        game.apply("done-removal").unwrap();
+        assert_eq!(game.fangio_shaded_max_effects(), 1);
+        assert_eq!(game.cash_available(), 4);
+
+        // Switching Las Villas (`replacing == true`) to Open Casino must refuse citing
+        // R 5.1.3 reduced capacity, NOT bogus Cash exhaustion.
+        let open_lv = offered(&game, "fangio:shaded:open:las-villas");
+        assert!(!open_lv.supported);
+        assert!(
+            open_lv.explanation.contains("Only 1 space can now resolve")
+                && open_lv.explanation.contains("R 5.1.3")
+                && open_lv.explanation.contains("Remove"),
+            "{}",
+            open_lv.explanation
+        );
+        assert!(
+            !open_lv.explanation.contains("last Available Cash"),
+            "must not blame Cash exhaustion: {}",
+            open_lv.explanation
+        );
+
+        // Unselecting obsolete Havana allows switching Las Villas to Open Casino and committing.
+        game.apply("fangio:shaded:unselect:havana").unwrap();
+        assert!(offered(&game, "fangio:shaded:open:las-villas").supported);
+        game.apply("fangio:shaded:open:las-villas").unwrap();
+        assert!(offered(&game, COMMIT).supported);
+        game.apply(COMMIT).unwrap();
+        assert_eq!(
+            casinos_in_state(game.space_named("las-villas"), State::Open),
+            1
+        );
+        assert_eq!(game.owner(), Faction::Directorio);
     }
 }

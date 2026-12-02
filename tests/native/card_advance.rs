@@ -5330,6 +5330,7 @@ fn native_fangio_opens_from_card_20_construct_with_raul_preview() {
         "{}",
         choice_part(&landed, "choice-subtitle")
     );
+    choice_part(&landed, "option:cash-transfer");
     app.capture("fangio-landed");
     card_piles::assert_piles_drawn(&app, "fangio-landed", &landed);
 
@@ -5428,7 +5429,16 @@ fn native_fangio_opens_from_card_20_construct_with_raul_preview() {
         govt_view["proclamations"]["published"],
         json!([{"card": 20, "author": "M26", "text": "Card 20 public proclamation."}])
     );
-    assert_eq!(govt_view["choices"].as_array().unwrap().len(), 10);
+    // 10 Government action options + inspection-only `cash-transfer` (Syndicate Cash carried).
+    assert_eq!(govt_view["choices"].as_array().unwrap().len(), 11);
+    assert!(
+        govt_view["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"].as_str().unwrap().ends_with(":cash-transfer")
+                && c["supported"] == false)
+    );
 
     let (_, dr_seen) = app.ask(&["observe", &directorio]);
     assert_eq!(dr_seen["view"]["choices"], json!([]));
