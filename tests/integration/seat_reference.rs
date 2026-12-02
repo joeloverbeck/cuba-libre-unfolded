@@ -1,10 +1,12 @@
-//! The seat reference's Choices table (`docs/agents/seat.md`) against the choices
-//! the rules authority offers (#94). Agents name choices from that table; a missing
-//! or stale family can mislead them. The oracle is `Game::observe` at every explored
-//! card 17 state and along checked paths through the Manifesto's execution,
-//! all four declines and Directorio's resulting paid recruitment menu on card 19, and
-//! on card 20 the action choice, The Twelve's shaded Event, Syndicate's options and
-//! the return of a Cash holder on the played Havana tie route.
+//! The seat reference's Choices and Observation fields tables
+//! (`docs/agents/seat.md`) against what the rules authority offers (#94, #398
+//! retrospective). Agents name choices and observation fields from those tables;
+//! a missing or stale entry can mislead them. The oracle is `Game::observe` at
+//! every explored card 17 state and along checked paths through the Manifesto's
+//! execution, all four declines and Directorio's resulting paid recruitment menu
+//! on card 19, and on card 20 the action choice, The Twelve's shaded Event,
+//! Syndicate's options and the return of a Cash holder on the played Havana tie
+//! route, plus card 21 Fangio's unshaded and shaded Event paths.
 //!
 //! Not covered: states the explorer does not reach. It follows at most one Resource
 //! transfer per path, of 1 or of the direction's limit, from the starts it names.
@@ -133,6 +135,20 @@ fn view_families(view: &Observation) -> BTreeSet<String> {
     view.choices.iter().map(family).collect()
 }
 
+fn view_observation_keys(view: &Observation) -> BTreeSet<String> {
+    serde_json::to_value(view)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect()
+}
+
+fn observation_keys(game: &Game) -> BTreeSet<String> {
+    view_observation_keys(&game.observe())
+}
+
 /// Every family offered in every explored state.
 fn offered() -> BTreeSet<String> {
     let mut offered = BTreeSet::new();
@@ -145,6 +161,103 @@ fn offered() -> BTreeSet<String> {
     }
     offered.extend(continuation_families());
     offered
+}
+
+/// Every top-level key serialized on `Observation` across explored states and
+/// continuation routes (including unfunded Limited Construct for `construct_funding`).
+fn serialized_observation_keys() -> BTreeSet<String> {
+    let mut keys = BTreeSet::new();
+    for Explored { nodes, .. } in explore::all_explored() {
+        keys.extend(
+            parallel(nodes, |_, node| observation_keys(&node.game))
+                .into_iter()
+                .flatten(),
+        );
+    }
+    keys.extend(continuation_observation_keys());
+    keys
+}
+
+fn continuation_observation_keys() -> BTreeSet<String> {
+    let [mut opening, _] = explore::event_starts();
+    let mut keys = observation_keys(&opening);
+    for action in ["resolve-shaded", "advance-card"] {
+        explore::choose(&mut opening, action);
+        keys.extend(observation_keys(&opening));
+    }
+    let mut passed = opening.clone();
+    explore::choose(&mut passed, "government:pass");
+    keys.extend(observation_keys(&passed));
+
+    let mut assault = opening;
+    explore::choose(&mut assault, "government:assault");
+    keys.extend(observation_keys(&assault));
+
+    // Unfunded Limited Construct exercises `observation.construct_funding`.
+    let mut unfunded = assault.clone();
+    for action in [
+        "transfer",
+        "ask:3:12",
+        "authorize:12",
+        "assault:havana:syndicate",
+        "end-assault",
+        "syndicate:limited-operation",
+    ] {
+        explore::choose(&mut unfunded, action);
+        keys.extend(observation_keys(&unfunded));
+    }
+
+    let mut construct = assault;
+    for action in [
+        "assault:havana:syndicate",
+        "end-assault",
+        "syndicate:limited-operation",
+        "construct:havana:open",
+        "end-construct",
+        "advance-card",
+        "m26:event",
+        "manifesto:decline",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:decline",
+        "manifesto:decline",
+        "directorio:rally",
+        "paid-rally:finish",
+        "advance-card",
+        "event:shaded",
+    ] {
+        explore::choose(&mut construct, action);
+        keys.extend(observation_keys(&construct));
+    }
+    let mix = construct.observe().choices[0].action().to_owned();
+    explore::choose(&mut construct, &mix);
+    keys.extend(observation_keys(&construct));
+
+    let mut passed_syndicate = construct.clone();
+    explore::choose(&mut passed_syndicate, "syndicate:pass");
+    keys.extend(observation_keys(&passed_syndicate));
+
+    let mut profit = construct.clone();
+    for action in ["syndicate:construct-profit", "profit"] {
+        explore::choose(&mut profit, action);
+        keys.extend(observation_keys(&profit));
+    }
+
+    let mut card_21 = construct;
+    for action in [
+        "syndicate:construct",
+        "construct:las-villas:place",
+        "end-construct",
+        "advance-card",
+    ] {
+        explore::choose(&mut card_21, action);
+        keys.extend(observation_keys(&card_21));
+    }
+    let mut card_21_unshaded = card_21.clone();
+    explore::choose(&mut card_21_unshaded, "event:unshaded");
+    keys.extend(observation_keys(&card_21_unshaded));
+    explore::choose(&mut card_21, "event:shaded");
+    keys.extend(observation_keys(&card_21));
+    keys
 }
 
 fn continuation_families() -> BTreeSet<String> {
@@ -347,6 +460,36 @@ fn documented() -> BTreeSet<String> {
     families
 }
 
+/// The top-level `observation.<field>` names in the Observation fields table of
+/// `docs/agents/seat.md`. A field listed twice fails.
+fn documented_observation_fields() -> BTreeSet<String> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/agents/seat.md");
+    let doc = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let table = doc
+        .split_once("\n### Observation fields\n")
+        .map(|(_, rest)| rest)
+        .unwrap_or_else(|| panic!("{path} has no Observation fields section"));
+    let table = table.split("\n#").next().unwrap_or(table);
+    let mut fields = BTreeSet::new();
+    for row in table.lines().filter(|l| l.starts_with("| `")) {
+        let first = row.split('|').nth(1).unwrap_or_default();
+        for name in first.split('`').skip(1).step_by(2) {
+            let field = name
+                .strip_prefix("observation.")
+                .unwrap_or_else(|| panic!("Observation table field `{name}` lacks `observation.`"));
+            assert!(
+                fields.insert(field.to_owned()),
+                "Observation table lists `{name}` twice"
+            );
+        }
+    }
+    assert!(
+        !fields.is_empty(),
+        "found no fields in {path}'s Observation fields table"
+    );
+    fields
+}
+
 #[test]
 fn the_seat_reference_lists_every_offered_choice_family() {
     let offered = offered();
@@ -357,6 +500,19 @@ fn the_seat_reference_lists_every_offered_choice_family() {
         missing.is_empty() && stale.is_empty(),
         "docs/agents/seat.md's Choices table differs from the offered choices.\n\
          Offered but not listed: {missing:?}\nListed but never offered: {stale:?}"
+    );
+}
+
+#[test]
+fn the_seat_reference_lists_every_observation_field() {
+    let serialized = serialized_observation_keys();
+    let documented = documented_observation_fields();
+    let missing: Vec<_> = serialized.difference(&documented).collect();
+    let stale: Vec<_> = documented.difference(&serialized).collect();
+    assert!(
+        missing.is_empty() && stale.is_empty(),
+        "docs/agents/seat.md's Observation fields table differs from serialized Observation keys.\n\
+         Serialized but not listed: {missing:?}\nListed but never serialized: {stale:?}"
     );
 }
 

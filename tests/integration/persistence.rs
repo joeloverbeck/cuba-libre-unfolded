@@ -793,6 +793,72 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     assert_eq!(std::fs::read(previous_path(&path)).unwrap(), previous);
 }
 
+/// ADR 0003 requires bumping `src/save.rs::FORMAT` whenever what a save holds
+/// changes shape. Pinning the serialized top-level field sets of `Payload` and
+/// `Game` beside `FORMAT` catches a silent collision when two parallel branches
+/// both add different `Game` fields and bump `FORMAT` to the same next number
+/// (#398 retrospective).
+#[test]
+fn save_format_matches_the_serialized_payload_and_game_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("schema.json");
+    let _session = Session::create_seeded(&path, 5).unwrap();
+    let saved = record(&path);
+
+    let sorted_keys = |value: &serde_json::Value| -> Vec<String> {
+        let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        keys
+    };
+
+    assert_eq!(
+        saved["identity"]["format"], "21",
+        "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
+    );
+    assert_eq!(
+        sorted_keys(&saved["payload"]),
+        [
+            "decisions",
+            "position",
+            "proclamations",
+            "read_proclamations",
+            "seed",
+        ],
+        "Payload fields changed: bump src/save.rs::FORMAT (ADR 0003) and update this list."
+    );
+    assert_eq!(
+        sorted_keys(&saved["payload"]["position"]),
+        [
+            "action",
+            "assault",
+            "available",
+            "construct",
+            "current_card",
+            "draw_deck",
+            "effect",
+            "event",
+            "fangio",
+            "fangio_shaded",
+            "government_pass_from",
+            "kidnap",
+            "kidnap_open",
+            "m26_action_ended",
+            "manifesto",
+            "paid_rally",
+            "random",
+            "removal",
+            "resources",
+            "revision",
+            "spaces",
+            "syndicate_completion",
+            "terror_resolved",
+            "the_twelve",
+            "transfer",
+        ],
+        "Game fields changed: bump src/save.rs::FORMAT (ADR 0003) and update this list."
+    );
+}
+
 /// Each refusal leaves the save and its previous record byte for byte as they were.
 /// Another format, and decisions that do not replay to the position, say another
 /// build wrote the save; checksum and size refusals keep their own words.

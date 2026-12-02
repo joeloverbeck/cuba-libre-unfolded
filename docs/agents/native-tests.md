@@ -1,5 +1,17 @@
 # Native regressions
 
+Sections:
+- [Tickets and deliveries](#tickets-and-deliveries) — hardware gates, `native-changing` classification and `EVID-8` timing rules.
+- [Before Vulkan](#before-vulkan) — fast integration selectors to run before native tests.
+- [Evidence for exact review](#evidence-for-exact-review) — `--changed-since` discovery, authored layout comparisons and required records.
+- [Desktop launch smoke](#desktop-launch-smoke) — `scripts/smoke-play` for launch, card-admission and refusal verification.
+- [Map and camera preflight](#map-and-camera-preflight) — preflight checks for map/camera changes.
+- [Persistent table controls](#persistent-table-controls) — main-view regression for persistent controls.
+- [Card advances and Event decisions](#card-advances-and-event-decisions) — focused selectors for card 17–21 transitions and Events.
+- [Software Vulkan](#software-vulkan) — software Vulkan fallback limits.
+- [Paired focused timings](#paired-focused-timings) · [Comparing complete runs](#comparing-complete-runs) · [Measuring the parallel tail](#measuring-the-parallel-tail) — timing and shard-balance tools.
+- [Regression catalogue](#regression-catalogue) — one bullet per ignored native regression (checked by `scripts/check`).
+
 ## Tickets and deliveries
 
 Choose the cheapest interface that can expose the failure. A permanent native regression names the failure in the running game that it protects against. Keep a representative player route for each distinct interaction. Start additional cases from the nearest valid same-build position when the lead-up only supplies setup. Preserve the real lead-up, live input, clocks, restarts, client handoffs and captures wherever the claim depends on them.

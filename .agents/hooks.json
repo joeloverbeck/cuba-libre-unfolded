@@ -1,0 +1,16 @@
+{
+  "heavy-cargo": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./hooks/heavy-cargo.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

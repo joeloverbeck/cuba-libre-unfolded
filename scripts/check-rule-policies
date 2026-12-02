@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Checks the fields docs/local-rule-policies.md's header says this script checks (#343,
-# where five review passes found entries missing them). An optional argument names another
-# copy of the file, such as a negative control.
+# where five review passes found entries missing them), plus that every Rust test path
+# (`mod::test_fn`) cited in a narrowing entry matches a defined `#[test]` function in
+# src/ or tests/ (retrospective of #398, where commit 455f832 fixed a mistyped name).
+# An optional argument names another copy of the file, such as a negative control.
 set -euo pipefail
 if (($# > 0)); then
   file=$(realpath -- "$1")
@@ -9,7 +11,26 @@ fi
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 file=${file:-docs/local-rule-policies.md}
 
-awk '
+tests_file=$(mktemp)
+trap 'rm -f -- "$tests_file"' EXIT
+find src tests -name '*.rs' -exec awk '
+  FNR == 1 { is_test = 0 }
+  /^[[:space:]]*#\[test\]/ { is_test = 1; next }
+  /^[[:space:]]*(#\[|\/\/)/ || /^[[:space:]]*$/ { next }
+  match($0, /(^|[^A-Za-z0-9_])fn[[:space:]]+[A-Za-z0-9_]+/) {
+    if (is_test) {
+      name = substr($0, RSTART, RLENGTH)
+      sub(/^[^A-Za-z0-9_]*fn[[:space:]]+/, "", name)
+      print name
+    }
+  }
+  { is_test = 0 }' {} + | sort -u >"$tests_file"
+
+awk -v tests_file="$tests_file" '
+  BEGIN {
+    while ((getline t < tests_file) > 0) defined[t] = 1
+    close(tests_file)
+  }
   function finish() {
     if (entry == "") return
     if (!policy) fail("gives no **Policy**")
@@ -20,6 +41,20 @@ awk '
   function fail(why) {
     printf "%s:%d: \"%s\" %s\n", FILENAME, line, entry, why > "/dev/stderr"
     bad = 1
+  }
+  function check_cited_tests(text,   rest, tok, n, parts, fn_name) {
+    rest = text
+    while (match(rest, /`[A-Za-z0-9_]+(::[A-Za-z0-9_]+)+`/)) {
+      tok = substr(rest, RSTART + 1, RLENGTH - 2)
+      rest = substr(rest, RSTART + RLENGTH)
+      n = split(tok, parts, "::")
+      fn_name = parts[n]
+      if (!(fn_name in defined)) {
+        printf "%s:%d: \"%s\" cites `%s` whose test function `fn %s` was not found in src/ or tests/\n",
+          FILENAME, NR, entry, tok, fn_name > "/dev/stderr"
+        bad = 1
+      }
+    }
   }
   /^## / { finish(); entry = ""; adopted = ($0 ~ /^## Adopted by an implementing agent/); next }
   /^### / {
@@ -37,7 +72,8 @@ awk '
     sub(/^\*\*[^*]+\*\*/, "", text)
     gsub(/`[A-Z]+-[0-9]+`/, "", text)
     if (text ~ /`[^`]+`/) named = 1
+    check_cited_tests(text)
   }
   END { finish(); exit bad }
 ' "$file"
-echo "rule policies: every entry gives its Policy; narrowings name their recheck and who decided"
+echo "rule policies: every entry gives its Policy; narrowings name their recheck (with resolved test names) and who decided"
