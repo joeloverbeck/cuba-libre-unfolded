@@ -5,9 +5,11 @@
 //! The changed paths come from `scripts/native`, which passes only the suite's inputs: the
 //! paths its fingerprint excludes (Markdown, `docs`, `.claude`, `.github`, `scripts/check` and
 //! the others it names) are taken as what the app and harness never build or read, so they
-//! never reach this. Game code does include one such file, `docs/player-instructions.md`, so a
-//! file game or harness code includes is also checked when it is not among the changed paths. Each path
-//! that does arrive is classified:
+//! never reach this, and the verdict follows them (#392). A changed file that game or harness
+//! code includes but the inputs leave out, such as `docs/player-instructions.md`, gets a note
+//! and leaves the verdict alone: only `cuba-tools player-folders` reads that file, and the
+//! native suite never runs it. A change that adds or alters an include is itself game code.
+//! Each path that does arrive is classified:
 //!
 //! - in the module tree of `tests/native.rs` (the harness): native-changing;
 //! - in the module tree of the library or of a binary counted as game code (`cuba-libre`;
@@ -64,6 +66,9 @@ pub struct Verdict {
     pub native: Vec<String>,
     /// Changed paths this cannot classify, each with the reason.
     pub unclassified: Vec<String>,
+    /// What the reader should know that does not decide the verdict: changed files that game
+    /// or harness code includes but the suite inputs leave out.
+    pub notes: Vec<String>,
 }
 
 /// The three verdicts.
@@ -305,12 +310,16 @@ pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict>
             )),
         }
     }
-    // The suite inputs leave out some files game code includes, such as a document under
-    // `docs`, so those never arrive as changed paths: ask whether each differs.
+    // The verdict follows the suite inputs (#392): a file game or harness code includes but
+    // the inputs leave out, such as `docs/player-instructions.md`, never arrives as a changed
+    // path. Name it in a note when it differs, so that a reader can add it to the inputs if the
+    // native suite does read it.
     for (path, by) in &trees.included {
         if !changed.contains(path.as_str()) && sources.differs(path)? {
-            verdict.native.push(format!(
-                "{path}: included by {by}, which {BUILT}, though the suite inputs leave it out"
+            verdict.notes.push(format!(
+                "{path}: included by {by}, which {BUILT}, but the suite inputs leave it out; if \
+                 the native suite reads it, add it to them (the `among` pathspec in \
+                 scripts/native)"
             ));
         }
     }

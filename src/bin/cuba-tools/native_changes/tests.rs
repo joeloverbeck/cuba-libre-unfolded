@@ -900,24 +900,40 @@ fn a_file_that_is_test_code_in_one_crate_and_game_code_in_another_is_game_code()
 }
 
 #[test]
-fn an_included_file_outside_the_suite_inputs_is_native_changing() {
+fn an_included_file_outside_the_suite_inputs_is_a_note_not_a_verdict() {
     // `scripts/native` passes only suite inputs, which leave out `docs`, yet library code
-    // includes `docs/player-instructions.md`.
+    // includes `docs/player-instructions.md`. The verdict follows the suite pathspec (#392).
     let table = format!("{TABLE}\n    pub const GUIDE: &str = include_str!(\"../docs/guide.md\");");
     let sources = crates()
         .both("src/table.rs", &table)
         .now("docs/guide.md", "new words")
         .was("docs/guide.md", "old words")
         .both("docs/other.md", "unchanged");
-    let (kind, native, _) = verdict(&sources, &[]);
-    assert_eq!(kind, Kind::NativeChanging);
+    let report = run(&sources, &[]);
+    assert_eq!(report.verdict.kind(), Kind::NotNativeChanging);
+    assert!(
+        report.verdict.native.is_empty(),
+        "{:?}",
+        report.verdict.native
+    );
     assert_eq!(
-        native,
+        report.verdict.notes,
         [
             "docs/guide.md: included by src/table.rs, which the app or the native harness \
-             builds, though the suite inputs leave it out"
+             builds, but the suite inputs leave it out; if the native suite reads it, add it to \
+             them (the `among` pathspec in scripts/native)"
         ]
     );
+}
+
+#[test]
+fn the_rendering_prints_notes_after_the_verdict() {
+    let mut report = Report::default();
+    report.verdict.notes = vec!["docs/guide.md: why".into()];
+    assert!(render(&report, "abc").ends_with(
+        "native-changing verdict: not native-changing (docs/agents/native-tests.md, \"Tickets \
+         and deliveries\")\nnote: docs/guide.md: why\n"
+    ));
 }
 
 #[test]

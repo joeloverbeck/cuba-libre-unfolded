@@ -1098,6 +1098,9 @@ pub fn render(report: &Report, since: &str) -> String {
     for line in &report.verdict.unclassified {
         out.push_str(&format!("  cannot tell: {line}\n"));
     }
+    for line in &report.verdict.notes {
+        out.push_str(&format!("note: {line}\n"));
+    }
     out
 }
 
