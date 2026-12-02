@@ -8,10 +8,11 @@
 //! glob import. So a changed or removed trait-impl item, a changed glob import, a changed or
 //! removed module declaration and any other change outside named items are always reported as
 //! what this cannot tell, and so is a changed item no regression names. A deleted file is not
-//! compared and not reported: an item removed with it goes unreported unless its module's
-//! declaration changed or was removed. A module file moved under an unchanged declaration
-//! (`x.rs` to `x/mod.rs`) is such a case. Changes to game code are reported as paths and reach
-//! no regression here.
+//! compared: each one is reported as what this cannot tell, a module file moved under an
+//! unchanged declaration (`x.rs` to `x/mod.rs`) included. It is also listed with the changed
+//! paths outside the native test sources, since those sources are the files that exist now.
+//! Whether a path was deleted is decided without reading it. Changes to game code are reported
+//! as paths and reach no regression here.
 //!
 //! The native test sources are the app's test crate (`tests/native.rs` and every module it
 //! declares, `cfg`-gated ones included) and, in the library, each `#[cfg(test)]` module on the
@@ -34,6 +35,9 @@ pub trait Sources {
     fn current(&self, path: &str) -> Result<Option<String>>;
     /// The file's text at the base revision, or `None` when it did not exist there.
     fn base(&self, path: &str) -> Result<Option<String>>;
+    /// Whether anything but a directory is at the path now: for a tracked path, a file or a
+    /// symlink. A changed path can be an image or a font, so this never reads the file.
+    fn present(&self, path: &str) -> Result<bool>;
 }
 
 /// The test binary a regression runs in.
@@ -70,7 +74,7 @@ pub struct Report {
     pub uncertain: Vec<String>,
     /// Harness files with a changed or removed item other than a regression.
     pub harness: Vec<String>,
-    /// Changed paths outside the native test sources.
+    /// Changed paths outside the native test sources, every deleted path included.
     pub other: Vec<String>,
 }
 
@@ -127,6 +131,13 @@ pub fn analyse(
         }
     }
     for path in changed {
+        // A deleted file is never among the files the walk read, so it is also listed below.
+        if !sources.present(path)? {
+            report.uncertain.push(format!(
+                "{path} was deleted; it is not compared, so regressions that reached what it \
+                 held are not listed"
+            ));
+        }
         if !test_files.contains(path) && !mixed_files.contains(path) {
             report.other.push(path.to_string());
         }
@@ -939,6 +950,23 @@ impl Sources for Git<'_> {
         Ok(Some(
             String::from_utf8(output.stdout).with_context(|| format!("{object} is not UTF-8"))?,
         ))
+    }
+
+    fn present(&self, path: &str) -> Result<bool> {
+        // `symlink_metadata` keeps a symlink whose target is missing present.
+        match std::fs::symlink_metadata(self.root.join(path)) {
+            // A directory now where the file was means the file is gone.
+            Ok(metadata) => Ok(!metadata.is_dir()),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(e).with_context(|| format!("checking whether {path} exists")),
+        }
     }
 }
 
