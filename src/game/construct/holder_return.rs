@@ -1,16 +1,18 @@
 //! A removed holder's Cash (R 4.5.2): "If a piece holding Cash is removed, the owner
 //! must immediately transfer the Cash marker to another Guerrilla or cube or remove
-//! it." In this build the only such removal is Syndicate's return of its own pieces
-//! during Construct (R 1.4.1).
+//! it." Any executing faction returning its own piece holding Cash (R 1.4.1) — such as
+//! Syndicate returning a Guerrilla during Construct on card 20 or Government returning
+//! a Troop or Police cube during Fangio on card 21 — chooses its Cash's destination in
+//! the same decision.
 //!
-//! Syndicate chooses which of a group's pieces return. `remove:<space>:<group>:<n>`
-//! returns `n` pieces holding no Cash. `remove:<space>:<group>:<n>:holder:<k>` returns
-//! the group's `k`th holder with `n − 1` pieces holding none; it is refused until its
-//! Cash has a destination, `…:holder:<k>:cash:<destination>`: under another Guerrilla
-//! or cube in the space, of any faction, as Profit mode's holder rows list them, or
-//! Available. One decision returns the piece and moves its Cash, so each holder's Cash
-//! has its own decision. In this build a space holds at most one holder: Profit places
-//! one Cash in a space (R 4.5.1), and Cash moves only within its space.
+//! The executing faction chooses which of a group's pieces return.
+//! `remove:<space>:<group>:<n>` returns `n` pieces holding no Cash.
+//! `remove:<space>:<group>:<n>:holder:<k>` returns the group's `k`th holder with
+//! `n − 1` pieces holding none; it is refused until its Cash has a destination,
+//! `…:holder:<k>:cash:<destination>`: under another Guerrilla or cube in the space, of
+//! any faction, as Profit mode's holder rows list them, or Available. One decision
+//! returns the piece and moves its Cash (including stacked Cash), so each holder's Cash
+//! has its own decision.
 use super::profit::cash_holders;
 use super::*;
 use crate::game::pile_facts::ordinal;
@@ -24,8 +26,8 @@ const CASH_MOVES: &str = "A removed piece's Cash goes at once to another Guerril
 pub(in crate::game) const CHOOSE_DESTINATION: &str =
     "Choose who receives its Cash, or remove it to Available (R 4.5.2).";
 /// The inspection-only voluntary transfer (R 1.5.1, 4.5.2).
-pub(in crate::game) const VOLUNTARY: &str = "cash-transfer";
-const VOLUNTARY_POLICY: &str = "This build offers voluntary Cash transfers for inspection only: Cash moves only when Syndicate returns the piece holding it (local policy, “Voluntary Cash transfers”).";
+pub(crate) const VOLUNTARY: &str = "cash-transfer";
+const VOLUNTARY_POLICY: &str = "This build offers voluntary Cash transfers for inspection only: Cash moves only when the executing faction returns the piece holding it (local policy, “Voluntary Cash transfers”).";
 
 /// Where a removed holder's Cash goes (R 4.5.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +73,10 @@ struct Return {
     space: usize,
     /// The returned holder's index in the space's `cash`.
     holder: usize,
+    /// The returned holder's 1-based ordinal among holders of its group.
+    ordinal: u8,
+    kind: Kind,
+    state: State,
     /// The Cash it holds.
     cash: u8,
     /// The space once the pieces and the holder's Cash have left it.
@@ -117,10 +123,10 @@ fn destinations(after: &Space) -> Vec<CashDestination> {
         .collect()
 }
 
-/// The holder's return that `action` names in `spaces`: Syndicate's group, the
+/// The holder's return that `action` names in `spaces` for `executor`: the group, the
 /// holder, and the destination if one is named and present. `None` for a return of
 /// pieces holding no Cash, or one that is not a legal holder's return.
-fn holder_return(spaces: &[Space], action: &str) -> Option<Return> {
+fn holder_return(spaces: &[Space], executor: Faction, action: &str) -> Option<Return> {
     let rest = action.strip_prefix("remove:")?;
     let (id, group, n) = piece_selection(plain(rest))?;
     let (kind, state) = removal_piece(group)?;
@@ -130,12 +136,13 @@ fn holder_return(spaces: &[Space], action: &str) -> Option<Return> {
         None => (tail, None),
     };
     let k: usize = k.parse().ok().filter(|k| *k > 0)?;
+    let ordinal = u8::try_from(k).ok()?;
     let index = spaces.iter().position(|s| s.id == id)?;
     let space = &spaces[index];
     let group = space
         .pieces
         .iter()
-        .find(|p| p.piece() == (SYNDICATE, kind, state))?;
+        .find(|p| p.piece() == (executor, kind, state))?;
     let holder = *holders(space, group).get(k - 1)?;
     if n == 0 || n - 1 > free(space, group) {
         return None;
@@ -150,6 +157,9 @@ fn holder_return(spaces: &[Space], action: &str) -> Option<Return> {
     Some(Return {
         space: index,
         holder,
+        ordinal,
+        kind,
+        state,
         cash: space.cash[holder].cash,
         after,
         destination,
@@ -164,27 +174,34 @@ pub struct ReturnedCash {
     pub cash: u8,
     /// The returned holder's faction, which owned the Cash.
     pub owner: Faction,
+    /// The returned holder's piece kind (Guerrilla, Troops, or Police).
+    pub kind: Kind,
     pub destination: CashDestination,
 }
 
-/// What a holder's return committed as `action` from `before` did with its Cash, or
-/// `None` for any other decision.
-pub(crate) fn returned_cash(before: &[Space], action: &str) -> Option<ReturnedCash> {
-    let taken = holder_return(before, action)?;
+/// What a holder's return committed as `action` by `executor` from `before` did with
+/// its Cash, or `None` for any other decision.
+pub(crate) fn returned_cash(
+    before: &[Space],
+    executor: Faction,
+    action: &str,
+) -> Option<ReturnedCash> {
+    let taken = holder_return(before, executor, action)?;
     let space = &before[taken.space];
     Some(ReturnedCash {
         space: space.name.clone(),
         cash: taken.cash,
         owner: space.cash[taken.holder].faction,
+        kind: taken.kind,
         destination: taken.destination?,
     })
 }
 
 impl Game {
-    /// The return choices of `n` pieces of Syndicate's `group` in `space`: the return
-    /// of pieces holding no Cash, then, for each holder, its return, refused until its
-    /// Cash has a destination, and one choice per destination.
-    pub(super) fn return_choices(
+    /// The return choices of `n` pieces of `group` in `space`: the return of pieces
+    /// holding no Cash, then, for each holder, its return, refused until its Cash has
+    /// a destination, and one choice per destination.
+    pub(in crate::game) fn return_choices(
         &self,
         space: &Space,
         group: &Group,
@@ -200,6 +217,7 @@ impl Game {
         );
         let held = holders(space, group);
         let free = free(space, group);
+        let (one, many) = piece_words(group.kind);
         let mut choices = vec![];
         if held.is_empty() {
             let refused = refusal(&plain);
@@ -214,7 +232,7 @@ impl Game {
         let plain_label = format!("{label} · holding no Cash");
         let refused = if n > free {
             Some(format!(
-                "{} · {plain_label}: only {free} of these Guerrillas {} no Cash. Return the Guerrilla holding Cash with its Cash's destination instead (R 1.4.1, 4.5.2).",
+                "{} · {plain_label}: only {free} of these {many} {} no Cash. Return the {one} holding Cash with its Cash's destination instead (R 1.4.1, 4.5.2).",
                 space.name,
                 if free == 1 { "holds" } else { "hold" }
             ))
@@ -235,15 +253,15 @@ impl Game {
             // The first holder is named plainly and a later one by its ordinal, as
             // Profit's rows name them (GLOSSARY.md, "Cash holder").
             let holder = if k == 0 {
-                "the Guerrilla holding Cash".to_owned()
+                format!("the {one} holding Cash")
             } else {
-                format!("the {} Guerrilla holding Cash", ordinal(k as u8 + 1))
+                format!("the {} {one} holding Cash", ordinal(k as u8 + 1))
             };
             let lead_label = match n {
                 1 => format!("Return {holder} to Available"),
                 _ => format!(
                     "Return {holder} and {} to Available",
-                    pieces_holding_none(n - 1)
+                    pieces_holding_none(group.kind, n - 1)
                 ),
             };
             let cash = space.cash[index].cash;
@@ -251,16 +269,17 @@ impl Game {
             let destinations = destinations(&after);
             let reason = if destinations.len() == 1 {
                 format!(
-                    "Its Guerrilla holds {}. No other Guerrilla or cube is in {}, so the Cash goes back to Available (R 4.5.2).",
+                    "Its {one} holds {}. No other Guerrilla or cube is in {}, so the Cash goes back to Available (R 4.5.2).",
                     cash_words(cash),
                     space.name
                 )
             } else {
                 format!(
-                    "Its Guerrilla holds {}: choose another Guerrilla or cube in {} to receive it, or remove it to Available (R 4.5.2).{}",
+                    "Its {one} holds {}: choose another Guerrilla or cube in {} to receive it, or remove it to Available (R 4.5.2).{}",
                     cash_words(cash),
                     space.name,
-                    no_syndicate_left(&after).map_or(String::new(), |w| format!(" {w}"))
+                    no_own_holder_left(&after, group.faction)
+                        .map_or(String::new(), |w| format!(" {w}"))
                 )
             };
             choices.push(self.offer(&lead, &lead_label, false, reason));
@@ -298,25 +317,32 @@ impl Game {
         choices
     }
 
-    /// Returns Syndicate's pieces as `selection` (the return's id without `remove:`)
+    /// Returns `executor`'s pieces as `selection` (the return's id without `remove:`)
     /// names them, and moves a returned holder's Cash to the destination it names.
     /// Checks everything before anything moves.
-    pub(super) fn return_construct_pieces(&mut self, selection: &str) -> Result<(), &'static str> {
+    pub(in crate::game) fn return_pieces_with_cash(
+        &mut self,
+        executor: Faction,
+        selection: &str,
+    ) -> Result<(), &'static str> {
         if !selection.contains(HOLDER) {
             // Pieces holding no Cash; `return_own_pieces` refuses taking a holder.
-            return self.return_own_pieces(SYNDICATE, selection);
+            return self.return_own_pieces(executor, selection);
         }
         let action = format!("remove:{selection}");
-        let taken = holder_return(&self.spaces, &action).ok_or(
+        let taken = holder_return(&self.spaces, executor, &action).ok_or(
             "That piece is not there to return, or not there to receive the Cash (R 4.5.2).",
         )?;
         let destination = taken.destination.ok_or(CHOOSE_DESTINATION)?;
+        let space_id = self.spaces[taken.space].id.clone();
         let space = &mut self.spaces[taken.space];
         let cash = space.cash.remove(taken.holder).cash;
         if let CashDestination::Holder(to) = &destination {
             space.give_cash(to, cash);
         }
-        self.return_own_pieces(SYNDICATE, plain(selection))
+        self.return_own_pieces(executor, plain(selection))?;
+        self.on_holder_removed(&space_id, executor, taken.kind, taken.state, taken.ordinal);
+        Ok(())
     }
 
     /// What a holder's return does with its Cash, one effect per item (spec #353):
@@ -327,7 +353,10 @@ impl Game {
         after: &Game,
         action: &str,
     ) -> Vec<ResultItem> {
-        let Some(taken) = holder_return(&self.spaces, action) else {
+        let Some(executor) = self.executing() else {
+            return vec![];
+        };
+        let Some(taken) = holder_return(&self.spaces, executor, action) else {
             return vec![];
         };
         let Some(destination) = &taken.destination else {
@@ -356,9 +385,13 @@ impl Game {
     }
 
     /// What a holder's return notes besides its items: the rule that moves the Cash,
-    /// and the warning when no Syndicate Guerrilla stays to receive it.
+    /// and the warning when no piece of `executor` capable of holding Cash stays to
+    /// receive it.
     pub(in crate::game) fn holder_return_notes(&self, action: &str) -> Vec<String> {
-        let Some(taken) = holder_return(&self.spaces, action) else {
+        let Some(executor) = self.executing() else {
+            return vec![];
+        };
+        let Some(taken) = holder_return(&self.spaces, executor, action) else {
             return vec![];
         };
         if taken.destination.is_none() {
@@ -366,7 +399,7 @@ impl Game {
         }
         let mut notes = vec![CASH_MOVES.to_owned()];
         if destinations(&taken.after).len() > 1 {
-            notes.extend(no_syndicate_left(&taken.after));
+            notes.extend(no_own_holder_left(&taken.after, executor));
         }
         notes
     }
@@ -384,19 +417,34 @@ impl Game {
     }
 }
 
-/// The warning a holder's return gives when no Syndicate Guerrilla stays in the space
-/// to receive the Cash.
-fn no_syndicate_left(after: &Space) -> Option<String> {
-    let stays = after
-        .pieces
-        .iter()
-        .any(|p| p.faction == SYNDICATE && p.kind == Kind::Guerrilla);
+/// The warning a holder's return gives when no Guerrilla or cube of `faction` stays in
+/// the space to receive the Cash.
+fn no_own_holder_left(after: &Space, faction: Faction) -> Option<String> {
+    let stays = after.pieces.iter().any(|p| {
+        p.faction == faction && matches!(p.kind, Kind::Troops | Kind::Police | Kind::Guerrilla)
+    });
     (!stays).then(|| {
+        let who = if faction == Faction::Government {
+            "Government cube".to_owned()
+        } else {
+            format!("{} Guerrilla", faction.name())
+        };
         format!(
-            "No Syndicate Guerrilla stays in {}: a transfer gives the Cash to another faction.",
+            "No {who} stays in {}: a transfer gives the Cash to another faction.",
             after.name
         )
     })
+}
+
+/// Singular and plural piece words for Cash-holder prompts.
+fn piece_words(kind: Kind) -> (&'static str, &'static str) {
+    match kind {
+        Kind::Troops => ("Troop", "Troops"),
+        Kind::Police => ("Police cube", "Police cubes"),
+        Kind::Guerrilla => ("Guerrilla", "Guerrillas"),
+        Kind::Base => ("Base", "Bases"),
+        Kind::Casino => ("Casino", "Casinos"),
+    }
 }
 
 /// "1 Cash", "2 Cash".
@@ -404,11 +452,12 @@ fn cash_words(cash: u8) -> String {
     format!("{cash} Cash")
 }
 
-/// "1 Guerrilla holding no Cash", "2 Guerrillas holding no Cash".
-fn pieces_holding_none(n: u8) -> String {
+/// "1 Guerrilla holding no Cash", "2 Troops holding no Cash".
+fn pieces_holding_none(kind: Kind, n: u8) -> String {
+    let (one, many) = piece_words(kind);
     match n {
-        1 => "1 Guerrilla holding no Cash".into(),
-        n => format!("{n} Guerrillas holding no Cash"),
+        1 => format!("1 {one} holding no Cash"),
+        n => format!("{n} {many} holding no Cash"),
     }
 }
 

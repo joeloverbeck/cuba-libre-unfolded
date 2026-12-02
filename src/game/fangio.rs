@@ -308,7 +308,7 @@ impl Game {
 
     /// Commits unshaded *Fangio*'s City shift, refusing non-Cities or closed states.
     pub(super) fn apply_fangio_shift(&mut self, action: &str) -> Result<(), String> {
-        if !self.fangio_unshaded_open() {
+        if !self.fangio_unshaded_open() || self.transfer.is_some() || self.removal.is_some() {
             return Err("Unshaded Fangio is not open.".into());
         }
         let space_id = shift_space(action).ok_or("This City shift is not legal.")?;
@@ -762,6 +762,8 @@ mod tests {
                 "fangio:shift:havana",
                 "fangio:shift:camaguey-city",
                 "fangio:shift:santiago",
+                "transfer",
+                "remove",
             ]
         );
         // Provinces and ECs are refused without mutation.

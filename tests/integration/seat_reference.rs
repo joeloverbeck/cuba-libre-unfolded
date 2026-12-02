@@ -272,7 +272,15 @@ fn continuation_families() -> BTreeSet<String> {
         offered.extend(families(&card_21));
     }
     let mut card_21_unshaded = card_21.clone();
-    for action in ["event:unshaded", "fangio:shift:havana"] {
+    for action in [
+        "event:unshaded",
+        "transfer",
+        "ask:2:1",
+        "authorize:1",
+        "remove",
+        "done-removal",
+        "fangio:shift:havana",
+    ] {
         explore::choose(&mut card_21_unshaded, action);
         offered.extend(families(&card_21_unshaded));
     }
@@ -280,6 +288,9 @@ fn continuation_families() -> BTreeSet<String> {
         "event:shaded",
         "fangio:shaded:open:las-villas",
         "fangio:shaded:cash:havana:directorio:underground",
+        "remove",
+        "remove:havana:troops:1",
+        "done-removal",
         "fangio:shaded:commit",
     ] {
         explore::choose(&mut card_21, action);

@@ -876,18 +876,18 @@ fn sync_pieces(
             let drawn = force_flights.count(&space.id, piece, flights.count(&space.id, piece));
             for shown in cash::shown(space, piece, drawn, flight.is_some()) {
                 let count = shown.count;
-                let own_key = (flight.is_none() && piece.faction == executor && shown.offset == 0)
-                    .then(|| {
-                        format!(
-                            "{}:{}",
-                            space.id,
-                            crate::removal_group(piece.kind, piece.state)
-                        )
-                    });
+                let own_key = (flight.is_none() && piece.faction == executor).then(|| {
+                    format!(
+                        "{}:{}",
+                        space.id,
+                        crate::removal_group(piece.kind, piece.state)
+                    )
+                });
                 let awaiting_arrival = flight.is_none() && count == 0;
                 if awaiting_arrival
                     && own_key
                         .as_deref()
+                        .filter(|_| shown.offset == 0)
                         .and_then(|key| targeting.piece(key))
                         .is_none()
                 {
@@ -1001,21 +1001,35 @@ fn sync_pieces(
                         commands.entity(token).insert(cash::HolderPiece(key));
                     }
                     if let Some(key) = own_key {
-                        commands
-                            .entity(token)
-                            .insert((
-                                OwnPiece {
-                                    kind: piece.kind,
-                                    key: key.clone(),
-                                    base: top,
-                                },
-                                Control {
-                                    name: format!("own-piece:{key}"),
+                        if shown.offset == 0 {
+                            commands
+                                .entity(token)
+                                .insert((
+                                    OwnPiece {
+                                        kind: piece.kind,
+                                        key: key.clone(),
+                                        base: top,
+                                    },
+                                    Control {
+                                        name: format!("own-piece:{key}"),
+                                        choice: false,
+                                        action: Action::Piece(key),
+                                    },
+                                ))
+                                .observe(click);
+                        } else {
+                            // A split Cash holder of the executing faction opens the
+                            // group's piece popover when clicked in removal mode (#402).
+                            let holder = shown.holder.map_or(shown.offset, |(n, _)| usize::from(n));
+                            commands
+                                .entity(token)
+                                .insert(Control {
+                                    name: format!("own-piece:{key}:holder:{holder}"),
                                     choice: false,
                                     action: Action::Piece(key),
-                                },
-                            ))
-                            .observe(click);
+                                })
+                                .observe(click);
+                        }
                     }
                 }
                 let old = retained.map(|(_, old)| old);

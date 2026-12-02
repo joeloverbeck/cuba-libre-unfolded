@@ -90,7 +90,8 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
         }
     );
 
-    // Offers all 3 Cities only; Provinces and Economic Centers are excluded.
+    // Offers all 3 Cities plus Government's side decisions and inspection-only Transfer
+    // Cash (since Profit carried Cash onto card 21); Provinces and ECs are excluded.
     let actions: Vec<&str> = open.choices.iter().map(|c| c.action()).collect();
     assert_eq!(
         actions,
@@ -98,9 +99,12 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
             "fangio:shift:havana",
             "fangio:shift:camaguey-city",
             "fangio:shift:santiago",
+            "transfer",
+            "remove",
+            "cash-transfer",
         ]
     );
-    for choice in &open.choices {
+    for choice in open.choices.iter().filter(|c| c.site.is_some()) {
         let space_id = choice.space().expect("each shift choice targets a City");
         let space = open.spaces.iter().find(|s| s.id == space_id).unwrap();
         assert_eq!(space.terrain, Terrain::City);
@@ -305,7 +309,10 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
         .iter()
         .map(|c| c.id.split_once(':').unwrap().1)
         .collect();
-    assert_eq!(dr_actions, ["directorio:pass", "directorio:operation"]);
+    assert_eq!(
+        dr_actions,
+        ["directorio:pass", "directorio:operation", "cash-transfer"]
+    );
     assert!(dr_view.choices.iter().all(|c| !c.supported));
     let dr_json = serde_json::to_value(&dr_view).unwrap();
     assert_eq!(dr_json["state"]["fangio"]["shift"]["space"], "havana");

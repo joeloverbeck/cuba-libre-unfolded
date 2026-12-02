@@ -232,7 +232,16 @@ impl View {
         let choices: Vec<Offer> = seen
             .choices
             .iter()
-            .filter(|choice| choice.owner == faction && !choice.turns_the_card())
+            .filter(|choice| {
+                !choice.turns_the_card()
+                    && (choice.owner == faction
+                        || (choice.action() == crate::game::VOLUNTARY_CASH_TRANSFER
+                            && seen
+                                .spaces
+                                .iter()
+                                .flat_map(|space| &space.cash)
+                                .any(|held| held.faction == faction)))
+            })
             .map(|choice| Offer::of(choice, seen.cards.current.number))
             .collect();
         let decision = Decision::of(seen, faction, &choices);
@@ -356,6 +365,12 @@ impl Decision {
         }
         if seen.paid_rally.is_some() && (seen.transfer.is_some() || seen.removal.is_some()) {
             note.push_str(" Directorio’s Rally remains open during this decision.");
+        }
+        if (seen.fangio.as_ref().is_some_and(crate::FangioView::is_open)
+            || seen.fangio_shaded.as_ref().is_some_and(|e| e.open))
+            && (seen.transfer.is_some() || seen.removal.is_some())
+        {
+            note.push_str(" Government’s Fangio Event remains open during this decision.");
         }
         if let Some(funding) = &seen.construct_funding {
             note.push_str(&format!(

@@ -26,13 +26,13 @@ pub use cards::{
     LastingEffect, PROPAGANDA_CARDS, Piles, Role, ShownCards, is_propaganda,
 };
 pub(crate) use construct::construct_name;
-pub(crate) use construct::returned_cash;
 pub use construct::{
     CONSTRUCT_COST, CashPlacement, CloseItem, CloseTag, CloseTarget, ConstructAuthorization,
     ConstructFunding, ConstructFundingReply, ConstructPlan, ConstructResolution, HolderRow,
     ProfitSide, ProfitView, Selection,
 };
 pub use construct::{CashDestination, ReturnedCash};
+pub(crate) use construct::{VOLUNTARY_CASH_TRANSFER, returned_cash};
 pub use fangio::{Fangio, FangioCity, FangioShift, FangioView};
 pub use fangio_shaded::{FangioShaded, FangioShadedRow, FangioShadedView, ShadedEffect};
 use manifesto::CARD_19_ORDER;
@@ -2482,6 +2482,10 @@ impl Game {
             notes.push(format!("R 3.3.4: pay 1 Resource, {TERROR_EFFECTS}."));
         } else if let Some(syndicate) = self.syndicate_notes(after, action) {
             notes.extend(syndicate);
+        } else if self.current_card == 21 && action.starts_with("remove:") {
+            notes.push("R 1.4.1: after Done, Fangio uses the remaining pieces.".into());
+            notes.extend(self.holder_return_notes(action));
+            notes.extend(self.fangio_removal_notes(after));
         } else if self.current_card == 21 {
             notes.extend(self.fangio_notes(after, action));
         } else if self.current_card == 20 {
@@ -3284,16 +3288,46 @@ impl Game {
         })
     }
 
+    /// Government's side decisions while it executes either text of Fangio (card 21):
+    /// a Resource transfer (R 1.5.1) and the voluntary return of its own pieces (R 1.4.1).
+    fn government_event_side_decisions(&self) -> [Choice; 2] {
+        [
+            (
+                "transfer",
+                "Resource transfer",
+                "Government can give its own Resources or ask another faction, whose giver decides the amount (R 1.5.1).",
+            ),
+            (
+                "remove",
+                "Remove own pieces",
+                "Government executes the Event and may return its own pieces to Available Forces (R 1.4.1).",
+            ),
+        ]
+        .map(|(action, label, explanation)| self.offer(action, label, true, explanation))
+    }
+
     pub(crate) fn choices(&self) -> Vec<Choice> {
         if self.current_card == 21 {
             if self.fangio_shaded_resolved() || self.fangio_resolved() {
-                return self.fangio_directorio_choices();
+                let mut choices = self.fangio_directorio_choices();
+                choices.extend(self.voluntary_cash_transfer_choice());
+                return choices;
             }
-            if self.fangio_shaded_open() {
-                return self.fangio_shaded_choices();
-            }
-            if self.fangio_unshaded_open() {
-                return self.fangio_unshaded_resolutions();
+            if self.fangio_shaded_open() || self.fangio_unshaded_open() {
+                if self.removal.is_some() {
+                    return self.removal_menu();
+                }
+                if let Some(choices) = self.transfer_choices() {
+                    return choices;
+                }
+                let mut choices = if self.fangio_shaded_open() {
+                    self.fangio_shaded_choices()
+                } else {
+                    self.fangio_unshaded_resolutions()
+                };
+                choices.extend(self.government_event_side_decisions());
+                choices.extend(self.voluntary_cash_transfer_choice());
+                return choices;
             }
             return self.fangio_choices();
         }
@@ -4075,6 +4109,32 @@ impl Game {
                 };
                 for n in 1..=p.count {
                     let pieces = if n == 1 { one } else { many };
+                    // Any group holding Cash uses R 4.5.2 holder-return choices so the
+                    // owner chooses where the Cash goes in the same decision.
+                    if s.cash.iter().any(|held| held.of(p)) {
+                        let label = format!("Return {n} {pieces} to Available");
+                        let space_name = s.name.as_str();
+                        let count = p.count;
+                        choices.extend(self.return_choices(s, p, n, &label, "R 1.4.1", |_| {
+                            if n <= limit {
+                                None
+                            } else if limit == 0 {
+                                Some(format!(
+                                    "Santiago Terror is owed. Under the accepted commitment policy (local, not a publisher ruling), {space_name}'s last Underground Guerrilla stays until that Terror resolves. It becomes removable once Terror in {space_name} has resolved."
+                                ))
+                            } else {
+                                Some(format!(
+                                    "At most {limit}: {} protected while Santiago Terror is owed (accepted commitment policy, local).",
+                                    if count == 2 {
+                                        "the other is"
+                                    } else {
+                                        "the last one is"
+                                    }
+                                ))
+                            }
+                        }));
+                        continue;
+                    }
                     let explanation = if self.current_card >= 18 {
                         format!(
                             "R 1.4.1: return {n} {pieces} in {} to Available Forces.",
@@ -4133,6 +4193,7 @@ impl Game {
                 "Returns to execution. The removed pieces stay in Available."
             },
         ));
+        choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
 }
@@ -4349,7 +4410,7 @@ impl Game {
                 }
             } else {
                 let selection = action.strip_prefix("remove:").ok_or("Unknown choice.")?;
-                self.return_own_pieces(executor, selection)?;
+                self.return_pieces_with_cash(executor, selection)?;
                 self.effect |= self.current_card == 17;
                 if let Some(rally) = self.open_paid_rally() {
                     rally.committed_side_effect = true;

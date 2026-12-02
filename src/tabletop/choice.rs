@@ -422,9 +422,17 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                     _ => "Choose a holder on the map first".into(),
                 }
             } else if c.action() == crate::game::fangio_shaded::COMMIT {
-                match view.fangio_shaded.as_ref().map(|f| f.max_effects) {
-                    Some(1) => "Choose a Casino space first".into(),
-                    _ => "Choose 2 Casino spaces first".into(),
+                if view
+                    .fangio_shaded
+                    .as_ref()
+                    .is_some_and(|f| !f.obsolete.is_empty())
+                {
+                    "Replace or remove obsolete selection".into()
+                } else {
+                    match view.fangio_shaded.as_ref().map(|f| f.max_effects) {
+                        Some(1) => "Choose a Casino space first".into(),
+                        _ => "Choose 2 Casino spaces first".into(),
+                    }
                 }
             } else if c.action() == "profit" {
                 "Profit is unavailable now".into()
@@ -486,7 +494,12 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             && view.transfer.is_none() =>
         {
             let fangio = view.fangio_shaded.as_ref().unwrap();
-            let (label, explanation) = if fangio.selections.len() < fangio.max_effects {
+            let (label, explanation) = if !fangio.obsolete.is_empty() {
+                (
+                    "Replace or remove obsolete selection",
+                    "Remove the obsolete space in the panel or pick another effect in it on the map.",
+                )
+            } else if fangio.selections.len() < fangio.max_effects {
                 (
                     "Choose a Casino space on the map",
                     "Open a highlighted Casino space, choose its effect and commit Fangio in the panel.",
@@ -1096,10 +1109,12 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         if view.removal.is_some() || view.transfer.is_some() {
             return PanelText::default();
         }
-        let mut text = if fangio.max_effects == 0 {
+        let mut text = if fangio.max_effects == 0 && fangio.obsolete.is_empty() {
             PanelText::uninstructed()
         } else {
-            let line = if fangio.selections.len() < fangio.max_effects {
+            let line = if !fangio.obsolete.is_empty() {
+                "Replace or remove the obsolete selection before committing.".into()
+            } else if fangio.selections.len() < fangio.max_effects {
                 if fangio.selections.is_empty() {
                     format!(
                         "Choose {} distinct Casino {} on the map.",
@@ -1132,6 +1147,13 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     .enumerate()
                     .map(|(i, note)| (format!("fangio-note:{}", i + 1), note.clone())),
             );
+        } else if !fangio.obsolete.is_empty()
+            && let Some(commit) = view
+                .choices
+                .iter()
+                .find(|c| c.action() == crate::game::fangio_shaded::COMMIT)
+        {
+            text.note("fangio-obsolete", &commit.explanation);
         } else if let Some(unselected) = &fangio.unselected {
             text.note("fangio-unselected", unselected);
         } else if fangio.selections.len() < fangio.max_effects {
@@ -1683,6 +1705,28 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
         };
     }
     if view.current_card == 21 {
+        if let Some(Transfer::Authorizing {
+            giver, recipient, ..
+        }) = view.transfer
+        {
+            return format!(
+                "{} decides the Resource transfer\n{} has {}",
+                giver.name(),
+                recipient.name(),
+                resources(view.resources[recipient.index()])
+            );
+        }
+        if matches!(view.transfer, Some(Transfer::Selecting)) {
+            return "Government composes the Resource transfer\nFangio stays open until resolved"
+                .into();
+        }
+        if view.removal.is_some() && agent {
+            return "Removal mode is on until Done.".into();
+        }
+        if view.removal.is_some() {
+            return "Select a marked Government piece on the map.\nChoose Done to return to Fangio."
+                .into();
+        }
         if let Some(fangio) = &view.fangio_shaded {
             if fangio.committed {
                 return format!(
@@ -1874,6 +1918,9 @@ pub(super) fn panel(
             let second = view.eligibility.second.unwrap_or(view.owner);
             format!("{} · 2nd Eligible", second.name())
         }
+        _ if view.current_card == 21 && view.removal.is_some() => {
+            "Government · Voluntary removal".into()
+        }
         _ if view.current_card == 21 => "Government · Fangio".into(),
         _ if view.current_card == 20 => "26July · The Twelve".into(),
         _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
@@ -2057,7 +2104,15 @@ pub(super) fn panel(
             (choice.label.as_str(), (!choice.supported).then_some(pill))
         } else if view.current_card == 21 {
             let status = if act == crate::game::fangio_shaded::COMMIT {
-                "CHOOSE FIRST"
+                if view
+                    .fangio_shaded
+                    .as_ref()
+                    .is_some_and(|f| !f.obsolete.is_empty())
+                {
+                    "UPDATE FIRST"
+                } else {
+                    "CHOOSE FIRST"
+                }
             } else if choice.accompanies.is_some() {
                 "CONDITIONAL"
             } else {

@@ -459,6 +459,36 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     }
     if view.current_card == 21 {
         let choice = listed(view, option)?;
+        if option == crate::game::VOLUNTARY_CASH_TRANSFER {
+            let (entries, rules) = option_entries(choice, "OPTION");
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: "R 1.5.1, 4.5.2",
+                entries,
+                rules,
+            });
+        }
+        if option == "transfer"
+            || view.transfer.is_some()
+            || option == "remove"
+            || option == "done-removal"
+            || option.starts_with("remove:")
+        {
+            let (rule, label) = if option == "transfer" || view.transfer.is_some() {
+                ("R 1.5.1, 1.8", "GIVER'S DECISION")
+            } else {
+                ("R 1.4.1", "VOLUNTARY REMOVAL")
+            };
+            let (entries, rules) = option_entries(choice, label);
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule,
+                entries,
+                rules,
+            });
+        }
         if let Some(fangio) = &view.fangio_shaded {
             if fangio.open {
                 let entries = vec![if let Some(list) = on_commit(OnCommit::of(choice)) {
