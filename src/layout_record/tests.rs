@@ -169,3 +169,41 @@ fn derived_sections_give_the_records_rectangles() {
         }}})
     );
 }
+
+#[test]
+fn check_version_accepts_floor_and_newer_releases() {
+    assert_eq!(
+        check_version("figcraft-cli 0.18.1\n").unwrap(),
+        "figcraft-cli 0.18.1"
+    );
+    assert_eq!(
+        check_version("figcraft-cli 0.19.0\n").unwrap(),
+        "figcraft-cli 0.19.0"
+    );
+    assert_eq!(
+        check_version("figcraft-cli 1.0.0").unwrap(),
+        "figcraft-cli 1.0.0"
+    );
+    assert_eq!(
+        check_version("figcraft-cli 0.19.0-dev+abc123").unwrap(),
+        "figcraft-cli 0.19.0-dev+abc123"
+    );
+}
+
+#[test]
+fn check_version_refuses_older_or_malformed_strings() {
+    for bad in [
+        "figcraft-cli 0.18.0",
+        "figcraft-cli 0.17.9",
+        "figcraft-cli 0.18",
+        "figcraft-cli 0.18.1.0",
+        "other-cli 0.19.0",
+        "",
+    ] {
+        let err = check_version(bad).unwrap_err().to_string();
+        assert!(
+            err.contains("figcraft-cli >= 0.18.1"),
+            "unexpected error for {bad:?}: {err}"
+        );
+    }
+}

@@ -46,7 +46,7 @@ play-save: prints the default save path this build can use. With EXPLICIT_SAVE, 
 
 session-costs: reports observed model calls against this session's limits from a JSON file (docs/agents/seat.md, Reporting a real session's call limits). Exits 0 for a pass, 1 for failure or invalid input, 3 for incomplete evidence.
 
-layout-record: derives the execution record's ended and passed rectangles from FigCraft's absoluteBounds in the saved design, through the installed figcraft-cli at the version src/layout_record.rs pins (art/atlas/EXECUTION.md, Layout record). check compares them with the committed record; derive prints them as record sections. Reads both files and writes neither. RECORD defaults to art/atlas/atlas-execution.layout.json and FIGCRAFT to the record's source beside it. Run from the checkout root. Exits 0 when every rectangle matches, 1 otherwise, naming each stale rectangle or missing node.
+layout-record: derives the execution record's ended and passed rectangles from FigCraft's absoluteBounds in the saved design, through the installed figcraft-cli at or above the minimum version in src/layout_record.rs (art/atlas/EXECUTION.md, Layout record). check compares them with the committed record; derive prints them as record sections. Reads both files and writes neither. RECORD defaults to art/atlas/atlas-execution.layout.json and FIGCRAFT to the record's source beside it. Run from the checkout root. Exits 0 when every rectangle matches, 1 otherwise, naming each stale rectangle or missing node.
 
 native-changes: for scripts/native --changed-since (docs/agents/native-tests.md, \"Evidence for exact review\"). Reads the repository paths that differ from REVISION and the runner's app and library listings, one name per line in each file. Prints which native regressions changed since REVISION, by their own code or a test-source item they name, and what it cannot tell. Writes a TARGET<TAB>NAME line to NAMES_OUT for each listed one. Run from the checkout root.";
 
@@ -265,17 +265,18 @@ fn layout_record(args: &[String]) -> Result<u8> {
                     report.rectangles,
                     record.display(),
                     source.display(),
-                    layout_record::FIGCRAFT_VERSION
+                    figcraft.version()
                 );
                 Ok(0)
             } else {
                 let others = report.problems.len() - report.mismatched;
                 println!(
-                    "{} of {} rectangles in {sections} of {} do not match {}{}",
+                    "{} of {} rectangles in {sections} of {} do not match {} ({}){}",
                     report.mismatched,
                     report.rectangles,
                     record.display(),
                     source.display(),
+                    figcraft.version(),
                     if others == 0 {
                         String::new()
                     } else {
