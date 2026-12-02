@@ -561,3 +561,41 @@ fn real_git_sources_report_deleted_paths_without_reading_any_path() {
     assert_eq!(report.other, changed);
     assert!(report.run.is_empty());
 }
+
+// The native-changing verdict (#384). Expected verdicts follow the definition in
+// docs/agents/native-tests.md ("Tickets and deliveries"), not the tool's output.
+
+/// The library's `table` module with its game code and test module as given, the harness and
+/// rally unchanged.
+fn table_change(before: &str, after: &str) -> Memory {
+    with((HARNESS, HARNESS), (RALLY, RALLY), (before, after))
+}
+
+#[test]
+fn a_change_inside_a_cfg_test_module_is_not_native_changing() {
+    let after = TABLE.replace("fn ask() -> u8 { 3 }", "fn ask() -> u8 { 4 }");
+    let report = run(&table_change(TABLE, &after), &["src/table.rs"]);
+    assert_eq!(report.verdict.kind(), Kind::NotNativeChanging);
+    assert!(
+        report.verdict.native.is_empty(),
+        "{:?}",
+        report.verdict.native
+    );
+}
+
+#[test]
+fn a_predicate_moved_out_of_a_test_module_into_game_code_is_native_changing() {
+    // #370's shape: a helper leaves the test module and becomes game code.
+    let after = TABLE
+        .replace("fn ask() -> u8 { 3 }", "use super::ask;")
+        .replace(
+            "pub fn draw()",
+            "pub fn ask() -> u8 { 3 }\n    pub fn draw()",
+        );
+    let report = run(&table_change(TABLE, &after), &["src/table.rs"]);
+    assert_eq!(report.verdict.kind(), Kind::NativeChanging);
+    assert_eq!(
+        report.verdict.native,
+        ["new `ask` in module `table` (src/table.rs)"]
+    );
+}

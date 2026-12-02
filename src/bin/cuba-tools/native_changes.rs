@@ -24,6 +24,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
 
+#[path = "native_changes/verdict.rs"]
+mod verdict;
+pub use verdict::{Kind, Verdict};
+
 /// The app tests' crate root.
 pub const APP_ROOT: &str = "tests/native.rs";
 /// The library's crate root.
@@ -76,6 +80,8 @@ pub struct Report {
     pub harness: Vec<String>,
     /// Changed paths outside the native test sources, every deleted path included.
     pub other: Vec<String>,
+    /// Whether the change is native-changing.
+    pub verdict: Verdict,
 }
 
 /// Finds the changed regressions. `changed` holds the repository-relative paths that differ
@@ -130,6 +136,7 @@ pub fn analyse(
             }
         }
     }
+    report.verdict = verdict::judge(sources, &changed)?;
     for path in changed {
         // A deleted file is never among the files the walk read, so it is also listed below.
         if !sources.present(path)? {
