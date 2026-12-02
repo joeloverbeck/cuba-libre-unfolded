@@ -854,3 +854,21 @@ fn native_changing_wins_over_cannot_tell_and_both_are_kept() {
     assert_eq!(native.len(), 1);
     assert_eq!(unclassified.len(), 1);
 }
+
+#[test]
+fn the_rendering_ends_with_the_verdict_and_what_it_rests_on() {
+    let guide = "(docs/agents/native-tests.md, \"Tickets and deliveries\")";
+    let mut report = Report::default();
+    assert!(render(&report, "abc").ends_with(&format!(
+        "native-changing verdict: not native-changing {guide}\n"
+    )));
+    report.verdict.unclassified = vec!["Cargo.toml: why".into()];
+    assert!(render(&report, "abc").ends_with(&format!(
+        "native-changing verdict: cannot tell {guide}\n  cannot tell: Cargo.toml: why\n"
+    )));
+    report.verdict.native = vec!["changed `show` in module `view` (src/bin/view.rs)".into()];
+    assert!(render(&report, "abc").ends_with(&format!(
+        "native-changing verdict: native-changing {guide}\n  native-changing: changed `show` \
+         in module `view` (src/bin/view.rs)\n  cannot tell: Cargo.toml: why\n"
+    )));
+}

@@ -1029,6 +1029,21 @@ pub fn render(report: &Report, since: &str) -> String {
             out.push_str(&format!("  {path}\n"));
         }
     }
+    let verdict = match report.verdict.kind() {
+        Kind::NativeChanging => "native-changing",
+        Kind::CannotTell => "cannot tell",
+        Kind::NotNativeChanging => "not native-changing",
+    };
+    out.push_str(&format!(
+        "native-changing verdict: {verdict} (docs/agents/native-tests.md, \"Tickets and \
+         deliveries\")\n"
+    ));
+    for line in &report.verdict.native {
+        out.push_str(&format!("  native-changing: {line}\n"));
+    }
+    for line in &report.verdict.unclassified {
+        out.push_str(&format!("  cannot tell: {line}\n"));
+    }
     out
 }
 
