@@ -54,7 +54,7 @@ fn mixed_pair_restarts_while_editing_and_after_commit_with_directorio_handoff() 
             .supported
     );
     assert!(
-        !before
+        before
             .choices
             .iter()
             .find(|c| c.action() == "event:unshaded")

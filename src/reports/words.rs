@@ -240,6 +240,34 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 }
                 Some(article("Fangio", lines))
             }
+            Item::FangioShift {
+                space,
+                from,
+                to,
+                has_m26,
+            } => {
+                let line = if from == to {
+                    format!(
+                        "{space} is already at {} and does not shift.",
+                        support_level(*from)
+                    )
+                } else {
+                    let levels = from - to;
+                    let reason = if *has_m26 && levels == 1 {
+                        "26July piece present; stops at Active Opposition"
+                    } else if *has_m26 {
+                        "26July piece present; 2 levels"
+                    } else {
+                        "no 26July piece; 1 level"
+                    };
+                    format!(
+                        "{} → {} ({reason}).",
+                        support_level(*from),
+                        support_level(*to)
+                    )
+                };
+                Some(article(format!("Fangio in {space}"), vec![line]))
+            }
             Item::WentBack { request } => Some(article(
                 "Back to the action choice",
                 vec![match request {

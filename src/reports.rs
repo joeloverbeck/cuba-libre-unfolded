@@ -24,9 +24,10 @@ pub(crate) use words::listing;
 use crate::game::manifesto::ManifestoOutcome;
 use crate::{
     ActionChoice, AssaultResolution, Choice, ConstructFunding, ConstructFundingReply,
-    ConstructPlan, ConstructResolution, Eligibility, EventOutcome, EventProgress, Faction, Flip,
-    Game, Group, Kidnap, Kind, Manifesto, ManifestoPlacement, Next, Observation, PaidRally, Rally,
-    RallyAction, Removal, Resolved, SequenceBox, Space, Standing, State, Transfer, title,
+    ConstructPlan, ConstructResolution, Eligibility, EventOutcome, EventProgress, EventText,
+    Faction, FangioView, Flip, Game, Group, Kidnap, Kind, Manifesto, ManifestoPlacement, Next,
+    Observation, PaidRally, Rally, RallyAction, Removal, Resolved, SequenceBox, Space, Standing,
+    State, Transfer, title,
 };
 use crate::{FangioShadedView, TwelveView};
 use serde::Serialize;
@@ -215,6 +216,7 @@ struct Moment {
     paid_rally: Option<PaidRally>,
     the_twelve: Option<TwelveView>,
     fangio_shaded: Option<FangioShadedView>,
+    fangio: Option<FangioView>,
     eligibility: Eligibility,
     next: Option<Next>,
     passed: [bool; 4],
@@ -265,6 +267,7 @@ impl Moment {
             paid_rally: seen.paid_rally.clone(),
             the_twelve: seen.the_twelve.clone(),
             fangio_shaded: seen.fangio_shaded.clone(),
+            fangio: seen.fangio.clone(),
             eligibility: seen.eligibility.clone(),
             next: seen.next.clone(),
             passed: seen.passed,
@@ -333,6 +336,13 @@ impl Moment {
                 Some(_) => Action::EventUnshaded,
             },
             Faction::Government if self.fangio_shaded.is_some() => Action::EventShaded,
+            Faction::Government if self.fangio.is_some() => {
+                match self.fangio.as_ref().map(|f| f.text) {
+                    Some(EventText::Unshaded) => Action::EventUnshaded,
+                    Some(EventText::Shaded) => Action::EventShaded,
+                    None => Action::Undecided,
+                }
+            }
             // Assault is the one Operation this build plays for Government.
             Faction::Government
                 if self.executing == Some(faction) || self.eligibility.government_box.is_some() =>
@@ -489,6 +499,13 @@ enum Item {
         spaces: Vec<String>,
         lines: Vec<String>,
         available: (u8, u8),
+    },
+    /// Unshaded Fangio (card 21): the City chosen and its Support/Opposition before and after.
+    FangioShift {
+        space: String,
+        from: i8,
+        to: i8,
+        has_m26: bool,
     },
     Granted(Faction),
     Rally {
@@ -784,6 +801,19 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             groups: removal.pieces.clone(),
         });
     }
+    if let Some(shift) = after.fangio.as_ref().and_then(|event| event.shift.as_ref())
+        && before
+            .fangio
+            .as_ref()
+            .is_none_or(|event| event.shift.is_none())
+    {
+        items.push(Item::FangioShift {
+            space: name(&shift.space),
+            from: shift.from,
+            to: shift.to,
+            has_m26: shift.has_m26,
+        });
+    }
     rallied(before, after, items);
     transferred(before, after, items);
     if let (Some(_), Some(_), Some(faction)) = (&before.removal, &after.removal, before.executing) {
@@ -1052,6 +1082,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::Construct { space, .. }
             | Item::ManagedCasinos { space, .. }
             | Item::PlacedManifesto { space, .. }
+            | Item::FangioShift { space, .. }
             | Item::Rally { space, .. } => vec![space],
             Item::TwelveReturn { space, .. } => space.iter().collect(),
             Item::Removed { groups, .. } => groups.iter().map(|(space, _)| space).collect(),

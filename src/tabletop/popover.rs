@@ -461,6 +461,14 @@ fn twelve_open(view: &Observation) -> bool {
         .is_some_and(|event| event.removal.is_none())
 }
 
+/// Whether Fangio's unshaded Event is open: each City's popover previews and confirms
+/// its shift.
+fn fangio_unshaded_open(view: &Observation) -> bool {
+    view.fangio
+        .as_ref()
+        .is_some_and(|event| event.is_open() && event.text == crate::EventText::Unshaded)
+}
+
 /// Whether Profit mode is open (#346): a space's popover lists who can hold the Cash.
 fn profit_mode(view: &Observation) -> bool {
     view.profit.as_ref().is_some_and(|profit| profit.mode)
@@ -607,6 +615,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         .or_else(|| here.iter().find(|c| c.supported))
         .map(|c| c.id.clone());
     let assault = assault(view);
+    let fangio_unshaded = fangio_unshaded_open(view);
     let profit = profit_mode(view);
     let fangio_shaded = fangio_shaded_open(view);
     let construct = construct(view) && !profit;
@@ -642,6 +651,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 None => String::new(),
             };
             (choice.label.clone(), kind)
+        } else if fangio_unshaded {
+            (choice.label.clone(), "Unshaded Event".into())
         } else if assault {
             // The plan's own label: the factions targeted and a short capacity's
             // split, or "Removes nothing".
@@ -687,6 +698,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             button: is_chosen.then(|| {
                 if profit || fangio_shaded {
                     format!("Choose · {}", choice.label)
+                } else if fangio_unshaded {
+                    if choice.site.as_ref().is_some_and(|site| site.effect) {
+                        format!("Shift {} · confirm Event", place.name)
+                    } else {
+                        format!("Confirm {} · no shift", place.name)
+                    }
                 } else if assault {
                     pay(choice)
                 } else if construct {
@@ -799,6 +816,17 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         "Profit · who holds the Cash".to_owned()
     } else if fangio_shaded {
         "Fangio · open a closed Casino or place 1 Cash".to_owned()
+    } else if fangio_unshaded {
+        let m26 = if crate::game::fangio::has_m26_piece(place) {
+            "26July piece present · 2 levels"
+        } else {
+            "no 26July piece · 1 level"
+        };
+        format!(
+            "{terrain} · Pop {} · {} · {m26}",
+            place.population,
+            crate::support_level(place.support)
+        )
     } else if assault {
         format!(
             "{terrain} · Government executing Assault · Government has {}",

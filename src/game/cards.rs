@@ -517,6 +517,19 @@ impl Game {
                     text: EventText::Shaded,
                 };
             }
+            if let Some(fangio) = &self.fangio {
+                return if fangio.is_resolved() {
+                    EventStatus::Resolved {
+                        faction,
+                        text: fangio.text(),
+                    }
+                } else {
+                    EventStatus::InProgress {
+                        faction,
+                        text: fangio.text(),
+                    }
+                };
+            }
             return EventStatus::Open {
                 faction,
                 role: Role::First,

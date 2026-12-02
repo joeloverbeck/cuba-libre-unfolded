@@ -335,6 +335,18 @@ mod tests {
             ],
             &mut out,
         );
+        // Also walk unshaded Fangio from the same card 21 opening.
+        let mut fangio_unshaded = out
+            .iter()
+            .rev()
+            .find(|(action, _)| action == "advance-card")
+            .unwrap()
+            .1
+            .clone();
+        for action in ["event:unshaded", "fangio:shift:havana"] {
+            decide(&mut fangio_unshaded, action);
+            out.push((action.to_owned(), fangio_unshaded.clone()));
+        }
         // 26July gives Government 4 of the Kidnap's 5 back, so Government can pay.
         let mut assault = crate::terror_chosen(Game::opening_with_seed(2));
         for action in [

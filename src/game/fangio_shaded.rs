@@ -688,32 +688,6 @@ impl Game {
         notes
     }
 
-    /// Directorio's 2nd Eligible inspection-only options on card 21 after Government's
-    /// Event (R 2.3.3–2.3.4).
-    pub(super) fn fangio_directorio_choices(&self) -> Vec<Choice> {
-        const INSPECT: &str = "This build offers inspection only.";
-        let balance = self.resources[Faction::Directorio.index()];
-        let after_pass = balance.saturating_add(1).min(RESOURCE_CAP);
-        [
-            (
-                "directorio:pass",
-                "Pass",
-                format!(
-                    "R 2.3.3: Directorio gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible for card 22."
-                ),
-            ),
-            (
-                "directorio:operation",
-                "Operation with optional Special Activity",
-                "R 2.3.4, 4.1: after Government's Event, Directorio is 2nd Eligible and may execute an Operation (Rally, March, Attack or Terror), with a Special Activity (Subvert, Ambush or Assassinate) if desired."
-                    .into(),
-            ),
-        ]
-        .into_iter()
-        .map(|(id, label, rule)| self.offer(id, label, false, format!("{rule} {INSPECT}")))
-        .collect()
-    }
-
     /// Applies a shaded Fangio selection, removal or single atomic commit.
     pub(super) fn apply_fangio_shaded(&mut self, action: &str) -> Result<(), String> {
         if !self.fangio_shaded_open() {
@@ -915,7 +889,7 @@ mod tests {
     fn mixed_pair_opens_closed_only_casino_and_places_cash_for_directorio() {
         let mut game = plain_card_21();
         assert!(offered(&game, "event:shaded").supported);
-        assert!(!offered(&game, "event:unshaded").supported);
+        assert!(offered(&game, "event:unshaded").supported);
         assert_eq!(closed_casinos(&game, "las-villas"), 1);
         assert_eq!(open_casinos_in(&game, "las-villas"), 0);
         assert_eq!(open_casinos(&game), 3);
