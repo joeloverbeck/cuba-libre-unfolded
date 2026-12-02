@@ -46,6 +46,7 @@ use unfolded_tabletop::{
         Framing, InScene, Orbit, PITCH, Pose, Scene, TableCamera, TableCameraPlugin,
         TableCameraSystems, TableFacts,
     },
+    image_set,
     label_anchor::{LabelAnchor, LabelAnchorPlugin},
     pipeline, token,
 };
@@ -365,8 +366,7 @@ enum Action {
 }
 #[derive(Resource, Clone)]
 struct RenderReady {
-    images: Vec<AssetId<Image>>,
-    ready: Arc<AtomicBool>,
+    image_completion: image_set::Completion,
     /// Whether every render pipeline compiled, which admission waits for. The agent
     /// seat finds this for a capture itself.
     pipelines: Arc<AtomicBool>,
@@ -501,8 +501,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
         return Err("Selected Trade wind strokes animation requires all 24 authored frames".into());
     }
     let ready = RenderReady {
-        images: images.values().map(Handle::id).collect(),
-        ready: Arc::new(AtomicBool::new(false)),
+        image_completion: image_set::Completion::new(images.values().map(Handle::id)),
         pipelines: Arc::new(AtomicBool::new(false)),
     };
     app.sub_app_mut(RenderApp)
@@ -694,10 +693,7 @@ fn render_ready(
     ready
         .pipelines
         .store(pipeline::is_ready(&pipelines), Ordering::Release);
-    if ready.images.iter().all(|id| images.get(*id).is_some()) {
-        let flag = ready.ready.clone();
-        queue.on_submitted_work_done(move || flag.store(true, Ordering::Release));
-    }
+    ready.image_completion.observe(&images, &queue);
 }
 /// art/stage/preview-stage.blend mirrors this light, sea and region
 /// tops, and `sync_pieces`' placement; update it when they change.
@@ -1207,7 +1203,7 @@ fn admit(
         });
     if !report.loaded
         || !font_ready
-        || !ready.ready.load(Ordering::Acquire)
+        || !ready.image_completion.has_completed()
         || !ready.pipelines.load(Ordering::Acquire)
     {
         play.ready_frames = 0;
