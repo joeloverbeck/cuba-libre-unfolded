@@ -155,6 +155,9 @@ impl Game {
             return self.profit_commit_items();
         }
         let mut items = self.preview_items(after, action, preview);
+        if action == fangio_shaded::COMMIT {
+            items.extend(self.fangio_shaded_cash_items(after));
+        }
         if let Some(record) = preview.records {
             items.push(record_item(record));
         }
@@ -218,7 +221,9 @@ impl Game {
                     .unwrap_or_default()
             }
             "government:pass" => vec![next_card_item(Faction::Government, true, next)],
-            "end-assault" => item(format!("Government becomes Ineligible for card {next}")),
+            "end-assault" | fangio_shaded::COMMIT => {
+                vec![next_card_item(Faction::Government, false, next)]
+            }
             construct::FINISH if card_end.is_empty() => {
                 item(format!("Syndicate becomes Ineligible for card {next}"))
             }

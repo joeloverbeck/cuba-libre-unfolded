@@ -225,6 +225,21 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     })
                     .collect(),
             )),
+            Item::FangioShaded {
+                lines, available, ..
+            } => {
+                let mut lines: Vec<String> =
+                    lines.iter().map(|line| format!("{line}.")).collect();
+                if lines.is_empty() {
+                    lines.push(
+                        "No Casino space could open a closed Casino or place Available Cash (R 5.1.3)."
+                            .into(),
+                    );
+                } else if available.0 != available.1 {
+                    lines.push(format!("Cash Available {} → {}.", available.0, available.1));
+                }
+                Some(article("Fangio", lines))
+            }
             Item::FangioShift {
                 space,
                 from,

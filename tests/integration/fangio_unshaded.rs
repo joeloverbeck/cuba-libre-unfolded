@@ -69,7 +69,7 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
     assert_eq!(statements[0].text, Some(EventText::Unshaded));
     assert_eq!(statements[0].played, "in this build, by Government");
     assert_eq!(statements[1].text, Some(EventText::Shaded));
-    assert_eq!(statements[1].played, "not in this build");
+    assert_eq!(statements[1].played, "in this build, by Government");
     session
         .publish_as_human(Government, opening.revision, 21, "Fangio is announced.")
         .unwrap();

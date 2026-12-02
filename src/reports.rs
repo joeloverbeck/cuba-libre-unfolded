@@ -21,7 +21,6 @@ mod words;
 #[cfg(feature = "tabletop")]
 pub(crate) use words::listing;
 
-use crate::TwelveView;
 use crate::game::manifesto::ManifestoOutcome;
 use crate::{
     ActionChoice, AssaultResolution, Choice, ConstructFunding, ConstructFundingReply,
@@ -30,6 +29,7 @@ use crate::{
     Observation, PaidRally, Rally, RallyAction, Removal, Resolved, SequenceBox, Space, Standing,
     State, Transfer, title,
 };
+use crate::{FangioShadedView, TwelveView};
 use serde::Serialize;
 
 /// Which action a report is of.
@@ -215,6 +215,7 @@ struct Moment {
     manifesto: Option<Manifesto>,
     paid_rally: Option<PaidRally>,
     the_twelve: Option<TwelveView>,
+    fangio_shaded: Option<FangioShadedView>,
     fangio: Option<FangioView>,
     eligibility: Eligibility,
     next: Option<Next>,
@@ -265,6 +266,7 @@ impl Moment {
             manifesto: seen.manifesto.clone(),
             paid_rally: seen.paid_rally.clone(),
             the_twelve: seen.the_twelve.clone(),
+            fangio_shaded: seen.fangio_shaded.clone(),
             fangio: seen.fangio.clone(),
             eligibility: seen.eligibility.clone(),
             next: seen.next.clone(),
@@ -333,6 +335,7 @@ impl Moment {
                 ) => Action::EventShaded,
                 Some(_) => Action::EventUnshaded,
             },
+            Faction::Government if self.fangio_shaded.is_some() => Action::EventShaded,
             Faction::Government if self.fangio.is_some() => {
                 match self.fangio.as_ref().map(|f| f.text) {
                     Some(EventText::Unshaded) => Action::EventUnshaded,
@@ -489,6 +492,13 @@ enum Item {
     TwelveReturn {
         space: Option<String>,
         groups: Vec<Group>,
+    },
+    /// The shaded Event of Fangio: spaces acted in, each opened Casino or placed Cash
+    /// sentence, and Cash Available before and after.
+    FangioShaded {
+        spaces: Vec<String>,
+        lines: Vec<String>,
+        available: (u8, u8),
     },
     /// Unshaded Fangio (card 21): the City chosen and its Support/Opposition before and after.
     FangioShift {
@@ -758,6 +768,24 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
                     },
                 }),
         );
+    }
+    if let Some(fangio) = after.fangio_shaded.as_ref().filter(|event| event.committed)
+        && before
+            .fangio_shaded
+            .as_ref()
+            .is_none_or(|event| !event.committed)
+    {
+        let mut spaces: Vec<String> = fangio
+            .selections
+            .iter()
+            .map(|effect| name(effect.space()))
+            .collect();
+        spaces.dedup();
+        items.push(Item::FangioShaded {
+            spaces,
+            lines: fangio.record.clone(),
+            available: (before.cash_available, after.cash_available),
+        });
     }
     if let Some(removal) = after
         .the_twelve
@@ -1059,7 +1087,9 @@ fn spaces(items: &[Item]) -> Vec<String> {
             Item::TwelveReturn { space, .. } => space.iter().collect(),
             Item::Removed { groups, .. } => groups.iter().map(|(space, _)| space).collect(),
             Item::Shaded { flips } => flips.iter().map(|(space, _)| space).collect(),
-            Item::Profit { spaces, .. } => spaces.iter().collect(),
+            Item::Profit { spaces, .. } | Item::FangioShaded { spaces, .. } => {
+                spaces.iter().collect()
+            }
             Item::WentBack { .. }
             | Item::Pass(_)
             | Item::DeclinedPlacement(_)

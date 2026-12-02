@@ -421,6 +421,11 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                     Some(crate::ProfitSide::Close) => "Choose a +3 tag on the map first".into(),
                     _ => "Choose a holder on the map first".into(),
                 }
+            } else if c.action() == crate::game::fangio_shaded::COMMIT {
+                match view.fangio_shaded.as_ref().map(|f| f.max_effects) {
+                    Some(1) => "Choose a Casino space first".into(),
+                    _ => "Choose 2 Casino spaces first".into(),
+                }
             } else if c.action() == "profit" {
                 "Profit is unavailable now".into()
             } else if view.current_card >= 18 {
@@ -476,6 +481,29 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             name: "choice-commit".into(),
             enabled: false,
         },
+        None if view.fangio_shaded.as_ref().is_some_and(|f| f.open)
+            && view.removal.is_none()
+            && view.transfer.is_none() =>
+        {
+            let fangio = view.fangio_shaded.as_ref().unwrap();
+            let (label, explanation) = if fangio.selections.len() < fangio.max_effects {
+                (
+                    "Choose a Casino space on the map",
+                    "Open a highlighted Casino space, choose its effect and commit Fangio in the panel.",
+                )
+            } else {
+                (
+                    "Click an option to choose it",
+                    "Pin the commit row in the panel to resolve Fangio's shaded Event.",
+                )
+            };
+            Commit {
+                label: label.into(),
+                action: Action::Unsupported(explanation.into()),
+                name: "choice-commit".into(),
+                enabled: false,
+            }
+        }
         None if view.transfer.is_some() => Commit {
             label: "Resource transfer open".into(),
             action: Action::Unsupported("Use the Resource transfer controls first.".into()),
@@ -655,6 +683,7 @@ fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
     let tops = if view.current_card == 18
         || view.manifesto.is_some()
         || view.the_twelve.is_some()
+        || view.fangio_shaded.is_some()
         || view.fangio.is_some()
         || view.event.as_ref().is_some_and(EventProgress::pending)
     {
@@ -1030,6 +1059,75 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
+    if let Some(fangio) = &view.fangio_shaded {
+        if fangio.committed {
+            let mut text = PanelText::uninstructed();
+            if fangio.record.is_empty() {
+                text.note(
+                    "fangio-record",
+                    "Government · Fangio · no Casino space could resolve (R 5.1.3).",
+                );
+            } else {
+                text.notes(fangio.record.iter().enumerate().map(|(i, line)| {
+                    let name = if i == 0 {
+                        "fangio-record".to_owned()
+                    } else {
+                        format!("fangio-record:{}", i + 1)
+                    };
+                    (name, format!("Government · Fangio · {line}"))
+                }));
+            }
+            return text;
+        }
+        if view.removal.is_some() || view.transfer.is_some() {
+            return PanelText::default();
+        }
+        let mut text = if fangio.max_effects == 0 {
+            PanelText::uninstructed()
+        } else {
+            let line = if fangio.selections.len() < fangio.max_effects {
+                if fangio.selections.is_empty() {
+                    format!(
+                        "Choose {} distinct Casino {} on the map.",
+                        fangio.max_effects,
+                        if fangio.max_effects == 1 {
+                            "space"
+                        } else {
+                            "spaces"
+                        }
+                    )
+                } else {
+                    "Choose a second distinct Casino space on the map.".into()
+                }
+            } else {
+                "Selection ready · commit in the panel or edit on the map.".into()
+            };
+            PanelText::instructed("fangio-map-line", line)
+        };
+        if let Some(commit) = view
+            .choices
+            .iter()
+            .find(|c| c.action() == crate::game::fangio_shaded::COMMIT)
+            && !commit.on_commit().is_empty()
+        {
+            text.on_commit("fangio-outcome", OnCommit::of(commit));
+            text.notes(
+                commit
+                    .rule_notes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, note)| (format!("fangio-note:{}", i + 1), note.clone())),
+            );
+        } else if let Some(unselected) = &fangio.unselected {
+            text.note("fangio-unselected", unselected);
+        } else if fangio.selections.len() < fangio.max_effects {
+            text.note(
+                "fangio-incomplete",
+                "1 of 2 spaces selected. Choose a second Casino space before committing (R 5.1.3).",
+            );
+        }
+        return text;
+    }
     if let Some(record) = fangio_record(view).filter(|_| view.executing.is_none()) {
         let mut text = PanelText::uninstructed();
         text.notes(record);
@@ -1571,6 +1669,22 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
         };
     }
     if view.current_card == 21 {
+        if let Some(fangio) = &view.fangio_shaded {
+            if fangio.committed {
+                return format!(
+                    "Government executed Fangio's shaded Event\nDirectorio has {}",
+                    resources(view.resources[Faction::Directorio.index()])
+                );
+            }
+            return match fangio.max_effects {
+                0 => "Shaded Event · no legal Casino space\nNo closed Casino or Available Cash with a holder"
+                    .into(),
+                1 => "Shaded Event · 1 of 2 spaces can resolve (R 5.1.3)\nOpen a closed Casino or place 1 Cash"
+                    .into(),
+                _ => "Shaded Event · 2 distinct Casino spaces\nOpen a closed Casino or place 1 Cash in each"
+                    .into(),
+            };
+        }
         if let Some(event) = &view.fangio {
             if event.is_resolved() {
                 let dr = resources(view.resources[Faction::Directorio.index()]);
@@ -1737,10 +1851,11 @@ pub(super) fn panel(
             format!("{} · 2nd Eligible", second.name())
         }
         _ if view.current_card == 21
-            && view
-                .fangio
-                .as_ref()
-                .is_some_and(crate::FangioView::is_resolved) =>
+            && (view.fangio_shaded.as_ref().is_some_and(|e| e.committed)
+                || view
+                    .fangio
+                    .as_ref()
+                    .is_some_and(crate::FangioView::is_resolved)) =>
         {
             let second = view.eligibility.second.unwrap_or(view.owner);
             format!("{} · 2nd Eligible", second.name())
@@ -1836,6 +1951,7 @@ pub(super) fn panel(
             && !card_18
             && view.manifesto.is_none()
             && view.the_twelve.is_none()
+            && view.fangio_shaded.is_none()
             && view.fangio.is_none()
     }) {
         let words = match name {
@@ -1930,7 +2046,9 @@ pub(super) fn panel(
             };
             (choice.label.as_str(), (!choice.supported).then_some(pill))
         } else if view.current_card == 21 {
-            let status = if choice.accompanies.is_some() {
+            let status = if act == crate::game::fangio_shaded::COMMIT {
+                "CHOOSE FIRST"
+            } else if choice.accompanies.is_some() {
                 "CONDITIONAL"
             } else {
                 "INSPECT"

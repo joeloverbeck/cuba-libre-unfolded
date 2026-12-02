@@ -459,6 +459,42 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     }
     if view.current_card == 21 {
         let choice = listed(view, option)?;
+        if let Some(fangio) = &view.fangio_shaded {
+            if fangio.open {
+                let entries = vec![if let Some(list) = on_commit(OnCommit::of(choice)) {
+                    list
+                } else {
+                    instruction("SELECTION", &choice.explanation)
+                }];
+                return Some(Briefing {
+                    option: option.into(),
+                    title: choice.label.clone(),
+                    rule: if option == crate::game::fangio_shaded::COMMIT {
+                        "Card 21 · R 1.4.4, 4.5.2, 5.1.3"
+                    } else {
+                        "Card 21 · R 5.1"
+                    },
+                    entries,
+                    rules: choice.rule_notes.join(" "),
+                });
+            }
+            let (mut entries, rules) = option_entries(choice, "OPTION");
+            entries.push(entry(
+                "2ND ELIGIBLE",
+                "Government executed Fangio's shaded Event. Directorio may Pass or execute an Operation, with a Special Activity if desired (R 2.3.3–2.3.4).",
+            ));
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: if option == "directorio:pass" {
+                    "Card 21 · R 1.8, 2.3.3"
+                } else {
+                    "Card 21 · R 2.3.4"
+                },
+                entries,
+                rules,
+            });
+        }
         let (mut entries, rules) = option_entries(choice, "OPTION");
         if view.fangio.is_none() {
             entries.push(entry(

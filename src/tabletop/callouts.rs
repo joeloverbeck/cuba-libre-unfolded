@@ -126,6 +126,26 @@ fn wanted(targeting: &Targeting, pinned: Option<&str>) -> Vec<Shown> {
     if targeting.targets.is_none() || targeting.removal.is_some() {
         return vec![];
     }
+    if let Some(fangio) = view.fangio_shaded.as_ref().filter(|event| event.open) {
+        return fangio
+            .refused
+            .iter()
+            .filter_map(|refused| {
+                let space = view.spaces.iter().find(|s| s.id == refused.space)?;
+                let mut reason = refused.reason.clone();
+                if let Some(first) = reason.get(..1) {
+                    let lower = first.to_lowercase();
+                    reason.replace_range(..1, &lower);
+                }
+                Some(Shown {
+                    space: refused.space.clone(),
+                    text: format!("{}: {reason}", space.name),
+                    selected: false,
+                    style: Style::ProfitReason,
+                })
+            })
+            .collect();
+    }
     if let Some(profit) = view.profit.as_ref().filter(|profit| profit.mode) {
         if profit.side == Some(crate::ProfitSide::Close) {
             return vec![];

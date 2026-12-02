@@ -1,0 +1,1263 @@
+//! The shaded Event of Fangio (card 21): "In 2 spaces with any Casinos, open a closed
+//! Casino or place 1 Cash with a Guerrilla or cube." Government executes it as 1st
+//! Eligible (R 2.3.4, 5.2), choosing one effect in each of up to two distinct spaces
+//! containing any Casino (open or closed), to the extent possible under R 5.1.3.
+//!
+//! Each selection is an authority-persisted decision (`fangio:shaded:open:<space>`,
+//! `fangio:shaded:cash:<space>:<faction>:<group>[:<n>]`, or
+//! `fangio:shaded:unselect:<space>`), so editing changes no pieces, Cash, Control or
+//! standings and exact replay (ADR 0003) restores pending selections on restart. One
+//! commit (`fangio:shaded:commit`) applies every selected effect atomically, awards no
+//! Profit income, records Government's Event (making Government Ineligible for card 22,
+//! R 2.3.7), and hands play to Directorio as 2nd Eligible (R 2.3.4).
+use super::construct::cash_holders;
+use super::*;
+
+pub(super) const OPEN: &str = "fangio:shaded:open:";
+pub(super) const CASH: &str = "fangio:shaded:cash:";
+pub(super) const UNSELECT: &str = "fangio:shaded:unselect:";
+pub(crate) const COMMIT: &str = "fangio:shaded:commit";
+pub(super) const EXECUTOR: Faction = Faction::Government;
+const MAX_SPACES: usize = 2;
+
+/// The shaded Event once Government selects it on card 21. Until committed,
+/// `selections` holds the editable pending choices; once committed, it records what
+/// the single commit carried out.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FangioShaded {
+    pub selections: Vec<ShadedEffect>,
+    pub committed: bool,
+}
+
+/// One space's chosen effect for shaded Fangio (Card 21; R 1.4.4, 4.5.2, 5.1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ShadedEffect {
+    /// Open one existing closed Casino in `space` for free (0 Resources, no Available
+    /// Casino spent; updates Syndicate Open Casinos and space Control under R 1.4.4, 1.7).
+    OpenCasino { space: String },
+    /// Place 1 Available Cash marker with a specific Guerrilla or cube of any faction
+    /// in `space` (R 4.5.2; holder's faction owns it; awards no Profit income).
+    PlaceCash(CashPlacement),
+}
+
+impl ShadedEffect {
+    pub fn space(&self) -> &str {
+        match self {
+            Self::OpenCasino { space } => space,
+            Self::PlaceCash(placement) => &placement.space,
+        }
+    }
+
+    pub fn is_cash(&self) -> bool {
+        matches!(self, Self::PlaceCash(_))
+    }
+
+    /// The action that selects this effect: `fangio:shaded:open:<space>` or
+    /// `fangio:shaded:cash:<space>:<faction>:<group>[:<n>]`.
+    pub fn action(&self) -> String {
+        match self {
+            Self::OpenCasino { space } => format!("{OPEN}{space}"),
+            Self::PlaceCash(placement) => format!("{CASH}{}:{}", placement.space, placement.slug()),
+        }
+    }
+
+    pub fn parse(action: &str) -> Option<Self> {
+        if let Some(space) = action.strip_prefix(OPEN) {
+            return (!space.is_empty() && !space.contains(':')).then(|| Self::OpenCasino {
+                space: space.to_owned(),
+            });
+        }
+        let (space, slug) = action.strip_prefix(CASH)?.split_once(':')?;
+        CashPlacement::from_slug(space, slug).map(Self::PlaceCash)
+    }
+
+    /// How the space popover labels this row.
+    pub fn row_label(&self) -> String {
+        match self {
+            Self::OpenCasino { .. } => "Open 1 closed Casino".into(),
+            Self::PlaceCash(placement) => placement.row_label(),
+        }
+    }
+
+    /// Short phrase for panel rows and space tags.
+    pub fn verb_phrase(&self) -> String {
+        match self {
+            Self::OpenCasino { .. } => "open 1 closed Casino".into(),
+            Self::PlaceCash(placement) => format!("1 Cash {}", placement.under()),
+        }
+    }
+
+    /// Full sentence for the record, previews and reports.
+    pub fn sentence(&self, space_name: &str) -> String {
+        match self {
+            Self::OpenCasino { .. } => format!("{space_name}: 1 closed Casino opened"),
+            Self::PlaceCash(placement) => placement.sentence(space_name),
+        }
+    }
+}
+
+/// One offered effect row in a Casino space's popover while shaded Fangio is open.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FangioShadedRow {
+    pub action: String,
+    pub effect: ShadedEffect,
+    pub selected: bool,
+}
+
+/// What the observation and faction seats report of shaded Fangio on card 21.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FangioShadedView {
+    pub open: bool,
+    pub committed: bool,
+    /// Maximum number of distinct Casino spaces that can carry out an effect (0, 1 or 2; R 5.1.3).
+    pub max_effects: usize,
+    pub selections: Vec<ShadedEffect>,
+    pub reach: Vec<String>,
+    pub refused: Vec<SpaceReason>,
+    pub rows: Vec<FangioShadedRow>,
+    pub unselected: Option<String>,
+    pub record: Vec<String>,
+    pub done: Vec<ResultItem>,
+}
+
+fn casinos_in_state(space: &Space, state: State) -> u8 {
+    space
+        .pieces
+        .iter()
+        .filter(|p| p.kind == Kind::Casino && p.state == state)
+        .map(|p| p.count)
+        .sum()
+}
+
+/// Whether `space` contains any Casino, open or closed (Card 21 shaded text).
+pub(crate) fn has_any_casino(space: &Space) -> bool {
+    space
+        .pieces
+        .iter()
+        .any(|p| p.kind == Kind::Casino && p.count > 0)
+}
+
+fn can_open_casino(space: &Space) -> bool {
+    casinos_in_state(space, State::Closed) > 0
+}
+
+fn can_place_cash_on_board(space: &Space) -> bool {
+    !cash_holders(space).is_empty()
+}
+
+/// Opens one closed Casino in `space` in place (R 1.4.4).
+fn open_one_closed_casino(space: &mut Space) {
+    let closed = space
+        .pieces
+        .iter_mut()
+        .find(|p| p.kind == Kind::Casino && p.state == State::Closed && p.count > 0)
+        .expect("A checked closed Casino");
+    closed.count -= 1;
+    if let Some(open) = space
+        .pieces
+        .iter_mut()
+        .find(|p| p.kind == Kind::Casino && p.state == State::Open)
+    {
+        open.count += 1;
+    } else {
+        space.pieces.push(Group {
+            faction: Faction::Syndicate,
+            kind: Kind::Casino,
+            state: State::Open,
+            count: 1,
+        });
+    }
+    space.pieces.retain(|p| p.count > 0);
+}
+
+fn spaces_word(count: usize) -> &'static str {
+    if count == 1 { "space" } else { "spaces" }
+}
+
+/// Whether `action` is one of shaded Fangio's decisions.
+pub(super) fn is_action(action: &str) -> bool {
+    action == COMMIT
+        || action.starts_with(OPEN)
+        || action.starts_with(CASH)
+        || action.starts_with(UNSELECT)
+}
+
+impl Game {
+    pub(crate) fn fangio_shaded_open(&self) -> bool {
+        self.current_card == 21
+            && self
+                .fangio_shaded
+                .as_ref()
+                .is_some_and(|event| !event.committed)
+    }
+
+    pub(crate) fn fangio_shaded_resolved(&self) -> bool {
+        self.current_card == 21
+            && self
+                .fangio_shaded
+                .as_ref()
+                .is_some_and(|event| event.committed)
+    }
+
+    /// Maximum number of distinct Casino spaces that can carry out a legal effect on
+    /// the current board, accounting for shared Available Cash supply (R 4.5.2, 5.1.3).
+    pub(crate) fn fangio_shaded_max_effects(&self) -> usize {
+        let cash_avail = usize::from(self.cash_available());
+        let caps: Vec<(bool, bool)> = self
+            .spaces
+            .iter()
+            .filter(|space| has_any_casino(space))
+            .filter_map(|space| {
+                let open = can_open_casino(space);
+                let cash = cash_avail >= 1 && can_place_cash_on_board(space);
+                (open || cash).then_some((open, cash))
+            })
+            .collect();
+        for i in 0..caps.len() {
+            for j in (i + 1)..caps.len() {
+                let (oi, ci) = caps[i];
+                let (oj, cj) = caps[j];
+                let feasible = (oi && oj)
+                    || (cash_avail >= 1 && ((oi && cj) || (ci && oj)))
+                    || (cash_avail >= 2 && ci && cj);
+                if feasible {
+                    return MAX_SPACES;
+                }
+            }
+        }
+        usize::from(!caps.is_empty())
+    }
+
+    /// Whether `candidate` (distinct spaces, each effect board-legal, total Cash <=
+    /// Available) can be extended to `fangio_shaded_max_effects()` distinct spaces.
+    fn fangio_shaded_can_extend(&self, candidate: &[ShadedEffect]) -> bool {
+        let max = self.fangio_shaded_max_effects();
+        let cash_avail = usize::from(self.cash_available());
+        let cash_used = candidate.iter().filter(|e| e.is_cash()).count();
+        if candidate.len() > max || cash_used > cash_avail {
+            return false;
+        }
+        if candidate.len() == max || candidate.is_empty() {
+            return true;
+        }
+        // `max == 2` and `candidate.len() == 1`: check whether another distinct Casino
+        // space can supply a legal second effect with the remaining Available Cash.
+        let used_space = candidate[0].space();
+        let rem_cash = cash_avail - cash_used;
+        self.spaces
+            .iter()
+            .filter(|space| has_any_casino(space) && space.id != used_space)
+            .any(|space| {
+                can_open_casino(space) || (rem_cash >= 1 && can_place_cash_on_board(space))
+            })
+    }
+
+    /// Whether a single effect is legal on the current board (ignoring other selections
+    /// and shared Cash supply).
+    fn fangio_shaded_effect_on_board(&self, effect: &ShadedEffect) -> bool {
+        let Some(space) = self.spaces.iter().find(|s| s.id == effect.space()) else {
+            return false;
+        };
+        if !has_any_casino(space) {
+            return false;
+        }
+        match effect {
+            ShadedEffect::OpenCasino { .. } => can_open_casino(space),
+            ShadedEffect::PlaceCash(placement) => cash_holders(space).contains(placement),
+        }
+    }
+
+    /// Why a Casino space cannot carry out any effect right now, or `None` if it can.
+    fn fangio_shaded_space_refusal(&self, space: &Space) -> Option<&'static str> {
+        let open = can_open_casino(space);
+        let has_holder = can_place_cash_on_board(space);
+        let has_cash = self.cash_available() > 0;
+        if open || (has_holder && has_cash) {
+            return None;
+        }
+        Some(match (has_holder, has_cash) {
+            (false, _) => "No closed Casino and no Guerrilla or cube",
+            (true, false) => "No closed Casino; no Cash Available (R 4.5.2)",
+            (true, true) => unreachable!("checked above"),
+        })
+    }
+
+    fn fangio_shaded_reach(&self) -> Vec<&Space> {
+        self.spaces
+            .iter()
+            .filter(|space| {
+                has_any_casino(space) && self.fangio_shaded_space_refusal(space).is_none()
+            })
+            .collect()
+    }
+
+    /// Hypothetical selection obtained by selecting `effect` (replacing any prior effect
+    /// in the same space, never duplicating a space).
+    fn fangio_shaded_with(&self, effect: &ShadedEffect) -> Vec<ShadedEffect> {
+        let current = self
+            .fangio_shaded
+            .as_ref()
+            .map_or(&[][..], |event| event.selections.as_slice());
+        let mut next = Vec::with_capacity(current.len() + 1);
+        let mut replaced = false;
+        for existing in current {
+            if existing.space() == effect.space() {
+                next.push(effect.clone());
+                replaced = true;
+            } else {
+                next.push(existing.clone());
+            }
+        }
+        if !replaced {
+            next.push(effect.clone());
+        }
+        next
+    }
+
+    /// Why selecting `effect` is refused right now, or `None` when it is legal.
+    fn fangio_shaded_choice_refusal(&self, effect: &ShadedEffect) -> Option<String> {
+        let selections = self
+            .fangio_shaded
+            .as_ref()
+            .map_or(&[][..], |event| event.selections.as_slice());
+        if selections.contains(effect) {
+            return Some("Selected for Fangio. Remove it in the panel to choose again.".into());
+        }
+        if effect.is_cash() && self.cash_available() == 0 {
+            return Some("No Cash Available (R 4.5.2).".into());
+        }
+        let max = self.fangio_shaded_max_effects();
+        let replacing = selections.iter().any(|e| e.space() == effect.space());
+        if !replacing && selections.len() >= max {
+            return Some(format!(
+                "Fangio acts in at most {max} {} here. Remove a selected space in the panel first (R 5.1.3).",
+                spaces_word(max)
+            ));
+        }
+        let next = self.fangio_shaded_with(effect);
+        let cash_needed = next.iter().filter(|e| e.is_cash()).count();
+        if cash_needed > usize::from(self.cash_available()) {
+            let other = selections
+                .iter()
+                .find(|e| e.is_cash() && e.space() != effect.space())
+                .map(|e| self.space_named(e.space()).name.as_str())
+                .unwrap_or("another space");
+            return Some(format!(
+                "Only {} Cash Available, already selected in {other} (R 4.5.2). Switch or remove {other} first.",
+                self.cash_available()
+            ));
+        }
+        if !self.fangio_shaded_can_extend(&next) {
+            return Some(
+                "Choosing Cash here uses the last Available Cash and leaves no legal effect in another Casino space. Two spaces can resolve (R 5.1.3)."
+                    .into(),
+            );
+        }
+        None
+    }
+
+    /// Why committing `selections` is refused right now, or `None` when ready to commit.
+    fn fangio_shaded_commit_refusal(&self, selections: &[ShadedEffect]) -> Option<String> {
+        let max = self.fangio_shaded_max_effects();
+        if selections.len() > max {
+            return Some(format!(
+                "Fangio acts in at most {max} {} here (R 5.1.3).",
+                spaces_word(max)
+            ));
+        }
+        for (i, effect) in selections.iter().enumerate() {
+            if selections[..i].iter().any(|e| e.space() == effect.space()) {
+                return Some("Fangio acts in two distinct spaces: one effect per space.".into());
+            }
+            if !self.fangio_shaded_effect_on_board(effect) {
+                return Some("That Casino or holder is no longer legal here.".into());
+            }
+        }
+        let cash_used = selections.iter().filter(|e| e.is_cash()).count();
+        if cash_used > usize::from(self.cash_available()) {
+            return Some("Not enough Cash Available (R 4.5.2).".into());
+        }
+        if selections.len() < max {
+            return Some(if selections.is_empty() {
+                format!(
+                    "Choose {} distinct Casino {} on the map ({max} can resolve, R 5.1.3).",
+                    max,
+                    spaces_word(max)
+                )
+            } else {
+                "Choose a second distinct Casino space on the map: 2 spaces can resolve (R 5.1.3)."
+                    .into()
+            });
+        }
+        None
+    }
+
+    /// The position after applying `selections`, without marking committed.
+    fn fangio_shaded_apply_effects(&mut self, selections: &[ShadedEffect]) {
+        for effect in selections {
+            let space = self
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == effect.space())
+                .expect("A checked Fangio Casino space");
+            match effect {
+                ShadedEffect::OpenCasino { .. } => open_one_closed_casino(space),
+                ShadedEffect::PlaceCash(placement) => space.give_cash(placement, 1),
+            }
+        }
+    }
+
+    fn fangio_shaded_sentences(&self, selections: &[ShadedEffect]) -> Vec<String> {
+        selections
+            .iter()
+            .map(|effect| effect.sentence(&self.space_named(effect.space()).name))
+            .collect()
+    }
+
+    pub(crate) fn fangio_shaded_view(&self) -> Option<FangioShadedView> {
+        let event = self
+            .fangio_shaded
+            .as_ref()
+            .filter(|_| self.current_card == 21)?;
+        let open = !event.committed;
+        let max_effects = if open {
+            self.fangio_shaded_max_effects()
+        } else {
+            event.selections.len()
+        };
+        let reach: Vec<String> = if open {
+            self.fangio_shaded_reach()
+                .iter()
+                .map(|space| space.id.clone())
+                .collect()
+        } else {
+            vec![]
+        };
+        let refused: Vec<SpaceReason> = if open {
+            self.spaces
+                .iter()
+                .filter(|space| has_any_casino(space))
+                .filter_map(|space| {
+                    Some(SpaceReason {
+                        space: space.id.clone(),
+                        reason: self.fangio_shaded_space_refusal(space)?.into(),
+                    })
+                })
+                .collect()
+        } else {
+            vec![]
+        };
+        let mut rows = vec![];
+        if open {
+            for space in self.fangio_shaded_reach() {
+                if can_open_casino(space) {
+                    let effect = ShadedEffect::OpenCasino {
+                        space: space.id.clone(),
+                    };
+                    rows.push(FangioShadedRow {
+                        action: effect.action(),
+                        selected: event.selections.contains(&effect),
+                        effect,
+                    });
+                }
+                for placement in cash_holders(space) {
+                    let effect = ShadedEffect::PlaceCash(placement);
+                    rows.push(FangioShadedRow {
+                        action: effect.action(),
+                        selected: event.selections.contains(&effect),
+                        effect,
+                    });
+                }
+            }
+        }
+        let unselected = if open && event.selections.is_empty() {
+            Some(match max_effects {
+                0 => "No Casino space can open a closed Casino or place Available Cash (R 5.1.3)."
+                    .into(),
+                1 => "Selected · 1 space: none yet. Only 1 Casino space can resolve (R 5.1.3)."
+                    .into(),
+                _ => "Selected · 2 spaces: none yet. Open a closed Casino or place 1 Cash in each; nothing changes until the commit."
+                    .into(),
+            })
+        } else {
+            None
+        };
+        let record = if event.committed {
+            self.fangio_shaded_sentences(&event.selections)
+        } else {
+            vec![]
+        };
+        let done = record
+            .iter()
+            .map(|sentence| ResultItem::new(format!("Fangio · {sentence}")))
+            .collect();
+        Some(FangioShadedView {
+            open,
+            committed: event.committed,
+            max_effects,
+            selections: event.selections.clone(),
+            reach,
+            refused,
+            rows,
+            unselected,
+            record,
+            done,
+        })
+    }
+
+    /// The choices offered while Government executes shaded Fangio on card 21.
+    pub(super) fn fangio_shaded_choices(&self) -> Vec<Choice> {
+        let Some(event) = self.fangio_shaded.as_ref().filter(|event| !event.committed) else {
+            return vec![];
+        };
+        let mut choices = vec![];
+        for space in self.fangio_shaded_reach() {
+            if can_open_casino(space) {
+                let effect = ShadedEffect::OpenCasino {
+                    space: space.id.clone(),
+                };
+                let refusal = self.fangio_shaded_choice_refusal(&effect);
+                choices.push(
+                    self.offer(
+                        &effect.action(),
+                        effect.row_label(),
+                        refusal.is_none(),
+                        refusal.unwrap_or_else(|| {
+                            format!(
+                                "{} · open 1 closed Casino for free (0 Resources, R 1.4.4, 5.1). Commit Fangio in the panel.",
+                                space.name
+                            )
+                        }),
+                    )
+                    .at(&space.id, true),
+                );
+            }
+            for placement in cash_holders(space) {
+                let effect = ShadedEffect::PlaceCash(placement.clone());
+                let refusal = self.fangio_shaded_choice_refusal(&effect);
+                choices.push(
+                    self.offer(
+                        &effect.action(),
+                        effect.row_label(),
+                        refusal.is_none(),
+                        refusal.unwrap_or_else(|| {
+                            format!(
+                                "{} · place 1 Cash {}: {} owns it; no Profit income (R 4.5.2, 5.1). Commit Fangio in the panel.",
+                                space.name,
+                                placement.under(),
+                                placement.faction.name()
+                            )
+                        }),
+                    )
+                    .at(&space.id, true),
+                );
+            }
+        }
+        for effect in &event.selections {
+            let name = &self.space_named(effect.space()).name;
+            choices.push(self.offer(
+                &format!("{UNSELECT}{}", effect.space()),
+                format!("{name} · {} ×", effect.verb_phrase()),
+                true,
+                format!("Remove {name} from Fangio's selection. Nothing changes until the commit."),
+            ));
+        }
+        choices.push(self.fangio_shaded_commit_choice(&event.selections));
+        choices
+    }
+
+    fn fangio_shaded_commit_choice(&self, selections: &[ShadedEffect]) -> Choice {
+        let max = self.fangio_shaded_max_effects();
+        let refusal = self.fangio_shaded_commit_refusal(selections);
+        let opens = selections
+            .iter()
+            .filter(|e| matches!(e, ShadedEffect::OpenCasino { .. }))
+            .count();
+        let cash = selections.iter().filter(|e| e.is_cash()).count();
+        let label = if max == 0 {
+            "Resolve Fangio · no effect".to_owned()
+        } else if refusal.is_some() {
+            "Resolve Fangio · shaded".to_owned()
+        } else {
+            let mut parts = vec![];
+            if opens > 0 {
+                parts.push(format!(
+                    "Open {opens} {}",
+                    if opens == 1 { "Casino" } else { "Casinos" }
+                ));
+            }
+            if cash > 0 {
+                parts.push(format!("Place {cash} Cash"));
+            }
+            format!("Fangio · {}", parts.join(", "))
+        };
+        if let Some(refusal) = refusal {
+            return self.offer(COMMIT, label, false, refusal);
+        }
+        let sentences = self.fangio_shaded_sentences(selections);
+        let mut notes = vec![];
+        if max == 0 {
+            notes.push(
+                "No Casino space can open a closed Casino or place Available Cash; the Event resolves with no effect (R 5.1.3)."
+                    .to_owned(),
+            );
+        } else if max == 1 {
+            notes.push(
+                "Only 1 Casino space can resolve; the Event implements what it can (R 5.1.3)."
+                    .to_owned(),
+            );
+        }
+        if cash > 0 {
+            notes.push("Cash placed by Fangio earns no Profit income (R 4.5.2, 5.1).".to_owned());
+        }
+        notes.push("Directorio is then 2nd Eligible (R 2.3.4).".to_owned());
+        let explanation = if sentences.is_empty() {
+            notes.join(" ")
+        } else {
+            format!("At once: {}. {}", sentences.join("; "), notes.join(" "))
+        };
+        let mut choice = self.offer(COMMIT, label, true, explanation);
+        choice.rule_notes = notes;
+        choice
+    }
+
+    /// Cash placement items added to `fangio:shaded:commit`'s ON COMMIT list (matching
+    /// Profit's exact wording so the result-list oracle verifies every Cash change).
+    pub(in crate::game) fn fangio_shaded_cash_items(&self, after: &Game) -> Vec<ResultItem> {
+        let Some(event) = self.fangio_shaded.as_ref().filter(|e| !e.committed) else {
+            return vec![];
+        };
+        let mut items: Vec<ResultItem> = event
+            .selections
+            .iter()
+            .filter_map(|effect| match effect {
+                ShadedEffect::PlaceCash(p) => Some(ResultItem::new(format!(
+                    "{} holds 1 Cash in {}",
+                    p.faction.name(),
+                    self.space_named(&p.space).name
+                ))),
+                ShadedEffect::OpenCasino { .. } => None,
+            })
+            .collect();
+        if after.cash_available() != self.cash_available() {
+            items.push(ResultItem::new(format!(
+                "Cash Available {} → {}",
+                self.cash_available(),
+                after.cash_available()
+            )));
+        }
+        items
+    }
+
+    /// Preview notes for `fangio:shaded:commit`: each effect's sentence, Cash Available,
+    /// R 5.1.3 explanation when fewer than 2 spaces can resolve, and Directorio handoff.
+    pub(in crate::game) fn fangio_shaded_notes(&self, after: &Game) -> Vec<String> {
+        let Some(event) = self.fangio_shaded.as_ref().filter(|e| !e.committed) else {
+            return vec![];
+        };
+        let max = self.fangio_shaded_max_effects();
+        let mut notes: Vec<String> = self
+            .fangio_shaded_sentences(&event.selections)
+            .into_iter()
+            .map(|sentence| format!("{sentence}."))
+            .collect();
+        if after.cash_available() != self.cash_available() {
+            notes.push(format!(
+                "Cash Available {} → {}.",
+                self.cash_available(),
+                after.cash_available()
+            ));
+        }
+        if event.selections.iter().any(ShadedEffect::is_cash) {
+            notes.push("No Profit income is awarded (R 4.5.2, 5.1).".into());
+        }
+        if max == 0 {
+            notes.push(
+                "No Casino space can open a closed Casino or place Available Cash; the Event resolves with no effect (R 5.1.3)."
+                    .into(),
+            );
+        } else if max == 1 {
+            notes.push(
+                "Only 1 Casino space can resolve; the Event implements what it can (R 5.1.3)."
+                    .into(),
+            );
+        }
+        notes.push("Directorio is then 2nd Eligible (R 2.3.4).".into());
+        notes
+    }
+
+    /// Applies a shaded Fangio selection, removal or single atomic commit.
+    pub(super) fn apply_fangio_shaded(&mut self, action: &str) -> Result<(), String> {
+        if !self.fangio_shaded_open() {
+            return Err("Fangio's shaded Event is not open.".into());
+        }
+        if action == COMMIT {
+            let selections = self
+                .fangio_shaded
+                .as_ref()
+                .expect("shaded Fangio is open")
+                .selections
+                .clone();
+            if let Some(refusal) = self.fangio_shaded_commit_refusal(&selections) {
+                return Err(refusal);
+            }
+            self.fangio_shaded_apply_effects(&selections);
+            self.fangio_shaded
+                .as_mut()
+                .expect("shaded Fangio is open")
+                .committed = true;
+            return Ok(());
+        }
+        if let Some(space) = action.strip_prefix(UNSELECT) {
+            let selections = &mut self
+                .fangio_shaded
+                .as_mut()
+                .expect("shaded Fangio is open")
+                .selections;
+            let before = selections.len();
+            selections.retain(|e| e.space() != space);
+            if selections.len() == before {
+                return Err("That space is not selected for Fangio.".into());
+            }
+            return Ok(());
+        }
+        let effect = ShadedEffect::parse(action).ok_or("Unsupported Fangio decision.")?;
+        if !self.fangio_shaded_effect_on_board(&effect) {
+            return Err("That Casino or holder is not available in this space.".into());
+        }
+        if let Some(refusal) = self.fangio_shaded_choice_refusal(&effect) {
+            return Err(refusal);
+        }
+        let next = self.fangio_shaded_with(&effect);
+        self.fangio_shaded
+            .as_mut()
+            .expect("shaded Fangio is open")
+            .selections = next;
+        Ok(())
+    }
+
+    /// Why `space` is in its map state while Government executes shaded Fangio (#170).
+    pub(super) fn fangio_shaded_reason(&self, space: &Space) -> String {
+        let selections = self
+            .fangio_shaded
+            .as_ref()
+            .map_or(&[][..], |event| event.selections.as_slice());
+        if let Some(selected) = selections.iter().find(|e| e.space() == space.id) {
+            return format!("Selected · {}", selected.verb_phrase());
+        }
+        if !has_any_casino(space) {
+            return "No Casino here (Card 21)".into();
+        }
+        if self.fangio_shaded_space_refusal(space).is_some() {
+            return if !can_place_cash_on_board(space) {
+                "No closed Casino or piece".into()
+            } else {
+                "No closed Casino; no Cash".into()
+            };
+        }
+        match (
+            can_open_casino(space),
+            self.cash_available() > 0 && can_place_cash_on_board(space),
+        ) {
+            (true, true) => "Open Casino or place Cash".into(),
+            (true, false) => "Open 1 closed Casino here".into(),
+            (false, true) => "Place 1 Cash here".into(),
+            (false, false) => "No legal Fangio effect here".into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::the_twelve::HAVANA_TIE_ACTIONS;
+
+    const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
+
+    fn card_21_after(extra: &[&str]) -> Game {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in HAVANA_TIE_ACTIONS
+            .iter()
+            .copied()
+            .chain(["event:shaded", SPLIT])
+            .chain(extra.iter().copied())
+            .chain(["end-construct", "advance-card"])
+        {
+            game.apply(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        assert_eq!(game.current_card(), 21);
+        game
+    }
+
+    fn plain_card_21() -> Game {
+        card_21_after(&["syndicate:construct", "construct:las-villas:place"])
+    }
+
+    fn profit_cash_card_21() -> Game {
+        card_21_after(&[
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+            "profit:commit",
+        ])
+    }
+
+    fn profit_close_card_21() -> Game {
+        card_21_after(&[
+            "syndicate:construct-profit",
+            "profit",
+            "profit:side:close",
+            "profit:close:la-habana:casino:1",
+            "profit:commit",
+            "construct:las-villas:place",
+        ])
+    }
+
+    fn offered(game: &Game, action: &str) -> Choice {
+        game.observe()
+            .choices
+            .into_iter()
+            .find(|c| c.action() == action)
+            .unwrap_or_else(|| panic!("{action} is not offered"))
+    }
+
+    fn refuse(game: &mut Game, owner: Faction, revision: u64, action: &str) -> String {
+        let before = game.clone();
+        let err = game
+            .submit(owner, revision, &format!("{revision}:{action}"))
+            .expect_err(&format!("{action} was accepted"));
+        assert_eq!(*game, before, "{action} mutated state on refusal");
+        err
+    }
+
+    fn open_casinos(game: &Game) -> u8 {
+        game.spaces
+            .iter()
+            .map(|s| casinos_in_state(s, State::Open))
+            .sum()
+    }
+
+    fn closed_casinos(game: &Game, space: &str) -> u8 {
+        casinos_in_state(game.space_named(space), State::Closed)
+    }
+
+    fn open_casinos_in(game: &Game, space: &str) -> u8 {
+        casinos_in_state(game.space_named(space), State::Open)
+    }
+
+    fn standing(game: &Game, faction: Faction) -> (i16, i16) {
+        let s = game
+            .standings()
+            .into_iter()
+            .find(|s| s.faction == faction)
+            .unwrap();
+        (s.score, s.margin)
+    }
+
+    fn clear_casinos_except(game: &mut Game, keep: &[&str]) {
+        for space in &mut game.spaces {
+            if keep.contains(&space.id.as_str()) {
+                continue;
+            }
+            for piece in space.pieces.iter_mut().filter(|p| p.kind == Kind::Casino) {
+                game.available
+                    .iter_mut()
+                    .find(|a| a.faction == Faction::Syndicate && a.kind == Kind::Casino)
+                    .unwrap()
+                    .count += piece.count;
+                piece.count = 0;
+            }
+            space.pieces.retain(|p| p.count > 0);
+        }
+    }
+
+    fn place_fixture_cash(game: &mut Game, space: &str, count: u8) {
+        let holder = cash_holders(game.space_named(space)).remove(0);
+        let s = game.spaces.iter_mut().find(|s| s.id == space).unwrap();
+        s.give_cash(&holder, count);
+    }
+
+    /// Mixed pair on the played route: open closed Casino in Las Villas (closed-only Casino
+    /// space with holders) and place 1 Cash under Directorio's Guerrilla in Havana.
+    /// Verifies free opening, ownership, Cash Available, no Profit income, editing without
+    /// mutation, single commit, Control, standings, Event box and Directorio 2nd Eligible handoff.
+    #[test]
+    fn mixed_pair_opens_closed_only_casino_and_places_cash_for_directorio() {
+        let mut game = plain_card_21();
+        assert!(offered(&game, "event:shaded").supported);
+        assert!(offered(&game, "event:unshaded").supported);
+        assert_eq!(closed_casinos(&game, "las-villas"), 1);
+        assert_eq!(open_casinos_in(&game, "las-villas"), 0);
+        assert_eq!(open_casinos(&game), 3);
+        assert_eq!(game.cash_available(), 4);
+        let resources_before = game.resources;
+        let available_before = game.available.clone();
+
+        game.apply("event:shaded").unwrap();
+        let open_view = game.observe();
+        assert_eq!(open_view.owner, Faction::Government);
+        assert_eq!(open_view.executing, Some(Faction::Government));
+        assert_eq!(open_view.event_executor, Some(Faction::Government));
+        let fs = open_view.fangio_shaded.as_ref().unwrap();
+        assert!(fs.open && !fs.committed);
+        assert_eq!(fs.max_effects, 2);
+        assert_eq!(fs.reach, ["havana", "las-villas"]);
+        let refused: Vec<(&str, &str)> = fs
+            .refused
+            .iter()
+            .map(|r| (r.space.as_str(), r.reason.as_str()))
+            .collect();
+        assert_eq!(
+            refused,
+            [
+                ("pinar-del-rio", "No closed Casino and no Guerrilla or cube"),
+                ("la-habana", "No closed Casino and no Guerrilla or cube"),
+            ]
+        );
+
+        // Closed-only Las Villas offers BOTH opening its closed Casino and placing Cash with Troops.
+        assert!(offered(&game, "fangio:shaded:open:las-villas").supported);
+        assert!(offered(&game, "fangio:shaded:cash:las-villas:government:troops").supported);
+        // Incomplete commit refused while 0 of 2 selected.
+        let rev = game.revision;
+        assert!(
+            refuse(&mut game, Faction::Government, rev, COMMIT).contains("2"),
+            "0/2 commit must be refused"
+        );
+
+        // Select Open in Las Villas: editing changes NO pieces, Cash, Resources, or standings.
+        game.apply("fangio:shaded:open:las-villas").unwrap();
+        assert_eq!(closed_casinos(&game, "las-villas"), 1);
+        assert_eq!(open_casinos(&game), 3);
+        assert_eq!(game.cash_available(), 4);
+        assert_eq!(game.resources, resources_before);
+
+        // Duplicate space: selecting Cash in Las Villas REPLACES Open (still 1 space, never 2!).
+        game.apply("fangio:shaded:cash:las-villas:government:troops")
+            .unwrap();
+        assert_eq!(game.fangio_shaded.as_ref().unwrap().selections.len(), 1);
+        let rev = game.revision;
+        assert!(
+            refuse(&mut game, Faction::Government, rev, COMMIT).contains("second"),
+            "1/2 commit must be refused"
+        );
+
+        // Replace back to Open in Las Villas, then remove it, then re-select mixed pair.
+        game.apply("fangio:shaded:open:las-villas").unwrap();
+        game.apply("fangio:shaded:unselect:las-villas").unwrap();
+        assert!(game.fangio_shaded.as_ref().unwrap().selections.is_empty());
+
+        game.apply("fangio:shaded:open:las-villas").unwrap();
+        game.apply("fangio:shaded:cash:havana:directorio:underground")
+            .unwrap();
+
+        // Still no board mutation before single commit!
+        assert_eq!(closed_casinos(&game, "las-villas"), 1);
+        assert_eq!(game.cash_available(), 4);
+        assert!(HeldCash::on(&game.spaces).is_empty());
+
+        // Inspect combined ON COMMIT list.
+        let commit_choice = offered(&game, COMMIT);
+        assert!(commit_choice.supported);
+        assert_eq!(commit_choice.label, "Fangio · Open 1 Casino, Place 1 Cash");
+        let on_commit: Vec<&str> = commit_choice
+            .on_commit()
+            .iter()
+            .map(|i| i.text.as_str())
+            .collect();
+        assert!(
+            on_commit.contains(&"Las Villas: 1 Syndicate Casino closed → open"),
+            "{on_commit:?}"
+        );
+        assert!(
+            on_commit.contains(&"Directorio holds 1 Cash in Havana"),
+            "{on_commit:?}"
+        );
+        assert!(on_commit.contains(&"Cash Available 4 → 3"), "{on_commit:?}");
+        assert!(
+            on_commit.contains(&"Records Event (R 2.3.4)"),
+            "{on_commit:?}"
+        );
+        assert!(
+            on_commit.contains(&"Government becomes Ineligible for card 22"),
+            "{on_commit:?}"
+        );
+
+        // Wrong seat and stale revision are refused without mutation.
+        let rev = game.revision;
+        refuse(&mut game, Faction::Directorio, rev, COMMIT);
+        refuse(&mut game, Faction::Government, rev - 1, COMMIT);
+
+        // Single atomic commit.
+        game.apply(COMMIT).unwrap();
+        assert_eq!(closed_casinos(&game, "las-villas"), 0);
+        assert_eq!(open_casinos_in(&game, "las-villas"), 1);
+        assert_eq!(open_casinos(&game), 4);
+        assert_eq!(game.resources, resources_before); // 0 cost, 0 Profit income!
+        assert_eq!(game.available, available_before); // No Available Casino spent!
+        assert_eq!(game.cash_available(), 3);
+        let held = HeldCash::on(&game.spaces);
+        assert_eq!(held.len(), 1);
+        assert_eq!(
+            (
+                held[0].space.as_str(),
+                held[0].owner,
+                held[0].kind,
+                held[0].cash
+            ),
+            ("havana", Faction::Directorio, Kind::Guerrilla, 1)
+        );
+        assert_eq!(standing(&game, Faction::Syndicate).0, 4);
+
+        // Directorio 2nd Eligible handoff.
+        let done = game.observe();
+        assert_eq!(done.owner, Faction::Directorio);
+        assert_eq!(done.executing, None);
+        assert_eq!(done.eligibility.government_box, Some(SequenceBox::Event));
+        let next = done.next.as_ref().unwrap();
+        assert_eq!(next.faction, Faction::Directorio);
+        assert_eq!(next.role, "2nd Eligible");
+        assert_eq!(
+            done.choices.iter().map(|c| c.action()).collect::<Vec<_>>(),
+            ["directorio:pass", "directorio:operation"]
+        );
+        assert!(done.choices.iter().all(|c| !c.supported));
+
+        // Repeated commit refused without mutation.
+        let rev = game.revision;
+        refuse(&mut game, Faction::Government, rev, COMMIT);
+        refuse(&mut game, Faction::Directorio, rev, COMMIT);
+    }
+
+    /// Both same-effect pairs: Open + Open (La Habana + Las Villas after card 20 Profit Close,
+    /// flipping La Habana Control from none -> Syndicate Control and Open Casinos 2 -> 4),
+    /// and Cash + Cash (Havana + Las Villas).
+    #[test]
+    fn both_same_effect_pairs_and_control_change_resolve_cleanly() {
+        // Open + Open: La Habana (closed by card 20 Profit) + Las Villas (placed closed by Construct).
+        let mut open_pair = profit_close_card_21();
+        assert_eq!(open_pair.space_named("la-habana").control(), None);
+        assert_eq!(open_casinos(&open_pair), 2);
+        open_pair.apply("event:shaded").unwrap();
+        open_pair.apply("fangio:shaded:open:la-habana").unwrap();
+        open_pair.apply("fangio:shaded:open:las-villas").unwrap();
+        let commit_choice = offered(&open_pair, COMMIT);
+        assert_eq!(commit_choice.label, "Fangio · Open 2 Casinos");
+        let on_commit: Vec<&str> = commit_choice
+            .on_commit()
+            .iter()
+            .map(|i| i.text.as_str())
+            .collect();
+        assert!(
+            on_commit.contains(&"La Habana: none → Syndicate Control"),
+            "{on_commit:?}"
+        );
+        open_pair.apply(COMMIT).unwrap();
+        assert_eq!(
+            open_pair.space_named("la-habana").control(),
+            Some(Faction::Syndicate)
+        );
+        assert_eq!(open_casinos(&open_pair), 4);
+        assert_eq!(open_pair.cash_available(), 4);
+
+        // Cash + Cash: Havana (Directorio) + Las Villas (Government Troops).
+        let mut cash_pair = plain_card_21();
+        cash_pair.apply("event:shaded").unwrap();
+        cash_pair
+            .apply("fangio:shaded:cash:havana:directorio:underground")
+            .unwrap();
+        cash_pair
+            .apply("fangio:shaded:cash:las-villas:government:troops")
+            .unwrap();
+        assert_eq!(offered(&cash_pair, COMMIT).label, "Fangio · Place 2 Cash");
+        cash_pair.apply(COMMIT).unwrap();
+        assert_eq!(cash_pair.cash_available(), 2);
+        let held = HeldCash::on(&cash_pair.spaces);
+        assert_eq!(held.len(), 2);
+        assert_eq!(held[0].owner, Faction::Directorio);
+        assert_eq!(held[1].owner, Faction::Government);
+    }
+
+    /// Stacked Cash: card 20 Profit places 1 Cash on Syndicate's Guerrilla in Havana; shaded
+    /// Fangio stacks a 2nd Cash onto that same holder (`:1`) while opening Las Villas.
+    #[test]
+    fn stacked_cash_accounts_for_existing_holder_and_four_marker_limit() {
+        let mut game = profit_cash_card_21();
+        assert_eq!(game.cash_available(), 3);
+        game.apply("event:shaded").unwrap();
+        let stack_id = "fangio:shaded:cash:havana:syndicate:underground:1";
+        let choice = offered(&game, stack_id);
+        assert!(choice.supported, "{}", choice.explanation);
+        assert!(choice.label.contains("holding Cash"), "{}", choice.label);
+        game.apply(stack_id).unwrap();
+        game.apply("fangio:shaded:open:las-villas").unwrap();
+        game.apply(COMMIT).unwrap();
+        assert_eq!(game.cash_available(), 2);
+        let held = HeldCash::on(&game.spaces);
+        assert_eq!(held.len(), 1);
+        assert_eq!(
+            (held[0].space.as_str(), held[0].owner, held[0].cash),
+            ("havana", Faction::Syndicate, 2)
+        );
+        assert_eq!(game.cash_violation(), None);
+    }
+
+    /// Subtle 1-Cash global R 5.1.3 feasibility (rule fixture):
+    /// Only Havana (open Casino + holders) and Las Villas (closed Casino + holders) have
+    /// Casinos, and only 1 Cash remains Available. Two effects are feasible ONLY as
+    /// (Havana: Cash, Las Villas: Open). Choosing Cash in Las Villas must be refused
+    /// because it would consume the last Cash and leave Havana unable to act.
+    #[test]
+    fn one_cash_global_feasibility_refuses_dead_end_and_incomplete_commit() {
+        let mut game = plain_card_21();
+        clear_casinos_except(&mut game, &["havana", "las-villas"]);
+        // Spend 3 Cash so only 1 Cash remains Available (4-marker limit).
+        place_fixture_cash(&mut game, "havana", 3);
+        assert_eq!(game.cash_available(), 1);
+
+        game.apply("event:shaded").unwrap();
+        assert_eq!(game.fangio_shaded_max_effects(), 2);
+
+        // Las Villas Cash is refused upfront: spending the last Cash there leaves Havana dead.
+        let lv_cash = offered(&game, "fangio:shaded:cash:las-villas:government:troops");
+        assert!(!lv_cash.supported);
+        assert!(
+            lv_cash.explanation.contains("R 5.1.3"),
+            "{}",
+            lv_cash.explanation
+        );
+        let rev = game.revision;
+        refuse(
+            &mut game,
+            Faction::Government,
+            rev,
+            "fangio:shaded:cash:las-villas:government:troops",
+        );
+
+        // Havana Cash and Las Villas Open are both supported!
+        assert!(offered(&game, "fangio:shaded:cash:havana:government:troops").supported);
+        assert!(offered(&game, "fangio:shaded:open:las-villas").supported);
+
+        // Selecting Havana Cash leaves Commit refused until Las Villas Open is also selected.
+        game.apply("fangio:shaded:cash:havana:government:troops")
+            .unwrap();
+        let rev = game.revision;
+        refuse(&mut game, Faction::Government, rev, COMMIT);
+
+        game.apply("fangio:shaded:open:las-villas").unwrap();
+        game.apply(COMMIT).unwrap();
+        assert_eq!(game.cash_available(), 0);
+        assert_eq!(open_casinos_in(&game, "las-villas"), 1);
+    }
+
+    /// Rule fixtures for exhausted Cash supply, deliberate 1-effect completion, and
+    /// deliberate 0-effect completion under R 5.1.3.
+    #[test]
+    fn exhausted_supply_and_one_or_zero_effect_completions_under_r513() {
+        // Case A: 0 Cash Available, only Las Villas has a closed Casino -> max_effects == 1.
+        let mut one_open = plain_card_21();
+        place_fixture_cash(&mut one_open, "havana", 4);
+        assert_eq!(one_open.cash_available(), 0);
+        one_open.apply("event:shaded").unwrap();
+        assert_eq!(one_open.fangio_shaded_max_effects(), 1);
+        assert!(!offered(&one_open, "fangio:shaded:cash:las-villas:government:troops").supported);
+        assert!(offered(&one_open, "fangio:shaded:open:las-villas").supported);
+        one_open.apply("fangio:shaded:open:las-villas").unwrap();
+        let commit_choice = offered(&one_open, COMMIT);
+        assert!(commit_choice.supported);
+        assert_eq!(commit_choice.label, "Fangio · Open 1 Casino");
+        assert!(
+            commit_choice
+                .rule_notes
+                .iter()
+                .any(|n| n.contains("R 5.1.3")),
+            "{:?}",
+            commit_choice.rule_notes
+        );
+        one_open.apply(COMMIT).unwrap();
+        assert_eq!(open_casinos_in(&one_open, "las-villas"), 1);
+        assert_eq!(one_open.owner(), Faction::Directorio);
+
+        // Case B: 0 Cash Available AND no closed Casino anywhere -> max_effects == 0.
+        let mut zero_eff = plain_card_21();
+        clear_casinos_except(&mut zero_eff, &["havana", "pinar-del-rio", "la-habana"]);
+        place_fixture_cash(&mut zero_eff, "havana", 4);
+        assert_eq!(zero_eff.cash_available(), 0);
+        zero_eff.apply("event:shaded").unwrap();
+        assert_eq!(zero_eff.fangio_shaded_max_effects(), 0);
+        let commit_choice = offered(&zero_eff, COMMIT);
+        assert!(commit_choice.supported);
+        assert_eq!(commit_choice.label, "Resolve Fangio · no effect");
+        assert!(
+            commit_choice
+                .rule_notes
+                .iter()
+                .any(|n| n.contains("R 5.1.3")),
+            "{:?}",
+            commit_choice.rule_notes
+        );
+        zero_eff.apply(COMMIT).unwrap();
+        assert_eq!(zero_eff.owner(), Faction::Directorio);
+        assert_eq!(
+            zero_eff.eligibility().government_box,
+            Some(SequenceBox::Event)
+        );
+    }
+
+    /// Opening a closed Casino changes Directorio's Control and victory standing (R 1.4.4, 1.7, 7.2).
+    #[test]
+    fn opening_closed_casino_flips_directorio_control_and_updates_both_standings() {
+        let mut game = plain_card_21();
+        // Rule fixture: Matanzas (Pop 1, empty) receives 1 Directorio Guerrilla (giving
+        // Directorio Control) and 1 closed Syndicate Casino. Opening the Casino ties
+        // pieces 1-to-1 -> Control flips Directorio -> none, lowering Directorio's score
+        // and margin by 1 while raising Syndicate's Open Casinos by 2 (with Las Villas).
+        crate::game::the_twelve::fixture::deploy(
+            &mut game,
+            "matanzas",
+            Faction::Directorio,
+            Kind::Guerrilla,
+            State::Underground,
+            1,
+        );
+        crate::game::the_twelve::fixture::deploy(
+            &mut game,
+            "matanzas",
+            Faction::Syndicate,
+            Kind::Casino,
+            State::Closed,
+            1,
+        );
+        assert_eq!(
+            game.space_named("matanzas").control(),
+            Some(Faction::Directorio)
+        );
+        let dr_before = standing(&game, Faction::Directorio);
+        let syn_before = standing(&game, Faction::Syndicate);
+
+        game.apply("event:shaded").unwrap();
+        game.apply("fangio:shaded:open:matanzas").unwrap();
+        game.apply("fangio:shaded:open:las-villas").unwrap();
+        let commit_choice = offered(&game, COMMIT);
+        let on_commit: Vec<&str> = commit_choice
+            .on_commit()
+            .iter()
+            .map(|i| i.text.as_str())
+            .collect();
+        assert!(
+            on_commit.contains(&"Matanzas: Directorio Control → none"),
+            "{on_commit:?}"
+        );
+        game.apply(COMMIT).unwrap();
+        assert_eq!(game.space_named("matanzas").control(), None);
+        assert_eq!(
+            standing(&game, Faction::Directorio),
+            (dr_before.0 - 1, dr_before.1 - 1)
+        );
+        assert_eq!(standing(&game, Faction::Syndicate).0, syn_before.0 + 2);
+    }
+}

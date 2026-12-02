@@ -197,6 +197,12 @@ For the advance from card 20's completed Construct to *Fangio* (#399), run `card
 scripts/heavy scripts/native --test-threads=1 --exact card_advance::native_fangio_opens_from_card_20_construct_with_raul_preview
 ```
 
+For *Fangio*'s shaded Event and Directorio's 2nd Eligible handoff (#401), run `fangio_shaded::native_fangio_shaded_edits_commits_and_hands_off_to_directorio`: from card 20 Construct with Profit (Las Villas closed Casino + Havana Syndicate Cash carried forward), it opens shaded *Fangio*, inspects Las Villas's closed-only Casino space popover and Havana's holder rows (including existing Cash stack), edits/replaces/removes selections by pointer and keyboard without board mutation, checks the combined `ON COMMIT` list, restarts with the edited selection and after commit, compares faction-seat observations, verifies Directorio's 2nd Eligible handoff panel and Editions, and refuses wrong-seat, stale and repeated submissions without mutation. Evidence goes to `local/verification/issue-401/` when run directly.
+
+```sh
+scripts/heavy scripts/native --test-threads=1 --exact fangio_shaded::native_fangio_shaded_edits_commits_and_hands_off_to_directorio
+```
+
 For The Twelve's shaded Event, also run:
 
 ```sh
@@ -296,6 +302,8 @@ Use the trace to identify the last app tests and the observed gap between their 
 - `native_fangio_opens_from_card_20_construct_with_raul_preview` (#399) advances from card 20's completed Construct with Profit (carrying Cash forward) at 3840×2160, exercises valid and missing/tampered `card-22.png` (*Raúl*) admission before opening or creating a save, checks piles (22 played, 30 deck), printed order and Government's 1st Eligible explanation, compares both card tags (verifying *Raúl*'s inactive lasting-effect alternatives clear `hint`) and faction-seat views, inspects both Event briefings, refuses repeated advances, and reopens and reconnects without a repeated advance. Evidence goes to `local/verification/issue-399/` when run directly.
 - `native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio` (#400) plays unshaded *Fangio* from card 20's completed Construct with Profit at 3840×2160: opens `event:unshaded`, reopens mid-Event, verifies City-only targeting (Provinces and ECs excluded), inspects Havana's popover by pointer and Santiago's one-level remainder popover by keyboard (`Tab`/`Enter`), confirms Havana's shift by keyboard, checks Sequence of Play, Directorio's 2nd Eligible handoff panel, briefings, faction seat, Edition and Proclamation, refuses wrong-seat/repeated/stale submissions without mutating the save, reopens and reconnects at handoff, and verifies a held Government seat committing Camagüey City's shift opens an Edition for the human. Evidence goes to `local/verification/issue-400/` when run directly.
 - `native_prepared_fangio_already_active_opposition_city_states_rule_note` (#400, in-process rule fixture) prepares Santiago de Cuba already at Active Opposition (`-2`) on card 21 at 3840×2160, verifies it stays choosable (`no-effect`), distinguishes `ON COMMIT` from the rule note explaining why no shift occurs (R 1.6.1, 5.1.3), confirms the popover, and checks Directorio's no-shift handoff record without mutating the save. Evidence goes to `local/verification/issue-400/` when run directly.
+
+- `native_fangio_shaded_edits_commits_and_hands_off_to_directorio` (#401) plays *Fangio*'s shaded Event at 3840×2160 from card 20 Construct with Profit (Las Villas closed-only Casino + Havana Syndicate Cash), exercises pointer and keyboard editing/replacing/removing without board mutation, inspects closed-only Casino and holder popovers and the execution panel's combined `ON COMMIT` list, restarts while editing and after the single commit, compares faction-seat views and Directorio's 2nd Eligible handoff panel, and refuses wrong-seat, stale and repeated submissions without mutation. Evidence goes to `local/verification/issue-401/` when run directly.
 
 - `native_ordinary_map_shows_inventory_roundels` (#269) checks for all thirteen map surfaces and drawn count plates in ordinary 3840×2160 play. The test checks two city bounds against the selected 4K frame and measures the quantity-to-plate ratio and text layout bounds. Evidence goes to `local/verification/issue-142/` when run directly.
 
