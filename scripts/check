@@ -72,6 +72,26 @@ if ! command -v rule >/dev/null 2>&1; then
 fi
 rule "${rule_ids[@]}" >/dev/null
 echo "constitution rules: all ${#rule_ids[@]} identifiers in CLAUDE.md resolve"
+# Keep the pinned shared `rule` install command identical across docs, check and CI (#390).
+rule_pin_pattern='cargo install --locked --git https://github\.com/joeloverbeck/principles-for-repos --(rev|tag) [A-Za-z0-9._-]+ --bin rule'
+rule_pin_expected=
+for rule_pin_file in CLAUDE.md README.md scripts/check .github/workflows/check.yml; do
+  mapfile -t rule_pins < <({ grep -oE "$rule_pin_pattern" "$rule_pin_file" || [[ $? == 1 ]]; })
+  wait "$!" || { echo "rule pin: reading $rule_pin_file failed" >&2; exit 1; }
+  if ((${#rule_pins[@]} != 1)); then
+    echo "rule pin: expected 1 pinned 'rule' install command in $rule_pin_file, found ${#rule_pins[@]}" >&2
+    exit 1
+  fi
+  if [[ -z $rule_pin_expected ]]; then
+    rule_pin_expected=${rule_pins[0]}
+  elif [[ ${rule_pins[0]} != "$rule_pin_expected" ]]; then
+    echo "rule pin: $rule_pin_file differs from CLAUDE.md:" >&2
+    echo "  CLAUDE.md: $rule_pin_expected" >&2
+    echo "  $rule_pin_file: ${rule_pins[0]}" >&2
+    exit 1
+  fi
+done
+echo "rule pin: CLAUDE.md, README.md, scripts/check and check.yml agree"
 # Interface sizes follow the window, never the desktop's scale factor (ADR 0002, #50). A
 # type size or length written as a bare number is fixed in logical pixels; write it in
 # reference pixels and multiply it by the layout scale. Zero and scaled expressions pass.
