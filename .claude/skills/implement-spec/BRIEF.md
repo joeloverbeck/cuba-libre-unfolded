@@ -40,7 +40,7 @@ Main checkout: `<absolute path>` (stays on `main`; edit tracked files and switch
 - Your ticket's acceptance criteria bound the work. <What this spec leaves unchanged: rules, layout, art, siblings, the shared pin.>
 - Stop and report with evidence and a recommendation when: <the spec's own stop conditions>; or the ticket and the code disagree in a way that changes what the ticket promises.
 - Before adding a dependency or a general mechanism (text measurement, layout, input, persistence), inspect the four siblings for it as foundation 3, "Before every feature", says. A sibling implementation is a stop.
-- `OPS-4`'s stops apply (`scripts/rule OPS-4`). Note your start time.
+- `OPS-4`'s stops apply (`rule OPS-4`). Note your start time.
 - Zero paid calls. You launch no subagents.
 
 ## Craft editors and siblings

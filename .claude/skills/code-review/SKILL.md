@@ -47,7 +47,7 @@ In this repository the list starts from:
 - `CODING_STANDARDS.md`: the judgement rules, accurate claims above all.
 - `CLAUDE.md`, project section: "Documenting a change", Rust-only code, and what stays out of Git.
 - `GLOSSARY.md` with `docs/agents/domain.md`: glossary terms in code and documents, each concept's `_Avoid_` terms included.
-- The foundations (`docs/foundation/`) and ADRs (`docs/adr/`) the change touches, and the constitution rules the spec cites (`scripts/rule ID…` prints them).
+- The foundations (`docs/foundation/`) and ADRs (`docs/adr/`) the change touches, and the constitution rules the spec cites (`rule ID…` prints them).
 - The agent document that owns the changed area, under `docs/agents/`.
 
 The Standards axis also checks that a committed document states what is decided, and that what still awaits the owner is on the issue or pull request (`GOV-2`), where an answer makes no committed line untrue.

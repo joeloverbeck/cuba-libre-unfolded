@@ -54,8 +54,9 @@ if [[ $documented != "$defined" ]]; then
 fi
 echo "native catalogue: $(wc -l <<<"$defined") tests, all listed once"
 # CLAUDE.md routes work to constitution rules by identifier, and work whose required
-# rule cannot be found is unauthorized. `scripts/rule` prints a rule and fails on an
-# identifier with none; run it over every identifier CLAUDE.md names.
+# rule cannot be found is unauthorized. The shared `rule` reader prints a rule and
+# fails on an identifier with none (or malformed/duplicate headings); run it over
+# every identifier CLAUDE.md names.
 # grep exits 1 on no match, which the empty list below reports; any other failure of
 # the listing is the process substitution's status, which wait reports.
 mapfile -t rule_ids < <({ grep -oE '`[A-Z]+-[0-9]+`' CLAUDE.md || [[ $? == 1 ]]; } | tr -d '`' | sort -u)
@@ -64,7 +65,12 @@ if ((${#rule_ids[@]} == 0)); then
   echo "constitution rules: CLAUDE.md names no rule identifier" >&2
   exit 1
 fi
-scripts/rule "${rule_ids[@]}" >/dev/null
+if ! command -v rule >/dev/null 2>&1; then
+  echo "constitution rules: 'rule' is not on PATH; install it with:" >&2
+  echo "  cargo install --locked --git https://github.com/joeloverbeck/principles-for-repos --rev 63c91dc8b1438f91fa545a5c77065de4561b94fb --bin rule" >&2
+  exit 1
+fi
+rule "${rule_ids[@]}" >/dev/null
 echo "constitution rules: all ${#rule_ids[@]} identifiers in CLAUDE.md resolve"
 # Interface sizes follow the window, never the desktop's scale factor (ADR 0002, #50). A
 # type size or length written as a bare number is fixed in logical pixels; write it in

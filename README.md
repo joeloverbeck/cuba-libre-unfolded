@@ -39,7 +39,7 @@ To have a Claude Code or Codex session play a faction, run `cargo build --locked
 scripts/check
 ```
 
-It prints the checked revision and whether the working tree differs from it, then stops at the first failing check. CI runs the same command on every pull request, and `main` requires it to pass. A single focused command is only partial evidence. A commit hook runs the format check and the Markdown line-length check before each commit; enable it once per clone with `git config core.hooksPath .githooks`.
+It prints the checked revision and whether the working tree differs from it, then stops at the first failing check. It checks the constitution rule identifiers named in `CLAUDE.md` with the shared `rule` reader, installed once per machine with `cargo install --locked --git https://github.com/joeloverbeck/principles-for-repos --rev 63c91dc8b1438f91fa545a5c77065de4561b94fb --bin rule`. CI runs the same command on every pull request, and `main` requires it to pass. A single focused command is only partial evidence. A commit hook runs the format check and the Markdown line-length check before each commit; enable it once per clone with `git config core.hooksPath .githooks`.
 
 Core tests need no private inputs or GPU. The ignored native regressions need the card directory and a working renderer. `scripts/native` runs the default selection, with up to four app tests at once, and checks that each requested name filter selects a regression. [parallel-work.md](docs/agents/parallel-work.md#builds) describes the memory scope and build lock it runs in. See the [native regression catalogue](docs/agents/native-tests.md) for focused and opt-in runs.
 
