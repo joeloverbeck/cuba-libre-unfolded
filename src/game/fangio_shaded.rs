@@ -278,8 +278,8 @@ impl Game {
             return None;
         }
         Some(match (has_holder, has_cash) {
-            (false, _) => "No closed Casino or holder",
-            (true, false) => "No closed Casino; no Cash",
+            (false, _) => "No closed Casino and no Guerrilla or cube",
+            (true, false) => "No closed Casino; no Cash Available (R 4.5.2)",
             (true, true) => unreachable!("checked above"),
         })
     }
@@ -776,8 +776,12 @@ impl Game {
         if !has_any_casino(space) {
             return "No Casino here (Card 21)".into();
         }
-        if let Some(reason) = self.fangio_shaded_space_refusal(space) {
-            return reason.into();
+        if self.fangio_shaded_space_refusal(space).is_some() {
+            return if !can_place_cash_on_board(space) {
+                "No closed Casino or piece".into()
+            } else {
+                "No closed Casino; no Cash".into()
+            };
         }
         match (
             can_open_casino(space),
@@ -936,8 +940,8 @@ mod tests {
         assert_eq!(
             refused,
             [
-                ("pinar-del-rio", "No closed Casino or holder"),
-                ("la-habana", "No closed Casino or holder"),
+                ("pinar-del-rio", "No closed Casino and no Guerrilla or cube"),
+                ("la-habana", "No closed Casino and no Guerrilla or cube"),
             ]
         );
 
