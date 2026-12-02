@@ -44,7 +44,7 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
 
 ### Detached local checks
 
-Start a long check from its clean candidate checkout with `scripts/detached`, which runs `scripts/heavy` with its arguments as a user service and prints the service and evidence directory. The service survives the launching shell while the user systemd manager stays active. It uses the existing heavy lock and memory scope. Keep that checkout fixed until the check ends: the pre-commit hook refuses a commit there while the service is active, and a run whose revision or files change anyway ends with exit 2. Pass any Cargo or Rustup environment overrides from the work brief with `--setenv=NAME=VALUE` before the command.
+Start a long check from its clean candidate checkout with `scripts/detached`, which runs `scripts/heavy` with its arguments as a user service and prints the service and evidence directory. The service survives the launching shell while the user systemd manager stays active. It uses the existing heavy lock and memory scope. Keep that checkout fixed until the check ends: the pre-commit hook refuses a commit there while the service is active, and a run whose revision or files change anyway ends with exit 2. To abandon a run, use `scripts/heavy --stop` from its checkout, and the run records exit 143. `systemctl --user stop` ends only the launching shell: the command keeps running in its heavy scope, and after 90 s systemd kills the shell before it records an exit. Pass any Cargo or Rustup environment overrides from the work brief with `--setenv=NAME=VALUE` before the command.
 
 ```bash
 scripts/detached scripts/check

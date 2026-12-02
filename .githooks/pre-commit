@@ -18,7 +18,11 @@ if [[ ${CUBA_COMMIT_DURING_RUN:-} != 1 ]] && command -v systemctl > /dev/null; t
     run=${run%.service}
     if [[ -f $run/start ]] && grep -qxF -- "checkout: $checkout" "$run/start"; then
       echo "pre-commit: $unit is running on this checkout's revision, and a commit would void it." >&2
-      echo "Wait for it (scripts/detached --wait $run), stop it (systemctl --user stop $unit), or commit with CUBA_COMMIT_DURING_RUN=1." >&2
+      case $unit in
+        cuba-check.*) stop="scripts/heavy --stop" ;;
+        *) stop="systemctl --user stop $unit" ;;
+      esac
+      echo "Wait for it (scripts/detached --wait $run), stop it ($stop), or commit with CUBA_COMMIT_DURING_RUN=1." >&2
       exit 1
     fi
   done < <(systemctl --user list-units --type=service --state=active --plain --no-legend cuba-check.* cuba-ci-* 2> /dev/null || true)
