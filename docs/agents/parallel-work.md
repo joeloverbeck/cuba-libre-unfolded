@@ -27,7 +27,7 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
   scripts/heavy scripts/check
   ```
 
-  It opens a `systemd-run` memory scope, takes `<main checkout>/local/heavy.lock`, and sets the worktree's private target. Stderr names the checkout when it starts waiting and reports elapsed wait time on every acquisition. Run one command per call and release the lock before editing or thinking.
+  It opens a `systemd-run` memory scope, takes `<main checkout>/local/heavy.lock`, and sets the worktree's private target. In Claude Code, the project hook `.claude/hooks/heavy-cargo.sh` refuses a Cargo build, check, test or run that does not go through it. Stderr names the checkout when it starts waiting and reports elapsed wait time on every acquisition. Run one command per call and release the lock before editing or thinking.
 - **Manifest changes.** After adding or changing a dependency in `Cargo.toml`, run `cargo update -w --offline` in the worktree before the next heavy command. It records the manifest's change and any new crates in `Cargo.lock` without upgrading other packages. `--offline` needs the new crates in Cargo's cache already; drop it otherwise. When `scripts/heavy` finds the target unstamped or stamped for another checkout, it runs `cargo clean --locked`, which refuses while the lockfile is out of date (#369).
 - **Native suite.** `CUBA_TEST_CARDS=… scripts/heavy scripts/native` runs four apps at once. Before the full suite, use `df -h` on the volumes that hold the Cargo target and native evidence. Allow for build growth and captures, and use **Disk** above to reclaim inactive targets within the recorded cleanup scope if space is tight. Build first because a foreground command counts lock wait and compilation toward its 10-minute cap.
   For a complete run use the [detached shard launcher](#detached-native-shards). To retry an interrupted shard, retain its log and run `scripts/heavy scripts/native --test-threads=1 --shard K/3` in a fresh session with the same inputs.
@@ -120,7 +120,7 @@ git_common=$(git rev-parse --path-format=absolute --git-common-dir) &&
 scripts/native-shards
 ```
 
-On the owner's RTX 2080 Ti with Vulkan, a delivery's complete gate selects two app workers (#317). Use one worker for serial diagnosis and fallback, and on any other host. Both modes run the shards in sequence and the library harness serially in shard 1.
+On the owner's RTX 2080 Ti with Vulkan, a delivery's complete gate selects two app workers (#317), except a harness change's, which runs with one ([Tickets and deliveries](native-tests.md#tickets-and-deliveries)). Use one worker for serial diagnosis and fallback, and on any other host. Both modes run the shards in sequence and the library harness serially in shard 1.
 
 ```bash
 scripts/native-shards --test-threads=2
