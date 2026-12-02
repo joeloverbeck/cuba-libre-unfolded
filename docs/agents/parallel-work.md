@@ -6,7 +6,7 @@ Several agents can share this machine at once: implementers in their own worktre
 
 The main checkout stays on `main`. Commit, switch branches and edit tracked files only in a worktree under `local/worktrees/<branch>`.
 
-For a claim about a commit, read the file at that revision with `git show <sha>:<path>` (for example, `git show bbc49c1:README.md`). For a claim about working files, set the command’s working directory to the assigned worktree, including for reads before or after a check.
+For a claim about a commit, read the file at that revision with `git show <sha>:<path>` (for example, `git show bbc49c1:README.md`). For a claim about working files, set the command’s working directory to the assigned worktree, including for reads before or after a check. Enter a worktree with a relative `cd local/worktrees/<branch> && scripts/heavy ...` prefix rather than an absolute checkout path so prefix-matched command approvals do not pause unattended runs.
 
 After the production merge, pull `main` from the main checkout. Apply the "Disk" checks before cleanup. Use `git worktree remove local/worktrees/<branch>` for a worktree in scope. Use `git branch -d <branch>` for a local branch in scope after removing its worktree. A shell still inside the removed worktree loses its working directory and refuses the next command.
 

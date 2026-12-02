@@ -833,10 +833,15 @@ impl Native {
     /// can have changed: a settle's, an advance's or a capture's, whose full reply
     /// carries the table drawn (#367). Any other request can change the table.
     fn received(&mut self, op: &str, success: bool, reply: Value) -> Value {
-        self.settled = (matches!(op, "settle" | "advance" | "capture")
+        if matches!(op, "settle" | "advance" | "capture")
             && success
-            && reply["table"]["settled"] == true)
-            .then(|| reply.clone());
+            && reply["table"]["settled"] == true
+        {
+            assert_status_reason_fits(&reply);
+            self.settled = Some(reply.clone());
+        } else {
+            self.settled = None;
+        }
         reply
     }
     /// The table now, without repeating a request (#314): the last reply when it is a
@@ -905,11 +910,7 @@ impl Native {
             json!({"op":"point","revision":revision,"component":component}),
             true,
         );
-        let reply = self.request(json!({"op":"settle"}), true);
-        if component.starts_with("space:") {
-            assert_status_reason_fits(&reply);
-        }
-        reply
+        self.request(json!({"op":"settle"}), true)
     }
     /// Activates `component` at `revision` and returns the reply of the settle that
     /// follows, which carries the whole table (#314).

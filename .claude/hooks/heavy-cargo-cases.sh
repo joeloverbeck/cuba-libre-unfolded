@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The cases of .claude/hooks/heavy-cargo.sh (#388), run by scripts/check. Each runs
+# The cases of .claude/hooks/heavy-cargo.sh (#388) and its Antigravity adapter
+# .agents/hooks/heavy-cargo.sh, run by scripts/check. Each runs
 # under mawk, Ubuntu's awk, which is required, and under gawk and busybox awk when
 # they are installed.
 # Usage: .claude/hooks/heavy-cargo-cases.sh
@@ -54,7 +55,7 @@ agy_deny() {
   out=$(jq -cn --arg c "$2" '{toolCall: {name: "run_command", args: {CommandLine: $c}}}' | "$agy_hook")
   rc=$?
   if ((rc == 0)) && jq -e --arg sub "cargo $1" '
-    (keys | sort == ["decision", "reason"]) and
+    (keys == ["decision", "reason"]) and
     .decision == "deny" and
     (.reason | contains("Refused: \($sub).") and
       contains("scripts/heavy cargo test --locked --test integration seat_brief::") and

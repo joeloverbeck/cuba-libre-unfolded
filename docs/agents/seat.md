@@ -25,7 +25,6 @@ run=$(mktemp -d local/verification/seat.XXXXXX) &&
 socket="$run/seat.sock" &&
 printf 'Launch logs in %s\n' "$run" &&
 scripts/heavy scripts/package-review-binaries "$run/bin" >"$run/build.log" 2>&1 &&
-trap '[[ -S $socket ]] && "$run/bin/cuba-tools" seat --brief "$socket" '\''{"op":"quit"}'\'' >/dev/null 2>&1 || true' EXIT &&
 "$run/bin/cuba-libre" \
   --cards "${XDG_DATA_HOME:-$HOME/.local/share}/cuba-libre-unfolded/cards" --save "$run/task.json" \
   --agent-seat --socket "$socket" \
@@ -49,7 +48,7 @@ Once the launcher reports `ready`, connect to the seat.
 - **Launch.** The launch command returns with status 0 when it admits the seat. The seat keeps serving in the background. The full `ready` response is in `launch.jsonl`.
 - **Logs.** The run directory keeps `build.log`, `launch.stderr`, and `seat.sock.log` for diagnosing a failed build or launch.
 - **Connections.** Each `cuba-tools seat` invocation is its own connection, and closing it does not end the session.
-- **Session end.** The session ends at `quit`, at the table's own exit, or after 30 minutes without a request; then the socket is removed.
+- **Session end.** The session ends at `quit`, at the table's own exit, or after 30 minutes without a request; then the socket is removed. In a single shell script that both launches and drives a seat, register `trap '[ -S "$socket" ] && "$run/bin/cuba-tools" seat --brief "$socket" '\''{"op":"quit"}'\'' >/dev/null 2>&1 || true' EXIT` after launch so early failures do not orphan the seat; do not place an `EXIT` trap in a standalone launch command whose shell exits before the seat commands run.
 - **Second launch.** A launch on a socket where a seat still answers is refused and leaves that seat untouched: send it `quit` or choose another path.
 - **Memory.** A seat launched directly is in no managed scope. The native suite runs four apps at once in that scope ([parallel-work.md](parallel-work.md#builds), "Native suite").
 - **Size.** Add `--seat-size 1920x1080` or `--seat-size 2520x1080` to exercise wider surfaces through the same renderer. The default is 1920×1280, and sizes run from 640×480 to 4096×2160. `--seat-size 3840x2160` is [the owner's display](#the-owners-display).
@@ -398,13 +397,13 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 |---|---|
 | `observation.revision` | Monotonic decision count for the match; prefixes every choice id. |
 | `observation.owner` | Faction for the current decision context. |
-| `observation.action` | Action choice state (`Open`, `Pass`, `Terror`, etc.). |
+| `observation.action` | 26July's card 17 action choice (`Open`, `Pass` or `Terror`); resets to `Open` on card 19+. |
 | `observation.executing` | Faction currently executing an Operation or Event, or null. |
-| `observation.event_executor` | Faction that owns the open Event while another faction directs a granted Operation (omitted when null). |
+| `observation.event_executor` | Faction owning the current card's Event (cards 17–21) while open or resolved on that card (omitted when null). |
 | `observation.eligibility` | Sequence of Play eligibility state, recorded boxes and `next_card` / `event_restriction`. |
-| `observation.event` | Card 17 Event progress while active (omitted when null). |
-| `observation.manifesto` | Card 19 Manifesto declines and placements while active (omitted when null). |
-| `observation.paid_rally` | Card 19 Directorio paid Rally state while active (omitted when null). |
+| `observation.event` | Card 17 Event progress while open or resolved through card 18 (omitted when null). |
+| `observation.manifesto` | Card 19 Manifesto declines and placements while open or resolved on card 19 (omitted when null). |
+| `observation.paid_rally` | Card 19 Directorio paid Rally state while open or resolved on card 19 (omitted when null). |
 | `observation.the_twelve` | Card 20 shaded *The Twelve* tied targets, quotas and committed return (omitted when null). |
 | `observation.fangio_shaded` | Card 21 shaded *Fangio* selections, `max_effects`, `obsolete`, `reach`, `refused` and `record` (omitted when null). |
 | `observation.fangio` | Card 21 unshaded *Fangio* qualifying `cities` while open and committed `shift` once resolved (omitted when null). |
@@ -416,7 +415,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.standings` | Victory standing score and margin for each faction. |
 | `observation.current_card` | Number of the current face-up Event card. |
 | `observation.preview_card` | Number of the face-up preview card on top of the draw deck. |
-| `observation.played_cards` | Card numbers in the played pile. |
+| `observation.played_cards` | Card numbers beneath the current card (excludes `current_card`; `observation.played_pile` includes it). |
 | `observation.draw_count` | Number of cards remaining in the draw deck (including preview). |
 | `observation.cards` | Current and preview card printed facts, Event status and card-tag words. |
 | `observation.piles` | Played pile count, draw deck count and Propaganda cards played. |
@@ -430,15 +429,15 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.marker_supply` | Marker supply counts (`available`, `terror_on_map`, `sabotage_on_map`). |
 | `observation.capabilities` | Active lasting Capability names. |
 | `observation.momentum` | Active Momentum names. |
-| `observation.finished` | Whether the first action on card 17 has been recorded. |
-| `observation.choices` | Offered choices (`id`, `owner`, `supported`, `explanation`, `preview`, `rule_notes`, `site`). |
+| `observation.finished` | Whether 26July's first action on card 17 has been recorded (resets to false on card 19+). |
+| `observation.choices` | Offered choices (`id`, `owner`, `label`, `supported`, `accompanies`, `explanation`, `preview`, `rule_notes`, `remedies`, `site`). |
 | `observation.next` | Next faction to act, its role and options after a recorded action, or null. |
-| `observation.operation` | Name of the active Operation or empty string outside one. |
+| `observation.operation` | Non-empty phase or status sentence describing the current decision or completed card state. |
 | `observation.assault_paid` | Paid Assault spaces and removals on the current card. |
 | `observation.construct_paid` | Paid Construct spaces and Casino plans on the current card. |
 | `observation.construct_box` | Sequence of Play box Construct's Finish records while Construct is open (omitted when null). |
 | `observation.construct_funding` | Unfunded Limited Construct conditional replies and shortfall (omitted when null). |
-| `observation.special_activity` | Name of the active or committed Special Activity, or null. |
+| `observation.special_activity` | Name of the committed Special Activity (`"Kidnap"` or `"Profit"`), or null before commit. |
 | `observation.owed_terror` | Space where Terror is owed after an early Kidnap, or null. |
 | `observation.transfer` | Active Resource transfer modal or pending request, or null. |
 | `observation.transfer_terms` | Legal Resource transfer directions and limits for the current state. |

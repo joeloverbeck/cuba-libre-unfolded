@@ -61,7 +61,7 @@ pub(super) fn hover(app: &mut Native, space: &str, state: &str, reason: Option<&
     assert_status_geometry(&status);
     let tag = rect_of(&status["bounds"]);
     if reason.is_some() {
-        assert_status_reason_fits(&view);
+        // `Native::received` already checked single-line `reason_bounds` fit on settle.
         let row = rect_of(&status["reason_bounds"]);
         // The row is the tag's last, and the tag still keeps off every area.
         assert!((row[3] - tag[3]).abs() <= 1., "{space}: {row:?} {tag:?}");
