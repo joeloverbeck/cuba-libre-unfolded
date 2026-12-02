@@ -20,6 +20,12 @@ The verdict classifies the files the suite inputs hash. The exclusions of the `a
 
 If the native suite comes to read an excluded file, add it to the suite inputs. A change that adds or alters an include in game or harness code is itself native-changing. This rule replaces the direct check that the owner's ruling 2 on #384 kept: the owner asked for an investigation and activated its result, [#392](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/392), on 2026-12-02.
 
+**Whether the native suite reads a file.** A classification, ruling question or brief that rests on whether the app or the native harness reads a file cites a probe of three steps, each with its command and result. In #384 a ruling recommended without one was reversed by #392.
+
+1. Find what includes or opens the file (`git grep -n -F -- 'FILE' src tests`), and follow its callers to an entry point: the app, a `cuba-player` or `cuba-tools` subcommand, or a test.
+2. Search the harness for that entry point: `git grep -n -F -- 'ENTRY' tests/native.rs tests/native`.
+3. Search the built binaries for a phrase of the file: `grep -c -F -- 'PHRASE' TARGET/debug/cuba-libre TARGET/debug/deps/native-HASH`, with `TARGET` the worktree's Cargo target and `native-HASH` the native test binary. The linker drops code nothing calls, so a count of 0 shows the build never reaches the text; a match shows only that it is linked.
+
 Code that only an exact `#[cfg(test)]` compiles, the library's native regressions included, is not native-changing, nor is the integration-test crate. `cuba-tools` counts as game code, since the harness runs its `seat` and `seat-wait` commands, except its `native_changes` module, which only the `native-changes` command uses ([the owner's ruling of 2026-12-02](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/384#issuecomment-7335988693)). `cfg(any(test, …))` counts as game code. The library counts whole, whether or not the app calls an item. The `verdict` module of `native-changes` documents each rule.
 
 A harness change delivered to main on its own runs its complete suite with one app worker ([Evidence for exact review](#evidence-for-exact-review)). Exact review may start once `scripts/heavy scripts/check` and the changed regressions run alone have passed, while that run continues. The merge waits for that run and the review. A passing one-worker run on the reviewed head is the delivery's complete hardware suite ([the owner's ruling of 2026-12-02](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/378#issuecomment-7333522194)).
