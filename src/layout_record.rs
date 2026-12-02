@@ -26,27 +26,36 @@ pub const MIN_FIGCRAFT_VERSION: (u32, u32, u32) = (0, 18, 1);
 /// and returns the trimmed version string for reporting.
 pub fn check_version(output: &str) -> Result<String> {
     let trimmed = output.trim();
-    let Some(rest) = trimmed.strip_prefix("figcraft-cli ") else {
-        bail!(
-            "this check requires figcraft-cli >= {}.{}.{}, but figcraft-cli reports '{trimmed}'",
-            MIN_FIGCRAFT_VERSION.0,
-            MIN_FIGCRAFT_VERSION.1,
-            MIN_FIGCRAFT_VERSION.2,
-        );
-    };
-    let core = rest.split(['-', '+', ' ']).next().unwrap_or("");
-    let mut parts = core.split('.');
-    let parsed = (|| -> Option<(u32, u32, u32)> {
+    let parsed = (|| -> Option<((u32, u32, u32), bool)> {
+        let rest = trimmed.strip_prefix("figcraft-cli ")?;
+        if rest.is_empty() || rest.chars().any(char::is_whitespace) {
+            return None;
+        }
+        let without_build = match rest.split_once('+') {
+            Some((before, build)) if !build.is_empty() && !build.contains('+') => before,
+            Some(_) => return None,
+            None => rest,
+        };
+        let (core, has_prerelease) = match without_build.split_once('-') {
+            Some((core, pre)) if !pre.is_empty() => (core, true),
+            Some(_) => return None,
+            None => (without_build, false),
+        };
+        let mut parts = core.split('.');
         let major = parts.next()?.parse().ok()?;
         let minor = parts.next()?.parse().ok()?;
         let patch = parts.next()?.parse().ok()?;
         if parts.next().is_some() {
             return None;
         }
-        Some((major, minor, patch))
+        Some(((major, minor, patch), has_prerelease))
     })();
     match parsed {
-        Some(v) if v >= MIN_FIGCRAFT_VERSION => Ok(trimmed.to_owned()),
+        Some((v, has_prerelease))
+            if v > MIN_FIGCRAFT_VERSION || (v == MIN_FIGCRAFT_VERSION && !has_prerelease) =>
+        {
+            Ok(trimmed.to_owned())
+        }
         _ => bail!(
             "this check requires figcraft-cli >= {}.{}.{}, but figcraft-cli reports '{trimmed}'",
             MIN_FIGCRAFT_VERSION.0,
@@ -345,7 +354,8 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// Refuses a missing design or a FigCraft version below [`MIN_FIGCRAFT_VERSION`].
+    /// Refuses a missing design, a nonzero `figcraft-cli --version` exit,
+    /// malformed version output, or a version below [`MIN_FIGCRAFT_VERSION`].
     pub fn new(source: &Path) -> Result<Cli> {
         let source = source
             .canonicalize()
@@ -395,7 +405,8 @@ impl FigCraft for Cli {
             .context("cannot run figcraft-cli")?;
         if !output.status.success() {
             bail!(
-                "figcraft-cli failed on {}: {}",
+                "{} failed on {}: {}",
+                self.version,
                 self.source.display(),
                 String::from_utf8_lossy(&output.stderr).trim()
             );
@@ -403,16 +414,19 @@ impl FigCraft for Cli {
         let results: Vec<Value> = String::from_utf8(output.stdout)?
             .lines()
             .map(|line| {
-                let step: Value = serde_json::from_str(line)?;
+                let step: Value = serde_json::from_str(line).with_context(|| {
+                    format!("{} returned non-JSON step output: {line}", self.version)
+                })?;
                 if step["ok"] != true {
-                    bail!("figcraft-cli step failed: {line}");
+                    bail!("{} step failed: {line}", self.version);
                 }
                 Ok(step["result"].clone())
             })
             .collect::<Result<_>>()?;
         if results.len() != steps.len() {
             bail!(
-                "figcraft-cli answered {} of {} steps",
+                "{} answered {} of {} steps",
+                self.version,
                 results.len(),
                 steps.len()
             );

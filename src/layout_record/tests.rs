@@ -185,6 +185,10 @@ fn check_version_accepts_floor_and_newer_releases() {
         "figcraft-cli 1.0.0"
     );
     assert_eq!(
+        check_version("figcraft-cli 0.18.1+abc123").unwrap(),
+        "figcraft-cli 0.18.1+abc123"
+    );
+    assert_eq!(
         check_version("figcraft-cli 0.19.0-dev+abc123").unwrap(),
         "figcraft-cli 0.19.0-dev+abc123"
     );
@@ -195,6 +199,11 @@ fn check_version_refuses_older_or_malformed_strings() {
     for bad in [
         "figcraft-cli 0.18.0",
         "figcraft-cli 0.17.9",
+        "figcraft-cli 0.18.1-alpha",
+        "figcraft-cli 0.18.1-",
+        "figcraft-cli 0.18.1+",
+        "figcraft-cli 0.18.1+a+b",
+        "figcraft-cli 0.18.1 junk",
         "figcraft-cli 0.18",
         "figcraft-cli 0.18.1.0",
         "other-cli 0.19.0",
