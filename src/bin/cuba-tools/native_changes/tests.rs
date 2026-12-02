@@ -512,6 +512,8 @@ fn real_git_sources_report_deleted_paths_without_reading_any_path() {
     file("art/deleted.png", png);
     file("art/untracked.txt", b"kept on disk");
     file("art/data", b"a file before");
+    std::fs::create_dir(root.join("art/nested")).unwrap();
+    file("art/nested/old.txt", b"inside a directory before");
     symlink("missing-a", root.join("art/link")).unwrap();
     git(root, &["init", "-q"]);
     git(root, &["add", "-A"]);
@@ -525,12 +527,16 @@ fn real_git_sources_report_deleted_paths_without_reading_any_path() {
     std::fs::remove_file(root.join("art/data")).unwrap();
     std::fs::create_dir(root.join("art/data")).unwrap();
     file("art/data/inner.txt", b"a directory now");
+    // Its parent directory is a file now.
+    std::fs::remove_dir_all(root.join("art/nested")).unwrap();
+    file("art/nested", b"a file now");
 
     let changed: Vec<String> = [
         "art/changed.png",
         "art/data",
         "art/deleted.png",
         "art/link",
+        "art/nested/old.txt",
         "art/untracked.txt",
     ]
     .map(String::from)
@@ -547,11 +553,11 @@ fn real_git_sources_report_deleted_paths_without_reading_any_path() {
         .collect();
     assert_eq!(
         deleted,
-        ["art/data", "art/deleted.png"],
+        ["art/data", "art/deleted.png", "art/nested/old.txt"],
         "{:?}",
         report.uncertain
     );
-    assert_eq!(report.uncertain.len(), 2, "{:?}", report.uncertain);
+    assert_eq!(report.uncertain.len(), 3, "{:?}", report.uncertain);
     assert_eq!(report.other, changed);
     assert!(report.run.is_empty());
 }

@@ -9,10 +9,10 @@
 //! removed module declaration and any other change outside named items are always reported as
 //! what this cannot tell, and so is a changed item no regression names. A deleted file is not
 //! compared: each one is reported as what this cannot tell, a module file moved under an
-//! unchanged declaration (`x.rs` to `x/mod.rs`) included. It is also listed with the changed game
-//! code, since the native test sources are the files that exist now. Whether a path was deleted
-//! is decided without reading it. Changes to game code are reported as paths and reach no
-//! regression here.
+//! unchanged declaration (`x.rs` to `x/mod.rs`) included. It is also listed with the changed
+//! paths outside the native test sources, since those sources are the files that exist now.
+//! Whether a path was deleted is decided without reading it. Changes to game code are reported
+//! as paths and reach no regression here.
 //!
 //! The native test sources are the app's test crate (`tests/native.rs` and every module it
 //! declares, `cfg`-gated ones included) and, in the library, each `#[cfg(test)]` module on the
@@ -35,8 +35,8 @@ pub trait Sources {
     fn current(&self, path: &str) -> Result<Option<String>>;
     /// The file's text at the base revision, or `None` when it did not exist there.
     fn base(&self, path: &str) -> Result<Option<String>>;
-    /// Whether a file or symlink is at the path now. A changed path can be an image or a font,
-    /// so this never reads the file.
+    /// Whether anything but a directory is at the path now: for a tracked path, a file or a
+    /// symlink. A changed path can be an image or a font, so this never reads the file.
     fn present(&self, path: &str) -> Result<bool>;
 }
 
