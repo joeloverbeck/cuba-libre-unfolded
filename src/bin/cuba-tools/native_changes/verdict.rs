@@ -4,8 +4,10 @@
 //!
 //! The changed paths come from `scripts/native`, which passes only the suite's inputs: the
 //! paths its fingerprint excludes (Markdown, `docs`, `.claude`, `.github`, `scripts/check` and
-//! the others it names) are what the app and harness never build or read, so they never reach
-//! this. Each path that does is classified:
+//! the others it names) are taken as what the app and harness never build or read, so they
+//! never reach this. Game code does include one such file, `docs/player-instructions.md`, so a
+//! file game code includes is also checked when it is not among the changed paths. Each path
+//! that does arrive is classified:
 //!
 //! - in the module tree of `tests/native.rs` (the harness): native-changing;
 //! - in the module tree of the library or of an app binary (`cuba-libre`, and `cuba-player`,
@@ -254,6 +256,15 @@ pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict>
                 "{path}: neither a module of a crate this tool knows nor a file game code \
                  includes by a literal path"
             )),
+        }
+    }
+    // The suite inputs leave out some files game code includes, such as a document under
+    // `docs`, so those never arrive as changed paths: ask whether each differs.
+    for (path, by) in &trees.included {
+        if !changed.contains(path.as_str()) && sources.differs(path)? {
+            verdict.native.push(format!(
+                "{path}: included by game code in {by}, though the suite inputs leave it out"
+            ));
         }
     }
     Ok(verdict)

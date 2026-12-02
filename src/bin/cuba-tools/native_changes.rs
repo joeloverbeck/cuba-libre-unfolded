@@ -43,6 +43,9 @@ pub trait Sources {
     /// Whether anything but a directory is at the path now: for a tracked path, a file or a
     /// symlink. A changed path can be an image or a font, so this never reads the file.
     fn present(&self, path: &str) -> Result<bool>;
+    /// Whether the file differs from the base. An included file can be a font, so this never
+    /// reads it as text.
+    fn differs(&self, path: &str) -> Result<bool>;
 }
 
 /// The test binary a regression runs in.
@@ -994,6 +997,32 @@ impl Sources for Git<'_> {
                 Ok(false)
             }
             Err(e) => Err(e).with_context(|| format!("checking whether {path} exists")),
+        }
+    }
+
+    fn differs(&self, path: &str) -> Result<bool> {
+        let git = || {
+            let mut command = std::process::Command::new("git");
+            command.arg("-C").arg(self.root);
+            command
+        };
+        let object = format!("{}:{path}", self.revision);
+        let tracked = git()
+            .args(["cat-file", "-e", &object])
+            .status()
+            .context("running git cat-file")?;
+        if !tracked.success() {
+            // `git diff` does not see a file the base lacks, such as an untracked one.
+            return self.present(path);
+        }
+        let status = git()
+            .args(["diff", "--quiet", "--no-renames", self.revision, "--", path])
+            .status()
+            .context("running git diff")?;
+        match status.code() {
+            Some(0) => Ok(false),
+            Some(1) => Ok(true),
+            _ => bail!("git diff {} -- {path} failed", self.revision),
         }
     }
 }

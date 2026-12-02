@@ -36,6 +36,9 @@ impl Sources for Memory {
     fn present(&self, path: &str) -> Result<bool> {
         Ok(self.current.contains_key(path))
     }
+    fn differs(&self, path: &str) -> Result<bool> {
+        Ok(self.current.get(path) != self.base.get(path))
+    }
 }
 
 const HARNESS: &str = r#"
@@ -887,5 +890,26 @@ fn a_file_that_is_test_code_in_one_crate_and_game_code_in_another_is_game_code()
     assert_eq!(
         native,
         ["changed `both` in module `shared` (src/shared.rs)"]
+    );
+}
+
+#[test]
+fn an_included_file_outside_the_suite_inputs_is_native_changing() {
+    // `scripts/native` passes only suite inputs, which leave out `docs`, yet library code
+    // includes `docs/player-instructions.md`.
+    let table = format!("{TABLE}\n    pub const GUIDE: &str = include_str!(\"../docs/guide.md\");");
+    let sources = crates()
+        .both("src/table.rs", &table)
+        .now("docs/guide.md", "new words")
+        .was("docs/guide.md", "old words")
+        .both("docs/other.md", "unchanged");
+    let (kind, native, _) = verdict(&sources, &[]);
+    assert_eq!(kind, Kind::NativeChanging);
+    assert_eq!(
+        native,
+        [
+            "docs/guide.md: included by game code in src/table.rs, though the suite inputs leave \
+          it out"
+        ]
     );
 }
