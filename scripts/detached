@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Run a long command as a user service that outlives the launching shell, and wait for it.
+# docs/agents/parallel-work.md ("Detached local checks") and docs/agents/issue-tracker.md
+# ("Draft PR during final verification") say when to use each form.
+#
+#   scripts/detached [--setenv=NAME=VALUE]... COMMAND [ARG]...
+#       runs `scripts/heavy COMMAND ARG...` from this clean checkout; the run ends with
+#       exit 2 if the checkout's revision or files differ before or after the command
+#   scripts/detached --ci PR
+#       runs `scripts/wait-ci PR` for this checkout's head
+#   scripts/detached --wait RUN
+#       waits for RUN's service to end, prints its result and exits with its status
+#
+# Each run gets a directory RUN under <main checkout>/local/verification (`check.*` or
+# `ci-PR.*`) holding `start` (revision, checkout, start time), `run.log` and, once the
+# command ends, `exit`. Its service is `cuba-<RUN's name>.service`. While a check is active,
+# the pre-commit hook refuses commits in its checkout, since a new commit voids the check.
+set -euo pipefail
+
+die() {
+  echo "detached: $*" >&2
+  exit 1
+}
+
+# Inside the service: record the command's status in `exit`. A shell that systemd kills, 90 s
+# into a `systemctl --user stop` while the command still runs, records none.
+in_service() {
+  local guard=$1
+  run=$2 revision=$3
+  shift 3
+  finish() {
+    local status=$?
+    printf '%s\n' "$status" > "$run/exit.tmp"
+    mv -- "$run/exit.tmp" "$run/exit"
+  }
+  candidate() {
+    if [[ $(git rev-parse --verify HEAD) != "$revision" || -n $(git status --porcelain) ]]; then
+      echo "local checks: checkout changed or has uncommitted files" >&2
+      exit 2
+    fi
+  }
+  trap finish EXIT
+  trap 'exit 143' TERM
+  if [[ $guard == guarded ]]; then
+    candidate
+    "$@"
+    candidate
+  else
+    "$@"
+  fi
+}
+
+wait_for() {
+  local run=${1%/}
+  [[ -f $run/start ]] || die "$run has no start file; pass the evidence directory printed at launch"
+  local service=cuba-${run##*/}.service
+  while systemctl --user is-active --quiet "$service"; do sleep 15; done
+  if [[ ! -f $run/exit ]]; then
+    die "$service ended without recording an exit; read 'journalctl --user -u $service' and treat the run as unverified"
+  fi
+  local status
+  status=$(<"$run/exit")
+  echo "exit: $status"
+  grep -m2 -E '^(revision|working tree):' "$run/run.log" || true
+  tail -n 3 -- "$run/run.log"
+  exit "$status"
+}
+
+case ${1:-} in
+  --in-service)
+    shift
+    in_service "$@"
+    exit
+    ;;
+  --wait)
+    [[ $# == 2 ]] || die "usage: scripts/detached --wait RUN"
+    wait_for "$2"
+    ;;
+  '' | -h | --help)
+    sed -n '2,17p' -- "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+esac
+
+setenv=()
+while [[ ${1:-} == --setenv=* ]]; do
+  setenv+=("$1")
+  shift
+done
+[[ $# -ge 1 ]] || die "name the command to run, such as scripts/check"
+checkout=$(git rev-parse --show-toplevel)
+main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+revision=$(git rev-parse --verify HEAD)
+mkdir -p -- "$main/local/verification"
+
+if [[ $1 == --ci ]]; then
+  [[ $# == 2 && ${#setenv[@]} == 0 ]] || die "usage: scripts/detached --ci PR"
+  pr=$2
+  run=$(mktemp -d -- "$main/local/verification/ci-$pr.XXXXXX")
+  command=(unguarded "$run" "$revision" "$checkout/scripts/wait-ci" "$pr")
+else
+  [[ -z $(git status --porcelain) ]] || die "the checkout has uncommitted files; commit them before a detached run"
+  run=$(mktemp -d -- "$main/local/verification/check.XXXXXX")
+  command=(guarded "$run" "$revision" scripts/heavy "$@")
+fi
+{
+  printf 'revision: %s\ncheckout: %s\nstarted: %s\n' "$revision" "$checkout" "$(date -Iseconds)"
+  awk '/^(MemAvailable|SwapFree):/ { print }' /proc/meminfo
+  cat /proc/pressure/memory
+} > "$run/start"
+unit=cuba-${run##*/}
+systemd-run --user --collect --quiet --property=Type=exec --expand-environment=no \
+  --unit="$unit" --working-directory="$checkout" --setenv="PATH=$PATH" "${setenv[@]}" \
+  --property="StandardOutput=append:$run/run.log" --property=StandardError=inherit \
+  "$checkout/scripts/detached" --in-service "${command[@]}"
+printf 'Service %s.service\nEvidence %s\n' "$unit" "$run"

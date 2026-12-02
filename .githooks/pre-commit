@@ -2,10 +2,28 @@
 # Refuses a commit while the working tree's Rust source fails `cargo fmt --all --check`,
 # or while the commit adds or changes README.md or a *.md file under docs/ or art/
 # (docs/principles/ aside) with a prose line over 1,000 characters
-# (`scripts/markdown-lines --staged`). scripts/check and CI refuse both too. Enable
-# once per clone: git config core.hooksPath .githooks
+# (`scripts/markdown-lines --staged`). scripts/check and CI refuse both too. It also refuses
+# a commit while a check that `scripts/detached` started from this checkout is active, since
+# the commit voids that check. Enable once per clone: git config core.hooksPath .githooks
 set -euo pipefail
 cd -- "$(git rev-parse --show-toplevel)"
+# A detached check names its checkout in `start`. In the #392 delivery a commit made during a
+# check left that check without evidence for either revision. CUBA_COMMIT_DURING_RUN=1
+# commits anyway, for a check being abandoned. A CI watcher (`ci-*`) is not guarded:
+# scripts/wait-ci reads the head once, at its start.
+if [[ ${CUBA_COMMIT_DURING_RUN:-} != 1 ]] && command -v systemctl > /dev/null; then
+  checkout=$(git rev-parse --show-toplevel)
+  verification="$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")/local/verification"
+  while read -r unit _; do
+    run="$verification/${unit#cuba-}"
+    run=${run%.service}
+    if [[ -f $run/start ]] && grep -qxF -- "checkout: $checkout" "$run/start"; then
+      echo "pre-commit: $unit is checking this checkout, and a commit would void it." >&2
+      echo "Wait for it (scripts/detached --wait $run), stop it (scripts/heavy --stop), or commit with CUBA_COMMIT_DURING_RUN=1." >&2
+      exit 1
+    fi
+  done < <(systemctl --user list-units --type=service --state=active --plain --no-legend 'cuba-check.*' 2> /dev/null || true)
+fi
 if ! output=$(cargo fmt --all --check 2>&1); then
   echo "pre-commit: 'cargo fmt --all --check' failed. Run 'cargo fmt --all' if this is formatting:" >&2
   head -20 <<<"$output" >&2

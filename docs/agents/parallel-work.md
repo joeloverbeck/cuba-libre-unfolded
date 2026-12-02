@@ -44,50 +44,16 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
 
 ### Detached local checks
 
-Start a long check from its clean candidate checkout. Keep that checkout fixed until the check ends. The temporary service survives the launching shell while the user systemd manager stays active. It uses the existing heavy lock and memory scope. Replace `scripts/check` on the final line to run another `scripts/heavy` command. Pass any Cargo or Rustup environment overrides from the work brief with `--setenv=NAME=VALUE`.
+Start a long check from its clean candidate checkout with `scripts/detached`, which runs `scripts/heavy` with its arguments as a user service and prints the service and evidence directory. The service survives the launching shell while the user systemd manager stays active. It uses the existing heavy lock and memory scope. Keep that checkout fixed until the check ends: the pre-commit hook refuses a commit there while the service is active, and a run whose revision or files change anyway ends with exit 2. To abandon a run, use `scripts/heavy --stop` from its checkout, and the run records exit 143. `systemctl --user stop` signals only the service's own shell, which waits for the command in its heavy scope; after 90 s systemd kills that shell before it records an exit. Pass any Cargo or Rustup environment overrides from the work brief with `--setenv=NAME=VALUE` before the command.
 
 ```bash
-(
-  set -euo pipefail
-  checkout=$(git rev-parse --show-toplevel)
-  main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
-  revision=$(git rev-parse --verify HEAD)
-  mkdir -p -- "$main/local/verification"
-  run=$(mktemp -d -- "$main/local/verification/check.XXXXXX")
-  unit=cuba-${run##*/}
-  {
-    printf 'revision: %s\ncheckout: %s\nstarted: %s\n' "$revision" "$checkout" "$(date -Iseconds)"
-    awk '/^(MemAvailable|SwapFree):/ { print }' /proc/meminfo
-    cat /proc/pressure/memory
-  } > "$run/start"
-  printf 'Service %s.service\nEvidence %s\n' "$unit" "$run"
-  systemd-run --user --collect --property=Type=exec --expand-environment=no \
-    --unit="$unit" --working-directory="$checkout" --setenv="PATH=$PATH" \
-    --property="StandardOutput=append:$run/run.log" --property=StandardError=inherit \
-    bash -c '
-      set -euo pipefail
-      run=$1 revision=$2
-      shift 2
-      finish() {
-        status=$?
-        printf "%s\n" "$status" > "$run/exit.tmp"
-        mv -- "$run/exit.tmp" "$run/exit"
-      }
-      check_candidate() {
-        head=$(git rev-parse --verify HEAD)
-        changes=$(git status --porcelain)
-        if [[ $head != "$revision" || -n $changes ]]; then
-          echo "local checks: checkout changed or has uncommitted files" >&2
-          exit 2
-        fi
-      }
-      trap finish EXIT
-      trap "exit 143" TERM
-      check_candidate
-      scripts/heavy "$@"
-      check_candidate
-    ' bash "$run" "$revision" scripts/check
-)
+scripts/detached scripts/check
+```
+
+To be notified when it ends, run the wait as a background command in a client that reports command completion, with `RUN` the evidence directory from the launch output. It prints `exit`, the revision and working-tree lines and the end of `run.log`, and exits with the run's status:
+
+```bash
+scripts/detached --wait RUN
 ```
 
 After reconnecting to the candidate checkout, find the run even if its launch output is gone. Use the planned revision in place of `git rev-parse` if the checkout has moved.
