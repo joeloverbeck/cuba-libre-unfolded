@@ -5810,7 +5810,10 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
         .iter()
         .map(|c| c["id"].as_str().unwrap().split_once(':').unwrap().1)
         .collect();
-    assert_eq!(dr_choices, ["directorio:pass", "directorio:operation"]);
+    assert_eq!(
+        dr_choices,
+        ["directorio:pass", "directorio:operation", "cash-transfer"]
+    );
 
     // Publish a Directorio proclamation on card 21 and verify repeated/stale/wrong-seat
     // submissions are refused without mutating the save.

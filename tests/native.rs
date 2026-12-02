@@ -35,6 +35,8 @@ mod construct_transfers;
 mod faction_seats;
 #[path = "native/fangio_shaded.rs"]
 mod fangio_shaded;
+#[path = "native/fangio_side.rs"]
+mod fangio_side;
 #[path = "native/focus_mark.rs"]
 mod focus_mark;
 #[path = "native/force_travel.rs"]

@@ -8,7 +8,8 @@ mod profit;
 pub(in crate::game) use holder_return::CHOOSE_DESTINATION;
 pub use holder_return::{CashDestination, ReturnedCash};
 pub(crate) use holder_return::{
-    destination as cash_destination, plain as plain_return, returned_cash,
+    VOLUNTARY as VOLUNTARY_CASH_TRANSFER, destination as cash_destination, plain as plain_return,
+    returned_cash,
 };
 pub(super) use profit::{COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, OWED_POLICY, cash_holders};
 pub use profit::{

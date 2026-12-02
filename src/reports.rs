@@ -138,10 +138,9 @@ impl Reports {
     ) {
         let mut moment = Moment::of(seen, reply);
         moment.withdrawn_rally_request = action == crate::game::WITHDRAW_RALLY_REQUEST;
-        moment.returned_cash = self
-            .moments
-            .last()
-            .and_then(|before| crate::game::returned_cash(&before.spaces, action));
+        moment.returned_cash = self.moments.last().and_then(|before| {
+            crate::game::returned_cash(&before.spaces, before.executing?, action)
+        });
         self.moments.push(moment);
     }
 

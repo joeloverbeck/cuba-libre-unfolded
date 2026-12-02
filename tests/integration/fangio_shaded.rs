@@ -245,7 +245,7 @@ fn mixed_pair_restarts_while_editing_and_after_commit_with_directorio_handoff() 
             .iter()
             .map(|c| c.id.split_once(':').unwrap().1)
             .collect::<Vec<_>>(),
-        ["directorio:pass", "directorio:operation"]
+        ["directorio:pass", "directorio:operation", "cash-transfer"]
     );
     assert!(dr_view.choices.iter().all(|c| !c.supported));
     assert_eq!(dr_view.state.cash.len(), 1);

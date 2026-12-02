@@ -21,12 +21,14 @@ pub(super) const EXECUTOR: Faction = Faction::Government;
 const MAX_SPACES: usize = 2;
 
 /// The shaded Event once Government selects it on card 21. Until committed,
-/// `selections` holds the editable pending choices; once committed, it records what
-/// the single commit carried out.
+/// `selections` holds the editable pending choices and `obsolete` records any space
+/// whose selected Cash holder was removed during mid-Event voluntary removal; once
+/// committed, `selections` records what the single commit carried out.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FangioShaded {
     pub selections: Vec<ShadedEffect>,
+    pub obsolete: Vec<String>,
     pub committed: bool,
 }
 
@@ -114,6 +116,9 @@ pub struct FangioShadedView {
     /// Maximum number of distinct Casino spaces that can carry out an effect (0, 1 or 2; R 5.1.3).
     pub max_effects: usize,
     pub selections: Vec<ShadedEffect>,
+    /// Selected spaces whose pending effect is no longer legal after a board change.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub obsolete: Vec<String>,
     pub reach: Vec<String>,
     pub refused: Vec<SpaceReason>,
     pub rows: Vec<FangioShadedRow>,
@@ -321,13 +326,90 @@ impl Game {
         next
     }
 
+    /// Updates or invalidates any pending shaded Fangio selection in `space_id` after a
+    /// Cash holder (1-based `removed_k` among holders of `(faction, kind, state)`) was
+    /// removed by mid-Event voluntary removal (R 1.4.1, 4.5.2).
+    pub(in crate::game) fn on_holder_removed(
+        &mut self,
+        space_id: &str,
+        faction: Faction,
+        kind: Kind,
+        state: State,
+        removed_k: u8,
+    ) {
+        let Some(event) = self
+            .fangio_shaded
+            .as_mut()
+            .filter(|event| self.current_card == 21 && !event.committed)
+        else {
+            return;
+        };
+        for effect in &mut event.selections {
+            let ShadedEffect::PlaceCash(placement) = effect else {
+                continue;
+            };
+            if placement.space != space_id || placement.piece() != (faction, kind, state) {
+                continue;
+            }
+            match placement.holder {
+                Some(k) if k == removed_k => {
+                    if !event.obsolete.iter().any(|s| s == space_id) {
+                        event.obsolete.push(space_id.to_owned());
+                    }
+                }
+                Some(j) if j > removed_k => {
+                    placement.holder = Some(j - 1);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Whether a pending shaded Fangio selection is obsolete after a mid-Event board
+    /// change: either the effect is no longer on the board, or its selected Cash holder
+    /// was explicitly removed (even if another holder shifted into the same ordinal).
+    pub(in crate::game) fn fangio_shaded_effect_is_obsolete(&self, effect: &ShadedEffect) -> bool {
+        !self.fangio_shaded_effect_on_board(effect)
+            || self
+                .fangio_shaded
+                .as_ref()
+                .is_some_and(|e| e.obsolete.iter().any(|s| s == effect.space()))
+    }
+
+    /// Notes for a Government voluntary-removal preview when removing pieces would make
+    /// a pending shaded Fangio selection obsolete.
+    pub(in crate::game) fn fangio_removal_notes(&self, after: &Game) -> Vec<String> {
+        let Some(event) = after
+            .fangio_shaded
+            .as_ref()
+            .filter(|e| after.current_card == 21 && !e.committed)
+        else {
+            return vec![];
+        };
+        event
+            .selections
+            .iter()
+            .filter(|effect| {
+                !self.fangio_shaded_effect_is_obsolete(effect)
+                    && after.fangio_shaded_effect_is_obsolete(effect)
+            })
+            .map(|effect| {
+                format!(
+                    "After Done, your pending Fangio selection in {} ({}) will be obsolete and must be replaced or removed.",
+                    after.space_named(effect.space()).name,
+                    effect.verb_phrase()
+                )
+            })
+            .collect()
+    }
+
     /// Why selecting `effect` is refused right now, or `None` when it is legal.
     fn fangio_shaded_choice_refusal(&self, effect: &ShadedEffect) -> Option<String> {
         let selections = self
             .fangio_shaded
             .as_ref()
             .map_or(&[][..], |event| event.selections.as_slice());
-        if selections.contains(effect) {
+        if selections.contains(effect) && !self.fangio_shaded_effect_is_obsolete(effect) {
             return Some("Selected for Fangio. Remove it in the panel to choose again.".into());
         }
         if effect.is_cash() && self.cash_available() == 0 {
@@ -365,20 +447,24 @@ impl Game {
 
     /// Why committing `selections` is refused right now, or `None` when ready to commit.
     fn fangio_shaded_commit_refusal(&self, selections: &[ShadedEffect]) -> Option<String> {
+        for (i, effect) in selections.iter().enumerate() {
+            if selections[..i].iter().any(|e| e.space() == effect.space()) {
+                return Some("Fangio acts in two distinct spaces: one effect per space.".into());
+            }
+            if self.fangio_shaded_effect_is_obsolete(effect) {
+                let space = &self.space_named(effect.space()).name;
+                return Some(format!(
+                    "{space}: {} is no longer legal after the board changed. Replace or remove {space} before committing (R 5.1.3).",
+                    effect.verb_phrase()
+                ));
+            }
+        }
         let max = self.fangio_shaded_max_effects();
         if selections.len() > max {
             return Some(format!(
                 "Fangio acts in at most {max} {} here (R 5.1.3).",
                 spaces_word(max)
             ));
-        }
-        for (i, effect) in selections.iter().enumerate() {
-            if selections[..i].iter().any(|e| e.space() == effect.space()) {
-                return Some("Fangio acts in two distinct spaces: one effect per space.".into());
-            }
-            if !self.fangio_shaded_effect_on_board(effect) {
-                return Some("That Casino or holder is no longer legal here.".into());
-            }
         }
         let cash_used = selections.iter().filter(|e| e.is_cash()).count();
         if cash_used > usize::from(self.cash_available()) {
@@ -463,7 +549,8 @@ impl Game {
                     };
                     rows.push(FangioShadedRow {
                         action: effect.action(),
-                        selected: event.selections.contains(&effect),
+                        selected: event.selections.contains(&effect)
+                            && !self.fangio_shaded_effect_is_obsolete(&effect),
                         effect,
                     });
                 }
@@ -471,7 +558,8 @@ impl Game {
                     let effect = ShadedEffect::PlaceCash(placement);
                     rows.push(FangioShadedRow {
                         action: effect.action(),
-                        selected: event.selections.contains(&effect),
+                        selected: event.selections.contains(&effect)
+                            && !self.fangio_shaded_effect_is_obsolete(&effect),
                         effect,
                     });
                 }
@@ -494,11 +582,22 @@ impl Game {
         } else {
             vec![]
         };
+        let obsolete: Vec<String> = if open {
+            event
+                .selections
+                .iter()
+                .filter(|effect| self.fangio_shaded_effect_is_obsolete(effect))
+                .map(|effect| effect.space().to_owned())
+                .collect()
+        } else {
+            vec![]
+        };
         Some(FangioShadedView {
             open,
             committed: event.committed,
             max_effects,
             selections: event.selections.clone(),
+            obsolete,
             reach,
             refused,
             rows,
@@ -557,11 +656,25 @@ impl Game {
         }
         for effect in &event.selections {
             let name = &self.space_named(effect.space()).name;
+            let obsolete = self.fangio_shaded_effect_is_obsolete(effect);
+            let label = if obsolete {
+                format!("{name} · obsolete selection ×")
+            } else {
+                format!("{name} · {} ×", effect.verb_phrase())
+            };
+            let explanation = if obsolete {
+                format!(
+                    "{name}: {} is no longer legal after the board changed. Remove {name} from Fangio's selection, or pick another effect in {name} on the map.",
+                    effect.verb_phrase()
+                )
+            } else {
+                format!("Remove {name} from Fangio's selection. Nothing changes until the commit.")
+            };
             choices.push(self.offer(
                 &format!("{UNSELECT}{}", effect.space()),
-                format!("{name} · {} ×", effect.verb_phrase()),
+                label,
                 true,
-                format!("Remove {name} from Fangio's selection. Nothing changes until the commit."),
+                explanation,
             ));
         }
         choices.push(self.fangio_shaded_commit_choice(&event.selections));
@@ -690,7 +803,7 @@ impl Game {
 
     /// Applies a shaded Fangio selection, removal or single atomic commit.
     pub(super) fn apply_fangio_shaded(&mut self, action: &str) -> Result<(), String> {
-        if !self.fangio_shaded_open() {
+        if !self.fangio_shaded_open() || self.transfer.is_some() || self.removal.is_some() {
             return Err("Fangio's shaded Event is not open.".into());
         }
         if action == COMMIT {
@@ -704,23 +817,19 @@ impl Game {
                 return Err(refusal);
             }
             self.fangio_shaded_apply_effects(&selections);
-            self.fangio_shaded
-                .as_mut()
-                .expect("shaded Fangio is open")
-                .committed = true;
+            let event = self.fangio_shaded.as_mut().expect("shaded Fangio is open");
+            event.obsolete.clear();
+            event.committed = true;
             return Ok(());
         }
         if let Some(space) = action.strip_prefix(UNSELECT) {
-            let selections = &mut self
-                .fangio_shaded
-                .as_mut()
-                .expect("shaded Fangio is open")
-                .selections;
-            let before = selections.len();
-            selections.retain(|e| e.space() != space);
-            if selections.len() == before {
+            let event = self.fangio_shaded.as_mut().expect("shaded Fangio is open");
+            let before = event.selections.len();
+            event.selections.retain(|e| e.space() != space);
+            if event.selections.len() == before {
                 return Err("That space is not selected for Fangio.".into());
             }
+            event.obsolete.retain(|s| s != space);
             return Ok(());
         }
         let effect = ShadedEffect::parse(action).ok_or("Unsupported Fangio decision.")?;
@@ -731,10 +840,9 @@ impl Game {
             return Err(refusal);
         }
         let next = self.fangio_shaded_with(&effect);
-        self.fangio_shaded
-            .as_mut()
-            .expect("shaded Fangio is open")
-            .selections = next;
+        let event = self.fangio_shaded.as_mut().expect("shaded Fangio is open");
+        event.obsolete.retain(|s| s != effect.space());
+        event.selections = next;
         Ok(())
     }
 
@@ -745,6 +853,9 @@ impl Game {
             .as_ref()
             .map_or(&[][..], |event| event.selections.as_slice());
         if let Some(selected) = selections.iter().find(|e| e.space() == space.id) {
+            if self.fangio_shaded_effect_is_obsolete(selected) {
+                return "Selected · holder gone".into();
+            }
             return match selected {
                 ShadedEffect::OpenCasino { .. } => "Selected · Open Casino".into(),
                 ShadedEffect::PlaceCash(_) => "Selected · 1 Cash".into(),
@@ -1026,7 +1137,7 @@ mod tests {
         assert_eq!(next.role, "2nd Eligible");
         assert_eq!(
             done.choices.iter().map(|c| c.action()).collect::<Vec<_>>(),
-            ["directorio:pass", "directorio:operation"]
+            ["directorio:pass", "directorio:operation", "cash-transfer"]
         );
         assert!(done.choices.iter().all(|c| !c.supported));
 
@@ -1262,5 +1373,260 @@ mod tests {
             (dr_before.0 - 1, dr_before.1 - 1)
         );
         assert_eq!(standing(&game, Faction::Syndicate).0, syn_before.0 + 2);
+    }
+
+    /// Played route (#402): Profit places 1 Cash under Government's Troop in Havana on
+    /// card 20, carrying it into card 21. During shaded Fangio, Government selects that
+    /// Troop (plus Las Villas Open Casino), interrupts with voluntary removal, returns
+    /// the Troop with R 4.5.2 disposition, and returns to Fangio: the obsolete Havana
+    /// selection is refused on commit without any partial Event effect, and replacing or
+    /// removing it lets Fangio complete.
+    #[test]
+    fn removing_selected_cash_holder_during_shaded_fangio_applies_r452_and_refuses_obsolete_commit()
+    {
+        let mut game = card_21_after(&[
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:government:troops",
+            "profit:commit",
+        ]);
+        assert_eq!(game.cash_available(), 3);
+        game.apply("event:shaded").unwrap();
+        // Side decisions and inspection-only voluntary Cash transfer are offered while
+        // Fangio is open.
+        assert!(
+            game.choices()
+                .iter()
+                .any(|c| c.action() == "transfer" && c.supported)
+        );
+        assert!(
+            game.choices()
+                .iter()
+                .any(|c| c.action() == "remove" && c.supported)
+        );
+        let cash_xfer = offered(&game, crate::game::VOLUNTARY_CASH_TRANSFER);
+        assert!(!cash_xfer.supported);
+        assert!(cash_xfer.explanation.contains("R 4.5.2"));
+
+        // Select Las Villas Open Casino and Havana's Government Troop Cash holder.
+        game.apply("fangio:shaded:open:las-villas").unwrap();
+        game.apply("fangio:shaded:cash:havana:government:troops:1")
+            .unwrap();
+        assert!(offered(&game, COMMIT).supported);
+
+        // Interrupt with voluntary removal; remove the Government Troop holding Cash and
+        // transfer its Cash to Government Police under R 4.5.2.
+        game.apply("remove").unwrap();
+        assert!(
+            game.choices()
+                .iter()
+                .any(|c| c.action() == crate::game::VOLUNTARY_CASH_TRANSFER && !c.supported)
+        );
+        let holder_lead = "remove:havana:troops:1:holder:1";
+        assert!(!offered(&game, holder_lead).supported);
+        let to_police = format!("{holder_lead}:cash:government:police");
+        assert!(offered(&game, &to_police).supported);
+        game.apply(&to_police).unwrap();
+        game.apply("done-removal").unwrap();
+
+        // Cash moved to Government Police (still 1 Cash on board, 3 Available).
+        assert_eq!(game.cash_available(), 3);
+        assert_eq!(
+            HeldCash::on(&game.spaces)
+                .into_iter()
+                .map(|h| (h.space, h.owner, h.kind, h.cash))
+                .collect::<Vec<_>>(),
+            [("havana".into(), Faction::Government, Kind::Police, 1)]
+        );
+
+        // Obsolete Havana selection refuses commit with zero partial Event effect:
+        // Las Villas's Casino stays closed!
+        let commit = offered(&game, COMMIT);
+        assert!(!commit.supported, "obsolete selection must refuse commit");
+        let before = game.clone();
+        let rev = game.revision;
+        assert!(
+            game.submit(Faction::Government, rev, &format!("{rev}:{COMMIT}"))
+                .is_err()
+        );
+        assert_eq!(game, before);
+        assert_eq!(
+            casinos_in_state(game.space_named("las-villas"), State::Closed),
+            1
+        );
+
+        // Replacing Havana with the new Police Cash holder (stacking a 2nd Cash) makes
+        // commit legal and resolves cleanly.
+        game.apply("fangio:shaded:cash:havana:government:police:1")
+            .unwrap();
+        assert!(offered(&game, COMMIT).supported);
+        game.apply(COMMIT).unwrap();
+        assert_eq!(
+            casinos_in_state(game.space_named("las-villas"), State::Open),
+            1
+        );
+        assert_eq!(game.cash_available(), 2);
+        assert_eq!(
+            HeldCash::on(&game.spaces)
+                .into_iter()
+                .map(|h| (h.space, h.owner, h.kind, h.cash))
+                .collect::<Vec<_>>(),
+            [("havana".into(), Faction::Government, Kind::Police, 2)]
+        );
+        assert_eq!(game.owner(), Faction::Directorio);
+        assert!(
+            game.choices()
+                .iter()
+                .any(|c| c.action() == crate::game::VOLUNTARY_CASH_TRANSFER && !c.supported)
+        );
+    }
+
+    /// Rule fixture (#402): stacked Cash (2 Cash on one Government Troop) and two
+    /// Government Troop holders in Havana. Removing holder 1 (the selected holder) moves
+    /// both Cash markers under R 4.5.2 (tested for both transfer onto a piece already
+    /// holding Cash and removal to Available) and marks the pending selection obsolete
+    /// even though holder 2 shifted into slot 1.
+    #[test]
+    fn stacked_cash_government_holder_removal_preserves_accounting_and_invalidates_shifted_slot() {
+        let mut game = plain_card_21();
+        let troops = (Faction::Government, Kind::Troops, State::Ordinary);
+        crate::game::cash::fixture::hold(&mut game, "havana", troops, 2);
+        crate::game::cash::fixture::hold(&mut game, "havana", troops, 1);
+        assert_eq!(game.cash_available(), 1);
+
+        game.apply("event:shaded").unwrap();
+        game.apply("fangio:shaded:open:las-villas").unwrap();
+        game.apply("fangio:shaded:cash:havana:government:troops:1")
+            .unwrap();
+        assert!(offered(&game, COMMIT).supported);
+
+        // Branch A: remove holder 1 (2 Cash) and transfer its 2 Cash onto the remaining
+        // Troop holder (which already holds 1 Cash -> 3 Cash stacked!).
+        let mut stacked = game.clone();
+        stacked.apply("remove").unwrap();
+        stacked
+            .apply("remove:havana:troops:1:holder:1:cash:government:troops:1")
+            .unwrap();
+        stacked.apply("done-removal").unwrap();
+        assert_eq!(stacked.cash_available(), 1);
+        assert_eq!(
+            HeldCash::on(&stacked.spaces)
+                .into_iter()
+                .map(|h| (h.space, h.owner, h.kind, h.holder, h.cash))
+                .collect::<Vec<_>>(),
+            [("havana".into(), Faction::Government, Kind::Troops, 1, 3)]
+        );
+        assert!(
+            !offered(&stacked, COMMIT).supported,
+            "removed holder 1 must be obsolete even though holder 2 shifted into slot 1"
+        );
+        // Re-selecting the remaining holder replaces the obsolete selection cleanly.
+        stacked
+            .apply("fangio:shaded:cash:havana:government:troops:1")
+            .unwrap();
+        assert!(offered(&stacked, COMMIT).supported);
+
+        // Branch B: remove holder 1 (2 Cash) and remove its 2 Cash to Available (1 -> 3).
+        let mut to_avail = game;
+        to_avail.apply("remove").unwrap();
+        to_avail
+            .apply("remove:havana:troops:1:holder:1:cash:available")
+            .unwrap();
+        to_avail.apply("done-removal").unwrap();
+        assert_eq!(to_avail.cash_available(), 3);
+        assert_eq!(
+            HeldCash::on(&to_avail.spaces)
+                .into_iter()
+                .map(|h| (h.space, h.owner, h.kind, h.holder, h.cash))
+                .collect::<Vec<_>>(),
+            [("havana".into(), Faction::Government, Kind::Troops, 1, 1)]
+        );
+        assert!(!offered(&to_avail, COMMIT).supported);
+    }
+
+    /// Played route (#402): during unshaded Fangio, Government can transfer Resources
+    /// (with giver authority: authorize and decline) and remove its own pieces, then
+    /// return to unshaded Fangio with all committed side effects preserved.
+    #[test]
+    fn unshaded_fangio_supports_resource_transfers_and_voluntary_removal() {
+        let mut game = plain_card_21();
+        game.apply("event:unshaded").unwrap();
+        let govt_before = game.observe().resources[Faction::Government.index()];
+        let dr_before = game.observe().resources[Faction::Directorio.index()];
+        assert!(dr_before >= 2);
+
+        // Ask Directorio for 2 Resources; giver owns the authorization decision.
+        game.apply("transfer").unwrap();
+        game.apply(&format!("ask:{}:2", Faction::Directorio.index()))
+            .unwrap();
+        assert_eq!(game.owner(), Faction::Directorio);
+        // Government cannot authorize its own request.
+        let rev = game.revision;
+        assert!(
+            game.submit(Faction::Government, rev, &format!("{rev}:authorize:2"))
+                .is_err()
+        );
+        // Directorio authorizes 1 instead of 2 (R 1.5.1).
+        game.apply("authorize:1").unwrap();
+        assert_eq!(game.owner(), Faction::Government);
+        assert_eq!(
+            game.observe().resources[Faction::Government.index()],
+            govt_before + 1
+        );
+        assert_eq!(
+            game.observe().resources[Faction::Directorio.index()],
+            dr_before - 1
+        );
+
+        // Ask Syndicate and have Syndicate decline -> nothing moves, returns to unshaded Fangio.
+        let syn_before = game.observe().resources[Faction::Syndicate.index()];
+        game.apply("transfer").unwrap();
+        game.apply(&format!("ask:{}:1", Faction::Syndicate.index()))
+            .unwrap();
+        assert_eq!(game.owner(), Faction::Syndicate);
+        game.apply("decline").unwrap();
+        assert_eq!(game.owner(), Faction::Government);
+        assert_eq!(
+            game.observe().resources[Faction::Syndicate.index()],
+            syn_before
+        );
+
+        // Remove 1 Government Troop in Havana and return to unshaded Fangio.
+        let troops_before: u8 = game
+            .space_named("havana")
+            .pieces
+            .iter()
+            .filter(|p| p.faction == Faction::Government && p.kind == Kind::Troops)
+            .map(|p| p.count)
+            .sum();
+        game.apply("remove").unwrap();
+        game.apply("remove:havana:troops:1").unwrap();
+        game.apply("done-removal").unwrap();
+        let troops_after: u8 = game
+            .space_named("havana")
+            .pieces
+            .iter()
+            .filter(|p| p.faction == Faction::Government && p.kind == Kind::Troops)
+            .map(|p| p.count)
+            .sum();
+        assert_eq!(troops_after, troops_before - 1);
+
+        // Unshaded Fangio commits with earlier transfer and removal preserved.
+        game.apply("fangio:shift:camaguey-city").unwrap();
+        assert_eq!(game.owner(), Faction::Directorio);
+        assert_eq!(
+            game.observe().resources[Faction::Government.index()],
+            govt_before + 1
+        );
+        assert_eq!(
+            game.space_named("havana")
+                .pieces
+                .iter()
+                .filter(|p| p.faction == Faction::Government && p.kind == Kind::Troops)
+                .map(|p| p.count)
+                .sum::<u8>(),
+            troops_before - 1
+        );
     }
 }
