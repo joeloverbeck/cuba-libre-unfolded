@@ -23,7 +23,7 @@
 //!   submissions without mutation.
 use super::persistence::{SPLIT, act, havana_tie};
 use cuba_libre_unfolded::editions::Editions;
-use cuba_libre_unfolded::faction_seats::{Player, Stands, View};
+use cuba_libre_unfolded::faction_seats::{Brief, Player, Stands, View};
 use cuba_libre_unfolded::reports::Action;
 use cuba_libre_unfolded::{
     EventStatement, EventStatus, EventText, Faction, SequenceBox, Terrain, save::Session,
@@ -315,6 +315,20 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
         dr_json["results"].as_array().unwrap().last().unwrap()["articles"][0]["title"],
         "Fangio in Havana"
     );
+
+    // Directorio's seat brief reflects post-shift standings and carried Cash.
+    let dr_brief = Brief::of(&after, Directorio);
+    assert_eq!(dr_brief.faction, Directorio);
+    assert_eq!(dr_brief.revision, after.revision);
+    assert_eq!(dr_brief.cash.available, 3);
+    assert_eq!(dr_brief.cash.held.len(), 1);
+    let govt_rival = dr_brief
+        .rivals
+        .iter()
+        .find(|r| r.standing.faction == Government)
+        .unwrap();
+    assert_eq!(govt_rival.standing.score, govt_before - 6);
+    assert_eq!(govt_rival.standing, after.standings[Government.index()]);
 
     // Directorio can publish its own proclamation at handoff.
     session

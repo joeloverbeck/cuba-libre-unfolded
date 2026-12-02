@@ -5243,6 +5243,12 @@ fn native_fangio_opens_from_card_20_construct_with_raul_preview() {
                 &format!("{}:{action}", seen.revision),
             )
             .unwrap();
+        if action == "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1" {
+            let at = session.observe().revision;
+            session
+                .publish_as_human(Faction::M26, at, 20, "Card 20 public proclamation.")
+                .unwrap();
+        }
     }
     drop(session);
 
@@ -5418,6 +5424,10 @@ fn native_fangio_opens_from_card_20_construct_with_raul_preview() {
     assert_eq!(govt_view["state"]["piles"]["deck"], 30);
     assert!(govt_view["state"].get("draw_deck").is_none());
     assert_eq!(govt_view["proclamations"]["can_publish"], true);
+    assert_eq!(
+        govt_view["proclamations"]["published"],
+        json!([{"card": 20, "author": "M26", "text": "Card 20 public proclamation."}])
+    );
     assert_eq!(govt_view["choices"].as_array().unwrap().len(), 10);
 
     let (_, dr_seen) = app.ask(&["observe", &directorio]);
@@ -5465,7 +5475,10 @@ fn native_fangio_opens_from_card_20_construct_with_raul_preview() {
     assert_eq!(reseen["view"]["revision"], revision + 1);
     assert_eq!(
         reseen["view"]["proclamations"]["published"],
-        json!([{"card": 21, "author": "Government", "text": "Government reviews Fangio."}])
+        json!([
+            {"card": 20, "author": "M26", "text": "Card 20 public proclamation."},
+            {"card": 21, "author": "Government", "text": "Government reviews Fangio."}
+        ])
     );
     app.quit();
 }
@@ -5580,6 +5593,38 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
     let reopened_open = app.settle();
     assert_eq!(reopened_open["observation"], open_obs);
 
+    // Check every reachable unshaded Fangio space-tag reason fits strictly on one line
+    // inside `reason_bounds` and capture at 3840×2160 (docs/agents/seat.md).
+    space_reason::hover(
+        &mut app,
+        "havana",
+        "selectable",
+        Some("No 26July · 1 level → Passive Support"),
+        "fangio-unshaded-havana-tag",
+    );
+    space_reason::hover(
+        &mut app,
+        "santiago",
+        "selectable",
+        Some("26July · 1 level → Active Opposition"),
+        "fangio-unshaded-santiago-tag",
+    );
+    space_reason::hover(
+        &mut app,
+        "la-habana",
+        "not-involved",
+        Some("Province · Fangio shifts a City"),
+        "fangio-unshaded-province-tag",
+    );
+    space_reason::hover(
+        &mut app,
+        "ec-pinar-la-habana",
+        "not-involved",
+        Some("Economic Center · not a City"),
+        "fangio-unshaded-ec-tag",
+    );
+    app.point("area:propaganda");
+
     // Pointer: inspect Havana popover (Pop 6, Active Support -> Passive Support, -6 Total Support).
     app.activate("space:havana", open_rev);
     let havana_pop = app.table();
@@ -5629,6 +5674,14 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
     tab_to(&mut app, "space:santiago");
     let santiago_pop = press(&mut app, "Enter", Some("space:santiago"));
     assert_eq!(santiago_pop["table"]["popover"]["space"], "santiago");
+    let santiago_subtitle = santiago_pop["table"]["popover"]["card"]["subtitle"]
+        .as_str()
+        .unwrap();
+    assert!(
+        santiago_subtitle.contains("26July piece present · 1 level")
+            && !santiago_subtitle.contains("2 levels"),
+        "clamped Santiago subtitle: {santiago_subtitle}"
+    );
     let santiago_notes: Vec<&str> = santiago_pop["table"]["popover"]["parts"]
         .as_array()
         .unwrap()
@@ -5718,6 +5771,17 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
     app.capture("fangio-unshaded-directorio-handoff");
 
     // Inspect Directorio's Pass and Operation briefings (neither says WHY GOVERNMENT IS FIRST).
+    app.activate("option:directorio:pass", handoff_rev);
+    let dr_pass = app.table();
+    let pass_text = tag_text(&dr_pass["table"]["briefing"]);
+    assert!(
+        pass_text.contains("Resource")
+            && pass_text.contains("Eligible")
+            && !pass_text.contains("WHY GOVERNMENT IS FIRST"),
+        "{pass_text}"
+    );
+    app.capture("fangio-unshaded-directorio-pass");
+
     app.activate("option:directorio:operation", handoff_rev);
     let dr_op = app.table();
     let op_text = tag_text(&dr_op["table"]["briefing"]);
@@ -5729,7 +5793,7 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
     );
     app.capture("fangio-unshaded-directorio-operation");
 
-    // Check Directorio's real held faction seat view & brief.
+    // Check Directorio's real held faction seat view.
     let (_, dr_seen) = app.ask(&["observe", &directorio]);
     let dr_view = &dr_seen["view"];
     assert_eq!(dr_view["decision"]["faction"], "Directorio");
@@ -5771,12 +5835,28 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
     }
     assert_eq!(app.save_bytes(), handoff_saved);
 
-    // Same-build reopen and reconnect at handoff preserves the single shift and proclamation.
+    // Same-build reopen and reconnect at handoff preserves the single shift, proclamation,
+    // and Directorio's real seat brief returned on join.
     app.quit();
     app.launch_size("3840x2160");
     let reopened = app.settle();
     assert_eq!(reopened["observation"], after);
-    let dr_again = app.seat_agent("F3", "directorio");
+    app.key("F3");
+    let (code, joined) = app.ask(&["join", "directorio"]);
+    assert_eq!((code, &joined["status"]), (0, &json!("joined")), "{joined}");
+    let dr_brief = &joined["brief"];
+    assert_eq!(dr_brief["faction"], "Directorio");
+    assert_eq!(dr_brief["revision"], handoff_rev);
+    assert_eq!(dr_brief["cash"]["available"], 3);
+    assert_eq!(dr_brief["cash"]["held"].as_array().unwrap().len(), 1);
+    let govt_rival = dr_brief["rivals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["standing"]["faction"] == "Government")
+        .unwrap();
+    assert_eq!(govt_rival["standing"], after["standings"][0]);
+    let dr_again = joined["player"].as_str().unwrap().to_owned();
     let (_, reseen) = app.ask(&["observe", &dr_again]);
     assert_eq!(reseen["view"]["revision"], handoff_rev);
     assert_eq!(reseen["view"]["state"]["fangio"]["shift"]["to"], 1);

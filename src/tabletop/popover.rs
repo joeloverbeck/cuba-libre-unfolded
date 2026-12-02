@@ -817,13 +817,22 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     } else if fangio_shaded {
         "Fangio · open a closed Casino or place 1 Cash".to_owned()
     } else if fangio_unshaded {
-        let m26 = if crate::game::fangio::has_m26_piece(place) {
-            "26July piece present · 2 levels"
-        } else {
-            "no 26July piece · 1 level"
+        let shift = view
+            .fangio
+            .as_ref()
+            .and_then(|event| event.cities.iter().find(|city| city.space == space));
+        let detail = match shift {
+            Some(city) if city.support == city.resulting_support => {
+                "0 levels (already Active Opposition)"
+            }
+            Some(city) if city.has_m26 && city.support - city.resulting_support == 1 => {
+                "26July piece present · 1 level"
+            }
+            Some(city) if city.has_m26 => "26July piece present · 2 levels",
+            _ => "no 26July piece · 1 level",
         };
         format!(
-            "{terrain} · Pop {} · {} · {m26}",
+            "{terrain} · Pop {} · {} · {detail}",
             place.population,
             crate::support_level(place.support)
         )

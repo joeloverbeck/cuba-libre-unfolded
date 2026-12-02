@@ -336,13 +336,10 @@ impl Moment {
                 Some(_) => Action::EventUnshaded,
             },
             Faction::Government if self.fangio_shaded.is_some() => Action::EventShaded,
-            Faction::Government if self.fangio.is_some() => {
-                match self.fangio.as_ref().map(|f| f.text) {
-                    Some(EventText::Unshaded) => Action::EventUnshaded,
-                    Some(EventText::Shaded) => Action::EventShaded,
-                    None => Action::Undecided,
-                }
-            }
+            Faction::Government if let Some(fangio) = &self.fangio => match fangio.text {
+                EventText::Unshaded => Action::EventUnshaded,
+                EventText::Shaded => Action::EventShaded,
+            },
             // Assault is the one Operation this build plays for Government.
             Faction::Government
                 if self.executing == Some(faction) || self.eligibility.government_box.is_some() =>

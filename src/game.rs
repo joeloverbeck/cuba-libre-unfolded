@@ -586,7 +586,7 @@ pub(crate) const MANIFESTO_EVENT: &str = "m26:event";
 pub(crate) const MANIFESTO_DECLINE: &str = "manifesto:decline";
 
 /// The Syndicate decision that ends its action on card 18, and again on card 20 as
-/// 2nd Eligible (#344). Turning to card 20 clears card 18's.
+/// 2nd Eligible (#344). Turning to card 20 or 21 clears the previous card's completion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum SyndicateCompletion {
@@ -612,7 +612,7 @@ pub struct Game {
     #[serde(deserialize_with = "Option::deserialize")]
     government_pass_from: Option<u8>,
     /// Syndicate's completed action on card 18, then on card 20: card 19 still reads
-    /// card 18's for its Eligibility, and the turn to card 20 clears it.
+    /// card 18's for its Eligibility, and turning to card 20 or 21 clears it.
     #[serde(deserialize_with = "Option::deserialize")]
     syndicate_completion: Option<SyndicateCompletion>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -637,7 +637,7 @@ pub struct Game {
     pub(crate) event: Option<EventProgress>,
     #[serde(deserialize_with = "Option::deserialize")]
     assault: Option<assault::Assault>,
-    /// Syndicate's Construct on card 18, then on card 20 (cleared at the turn to it).
+    /// Syndicate's Construct on card 18, then on card 20 (cleared at the turn to card 20 or 21).
     #[serde(deserialize_with = "Option::deserialize")]
     construct: Option<construct::Construct>,
     /// The shaded Event of The Twelve on card 20, once 26July selects it.
@@ -1350,7 +1350,8 @@ pub struct ControlChange {
     pub from: Option<Faction>,
     pub to: Option<Faction>,
 }
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StandingChange {
     pub faction: Faction,
     pub score_from: i16,

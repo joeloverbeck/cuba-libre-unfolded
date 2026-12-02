@@ -105,7 +105,60 @@ fn native_prepared_fangio_already_active_opposition_city_states_rule_note() {
     assert_eq!(state_of("la-habana"), "not-involved");
     assert_eq!(state_of("ec-pinar-la-habana"), "not-involved");
 
-    // Open Santiago popover by pointer and verify ON COMMIT vs rule note distinction.
+    // Verify Santiago's fixed space-tag reason fits strictly on one line inside reason_bounds.
+    act(
+        &mut seat,
+        &mut app,
+        json!({"op":"point","revision":open_rev,"component":"area:propaganda"}),
+    );
+    let hovered = act(
+        &mut seat,
+        &mut app,
+        json!({"op":"point","revision":open_rev,"component":"space:santiago"}),
+    );
+    let status = &hovered["table"]["status"];
+    assert_eq!(status["space"], "santiago");
+    assert_eq!(status["reason"], "Active Opposition · no shift");
+    let drawn_reasons: Vec<&Value> = hovered["table"]["status_text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["reason"] == true)
+        .collect();
+    assert_eq!(
+        drawn_reasons.len(),
+        1,
+        "{}",
+        hovered["table"]["status_text"]
+    );
+    assert_eq!(drawn_reasons[0]["text"], "Active Opposition · no shift");
+    let to_rect = |v: &Value| {
+        let a = v.as_array().unwrap();
+        [
+            a[0].as_f64().unwrap(),
+            a[1].as_f64().unwrap(),
+            a[2].as_f64().unwrap(),
+            a[3].as_f64().unwrap(),
+        ]
+    };
+    let row = to_rect(&status["reason_bounds"]);
+    let text = to_rect(&drawn_reasons[0]["bounds"]);
+    assert!(
+        text[1] >= row[1] && text[3] <= row[3] && text[0] >= row[0] && text[2] <= row[2],
+        "santiago: text {text:?} outside its row {row:?}"
+    );
+    ask(
+        &mut seat,
+        &mut app,
+        json!({"op":"capture","path":root.join("fangio-already-active-opposition-tag.png")}),
+    );
+    act(
+        &mut seat,
+        &mut app,
+        json!({"op":"point","revision":open_rev,"component":"area:propaganda"}),
+    );
+
+    // Open Santiago popover by pointer and verify clamped subtitle + ON COMMIT vs rule note.
     let popped = act(
         &mut seat,
         &mut app,
@@ -113,6 +166,11 @@ fn native_prepared_fangio_already_active_opposition_city_states_rule_note() {
     );
     let popover = &popped["table"]["popover"];
     assert_eq!(popover["space"], "santiago");
+    let subtitle = popover["card"]["subtitle"].as_str().unwrap();
+    assert!(
+        subtitle.contains("0 levels (already Active Opposition)") && !subtitle.contains("2 levels"),
+        "unexpected clamped City subtitle: {subtitle}"
+    );
     let lists = popped["table"]["result_lists"].as_array().unwrap();
     let on_commit = lists
         .iter()
@@ -149,11 +207,50 @@ fn native_prepared_fangio_already_active_opposition_city_states_rule_note() {
         json!({"op":"capture","path":root.join("fangio-already-active-opposition-popover.png")}),
     );
 
-    // Confirm Santiago in its popover -> Directorio handoff shows no-shift record.
+    // Keyboard reach: close with Escape, Tab to Santiago, reopen with Enter, Tab to
+    // popover:commit, and confirm with Enter -> Directorio handoff shows no-shift record.
+    let closed = act(
+        &mut seat,
+        &mut app,
+        json!({"op":"key","revision":open_rev,"key":"Escape"}),
+    );
+    assert!(closed["table"]["popover"].is_null());
+    let mut reached_santiago = false;
+    for _ in 0..30 {
+        let seen = act(
+            &mut seat,
+            &mut app,
+            json!({"op":"key","revision":open_rev,"key":"Tab"}),
+        );
+        if seen["table"]["choice"]["focus"] == "space:santiago" {
+            reached_santiago = true;
+            break;
+        }
+    }
+    assert!(reached_santiago, "Tab did not reach space:santiago");
+    let kb_pop = act(
+        &mut seat,
+        &mut app,
+        json!({"op":"key","revision":open_rev,"key":"Enter","focused":"space:santiago"}),
+    );
+    assert_eq!(kb_pop["table"]["popover"]["space"], "santiago");
+    let mut reached_commit = false;
+    for _ in 0..20 {
+        let seen = act(
+            &mut seat,
+            &mut app,
+            json!({"op":"key","revision":open_rev,"key":"Tab"}),
+        );
+        if seen["table"]["choice"]["focus"] == "popover:commit" {
+            reached_commit = true;
+            break;
+        }
+    }
+    assert!(reached_commit, "Tab did not reach popover:commit");
     let handoff = act(
         &mut seat,
         &mut app,
-        json!({"op":"activate","revision":open_rev,"component":"popover:commit"}),
+        json!({"op":"key","revision":open_rev,"key":"Enter","focused":"popover:commit"}),
     );
     assert_eq!(handoff["observation"]["owner"], "Directorio");
     assert_eq!(

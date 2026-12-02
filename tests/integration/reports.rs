@@ -768,7 +768,7 @@ fn repeated_transfers_are_told_together() {
 
 #[test]
 fn fangio_unshaded_shifts_a_city_and_records_the_event() {
-    let mut played = Match::played(
+    let played = Match::played(
         Session::KIDNAP_ROLLS_1,
         &[
             "terror",
@@ -816,7 +816,7 @@ fn fangio_unshaded_shifts_a_city_and_records_the_event() {
     reader::check(&played, &report).unwrap();
 
     // Santiago (Pop 1, Passive Opposition with 26July Guerrilla) stops at Active Opposition.
-    let mut santiago = Match::played(
+    let santiago = Match::played(
         Session::KIDNAP_ROLLS_1,
         &[
             "terror",
@@ -858,8 +858,6 @@ fn fangio_unshaded_shifts_a_city_and_records_the_event() {
         ]
     );
     reader::check(&santiago, &report).unwrap();
-    let _ = &mut played;
-    let _ = &mut santiago;
 }
 
 // --- Every reachable report ---------------------------------------------------------

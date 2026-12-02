@@ -283,12 +283,13 @@ mod tests {
             .unwrap_or_else(|e| panic!("{action}: {e}"));
     }
 
-    /// The real positions the tests reach on cards 17 to 20, each after the actions
+    /// The real positions the tests reach on cards 17 to 21, each after the actions
     /// that lead to it:
     /// - the played Havana tie (seed `KIDNAP_ROLLS_1`, #300): card 17's Terror with
     ///   Kidnap and the shaded Event, card 18's Passes, card 19's Manifesto and paid
     ///   Rally; then card 20's Event, The Twelve's split return, and either
     ///   Syndicate's Pass or Construct with Profit, both Profit sides and Finish;
+    ///   then card 21's *Fangio*, both shaded and unshaded Events;
     /// - card 18's Assault (seed 2, as `choice.rs`'s Assault tests reach it), each
     ///   offered Assault plan paid in turn, and Finish.
     fn positions() -> Vec<(String, Game)> {

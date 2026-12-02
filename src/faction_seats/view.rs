@@ -305,13 +305,6 @@ impl Decision {
                     "{decider} is 2nd Eligible on card 21 after Government's Event (R 2.3.4). This build stops at that faction's decision."
                 )
             }
-            Stands::BuildEnds if seen.current_card == 21 && seen.owner == faction => {
-                "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7). Inspect the action options. This build stops at your decision."
-                    .to_owned()
-            }
-            Stands::BuildEnds if seen.current_card == 21 => format!(
-                "{decider} is 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7). This build stops at that faction's decision."
-            ),
             Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
                 "You are 1st Eligible. Inspect the action options. This build stops at your decision."
                     .to_owned()
