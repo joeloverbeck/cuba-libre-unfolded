@@ -16,10 +16,54 @@ use std::{
     process::Command,
 };
 
-/// The FigCraft version whose inspection the pilot was checked against. Only
-/// the version string is compared; several builds report it
-/// (docs/agents/art-tools.md, "Installed tools and recovery").
-pub const FIGCRAFT_VERSION: &str = "figcraft-cli 0.18.1";
+/// The minimum `figcraft-cli` version whose `run` / `node.get` / `node.find`
+/// interface this check requires. Routine newer releases are accepted as long
+/// as the CLI contract and derived `absoluteBounds` still match; the detected
+/// version string is printed with the check's result (#405).
+pub const MIN_FIGCRAFT_VERSION: (u32, u32, u32) = (0, 18, 1);
+
+/// Verifies `figcraft-cli --version` output is at least [`MIN_FIGCRAFT_VERSION`]
+/// and returns the trimmed version string for reporting.
+pub fn check_version(output: &str) -> Result<String> {
+    let trimmed = output.trim();
+    let parsed = (|| -> Option<((u32, u32, u32), bool)> {
+        let rest = trimmed.strip_prefix("figcraft-cli ")?;
+        if rest.is_empty() || rest.chars().any(char::is_whitespace) {
+            return None;
+        }
+        let without_build = match rest.split_once('+') {
+            Some((before, build)) if !build.is_empty() && !build.contains('+') => before,
+            Some(_) => return None,
+            None => rest,
+        };
+        let (core, has_prerelease) = match without_build.split_once('-') {
+            Some((core, pre)) if !pre.is_empty() => (core, true),
+            Some(_) => return None,
+            None => (without_build, false),
+        };
+        let mut parts = core.split('.');
+        let major = parts.next()?.parse().ok()?;
+        let minor = parts.next()?.parse().ok()?;
+        let patch = parts.next()?.parse().ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        Some(((major, minor, patch), has_prerelease))
+    })();
+    match parsed {
+        Some((v, has_prerelease))
+            if v > MIN_FIGCRAFT_VERSION || (v == MIN_FIGCRAFT_VERSION && !has_prerelease) =>
+        {
+            Ok(trimmed.to_owned())
+        }
+        _ => bail!(
+            "this check requires figcraft-cli >= {}.{}.{}, but figcraft-cli reports '{trimmed}'",
+            MIN_FIGCRAFT_VERSION.0,
+            MIN_FIGCRAFT_VERSION.1,
+            MIN_FIGCRAFT_VERSION.2,
+        ),
+    }
+}
 
 /// Runs a script of FigCraft commands on the saved design and returns each
 /// step's result, in order.
@@ -306,10 +350,12 @@ pub fn check(pilot: &Pilot, record: &Value, figcraft: &mut impl FigCraft) -> Res
 /// The installed `figcraft-cli`, inspecting one saved design read-only.
 pub struct Cli {
     source: PathBuf,
+    version: String,
 }
 
 impl Cli {
-    /// Refuses a missing design or a FigCraft version other than [`FIGCRAFT_VERSION`].
+    /// Refuses a missing design, a nonzero `figcraft-cli --version` exit,
+    /// malformed version output, or a version below [`MIN_FIGCRAFT_VERSION`].
     pub fn new(source: &Path) -> Result<Cli> {
         let source = source
             .canonicalize()
@@ -318,11 +364,19 @@ impl Cli {
             .arg("--version")
             .output()
             .context("cannot run figcraft-cli; install it as docs/agents/art-tools.md says")?;
-        let version = String::from_utf8_lossy(&version.stdout).trim().to_owned();
-        if version != FIGCRAFT_VERSION {
-            bail!("this check supports {FIGCRAFT_VERSION}, but figcraft-cli reports '{version}'");
+        if !version.status.success() {
+            bail!(
+                "figcraft-cli --version failed: {}",
+                String::from_utf8_lossy(&version.stderr).trim()
+            );
         }
-        Ok(Cli { source })
+        let version = check_version(&String::from_utf8_lossy(&version.stdout))?;
+        Ok(Cli { source, version })
+    }
+
+    /// The `figcraft-cli --version` string detected when this client opened.
+    pub fn version(&self) -> &str {
+        &self.version
     }
 }
 
@@ -351,7 +405,8 @@ impl FigCraft for Cli {
             .context("cannot run figcraft-cli")?;
         if !output.status.success() {
             bail!(
-                "figcraft-cli failed on {}: {}",
+                "{} failed on {}: {}",
+                self.version,
                 self.source.display(),
                 String::from_utf8_lossy(&output.stderr).trim()
             );
@@ -359,16 +414,19 @@ impl FigCraft for Cli {
         let results: Vec<Value> = String::from_utf8(output.stdout)?
             .lines()
             .map(|line| {
-                let step: Value = serde_json::from_str(line)?;
+                let step: Value = serde_json::from_str(line).with_context(|| {
+                    format!("{} returned non-JSON step output: {line}", self.version)
+                })?;
                 if step["ok"] != true {
-                    bail!("figcraft-cli step failed: {line}");
+                    bail!("{} step failed: {line}", self.version);
                 }
                 Ok(step["result"].clone())
             })
             .collect::<Result<_>>()?;
         if results.len() != steps.len() {
             bail!(
-                "figcraft-cli answered {} of {} steps",
+                "{} answered {} of {} steps",
+                self.version,
                 results.len(),
                 steps.len()
             );
