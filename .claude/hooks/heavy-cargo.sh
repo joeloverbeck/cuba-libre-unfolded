@@ -19,7 +19,8 @@
 # - Every `$(...)`, backtick and `<(...)`/`>(...)` outside single quotes and heredoc
 #   bodies is read as a command of its own, even in a scripts/heavy command, since
 #   bash runs it first. So is the literal string of a `sh -c`, a `bash -c` or an
-#   `env -S`. In a substitution, the `)` ending a `case` pattern closes nothing.
+#   `env -S`. In a substitution, the `)` ending a pattern of a `case` that starts a
+#   command, or follows a keyword such as `then`, closes nothing.
 # - Before the command word, `!`, `{`, `}`, `if`, `then`, `elif`, `else`, `fi`,
 #   `while`, `until`, `do`, `done` and `esac`, then assignments, are skipped, and so
 #   are these wrappers with their options: env, timeout (and its duration), nice,
@@ -75,51 +76,68 @@ function arithend(s, i,   n, c, d) {
   return n + 1
 }
 # Whether the reserved word w starts a word at i.
-function wordat(s, i, w,   after) {
+# Whether i, at or after first, starts a word.
+function wordstart(s, i, first) { return i == first || index(WORDEND, substr(s, i - 1, 1)) }
+# Whether the reserved word w is the command word at i, in text that starts at first:
+# after a control operator or a keyword such as `then`, not as an argument.
+function keywordat(s, i, w, first,   after, j, k) {
   after = substr(s, i + length(w), 1)
-  return substr(s, i, length(w)) == w && (i == 1 || index(" \t\n;&|(", substr(s, i - 1, 1))) &&
-    (after == "" || index(" \t\n;&|()", after))
+  if (substr(s, i, length(w)) != w || !wordstart(s, i, first)) return 0
+  if (after != "" && !index(WORDEND ")", after)) return 0
+  for (j = i - 1; j >= first && index(" \t", substr(s, j, 1)); j--);
+  if (j < first || index(";&|(\n", substr(s, j, 1))) return 1
+  for (k = j; k >= first && !index(WORDEND ")", substr(s, k, 1)); k--);
+  return substr(s, k + 1, j - k) in keyword
 }
-# From inside an opening `(` or `{` at depth d, to the closer that returns to 0.
-# Quotes, comments, arithmetic, heredoc bodies and the `)` ending a `case` pattern
-# close nothing.
-function closer(s, i, d, open, shut,   n, c, k, nh, cases) {
-  nh = cases = 0
+# A heredoc operator at i: its delimiter goes in hdw and its `<<-` in hddash; returns
+# the index after the delimiter.
+function heredoc(s, i) {
+  i += 2; hddash = (substr(s, i, 1) == "-")
+  if (hddash) i++
+  while (substr(s, i, 1) == " " || substr(s, i, 1) == "\t") i++
+  return hdword(s, i)
+}
+# From inside an opening `(` or `{` at depth d, to the closer that returns to 0. In
+# a `(`, comments, `${...}`, arithmetic, heredoc bodies and the `)` ending a `case`
+# pattern close nothing. Quotes close nothing in either.
+function closer(s, i, d, open, shut,   n, c, k, nh, cases, first) {
+  nh = cases = 0; first = i
   for (n = length(s); i <= n; i++) {
     c = substr(s, i, 1)
     if (c == "\\") i++
     else if (c == SQ) i = sqend(s, i + 1)
     else if (c == "\"" || c == BQ) i = qend(s, i + 1, c)
-    else if (c == "#" && (i == 1 || index(" \t\n;&|(", substr(s, i - 1, 1)))) {
+    else if (open != "(") { if (c == open) d++; else if (c == shut && --d == 0) return i }
+    else if (c == "#" && wordstart(s, i, first)) {
       while (i < n && substr(s, i + 1, 1) != "\n") i++
     } else if (c == "$" && substr(s, i + 1, 2) == "((") i = arithend(s, i + 3)
+    else if (c == "$" && substr(s, i + 1, 1) == "{") i = closer(s, i + 2, 1, "{", "}")
     else if (c == "<" && substr(s, i, 3) == "<<<") i += 2
     else if (c == "<" && substr(s, i + 1, 1) == "<") {
-      i += 2; k = (substr(s, i, 1) == "-")
-      if (k) i++
-      while (substr(s, i, 1) == " " || substr(s, i, 1) == "\t") i++
-      i = hdword(s, i) - 1; cdelim[++nh] = hdw; cdash[nh] = k
+      i = heredoc(s, i) - 1; cdelim[++nh] = hdw; cdash[nh] = hddash
     } else if (c == "\n" && nh) {
       for (k = 1; k <= nh; k++) i = skipbody(s, i + 1, cdelim[k], cdash[k]) - 1
       nh = 0
-    } else if (open == "(" && wordat(s, i, "case")) { casedepth[++cases] = d; i += 3 }
-    else if (cases && wordat(s, i, "esac")) { cases--; i += 3 }
+    } else if (keywordat(s, i, "case", first)) { casedepth[++cases] = d; i += 3 }
+    else if (cases && keywordat(s, i, "esac", first)) { cases--; i += 3 }
     else if (c == ")" && cases && d == casedepth[cases]) continue
-    else if (c == open) d++
-    else if (c == shut && --d == 0) return i
+    else if (c == "(") d++
+    else if (c == ")" && --d == 0) return i
   }
   return n + 1
 }
 # Queues each command substitution in t, which arithmetic, `${...}` or an array
 # literal holds.
-function subs(t,   n, i, c, e) {
+function subs(t,   n, i, c, e, indq) {
   n = length(t)
   for (i = 1; i <= n; i++) {
     c = substr(t, i, 1)
     if (c == "\\") i++
-    else if (c == SQ) i = sqend(t, i + 1)
+    else if (c == "\"") indq = !indq
+    else if (c == SQ && !indq) i = sqend(t, i + 1)
     else if (c == BQ) { e = qend(t, i + 1, BQ); push(unbq(substr(t, i + 1, e - i - 1))); i = e }
-    else if (c == "$" && substr(t, i + 1, 1) == "(" && substr(t, i + 2, 1) != "(") {
+    else if ((c == "$" || (!indq && (c == "<" || c == ">"))) && substr(t, i + 1, 1) == "(" &&
+      !(c == "$" && substr(t, i + 2, 1) == "(")) {
       e = closer(t, i + 2, 1, "(", ")"); push(substr(t, i + 2, e - i - 2)); i = e
     }
   }
@@ -218,12 +236,8 @@ function lex(s,   n, i, c, d, e, nh, k) {
       if (inw && !quoted && cur ~ /^([0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})$/) { cur = ""; inw = 0 }
       flush()
       if (c == "<" && d == "<" && substr(s, i + 2, 1) == "<") { addtok("R", "<<<"); i += 3 }
-      else if (c == "<" && d == "<") {
-        i += 2; k = (substr(s, i, 1) == "-")
-        if (k) i++
-        while (substr(s, i, 1) == " " || substr(s, i, 1) == "\t") i++
-        i = hdword(s, i); hdelim[++nh] = hdw; hdash[nh] = k
-      } else {
+      else if (c == "<" && d == "<") { i = heredoc(s, i); hdelim[++nh] = hdw; hdash[nh] = hddash }
+      else {
         i += (c == "&") ? 2 : 1; d = substr(s, i, 1)
         if (d == ">" || d == "&" || d == "|" || (c == "<" && d == ">")) i++
         addtok("R", c)
@@ -259,7 +273,7 @@ function wrapper(base, p, m,   w, v) {
   if (base == "env" || base == "sudo") while (p <= m && words[p] ~ ASSIGN) p++
   return p
 }
-# The refused `cargo <subcommand>` of a cargo command, or "" when it builds nothing.
+# The refused `cargo <subcommand>` of a cargo command, or "" when it is allowed.
 function cargo(p, m,   k, w) {
   for (k = p; k <= m && words[k] != "--"; k++) {
     w = words[k]; sub(/=.*/, "", w)
@@ -306,6 +320,8 @@ function scan(s,   k, m, r) {
 function set(arr, list,   a, i, n) { n = split(list, a, " "); for (i = 1; i <= n; i++) arr[a[i]] = 1 }
 BEGIN {
   SQ = sprintf("%c", 39); BQ = "`"
+  # The characters before which a word starts.
+  WORDEND = " \t\n;&|("
   ASSIGN = "^[A-Za-z_][A-Za-z0-9_]*(\\[[^]]*\\])?\\+?="
   set(exempt, "fmt update metadata tree version help search locate-project pkgid generate-lockfile fetch verify-project clean install")
   set(cvalued, "-C --manifest-path --config --color -Z")

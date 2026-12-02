@@ -222,6 +222,19 @@ cases() {
   allow 'cargo fetch'
   allow 'cargo verify-project'
 
+  # Exact review 2 (#388): `case` and `#` as plain words, and two missed forms.
+  deny build 'echo "$(echo case)"; cargo build'
+  deny build 'echo "$(git log --grep case)" && cargo build'
+  deny build $'r="$(echo case)"\ncargo build'
+  deny test 'scripts/heavy cargo build && echo "$(echo case)" && cargo test'
+  allow 'git commit -m "$(grep -c case f) cargo build notes"'
+  deny build 'x=$(if true; then case a in a) cargo build;; esac; fi)'
+  deny build 'echo ${x:-a #b}; cargo build'
+  deny build 'echo "$(echo ${x:-a #b})"; cargo build'
+  deny build $'echo "$(echo hi # a comment\n)"; cargo build'
+  deny build 'x=${x:-"don'"'"'t $(cargo build)"}'
+  deny build 'a=(<(cargo build))'
+
   # Payloads with no command to check.
   payload ''
   payload '{}'
