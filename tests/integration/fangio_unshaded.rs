@@ -298,7 +298,7 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
         "{}",
         dr_view.decision.note
     );
-    assert_eq!(dr_view.proclamations.can_publish, true);
+    assert!(dr_view.proclamations.can_publish);
     assert_eq!(dr_view.proclamations.published.len(), 1);
     let dr_actions: Vec<&str> = dr_view
         .choices
