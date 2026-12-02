@@ -3532,7 +3532,7 @@ impl Game {
                 ),
             )
         };
-        vec![
+        let mut choices = vec![
             offer(
                 "government:pass",
                 "Pass",
@@ -3569,7 +3569,9 @@ impl Game {
                 "Reprisal · Special Activity",
                 "Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
             ),
-        ]
+        ];
+        choices.extend(self.voluntary_cash_transfer_choice());
+        choices
     }
 
     /// The options of the 1st Eligible Government on card 18 (R 2.3.3–4).
@@ -4109,30 +4111,35 @@ impl Game {
                 };
                 for n in 1..=p.count {
                     let pieces = if n == 1 { one } else { many };
+                    let space_name = s.name.as_str();
+                    let count = p.count;
+                    let owed_terror_refusal = || {
+                        if n <= limit {
+                            None
+                        } else if limit == 0 {
+                            Some(format!(
+                                "Santiago Terror is owed. Under the accepted commitment policy (local, not a publisher ruling), {space_name}'s last Underground Guerrilla stays until that Terror resolves. It becomes removable once Terror in {space_name} has resolved."
+                            ))
+                        } else {
+                            Some(format!(
+                                "At most {limit}: {} protected while Santiago Terror is owed (accepted commitment policy, local).",
+                                if count == 2 {
+                                    "the other is"
+                                } else {
+                                    "the last one is"
+                                }
+                            ))
+                        }
+                    };
                     // Any group holding Cash uses R 4.5.2 holder-return choices so the
                     // owner chooses where the Cash goes in the same decision.
                     if s.cash.iter().any(|held| held.of(p)) {
                         let label = format!("Return {n} {pieces} to Available");
-                        let space_name = s.name.as_str();
-                        let count = p.count;
-                        choices.extend(self.return_choices(s, p, n, &label, "R 1.4.1", |_| {
-                            if n <= limit {
-                                None
-                            } else if limit == 0 {
-                                Some(format!(
-                                    "Santiago Terror is owed. Under the accepted commitment policy (local, not a publisher ruling), {space_name}'s last Underground Guerrilla stays until that Terror resolves. It becomes removable once Terror in {space_name} has resolved."
-                                ))
-                            } else {
-                                Some(format!(
-                                    "At most {limit}: {} protected while Santiago Terror is owed (accepted commitment policy, local).",
-                                    if count == 2 {
-                                        "the other is"
-                                    } else {
-                                        "the last one is"
-                                    }
-                                ))
-                            }
-                        }));
+                        choices.extend(
+                            self.return_choices(s, p, n, &label, "R 1.4.1", |_| {
+                                owed_terror_refusal()
+                            }),
+                        );
                         continue;
                     }
                     let explanation = if self.current_card >= 18 {
@@ -4140,25 +4147,13 @@ impl Game {
                             "R 1.4.1: return {n} {pieces} in {} to Available Forces.",
                             s.name
                         )
-                    } else if n <= limit {
+                    } else if let Some(refusal) = owed_terror_refusal() {
+                        refusal
+                    } else {
                         format!(
                             "R 1.4.1: return {n} {} {pieces} in {} to Available. Earlier Terror markers, support shifts and Kidnap results stay.",
                             executor.name(),
                             s.name
-                        )
-                    } else if limit == 0 {
-                        format!(
-                            "Santiago Terror is owed. Under the accepted commitment policy (local, not a publisher ruling), {}'s last Underground Guerrilla stays until that Terror resolves. It becomes removable once Terror in {} has resolved.",
-                            s.name, s.name
-                        )
-                    } else {
-                        format!(
-                            "At most {limit}: {} protected while Santiago Terror is owed (accepted commitment policy, local).",
-                            if p.count == 2 {
-                                "the other is"
-                            } else {
-                                "the last one is"
-                            }
                         )
                     };
                     choices.push(self.offer(

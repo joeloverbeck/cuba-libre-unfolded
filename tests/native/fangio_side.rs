@@ -64,6 +64,8 @@ fn native_fangio_side_decisions_and_cash_holder_removal() {
     assert_eq!(opening["observation"]["current_card"], 21);
     assert_eq!(opening["observation"]["owner"], "Government");
     assert_eq!(opening["observation"]["cash_available"], 3);
+    // Carried Cash already shows inspection-only `cash-transfer` at card 21 opening.
+    choice_part(&opening, "option:cash-transfer");
 
     // Open shaded Fangio by pointer.
     choose_row(&mut app, "event:shaded");
@@ -82,7 +84,9 @@ fn native_fangio_side_decisions_and_cash_holder_removal() {
     assert_eq!(briefing["table"]["briefing"]["option"], "cash-transfer");
     let briefing_text = briefing["table"]["briefing"].to_string();
     assert!(
-        briefing_text.contains("R 4.5.2") && briefing_text.contains("Voluntary Cash transfers"),
+        briefing_text.contains("R 4.5.2")
+            && briefing_text.contains("R 1.5.1")
+            && briefing_text.contains("Voluntary Cash transfers"),
         "{briefing_text}"
     );
     app.capture("fangio-side-cash-transfer-briefing");
@@ -129,7 +133,8 @@ fn native_fangio_side_decisions_and_cash_holder_removal() {
     let ask_rev = asked["observation"]["revision"].as_u64().unwrap();
 
     // Disconnect and reconnect Directorio: must recover exact decision owner, revision,
-    // balances, choices, and board before responding!
+    // balances, choices, board spaces, Cash state, and pending Fangio selections!
+    let (_, before_leave) = app.ask(&["observe", &directorio]);
     let (code, left) = app.ask(&["leave", &directorio]);
     assert_eq!((code, &left["status"]), (0, &json!("left")), "{left}");
     let (code, rejoined) = app.ask(&["join", "directorio"]);
@@ -154,6 +159,33 @@ fn native_fangio_side_decisions_and_cash_holder_removal() {
     assert_eq!(
         dr_view["state"]["resources"],
         asked["observation"]["resources"]
+    );
+    assert_eq!(
+        dr_view["state"]["spaces"],
+        before_leave["view"]["state"]["spaces"]
+    );
+    assert_eq!(
+        dr_view["state"]["spaces"].as_array().unwrap().len(),
+        asked["observation"]["spaces"].as_array().unwrap().len()
+    );
+    assert_eq!(
+        dr_view["state"]["cash"],
+        json!([{
+            "space": "havana",
+            "owner": "Government",
+            "kind": "Troops",
+            "state": "Ordinary",
+            "holder": 1,
+            "cash": 1
+        }])
+    );
+    assert_eq!(
+        dr_view["state"]["cash_available"],
+        asked["observation"]["cash_available"]
+    );
+    assert_eq!(
+        dr_view["state"]["fangio_shaded"],
+        asked["observation"]["fangio_shaded"]
     );
     assert!(
         dr_view["choices"]
@@ -261,6 +293,33 @@ fn native_fangio_side_decisions_and_cash_holder_removal() {
         .unwrap();
     assert_eq!(commit["supported"], false);
     choice_part(&obsolete, "fangio-obsolete");
+    // Submitting `fangio:shaded:commit` while Havana is obsolete (both current and stale
+    // revisions) is refused without mutating state, save, or Las Villas's closed Casino.
+    let saved_obs = obsolete["observation"].clone();
+    let before_refuse_bytes = app.save_bytes();
+    for at in [ready_rev, obs_rev] {
+        app.request(
+            json!({"op":"activate","revision":at,"choice":format!("{at}:fangio:shaded:commit")}),
+            false,
+        );
+    }
+    let after_refuse = app.table();
+    assert_eq!(after_refuse["observation"], saved_obs);
+    assert_eq!(app.save_bytes(), before_refuse_bytes);
+    let las_villas_closed = after_refuse["observation"]["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "las-villas")
+        .unwrap()["pieces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["kind"] == "Casino" && p["state"] == "Closed" && p["count"] == 1);
+    assert!(
+        las_villas_closed,
+        "Las Villas Casino must remain closed on refused obsolete commit"
+    );
     app.capture("fangio-side-obsolete-panel");
 
     space_reason::hover(
@@ -273,17 +332,18 @@ fn native_fangio_side_decisions_and_cash_holder_removal() {
     app.point("area:propaganda");
 
     // Same-build restart preserves obsolete state, refusal, balances and Police Cash.
-    let saved_obs = obsolete["observation"].clone();
     app.quit();
     app.launch_size("3840x2160");
     let reopened = app.settle();
     assert_eq!(reopened["observation"], saved_obs);
 
-    // Unselect obsolete Havana via keyboard/panel row, replace with Police Cash holder
-    // (stacking 2 Cash on Government Police), and commit shaded Fangio cleanly.
+    // Unselect obsolete Havana via keyboard (Tab/Enter on the panel row and its commit),
+    // replace with Police Cash holder (stacking 2 Cash on Government Police), and commit
+    // shaded Fangio cleanly.
     let rev = reopened["observation"]["revision"].as_u64().unwrap();
-    app.activate("option:fangio:shaded:unselect:havana", rev);
-    let after_unselect = app.choose("fangio:shaded:unselect:havana");
+    app.press_by_keyboard("option:fangio:shaded:unselect:havana");
+    app.press_by_keyboard(&format!("{rev}:fangio:shaded:unselect:havana"));
+    let after_unselect = app.settled_table();
     let rev = after_unselect["observation"]["revision"].as_u64().unwrap();
     assert!(
         after_unselect["observation"]["fangio_shaded"]["obsolete"]
@@ -320,7 +380,13 @@ fn native_fangio_side_decisions_and_cash_holder_removal() {
             .find(|c| c["id"].as_str().unwrap().ends_with(":cash-transfer"))
             .unwrap_or_else(|| panic!("{label} missing cash-transfer at handoff: {seen}"));
         assert_eq!(offer["supported"], false);
-        assert!(offer["explanation"].as_str().unwrap().contains("R 4.5.2"));
+        let explanation = offer["explanation"].as_str().unwrap();
+        assert!(
+            explanation.contains("R 4.5.2")
+                && explanation.contains("R 1.5.1")
+                && explanation.contains("Voluntary Cash transfers"),
+            "{label}: {explanation}"
+        );
     }
     app.quit();
 
@@ -367,9 +433,12 @@ fn native_fangio_side_decisions_and_cash_holder_removal() {
     assert_eq!(after_give["observation"]["resources"][0], u_govt0 - 1);
     assert_eq!(after_give["observation"]["resources"][2], u_dr0 + 1);
 
-    // Enter removal mode, return 1 non-holder Government Troop in Havana via its piece
-    // popover, leave removal, and commit unshaded Fangio in Camagüey City.
-    choose_row(&mut unshaded, "remove");
+    // Enter removal mode via keyboard (Tab/Enter on `option:remove` and its commit),
+    // return 1 non-holder Government Troop in Havana via pointer piece popover, leave
+    // removal, and commit unshaded Fangio in Camagüey City.
+    unshaded.press_by_keyboard("option:remove");
+    let rem_open_rev = unshaded.revision();
+    unshaded.press_by_keyboard(&format!("{rem_open_rev}:remove"));
     let u_rem = unshaded.revision();
     unshaded.activate("piece:havana Government Troops Ordinary", u_rem);
     unshaded.activate("popover:row:remove:havana:troops:1", u_rem);

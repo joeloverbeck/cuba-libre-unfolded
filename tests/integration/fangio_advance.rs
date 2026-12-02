@@ -133,23 +133,25 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
     assert!(raul_texts[1].statement.contains("Government Momentum"));
     assert!(raul_texts[1].rules.contains("5.4"));
 
-    // Government can inspect both Event texts and its other options on Fangio.
+    // Government can inspect both Event texts and its other options on Fangio
+    // (plus inspection-only `cash-transfer` whenever Cash was carried forward).
     let actions: Vec<&str> = after.choices.iter().map(|c| c.action()).collect();
-    assert_eq!(
-        actions,
-        [
-            "government:pass",
-            "event:unshaded",
-            "event:shaded",
-            "government:train",
-            "government:garrison",
-            "government:sweep",
-            "government:assault",
-            "government:transport",
-            "government:air-strike",
-            "government:reprisal",
-        ]
-    );
+    let mut expected = vec![
+        "government:pass",
+        "event:unshaded",
+        "event:shaded",
+        "government:train",
+        "government:garrison",
+        "government:sweep",
+        "government:assault",
+        "government:transport",
+        "government:air-strike",
+        "government:reprisal",
+    ];
+    if after.cash_available < cuba_libre_unfolded::CASH_MARKERS {
+        expected.push("cash-transfer");
+    }
+    assert_eq!(actions, expected);
     for choice in &after.choices {
         assert_eq!(choice.owner, Government);
     }
@@ -285,12 +287,27 @@ fn construct_with_profit_carries_cash_forward_onto_fangio() {
     assert_card_21_invariants(&before, &after);
 
     // Cash placed in Havana during card 20 Profit carries onto card 21, while card 20's
-    // transient Profit/Construct markers are cleared.
+    // transient Profit/Construct markers are cleared. Both Government (deciding) and
+    // Syndicate (Cash owner) see inspection-only `cash-transfer` at card 21 opening.
     assert_eq!(after.cash_available, 3);
     let havana = after.spaces.iter().find(|s| s.id == "havana").unwrap();
     assert_eq!(havana.cash.len(), 1);
     assert_eq!(havana.cash[0].faction, Syndicate);
     assert_eq!(havana.cash[0].cash, 1);
+    let players = [Player::Agent, Player::Human, Player::Agent, Player::Human];
+    let syn_view = View::of(
+        &after,
+        session.reports(),
+        session.proclamations(),
+        Syndicate,
+        players,
+    );
+    assert!(
+        syn_view
+            .choices
+            .iter()
+            .any(|c| c.id.ends_with(":cash-transfer") && !c.supported)
+    );
 
     drop(session);
     let reopened = Session::open(&path, None).unwrap();
