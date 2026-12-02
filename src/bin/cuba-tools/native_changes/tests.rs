@@ -20,6 +20,10 @@ impl Memory {
         self.base.insert(path.into(), text.into());
         self
     }
+    fn gone(mut self, path: &str) -> Self {
+        self.current.remove(path);
+        self
+    }
 }
 
 impl Sources for Memory {
@@ -28,6 +32,9 @@ impl Sources for Memory {
     }
     fn base(&self, path: &str) -> Result<Option<String>> {
         Ok(self.base.get(path).cloned())
+    }
+    fn present(&self, path: &str) -> Result<bool> {
+        Ok(self.current.contains_key(path))
     }
 }
 
@@ -374,6 +381,37 @@ fn a_removed_module_declaration_is_reported() {
 }
 
 #[test]
+fn a_module_file_moved_under_the_same_declaration_reports_the_deleted_file() {
+    // `mod twelve;` is unchanged, but its file moves to `twelve/mod.rs` and loses a `Drop`.
+    let flat = "src/table/tests/twelve.rs";
+    let nested = "src/table/tests/twelve/mod.rs";
+    let before =
+        format!("{TWELVE}\nstruct Guard;\nimpl Drop for Guard {{ fn drop(&mut self) {{}} }}");
+    let after = format!("{TWELVE}\nstruct Guard;");
+    let s = with(same(HARNESS), same(RALLY), same(TABLE))
+        .gone(flat)
+        .was(flat, &before)
+        .now(nested, &after);
+    let report = run(&s, &[flat, nested]);
+    let deleted: Vec<&String> = report
+        .uncertain
+        .iter()
+        .filter(|line| line.contains("deleted"))
+        .collect();
+    assert_eq!(deleted.len(), 1, "{:?}", report.uncertain);
+    assert!(
+        deleted[0].starts_with("src/table/tests/twelve.rs was deleted"),
+        "{}",
+        deleted[0]
+    );
+    assert_eq!(report.other, [flat]);
+    assert_eq!(
+        names_of(&report),
+        ["table::tests::twelve::regression_twelve"]
+    );
+}
+
+#[test]
 fn a_self_import_is_matched_by_its_module_name() {
     let rally = RALLY.replace("use super::launch as start;", "use super::support::{self};");
     let rally = rally.replace(
@@ -429,4 +467,91 @@ fn the_rendering_names_each_section() {
     ));
     assert!(text.contains("wider focused selectors"));
     assert_eq!(names(&report), "library\ta::b\n");
+}
+
+/// Runs `git` in `root` without the user's configuration, hooks or signing.
+fn git(root: &Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .arg("-C")
+        .arg(root)
+        .args([
+            "-c",
+            "user.name=Checks",
+            "-c",
+            "user.email=checks@example.invalid",
+        ])
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgSign=false",
+        ])
+        .args(args)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?} failed");
+}
+
+#[test]
+fn real_git_sources_report_deleted_paths_without_reading_any_path() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = |path: &str, bytes: &[u8]| std::fs::write(root.join(path), bytes).unwrap();
+    // A PNG signature: not UTF-8, as a changed image or font is not.
+    let png: &[u8] = b"\x89PNG\r\n\x1a\n\xff\xfe";
+    std::fs::create_dir_all(root.join("tests")).unwrap();
+    std::fs::create_dir_all(root.join("art")).unwrap();
+    file(
+        APP_ROOT,
+        b"#[test]\n#[ignore = \"needs Vulkan\"]\nfn regression_root() {}\n",
+    );
+    file("art/changed.png", png);
+    file("art/deleted.png", png);
+    file("art/untracked.txt", b"kept on disk");
+    file("art/data", b"a file before");
+    symlink("missing-a", root.join("art/link")).unwrap();
+    git(root, &["init", "-q"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "base"]);
+
+    file("art/changed.png", &[png, b"\x80"].concat());
+    std::fs::remove_file(root.join("art/deleted.png")).unwrap();
+    git(root, &["rm", "-q", "--cached", "art/untracked.txt"]);
+    std::fs::remove_file(root.join("art/link")).unwrap();
+    symlink("missing-b", root.join("art/link")).unwrap();
+    std::fs::remove_file(root.join("art/data")).unwrap();
+    std::fs::create_dir(root.join("art/data")).unwrap();
+    file("art/data/inner.txt", b"a directory now");
+
+    let changed: Vec<String> = [
+        "art/changed.png",
+        "art/data",
+        "art/deleted.png",
+        "art/link",
+        "art/untracked.txt",
+    ]
+    .map(String::from)
+    .to_vec();
+    let git_sources = Git {
+        root,
+        revision: "HEAD",
+    };
+    let report = analyse(&git_sources, &changed, &["regression_root".into()], &[]).unwrap();
+    let deleted: Vec<&str> = report
+        .uncertain
+        .iter()
+        .filter_map(|line| line.split_once(" was deleted").map(|(path, _)| path))
+        .collect();
+    assert_eq!(
+        deleted,
+        ["art/data", "art/deleted.png"],
+        "{:?}",
+        report.uncertain
+    );
+    assert_eq!(report.uncertain.len(), 2, "{:?}", report.uncertain);
+    assert_eq!(report.other, changed);
+    assert!(report.run.is_empty());
 }
