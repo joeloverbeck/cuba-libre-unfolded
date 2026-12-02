@@ -224,6 +224,25 @@ fn choice_part<'a>(view: &'a Value, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("missing choice panel part: {name}"))
 }
 
+/// The transfer modal's drawn parts as the seat reports them (`table.transfer.parts`).
+/// Presence and absence checks read this list; the readers below find one part.
+fn transfer_parts(view: &Value) -> &[Value] {
+    view["table"]["transfer"]["parts"].as_array().unwrap()
+}
+
+/// The named transfer modal part. Panics if it is not drawn.
+fn drawn_transfer_part<'a>(view: &'a Value, name: &str) -> &'a Value {
+    transfer_parts(view)
+        .iter()
+        .find(|part| part["part"] == name)
+        .unwrap_or_else(|| panic!("{name} not drawn"))
+}
+
+/// The named transfer modal part's text.
+fn transfer_part<'a>(view: &'a Value, name: &str) -> &'a str {
+    drawn_transfer_part(view, name)["text"].as_str().unwrap()
+}
+
 /// The panel's DONE list as the seat reports it (`table.result_lists`): the
 /// authority's items in order, however they break. Empty when none is drawn.
 fn done_items(view: &Value) -> Vec<String> {
@@ -2184,12 +2203,12 @@ fn native_resource_transfers_enable_both_orders_without_or_with_late_kidnap() {
         let pending = app.table();
         assert_eq!(pending["observation"]["owner"], "Directorio");
         assert_eq!(pending["observation"]["resources"], json!([6, 0, 5, 15]));
-        let transfer = &pending["table"]["transfer"];
-        assert_eq!(transfer["state"]["label"], "Directorio authorizes 2");
+        assert_eq!(
+            pending["table"]["transfer"]["state"]["label"],
+            "Directorio authorizes 2"
+        );
         assert!(
-            transfer["parts"]
-                .as_array()
-                .unwrap()
+            transfer_parts(&pending)
                 .iter()
                 .any(|part| { part["part"] == "title" && part["text"] == "DIRECTORIO DECIDES" })
         );
@@ -2776,7 +2795,6 @@ fn native_transfer_modal_matches_layout() {
     let record: Value =
         serde_json::from_str(include_str!("../art/atlas/atlas-transfer.layout.json")).unwrap();
     let k = 3840. / 6144.;
-    let parts = view["table"]["transfer"]["parts"].as_array().unwrap();
     let hugging = [
         "direction-toggle",
         "transfer:quick:1",
@@ -2794,12 +2812,7 @@ fn native_transfer_modal_matches_layout() {
             .map(|v| v.as_f64().unwrap() * k)
             .collect();
         let want = [b[0], b[1], b[0] + b[2], b[1] + b[3]];
-        let got = rect_of(
-            &parts
-                .iter()
-                .find(|p| p["part"] == name.as_str())
-                .unwrap_or_else(|| panic!("{name} not drawn"))["bounds"],
-        );
+        let got = rect_of(&drawn_transfer_part(&view, name)["bounds"]);
         let edges: &[usize] = if hugging.contains(&name.as_str()) {
             &[1, 3]
         } else {
@@ -3861,9 +3874,7 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
             "observation keeps names"
         );
         assert!(
-            directions["table"]["transfer"]["parts"]
-                .as_array()
-                .unwrap()
+            transfer_parts(&directions)
                 .iter()
                 .any(|p| p["text"] == "RESOURCE TRANSFER")
         );
@@ -3888,9 +3899,7 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
             "Syndicate drawn as an emblem on its own green"
         );
         assert!(
-            authorizing["table"]["transfer"]["parts"]
-                .as_array()
-                .unwrap()
+            transfer_parts(&authorizing)
                 .iter()
                 .any(|p| p["part"] == "button:primary")
         );

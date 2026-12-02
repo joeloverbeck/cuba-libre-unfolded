@@ -1047,19 +1047,6 @@ fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_r
     app.quit();
 }
 
-pub(super) fn transfer_part<'a>(seen: &'a Value, name: &str) -> &'a str {
-    drawn_transfer_part(seen, name)["text"].as_str().unwrap()
-}
-
-fn drawn_transfer_part<'a>(seen: &'a Value, name: &str) -> &'a Value {
-    seen["table"]["transfer"]["parts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|part| part["part"] == name)
-        .unwrap_or_else(|| panic!("{name} not drawn"))
-}
-
 pub(super) fn underfunded_handoff(app: &mut Native) {
     super::assault::fund_santiago(&app.save, 0);
     app.launch_size("3840x2160");
