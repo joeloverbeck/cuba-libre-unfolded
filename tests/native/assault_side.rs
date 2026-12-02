@@ -50,13 +50,8 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
             .contains("executes Assault"),
         "the transfer must name Government's current Operation"
     );
-    let parts = composer["table"]["transfer"]["parts"].as_array().unwrap();
-    let limits = parts
-        .iter()
-        .find(|part| part["part"] == "limit:balance")
-        .unwrap();
     assert_eq!(
-        limits["text"],
+        transfer_part(&composer, "limit:balance"),
         "Limited by the giver’s balance and the recipient’s 49-Resource cap"
     );
     app.capture("government-transfer-compose");
@@ -83,7 +78,7 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
     app.choose("reopen");
     let shown = app.table();
     assert_eq!(shown["table"]["transfer"]["state"]["shown"], true);
-    let limits = shown["table"]["transfer"]["parts"].as_array().unwrap();
+    let limits = transfer_parts(&shown);
     assert!(limits.iter().any(|part| part["part"] == "limit:cap"));
     assert!(limits.iter().all(|part| part["part"] != "limit:reserve"));
     app.capture("26july-authorizes-government-request");

@@ -2867,17 +2867,9 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     app.capture("manifesto-held-placement-with-human-side-choices");
     choose_row(&mut app, "transfer");
     let selecting = app.table();
-    let part = |view: &Value, name: &str| {
-        view["table"]["transfer"]["parts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|part| part["part"] == name)
-            .map(|p| p["text"].as_str().unwrap().to_owned())
-    };
-    let note = part(&selecting, "header-note").unwrap();
+    let note = transfer_part(&selecting, "header-note");
     assert!(note.contains("26July executes the Manifesto"), "{note}");
-    let limits = part(&selecting, "limit:balance").unwrap();
+    let limits = transfer_part(&selecting, "limit:balance");
     assert_eq!(
         limits,
         "Limited by the giver’s balance and the recipient’s 49-Resource cap"
@@ -2888,7 +2880,11 @@ fn native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement() {
     assert_eq!(pending["observation"]["owner"], "Government");
     assert_eq!(pending["observation"]["resources"], json!([8, 0, 5, 16]));
     assert_eq!(pending["table"]["transfer"]["state"]["limit"], 8);
-    assert_eq!(part(&pending, "limit:reserve"), None);
+    assert!(
+        transfer_parts(&pending)
+            .iter()
+            .all(|part| part["part"] != "limit:reserve")
+    );
     let (code, returned_after_giver) = app.ask(&["observe", &directorio]);
     assert_eq!(code, 0, "{returned_after_giver}");
     let decision = &returned_after_giver["view"]["decision"];
@@ -3545,19 +3541,8 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     app.activate("option:back-to-choice", revision);
     app.capture("rally-uncommitted-back-to-choice");
     choose_row(&mut app, "transfer");
-    let transfer = app.table()["table"]["transfer"].clone();
-    let header = transfer["parts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|part| part["part"] == "header-note")
-        .unwrap();
-    assert!(
-        header["text"]
-            .as_str()
-            .unwrap()
-            .contains("Directorio executes Rally")
-    );
+    let composer = app.table();
+    assert!(transfer_part(&composer, "header-note").contains("Directorio executes Rally"));
     app.capture("rally-transfer-composer");
     app.choose("ask:0:1");
     app.choose("wait");
@@ -5141,13 +5126,7 @@ fn native_the_twelve_side_decisions_refresh_the_tie_and_resume_the_event() {
     // The human 26July's transfer modal names the Event it executes; Cancel moves nothing.
     choose_row(&mut app, "transfer");
     let selecting = app.table();
-    let note = selecting["table"]["transfer"]["parts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|part| part["part"] == "header-note")
-        .unwrap()["text"]
-        .clone();
+    let note = transfer_part(&selecting, "header-note");
     assert_eq!(note, "Open while 26July executes The Twelve  ·  R 1.5.1");
     app.capture("the-twelve-side-transfer-modal");
     app.choose("back");

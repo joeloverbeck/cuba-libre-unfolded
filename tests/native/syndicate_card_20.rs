@@ -4,7 +4,6 @@
 //! Directorio and one Syndicate Guerrilla returned); every later step is played at the
 //! 4K table or by a held Syndicate client.
 use super::construct::choose_row;
-use super::construct_transfers::transfer_part;
 use super::faction_seats::{GOVERNMENT, SYNDICATE};
 use super::*;
 use cuba_libre_unfolded::save::Session;
