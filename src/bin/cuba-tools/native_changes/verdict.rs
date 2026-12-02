@@ -6,7 +6,7 @@
 //! paths its fingerprint excludes (Markdown, `docs`, `.claude`, `.github`, `scripts/check` and
 //! the others it names) are taken as what the app and harness never build or read, so they
 //! never reach this. Game code does include one such file, `docs/player-instructions.md`, so a
-//! file game code includes is also checked when it is not among the changed paths. Each path
+//! file game or harness code includes is also checked when it is not among the changed paths. Each path
 //! that does arrive is classified:
 //!
 //! - in the module tree of `tests/native.rs` (the harness): native-changing;
@@ -48,7 +48,8 @@ const APP_BINARIES: [&str; 3] = [
 ];
 const TOOLS_ROOT: &str = "src/bin/cuba-tools.rs";
 /// The module of `cuba-tools` that only its `native-changes` command uses, which the harness
-/// never runs: not native-changing (the owner's ruling of 2026-12-02 on #384, after #366).
+/// never runs: not native-changing (the owner's ruling of 2026-12-02, after #366:
+/// https://github.com/joeloverbeck/cuba-libre-unfolded/issues/384#issuecomment-7335988693).
 const TOOLS_OWN_MODULE: &str = "native_changes";
 /// How the verdict names the code an included file belongs to.
 const BUILT: &str = "the app or the native harness builds";
