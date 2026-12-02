@@ -226,6 +226,7 @@ pub(super) fn track(view: &Observation) -> Track {
             eligible: e.eligible[faction.index()],
             role: if adjusted
                 || (Some(faction) == occupant && e.government_box.is_some())
+                || (faction == Faction::Government && e.government_box == Some(SequenceBox::Event))
                 || (faction == Faction::M26 && e.m26_box == Some(SequenceBox::Event))
             {
                 None

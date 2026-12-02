@@ -108,6 +108,10 @@ pub struct State {
     /// and groups while it is open, then what it returned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub the_twelve: Option<crate::TwelveView>,
+    /// Fangio's Event on card 21: qualifying Cities while unshaded is open, then the
+    /// committed shift.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fangio: Option<crate::FangioView>,
     pub eligibility: Eligibility,
     pub passed: [bool; 4],
     pub next: Option<Next>,
@@ -275,6 +279,20 @@ impl Decision {
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
                 "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
             ),
+            Stands::BuildEnds
+                if seen.fangio.as_ref().is_some_and(crate::FangioView::is_resolved)
+                    && seen.owner == faction =>
+            {
+                "You are 2nd Eligible on card 21 after Government's Event (R 2.3.4). Inspect Pass and Operation with optional Special Activity. This build stops at your decision."
+                    .to_owned()
+            }
+            Stands::BuildEnds
+                if seen.fangio.as_ref().is_some_and(crate::FangioView::is_resolved) =>
+            {
+                format!(
+                    "{decider} is 2nd Eligible on card 21 after Government's Event (R 2.3.4). This build stops at that faction's decision."
+                )
+            }
             Stands::BuildEnds if seen.current_card == 21 && seen.owner == faction => {
                 "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7). Inspect the action options. This build stops at your decision."
                     .to_owned()
@@ -299,9 +317,16 @@ impl Decision {
                 "You set this Transfer request aside. It stays yours to answer until it is answered or withdrawn."
                     .to_owned()
             }
+            Stands::Open if yours && seen.current_card == 21 && seen.fangio.is_none() => {
+                "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7): make one of your supported choices."
+                    .to_owned()
+            }
             Stands::Open if yours => "You decide: make one of your supported choices.".to_owned(),
             Stands::Open if choices.iter().any(|choice| choice.supported) => format!(
                 "{decider} decides. Your choices below stay offered meanwhile, and nothing waits for them."
+            ),
+            Stands::Open if seen.current_card == 21 && seen.fangio.is_none() => format!(
+                "{decider} is 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7) and decides."
             ),
             Stands::Open => format!("{decider} decides."),
         };
@@ -344,6 +369,7 @@ impl State {
             manifesto: seen.manifesto.clone(),
             paid_rally: seen.paid_rally.clone(),
             the_twelve: seen.the_twelve.clone(),
+            fangio: seen.fangio.clone(),
             eligibility: seen.eligibility.clone(),
             passed: seen.passed,
             next: seen.next.clone(),

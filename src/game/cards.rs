@@ -504,8 +504,22 @@ impl Game {
         let eligibility = self.eligibility();
         let second = eligibility.second;
         if self.current_card() == 21 {
+            let faction = eligibility.first;
+            if let Some(fangio) = &self.fangio {
+                return if fangio.is_resolved() {
+                    EventStatus::Resolved {
+                        faction,
+                        text: fangio.text(),
+                    }
+                } else {
+                    EventStatus::InProgress {
+                        faction,
+                        text: fangio.text(),
+                    }
+                };
+            }
             return EventStatus::Open {
-                faction: eligibility.first,
+                faction,
                 role: Role::First,
             };
         }
