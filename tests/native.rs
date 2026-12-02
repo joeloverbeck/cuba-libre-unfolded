@@ -833,10 +833,15 @@ impl Native {
     /// can have changed: a settle's, an advance's or a capture's, whose full reply
     /// carries the table drawn (#367). Any other request can change the table.
     fn received(&mut self, op: &str, success: bool, reply: Value) -> Value {
-        self.settled = (matches!(op, "settle" | "advance" | "capture")
+        if matches!(op, "settle" | "advance" | "capture")
             && success
-            && reply["table"]["settled"] == true)
-            .then(|| reply.clone());
+            && reply["table"]["settled"] == true
+        {
+            assert_status_reason_fits(&reply);
+            self.settled = Some(reply.clone());
+        } else {
+            self.settled = None;
+        }
         reply
     }
     /// The table now, without repeating a request (#314): the last reply when it is a
@@ -3138,6 +3143,34 @@ fn assert_status_geometry(status: &Value) {
     assert!(
         dx.hypot(dy) >= 15.,
         "leader needs visible separation: {status}"
+    );
+}
+
+/// Whenever a hovered space tag draws a decision reason, the laid-out text must
+/// fit strictly on one line inside `reason_bounds` (#170, #398 retrospective).
+fn assert_status_reason_fits(view: &Value) {
+    let status = &view["table"]["status"];
+    if !status.is_object() {
+        return;
+    }
+    let Some(reason) = status["reason"].as_str() else {
+        return;
+    };
+    let drawn: Vec<&Value> = view["table"]["status_text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["reason"] == true)
+        .collect();
+    assert_eq!(drawn.len(), 1, "{}", view["table"]["status_text"]);
+    assert_eq!(drawn[0]["text"], reason);
+    let row = rect_of(&status["reason_bounds"]);
+    let text = rect_of(&drawn[0]["bounds"]);
+    assert!(
+        text[1] >= row[1] && text[3] <= row[3] && text[0] >= row[0] && text[2] <= row[2],
+        "{}: reason {:?} text {text:?} outside its row {row:?}",
+        status["space"],
+        reason
     );
 }
 

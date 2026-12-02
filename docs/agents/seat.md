@@ -4,6 +4,17 @@ The shared development seat drives the same Bevy scene, UI and input path as a w
 
 It is distinct from a faction player's connection (foundation 5). It has no authority to invent legal game choices: it offers only what the rules authority lists.
 
+Sections:
+- [Launch and connect](#launch-and-connect) — start a detached seat, send commands and clean up its socket.
+- [Native owner handoff](#native-owner-handoff) — pre-review 4K captures, playtest packaging and rehearsal rules.
+- [The owner's display](#the-owners-display) — 3840×2160 scale, Xwayland notes and legibility checks.
+- [Requests and replies](#requests-and-replies) — socket ops, brief replies and `advance`/`settle` rules.
+- [Keys](#keys) — keyboard navigation order and proclamation composer keys.
+- [Components](#components) — clickable/focusable UI and map component IDs.
+- [Choices](#choices) — rules-authority choice ID families (checked by `seat_reference.rs`).
+- [Hosting a faction's session](#hosting-a-factions-session) — faction-seat lifecycle and call-limit reporting.
+- [What the table reports](#what-the-table-reports) — `table.*` fields, drawn part names and [Observation fields](#observation-fields) (checked by `seat_reference.rs`).
+
 ## Launch and connect
 
 From the checkout root, use `jq`, the private card directory from the [README](../../README.md#build-and-launch), and an isolated verification save. Package the three binaries in the [managed build scope](parallel-work.md#builds) first, then run them directly, outside that scope. The detached seat keeps serving after the launcher exits.
@@ -37,7 +48,7 @@ Once the launcher reports `ready`, connect to the seat.
 - **Launch.** The launch command returns with status 0 when it admits the seat. The seat keeps serving in the background. The full `ready` response is in `launch.jsonl`.
 - **Logs.** The run directory keeps `build.log`, `launch.stderr`, and `seat.sock.log` for diagnosing a failed build or launch.
 - **Connections.** Each `cuba-tools seat` invocation is its own connection, and closing it does not end the session.
-- **Session end.** The session ends at `quit`, at the table's own exit, or after 30 minutes without a request; then the socket is removed.
+- **Session end.** The session ends at `quit`, at the table's own exit, or after 30 minutes without a request; then the socket is removed. In a single shell script that both launches and drives a seat, register `trap '[ -S "$socket" ] && "$run/bin/cuba-tools" seat --brief "$socket" '\''{"op":"quit"}'\'' >/dev/null 2>&1 || true' EXIT` after launch so early failures do not orphan the seat; do not place an `EXIT` trap in a standalone launch command whose shell exits before the seat commands run.
 - **Second launch.** A launch on a socket where a seat still answers is refused and leaves that seat untouched: send it `quit` or choose another path.
 - **Memory.** A seat launched directly is in no managed scope. The native suite runs four apps at once in that scope ([parallel-work.md](parallel-work.md#builds), "Native suite").
 - **Size.** Add `--seat-size 1920x1080` or `--seat-size 2520x1080` to exercise wider surfaces through the same renderer. The default is 1920×1280, and sizes run from 640×480 to 4096×2160. `--seat-size 3840x2160` is [the owner's display](#the-owners-display).
@@ -377,3 +388,66 @@ Drawn-part names:
 - **Eligibility indicator** (`table.eligibility.parts`): `eligibility-row:<faction>:<part>`, where the part is `number`, `emblem`, `name`, `acted`, `1st` or `2nd`, `eligible` or `ineligible`. Also `eligibility-box:ineligible` with its `:label` and `:note`, `eligibility-label:eligible` and `eligibility-label:recorded`.
 - **Card-end Eligibility** (`table.eligibility.track.adjusted`): the track's rows show Eligibility for the preview card. `observation.eligibility.next_card` gives the four reasons. On the shaded branch `observation.eligibility.event_restriction` reports Alberto Bayo's separate restriction until card 18 ends. Once the card has ended, the ended panel lists the four adjustments, and the restriction, as DONE items (`eligibility-record:<faction>`, `restriction-record`; [EXECUTION.md](../../art/atlas/EXECUTION.md#ended-panels)), which `table.result_lists` reports under `results-label:done`.
 - **Ended panels** (#365, [EXECUTION.md](../../art/atlas/EXECUTION.md#ended-panels)): an ended action's DONE items come in the order they happened: its steps, the Resources a recorded Pass moved and the standing that moved with them (`observation.recorded_standings`), the box recorded, then the Eligibility adjustments and the restriction; `table.result_lists` names their parts. The match keeps no box for Directorio, so its ended panels list none. Its rule notes are `ended-note:<slug>`, such as `ended-note:next`, `ended-note:free-rally` and `ended-note:rally-none:<space>` for a free or paid Rally space where nothing moved.
+
+### Observation fields
+
+Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/integration/seat_reference.rs` checks this table against every key serialized across explored states.
+
+| Field | Reports |
+|---|---|
+| `observation.revision` | Monotonic decision count for the match; prefixes every choice id. |
+| `observation.owner` | Faction for the current decision context. |
+| `observation.action` | 26July's card 17 action choice (`Open`, `Pass` or `Terror`); resets to `Open` on card 19+. |
+| `observation.executing` | Faction currently executing an Operation or Event, or null. |
+| `observation.event_executor` | Faction owning the current card's Event (cards 17–21) while open or resolved on that card (omitted when null). |
+| `observation.eligibility` | Sequence of Play eligibility state, recorded boxes and `next_card` / `event_restriction`. |
+| `observation.event` | Card 17 Event progress while open or resolved through card 18 (omitted when null). |
+| `observation.manifesto` | Card 19 Manifesto declines and placements while open or resolved on card 19 (omitted when null). |
+| `observation.paid_rally` | Card 19 Directorio paid Rally state while open or resolved on card 19 (omitted when null). |
+| `observation.the_twelve` | Card 20 shaded *The Twelve* tied targets, quotas and committed return (omitted when null). |
+| `observation.fangio_shaded` | Card 21 shaded *Fangio* selections, `max_effects`, `obsolete`, `reach`, `refused` and `record` (omitted when null). |
+| `observation.fangio` | Card 21 unshaded *Fangio* qualifying `cities` while open and committed `shift` once resolved (omitted when null). |
+| `observation.resources` | Current Resources array in faction order (`[Government, M26, Directorio, Syndicate]`). |
+| `observation.spaces` | All 13 map spaces with terrain, Control, Support/Opposition, pieces, Cash holders and markers. |
+| `observation.available` | Available Forces piece groups off the map. |
+| `observation.map_piece_count` | Total count of pieces currently on the map. |
+| `observation.available_piece_count` | Total count of pieces currently in Available Forces. |
+| `observation.standings` | Victory standing score and margin for each faction. |
+| `observation.current_card` | Number of the current face-up Event card. |
+| `observation.preview_card` | Number of the face-up preview card on top of the draw deck. |
+| `observation.played_cards` | Card numbers beneath the current card (excludes `current_card`; `observation.played_pile` includes it). |
+| `observation.draw_count` | Number of cards remaining in the draw deck (including preview). |
+| `observation.cards` | Current and preview card printed facts, Event status and card-tag words. |
+| `observation.piles` | Played pile count, draw deck count and Propaganda cards played. |
+| `observation.played_pile` | Ordered played cards (most recent first) and pile-tag words. |
+| `observation.deck` | Public draw-deck facts (face-down count, Propaganda remaining, next Propaganda window). |
+| `observation.eligible` | Current-card eligibility flags in faction order. |
+| `observation.passed` | Current-card Pass flags in faction order. |
+| `observation.aid` | Current US Aid value. |
+| `observation.alliance` | Current US Alliance posture (`Firm`, `Reluctant` or `Embargoed`). |
+| `observation.cash_available` | Count of Cash markers currently in Cash Available. |
+| `observation.marker_supply` | Marker supply counts (`available`, `terror_on_map`, `sabotage_on_map`). |
+| `observation.capabilities` | Active lasting Capability names. |
+| `observation.momentum` | Active Momentum names. |
+| `observation.finished` | Whether 26July's first action on card 17 has been recorded (resets to false on card 19+). |
+| `observation.choices` | Offered choices (`id`, `owner`, `label`, `supported`, `accompanies`, `explanation`, `preview`, `rule_notes`, `remedies`, `site`). |
+| `observation.next` | Next faction to act, its role and options after a recorded action, or null. |
+| `observation.operation` | Non-empty phase or status sentence describing the current decision or completed card state. |
+| `observation.assault_paid` | Paid Assault spaces and removals on the current card. |
+| `observation.construct_paid` | Paid Construct spaces and Casino plans on the current card. |
+| `observation.construct_box` | Sequence of Play box Construct's Finish records while Construct is open (omitted when null). |
+| `observation.construct_funding` | Unfunded Limited Construct conditional replies and shortfall (omitted when null). |
+| `observation.special_activity` | Name of the committed Special Activity (`"Kidnap"` or `"Profit"`), or null before commit. |
+| `observation.owed_terror` | Space where Terror is owed after an early Kidnap, or null. |
+| `observation.transfer` | Active Resource transfer modal or pending request, or null. |
+| `observation.transfer_terms` | Legal Resource transfer directions and limits for the current state. |
+| `observation.kidnap` | Committed Kidnap roll and proceeds on the current card, or null. |
+| `observation.kidnap_open` | Whether Kidnap is open awaiting its roll or cancel. |
+| `observation.removal` | Active voluntary piece-removal mode state, or null. |
+| `observation.effected` | Whether the first real effect has occurred in the open Operation. |
+| `observation.recorded_resources` | Resource balances before and after recorded Passes on the current card. |
+| `observation.recorded_standings` | Standings changed by recorded Passes on the current card (omitted when empty). |
+| `observation.resolved` | Spaces where Terror resolved on the current card and Resources paid. |
+| `observation.kidnap_stakes` | Current Kidnap roll stakes before rolling, or null. |
+| `observation.space_reasons` | Per-space `{space, reason}` lines for the open decision's hover tags. |
+| `observation.profit` | Card 20 Construct Profit state, selections, `reach`, `refused` and `record` (omitted when null). |

@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Checks the fields docs/local-rule-policies.md's header says this script checks (#343,
-# where five review passes found entries missing them). An optional argument names another
-# copy of the file, such as a negative control.
+# where five review passes found entries missing them), plus that every lowercase Rust
+# test path (`mod::…::test_fn`) cited in a narrowing entry matches a defined `#[test]`
+# `<file_stem>::[submod::…]<test_fn>` in src/ or tests/ (retrospective of #398, where
+# commit 455f832 fixed a mistyped name).
+# An optional argument names another copy of the file, such as a negative control.
 set -euo pipefail
 if (($# > 0)); then
   file=$(realpath -- "$1")
@@ -9,7 +12,62 @@ fi
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 file=${file:-docs/local-rule-policies.md}
 
-awk '
+tests_file=$(mktemp)
+trap 'rm -f -- "${tests_file:?}"' EXIT
+find src tests -name '*.rs' -exec awk '
+  function count_ch(s, ch,   t) { t = s; return gsub(ch, "", t) }
+  function current_prefix(   p, k) {
+    p = stem
+    for (k = 1; k <= mod_sp; k++) p = p "::" mod_name[k]
+    return p
+  }
+  FNR == 1 {
+    is_test = 0
+    depth = 0
+    mod_sp = 0
+    stem = FILENAME
+    sub(/^.*\//, "", stem)
+    sub(/\.rs$/, "", stem)
+    if (stem == "mod") {
+      stem = FILENAME
+      sub(/\/mod\.rs$/, "", stem)
+      sub(/^.*\//, "", stem)
+    }
+  }
+  {
+    line_str = $0
+    opens = count_ch(line_str, "\\{")
+    closes = count_ch(line_str, "\\}")
+    if (match(line_str, /^[[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?mod[[:space:]]+[a-z][a-z0-9_]*[[:space:]]*\{/)) {
+      m = substr(line_str, RSTART, RLENGTH)
+      sub(/^[[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?mod[[:space:]]+/, "", m)
+      sub(/[[:space:]]*\{$/, "", m)
+      mod_sp++
+      mod_name[mod_sp] = m
+      mod_depth[mod_sp] = depth + 1
+    }
+    if (line_str ~ /^[[:space:]]*#\[test\]/) {
+      is_test = 1
+    } else if (line_str ~ /^[[:space:]]*(#\[|\/\/)/ || line_str ~ /^[[:space:]]*$/) {
+      # keep is_test across attributes/comments/blank lines
+    } else if (is_test && match(line_str, /(^|[^A-Za-z0-9_])fn[[:space:]]+[a-z][a-z0-9_]*/)) {
+      name = substr(line_str, RSTART, RLENGTH)
+      sub(/^[^A-Za-z0-9_]*fn[[:space:]]+/, "", name)
+      print current_prefix() "::" name
+      is_test = 0
+    } else {
+      is_test = 0
+    }
+    depth += opens - closes
+    if (depth < 0) depth = 0
+    while (mod_sp > 0 && depth < mod_depth[mod_sp]) mod_sp--
+  }' {} + | sort -u >"$tests_file"
+
+awk -v tests_file="$tests_file" '
+  BEGIN {
+    while ((getline t < tests_file) > 0) defined[t] = 1
+    close(tests_file)
+  }
   function finish() {
     if (entry == "") return
     if (!policy) fail("gives no **Policy**")
@@ -20,6 +78,18 @@ awk '
   function fail(why) {
     printf "%s:%d: \"%s\" %s\n", FILENAME, line, entry, why > "/dev/stderr"
     bad = 1
+  }
+  function check_cited_tests(text,   rest, tok) {
+    rest = text
+    while (match(rest, /`[a-z][a-z0-9_]*(::[a-z][a-z0-9_]*)+`/)) {
+      tok = substr(rest, RSTART + 1, RLENGTH - 2)
+      rest = substr(rest, RSTART + RLENGTH)
+      if (!(tok in defined)) {
+        printf "%s:%d: \"%s\" cites `%s` which was not found as a `#[test]` in src/ or tests/\n",
+          FILENAME, NR, entry, tok > "/dev/stderr"
+        bad = 1
+      }
+    }
   }
   /^## / { finish(); entry = ""; adopted = ($0 ~ /^## Adopted by an implementing agent/); next }
   /^### / {
@@ -37,7 +107,8 @@ awk '
     sub(/^\*\*[^*]+\*\*/, "", text)
     gsub(/`[A-Z]+-[0-9]+`/, "", text)
     if (text ~ /`[^`]+`/) named = 1
+    check_cited_tests(text)
   }
   END { finish(); exit bad }
 ' "$file"
-echo "rule policies: every entry gives its Policy; narrowings name their recheck and who decided"
+echo "rule policies: every entry gives its Policy; narrowings name their recheck (with resolved module::test paths) and who decided"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The cases of .claude/hooks/heavy-cargo.sh (#388), run by scripts/check. Each runs
+# The cases of .claude/hooks/heavy-cargo.sh (#388) and its Antigravity adapter
+# .agents/hooks/heavy-cargo.sh, run by scripts/check. Each runs
 # under mawk, Ubuntu's awk, which is required, and under gawk and busybox awk when
 # they are installed.
 # Usage: .claude/hooks/heavy-cargo-cases.sh
@@ -7,6 +8,7 @@
 # shellcheck disable=SC2016,SC2088
 set -uo pipefail
 hook="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/heavy-cargo.sh"
+agy_hook="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)/.agents/hooks/heavy-cargo.sh"
 pass=0 total=0
 
 # Runs the hook on a payload; sets out and rc.
@@ -46,6 +48,42 @@ payload() {
   total=$((total + 1))
   run "$1"
   if ((rc == 0)) && [[ -z $out ]]; then pass=$((pass + 1)); else fail "want allow, exit $rc" "payload $1"; fi
+}
+# Antigravity PreToolUse adapter cases (.agents/hooks/heavy-cargo.sh).
+agy_deny() {
+  total=$((total + 1))
+  out=$(jq -cn --arg c "$2" '{toolCall: {name: "run_command", args: {CommandLine: $c}}}' | "$agy_hook")
+  rc=$?
+  if ((rc == 0)) && jq -e --arg sub "cargo $1" '
+    (keys == ["decision", "reason"]) and
+    .decision == "deny" and
+    (.reason | contains("Refused: \($sub).") and
+      contains("scripts/heavy cargo test --locked --test integration seat_brief::") and
+      contains("docs/agents/parallel-work.md"))' <<<"$out" >/dev/null 2>&1; then
+    pass=$((pass + 1))
+  else
+    fail "want agy deny of cargo $1, exit $rc" "$2"
+  fi
+}
+agy_allow() {
+  total=$((total + 1))
+  out=$(jq -cn --arg c "$1" '{toolCall: {name: "run_command", args: {CommandLine: $c}}}' | "$agy_hook")
+  rc=$?
+  if ((rc == 0)) && jq -e '(keys == ["decision"]) and .decision == "allow"' <<<"$out" >/dev/null 2>&1; then
+    pass=$((pass + 1))
+  else
+    fail "want agy allow, exit $rc" "$1"
+  fi
+}
+agy_payload() {
+  total=$((total + 1))
+  out=$(printf '%s' "$1" | "$agy_hook")
+  rc=$?
+  if ((rc == 0)) && jq -e '(keys == ["decision"]) and .decision == "allow"' <<<"$out" >/dev/null 2>&1; then
+    pass=$((pass + 1))
+  else
+    fail "want agy allow on payload, exit $rc" "payload $1"
+  fi
 }
 
 cases() {
@@ -241,6 +279,19 @@ cases() {
   payload '{"tool_input": {}}'
   payload '{"tool_input": {"command": ""}}'
   payload 'not json'
+
+  # Antigravity PreToolUse adapter (.agents/hooks/heavy-cargo.sh).
+  agy_deny test 'cargo test --locked'
+  agy_deny build 'cd local/worktrees/x && cargo build'
+  agy_allow 'scripts/heavy cargo test --locked'
+  agy_allow 'CARGO_TARGET_DIR=local/target-x cargo clean --manifest-path Cargo.toml'
+  agy_allow 'git status --short'
+  agy_payload ''
+  agy_payload '{}'
+  agy_payload '{"toolCall": {"name": "read_file", "args": {"Path": "Cargo.toml"}}}'
+  agy_payload '{"toolCall": {"name": "run_command", "args": {}}}'
+  agy_payload '{"toolCall": {"name": "run_command", "args": {"CommandLine": ""}}}'
+  agy_payload 'not json'
 }
 
 command -v mawk >/dev/null || { echo "heavy-cargo cases: mawk is required" >&2; exit 1; }

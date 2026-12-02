@@ -1,16 +1,18 @@
-//! The seat reference's Choices table (`docs/agents/seat.md`) against the choices
-//! the rules authority offers (#94). Agents name choices from that table; a missing
-//! or stale family can mislead them. The oracle is `Game::observe` at every explored
-//! card 17 state and along checked paths through the Manifesto's execution,
-//! all four declines and Directorio's resulting paid recruitment menu on card 19, and
-//! on card 20 the action choice, The Twelve's shaded Event, Syndicate's options and
-//! the return of a Cash holder on the played Havana tie route.
+//! The seat reference's Choices and Observation fields tables
+//! (`docs/agents/seat.md`) against what the rules authority offers (#94, #398
+//! retrospective). Agents name choices and observation fields from those tables;
+//! a missing or stale entry can mislead them. The oracle is `Game::observe` at
+//! every explored card 17 state and along checked paths through the Manifesto's
+//! execution, all four declines and Directorio's resulting paid recruitment menu
+//! on card 19, and on card 20 the action choice, The Twelve's shaded Event,
+//! Syndicate's options and the return of a Cash holder on the played Havana tie
+//! route, plus card 21 Fangio's unshaded and shaded Event paths.
 //!
 //! Not covered: states the explorer does not reach. It follows at most one Resource
 //! transfer per path, of 1 or of the direction's limit, from the starts it names.
-//! Card 18 visits the open Assault on the inherited board, with one paid space and
-//! representative side choices. A family appearing only in another state will
-//! fail the stale check if the table lists it.
+//! Card 18 visits the open Assault on the inherited board, with one paid space,
+//! representative side choices, and an unfunded Limited Construct path. A family
+//! appearing only in another state will fail the stale check if the table lists it.
 use crate::explore::{self, Explored, parallel};
 use cuba_libre_unfolded::{Choice, Faction, Game, Observation, TransferChoice};
 use std::collections::BTreeSet;
@@ -133,35 +135,47 @@ fn view_families(view: &Observation) -> BTreeSet<String> {
     view.choices.iter().map(family).collect()
 }
 
-/// Every family offered in every explored state.
-fn offered() -> BTreeSet<String> {
-    let mut offered = BTreeSet::new();
+fn view_observation_keys(view: &Observation) -> BTreeSet<String> {
+    serde_json::to_value(view)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect()
+}
+
+/// Collects items from every explored card 17 state and continuation path.
+fn explored_items(extract: fn(&Observation) -> BTreeSet<String>) -> BTreeSet<String> {
+    let mut items = BTreeSet::new();
     for Explored { nodes, .. } in explore::all_explored() {
-        offered.extend(
-            parallel(nodes, |_, node| families(&node.game))
+        items.extend(
+            parallel(nodes, |_, node| extract(&node.game.observe()))
                 .into_iter()
                 .flatten(),
         );
     }
-    offered.extend(continuation_families());
-    offered
+    visit_continuations(|view| items.extend(extract(view)));
+    items
 }
 
-fn continuation_families() -> BTreeSet<String> {
+fn visit_continuations(mut visit: impl FnMut(&Observation)) {
+    let mut observe = |game: &Game| visit(&game.observe());
     let [mut opening, _] = explore::event_starts();
+    observe(&opening);
     for action in ["resolve-shaded", "advance-card"] {
         explore::choose(&mut opening, action);
+        observe(&opening);
     }
     let mut passed = opening.clone();
     explore::choose(&mut passed, "government:pass");
-    let mut offered = families(&opening);
-    offered.extend(families(&passed));
+    observe(&passed);
 
     // An open Assault offers every unpaid space's plans at once (#169).
     let mut assault = opening;
     explore::choose(&mut assault, "government:assault");
     let root = assault.observe();
-    offered.extend(families(&assault));
+    observe(&assault);
 
     for actions in [&["transfer", "ask:1:1", "wait"][..], &["remove"]] {
         if root
@@ -172,9 +186,22 @@ fn continuation_families() -> BTreeSet<String> {
             let mut side = assault.clone();
             for action in actions {
                 explore::choose(&mut side, action);
-                offered.extend(families(&side));
+                observe(&side);
             }
         }
+    }
+    // Unfunded Limited Construct exercises `observation.construct_funding`.
+    let mut unfunded = assault.clone();
+    for action in [
+        "transfer",
+        "ask:3:12",
+        "authorize:12",
+        "assault:havana:syndicate",
+        "end-assault",
+        "syndicate:limited-operation",
+    ] {
+        explore::choose(&mut unfunded, action);
+        observe(&unfunded);
     }
     let mut construct = assault.clone();
     for action in [
@@ -188,17 +215,17 @@ fn continuation_families() -> BTreeSet<String> {
         "end-construct",
     ] {
         explore::choose(&mut construct, action);
-        offered.extend(families(&construct));
+        observe(&construct);
     }
 
     explore::choose(&mut assault, "assault:santiago:26july");
-    offered.extend(families(&assault));
+    observe(&assault);
     explore::choose(&mut assault, "end-assault");
-    offered.extend(families(&assault));
+    observe(&assault);
     explore::choose(&mut construct, "advance-card");
-    offered.extend(families(&construct));
+    observe(&construct);
     explore::choose(&mut construct, "m26:event");
-    offered.extend(families(&construct));
+    observe(&construct);
     for action in [
         "manifesto:decline",
         "manifesto:place:camaguey-province:guerrilla-base",
@@ -206,13 +233,13 @@ fn continuation_families() -> BTreeSet<String> {
         "manifesto:decline",
     ] {
         explore::choose(&mut construct, action);
-        offered.extend(families(&construct));
+        observe(&construct);
     }
     explore::choose(&mut construct, "directorio:rally");
-    offered.extend(families(&construct));
+    observe(&construct);
     for action in ["transfer", "give:0:1", "transfer", "ask:0:1"] {
         explore::choose(&mut construct, action);
-        offered.extend(families(&construct));
+        observe(&construct);
     }
     // Card 20 (#300): The Twelve's shaded Event, its mixes and Syndicate's options.
     for action in [
@@ -222,20 +249,20 @@ fn continuation_families() -> BTreeSet<String> {
         "event:shaded",
     ] {
         explore::choose(&mut construct, action);
-        offered.extend(families(&construct));
+        observe(&construct);
     }
     let mix = construct.observe().choices[0].action().to_owned();
     explore::choose(&mut construct, &mix);
-    offered.extend(families(&construct));
+    observe(&construct);
     // Syndicate's Pass hands the 2nd Eligible role to Government (#344).
     let mut passed = construct.clone();
     explore::choose(&mut passed, "syndicate:pass");
-    offered.extend(families(&passed));
+    observe(&passed);
     // Construct with Profit, and Profit mode with a selection (#346).
     let mut profit = construct.clone();
     for action in ["syndicate:construct-profit", "profit"] {
         explore::choose(&mut profit, action);
-        offered.extend(families(&profit));
+        observe(&profit);
     }
     let place = profit
         .observe()
@@ -246,7 +273,7 @@ fn continuation_families() -> BTreeSet<String> {
         .action()
         .to_owned();
     explore::choose(&mut profit, &place);
-    offered.extend(families(&profit));
+    observe(&profit);
     // Profit's Close side and a selected +3 tag (#347).
     explore::choose(&mut profit, "profit:side:close");
     let tag = profit
@@ -258,7 +285,7 @@ fn continuation_families() -> BTreeSet<String> {
         .action()
         .to_owned();
     explore::choose(&mut profit, &tag);
-    offered.extend(families(&profit));
+    observe(&profit);
     // Card 20 Construct completion advances to card 21 Fangio (#399), then Government
     // executes either unshaded (#400) or shaded (#401) Fangio and hands play to Directorio.
     let mut card_21 = construct.clone();
@@ -269,7 +296,7 @@ fn continuation_families() -> BTreeSet<String> {
         "advance-card",
     ] {
         explore::choose(&mut card_21, action);
-        offered.extend(families(&card_21));
+        observe(&card_21);
     }
     let mut card_21_unshaded = card_21.clone();
     for action in [
@@ -282,7 +309,7 @@ fn continuation_families() -> BTreeSet<String> {
         "fangio:shift:havana",
     ] {
         explore::choose(&mut card_21_unshaded, action);
-        offered.extend(families(&card_21_unshaded));
+        observe(&card_21_unshaded);
     }
     for action in [
         "event:shaded",
@@ -294,69 +321,83 @@ fn continuation_families() -> BTreeSet<String> {
         "fangio:shaded:commit",
     ] {
         explore::choose(&mut card_21, action);
-        offered.extend(families(&card_21));
+        observe(&card_21);
     }
-    offered.extend(cash_transfer_families());
-    offered
+    visit_cash_transfer(&mut observe);
 }
 
 /// A removed holder's Cash and the voluntary transfer's inspection (#348), on the
 /// played Havana tie route: Profit places Cash under Syndicate's Guerrilla in Havana,
 /// then Syndicate manages its own pieces.
-fn cash_transfer_families() -> BTreeSet<String> {
+fn visit_cash_transfer(observe: &mut impl FnMut(&Game)) {
     let dir = tempfile::tempdir().unwrap();
     let mut session = super::persistence::havana_tie(&dir.path().join("cash.json"));
-    let mut offered = BTreeSet::new();
     for action in super::persistence::holder_route(super::persistence::SPLIT)
         .into_iter()
         .chain(["remove:havana:underground:1:holder:1:cash:available"])
     {
         super::persistence::act(&mut session, action);
-        offered.extend(view_families(&session.observe()));
+        observe(session.game());
     }
-    offered
 }
 
-/// The ids in the first cell of each row of the Choices table, without their
-/// `<revision>:` prefix. An id listed twice fails, as a set would hide it.
-fn documented() -> BTreeSet<String> {
+/// Parses the first-column backticked entries of a Markdown table in
+/// `docs/agents/seat.md`, stripping `prefix` and rejecting duplicates.
+fn documented_table(heading: &str, prefix: &str, label: &str) -> BTreeSet<String> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/agents/seat.md");
     let doc = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let table = doc
-        .split_once("\n## Choices\n")
+        .split_once(heading)
         .map(|(_, rest)| rest)
-        .unwrap_or_else(|| panic!("{path} has no Choices section"));
+        .unwrap_or_else(|| panic!("{path} has no {label} section"));
     let table = table.split("\n#").next().unwrap_or(table);
-    let mut families = BTreeSet::new();
+    let mut entries = BTreeSet::new();
     for row in table.lines().filter(|l| l.starts_with("| `")) {
         let first = row.split('|').nth(1).unwrap_or_default();
-        for id in first.split('`').skip(1).step_by(2) {
-            let family = id
-                .strip_prefix("<revision>:")
-                .unwrap_or_else(|| panic!("Choices table id `{id}` lacks `<revision>:`"));
+        for item in first.split('`').skip(1).step_by(2) {
+            let entry = item
+                .strip_prefix(prefix)
+                .unwrap_or_else(|| panic!("{label} table entry `{item}` lacks `{prefix}`"));
             assert!(
-                families.insert(family.to_owned()),
-                "Choices table lists `{id}` twice"
+                entries.insert(entry.to_owned()),
+                "{label} table lists `{item}` twice"
             );
         }
     }
     assert!(
-        !families.is_empty(),
-        "found no choice ids in {path}'s Choices table"
+        !entries.is_empty(),
+        "found no entries in {path}'s {label} table"
     );
-    families
+    entries
 }
 
 #[test]
 fn the_seat_reference_lists_every_offered_choice_family() {
-    let offered = offered();
-    let documented = documented();
+    let offered = explored_items(view_families);
+    let documented = documented_table("\n## Choices\n", "<revision>:", "Choices");
     let missing: Vec<_> = offered.difference(&documented).collect();
     let stale: Vec<_> = documented.difference(&offered).collect();
     assert!(
         missing.is_empty() && stale.is_empty(),
         "docs/agents/seat.md's Choices table differs from the offered choices.\n\
          Offered but not listed: {missing:?}\nListed but never offered: {stale:?}"
+    );
+}
+
+#[test]
+fn the_seat_reference_lists_every_observation_field() {
+    let serialized = explored_items(view_observation_keys);
+    let documented = documented_table(
+        "\n### Observation fields\n",
+        "observation.",
+        "Observation fields",
+    );
+    let missing: Vec<_> = serialized.difference(&documented).collect();
+    let stale: Vec<_> = documented.difference(&serialized).collect();
+    assert!(
+        missing.is_empty() && stale.is_empty(),
+        "docs/agents/seat.md's Observation fields table differs from serialized Observation keys.\n\
+         Serialized but not listed: {missing:?}\nListed but never serialized: {stale:?}"
     );
 }
 

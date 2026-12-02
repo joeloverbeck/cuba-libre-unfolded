@@ -46,7 +46,7 @@ desktop() {
   read -r width height < <(sed -nE 's/.*Geometry: ([0-9]+)x([0-9]+).*/\1 \2/p' "$evidence/$label.window")
   save_state "$save" >"$evidence/$label.state"
   sleep 2
-  timeout 20s ffmpeg -hide_banner -loglevel error -f x11grab -window_id "$window" -i "$DISPLAY" \
+  timeout 20s ffmpeg -nostdin -hide_banner -loglevel error -f x11grab -window_id "$window" -i "$DISPLAY" \
     -frames:v 1 -threads 1 "$evidence/$label.png"
   read -r quit_x quit_y < <(
     jq -er --argjson w "$width" --argjson h "$height" '

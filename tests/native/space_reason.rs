@@ -59,27 +59,19 @@ pub(super) fn hover(app: &mut Native, space: &str, state: &str, reason: Option<&
         .map(|r| r["reason"].as_str().unwrap().to_owned());
     assert_eq!(supplied.as_deref(), reason, "{space}");
     assert_status_geometry(&status);
-    let drawn: Vec<&Value> = view["table"]["status_text"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|t| t["reason"] == true)
-        .collect();
     let tag = rect_of(&status["bounds"]);
-    if let Some(reason) = reason {
-        assert_eq!(drawn.len(), 1, "{}", view["table"]["status_text"]);
-        assert_eq!(drawn[0]["text"], reason);
+    if reason.is_some() {
+        // `Native::received` already checked single-line `reason_bounds` fit on settle.
         let row = rect_of(&status["reason_bounds"]);
-        let text = rect_of(&drawn[0]["bounds"]);
-        // One line of the tag's text style: the laid-out text sits inside its row,
-        // which is shorter than two lines of 17-pixel Lato.
-        assert!(
-            text[1] >= row[1] && text[3] <= row[3] && text[0] >= row[0] && text[2] <= row[2],
-            "{space}: text {text:?} outside its row {row:?}"
-        );
         // The row is the tag's last, and the tag still keeps off every area.
         assert!((row[3] - tag[3]).abs() <= 1., "{space}: {row:?} {tag:?}");
     } else {
+        let drawn: Vec<&Value> = view["table"]["status_text"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["reason"] == true)
+            .collect();
         assert!(drawn.is_empty(), "{}", view["table"]["status_text"]);
         assert!(status["reason_bounds"].is_null());
     }
