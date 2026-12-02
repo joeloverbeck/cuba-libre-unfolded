@@ -120,7 +120,7 @@ git_common=$(git rev-parse --path-format=absolute --git-common-dir) &&
 scripts/native-shards
 ```
 
-On the owner's RTX 2080 Ti with Vulkan, a delivery's complete gate selects two app workers (#317). Use one worker for serial diagnosis and fallback, and on any other host. Both modes run the shards in sequence and the library harness serially in shard 1.
+On the owner's RTX 2080 Ti with Vulkan, a delivery's complete gate selects two app workers (#317), except a harness change delivered on its own, which runs with one ([Tickets and deliveries](native-tests.md#tickets-and-deliveries)). Use one worker for serial diagnosis and fallback, and on any other host. Both modes run the shards in sequence and the library harness serially in shard 1.
 
 ```bash
 scripts/native-shards --test-threads=2
