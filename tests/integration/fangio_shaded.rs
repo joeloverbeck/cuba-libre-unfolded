@@ -12,7 +12,7 @@
 //!   Government's Event (Ineligible for card 22), and hands play to Directorio (2nd
 //!   Eligible) with Pass and Operation + optional Special Activity for inspection.
 use super::persistence::{SPLIT, act, havana_tie};
-use cuba_libre_unfolded::faction_seats::{Player, Stands, View};
+use cuba_libre_unfolded::faction_seats::{Brief, Player, Stands, View};
 use cuba_libre_unfolded::{
     EventStatus, EventText, Faction, HeldCash, Kind, SequenceBox, State, reports::Action,
     save::Session,
@@ -254,6 +254,20 @@ fn mixed_pair_restarts_while_editing_and_after_commit_with_directorio_handoff() 
     let dr_fs = dr_view.state.fangio_shaded.as_ref().unwrap();
     assert!(dr_fs.committed);
     assert_eq!(dr_fs.record.len(), 2);
+
+    // Directorio's seat brief reflects updated Cash ownership, Cash Available, and standings.
+    let dr_brief = Brief::of(&committed, Directorio);
+    assert_eq!(dr_brief.faction, Directorio);
+    assert_eq!(dr_brief.revision, committed.revision);
+    assert_eq!(dr_brief.cash.available, 3);
+    assert_eq!(dr_brief.cash.held.len(), 1);
+    assert_eq!(dr_brief.cash.held[0].owner, Directorio);
+    let syn_rival = dr_brief
+        .rivals
+        .iter()
+        .find(|r| r.standing.faction == Syndicate)
+        .unwrap();
+    assert_eq!(syn_rival.standing, committed.standings[Syndicate.index()]);
 
     // Directorio can publish its own proclamation at the card 21 handoff.
     session

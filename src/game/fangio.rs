@@ -51,7 +51,7 @@ impl Fangio {
     }
 }
 
-/// The committed City shift of unshaded *Fangio*.
+/// The committed City shift of unshaded *Fangio* and any resulting standing changes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FangioShift {
@@ -59,6 +59,7 @@ pub struct FangioShift {
     pub from: i8,
     pub to: i8,
     pub has_m26: bool,
+    pub standings: Vec<StandingChange>,
 }
 
 /// One qualifying City while unshaded *Fangio* is open, as the rules authority states it.
@@ -311,27 +312,43 @@ impl Game {
             return Err("Unshaded Fangio is not open.".into());
         }
         let space_id = shift_space(action).ok_or("This City shift is not legal.")?;
-        let target = self
+        let index = self
             .spaces
-            .iter_mut()
-            .find(|s| s.id == space_id)
+            .iter()
+            .position(|s| s.id == space_id)
             .ok_or("Unknown space.")?;
-        if target.terrain != Terrain::City {
+        if self.spaces[index].terrain != Terrain::City {
             return Err(
                 "Unshaded Fangio shifts a City only; Provinces and Economic Centers are excluded."
                     .into(),
             );
         }
+        let before_standings = self.standings();
+        let target = &mut self.spaces[index];
+        let space = target.id.clone();
         let from = target.support;
         let has_m26 = has_m26_piece(target);
         let to = shifted_support(target);
         target.support = to;
+        let standings = before_standings
+            .into_iter()
+            .zip(self.standings())
+            .filter(|(was, is)| (was.score, was.margin) != (is.score, is.margin))
+            .map(|(was, is)| StandingChange {
+                faction: was.faction,
+                score_from: was.score,
+                score_to: is.score,
+                margin_from: was.margin,
+                margin_to: is.margin,
+            })
+            .collect();
         self.fangio = Some(Fangio::Unshaded {
             shift: Some(FangioShift {
-                space: target.id.clone(),
+                space,
                 from,
                 to,
                 has_m26,
+                standings,
             }),
         });
         Ok(())

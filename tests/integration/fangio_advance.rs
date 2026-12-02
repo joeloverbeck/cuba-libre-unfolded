@@ -298,6 +298,70 @@ fn construct_with_profit_carries_cash_forward_onto_fangio() {
 }
 
 #[test]
+fn construct_with_profit_close_advances_to_fangio_and_reopens() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profit-close-construct.json");
+    let mut session = syndicate_decision(&path);
+    act(&mut session, "syndicate:construct-profit");
+    act(&mut session, "construct:las-villas:place");
+    act(&mut session, "profit");
+    act(&mut session, "profit:side:close");
+    act(&mut session, "profit:close:la-habana:casino:1");
+    act(&mut session, "profit:commit");
+    act(&mut session, "end-construct");
+
+    let before = session.observe();
+    assert_eq!(before.special_activity.as_deref(), Some("Profit"));
+    assert_eq!(before.choices.len(), 1);
+    assert_eq!(before.choices[0].action(), "advance-card");
+
+    act(&mut session, "advance-card");
+    let after = session.observe();
+    assert_card_21_invariants(&before, &after);
+    // La Habana's Casino remains closed and Syndicate's +3 Resources carry forward.
+    assert_eq!(after.resources, before.resources);
+    let la_habana = after.spaces.iter().find(|s| s.id == "la-habana").unwrap();
+    assert!(
+        la_habana
+            .pieces
+            .iter()
+            .any(|p| p.kind == cuba_libre_unfolded::Kind::Casino
+                && p.state == cuba_libre_unfolded::State::Closed
+                && p.count == 1)
+    );
+
+    drop(session);
+    let reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.observe(), after);
+}
+
+#[test]
+fn zero_space_construct_advances_to_fangio_and_reopens() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("zero-space-construct.json");
+    let mut session = syndicate_decision(&path);
+    let resources_before = session.observe().resources;
+    let spaces_before = session.observe().spaces;
+    act(&mut session, "syndicate:construct");
+    act(&mut session, "end-construct");
+
+    let before = session.observe();
+    assert!(before.construct_paid.is_empty());
+    assert_eq!(before.choices.len(), 1);
+    assert_eq!(before.choices[0].action(), "advance-card");
+
+    act(&mut session, "advance-card");
+    let after = session.observe();
+    assert_card_21_invariants(&before, &after);
+    assert_eq!(after.resources, resources_before);
+    assert_eq!(after.spaces, spaces_before);
+
+    drop(session);
+    let reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.observe(), after);
+}
+
+#[test]
 fn syndicate_pass_on_card_20_still_stops_at_government_without_advancing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("syndicate-pass.json");

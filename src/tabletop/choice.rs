@@ -576,8 +576,31 @@ fn fangio_unshaded_open(view: &Observation) -> bool {
         .is_some_and(|event| event.is_open() && event.text == crate::EventText::Unshaded)
 }
 
-/// The committed shift of Fangio's unshaded Event and its standing changes, as
-/// Directorio's handoff panel states them.
+/// Reading text replacing `fangio-map-line`'s imperative prompt while an agent holds
+/// Government during unshaded or shaded Fangio (matching [`super::execution::MAP_LINE_READING`]).
+const FANGIO_UNSHADED_READING: &str = "Cities are on the map; click one to preview.";
+const FANGIO_SHADED_READING: &str = "Casino spaces are on the map; click one to inspect.";
+
+fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> String {
+    if !agent {
+        return line.words.clone();
+    }
+    if line.words == super::execution::MAP_LINE {
+        return super::execution::MAP_LINE_READING.to_owned();
+    }
+    if line.name == "fangio-map-line" {
+        let reading = if view.fangio_shaded.is_some() {
+            FANGIO_SHADED_READING
+        } else {
+            FANGIO_UNSHADED_READING
+        };
+        return MAP_LINE.lines(reading, &[false; 4]).join("\n");
+    }
+    line.words.clone()
+}
+
+/// The committed shift of Fangio's unshaded Event and its authority-recorded standing
+/// changes, as Directorio's handoff panel states them.
 fn fangio_record(view: &Observation) -> Option<Vec<(String, String)>> {
     let shift = view.fangio.as_ref()?.shift.as_ref()?;
     let space = view.spaces.iter().find(|s| s.id == shift.space)?;
@@ -598,37 +621,28 @@ fn fangio_record(view: &Observation) -> Option<Vec<(String, String)>> {
             )
         },
     )];
-    let pop = i16::from(space.population);
-    let ts_delta = pop * (i16::from(shift.to.max(0)) - i16::from(shift.from.max(0)));
-    let to_delta = pop * (i16::from((-shift.to).max(0)) - i16::from((-shift.from).max(0)));
-    if ts_delta != 0 {
-        let s = &view.standings[Faction::Government.index()];
-        lines.push((
-            "fangio-standing:government".into(),
-            format!(
-                "Government {} → {} (margin {} → {})",
-                s.score - ts_delta,
-                s.score,
-                s.margin - ts_delta,
-                s.margin
-            ),
-        ));
-    }
-    if to_delta != 0 {
-        let s = &view.standings[Faction::M26.index()];
-        lines.push((
-            "fangio-standing:26july".into(),
-            format!(
-                "26July {} → {} (margin {} → {})",
-                s.score - to_delta,
-                s.score,
-                s.margin - to_delta,
-                s.margin
-            ),
-        ));
-    }
-    if ts_delta == 0 && to_delta == 0 {
+    if shift.standings.is_empty() {
         lines.push(("fangio-standing:none".into(), "Standings unchanged.".into()));
+    } else {
+        for standing in &shift.standings {
+            let slug = match standing.faction {
+                Faction::Government => "government",
+                Faction::M26 => "26july",
+                Faction::Directorio => "directorio",
+                Faction::Syndicate => "syndicate",
+            };
+            lines.push((
+                format!("fangio-standing:{slug}"),
+                format!(
+                    "{} {} → {} (margin {} → {})",
+                    standing.faction.name(),
+                    standing.score_from,
+                    standing.score_to,
+                    standing.margin_from,
+                    standing.margin_to
+                ),
+            ));
+        }
     }
     Some(lines)
 }
@@ -1998,11 +2012,7 @@ pub(super) fn panel(
         } else {
             [fig::ASSAULT_MAP_LINE[1], fig::SUBTITLE_LINE]
         };
-        let content = if agent && line.words == super::execution::MAP_LINE {
-            super::execution::MAP_LINE_READING.to_owned()
-        } else {
-            line.words
-        };
+        let content = panel_line_content(view, agent, &line);
         let place = [rx(fig::ROW_X), ry(line.top), rs(fig::ROW_W), rs(size)];
         let words = if note {
             // Every run of a note, its emblems' neighbours included, in grey italic.
@@ -5335,6 +5345,41 @@ mod tests {
         assert!(
             rules.contains("with or without Profit (local policy"),
             "{rules}"
+        );
+    }
+
+    #[test]
+    fn agent_held_fangio_map_line_uses_single_line_reading_text() {
+        for text in [FANGIO_UNSHADED_READING, FANGIO_SHADED_READING] {
+            let lines = MAP_LINE.lines(text, &[false; 4]);
+            assert_eq!(lines.len(), 1, "{text:?} wrapped into {lines:?}");
+        }
+        let mut unshaded = card_20(&[
+            "construct:las-villas:place",
+            "end-construct",
+            "advance-card",
+        ]);
+        unshaded.apply("event:unshaded").unwrap();
+        let unshaded_view = unshaded.observe();
+        let line = panel_lines(&unshaded_view).lines.remove(0);
+        assert_eq!(line.name, "fangio-map-line");
+        assert_eq!(
+            panel_line_content(&unshaded_view, true, &line),
+            FANGIO_UNSHADED_READING
+        );
+
+        let mut shaded = card_20(&[
+            "construct:las-villas:place",
+            "end-construct",
+            "advance-card",
+        ]);
+        shaded.apply("event:shaded").unwrap();
+        let shaded_view = shaded.observe();
+        let line = panel_lines(&shaded_view).lines.remove(0);
+        assert_eq!(line.name, "fangio-map-line");
+        assert_eq!(
+            panel_line_content(&shaded_view, true, &line),
+            FANGIO_SHADED_READING
         );
     }
 }

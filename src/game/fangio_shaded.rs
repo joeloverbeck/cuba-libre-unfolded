@@ -119,7 +119,6 @@ pub struct FangioShadedView {
     pub rows: Vec<FangioShadedRow>,
     pub unselected: Option<String>,
     pub record: Vec<String>,
-    pub done: Vec<ResultItem>,
 }
 
 fn casinos_in_state(space: &Space, state: State) -> u8 {
@@ -202,32 +201,38 @@ impl Game {
     }
 
     /// Maximum number of distinct Casino spaces that can carry out a legal effect on
-    /// the current board, accounting for shared Available Cash supply (R 4.5.2, 5.1.3).
+    /// the current board, accounting for shared Cash Available (R 4.5.2, 5.1.3).
     pub(crate) fn fangio_shaded_max_effects(&self) -> usize {
+        struct SpaceEffects {
+            can_open: bool,
+            can_cash: bool,
+        }
         let cash_avail = usize::from(self.cash_available());
-        let caps: Vec<(bool, bool)> = self
+        let eligible: Vec<SpaceEffects> = self
             .spaces
             .iter()
             .filter(|space| has_any_casino(space))
             .filter_map(|space| {
-                let open = can_open_casino(space);
-                let cash = cash_avail >= 1 && can_place_cash_on_board(space);
-                (open || cash).then_some((open, cash))
+                let can_open = can_open_casino(space);
+                let can_cash = cash_avail >= 1 && can_place_cash_on_board(space);
+                (can_open || can_cash).then_some(SpaceEffects { can_open, can_cash })
             })
             .collect();
-        for i in 0..caps.len() {
-            for j in (i + 1)..caps.len() {
-                let (oi, ci) = caps[i];
-                let (oj, cj) = caps[j];
-                let feasible = (oi && oj)
-                    || (cash_avail >= 1 && ((oi && cj) || (ci && oj)))
-                    || (cash_avail >= 2 && ci && cj);
+        for i in 0..eligible.len() {
+            for j in (i + 1)..eligible.len() {
+                let first = &eligible[i];
+                let second = &eligible[j];
+                let feasible = (first.can_open && second.can_open)
+                    || (cash_avail >= 1
+                        && ((first.can_open && second.can_cash)
+                            || (first.can_cash && second.can_open)))
+                    || (cash_avail >= 2 && first.can_cash && second.can_cash);
                 if feasible {
                     return MAX_SPACES;
                 }
             }
         }
-        usize::from(!caps.is_empty())
+        usize::from(!eligible.is_empty())
     }
 
     /// Whether `candidate` (distinct spaces, each effect board-legal, total Cash <=
@@ -243,7 +248,7 @@ impl Game {
             return true;
         }
         // `max == 2` and `candidate.len() == 1`: check whether another distinct Casino
-        // space can supply a legal second effect with the remaining Available Cash.
+        // space can offer a legal second effect with the remaining Cash Available.
         let used_space = candidate[0].space();
         let rem_cash = cash_avail - cash_used;
         self.spaces
@@ -255,7 +260,7 @@ impl Game {
     }
 
     /// Whether a single effect is legal on the current board (ignoring other selections
-    /// and shared Cash supply).
+    /// and shared Cash Available).
     fn fangio_shaded_effect_on_board(&self, effect: &ShadedEffect) -> bool {
         let Some(space) = self.spaces.iter().find(|s| s.id == effect.space()) else {
             return false;
@@ -489,10 +494,6 @@ impl Game {
         } else {
             vec![]
         };
-        let done = record
-            .iter()
-            .map(|sentence| ResultItem::new(format!("Fangio · {sentence}")))
-            .collect();
         Some(FangioShadedView {
             open,
             committed: event.committed,
@@ -503,7 +504,6 @@ impl Game {
             rows,
             unselected,
             record,
-            done,
         })
     }
 
@@ -745,7 +745,10 @@ impl Game {
             .as_ref()
             .map_or(&[][..], |event| event.selections.as_slice());
         if let Some(selected) = selections.iter().find(|e| e.space() == space.id) {
-            return format!("Selected · {}", selected.verb_phrase());
+            return match selected {
+                ShadedEffect::OpenCasino { .. } => "Selected · Open Casino".into(),
+                ShadedEffect::PlaceCash(_) => "Selected · 1 Cash".into(),
+            };
         }
         if !has_any_casino(space) {
             return "No Casino here (Card 21)".into();
@@ -1154,10 +1157,10 @@ mod tests {
         assert_eq!(open_casinos_in(&game, "las-villas"), 1);
     }
 
-    /// Rule fixtures for exhausted Cash supply, deliberate 1-effect completion, and
+    /// Rule fixtures for exhausted Cash Available, deliberate 1-effect completion, and
     /// deliberate 0-effect completion under R 5.1.3.
     #[test]
-    fn exhausted_supply_and_one_or_zero_effect_completions_under_r513() {
+    fn exhausted_cash_available_and_one_or_zero_effect_completions_under_r513() {
         // Case A: 0 Cash Available, only Las Villas has a closed Casino -> max_effects == 1.
         let mut one_open = plain_card_21();
         place_fixture_cash(&mut one_open, "havana", 4);

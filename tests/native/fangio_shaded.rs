@@ -82,6 +82,37 @@ fn native_fangio_shaded_edits_commits_and_hands_off_to_directorio() {
         .collect();
     assert_eq!(selectable, ["havana", "las-villas"]);
 
+    // Verify shaded Fangio space-tag reasons fit strictly on one line inside reason_bounds.
+    space_reason::hover(
+        &mut app,
+        "las-villas",
+        "selectable",
+        Some("Open Casino or place Cash"),
+        "fangio-shaded-las-villas-open-or-cash",
+    );
+    space_reason::hover(
+        &mut app,
+        "havana",
+        "selectable",
+        Some("Place 1 Cash here"),
+        "fangio-shaded-havana-cash",
+    );
+    space_reason::hover(
+        &mut app,
+        "pinar-del-rio",
+        "not-involved",
+        Some("No closed Casino or piece"),
+        "fangio-shaded-pinar-refused",
+    );
+    space_reason::hover(
+        &mut app,
+        "oriente",
+        "not-involved",
+        Some("No Casino here (Card 21)"),
+        "fangio-shaded-oriente-no-casino",
+    );
+    app.point("area:propaganda");
+
     // Closed-only Casino space popover (Las Villas): lists both opening its closed
     // Casino for free and placing Cash under Government's Troops.
     app.activate("space:las-villas", rev);
@@ -114,6 +145,14 @@ fn native_fangio_shaded_edits_commits_and_hands_off_to_directorio() {
     let rev = after_lv_cash["observation"]["revision"].as_u64().unwrap();
     assert_eq!(after_lv_cash["observation"]["spaces"], spaces_before);
     assert_eq!(after_lv_cash["observation"]["cash_available"], 3);
+    space_reason::hover(
+        &mut app,
+        "las-villas",
+        "selectable",
+        Some("Selected · 1 Cash"),
+        "fangio-shaded-las-villas-selected-cash",
+    );
+    app.point("area:propaganda");
 
     app.activate("space:las-villas", rev);
     app.activate("popover:row:fangio:shaded:open:las-villas", rev);
@@ -126,8 +165,16 @@ fn native_fangio_shaded_edits_commits_and_hands_off_to_directorio() {
             .len(),
         1
     );
+    space_reason::hover(
+        &mut app,
+        "las-villas",
+        "selectable",
+        Some("Selected · Open Casino"),
+        "fangio-shaded-las-villas-selected-open",
+    );
+    app.point("area:propaganda");
 
-    // Remove Las Villas from the selection in the execution panel.
+    // Remove Las Villas from the selection in the execution panel by pointer.
     app.activate("option:fangio:shaded:unselect:las-villas", rev);
     let after_remove = app.choose("fangio:shaded:unselect:las-villas");
     assert_eq!(
@@ -136,9 +183,28 @@ fn native_fangio_shaded_edits_commits_and_hands_off_to_directorio() {
     );
 
     // Keyboard reach: Tab to closed-only Las Villas, open its popover, pick Open 1
-    // closed Casino and confirm via keyboard.
+    // closed Casino and confirm via keyboard; then remove it via keyboard in the panel
+    // (`option:fangio:shaded:unselect:las-villas`) and re-select via keyboard.
     let kb_open = app.press_by_keyboard("space:las-villas");
     assert_eq!(kb_open["table"]["popover"]["card"]["space"], "las-villas");
+    app.press_by_keyboard("popover:row:fangio:shaded:open:las-villas");
+    let after_kb = app.press_by_keyboard("popover:commit");
+    assert_eq!(
+        after_kb["observation"]["fangio_shaded"]["selections"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    app.press_by_keyboard("option:fangio:shaded:unselect:las-villas");
+    let at = app.revision();
+    app.press_by_keyboard(&format!("{at}:fangio:shaded:unselect:las-villas"));
+    let kb_removed = app.settled_table();
+    assert_eq!(
+        kb_removed["observation"]["fangio_shaded"]["selections"],
+        json!([])
+    );
+    app.press_by_keyboard("space:las-villas");
     app.press_by_keyboard("popover:row:fangio:shaded:open:las-villas");
     let after_kb = app.press_by_keyboard("popover:commit");
     let rev = after_kb["observation"]["revision"].as_u64().unwrap();
@@ -241,12 +307,46 @@ fn native_fangio_shaded_edits_commits_and_hands_off_to_directorio() {
     assert_eq!(stale_reply["status"], "refused");
     assert_eq!(app.save_bytes(), pending_bytes);
 
-    // Commit once through Government's held seat.
+    // Commit once through Government's held seat: the shaded Fangio Edition opens for
+    // the human player before dismissal.
     app.decide(&government, "fangio:shaded:commit", "applied");
-    let mut handoff = app.settled_table();
-    if !handoff["table"]["newspaper"]["open"].is_null() {
-        handoff = app.key("Escape");
-    }
+    let edition = app.settled_table();
+    let open_edition = &edition["table"]["newspaper"]["open"];
+    assert!(
+        !open_edition.is_null(),
+        "shaded Fangio Edition must open after held Government commits: {}",
+        edition["table"]["newspaper"]
+    );
+    let report = &open_edition["report"];
+    assert_eq!(report["card"], 21);
+    assert_eq!(report["faction"], "Government");
+    assert_eq!(report["action"], "event-shaded");
+    assert_eq!(report["recorded"], "Event");
+    let fangio_article = report["articles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["title"] == "Fangio")
+        .unwrap_or_else(|| panic!("missing Fangio article in {report}"));
+    let lines: Vec<&str> = fangio_article["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_str().unwrap())
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("Las Villas: 1 closed Casino opened"))
+            && lines
+                .iter()
+                .any(|l| l
+                    .contains("Havana: 1 Cash under Directorio's Guerrilla, Directorio owns it")),
+        "{lines:?}"
+    );
+    app.capture("fangio-shaded-edition");
+    let handoff = app.key("Escape");
+    assert!(handoff["table"]["newspaper"]["open"].is_null());
     let committed_obs = handoff["observation"].clone();
     assert_eq!(committed_obs["owner"], "Directorio");
     assert!(committed_obs["executing"].is_null());
@@ -311,9 +411,28 @@ fn native_fangio_shaded_edits_commits_and_hands_off_to_directorio() {
     app.decide(&directorio, "directorio:pass", "refused");
     assert_eq!(app.save_bytes(), done_bytes);
 
-    // Restart after commit restores the exact Directorio handoff.
+    // Restart after commit restores the exact Directorio handoff and Directorio's real
+    // seat brief returned on join reflects updated Cash and standings.
     app.quit();
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], committed_obs);
+    app.key(DIRECTORIO);
+    let (code, joined) = app.ask(&["join", "directorio"]);
+    assert_eq!((code, &joined["status"]), (0, &json!("joined")), "{joined}");
+    let dr_brief = &joined["brief"];
+    assert_eq!(dr_brief["faction"], "Directorio");
+    assert_eq!(dr_brief["revision"], committed_obs["revision"]);
+    assert_eq!(dr_brief["cash"]["available"], 2);
+    let brief_cash = dr_brief["cash"]["held"].as_array().unwrap();
+    assert_eq!(brief_cash.len(), 2);
+    assert!(brief_cash.iter().any(|c| c["owner"] == "Directorio"));
+    assert!(brief_cash.iter().any(|c| c["owner"] == "Syndicate"));
+    let syn_rival = dr_brief["rivals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["standing"]["faction"] == "Syndicate")
+        .unwrap();
+    assert_eq!(syn_rival["standing"], committed_obs["standings"][3]);
     app.quit();
 }
