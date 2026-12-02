@@ -12,7 +12,8 @@
 //! unchanged declaration (`x.rs` to `x/mod.rs`) included. It is also listed with the changed
 //! paths outside the native test sources, since those sources are the files that exist now.
 //! Whether a path was deleted is decided without reading it. Changes to game code are reported
-//! as paths and reach no regression here.
+//! as paths and reach no regression here. The report ends with the native-changing verdict
+//! (#384), which the `verdict` module documents.
 //!
 //! The native test sources are the app's test crate (`tests/native.rs` and every module it
 //! declares, `cfg`-gated ones included) and, in the library, each `#[cfg(test)]` module on the
@@ -23,6 +24,10 @@ use quote::ToTokens;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
+
+#[path = "native_changes/verdict.rs"]
+mod verdict;
+pub use verdict::{Kind, Verdict};
 
 /// The app tests' crate root.
 pub const APP_ROOT: &str = "tests/native.rs";
@@ -38,6 +43,9 @@ pub trait Sources {
     /// Whether anything but a directory is at the path now: for a tracked path, a file or a
     /// symlink. A changed path can be an image or a font, so this never reads the file.
     fn present(&self, path: &str) -> Result<bool>;
+    /// Whether the file differs from the base. An included file can be a font, so this never
+    /// reads it as text.
+    fn differs(&self, path: &str) -> Result<bool>;
 }
 
 /// The test binary a regression runs in.
@@ -76,6 +84,8 @@ pub struct Report {
     pub harness: Vec<String>,
     /// Changed paths outside the native test sources, every deleted path included.
     pub other: Vec<String>,
+    /// Whether the change is native-changing.
+    pub verdict: Verdict,
 }
 
 /// Finds the changed regressions. `changed` holds the repository-relative paths that differ
@@ -130,6 +140,7 @@ pub fn analyse(
             }
         }
     }
+    report.verdict = verdict::judge(sources, &changed)?;
     for path in changed {
         // A deleted file is never among the files the walk read, so it is also listed below.
         if !sources.present(path)? {
@@ -336,7 +347,11 @@ impl<'a> Walk<'a> {
             } else {
                 directory
             };
-            return Ok(Some(at.file_child(&name, slash(&base.join(path)), true)));
+            return Ok(Some(at.file_child(
+                &name,
+                normalize(&base.join(path)),
+                true,
+            )));
         }
         let flat = slash(&directory.join(format!("{name}.rs")));
         if self.sources.current(&flat)?.is_some() {
@@ -372,6 +387,22 @@ impl<'a> Walk<'a> {
         }
         Ok(())
     }
+}
+
+/// The path with `.` and `..` resolved, as repository paths are written: `src/lib.rs` declares
+/// `#[path = "../tests/support/…"]` modules.
+fn normalize(path: &Path) -> String {
+    let mut out = std::path::PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    slash(&out)
 }
 
 fn slash(path: &Path) -> String {
@@ -915,6 +946,25 @@ pub struct Git<'a> {
     pub revision: &'a str,
 }
 
+impl Git<'_> {
+    fn git(&self) -> std::process::Command {
+        let mut command = std::process::Command::new("git");
+        command.arg("-C").arg(self.root);
+        command
+    }
+
+    /// Whether the base revision has the path.
+    fn in_base(&self, path: &str) -> Result<bool> {
+        let object = format!("{}:{path}", self.revision);
+        Ok(self
+            .git()
+            .args(["cat-file", "-e", &object])
+            .status()
+            .context("running git cat-file")?
+            .success())
+    }
+}
+
 impl Sources for Git<'_> {
     fn current(&self, path: &str) -> Result<Option<String>> {
         match std::fs::read_to_string(self.root.join(path)) {
@@ -925,19 +975,12 @@ impl Sources for Git<'_> {
     }
 
     fn base(&self, path: &str) -> Result<Option<String>> {
-        let object = format!("{}:{path}", self.revision);
-        let exists = std::process::Command::new("git")
-            .arg("-C")
-            .arg(self.root)
-            .args(["cat-file", "-e", &object])
-            .status()
-            .context("running git cat-file")?;
-        if !exists.success() {
+        if !self.in_base(path)? {
             return Ok(None);
         }
-        let output = std::process::Command::new("git")
-            .arg("-C")
-            .arg(self.root)
+        let object = format!("{}:{path}", self.revision);
+        let output = self
+            .git()
             .args(["show", &object])
             .output()
             .context("running git show")?;
@@ -966,6 +1009,23 @@ impl Sources for Git<'_> {
                 Ok(false)
             }
             Err(e) => Err(e).with_context(|| format!("checking whether {path} exists")),
+        }
+    }
+
+    fn differs(&self, path: &str) -> Result<bool> {
+        if !self.in_base(path)? {
+            // `git diff` does not see a file the base lacks, such as an untracked one.
+            return self.present(path);
+        }
+        let status = self
+            .git()
+            .args(["diff", "--quiet", "--no-renames", self.revision, "--", path])
+            .status()
+            .context("running git diff")?;
+        match status.code() {
+            Some(0) => Ok(false),
+            Some(1) => Ok(true),
+            _ => bail!("git diff {} -- {path} failed", self.revision),
         }
     }
 }
@@ -1016,11 +1076,27 @@ pub fn render(report: &Report, since: &str) -> String {
     if !report.other.is_empty() {
         out.push_str(
             "changed outside the native tests; regressions these reach are not listed, so also \
-             run the wider focused selectors and, for delivery, the complete suite:\n",
+             run the wider focused selectors; for delivery, see the native-changing verdict \
+             below:\n",
         );
         for path in &report.other {
             out.push_str(&format!("  {path}\n"));
         }
+    }
+    let verdict = match report.verdict.kind() {
+        Kind::NativeChanging => "native-changing",
+        Kind::CannotTell => "cannot tell",
+        Kind::NotNativeChanging => "not native-changing",
+    };
+    out.push_str(&format!(
+        "native-changing verdict: {verdict} (docs/agents/native-tests.md, \"Tickets and \
+         deliveries\")\n"
+    ));
+    for line in &report.verdict.native {
+        out.push_str(&format!("  native-changing: {line}\n"));
+    }
+    for line in &report.verdict.unclassified {
+        out.push_str(&format!("  cannot tell: {line}\n"));
     }
     out
 }
