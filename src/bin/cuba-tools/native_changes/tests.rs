@@ -927,12 +927,37 @@ fn an_included_file_outside_the_suite_inputs_is_a_note_not_a_verdict() {
 }
 
 #[test]
-fn the_rendering_prints_notes_after_the_verdict() {
+fn adding_an_include_of_a_path_outside_the_suite_inputs_is_native_changing() {
+    // The included file itself never decides the verdict (#392); the game code that starts
+    // including it does.
+    let table = format!("{TABLE}\n    pub const GUIDE: &str = include_str!(\"../docs/guide.md\");");
+    let sources = crates()
+        .now("src/table.rs", &table)
+        .was("src/table.rs", TABLE)
+        .both("docs/guide.md", "words");
+    let report = run(&sources, &["src/table.rs"]);
+    assert_eq!(report.verdict.kind(), Kind::NativeChanging);
+    assert_eq!(
+        report.verdict.native,
+        ["new `GUIDE` in module `table` (src/table.rs)"]
+    );
+    assert!(
+        report.verdict.notes.is_empty(),
+        "{:?}",
+        report.verdict.notes
+    );
+}
+
+#[test]
+fn the_rendering_prints_notes_after_the_verdict_and_its_lines() {
     let mut report = Report::default();
+    report.verdict.native = vec!["changed `show` in module `view` (src/bin/view.rs)".into()];
+    report.verdict.unclassified = vec!["Cargo.toml: why".into()];
     report.verdict.notes = vec!["docs/guide.md: why".into()];
     assert!(render(&report, "abc").ends_with(
-        "native-changing verdict: not native-changing (docs/agents/native-tests.md, \"Tickets \
-         and deliveries\")\nnote: docs/guide.md: why\n"
+        "native-changing verdict: native-changing (docs/agents/native-tests.md, \"Tickets and \
+         deliveries\")\n  native-changing: changed `show` in module `view` (src/bin/view.rs)\n  \
+         cannot tell: Cargo.toml: why\nnote: docs/guide.md: why\n"
     ));
 }
 

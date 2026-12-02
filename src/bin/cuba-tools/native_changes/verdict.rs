@@ -7,8 +7,10 @@
 //! the others it names) are taken as what the app and harness never build or read, so they
 //! never reach this, and the verdict follows them (#392). A changed file that game or harness
 //! code includes but the inputs leave out, such as `docs/player-instructions.md`, gets a note
-//! and leaves the verdict alone: only `cuba-tools player-folders` reads that file, and the
-//! native suite never runs it. A change that adds or alters an include is itself game code.
+//! and leaves the verdict alone: in game code only `cuba-tools player-folders` reads that file,
+//! and the native suite never runs that command (docs/agents/native-tests.md gives the
+//! evidence). A change that adds or alters an include in game or harness code is itself
+//! native-changing.
 //! Each path that does arrive is classified:
 //!
 //! - in the module tree of `tests/native.rs` (the harness): native-changing;
