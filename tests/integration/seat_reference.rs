@@ -175,7 +175,7 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     let mut assault = opening;
     explore::choose(&mut assault, "government:assault");
     let root = assault.observe();
-    visit(&root);
+    observe(&assault);
 
     for actions in [&["transfer", "ask:1:1", "wait"][..], &["remove"]] {
         if root
