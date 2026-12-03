@@ -364,12 +364,19 @@ BASH
   cat > "$fixture/scripts/heavy" <<'BASH'
 #!/usr/bin/env bash
 if [[ $1 == scripts/native-shards && $2 == --after-lock ]]; then
-  case "$CUBA_SHARD_FIXTURE_MODE:${3:-}:${6:-}" in
-    stale-at-admission:cargo:*|stale-after-wait:scripts/native:1/3|stale-between-shards:scripts/native:2/3)
+  # The shard argument comes last. Admission ends with the card directory.
+  work_item=${!#}
+  case "$CUBA_SHARD_FIXTURE_MODE:$work_item" in
+    stale-at-admission:*|stale-after-wait:1/3|stale-between-shards:2/3)
       git --git-dir=origin.git update-ref refs/heads/main refs/heads/next
       ;;
-    unavailable-base:scripts/native:1/3)
+    unavailable-base:1/3)
       git remote set-url origin "$PWD/missing-origin.git"
+      ;;
+    changed-while-queued:2/3)
+      git -c user.name=Check -c user.email=check@example.invalid -c commit.gpgSign=false \
+        -c core.hooksPath=/dev/null commit --quiet --allow-empty -m 'Updated checkout'
+      git push --quiet origin HEAD:refs/heads/main
       ;;
   esac
 fi
@@ -450,7 +457,7 @@ BASH
   fi
 
   for case_name in serial parallel failed changed changed-inputs incomplete wrong-workers interrupted interrupted-admission invalid-cards \
-    delivery stale-at-admission stale-after-wait stale-between-shards unavailable-base; do
+    delivery stale-at-admission stale-after-wait stale-between-shards unavailable-base changed-while-queued; do
     git --git-dir="$fixture/origin.git" update-ref refs/heads/main "$base"
     git -C "$fixture" remote set-url origin "$fixture/origin.git"
     threads=2
@@ -463,7 +470,8 @@ BASH
       interrupted|interrupted-admission) expected=143 ;;
       invalid-cards) expected=8 ;;
       delivery) args+=(--check-live-base); expected=0 ;;
-      stale-at-admission|stale-after-wait|stale-between-shards) args=(--check-live-base "${args[@]}"); expected=1 ;;
+      stale-at-admission|stale-after-wait|stale-between-shards|changed-while-queued)
+        args=(--check-live-base "${args[@]}"); expected=1 ;;
       unavailable-base) args+=(--check-live-base); expected=128 ;;
     esac
     if [[ $case_name == interrupted-admission ]]; then
@@ -519,12 +527,16 @@ BASH
           grep -Fq "missing-origin.git" "$run/shard-1/run.log"
         fi
         ;;
-      stale-between-shards)
+      stale-between-shards|changed-while-queued)
         [[ $(<"$run/shard-1/exit") == 0 && $(<"$run/shard-2/exit") == 1 && ! -e $run/shard-3 ]]
-        grep -Fq "is missing origin/main $next_base" "$run/shard-2/run.log"
         if grep -q '^native regressions: shard' "$run/shard-2/run.log"; then
-          echo "native shards ($case_name): the second shard ran after its base check failed" >&2
+          echo "native shards ($case_name): the second shard ran when the run should stop" >&2
           return 1
+        fi
+        if [[ $case_name == stale-between-shards ]]; then
+          grep -Fq "is missing origin/main $next_base" "$run/shard-2/run.log"
+        else
+          grep -Fxq 'native shards: checkout or suite inputs changed' "$run/shard-2/run.log"
         fi
         ;;
       invalid-cards)

@@ -9,9 +9,19 @@ write_status() {
   mv -- "$1/exit.tmp" "$1/exit"
 }
 
-if [[ ${1:-} == --after-lock && $# -gt 1 ]]; then
-  shift
+check_checkout() {
+  local revision=$1 inputs=$2
+  if [[ $(git rev-parse --verify HEAD) != "$revision" || $(scripts/native --inputs) != "$inputs" ]]; then
+    printf 'native shards: checkout or suite inputs changed\n' >&2
+    return 1
+  fi
+}
+
+if [[ ${1:-} == --after-lock && $# -gt 3 ]]; then
+  check_checkout "$2" "$3"
   scripts/check-pr-base
+  check_checkout "$2" "$3"
+  shift 3
   exec "$@"
 fi
 
@@ -43,19 +53,12 @@ if [[ ${1:-} == --run && $# == 6 && $5 =~ ^[12]$ && $6 =~ ^(true|false)$ ]]; the
   fi
   printf 'GPU at launch: %s\n' "$gpu"
 
-  check_checkout() {
-    if [[ $(git rev-parse --verify HEAD) != "$revision" || $(scripts/native --inputs) != "$inputs" ]]; then
-      printf 'native shards: checkout or suite inputs changed\n' >&2
-      return 1
-    fi
-  }
-
   heavy=(scripts/heavy)
   if "$check_live_base"; then
-    heavy+=(scripts/native-shards --after-lock)
+    heavy+=(scripts/native-shards --after-lock "$revision" "$inputs")
   fi
 
-  check_checkout
+  check_checkout "$revision" "$inputs"
   "${heavy[@]}" cargo run --locked --features tabletop --quiet --bin cuba-tools -- \
     check-native-assets "$CUBA_TEST_CARDS" &
   # Waiting this way lets the service record a signal while admission holds or awaits its lock.
@@ -63,7 +66,7 @@ if [[ ${1:-} == --run && $# == 6 && $5 =~ ^[12]$ && $6 =~ ^(true|false)$ ]]; the
   echo 'Native asset admission passed.'
 
   for shard in 1 2 3; do
-    check_checkout
+    check_checkout "$revision" "$inputs"
     evidence="$run/shard-$shard"
     mkdir -- "$evidence"
     log="$evidence/run.log"
@@ -75,7 +78,7 @@ if [[ ${1:-} == --run && $# == 6 && $5 =~ ^[12]$ && $6 =~ ^(true|false)$ ]]; the
     status=0
     wait "$!" || status=$?
     if ((status == 0)) && ! {
-      check_checkout && grep -Fxq -- "$inputs" "$log" &&
+      check_checkout "$revision" "$inputs" && grep -Fxq -- "$inputs" "$log" &&
         grep -Eq "^revision: $revision( \(working tree modified\))?; shard: $shard/3; app threads: $apps; library threads: $library$" "$log" &&
         grep -Eq "^native regressions: shard $shard/3 passed \([1-9][0-9]* tests?\)$" "$log"
     }; then
