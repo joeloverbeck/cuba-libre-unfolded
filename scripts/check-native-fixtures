@@ -509,6 +509,7 @@ check_detached_wait() (
   cat > "$fixture/bin/systemctl" <<'BASH'
 #!/usr/bin/env bash
 if [[ $* == '--user show native-shards.fixture.service --property=MainPID --value' ]]; then
+  if [[ ${CUBA_FIXTURE_SHOW_FAILURE:-0} == 1 ]]; then exit 1; fi
   echo "${CUBA_FIXTURE_SERVICE_PID:-0}"
 elif [[ $* == '--user is-active --quiet cuba-check.fixture.service' ]]; then
   exit 3
@@ -539,9 +540,9 @@ BASH
   rm -- "$native_run/exit"
   printf 'All three native shards passed.\n' > "$native_run/run.log"
   status=0
-  scripts/detached --wait "$native_run" > "$fixture/observed" 2>&1 || status=$?
+  CUBA_FIXTURE_SHOW_FAILURE=1 scripts/detached --wait "$native_run" > "$fixture/observed" 2>&1 || status=$?
   [[ $status == 1 ]]
-  grep -Fq 'native-shards.fixture.service ended without recording an exit' "$fixture/observed"
+  grep -Fq 'native-shards.fixture.service has no recorded exit' "$fixture/observed"
 
   printf 'revision: fixture\n' > "$check_run/start"
   printf 'revision: fixture\nlocal checks passed\n' > "$check_run/run.log"

@@ -75,7 +75,7 @@ wait_for() {
     while systemctl --user is-active --quiet "$service"; do sleep 15; done
   fi
   if [[ ! -f $run/exit ]]; then
-    die "$service ended without recording an exit; read 'journalctl --user -u $service' and treat the run as unverified"
+    die "$service has no recorded exit; read 'journalctl --user -u $service' and treat the run as unverified"
   fi
   local status
   status=$(<"$run/exit")
