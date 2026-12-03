@@ -24,6 +24,9 @@ use quote::ToTokens;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
+use unfolded_dev_tools::helper_reachability::{
+    Item, ItemId as At, Reached, ReferenceIndex, Removed as RemovedItem,
+};
 
 #[path = "native_changes/verdict.rs"]
 mod verdict;
@@ -661,14 +664,11 @@ struct Removed {
     description: String,
 }
 
-/// A symbol's place: its unit and its index there.
-type At = (usize, usize);
-
 struct Graph<'u> {
     units: &'u [Unit],
     changed: HashMap<At, Change>,
     removed: Vec<Removed>,
-    by_name: HashMap<&'u str, Vec<At>>,
+    references: ReferenceIndex<'u>,
 }
 
 impl<'u> Graph<'u> {
@@ -760,17 +760,18 @@ impl<'u> Graph<'u> {
                 }
             }
         }
-        let mut by_name: HashMap<&str, Vec<At>> = HashMap::new();
-        for (u, unit) in units.iter().enumerate() {
-            for (i, s) in unit.items.symbols.iter().enumerate() {
-                by_name.entry(&s.name).or_default().push((u, i));
-            }
-        }
+        let references = ReferenceIndex::new(units.iter().enumerate().flat_map(|(u, unit)| {
+            unit.items
+                .symbols
+                .iter()
+                .enumerate()
+                .map(move |(i, symbol)| ((u, i), symbol.name.as_str()))
+        }));
         Ok(Graph {
             units,
             changed,
             removed,
-            by_name,
+            references,
         })
     }
 
@@ -778,49 +779,22 @@ impl<'u> Graph<'u> {
         &self.units[at.0].items.symbols[at.1]
     }
 
-    fn module(&self, at: At) -> &[String] {
-        &self.units[at.0].at.module
-    }
-
-    /// Symbols `from` names that are visible from its module.
-    fn references(&self, from: At) -> Vec<At> {
-        let module = self.module(from);
-        let mut out = Vec::new();
-        for name in &self.symbol(from).names {
-            for &to in self.by_name.get(name.as_str()).into_iter().flatten() {
-                if to != from && (self.symbol(to).public || module.starts_with(self.module(to))) {
-                    out.push(to);
-                }
+    fn reached(&self, start: At) -> Reached {
+        let item = |at: At| {
+            let symbol = self.symbol(at);
+            Item {
+                module: &self.units[at.0].at.module,
+                names: &symbol.names,
+                public: symbol.public,
+                changed_helper: self.changed.contains_key(&at) && !symbol.test,
             }
-        }
-        out
-    }
-
-    /// The changed non-regression symbols and the removed items a symbol reaches.
-    fn reached(&self, start: At) -> (BTreeSet<At>, BTreeSet<usize>) {
-        let mut seen = HashSet::from([start]);
-        let mut stack = vec![start];
-        let mut found = BTreeSet::new();
-        let mut gone = BTreeSet::new();
-        while let Some(at) = stack.pop() {
-            let (names, module) = (&self.symbol(at).names, self.module(at));
-            for (r, removed) in self.removed.iter().enumerate() {
-                if names.contains(&removed.name)
-                    && (removed.public || module.starts_with(&removed.module))
-                {
-                    gone.insert(r);
-                }
-            }
-            for to in self.references(at) {
-                if seen.insert(to) {
-                    if self.changed.contains_key(&to) && !self.symbol(to).test {
-                        found.insert(to);
-                    }
-                    stack.push(to);
-                }
-            }
-        }
-        (found, gone)
+        };
+        let removed = self.removed.iter().map(|removed| RemovedItem {
+            name: &removed.name,
+            module: &removed.module,
+            public: removed.public,
+        });
+        self.references.reached(start, item, removed)
     }
 
     fn describe(&self, at: At) -> String {
@@ -852,7 +826,10 @@ impl<'u> Graph<'u> {
                 if position.is_some() {
                     found_listed.insert(name.clone());
                 }
-                let (reached, gone) = self.reached((u, i));
+                let Reached {
+                    changed_helpers: reached,
+                    removed_items: gone,
+                } = self.reached((u, i));
                 used.extend(reached.iter().copied());
                 let reason = match self.changed.get(&(u, i)) {
                     Some(own) => own.to_string(),
