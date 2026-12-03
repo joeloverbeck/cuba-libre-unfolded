@@ -4263,7 +4263,7 @@ fn assert_twelve_callouts_drawn(app: &Native, capture: &str, view: &Value, space
         } else {
             PAPER
         };
-        // UI layout snaps the rule to whole pixels, up to two from the reported edge.
+        // The rule can cross fractional pixels. Sample near the reported left edge.
         assert!(
             (0..4).any(|dx| near(left + f64::from(dx), middle, INK)),
             "{callout}: no ink rule"
