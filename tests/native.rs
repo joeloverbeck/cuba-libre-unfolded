@@ -200,23 +200,44 @@ fn a_settled_capture_reply_is_the_table_until_a_real_action() {
 fn a_failing_test_keeps_the_log_of_its_app() {
     let evidence = tempfile::tempdir().unwrap();
     let kept = evidence.path().join("007-failed-runtime.log");
-    let run = |fails: bool| {
+    let fixture = |log: &str| {
         let sockets = tempfile::tempdir().unwrap();
-        let _app = Native {
-            root: evidence.path().into(),
-            cards: PathBuf::new(),
-            save: PathBuf::new(),
-            socket: sockets.path().join("seat.sock"),
-            step: 7,
-            settled: None,
+        let run = NativeRun {
+            app: Native {
+                root: evidence.path().into(),
+                cards: PathBuf::new(),
+                save: PathBuf::new(),
+                socket: sockets.path().join("seat.sock"),
+                step: 7,
+                settled: None,
+            },
+            _socket: sockets,
         };
-        std::fs::write(sockets.path().join("seat.sock.log"), "why it ended").unwrap();
-        assert!(!fails, "the test fails");
+        std::fs::write(run.runtime_log(), log).unwrap();
+        run
     };
-    run(false);
+    drop(fixture("why it ended"));
     assert!(!kept.exists(), "a passing test keeps no log");
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(true))).unwrap_err();
-    assert_eq!(std::fs::read_to_string(kept).unwrap(), "why it ended");
+    std::panic::catch_unwind(|| {
+        let _run = fixture("why it ended");
+        panic!("the test fails");
+    })
+    .unwrap_err();
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "why it ended");
+
+    let path_report = format!("Native app runtime log: {}", kept.display());
+    let renderer_error = "ERROR bevy_render::error_handler: Caught rendering error: Out of Memory";
+    assert_eq!(
+        fixture(renderer_error).retain_failure_report().unwrap(),
+        path_report
+    );
+    let renderer_exit =
+        "ERROR bevy_render::error_handler: Quitting the application due to OutOfMemory RenderError";
+    assert_eq!(
+        fixture(renderer_exit).retain_failure_report().unwrap(),
+        format!("{path_report}\nNative app exited after a renderer out-of-memory error.")
+    );
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), renderer_exit);
 }
 
 fn choice_part<'a>(view: &'a Value, name: &str) -> &'a Value {
@@ -758,6 +779,26 @@ impl Native {
         log.push(".log");
         log.into()
     }
+
+    fn retain_failure_report(&self) -> std::io::Result<String> {
+        let kept = self
+            .root
+            .join(format!("{:03}-failed-runtime.log", self.step));
+        std::fs::copy(self.runtime_log(), &kept)?;
+        let mut report = format!("Native app runtime log: {}", kept.display());
+        if let Ok(bytes) = std::fs::read(kept) {
+            let log = String::from_utf8_lossy(&bytes);
+            if log.lines().any(|line| {
+                line.contains("bevy_render::error_handler")
+                    && line.contains("Quitting the application due to OutOfMemory RenderError")
+            }) {
+                report.push_str("\nNative app exited after a renderer out-of-memory error.");
+            }
+            let _ = record_app_adapter(&log);
+        }
+        Ok(report)
+    }
+
     fn launch(&mut self) {
         self.launch_size("1920x1280");
     }
@@ -1244,17 +1285,11 @@ impl Drop for Native {
         let _ = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
             .args(["seat", self.socket.to_str().unwrap(), "{\"op\":\"quit\"}"])
             .output();
-        // The log says why an app ended early, and goes with the socket's directory.
-        if std::thread::panicking() {
-            let kept = self
-                .root
-                .join(format!("{:03}-failed-runtime.log", self.step));
-            if std::fs::copy(self.runtime_log(), &kept).is_ok()
-                && std::env::var_os("CUBA_NATIVE_APP_ADAPTER_LOG").is_some()
-                && let Ok(bytes) = std::fs::read(kept)
-            {
-                let _ = record_app_adapter(&String::from_utf8_lossy(&bytes));
-            }
+        // The log in the socket directory can explain a failed seat request.
+        if std::thread::panicking()
+            && let Ok(report) = self.retain_failure_report()
+        {
+            eprintln!("{report}");
         }
     }
 }

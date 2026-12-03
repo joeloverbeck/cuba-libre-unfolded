@@ -93,6 +93,8 @@ On the owner's RTX 2080 Ti with Vulkan, a delivery's complete gate selects two a
 scripts/native-shards --test-threads=2
 ```
 
+For a standalone delivery to `main`, add `--check-live-base` to the launch command. The service runs [the live base check](issue-tracker.md#final-base-check) after acquiring the heavy lock for asset admission and again inside each shard's lock. A missing live base or a failed lookup ends the sequence at that checkpoint and keeps any earlier shard records. Compare the native suite inputs after updating the candidate to decide whether prior evidence still applies.
+
 The launcher prints the service name and evidence directory. Before any shard starts, the service uses the app's read-only asset admission on the selected cards and Atlas assets. An admission refusal names the failed input in the top-level `run.log` and ends the run. The service runs one `scripts/heavy` scope per shard and stops at the first failure or changed revision or suite inputs. Each shard gets a `run.log` when it starts and an `exit` when it finishes or is interrupted. The top-level `run.log` gives the pinned revision, fingerprint and requested worker count. Once the runner creates its timing directory, the shard log points to it. The runner's summary records the app and library worker settings.
 
 Check a detached run from a new shell using the evidence directory printed at launch.
@@ -121,7 +123,7 @@ To cancel, stop the printed service with `systemctl --user stop SERVICE` and ret
 
 ### Serial diagnosis and fallback
 
-On a capture timeout or missing selector, keep the failed run, including the harness logs and any retained seat replies. From the same candidate, confirm the exact name with `scripts/heavy scripts/native --list` and set `name` to that selector. Keep the exact rerun's console output and exit status so an early refusal leaves a record even before the harness creates logs.
+On a capture timeout, missing selector or renderer out-of-memory exit, keep the failed run, including the harness logs and any retained seat replies. When a seat request fails after the app exits, follow the retained runtime log path in the failed test's output to see the renderer error. From the same candidate, confirm the exact name with `scripts/heavy scripts/native --list` and set `name` to that selector. Keep the exact rerun's console output and exit status so an early refusal leaves a record even before the harness creates logs.
 
 ```bash
 main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
@@ -133,7 +135,7 @@ CUBA_NATIVE_EVIDENCE="$diagnosis" scripts/heavy scripts/native --test-threads=1 
 printf '%s\n' "$status" >"$diagnosis/exit"
 ```
 
-For complete fallback evidence, start a fresh `scripts/native-shards` sequence with the same revision, cards and renderer. Report it separately from the two-worker attempt. A serial pass supports the serial result only. Start serial when the machine previously timed out at the selected worker count under comparable capture conditions. The [#252](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/252#issuecomment-7226100633) timeout came from a four-at-once `scripts/native` run ([PR #274](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/274)), before the shard launcher existed.
+For complete fallback evidence, start a fresh one-worker `scripts/native-shards` sequence with the same revision, cards and renderer. Report it separately from the two-worker attempt. A serial pass supports the serial result only. Start serial when an earlier run at the selected worker count hit a timeout or renderer out-of-memory exit under comparable conditions. The [#252](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/252#issuecomment-7226100633) timeout came from a four-at-once `scripts/native` run ([PR #274](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/274)), before the shard launcher existed.
 
 ## Art editors and Blender
 
