@@ -3554,56 +3554,109 @@ impl Game {
             .min(RESOURCE_CAP)
     }
 
-    /// The options of the 1st Eligible Government on card 21, Fangio (R 2.3.3–4, 5.2).
-    pub(super) fn fangio_choices(&self) -> Vec<Choice> {
-        const INSPECT: &str = "This build offers inspection only.";
-        let balance = self.resources[Faction::Government.index()];
-        let after_pass = Self::government_pass_balance(balance);
+    fn government_inspection(&self, id: &str, label: &str, rule: impl std::fmt::Display) -> Choice {
+        self.offer(
+            id,
+            label,
+            false,
+            format!("{rule} This build offers inspection only."),
+        )
+    }
+
+    fn government_operation_inspection(
+        &self,
+        id: &str,
+        label: &str,
+        rule: &str,
+        cost_basis: &str,
+    ) -> Choice {
         let alliance = ALLIANCE;
         let cost = alliance.coin_cost();
-        let offer = |id: &str, label: &str, rule: String| {
-            self.offer(id, label, false, format!("{rule} {INSPECT}"))
+        let balance = self.resources[Faction::Government.index()];
+        let refusal = if balance < cost {
+            format!(" Government has {} and cannot pay.", resources(balance))
+        } else {
+            String::new()
         };
-        let operation = |id: &str, label: &str, rule: &str, per_space: bool| {
-            let charge = if per_space { "per space" } else { "total" };
-            let refusal = if balance < cost {
-                format!(" Government has {} and cannot pay.", resources(balance))
-            } else {
-                String::new()
-            };
-            offer(
-                &format!("government:{id}"),
+        self.government_inspection(
+            id,
+            label,
+            format_args!(
+                "{rule} {} US Alliance: {} {cost_basis} (R 6.3.1).{refusal}",
+                alliance.name(),
+                resources(cost),
+            ),
+        )
+    }
+
+    fn government_first_operations_and_activities(&self, assault: Choice) -> [Choice; 7] {
+        let balance = self.resources[Faction::Government.index()];
+        let cost = ALLIANCE.coin_cost();
+        let shortfall = if balance < cost {
+            format!(
+                " Government has {} and cannot pay {} for an Operation.",
+                resources(balance),
+                resources(cost)
+            )
+        } else {
+            String::new()
+        };
+        let activity = |id, label, rule| {
+            self.government_inspection(
+                id,
                 label,
-                format!(
-                    "{rule} {} US Alliance: {} {charge} (R 6.3.1).{refusal}",
-                    alliance.name(),
-                    resources(cost),
+                format_args!(
+                    "Requires an Operation in at least one space (R 4.1). {rule}{shortfall}"
                 ),
             )
         };
-        let activity = |id: &str, label: &str, rule: &str| {
-            let balance_status = if balance < cost {
-                format!(
-                    " Government has {} and cannot pay {} for an Operation.",
-                    resources(balance),
-                    resources(cost)
-                )
-            } else {
-                String::new()
-            };
-            offer(
-                &format!("government:{id}"),
-                label,
-                format!(
-                    "Requires an Operation in at least one space (R 4.1). {rule}{balance_status}"
-                ),
-            )
-        };
+        [
+            self.government_operation_inspection(
+                "government:train",
+                "Train · Operation",
+                "R 3.2.1.",
+                "per space",
+            ),
+            self.government_operation_inspection(
+                "government:garrison",
+                "Garrison · Operation",
+                "R 3.2.2.",
+                "total",
+            ),
+            self.government_operation_inspection(
+                "government:sweep",
+                "Sweep · Operation",
+                "R 3.2.3.",
+                "per space",
+            ),
+            assault,
+            activity(
+                "government:transport",
+                "Transport · Special Activity",
+                "Transport may accompany any Government Operation (R 4.2.1).",
+            ),
+            activity(
+                "government:air-strike",
+                "Air Strike · Special Activity",
+                "Accompanies Garrison, Sweep or Assault. Air Strike occurs in a Province or economic center and requires an Alliance above Embargoed (R 4.2.2).",
+            ),
+            activity(
+                "government:reprisal",
+                "Reprisal · Special Activity",
+                "Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
+            ),
+        ]
+    }
+
+    /// The options of the 1st Eligible Government on card 21, Fangio (R 2.3.3–4, 5.2).
+    pub(super) fn fangio_choices(&self) -> Vec<Choice> {
+        let balance = self.resources[Faction::Government.index()];
+        let after_pass = Self::government_pass_balance(balance);
         let mut choices = vec![
-            offer(
+            self.government_inspection(
                 "government:pass",
                 "Pass",
-                format!(
+                format_args!(
                     "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Directorio becomes 1st Eligible (R 1.8, 2.3.3).",
                     resources(balance)
                 ),
@@ -3617,26 +3670,14 @@ impl Game {
                     "{FANGIO_SHADED} Government executes the shaded Event as 1st Eligible, choosing up to two distinct Casino spaces to the extent possible (R 2.3.4, 4.5.2, 5.1.3, 5.2)."
                 ),
             ),
-            operation("train", "Train · Operation", "R 3.2.1.", true),
-            operation("garrison", "Garrison · Operation", "R 3.2.2.", false),
-            operation("sweep", "Sweep · Operation", "R 3.2.3.", true),
-            operation("assault", "Assault · Operation", "R 3.2.4.", true),
-            activity(
-                "transport",
-                "Transport · Special Activity",
-                "Transport may accompany any Government Operation (R 4.2.1).",
-            ),
-            activity(
-                "air-strike",
-                "Air Strike · Special Activity",
-                "Accompanies Garrison, Sweep or Assault. Air Strike occurs in a Province or economic center and requires an Alliance above Embargoed (R 4.2.2).",
-            ),
-            activity(
-                "reprisal",
-                "Reprisal · Special Activity",
-                "Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
-            ),
         ];
+        let assault = self.government_operation_inspection(
+            "government:assault",
+            "Assault · Operation",
+            "R 3.2.4.",
+            "per space",
+        );
+        choices.extend(self.government_first_operations_and_activities(assault));
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
@@ -3645,52 +3686,7 @@ impl Game {
     fn government_choices(&self) -> Vec<Choice> {
         let balance = self.resources[Faction::Government.index()];
         let after_pass = Self::government_pass_balance(balance);
-        let alliance = ALLIANCE;
-        let cost = alliance.coin_cost();
-        let offer = |id: &str, label: &str, rule: String| {
-            self.offer(
-                &format!("government:{id}"),
-                label,
-                false,
-                format!("{rule} This build offers inspection only."),
-            )
-        };
-        let operation = |id, label, rule, per_space| {
-            let charge = if per_space { "per space" } else { "total" };
-            let refusal = if balance < cost {
-                format!(" Government has {} and cannot pay.", resources(balance))
-            } else {
-                String::new()
-            };
-            offer(
-                id,
-                label,
-                format!(
-                    "{rule} {} US Alliance: {} {charge} (R 6.3.1).{refusal}",
-                    alliance.name(),
-                    resources(cost),
-                ),
-            )
-        };
-        let activity = |id, label, rule| {
-            let balance_status = if balance < cost {
-                format!(
-                    " Government has {} and cannot pay {} for an Operation.",
-                    resources(balance),
-                    resources(cost)
-                )
-            } else {
-                String::new()
-            };
-            offer(
-                id,
-                label,
-                format!(
-                    "Requires an Operation in at least one space (R 4.1). {rule}{balance_status}"
-                ),
-            )
-        };
-        vec![
+        let mut choices = vec![
             self.offer(
                 "government:pass",
                 format!("Pass · +{} ({balance} → {after_pass})", resources(after_pass - balance)),
@@ -3700,31 +3696,14 @@ impl Game {
                     resources(balance)
                 ),
             ),
-            offer(
-                "event",
+            self.government_inspection(
+                "government:event",
                 "Event · Pact of Caracas",
-                "Government may execute the Event as 1st Eligible (R 2.3.4). Its Capability is inactive until the Event executes (R 5.3).".into(),
+                "Government may execute the Event as 1st Eligible (R 2.3.4). Its Capability is inactive until the Event executes (R 5.3).",
             ),
-            operation("train", "Train · Operation", "R 3.2.1.", true),
-            operation("garrison", "Garrison · Operation", "R 3.2.2.", false),
-            operation("sweep", "Sweep · Operation", "R 3.2.3.", true),
-            self.assault_opening(),
-            activity(
-                "transport",
-                "Transport · Special Activity",
-                "Transport may accompany any Government Operation (R 4.2.1).",
-            ),
-            activity(
-                "air-strike",
-                "Air Strike · Special Activity",
-                "Accompanies Garrison, Sweep or Assault. Air Strike occurs in a Province or economic center and requires an Alliance above Embargoed (R 4.2.2).",
-            ),
-            activity(
-                "reprisal",
-                "Reprisal · Special Activity",
-                "Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
-            ),
-        ]
+        ];
+        choices.extend(self.government_first_operations_and_activities(self.assault_opening()));
+        choices
     }
 
     fn syndicate_pass_choice(&self) -> Choice {
