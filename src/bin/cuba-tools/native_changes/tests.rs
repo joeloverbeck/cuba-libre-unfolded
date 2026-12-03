@@ -498,6 +498,37 @@ fn git(root: &Path, args: &[&str]) {
 }
 
 #[test]
+fn real_git_sources_distinguish_an_added_path_from_an_invalid_base() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let tracked = "fn tracked() {}\n";
+    std::fs::write(root.join("tracked.rs"), tracked).unwrap();
+    git(root, &["init", "-q"]);
+    git(root, &["add", "tracked.rs"]);
+    git(root, &["commit", "-q", "-m", "base"]);
+    std::fs::write(root.join("added.rs"), "fn added() {}\n").unwrap();
+
+    let sources = Git {
+        root,
+        revision: "HEAD",
+    };
+    assert_eq!(
+        sources.base("tracked.rs").unwrap().as_deref(),
+        Some(tracked)
+    );
+    assert_eq!(sources.base("added.rs").unwrap(), None);
+    assert!(!sources.differs("tracked.rs").unwrap());
+    assert!(sources.differs("added.rs").unwrap());
+
+    let invalid = Git {
+        root,
+        revision: "missing-base",
+    };
+    assert!(invalid.base("added.rs").is_err());
+    assert!(invalid.differs("added.rs").is_err());
+}
+
+#[test]
 fn real_git_sources_report_deleted_paths_without_reading_any_path() {
     use std::os::unix::fs::symlink;
     let dir = tempfile::tempdir().unwrap();

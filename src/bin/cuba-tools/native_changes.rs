@@ -932,13 +932,27 @@ impl Git<'_> {
 
     /// Whether the base revision has the path.
     fn in_base(&self, path: &str) -> Result<bool> {
-        let object = format!("{}:{path}", self.revision);
-        Ok(self
+        let output = self
             .git()
-            .args(["cat-file", "-e", &object])
-            .status()
-            .context("running git cat-file")?
-            .success())
+            .args([
+                "--literal-pathspecs",
+                "ls-tree",
+                "--full-tree",
+                "-z",
+                self.revision,
+                "--",
+                path,
+            ])
+            .output()
+            .context("running git ls-tree")?;
+        if !output.status.success() {
+            bail!(
+                "git ls-tree {} -- {path} failed: {}",
+                self.revision,
+                String::from_utf8_lossy(&output.stderr).trim_end()
+            );
+        }
+        Ok(!output.stdout.is_empty())
     }
 }
 
