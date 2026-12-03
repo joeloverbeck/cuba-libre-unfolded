@@ -50,11 +50,13 @@ A complete warm two-worker run above 20 minutes on the owner's RTX 2080 Ti trigg
 
 ### One-ticket pilot for standalone native rules
 
-The [owner's trial on #418](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/418#issuecomment-7392582860) covers the next separately activated standalone rules delivery with a `native-changing` verdict and unchanged launchers, harness and assets. When the ticket's appetite covers the trial, confirm on #418 that the trial is unused and record the consuming ticket there before launching. The allowance is one early launch.
+The [owner's trial on #418](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/418#issuecomment-7392582860) covers one separately activated standalone rules delivery with a `native-changing` verdict and unchanged launchers, harness and assets. The ticket's appetite must cover the trial. Before launch, claim the trial on #418 with a link to the consuming ticket's activation. Read back the comments in creation order. The first eligible claim owns the one early launch. Later claims use the ordinary schedule.
 
 On the clean candidate, pass the focused native selectors and `scripts/heavy scripts/check`. Confirm the verdict with `scripts/native --changed-since BASE --list` and run the [live-base check](issue-tracker.md#final-base-check). Then start the [complete detached native suite](parallel-work.md#detached-native-shards) with `--check-live-base` and the usual delivery worker count alongside exact review of that same commit. Keep the checkout fixed. After exact review, follow the [draft PR and hosted CI sequence](issue-tracker.md#draft-pr-during-final-verification). Delivery requires the review, passing complete native run and hosted Rust check on the same head.
 
-If a review fix or changed base requires a replacement commit, [stop any active trial run](parallel-work.md#detached-native-shards) before editing and retain its logs. Verify the replacement on the ordinary delivery schedule. Record review start and finish, suite launch and exit, time still waiting for delivery checks after review, and any runner time spent on a replaced head in the ticket handoff. Report the result on #418 when the trial finishes or is abandoned. The trial then expires. Joel decides whether to adopt the schedule.
+If a review fix or changed base requires a replacement commit, [stop any active trial run](parallel-work.md#detached-native-shards) before editing and retain its logs. Verify the replacement on the ordinary delivery schedule. In the ticket handoff, compare the review interval with each shard's runner interval, using its `summary.txt` timestamp and runner wall time. Account separately for admission, lock wait, any wait for delivery checks after review, and runner time spent on a replaced head. Identify any interval the retained records could not establish.
+
+The trial expires when it finishes or is abandoned. Record the result and Joel's disposition on #418. Resume the ordinary delivery schedule at expiry. If the trial ends without adoption, retire this section in the authorized closeout or follow-up.
 
 ## Before Vulkan
 
