@@ -10,6 +10,7 @@
 //! such as `directorio-underground-1,syndicate-underground-1`. With no Guerrilla on
 //! the map the Event removes none and needs no space: `the-twelve:remove-none`
 //! resolves it (local policy, #301; R 5.1.3).
+use super::counts::divisions;
 use super::*;
 
 pub(super) const REMOVE: &str = "the-twelve:remove:";
@@ -123,28 +124,25 @@ fn groups(space: &Space) -> Vec<Group> {
     groups
 }
 
-/// Every way to take exactly `quota` pieces from `groups`, each group bounded by its
-/// count. Each mix lists only the groups it takes from, in the groups' order.
+/// Each mix lists only the groups it takes from, in the original group order.
+/// Offer mixes that take more from the earlier groups first.
 fn mixes(groups: &[Group], quota: u8) -> Vec<Vec<Group>> {
-    let Some((first, rest)) = groups.split_first() else {
-        return if quota == 0 { vec![vec![]] } else { vec![] };
-    };
-    let mut all = vec![];
-    for take in (0..=first.count.min(quota)).rev() {
-        for mut tail in mixes(rest, quota - take) {
-            if take > 0 {
-                tail.insert(
-                    0,
-                    Group {
-                        count: take,
-                        ..first.clone()
-                    },
-                );
-            }
-            all.push(tail);
-        }
-    }
-    all
+    let limits: Vec<_> = groups.iter().map(|group| group.count).collect();
+    divisions(&limits, quota)
+        .into_iter()
+        .rev()
+        .map(|counts| {
+            groups
+                .iter()
+                .zip(counts)
+                .filter(|&(_, count)| count > 0)
+                .map(|(group, count)| Group {
+                    count,
+                    ..group.clone()
+                })
+                .collect()
+        })
+        .collect()
 }
 
 fn mix_id(space: &str, mix: &[Group]) -> String {
@@ -945,11 +943,26 @@ mod tests {
             (6, 3, 6)
         );
         let offered = ids(&game);
-        assert_eq!(offered.len(), 20);
-        let mut unique = offered.clone();
-        unique.sort();
-        unique.dedup();
-        assert_eq!(unique.len(), 20);
+        let groups = [
+            "26july-underground-1",
+            "26july-active-1",
+            "directorio-underground-1",
+            "directorio-active-1",
+            "syndicate-underground-1",
+            "syndicate-active-1",
+        ];
+        let mut expected = vec![];
+        for (index, first) in groups.iter().enumerate() {
+            for (offset, second) in groups[index + 1..].iter().enumerate() {
+                for third in &groups[index + offset + 2..] {
+                    expected.push(format!(
+                        "the-twelve:remove:matanzas:{first},{second},{third}"
+                    ));
+                }
+            }
+        }
+        assert_eq!(expected.len(), 20);
+        assert_eq!(offered, expected);
         for id in &offered {
             let (space, groups) = mix(id).unwrap();
             assert_eq!(space, "matanzas");
