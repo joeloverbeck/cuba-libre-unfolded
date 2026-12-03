@@ -46,6 +46,7 @@ Once the launcher reports `ready`, connect to the seat.
 ```
 
 - **Launch.** The launch command returns with status 0 when it admits the seat. The seat keeps serving in the background. The full `ready` response is in `launch.jsonl`.
+- **Packaged art.** When supplying `--art`, pass the Atlas directory itself. If the selected directory is behind a symlink, resolve it with `realpath` first. When logging through `tee`, enable `set -o pipefail` and check for the launcher's `ready` reply before sending seat requests.
 - **Logs.** The run directory keeps `build.log`, `launch.stderr`, and `seat.sock.log` for diagnosing a failed build or launch.
 - **Connections.** Each `cuba-tools seat` invocation is its own connection, and closing it does not end the session.
 - **Session end.** The session ends at `quit`, at the table's own exit, or after 30 minutes without a request; then the socket is removed. In a single shell script that both launches and drives a seat, register `trap '[ -S "$socket" ] && "$run/bin/cuba-tools" seat --brief "$socket" '\''{"op":"quit"}'\'' >/dev/null 2>&1 || true' EXIT` after launch so early failures do not orphan the seat; do not place an `EXIT` trap in a standalone launch command whose shell exits before the seat commands run.

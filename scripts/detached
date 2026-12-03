@@ -9,12 +9,12 @@
 #   scripts/detached --ci PR
 #       runs `scripts/wait-ci PR` for this checkout's head
 #   scripts/detached --wait RUN
-#       waits for RUN's service to end, prints its result and exits with its status
+#       waits for a check, CI or native shard run and exits with its recorded status
 #
-# Each run gets a directory RUN under <main checkout>/local/verification (`check.*` or
-# `ci-PR.*`) holding `start` (revision, checkout, start time), `run.log` and, once the
-# command ends, `exit`. Its service is `cuba-<RUN's name>.service`. While a check is active,
-# the pre-commit hook refuses commits in its checkout, since a new commit voids the check.
+# Local and CI runs use `check.*` or `ci-PR.*` directories with `start`, `run.log` and
+# `exit`, and the service prefix `cuba-`. The waiter streams native shard progress
+# from `run.log` in the `native-shards.*` directory printed by `scripts/native-shards`.
+# The pre-commit hook prevents a commit from voiding an active local check.
 set -euo pipefail
 
 die() {
@@ -50,19 +50,40 @@ in_service() {
   fi
 }
 
+follow_native_log() {
+  local run=$1 service=$2 pid
+  if [[ ! -f $run/exit ]] &&
+    pid=$(systemctl --user show "$service" --property=MainPID --value 2>/dev/null) &&
+    [[ $pid =~ ^[1-9][0-9]*$ ]]; then
+    if ! tail --lines=+1 --follow=name --retry --pid="$pid" "$run/run.log"; then
+      printf 'Log observation ended early. Checking the retained result.\n' >&2
+    fi
+  elif [[ -f $run/run.log ]]; then
+    cat -- "$run/run.log"
+  fi
+}
+
 wait_for() {
-  local run=${1%/}
-  [[ -f $run/start ]] || die "$run has no start file; pass the evidence directory printed at launch"
-  local service=cuba-${run##*/}.service
-  while systemctl --user is-active --quiet "$service"; do sleep 15; done
+  local run=${1%/} service native=false
+  if [[ ${run##*/} == native-shards.* && -d $run ]]; then
+    native=true
+    service=${run##*/}.service
+    follow_native_log "$run" "$service"
+  else
+    [[ -f $run/start ]] || die "$run has no start file; pass the evidence directory printed at launch"
+    service=cuba-${run##*/}.service
+    while systemctl --user is-active --quiet "$service"; do sleep 15; done
+  fi
   if [[ ! -f $run/exit ]]; then
-    die "$service ended without recording an exit; read 'journalctl --user -u $service' and treat the run as unverified"
+    die "$service has no recorded exit; read 'journalctl --user -u $service' and treat the run as unverified"
   fi
   local status
   status=$(<"$run/exit")
   echo "exit: $status"
-  grep -m2 -E '^(revision|working tree):' "$run/run.log" || true
-  tail -n 3 -- "$run/run.log"
+  if [[ $native == false ]]; then
+    grep -m2 -E '^(revision|working tree):' "$run/run.log" || true
+    tail -n 3 -- "$run/run.log"
+  fi
   exit "$status"
 }
 

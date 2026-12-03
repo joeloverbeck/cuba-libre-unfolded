@@ -109,28 +109,10 @@ fi
 
 Exit 0 records a complete pass. The runner checks that each shard's selected app names appear exactly once as passing in its app log, with the same check for the library harness in shard 1. The launcher then requires matching revision, fingerprint, worker settings and a passing record from each shard. For a nonzero exit, open the top-level log and the last shard log it names. If the service has ended and the exit record is absent, inspect `journalctl --user -u SERVICE` and treat the run as unverified.
 
-To receive shard transitions as they happen, run this observer as a long-lived background command in a client that reports command completion. Set `run` to the evidence directory printed at launch. The service owns the run, so the observer can attach after launch or read back a completed result.
+To receive shard transitions as they happen, run the waiter as a background command in a client that reports command completion. Set `run` to the evidence directory printed at launch. The waiter follows the native log, can read back a completed run, and returns the recorded exit status.
 
 ```bash
-(
-  set -euo pipefail
-  service="${run##*/}.service"
-  if pid=$(systemctl --user show "$service" --property=MainPID --value 2>/dev/null) &&
-    [[ $pid =~ ^[1-9][0-9]*$ ]]; then
-    if ! tail --lines=+1 --follow=name --retry --pid="$pid" "$run/run.log"; then
-      printf 'Log observation ended early. Checking the retained result.\n' >&2
-    fi
-  elif [[ -f $run/run.log ]]; then
-    cat -- "$run/run.log"
-  fi
-  if [[ ! -f $run/exit ]]; then
-    printf 'Native result unverified. Inspect journalctl --user -u %s\n' "$service" >&2
-    exit 1
-  fi
-  status=$(<"$run/exit")
-  printf 'Exit %s\n' "$status"
-  exit "$status"
-)
+scripts/detached --wait "$run"
 ```
 
 Evidence stays under the main checkout's `local/verification/native-shards/`. Set `CUBA_NATIVE_EVIDENCE` to choose another parent for the new run directory. The launcher refuses a parent on tmpfs: the owner's `/tmp` has a per-user quota, and in #316 a complete run there failed in shard 1 with `Disk quota exceeded`. It preserves the shell's settings for `CARGO_TARGET_DIR`, `CARGO_HOME`, `RUSTUP_HOME`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` and `CUBA_NATIVE_SOFTWARE_VULKAN`, including unset values, and for `WGPU_BACKEND`, which defaults to `vulkan` when unset. After the revision, fingerprint and worker count, the top-level `run.log` records the launch load, evidence filesystem, renderer settings and GPU state.
