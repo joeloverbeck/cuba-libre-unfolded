@@ -1,6 +1,6 @@
 ---
 name: improve-codebase-architecture
-description: Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill through whichever one you pick.
+description: Scan a codebase for deepening opportunities, present a visual HTML report, then investigate or discuss the selected candidate.
 disable-model-invocation: true
 ---
 
@@ -23,6 +23,8 @@ This command is _informed_ by the project's domain model and built on a shared d
 - Otherwise, walk back a good stretch of the commit history (`git log --oneline`) to find the codebase's hot spots, the files and areas that keep coming up, and let those paths pull your attention first. If the changes are scattered with no clear hot spot, widen the net.
 
 Read the project's domain glossary (`GLOSSARY.md`) and any ADRs in the area you're touching first.
+
+Before using a duplication scan to estimate prevalence, pick a known duplicated pair in production code. Verify that the scan includes both sites and detects the pair. Inspect the files and regions its filters excluded. If coverage is uncertain, report the verified examples and withhold the estimate.
 
 Then spawn a sub-agent with a fresh context window to walk the codebase. Don't follow rigid heuristics; explore organically and note where you experience friction:
 
@@ -59,9 +61,11 @@ See [HTML-REPORT.md](HTML-REPORT.md) for the full HTML scaffold, diagram pattern
 
 Do NOT propose interfaces yet. After the file is written, ask the user: "Which of these would you like to explore?"
 
-### 3. Grilling loop
+### 3. Follow up on a candidate
 
-Once the user picks a candidate, call the Skill tool with "grilling" to walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
+**Delegated investigation.** For “explore this and file a ticket if warranted,” trace the current callers, identify the shared behaviour and what each caller must preserve, and run the smallest relevant checks. Search the tracker for existing work. Link an issue that already covers the change, file a focused ticket if the evidence warrants new work, or explain why the candidate falls short. Ask the user only if a remaining design decision needs their judgment.
+
+**Design discussion.** When the user picks a candidate to work through together, call the Skill tool with "grilling" to walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
 
 Side effects happen inline as decisions crystallize; call the Skill tool with "domain-modeling" to keep the domain model current as you go:
 
