@@ -8,11 +8,15 @@ die() {
 }
 
 follow_native_log() {
-  local run=$1 service=$2 pid
+  local run=$1 service=$2 pid diagnostic
   if [[ ! -f $run/exit ]]; then
-    if ! pid=$(systemctl --user show "$service" --property=MainPID --value 2>&1); then
-      observation_error=$pid
-    elif [[ $pid =~ ^[1-9][0-9]*$ ]]; then
+    diagnostic=$(mktemp)
+    if ! pid=$(systemctl --user show "$service" --property=MainPID --value 2>"$diagnostic"); then
+      observation_error=$(<"$diagnostic")
+      pid=
+    fi
+    rm -- "$diagnostic"
+    if [[ $pid =~ ^[1-9][0-9]*$ ]]; then
       if ! tail --lines=+1 --follow=name --retry --pid="$pid" "$run/run.log"; then
         printf 'Log observation ended early. Checking the retained result.\n' >&2
       fi

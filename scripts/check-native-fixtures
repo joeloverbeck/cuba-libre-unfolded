@@ -584,11 +584,15 @@ check_detached_wait() (
   mkdir -- "$native_run" "$check_run" "$fixture/bin"
   cat > "$fixture/bin/systemctl" <<'BASH'
 #!/usr/bin/env bash
+if [[ -n ${CUBA_FIXTURE_QUERY_LOG:-} ]]; then
+  printf '%s\n' "$*" >> "$CUBA_FIXTURE_QUERY_LOG"
+fi
 if [[ ${CUBA_FIXTURE_BUS_DENIED:-0} == 1 ]]; then
   echo 'Failed to connect to user scope bus via local transport: Operation not permitted' >&2
   exit 1
 elif [[ $* == '--user show native-shards.fixture.service --property=MainPID --value' ]]; then
   if [[ ${CUBA_FIXTURE_SHOW_FAILURE:-0} == 1 ]]; then exit 1; fi
+  if [[ ${CUBA_FIXTURE_SHOW_WARNING:-0} == 1 ]]; then echo 'fixture warning' >&2; fi
   echo "${CUBA_FIXTURE_SERVICE_PID:-0}"
 elif [[ $* == '--user is-active --quiet cuba-check.fixture.service' ]]; then
   exit 3
@@ -646,10 +650,11 @@ BASH
   done
 
   printf '0\n' > "$check_run/exit"
-  CUBA_FIXTURE_BUS_DENIED=1 scripts/detached --wait "$check_run" > "$fixture/observed" 2>&1
+  CUBA_FIXTURE_BUS_DENIED=1 CUBA_FIXTURE_QUERY_LOG="$fixture/queries" \
+    scripts/detached --wait "$check_run" > "$fixture/observed" 2>&1
   grep -Fxq 'exit: 0' "$fixture/observed"
   grep -Fxq 'local checks passed' "$fixture/observed"
-  if grep -Fq 'Operation not permitted' "$fixture/observed"; then
+  if [[ -e $fixture/queries ]]; then
     echo 'detached wait: queried a service after recording its result' >&2
     return 1
   fi
@@ -664,7 +669,8 @@ BASH
     mv -- "$native_run/exit.tmp" "$native_run/exit"
   ) &
   service_pid=$!
-  CUBA_FIXTURE_SERVICE_PID="$service_pid" timeout 12 scripts/detached --wait "$native_run" \
+  CUBA_FIXTURE_SHOW_WARNING=1 CUBA_FIXTURE_SERVICE_PID="$service_pid" \
+    timeout 12 scripts/detached --wait "$native_run" \
     > "$fixture/observed" 2>&1 &
   waiter_pid=$!
   status=0
