@@ -45,15 +45,16 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 revision=$(git rev-parse --verify HEAD)
 
 # A hash of tracked files the native suite could build or read. The repository check
-# and its CPU-only fixtures drive this runner from CI, and two tools only read finished
-# evidence; all four are outside the hardware run.
+# and its CPU-only fixtures drive this runner from CI. The waiter, comparison and
+# composition tools observe runs. Those five tools are outside the hardware run.
 # New files count by default. The private cards are admitted separately; the renderer and
 # environment are only recorded, in each summary. Prints nothing while a suite input
 # differs from HEAD.
 among=(. ':(exclude)*.md' ':(exclude)docs' ':(exclude)LICENSE' ':(exclude).agents'
   ':(exclude).claude' ':(exclude).codex' ':(exclude).github' ':(exclude).githooks'
   ':(exclude).mcp.json' ':(exclude)scripts/check' ':(exclude)scripts/check-native-fixtures'
-  ':(exclude)scripts/native-compare' ':(exclude)scripts/native-composition')
+  ':(exclude)scripts/detached-wait' ':(exclude)scripts/native-compare'
+  ':(exclude)scripts/native-composition')
 suite_inputs() {
   local dirty
   dirty=$(git status --porcelain --untracked-files=normal -- "${among[@]}") || return
