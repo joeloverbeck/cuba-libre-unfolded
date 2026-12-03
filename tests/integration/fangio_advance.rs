@@ -19,7 +19,7 @@ use super::persistence::{SPLIT, act, havana_tie};
 use cuba_libre_unfolded::faction_seats::{Player, Stands, View};
 use cuba_libre_unfolded::{
     EventKind, EventStatement, EventStatus, EventText, Faction, LastingEffect, Observation, Role,
-    save::Session,
+    SequenceBox, save::Session,
 };
 use serde_json::json;
 use std::path::Path;
@@ -31,6 +31,13 @@ fn syndicate_decision(path: &Path) -> Session {
     act(&mut session, "event:shaded");
     act(&mut session, SPLIT);
     session
+}
+
+fn reopen_completed_card(session: Session, path: &Path, before: &Observation) -> Session {
+    drop(session);
+    let reopened = Session::open(path, None).unwrap();
+    assert_eq!(&reopened.observe(), before);
+    reopened
 }
 
 fn assert_card_21_invariants(before: &Observation, after: &Observation) {
@@ -62,6 +69,20 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
     assert!(!after.effected);
     assert!(after.recorded_resources.is_empty());
     assert!(after.recorded_standings.is_empty());
+
+    let adjustment = before.eligibility.next_card.expect("card 20 finished");
+    assert_eq!(
+        before.eligibility.syndicate_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    for (faction, result) in Faction::ALL.into_iter().zip(adjustment) {
+        assert_eq!(result.faction, faction);
+        assert_eq!(
+            after.eligible[faction.index()],
+            result.eligible,
+            "{faction:?}"
+        );
+    }
 
     // Eligibility on Fangio: printed order [M26, Syndicate, Government, Directorio],
     // M26 and Syndicate Ineligible, so Government is 1st Eligible and Directorio 2nd.
@@ -196,6 +217,7 @@ fn construct_without_profit_advances_to_fangio_and_reopens_without_repeat() {
     assert_eq!(Stands::of(session.game()), Stands::Card);
 
     let reports_before = session.reports();
+    let mut session = reopen_completed_card(session, &path, &before);
     act(&mut session, "advance-card");
     let after = session.observe();
     assert_card_21_invariants(&before, &after);
@@ -282,6 +304,7 @@ fn construct_with_profit_carries_cash_forward_onto_fangio() {
     assert_eq!(before.choices.len(), 1);
     assert_eq!(before.choices[0].action(), "advance-card");
 
+    let mut session = reopen_completed_card(session, &path, &before);
     act(&mut session, "advance-card");
     let after = session.observe();
     assert_card_21_invariants(&before, &after);
@@ -332,6 +355,7 @@ fn construct_with_profit_close_advances_to_fangio_and_reopens() {
     assert_eq!(before.choices.len(), 1);
     assert_eq!(before.choices[0].action(), "advance-card");
 
+    let mut session = reopen_completed_card(session, &path, &before);
     act(&mut session, "advance-card");
     let after = session.observe();
     assert_card_21_invariants(&before, &after);
@@ -367,6 +391,7 @@ fn zero_space_construct_advances_to_fangio_and_reopens() {
     assert_eq!(before.choices.len(), 1);
     assert_eq!(before.choices[0].action(), "advance-card");
 
+    let mut session = reopen_completed_card(session, &path, &before);
     act(&mut session, "advance-card");
     let after = session.observe();
     assert_card_21_invariants(&before, &after);
@@ -387,12 +412,17 @@ fn syndicate_pass_on_card_20_still_stops_at_government_without_advancing() {
     let stopped = session.observe();
     assert_eq!((stopped.current_card, stopped.preview_card), (20, 21));
     assert_eq!(stopped.owner, Government);
+    assert_eq!(stopped.eligibility.second, Some(Government));
+    assert_eq!(stopped.eligibility.next_card, None);
     assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
     assert!(stopped.choices.iter().all(|c| c.action() != "advance-card"));
+    let saved = std::fs::read(&path).unwrap();
     let rev = stopped.revision;
     assert!(
         session
             .submit(Government, rev, &format!("{rev}:advance-card"))
             .is_err()
     );
+    assert_eq!(session.observe(), stopped);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
 }
