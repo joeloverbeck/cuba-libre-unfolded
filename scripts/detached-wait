@@ -8,14 +8,22 @@ die() {
 }
 
 follow_native_log() {
-  local run=$1 service=$2 pid
-  if [[ ! -f $run/exit ]] &&
-    pid=$(systemctl --user show "$service" --property=MainPID --value 2>/dev/null) &&
-    [[ $pid =~ ^[1-9][0-9]*$ ]]; then
-    if ! tail --lines=+1 --follow=name --retry --pid="$pid" "$run/run.log"; then
-      printf 'Log observation ended early. Checking the retained result.\n' >&2
+  local run=$1 service=$2 pid diagnostic
+  if [[ ! -f $run/exit ]]; then
+    diagnostic=$(mktemp)
+    if ! pid=$(systemctl --user show "$service" --property=MainPID --value 2>"$diagnostic"); then
+      observation_error=$(<"$diagnostic")
+      pid=
     fi
-  elif [[ -f $run/run.log ]]; then
+    rm -- "$diagnostic"
+    if [[ $pid =~ ^[1-9][0-9]*$ ]]; then
+      if ! tail --lines=+1 --follow=name --retry --pid="$pid" "$run/run.log"; then
+        printf 'Log observation ended early. Checking the retained result.\n' >&2
+      fi
+      return 0
+    fi
+  fi
+  if [[ -f $run/run.log ]]; then
     cat -- "$run/run.log"
   fi
 }
@@ -23,6 +31,7 @@ follow_native_log() {
 [[ $# == 1 ]] || die "usage: scripts/detached --wait RUN"
 run=${1%/}
 native=false
+observation_error=
 if [[ ${run##*/} == native-shards.* && -d $run ]]; then
   native=true
   service=${run##*/}.service
@@ -30,9 +39,16 @@ if [[ ${run##*/} == native-shards.* && -d $run ]]; then
 else
   [[ -f $run/start ]] || die "$run has no start file; pass the evidence directory printed at launch"
   service=cuba-${run##*/}.service
-  while systemctl --user is-active --quiet "$service"; do sleep 15; done
+  while [[ ! -f $run/exit ]] &&
+    observation_error=$(systemctl --user is-active --quiet "$service" 2>&1); do
+    sleep 15
+  done
 fi
 if [[ ! -f $run/exit ]]; then
+  if [[ -n $observation_error ]]; then
+    printf '%s\n' "$observation_error" >&2
+    die "Could not query $service. Use the approved host execution route to wait on the same run ($run)."
+  fi
   die "$service has no recorded exit; read 'journalctl --user -u $service' and treat the run as unverified"
 fi
 status=$(<"$run/exit")

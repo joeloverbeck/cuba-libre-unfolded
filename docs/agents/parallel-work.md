@@ -57,6 +57,8 @@ To be notified when it ends, run the wait as a background command in a client th
 scripts/detached --wait RUN
 ```
 
+If the waiter reports that it could not query the user service, use the approved host execution route to run the same wait against `RUN`. Its recorded `exit` remains the result of the original run.
+
 After reconnecting to the candidate checkout, find the run even if its launch output is gone. Use the planned revision in place of `git rev-parse` if the checkout has moved.
 
 ```bash
