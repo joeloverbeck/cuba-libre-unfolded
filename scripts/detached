@@ -50,43 +50,6 @@ in_service() {
   fi
 }
 
-follow_native_log() {
-  local run=$1 service=$2 pid
-  if [[ ! -f $run/exit ]] &&
-    pid=$(systemctl --user show "$service" --property=MainPID --value 2>/dev/null) &&
-    [[ $pid =~ ^[1-9][0-9]*$ ]]; then
-    if ! tail --lines=+1 --follow=name --retry --pid="$pid" "$run/run.log"; then
-      printf 'Log observation ended early. Checking the retained result.\n' >&2
-    fi
-  elif [[ -f $run/run.log ]]; then
-    cat -- "$run/run.log"
-  fi
-}
-
-wait_for() {
-  local run=${1%/} service native=false
-  if [[ ${run##*/} == native-shards.* && -d $run ]]; then
-    native=true
-    service=${run##*/}.service
-    follow_native_log "$run" "$service"
-  else
-    [[ -f $run/start ]] || die "$run has no start file; pass the evidence directory printed at launch"
-    service=cuba-${run##*/}.service
-    while systemctl --user is-active --quiet "$service"; do sleep 15; done
-  fi
-  if [[ ! -f $run/exit ]]; then
-    die "$service has no recorded exit; read 'journalctl --user -u $service' and treat the run as unverified"
-  fi
-  local status
-  status=$(<"$run/exit")
-  echo "exit: $status"
-  if [[ $native == false ]]; then
-    grep -m2 -E '^(revision|working tree):' "$run/run.log" || true
-    tail -n 3 -- "$run/run.log"
-  fi
-  exit "$status"
-}
-
 case ${1:-} in
   --in-service)
     shift
@@ -94,8 +57,7 @@ case ${1:-} in
     exit
     ;;
   --wait)
-    [[ $# == 2 ]] || die "usage: scripts/detached --wait RUN"
-    wait_for "$2"
+    exec "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/detached-wait" "${@:2}"
     ;;
   '' | -h | --help)
     sed -n '2,17p' -- "$0" | sed 's/^# \{0,1\}//'
