@@ -542,6 +542,19 @@ fn evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21
     // Syndicate (Cash owner!) continue to see `cash-transfer` as inspection-only.
     act(&mut session, "event:shaded");
     let open = session.observe();
+    let [.., transfer, remove, cash] = open.choices.as_slice() else {
+        panic!("expected Resource transfer, removal and Cash inspection");
+    };
+    for (choice, action, label, supported) in [
+        (transfer, "transfer", "Resource transfer", true),
+        (remove, "remove", "Remove own pieces", true),
+        (cash, "cash-transfer", "Transfer Cash", false),
+    ] {
+        assert_eq!(choice.id, format!("{}:{action}", open.revision));
+        assert_eq!(choice.label, label);
+        assert_eq!(choice.supported, supported);
+        assert_eq!(choice.owner, Government);
+    }
     for seat in [Government, Syndicate] {
         let view = View::of(
             &open,
