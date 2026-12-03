@@ -126,15 +126,6 @@ pub struct FangioShadedView {
     pub record: Vec<String>,
 }
 
-fn casinos_in_state(space: &Space, state: State) -> u8 {
-    space
-        .pieces
-        .iter()
-        .filter(|p| p.kind == Kind::Casino && p.state == state)
-        .map(|p| p.count)
-        .sum()
-}
-
 /// Whether `space` contains any Casino, open or closed (Card 21 shaded text).
 pub(crate) fn has_any_casino(space: &Space) -> bool {
     space
@@ -144,36 +135,11 @@ pub(crate) fn has_any_casino(space: &Space) -> bool {
 }
 
 fn can_open_casino(space: &Space) -> bool {
-    casinos_in_state(space, State::Closed) > 0
+    space.casino_count(State::Closed) > 0
 }
 
 fn can_place_cash_on_board(space: &Space) -> bool {
     !cash_holders(space).is_empty()
-}
-
-/// Opens one closed Casino in `space` in place (R 1.4.4).
-fn open_one_closed_casino(space: &mut Space) {
-    let closed = space
-        .pieces
-        .iter_mut()
-        .find(|p| p.kind == Kind::Casino && p.state == State::Closed && p.count > 0)
-        .expect("A checked closed Casino");
-    closed.count -= 1;
-    if let Some(open) = space
-        .pieces
-        .iter_mut()
-        .find(|p| p.kind == Kind::Casino && p.state == State::Open)
-    {
-        open.count += 1;
-    } else {
-        space.pieces.push(Group {
-            faction: Faction::Syndicate,
-            kind: Kind::Casino,
-            state: State::Open,
-            count: 1,
-        });
-    }
-    space.pieces.retain(|p| p.count > 0);
 }
 
 fn spaces_word(count: usize) -> &'static str {
@@ -500,7 +466,9 @@ impl Game {
                 .find(|s| s.id == effect.space())
                 .expect("A checked Fangio Casino space");
             match effect {
-                ShadedEffect::OpenCasino { .. } => open_one_closed_casino(space),
+                ShadedEffect::OpenCasino { .. } => {
+                    space.open_casinos(1).expect("A checked closed Casino");
+                }
                 ShadedEffect::PlaceCash(placement) => space.give_cash(placement, 1),
             }
         }
@@ -957,16 +925,16 @@ mod tests {
     fn open_casinos(game: &Game) -> u8 {
         game.spaces
             .iter()
-            .map(|s| casinos_in_state(s, State::Open))
+            .map(|s| s.casino_count(State::Open))
             .sum()
     }
 
     fn closed_casinos(game: &Game, space: &str) -> u8 {
-        casinos_in_state(game.space_named(space), State::Closed)
+        game.space_named(space).casino_count(State::Closed)
     }
 
     fn open_casinos_in(game: &Game, space: &str) -> u8 {
-        casinos_in_state(game.space_named(space), State::Open)
+        game.space_named(space).casino_count(State::Open)
     }
 
     fn standing(game: &Game, faction: Faction) -> (i16, i16) {
@@ -1458,7 +1426,7 @@ mod tests {
         );
         assert_eq!(game, before);
         assert_eq!(
-            casinos_in_state(game.space_named("las-villas"), State::Closed),
+            game.space_named("las-villas").casino_count(State::Closed),
             1
         );
 
@@ -1468,10 +1436,7 @@ mod tests {
             .unwrap();
         assert!(offered(&game, COMMIT).supported);
         game.apply(COMMIT).unwrap();
-        assert_eq!(
-            casinos_in_state(game.space_named("las-villas"), State::Open),
-            1
-        );
+        assert_eq!(game.space_named("las-villas").casino_count(State::Open), 1);
         assert_eq!(game.cash_available(), 2);
         assert_eq!(
             HeldCash::on(&game.spaces)
@@ -1706,10 +1671,7 @@ mod tests {
         game.apply("fangio:shaded:open:las-villas").unwrap();
         assert!(offered(&game, COMMIT).supported);
         game.apply(COMMIT).unwrap();
-        assert_eq!(
-            casinos_in_state(game.space_named("las-villas"), State::Open),
-            1
-        );
+        assert_eq!(game.space_named("las-villas").casino_count(State::Open), 1);
         assert_eq!(game.owner(), Faction::Directorio);
     }
 }

@@ -328,7 +328,69 @@ impl HeldCash {
             .collect()
     }
 }
+#[derive(Debug, PartialEq, Eq)]
+enum CasinoFlipError {
+    MissingSource,
+    InvalidQuantity,
+}
+
 impl Space {
+    fn casino_count(&self, face: State) -> u8 {
+        self.pieces
+            .iter()
+            .filter(|p| p.piece() == (Faction::Syndicate, Kind::Casino, face))
+            .map(|p| p.count)
+            .sum()
+    }
+
+    fn open_casinos(&mut self, count: u8) -> Result<(), CasinoFlipError> {
+        self.flip_casinos(State::Closed, State::Open, count)
+    }
+
+    fn close_casinos(&mut self, count: u8) -> Result<(), CasinoFlipError> {
+        self.flip_casinos(State::Open, State::Closed, count)
+    }
+
+    /// Turns Casinos over in place (R 1.4.4), keeping surviving groups in order.
+    fn flip_casinos(&mut self, from: State, to: State, count: u8) -> Result<(), CasinoFlipError> {
+        let source = self
+            .pieces
+            .iter()
+            .position(|p| p.piece() == (Faction::Syndicate, Kind::Casino, from))
+            .ok_or(CasinoFlipError::MissingSource)?;
+        if count == 0 {
+            return Err(CasinoFlipError::InvalidQuantity);
+        }
+        let remaining = self.pieces[source]
+            .count
+            .checked_sub(count)
+            .ok_or(CasinoFlipError::InvalidQuantity)?;
+        let destination_piece = (Faction::Syndicate, Kind::Casino, to);
+        if let Some(destination) = self
+            .pieces
+            .iter_mut()
+            .find(|p| p.piece() == destination_piece)
+        {
+            destination.count = destination
+                .count
+                .checked_add(count)
+                .ok_or(CasinoFlipError::InvalidQuantity)?;
+        } else {
+            self.pieces.push(Group {
+                faction: Faction::Syndicate,
+                kind: Kind::Casino,
+                state: to,
+                count,
+            });
+        }
+        if remaining == 0 {
+            self.pieces.remove(source);
+        } else {
+            self.pieces[source].count = remaining;
+        }
+        Ok(())
+    }
+
     /// The Cash markers held here.
     pub fn held_cash(&self) -> u8 {
         self.cash.iter().map(|held| held.cash).sum()
@@ -4843,6 +4905,81 @@ mod pass_tests {
         }
     }
 }
+#[cfg(test)]
+mod casino_face_tests {
+    use super::*;
+
+    #[test]
+    fn invalid_casino_flips_leave_the_space_intact() {
+        let before = Game::opening().space_named("havana").clone();
+        let mut space = before.clone();
+        assert_eq!(space.open_casinos(1), Err(CasinoFlipError::MissingSource));
+        assert_eq!(space, before);
+        for count in [0, 2] {
+            assert_eq!(
+                space.close_casinos(count),
+                Err(CasinoFlipError::InvalidQuantity)
+            );
+            assert_eq!(space, before);
+        }
+    }
+
+    #[test]
+    fn casino_flips_merge_in_place_and_keep_other_groups_in_order() {
+        let mut space = Game::opening().space_named("havana").clone();
+        let [troops, police, guerrillas, open] = space.pieces.clone().try_into().unwrap();
+        let closed = Group {
+            state: State::Closed,
+            ..open.clone()
+        };
+        let two_closed = Group {
+            count: 2,
+            ..closed.clone()
+        };
+        let two_open = Group {
+            count: 2,
+            ..open.clone()
+        };
+
+        space.pieces = vec![
+            troops.clone(),
+            open.clone(),
+            police.clone(),
+            closed.clone(),
+            guerrillas.clone(),
+        ];
+
+        space.close_casinos(1).unwrap();
+        assert_eq!(
+            space.pieces,
+            [
+                troops.clone(),
+                police.clone(),
+                two_closed.clone(),
+                guerrillas.clone()
+            ]
+        );
+        space.open_casinos(1).unwrap();
+        assert_eq!(
+            space.pieces,
+            [
+                troops.clone(),
+                police.clone(),
+                closed,
+                guerrillas.clone(),
+                open
+            ]
+        );
+        space.open_casinos(1).unwrap();
+        assert_eq!(
+            space.pieces,
+            [troops.clone(), police.clone(), guerrillas.clone(), two_open]
+        );
+        space.close_casinos(2).unwrap();
+        assert_eq!(space.pieces, [troops, police, guerrillas, two_closed]);
+    }
+}
+
 #[cfg(test)]
 mod inventory_tests {
     use super::{Faction, Game, Group, Kind, State, inventory_breaches};
