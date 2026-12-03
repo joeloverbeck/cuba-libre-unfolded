@@ -239,7 +239,7 @@ impl ConstructPlan {
 
     fn requirement(self, space: &Space, available: u8) -> Result<(), &'static str> {
         match self {
-            Self::Open if casinos(space, State::Closed) == 0 => {
+            Self::Open if space.casino_count(State::Closed) == 0 => {
                 Err("No closed Casino to open here (R 3.3.5).")
             }
             Self::Place if total(&space.pieces, SYNDICATE, Kind::Casino) >= CASINO_LIMIT => {
@@ -273,15 +273,6 @@ impl ConstructResolution {
             self.plan.result()
         )
     }
-}
-
-fn casinos(space: &Space, state: State) -> u8 {
-    space
-        .pieces
-        .iter()
-        .filter(|p| p.kind == Kind::Casino && p.state == state)
-        .map(|p| p.count)
-        .sum()
 }
 
 struct ConstructSpaceRefusal {
@@ -787,16 +778,10 @@ impl Game {
                     plan,
                     self.construct_balance(),
                 )?;
-                let pieces = &mut self.spaces[index].pieces;
-                let state = match plan {
+                let space = &mut self.spaces[index];
+                match plan {
                     ConstructPlan::Open => {
-                        pieces
-                            .iter_mut()
-                            .find(|p| p.kind == Kind::Casino && p.state == State::Closed)
-                            .unwrap()
-                            .count -= 1;
-                        pieces.retain(|p| p.count > 0);
-                        State::Open
+                        space.open_casinos(1).expect("A checked closed Casino");
                     }
                     ConstructPlan::Place => {
                         self.available
@@ -804,21 +789,21 @@ impl Game {
                             .find(|p| p.kind == Kind::Casino)
                             .unwrap()
                             .count -= 1;
-                        State::Closed
+                        if let Some(group) = space
+                            .pieces
+                            .iter_mut()
+                            .find(|p| p.kind == Kind::Casino && p.state == State::Closed)
+                        {
+                            group.count += 1;
+                        } else {
+                            space.pieces.push(Group {
+                                faction: SYNDICATE,
+                                kind: Kind::Casino,
+                                state: State::Closed,
+                                count: 1,
+                            });
+                        }
                     }
-                };
-                if let Some(group) = pieces
-                    .iter_mut()
-                    .find(|p| p.kind == Kind::Casino && p.state == state)
-                {
-                    group.count += 1;
-                } else {
-                    pieces.push(Group {
-                        faction: SYNDICATE,
-                        kind: Kind::Casino,
-                        state,
-                        count: 1,
-                    });
                 }
                 self.resources[SYNDICATE.index()] -= CONSTRUCT_COST;
                 self.construct
@@ -1010,7 +995,7 @@ mod tests {
                 });
             }
         }
-        assert_eq!(casinos(&game.spaces[havana], State::Closed), 2);
+        assert_eq!(game.spaces[havana].casino_count(State::Closed), 2);
         assert_eq!(placements(&game), ["construct:havana:open"]);
         let view = game.observe();
         let refused = game
@@ -1034,8 +1019,8 @@ mod tests {
         );
         assert_eq!(game.observe(), view);
         game.apply("construct:havana:open").unwrap();
-        assert_eq!(casinos(&game.spaces[havana], State::Open), 1);
-        assert_eq!(casinos(&game.spaces[havana], State::Closed), 1);
+        assert_eq!(game.spaces[havana].casino_count(State::Open), 1);
+        assert_eq!(game.spaces[havana].casino_count(State::Closed), 1);
         assert_eq!(game.casino_inventory(), 0);
     }
 

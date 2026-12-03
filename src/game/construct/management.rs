@@ -134,31 +134,10 @@ impl Game {
             .iter_mut()
             .find(|s| s.id == space)
             .ok_or("Unknown Casino space.")?;
-        let open = target
-            .pieces
-            .iter_mut()
-            .find(|p| p.kind == Kind::Casino && p.state == State::Open)
-            .ok_or("No open Casinos here.")?;
-        open.count = open
-            .count
-            .checked_sub(count)
-            .ok_or("Unknown Casino quantity.")?;
-        target.pieces.retain(|p| p.count > 0);
-        if let Some(closed) = target
-            .pieces
-            .iter_mut()
-            .find(|p| p.kind == Kind::Casino && p.state == State::Closed)
-        {
-            closed.count += count;
-        } else {
-            target.pieces.push(Group {
-                faction: SYNDICATE,
-                kind: Kind::Casino,
-                state: State::Closed,
-                count,
-            });
-        }
-        Ok(())
+        target.close_casinos(count).map_err(|error| match error {
+            CasinoFlipError::MissingSource => "No open Casinos here.",
+            CasinoFlipError::InvalidQuantity => "Unknown Casino quantity.",
+        })
     }
 
     pub(in crate::game) fn management_preview(
@@ -310,7 +289,7 @@ mod tests {
             .iter()
             .find(|s| s.id == "pinar-del-rio")
             .unwrap();
-        assert_eq!(casinos(place, State::Closed), 2);
+        assert_eq!(place.casino_count(State::Closed), 2);
         assert_eq!(place.control(), None);
         let available = game.casino_inventory();
 
@@ -328,7 +307,7 @@ mod tests {
                 .iter()
                 .find(|s| s.id == "pinar-del-rio")
                 .unwrap();
-            assert_eq!(casinos(place, State::Closed), 2 - count);
+            assert_eq!(place.casino_count(State::Closed), 2 - count);
             assert_eq!(branch.casino_inventory(), available + count);
             branch.apply("done-removal").unwrap();
             assert_eq!(branch.construct_paid()[0].space, "pinar-del-rio");

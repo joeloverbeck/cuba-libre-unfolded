@@ -765,25 +765,8 @@ impl Game {
         let closed = plan.detail.closed;
         if closed > 0 {
             space
-                .pieces
-                .iter_mut()
-                .find(|p| p.kind == Kind::Casino && p.state == State::Open)
-                .unwrap()
-                .count -= closed;
-            if let Some(piece) = space
-                .pieces
-                .iter_mut()
-                .find(|p| p.kind == Kind::Casino && p.state == State::Closed)
-            {
-                piece.count += closed;
-            } else {
-                space.pieces.push(Group {
-                    faction: Faction::Syndicate,
-                    kind: Kind::Casino,
-                    state: State::Closed,
-                    count: closed,
-                });
-            }
+                .close_casinos(closed)
+                .expect("A checked Assault Casino target");
         }
         space.pieces.retain(|p| p.count > 0);
         self.assault.as_mut().unwrap().paid.push(AssaultResolution {

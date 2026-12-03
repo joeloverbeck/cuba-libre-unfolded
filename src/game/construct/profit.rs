@@ -424,7 +424,7 @@ fn close_items(space: &Space) -> Vec<CloseItem> {
         target,
         n,
     };
-    let mut items: Vec<CloseItem> = (1..=casinos(space, State::Open))
+    let mut items: Vec<CloseItem> = (1..=space.casino_count(State::Open))
         .map(|n| item(CloseTarget::Casino, n))
         .collect();
     for (i, held) in space.cash.iter().enumerate() {
@@ -472,7 +472,7 @@ fn close_candidates(items: &[CloseItem]) -> Vec<Vec<CloseItem>> {
 }
 
 fn open_casino(space: &Space) -> bool {
-    casinos(space, State::Open) > 0
+    space.casino_count(State::Open) > 0
 }
 
 /// A holder's ordinal word, from the 2nd: "" for the 1st, "2nd " for the 2nd.
@@ -1029,7 +1029,7 @@ impl Game {
         let open = |game: &Game| {
             game.spaces
                 .iter()
-                .map(|space| casinos(space, State::Open))
+                .map(|space| space.casino_count(State::Open))
                 .sum::<u8>()
         };
         let mut parts = vec![format!(
@@ -1141,7 +1141,9 @@ impl Game {
                         .filter(|i| i.target == CloseTarget::Casino)
                         .count() as u8;
                     if closing > 0 {
-                        close_casinos(space, closing);
+                        space
+                            .close_casinos(closing)
+                            .expect("Checked Profit Casinos");
                     }
                     // Holder indices are read before any holder leaves the list.
                     let mut removed = vec![0u8; space.cash.len()];
@@ -1340,31 +1342,6 @@ impl Game {
     }
 }
 
-/// Closes `count` of `space`'s open Casinos in place (R 1.4.4).
-fn close_casinos(space: &mut Space, count: u8) {
-    let open = space
-        .pieces
-        .iter_mut()
-        .find(|p| p.kind == Kind::Casino && p.state == State::Open)
-        .expect("A checked open Casino");
-    open.count -= count;
-    if let Some(closed) = space
-        .pieces
-        .iter_mut()
-        .find(|p| p.kind == Kind::Casino && p.state == State::Closed)
-    {
-        closed.count += count;
-    } else {
-        space.pieces.push(Group {
-            faction: SYNDICATE,
-            kind: Kind::Casino,
-            state: State::Closed,
-            count,
-        });
-    }
-    space.pieces.retain(|p| p.count > 0);
-}
-
 /// Played positions come from the Havana tie route and The Twelve's split mix; the
 /// positions that play does not reach are labelled rule fixtures.
 #[cfg(test)]
@@ -1454,7 +1431,10 @@ mod tests {
     }
 
     fn open_casinos(game: &Game) -> u8 {
-        game.spaces.iter().map(|s| casinos(s, State::Open)).sum()
+        game.spaces
+            .iter()
+            .map(|s| s.casino_count(State::Open))
+            .sum()
     }
 
     fn syndicate(game: &Game) -> u8 {
@@ -2029,8 +2009,8 @@ mod tests {
         let la_habana = space(&game, "la-habana");
         assert_eq!(
             (
-                casinos(la_habana, State::Open),
-                casinos(la_habana, State::Closed)
+                la_habana.casino_count(State::Open),
+                la_habana.casino_count(State::Closed)
             ),
             (0, 1)
         );
@@ -2068,21 +2048,37 @@ mod tests {
         let mut game = decision(SPLIT);
         ok(&mut game, CONSTRUCT_PROFIT);
         ok(&mut game, "construct:las-villas:place");
-        assert_eq!(space(&game, "havana").control(), Some(Faction::Government));
-        let open_before = casinos(space(&game, "havana"), State::Open);
+        let before = space(&game, "havana");
+        let other_pieces: Vec<_> = before
+            .pieces
+            .iter()
+            .filter(|p| p.kind != Kind::Casino)
+            .cloned()
+            .collect();
+        let available = game.available.clone();
+        assert_eq!(before.control(), Some(Faction::Government));
+        assert_eq!(before.casino_count(State::Open), 1);
         ok(&mut game, USE);
         ok(&mut game, CLOSE_SIDE);
         ok(&mut game, HAVANA_CASINO);
         ok(&mut game, COMMIT);
         let havana = space(&game, "havana");
         assert_eq!(havana.control(), Some(Faction::Government));
-        assert_eq!(casinos(havana, State::Open), open_before - 1);
-        assert_eq!(casinos(havana, State::Closed), 1);
+        assert_eq!(havana.casino_count(State::Open), 0);
+        assert_eq!(havana.casino_count(State::Closed), 1);
+        let (casino, rest) = havana.pieces.split_last().unwrap();
+        assert_eq!(casino.piece(), (SYNDICATE, Kind::Casino, State::Closed));
+        assert_eq!(rest, other_pieces);
+        assert_eq!(game.available, available);
         assert_eq!(syndicate(&game), 14);
         let reopen = offered(&game, "construct:havana:open");
         assert!(reopen.supported, "{}", reopen.explanation);
         ok(&mut game, "construct:havana:open");
-        assert_eq!(casinos(space(&game, "havana"), State::Open), open_before);
+        let (casino, rest) = space(&game, "havana").pieces.split_last().unwrap();
+        assert_eq!(casino.piece(), (SYNDICATE, Kind::Casino, State::Open));
+        assert_eq!(casino.count, 1);
+        assert_eq!(rest, other_pieces);
+        assert_eq!(game.available, available);
         assert_eq!(syndicate(&game), 9);
         let paid: Vec<&str> = game
             .construct_paid()
