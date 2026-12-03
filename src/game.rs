@@ -3332,45 +3332,50 @@ impl Game {
         )
     }
 
-    /// 26July's side decisions while it executes an Event: a Resource transfer and the
-    /// return of its own pieces. They stay 26July's while another faction decides
-    /// under the Event.
-    fn m26_event_side_decisions(&self) -> [Choice; 2] {
-        [
-            (
-                "transfer",
-                "26July · Resource transfer",
-                "26July can give its own Resources or ask another faction, whose giver decides the amount (R 1.5.1).",
-            ),
-            (
-                "remove",
-                "26July · Remove own pieces",
-                "26July executes the Event and may return its own pieces to Available Forces (R 1.4.1).",
-            ),
-        ]
-        .map(|(action, label, explanation)| {
-            let mut choice = self.offer(action, label, true, explanation);
-            choice.owner = Faction::M26;
-            choice
-        })
-    }
+    /// An Event's side menu takes precedence over its ordinary decisions.
+    fn event_choices(
+        &self,
+        resolutions: impl FnOnce() -> Vec<Choice>,
+        inspection: impl FnOnce(&Self) -> Option<Choice>,
+    ) -> Vec<Choice> {
+        if self.removal.is_some() {
+            return self.removal_menu();
+        }
+        if let Some(choices) = self.transfer_choices() {
+            return choices;
+        }
 
-    /// Government's side decisions while it executes either text of Fangio (card 21):
-    /// a Resource transfer (R 1.5.1) and the voluntary return of its own pieces (R 1.4.1).
-    fn government_event_side_decisions(&self) -> [Choice; 2] {
-        [
-            (
-                "transfer",
-                "Resource transfer",
-                "Government can give its own Resources or ask another faction, whose giver decides the amount (R 1.5.1).",
-            ),
-            (
-                "remove",
-                "Remove own pieces",
-                "Government executes the Event and may return its own pieces to Available Forces (R 1.4.1).",
-            ),
-        ]
-        .map(|(action, label, explanation)| self.offer(action, label, true, explanation))
+        let mut choices = resolutions();
+        // The Event may delegate its ordinary decision to another faction.
+        if let Some(executor) = self.executing() {
+            let name = executor.name();
+            choices.extend(
+                [
+                    (
+                        "transfer",
+                        "Resource transfer",
+                        format!("{name} can give its own Resources or ask another faction, whose giver decides the amount (R 1.5.1)."),
+                    ),
+                    (
+                        "remove",
+                        "Remove own pieces",
+                        format!("{name} executes the Event and may return its own pieces to Available Forces (R 1.4.1)."),
+                    ),
+                ]
+                .map(|(action, label, explanation)| {
+                    let label = if executor == Faction::M26 {
+                        format!("{name} · {label}")
+                    } else {
+                        label.to_owned()
+                    };
+                    let mut choice = self.offer(action, label, true, explanation);
+                    choice.owner = executor;
+                    choice
+                }),
+            );
+        }
+        choices.extend(inspection(self));
+        choices
     }
 
     pub(crate) fn choices(&self) -> Vec<Choice> {
@@ -3381,20 +3386,16 @@ impl Game {
                 return choices;
             }
             if self.fangio_shaded_open() || self.fangio_unshaded_open() {
-                if self.removal.is_some() {
-                    return self.removal_menu();
-                }
-                if let Some(choices) = self.transfer_choices() {
-                    return choices;
-                }
-                let mut choices = if self.fangio_shaded_open() {
-                    self.fangio_shaded_choices()
-                } else {
-                    self.fangio_unshaded_resolutions()
-                };
-                choices.extend(self.government_event_side_decisions());
-                choices.extend(self.voluntary_cash_transfer_choice());
-                return choices;
+                return self.event_choices(
+                    || {
+                        if self.fangio_shaded_open() {
+                            self.fangio_shaded_choices()
+                        } else {
+                            self.fangio_unshaded_resolutions()
+                        }
+                    },
+                    Self::voluntary_cash_transfer_choice,
+                );
             }
             return self.fangio_choices();
         }
@@ -3408,17 +3409,7 @@ impl Game {
                 };
             }
             if self.the_twelve_open() {
-                // 26July executes the Event: its own removal and transfers are open
-                // until a mix is committed (R 1.4.1, 1.5.1).
-                if self.removal.is_some() {
-                    return self.removal_menu();
-                }
-                if let Some(choices) = self.transfer_choices() {
-                    return choices;
-                }
-                let mut choices = self.the_twelve_resolutions();
-                choices.extend(self.m26_event_side_decisions());
-                return choices;
+                return self.event_choices(|| self.the_twelve_resolutions(), |_| None);
             }
             return self.the_twelve_choices();
         }
@@ -3436,19 +3427,7 @@ impl Game {
                 return self.paid_rally_choices(rally);
             }
             if let Some(manifesto) = &self.manifesto {
-                if self.removal.is_some() {
-                    return self.removal_menu();
-                }
-                if let Some(choices) = self.transfer_choices() {
-                    return choices;
-                }
-                let mut choices = self.manifesto_decisions(manifesto);
-                if !manifesto.complete() {
-                    // The card delegates each placement. Its executor retains
-                    // the separate authority to remove pieces or open a transfer.
-                    choices.extend(self.m26_event_side_decisions());
-                }
-                return choices;
+                return self.event_choices(|| self.manifesto_decisions(manifesto), |_| None);
             }
             return self.manifesto_choices();
         }

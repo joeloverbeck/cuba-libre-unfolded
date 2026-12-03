@@ -2695,6 +2695,20 @@ fn manifesto_transfer_retains_giver_authority_and_resumes_the_placement() {
     let placement = session.observe();
     assert_eq!(placement.owner, Directorio);
     assert_eq!(placement.resources, [8, 0, 5, 16]);
+    let [placements @ .., transfer, remove] = placement.choices.as_slice() else {
+        panic!("expected placement choices followed by transfer and removal");
+    };
+    assert!(!placements.is_empty());
+    assert!(placements.iter().all(|choice| choice.owner == Directorio));
+    for (choice, action, label) in [
+        (transfer, "transfer", "26July · Resource transfer"),
+        (remove, "remove", "26July · Remove own pieces"),
+    ] {
+        assert_eq!(choice.id, format!("{}:{action}", placement.revision));
+        assert_eq!(choice.label, label);
+        assert!(choice.supported);
+        assert_eq!(choice.owner, M26);
+    }
 
     let transfer = format!("{}:transfer", placement.revision);
     assert!(
@@ -2760,6 +2774,10 @@ fn manifesto_transfer_retains_giver_authority_and_resumes_the_placement() {
     );
     assert_eq!(pending.resources, [8, 0, 5, 16]);
     assert_eq!(pending.transfer_terms.len(), 1);
+    assert!(!pending.choices.is_empty());
+    assert!(pending.choices.iter().all(|choice| {
+        choice.owner == Government && !choice.action().starts_with("manifesto:")
+    }));
     let authorize = |revision| format!("{revision}:authorize:8");
     assert!(
         session
@@ -2855,6 +2873,12 @@ fn manifesto_transfer_retains_giver_authority_and_resumes_the_placement() {
     let manifesto = &observation["manifesto"];
     assert_eq!(finished.owner, Directorio);
     assert_eq!(finished.executing, None);
+    assert!(
+        !finished
+            .choices
+            .iter()
+            .any(|choice| matches!(choice.action(), "transfer" | "remove"))
+    );
     assert_eq!(finished.resources, [0, 0, 5, 24]);
     assert_eq!(manifesto["placements"].as_array().unwrap().len(), 1);
     assert_eq!(
