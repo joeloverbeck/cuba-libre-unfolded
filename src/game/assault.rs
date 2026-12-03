@@ -1,4 +1,5 @@
 //! Government's Operation Only Assault on Pact of Caracas (R 2.3.4, 3.1, 3.2.4).
+use super::counts::divisions;
 use super::*;
 
 const OPEN: &str = "government:assault";
@@ -231,8 +232,10 @@ fn plans(space: &Space) -> Vec<Plan> {
                 .filter_map(|(index, target)| (mask & (1 << index) != 0).then_some(*target))
                 .collect();
             let limits: Vec<_> = selected.iter().map(|target| target.available()).collect();
+            // R 1.4.1 and 3.1 require the maximum across the targeted factions.
+            // The player can divide a short capacity among those factions.
             let maximum = capacity.min(limits.iter().sum());
-            let allocations = allocations(&limits, maximum);
+            let allocations = divisions(&limits, maximum);
             let competing = allocations.len() > 1;
             allocations
                 .iter()
@@ -269,26 +272,6 @@ fn plans(space: &Space) -> Vec<Plan> {
         },
     });
     plans
-}
-
-/// R 1.4.1 and 3.1 require the maximum total across the targeted factions.
-/// The player can divide a short capacity among those factions.
-fn allocations(limits: &[u8], remaining: u8) -> Vec<Vec<u8>> {
-    let Some((&limit, rest)) = limits.split_first() else {
-        return vec![vec![]];
-    };
-    let least = remaining.saturating_sub(rest.iter().sum());
-    let most = remaining.min(limit);
-    (least..=most)
-        .flat_map(|affected| {
-            allocations(rest, remaining - affected)
-                .into_iter()
-                .map(move |mut suffix| {
-                    suffix.insert(0, affected);
-                    suffix
-                })
-        })
-        .collect()
 }
 
 fn plan(space: &Space, targets: &[&Target], allocation: &[u8], competing: bool) -> Plan {

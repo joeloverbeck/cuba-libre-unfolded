@@ -6,6 +6,7 @@ mod assault;
 mod cards;
 pub(crate) mod cash;
 mod construct;
+mod counts;
 pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
 pub(crate) mod manifesto;
