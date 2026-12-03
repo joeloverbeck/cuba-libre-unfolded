@@ -9,8 +9,24 @@ write_status() {
   mv -- "$1/exit.tmp" "$1/exit"
 }
 
-if [[ ${1:-} == --run && $# == 5 && $5 =~ ^[12]$ ]]; then
-  run=$2 revision=$3 inputs=$4 apps=$5
+check_checkout() {
+  local revision=$1 inputs=$2
+  if [[ $(git rev-parse --verify HEAD) != "$revision" || $(scripts/native --inputs) != "$inputs" ]]; then
+    printf 'native shards: checkout or suite inputs changed\n' >&2
+    return 1
+  fi
+}
+
+if [[ ${1:-} == --after-lock && $# -gt 3 ]]; then
+  check_checkout "$2" "$3"
+  scripts/check-pr-base
+  check_checkout "$2" "$3"
+  shift 3
+  exec "$@"
+fi
+
+if [[ ${1:-} == --run && $# == 6 && $5 =~ ^[12]$ && $6 =~ ^(true|false)$ ]]; then
+  run=$2 revision=$3 inputs=$4 apps=$5 check_live_base=$6
   exec > "$run/run.log" 2>&1
   evidence=
   finish() {
@@ -24,6 +40,7 @@ if [[ ${1:-} == --run && $# == 5 && $5 =~ ^[12]$ ]]; then
   trap 'echo "native shards: interrupted (SIGINT)" >&2; exit 130' INT
   trap 'echo "native shards: interrupted (SIGTERM)" >&2; exit 143' TERM
   printf 'revision: %s\n%s\nrequested app threads: %s\n' "$revision" "$inputs" "$apps"
+  printf 'check live base: %s\n' "$check_live_base"
   # The conditions a timing comparison must match or disclose (docs/agents/native-tests.md).
   printf 'load at launch: %s\n' "$(cut -d ' ' -f 1-3 /proc/loadavg)"
   printf 'evidence filesystem: %s\n' "$(df --output=fstype -- "$run" | tail -n 1)"
@@ -36,34 +53,32 @@ if [[ ${1:-} == --run && $# == 5 && $5 =~ ^[12]$ ]]; then
   fi
   printf 'GPU at launch: %s\n' "$gpu"
 
-  check_checkout() {
-    if [[ $(git rev-parse --verify HEAD) != "$revision" || $(scripts/native --inputs) != "$inputs" ]]; then
-      printf 'native shards: checkout or suite inputs changed\n' >&2
-      return 1
-    fi
-  }
+  heavy=(scripts/heavy)
+  if "$check_live_base"; then
+    heavy+=(scripts/native-shards --after-lock "$revision" "$inputs")
+  fi
 
-  check_checkout
-  scripts/heavy cargo run --locked --features tabletop --quiet --bin cuba-tools -- \
+  check_checkout "$revision" "$inputs"
+  "${heavy[@]}" cargo run --locked --features tabletop --quiet --bin cuba-tools -- \
     check-native-assets "$CUBA_TEST_CARDS" &
   # Waiting this way lets the service record a signal while admission holds or awaits its lock.
   wait "$!"
   echo 'Native asset admission passed.'
 
   for shard in 1 2 3; do
-    check_checkout
+    check_checkout "$revision" "$inputs"
     evidence="$run/shard-$shard"
     mkdir -- "$evidence"
     log="$evidence/run.log"
     printf 'Shard %s/3 log %s\n' "$shard" "$log"
     library=skipped
     if ((shard == 1)); then library=1; fi
-    CUBA_NATIVE_EVIDENCE="$evidence" scripts/heavy scripts/native "--test-threads=$apps" \
+    CUBA_NATIVE_EVIDENCE="$evidence" "${heavy[@]}" scripts/native "--test-threads=$apps" \
       --shard "$shard/3" > "$log" 2>&1 &
     status=0
     wait "$!" || status=$?
     if ((status == 0)) && ! {
-      check_checkout && grep -Fxq -- "$inputs" "$log" &&
+      check_checkout "$revision" "$inputs" && grep -Fxq -- "$inputs" "$log" &&
         grep -Eq "^revision: $revision( \(working tree modified\))?; shard: $shard/3; app threads: $apps; library threads: $library$" "$log" &&
         grep -Eq "^native regressions: shard $shard/3 passed \([1-9][0-9]* tests?\)$" "$log"
     }; then
@@ -81,20 +96,31 @@ if [[ ${1:-} == --run && $# == 5 && $5 =~ ^[12]$ ]]; then
   exit
 fi
 
-usage='Usage: CUBA_TEST_CARDS=DIRECTORY scripts/native-shards [--test-threads=1|--test-threads=2]'
-apps=1
+usage='Usage: CUBA_TEST_CARDS=DIRECTORY scripts/native-shards [--test-threads=1|--test-threads=2] [--check-live-base]'
 if [[ $# == 1 && $1 == --help ]]; then
   printf '%s\n' "$usage"
   exit
 fi
-if [[ $# == 1 && $1 =~ ^--test-threads=([12])$ ]]; then
-  apps=${BASH_REMATCH[1]}
-  shift
-fi
-if (($# != 0)); then
+usage_error() {
   printf '%s\n' "$usage" >&2
   exit 2
-fi
+}
+threads=
+check_live_base=false
+for option in "$@"; do
+  case $option in
+    --test-threads=[12])
+      [[ -z $threads ]] || usage_error
+      threads=${option#*=}
+      ;;
+    --check-live-base)
+      [[ $check_live_base == false ]] || usage_error
+      check_live_base=true
+      ;;
+    *) usage_error ;;
+  esac
+done
+apps=${threads:-1}
 
 : "${CUBA_TEST_CARDS:?set CUBA_TEST_CARDS to the selected card directory}"
 if [[ ! -d $CUBA_TEST_CARDS ]]; then
@@ -139,4 +165,4 @@ fi
 printf 'Service %s.service\nEvidence %s\n' "$unit" "$run"
 systemd-run --user --collect --property=Type=exec --expand-environment=no --unit="$unit" \
   --working-directory="$PWD" "${environment[@]}" \
-  "$PWD/scripts/native-shards" --run "$run" "$revision" "$inputs" "$apps"
+  "$PWD/scripts/native-shards" --run "$run" "$revision" "$inputs" "$apps" "$check_live_base"
