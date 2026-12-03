@@ -28,7 +28,7 @@ Before exact review of a workflow change, follow the [workflow walkthrough](../.
 
 Run typechecking and single test files regularly. As soon as a shared signature changes, typecheck all targets that use it with the affected features enabled. For a signature used by the tabletop, run `scripts/heavy cargo check --locked --all-targets --features tabletop`.
 
-Run the [affected integration selectors before Vulkan](../../../docs/agents/native-tests.md#before-vulkan), then gather focused native evidence when the change reaches native behavior. When extending play past the previous build end, include the [seat-state regression](../../../docs/agents/native-tests.md#card-advances-and-event-decisions) in the focused checks.
+Run the [affected integration selectors before Vulkan](../../../docs/agents/native-tests.md#before-vulkan). When the change reaches native behavior, use the order below to gather focused evidence. When extending play past the previous build end, include the [seat-state regression](../../../docs/agents/native-tests.md#card-advances-and-event-decisions) in the focused checks.
 
 For a native rules ticket with unchanged launcher, harness and assets, commit the local candidate after the affected integration selectors pass and before the first focused native evidence run. Keep dirty runs available for diagnosis. If a repair changes the candidate after a failed run, rerun the focused checks on the replacement commit. Record the exact revision, selectors, elapsed time and result in the ticket handoff. For other native tickets, the usual order is to commit after the focused checks pass.
 
