@@ -499,6 +499,83 @@ BASH
 check_native_shards
 echo 'native shards: worker selection, launch conditions, tmpfs refusal, retained failure evidence and false-pass detection'
 
+check_detached_wait() (
+  local fixture native_run check_run gate service_pid waiter_pid status
+  fixture=$(mktemp -d)
+  trap 'rm -rf -- "$fixture"' EXIT
+  native_run=$fixture/native-shards.fixture
+  check_run=$fixture/check.fixture
+  mkdir -- "$native_run" "$check_run" "$fixture/bin"
+  cat > "$fixture/bin/systemctl" <<'BASH'
+#!/usr/bin/env bash
+if [[ $* == '--user show native-shards.fixture.service --property=MainPID --value' ]]; then
+  echo "${CUBA_FIXTURE_SERVICE_PID:-0}"
+elif [[ $* == '--user is-active --quiet cuba-check.fixture.service' ]]; then
+  exit 3
+else
+  echo "unexpected systemctl arguments: $*" >&2
+  exit 2
+fi
+BASH
+  chmod +x -- "$fixture/bin/systemctl"
+  export PATH="$fixture/bin:$PATH"
+
+  printf 'revision: fixture\nAll three native shards passed.\n' > "$native_run/run.log"
+  printf '0\n' > "$native_run/exit"
+  scripts/detached --wait "$native_run/" > "$fixture/observed" 2>&1 || {
+    cat "$fixture/observed" >&2
+    return 1
+  }
+  grep -Fxq 'All three native shards passed.' "$fixture/observed"
+  grep -Fxq 'exit: 0' "$fixture/observed"
+
+  printf 'native shards: interrupted (SIGTERM)\n' > "$native_run/run.log"
+  printf '143\n' > "$native_run/exit"
+  status=0
+  scripts/detached --wait "$native_run" > "$fixture/observed" 2>&1 || status=$?
+  [[ $status == 143 ]]
+  grep -Fxq 'exit: 143' "$fixture/observed"
+
+  rm -- "$native_run/exit"
+  printf 'All three native shards passed.\n' > "$native_run/run.log"
+  status=0
+  scripts/detached --wait "$native_run" > "$fixture/observed" 2>&1 || status=$?
+  [[ $status == 1 ]]
+  grep -Fq 'native-shards.fixture.service ended without recording an exit' "$fixture/observed"
+
+  printf 'revision: fixture\n' > "$check_run/start"
+  printf 'revision: fixture\nlocal checks passed\n' > "$check_run/run.log"
+  printf '0\n' > "$check_run/exit"
+  scripts/detached --wait "$check_run" > "$fixture/observed"
+  grep -Fxq 'exit: 0' "$fixture/observed"
+  grep -Fxq 'local checks passed' "$fixture/observed"
+
+  mkfifo -- "$fixture/gate"
+  exec {gate}<>"$fixture/gate"
+  printf 'Shard 1/3 log fixture\n' > "$native_run/run.log"
+  (
+    read -r -t 10 -u "$gate"
+    printf 'All three native shards passed.\n' >> "$native_run/run.log"
+    printf '0\n' > "$native_run/exit.tmp"
+    mv -- "$native_run/exit.tmp" "$native_run/exit"
+  ) &
+  service_pid=$!
+  CUBA_FIXTURE_SERVICE_PID="$service_pid" timeout 12 scripts/detached --wait "$native_run" \
+    > "$fixture/observed" 2>&1 &
+  waiter_pid=$!
+  status=0
+  timeout 5 bash -c 'until grep -Fxq "Shard 1/3 log fixture" "$1"; do sleep 0.1; done' \
+    bash "$fixture/observed" || status=$?
+  printf '\n' >&"$gate"
+  wait "$service_pid"
+  wait "$waiter_pid"
+  [[ $status == 0 ]]
+  grep -Fxq 'All three native shards passed.' "$fixture/observed"
+  grep -Fxq 'exit: 0' "$fixture/observed"
+)
+check_detached_wait
+echo 'detached wait: native progress, retained success and interruption, missing exit, local check result'
+
 check_native_composition() (
   local scratch root
   scratch=$(mktemp -d)
