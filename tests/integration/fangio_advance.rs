@@ -15,11 +15,12 @@
 //!   Insurgent Capability (R 5.3) and shaded Government Momentum (R 5.4).
 //! - Syndicate's Pass on card 20 (R 2.3.3) does not end the card: Government remains
 //!   2nd Eligible on *The Twelve* and no `advance-card` is offered.
-use super::persistence::{SPLIT, act, havana_tie};
+use super::persistence::{SPLIT, act, assert_first_eligible_government_inspections, havana_tie};
 use cuba_libre_unfolded::faction_seats::{Player, Stands, View};
 use cuba_libre_unfolded::{
     EventKind, EventStatement, EventStatus, EventText, Faction, LastingEffect, Observation, Role,
-    SequenceBox, save::Session,
+    SequenceBox,
+    save::{Session, Submit},
 };
 use serde_json::json;
 use std::path::Path;
@@ -173,9 +174,33 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
         expected.push("cash-transfer");
     }
     assert_eq!(actions, expected);
+    assert_first_eligible_government_inspections(after);
+    // The setup rolls a 1 for Kidnap and later passes as Government: 6 - 1 + 3.
+    assert_eq!(after.resources[Government.index()], 8);
     for choice in &after.choices {
         assert_eq!(choice.owner, Government);
+        assert_eq!(
+            choice.supported,
+            matches!(choice.action(), "event:unshaded" | "event:shaded"),
+            "{}",
+            choice.action(),
+        );
+        assert!(
+            !choice.explanation.contains("cannot pay"),
+            "{}",
+            choice.action()
+        );
     }
+    let pass = &after.choices[0];
+    assert_eq!(pass.label, "Pass");
+    assert!(pass.explanation.contains("8 → 11"));
+    assert!(pass.explanation.contains("Directorio becomes 1st Eligible"));
+    let assault = &after.choices[6];
+    assert_eq!(assault.label, "Assault · Operation");
+    assert_eq!(
+        assault.explanation,
+        "R 3.2.4. Firm US Alliance: 2 Resources per space (R 6.3.1). This build offers inspection only."
+    );
     let unshaded = after
         .choices
         .iter()
@@ -267,8 +292,15 @@ fn construct_without_profit_advances_to_fangio_and_reopens_without_repeat() {
     assert_eq!(dr_view.state.preview_card.facts.title, "Raúl");
     assert_eq!(dr_view.state.preview_card.texts.len(), 2);
 
-    // Repeated or stale advance-card is refused without mutating state or save.
+    // The opening permits only the Event texts. Neither inspection-only choices
+    // nor a repeated or stale advance-card can mutate state or save.
     let saved = std::fs::read(&path).unwrap();
+    for choice in after.choices.iter().filter(|choice| !choice.supported) {
+        let refusal = session
+            .submit(Government, after.revision, &choice.id)
+            .unwrap_err();
+        assert!(matches!(refusal, Submit::Refused(words) if words == choice.explanation));
+    }
     for rev in [before.revision, after.revision] {
         let err = session
             .submit(Government, rev, &format!("{rev}:advance-card"))

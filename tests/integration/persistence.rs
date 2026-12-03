@@ -2,7 +2,9 @@
 //! order and their position, and opens only by exact replay (ADR 0003). Each test
 //! opens a save, submits decisions, drops the session, reopens the file and compares
 //! what a player or the seat observes. Every match starts at the opening position.
-use cuba_libre_unfolded::{ActionChoice, Faction, Game, Kind, State, Transfer, save::Session};
+use cuba_libre_unfolded::{
+    ActionChoice, Faction, Game, Kind, Observation, State, Transfer, save::Session,
+};
 use std::path::Path;
 use unfolded_record_replacement::{previous_path, save};
 
@@ -249,8 +251,65 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
     }
 }
 
+pub(super) fn assert_first_eligible_government_inspections(opening: &Observation) {
+    // R 3.2 and 6.3.1 price Garrison once and Train and Sweep per space.
+    // R 4.1 and 4.2 attach the activities to an accompanying Operation.
+    for (action, label, rules) in [
+        (
+            "government:train",
+            "Train · Operation",
+            "R 3.2.1. Firm US Alliance: 2 Resources per space (R 6.3.1).",
+        ),
+        (
+            "government:garrison",
+            "Garrison · Operation",
+            "R 3.2.2. Firm US Alliance: 2 Resources total (R 6.3.1).",
+        ),
+        (
+            "government:sweep",
+            "Sweep · Operation",
+            "R 3.2.3. Firm US Alliance: 2 Resources per space (R 6.3.1).",
+        ),
+        (
+            "government:transport",
+            "Transport · Special Activity",
+            "Requires an Operation in at least one space (R 4.1). Transport may accompany any Government Operation (R 4.2.1).",
+        ),
+        (
+            "government:air-strike",
+            "Air Strike · Special Activity",
+            "Requires an Operation in at least one space (R 4.1). Accompanies Garrison, Sweep or Assault. Air Strike occurs in a Province or economic center and requires an Alliance above Embargoed (R 4.2.2).",
+        ),
+        (
+            "government:reprisal",
+            "Reprisal · Special Activity",
+            "Requires an Operation in at least one space (R 4.1). Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
+        ),
+    ] {
+        let choice = opening
+            .choices
+            .iter()
+            .find(|c| c.action() == action)
+            .unwrap();
+        assert_eq!(choice.id, format!("{}:{action}", opening.revision));
+        assert_eq!(choice.label, label);
+        assert!(!choice.supported, "{action}");
+        assert!(
+            choice.explanation.starts_with(rules),
+            "{action}: {}",
+            choice.explanation
+        );
+        assert!(
+            choice
+                .explanation
+                .ends_with("This build offers inspection only."),
+            "{action}"
+        );
+    }
+}
+
 #[test]
-fn pact_of_caracas_lists_the_first_eligible_options_and_refuses_an_unfunded_assault() {
+fn pact_of_caracas_first_eligible_options_allow_a_zero_space_assault_without_funds() {
     // Seed 2 rolls 5 (see the shared RNG cases in kidnap.rs). R 4.3.3
     // leaves Government 1 of its original 6, as in both owner paths.
     let mut game = Game::opening_with_seed(2);
@@ -300,8 +359,21 @@ fn pact_of_caracas_lists_the_first_eligible_options_and_refuses_an_unfunded_assa
             .all(|choice| choice.owner == Faction::Government)
     );
     assert_eq!(opening.resources[0], 1);
+    assert_first_eligible_government_inspections(&opening);
     let pass = &opening.choices[0];
+    assert!(pass.supported);
+    assert_eq!(pass.label, "Pass · +3 Resources (1 → 4)");
     assert!(pass.explanation.contains("1 → 4"));
+    assert!(pass.explanation.contains("cap of 49"));
+    assert!(pass.explanation.contains("Syndicate becomes 1st Eligible"));
+    let event = &opening.choices[1];
+    assert_eq!(event.label, "Event · Pact of Caracas");
+    assert!(
+        event
+            .explanation
+            .contains("Its Capability is inactive until the Event executes")
+    );
+    assert_eq!(opening.choices[5].label, "Assault · Operation Only");
     let assault = &opening.choices[5];
     assert!(assault.supported);
     assert!(assault.explanation.contains("Firm"));
@@ -316,19 +388,33 @@ fn pact_of_caracas_lists_the_first_eligible_options_and_refuses_an_unfunded_assa
             .explanation
             .contains("zero-space Assault earns no Resources")
     );
+    for operation in &opening.choices[2..5] {
+        assert!(
+            operation
+                .explanation
+                .contains("Government has 1 Resource and cannot pay."),
+            "{}",
+            operation.action()
+        );
+    }
     for activity in &opening.choices[6..] {
         assert!(
             activity
                 .explanation
-                .contains("Operation in at least one space (R 4.1)")
+                .contains("Government has 1 Resource and cannot pay 2 Resources for an Operation."),
+            "{}",
+            activity.action()
         );
-        assert!(
-            activity
-                .explanation
-                .contains("Government has 1 Resource and cannot pay 2 Resources for an Operation.")
-        );
-        assert!(!activity.supported);
     }
+    for choice in opening.choices[1..5].iter().chain(&opening.choices[6..]) {
+        assert!(!choice.supported, "{}", choice.action());
+        assert_eq!(
+            game.submit(choice.owner, opening.revision, &choice.id)
+                .unwrap_err(),
+            choice.explanation
+        );
+    }
+    assert_eq!(game.observe(), opening);
     for action in ["government:assault", "end-assault"] {
         let view = game.observe();
         let choice = view.choices.iter().find(|c| c.action() == action).unwrap();
