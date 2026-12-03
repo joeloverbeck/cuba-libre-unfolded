@@ -4167,18 +4167,18 @@ fn twelve_items(card: &Value) -> Vec<String> {
 }
 
 /// Map A's callouts (#303): each tied target carries "<space>   ·   <count>", the one
-/// whose popover is open in the selected style, 37 units high, two display pixels per
-/// unit at 3840 × 2160, ±2. Havana's is the export's 132 units. The export sizes each
+/// whose popover is open in the selected style, 37 units high, scaled to the display
+/// with a two-pixel tolerance. Havana's is the export's 132 units. The export sizes each
 /// box by hand, so Camagüey Province's takes its words' width in the export (397
 /// pixels of ink) with Havana's insets (64 pixels around its 200), 461 pixels.
-fn assert_twelve_callouts(view: &Value, selected: Option<&str>) {
+fn assert_twelve_callouts(view: &Value, selected: Option<&str>, scale: f64) {
     let callouts = view["table"]["twelve_callouts"]
         .as_array()
         .unwrap_or_else(|| panic!("no callouts: {}", view["table"]["twelve_callouts"]));
     assert_eq!(callouts.len(), 2, "{callouts:?}");
     for (space, text, width) in [
-        ("havana", "Havana   ·   4", 264.),
-        ("camaguey-province", "Camagüey Province   ·   4", 461.),
+        ("havana", "Havana   ·   4", 132.),
+        ("camaguey-province", "Camagüey Province   ·   4", 230.5),
     ] {
         let callout = callouts
             .iter()
@@ -4187,9 +4187,49 @@ fn assert_twelve_callouts(view: &Value, selected: Option<&str>) {
         assert_eq!(callout["text"], text);
         assert_eq!(callout["selected"], selected == Some(space), "{callout}");
         let [left, top, right, bottom] = rect_of(&callout["bounds"]);
+        let height = 37. * scale;
+        let width = width * scale;
         assert!(
-            (bottom - top - 74.).abs() <= 2. && (right - left - width).abs() <= 2.,
-            "{callout} is not {width} × 74"
+            (bottom - top - height).abs() <= 2. && (right - left - width).abs() <= 2.,
+            "{callout} is not {width} × {height}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; The Twelve's callouts at 1920 × 1280"]
+fn native_the_twelve_callouts_settle_at_default_seat_size() {
+    let mut app = available_forces::unlaunched("the-twelve-callouts-", "issue-409");
+    reach_the_twelve(&app.save);
+    app.launch();
+    let landed = app.settled_table();
+    assert_eq!(landed["observation"]["current_card"], 20);
+    let revision = landed["observation"]["revision"].as_u64().unwrap();
+    app.activate("option:event:shaded", revision);
+    app.request(
+        json!({"op":"activate","revision":revision,"choice":format!("{revision}:event:shaded")}),
+        true,
+    );
+    let open = app.request(json!({"op":"settle","steps":16}), true);
+    assert_eq!(open["status"], "settled", "{}", open["error"]);
+    assert_twelve_callouts(&open, None, 1.);
+    for _ in 0..4 {
+        let frame = app.advance(1);
+        assert_eq!(
+            frame["table"]["twelve_callouts"],
+            open["table"]["twelve_callouts"]
+        );
+    }
+
+    let revision = open["observation"]["revision"].as_u64().unwrap();
+    let selected = app.activate("space:havana", revision);
+    assert_eq!(selected["table"]["popover"]["space"], "havana");
+    assert_twelve_callouts(&selected, Some("havana"), 1.);
+    for _ in 0..4 {
+        let frame = app.advance(1);
+        assert_eq!(
+            frame["table"]["twelve_callouts"],
+            selected["table"]["twelve_callouts"]
         );
     }
 }
@@ -4223,7 +4263,7 @@ fn assert_twelve_callouts_drawn(app: &Native, capture: &str, view: &Value, space
         } else {
             PAPER
         };
-        // UI layout snaps the rule to whole pixels, up to two from the reported edge.
+        // The rule can cross fractional pixels. Sample near the reported left edge.
         assert!(
             (0..4).any(|dx| near(left + f64::from(dx), middle, INK)),
             "{callout}: no ink rule"
@@ -4366,7 +4406,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     let at = open["observation"]["revision"].as_u64().unwrap();
     assert_eq!(open["observation"]["owner"], "M26");
     assert_eq!(open["observation"]["executing"], "M26");
-    assert_twelve_callouts(&open, None);
+    assert_twelve_callouts(&open, None, 2.);
     app.capture("the-twelve-callouts");
     assert_twelve_callouts_drawn(
         &app,
@@ -4574,7 +4614,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         serde_json::to_vec_pretty(&measured).unwrap(),
     )
     .unwrap();
-    assert_twelve_callouts(&split, Some("havana"));
+    assert_twelve_callouts(&split, Some("havana"), 2.);
     app.capture("the-twelve-havana-split");
     assert_twelve_callouts_drawn(&app, "the-twelve-havana-split", &split, &["havana"]);
     assert_twelve_frame_drawn(&app, "the-twelve-havana-split", [left, top, right, bottom]);
