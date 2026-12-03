@@ -10,11 +10,13 @@
 //!
 //! The shared `LabelAnchor` keeps each over its space as the camera moves. Where on the
 //! screen they fall follows the table's camera: the frames' map crops are placement
-//! context only. The anchor centres a node by its measured width, which a new node
-//! lacks until the layout after it is spawned, so each callout holds the table unsettled
-//! until its width is unchanged over a layout ([`Measured`]).
+//! context only. The anchor centres a node by its measured width. Keep these boxes'
+//! layout unrounded so moving a box to centre it cannot change its width by rounding
+//! its edges differently. Each callout holds the table unsettled until its width is
+//! unchanged over a layout ([`Measured`]).
 use super::palette::{INK, PAPER};
 use super::*;
+use bevy::ui::LayoutConfig;
 use highlights::Targeting;
 
 /// Frame "Map A"'s callout, in its 1920 × 1080 units: 37 high, a one-unit rule, the
@@ -218,6 +220,9 @@ pub(super) fn draw(
                 Measured::default(),
                 InScene,
                 LabelAnchor::point(at).within_viewport(),
+                LayoutConfig {
+                    use_rounding: false,
+                },
                 Node {
                     position_type: PositionType::Absolute,
                     margin: UiRect::top(px(gap * s)),
