@@ -65,7 +65,7 @@ Do NOT propose interfaces yet. After the file is written, ask the user: "Which o
 
 **Delegated investigation.** For “explore this and file a ticket if warranted,” trace the current callers, identify the shared behaviour and what each caller must preserve, and run the smallest relevant checks. Search the tracker for existing work. Link an issue that already covers the change, file a focused ticket if the evidence warrants new work, or explain why the candidate falls short. Ask the user only if a remaining design decision needs their judgment.
 
-**Design discussion.** When the user picks a candidate to work through together, call the Skill tool with "grilling" to walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
+**Design discussion.** When the user picks a candidate to work through together, trace its constraints and dependencies. Discuss where the seam belongs, what the module should own and which tests should survive. Start with the decisions that affect later choices.
 
 Side effects happen inline as decisions crystallize; call the Skill tool with "domain-modeling" to keep the domain model current as you go:
 
