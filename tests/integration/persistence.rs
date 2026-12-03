@@ -769,7 +769,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "21", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "22", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -812,7 +812,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "21",
+        saved["identity"]["format"], "22",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     assert_eq!(
@@ -844,6 +844,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
             "kidnap_open",
             "m26_action_ended",
             "manifesto",
+            "opening_eligibility",
             "paid_rally",
             "random",
             "removal",
@@ -882,10 +883,14 @@ fn saves_this_build_cannot_continue_are_refused_with_every_file_unchanged() {
     });
     format_1["payload"] = valid["payload"]["position"].clone();
     cases.push(("another build", reseal(&format_1)));
-    // A record under the previous format number.
-    let mut other_format = valid.clone();
-    other_format["identity"]["format"] = "15".into();
-    cases.push(("another build", reseal(&other_format)));
+    // Format 21 did not store the carried Eligibility in its position.
+    let mut format_21 = valid.clone();
+    format_21["identity"]["format"] = "21".into();
+    format_21["payload"]["position"]
+        .as_object_mut()
+        .unwrap()
+        .remove("opening_eligibility");
+    cases.push(("another build", reseal(&format_21)));
     // The position does not follow from its decisions.
     let mut moved = valid.clone();
     moved["payload"]["position"]["resources"][1] = 9.into();

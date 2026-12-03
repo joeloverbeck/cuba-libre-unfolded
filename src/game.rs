@@ -669,6 +669,9 @@ pub struct Game {
     pub(crate) random: u64,
     pub(crate) draw_deck: Vec<u8>,
     current_card: u8,
+    /// Eligibility carried into Fangio by the advance, indexed by faction.
+    #[serde(deserialize_with = "Option::deserialize")]
+    opening_eligibility: Option<[bool; 4]>,
     /// The Government balance before its recorded card 18 Pass, which the record of
     /// its Resources shows.
     #[serde(deserialize_with = "Option::deserialize")]
@@ -1631,6 +1634,7 @@ impl Game {
             random: seed,
             draw_deck,
             current_card: 17,
+            opening_eligibility: None,
             government_pass_from: None,
             syndicate_completion: None,
             manifesto: None,
@@ -2779,12 +2783,13 @@ impl Game {
 
     pub(crate) fn eligibility(&self) -> Eligibility {
         if self.current_card == 21 {
-            // Card 21 is reached only from card 20's completed Construct: 26July
-            // executed The Twelve and Syndicate executed Construct, so both are
-            // Ineligible and Government and Directorio are Eligible (R 2.3.7).
-            let eligible = [true, false, true, false];
+            let eligible = self
+                .opening_eligibility
+                .expect("Fangio opens with the completed card 20 Eligibility adjustment");
             let mut in_order = CARD_21_ORDER.into_iter().filter(|f| eligible[f.index()]);
-            let first = in_order.next().expect("Government is Eligible on card 21");
+            let first = in_order
+                .next()
+                .expect("Fangio opens with an Eligible faction");
             let second = in_order.next();
             let resolved = self.fangio_shaded_resolved() || self.fangio_resolved();
             return Eligibility {
@@ -4364,6 +4369,12 @@ impl Game {
                         "The prepared deck must begin with cards {next} and {}.",
                         next + 1
                     ));
+                }
+                if next == 21 {
+                    let adjustment = self
+                        .card_20_adjustment()
+                        .ok_or("Complete card 20 before advancing to Fangio.")?;
+                    self.opening_eligibility = Some(adjustment.map(|result| result.eligible));
                 }
                 self.draw_deck.remove(0);
                 self.current_card = next;
