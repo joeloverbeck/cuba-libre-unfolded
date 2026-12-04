@@ -130,8 +130,23 @@ elif ((rc > 1)); then
   exit 1
 fi
 echo "colour literals: none outside palette.rs without a reason"
+# Persisted game and save types never accept defaults for missing fields (ADR 0003;
+# #432 retrospective). `tests/integration/persistence.rs` also checks every
+# `#[derive(Deserialize)]` item and field with `syn` for `default` and
+# `skip_serializing_if`.
+rc=0
+git grep --untracked -n -E '#\[serde\([^]]*\bdefault\b' -- src/game.rs src/game src/save.rs || rc=$?
+if ((rc == 0)); then
+  echo "persisted serde defaults: remove #[serde(...default...)] in src/game.rs, src/game/ and src/save.rs (ADR 0003)" >&2
+  exit 1
+elif ((rc > 1)); then
+  echo "persisted serde default search failed: git grep exited $rc" >&2
+  exit 1
+fi
+echo "persisted serde defaults: none of the single-line #[serde(...default...)] forms in src/game.rs, src/game/ or src/save.rs (multi-line forms checked by persistence.rs)"
 scripts/markdown-lines
 scripts/check-rule-policies
+scripts/check-markdown-links
 # A URL in parentheses belongs right after its `[text]`. In #317 an edit replaced
 # text up to "[#252]" but not the "(https://…)" after it, which was left behind as
 # "… apps.(https://…)", a broken link that rendered as plain text.
@@ -145,6 +160,17 @@ elif ((rc > 1)); then
   exit 1
 fi
 echo "Markdown links: no URL in parentheses outside a [text](URL) link"
+# Unambiguous Glossary `_Avoid_` literals (#432 retrospective; GLOSSARY.md).
+rc=0
+git grep --untracked -I -n -i -E '\b(faction brief|player brief|place Terror)\b' -- src tests docs art ':(exclude)docs/principles/' || rc=$?
+if ((rc == 0)); then
+  echo "glossary terms: replace the avoided term(s) above with GLOSSARY.md's preferred term" >&2
+  exit 1
+elif ((rc > 1)); then
+  echo "glossary-term search failed: git grep exited $rc" >&2
+  exit 1
+fi
+echo "glossary terms: no avoided 'faction brief', 'player brief' or 'place Terror' in src/, tests/, docs/ or art/"
 # The Claude Code hook that refuses a bare Cargo build (#388), before any build.
 .claude/hooks/heavy-cargo-cases.sh
 # A step that grows slower shows in the timings (#187), also when a later one fails.

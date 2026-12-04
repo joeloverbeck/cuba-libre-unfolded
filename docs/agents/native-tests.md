@@ -72,6 +72,11 @@ It does not compare a deleted file's items. Of the files the suite inputs hash (
 
 It prints changed regressions it does not select (those that require `occupancy-review`), a harness change, the changed paths outside the native tests, and the [native-changing verdict](#tickets-and-deliveries). The list holds no regression that only game code reaches, as when #365's change broke `native_inline_emblems_sit_on_their_baseline_inside_their_text`: choose the wider focused selectors for those paths. With nothing to run it says so and exits 0.
 
+| Changed path | Wider focused native selectors |
+|---|---|
+| `src/tabletop/choice.rs` or `src/tabletop/popover.rs` (`map_focusable`, `pieces_focusable`, or Tab stops) | `focus_mark::native_focus_mark_is_on_what_enter_presses` |
+| `src/game/rally.rs` or `src/game/paid_rally.rs` serialized-shape changes | `rally::`, `card_advance::native_paid_rally_` |
+
 To run one regression alone, use `scripts/heavy scripts/native --test-threads=1 --exact MODULE::TEST`. Read the table from the reply of the request that settled it: every full seat reply carries the whole observation and table, so an `observe` after a `settle` only repeats a request (#314). Give each launch probe its own socket. For a new held-client assertion, inspect the field in an actual retained reply before relying on its JSON path.
 
 When a change touches most regressions, such as a harness change, a complete one-worker run with the [detached shard launcher](parallel-work.md#detached-native-shards) stands in for those runs, since it runs the regressions one at a time. A change that reaches a regression marked "requires `occupancy-review`" also runs that regression with its catalogue command, since `scripts/native` does not select it. A change to the harness (`tests/native.rs`, or the library harness in `src/tabletop/seat.rs`) needs both kinds of run. Delivered to main on its own, its exact review may run alongside the one-worker run ([Tickets and deliveries](#tickets-and-deliveries)).

@@ -8,14 +8,16 @@ use cuba_libre_unfolded::{
     assets::{inspect, prepare_play_cards},
     layout_record,
     player_folders::{CLIENT, Places},
+    save::Session,
     seat_brief::BriefWriter,
     seat_wait,
 };
 use std::{
-    io::Write,
+    io::{BufRead, Write},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+use unfolded_record_replacement::previous_path;
 use unfolded_seat_client::{
     self as seat_client, Connection, Outcome,
     hosting::{self, Kept, Next},
@@ -27,6 +29,7 @@ const USAGE: &str = "Usage: cuba-tools seat [--brief] SOCKET [JSON_REQUEST ...]
        cuba-tools prepare-play DATA_DIRECTORY [CARD_SOURCE]
        cuba-tools check-native-assets CARD_DIRECTORY
        cuba-tools play-save SAVE_DIRECTORY [EXPLICIT_SAVE]
+       cuba-tools replay-save OUTPUT [--seed N] [DECISION ...]
        cuba-tools session-costs FILE
        cuba-tools layout-record check|derive [--record RECORD] [--source FIGCRAFT]
        cuba-tools native-changes REVISION CHANGED_PATHS APP_LIST LIBRARY_LIST NAMES_OUT
@@ -43,6 +46,8 @@ prepare-play: checks the installed private cards and installs missing verified c
 check-native-assets: checks the selected cards and Atlas assets using the app's admission checks. Run from the checkout root.
 
 play-save: prints the default save path this build can use. With EXPLICIT_SAVE, checks that path and prints nothing on success. Creates no files.
+
+replay-save: creates a new save at OUTPUT from the opening position with --seed N (or OS entropy if omitted) and replays each DECISION (bare action without revision prefix) through the rules authority. Without decisions on the command line, reads one action per line from stdin (ignoring blank lines and # comments). Refuses to overwrite an existing file or .previous history, removes partial files on a refused decision, removes the intermediate .previous on success, and prints a one-line JSON summary.
 
 session-costs: reports observed model calls against this session's limits from a JSON file (docs/agents/seat.md, Reporting a real session's call limits). Exits 0 for a pass, 1 for failure or invalid input, 3 for incomplete evidence.
 
@@ -315,6 +320,100 @@ fn changed_regressions(args: &[String]) -> Result<u8> {
     Ok(0)
 }
 
+fn read_decisions<R: BufRead>(given: &[String], reader: R) -> Result<Vec<String>> {
+    if !given.is_empty() {
+        return Ok(given.to_vec());
+    }
+    let mut decisions = Vec::new();
+    for line in reader.lines() {
+        let line = line.context("reading decisions from stdin")?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        decisions.push(trimmed.to_owned());
+    }
+    Ok(decisions)
+}
+
+fn replay_save_with<R: BufRead>(
+    output: &Path,
+    seed: Option<u64>,
+    given: &[String],
+    reader: R,
+) -> Result<serde_json::Value> {
+    let seed = match seed {
+        Some(seed) => seed,
+        None => unfolded_random::fresh_seed()?,
+    };
+    let mut session = Session::create_seeded(output, seed)?;
+    let decisions = match read_decisions(given, reader) {
+        Ok(decisions) => decisions,
+        Err(error) => {
+            drop(session);
+            let _ = std::fs::remove_file(output);
+            return Err(error);
+        }
+    };
+    for (index, action) in decisions.iter().enumerate() {
+        let view = session.observe();
+        let id = format!("{}:{action}", view.revision);
+        let owner = view
+            .choices
+            .iter()
+            .find(|choice| choice.id == id)
+            .map_or(view.owner, |choice| choice.owner);
+        if let Err(error) = session.submit(owner, view.revision, &id) {
+            drop(session);
+            let _ = std::fs::remove_file(output);
+            let _ = std::fs::remove_file(previous_path(output));
+            bail!(
+                "decision {} of {} ({action:?}) at revision {}: {error}",
+                index + 1,
+                decisions.len(),
+                view.revision
+            );
+        }
+    }
+    let view = session.observe();
+    drop(session);
+    if let Err(error) = std::fs::remove_file(previous_path(output))
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(error)
+            .with_context(|| format!("removing intermediate {}", previous_path(output).display()));
+    }
+    Ok(serde_json::json!({
+        "path": output.display().to_string(),
+        "seed": seed,
+        "revision": view.revision,
+        "current_card": view.current_card,
+        "owner": view.owner,
+        "decisions": decisions.len(),
+        "operation": view.operation,
+    }))
+}
+
+fn replay_save(args: &[String]) -> Result<u8> {
+    let [output, rest @ ..] = args else {
+        bail!("{USAGE}");
+    };
+    if output.starts_with("--") {
+        bail!("{USAGE}");
+    }
+    let (seed, given) = match rest {
+        [flag, value, tail @ ..] if flag == "--seed" => (
+            Some(value.parse::<u64>().context("--seed needs a u64 seed")?),
+            tail,
+        ),
+        [flag, ..] if flag.starts_with("--") => bail!("{USAGE}"),
+        _ => (None, rest),
+    };
+    let summary = replay_save_with(Path::new(output), seed, given, std::io::stdin().lock())?;
+    println!("{}", serde_json::to_string(&summary)?);
+    Ok(0)
+}
+
 fn run() -> Result<u8> {
     let mut args = std::env::args().skip(1);
     let Some(command) = args.next() else {
@@ -351,6 +450,7 @@ fn run() -> Result<u8> {
             }
             Ok(0)
         }
+        "replay-save" => replay_save(&args),
         "session-costs" if args.len() == 1 => session_costs(Path::new(&args[0])),
         "layout-record" => layout_record(&args),
         "native-changes" if args.len() == 5 => changed_regressions(&args),
@@ -364,5 +464,96 @@ fn main() {
             eprintln!("cuba-tools: {e:#}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn replay_save_creates_seeded_save_and_cleans_intermediate_previous() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("replayed.json");
+        let given: Vec<String> = ["terror", "kidnap", "kidnap:roll"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+
+        let summary = replay_save_with(
+            &output,
+            Some(Session::KIDNAP_ROLLS_1),
+            &given,
+            Cursor::new(b""),
+        )
+        .unwrap();
+
+        assert_eq!(summary["seed"], Session::KIDNAP_ROLLS_1);
+        assert_eq!(summary["revision"], 3);
+        assert_eq!(summary["current_card"], 17);
+        assert_eq!(summary["decisions"], 3);
+        assert!(output.is_file());
+        assert!(
+            !previous_path(&output).exists(),
+            "intermediate .previous should be removed on success"
+        );
+
+        let reopened = Session::open(&output, None).unwrap();
+        assert_eq!(reopened.observe().revision, 3);
+        cuba_libre_unfolded::save::play_save_path(dir.path(), Some(&output), |_, _| {}).unwrap();
+    }
+
+    #[test]
+    fn replay_save_reads_decisions_from_stdin_skipping_blanks_and_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("from-stdin.json");
+        let stdin = Cursor::new(b"# Opening\n\n  terror  \n# Kidnap next\nkidnap\n");
+
+        let summary = replay_save_with(&output, Some(Session::KIDNAP_ROLLS_1), &[], stdin).unwrap();
+
+        assert_eq!(summary["revision"], 2);
+        assert_eq!(summary["decisions"], 2);
+        assert!(output.is_file());
+        assert!(!previous_path(&output).exists());
+    }
+
+    #[test]
+    fn replay_save_refuses_existing_file_without_modifying_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("existing.json");
+        std::fs::write(&output, b"keep-me").unwrap();
+
+        let error = replay_save_with(&output, Some(19), &[], Cursor::new(b"")).unwrap_err();
+        assert!(
+            error.to_string().contains("Destination") || error.to_string().contains("exists"),
+            "unexpected refusal: {error:#}"
+        );
+        assert_eq!(std::fs::read(&output).unwrap(), b"keep-me");
+    }
+
+    #[test]
+    fn replay_save_refuses_illegal_decision_and_leaves_no_output_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("failed.json");
+        let given: Vec<String> = ["terror", "not-a-legal-decision"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+
+        let error = replay_save_with(&output, Some(19), &given, Cursor::new(b"")).unwrap_err();
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("decision 2 of 2") && message.contains("not-a-legal-decision"),
+            "unexpected error: {message}"
+        );
+        assert!(
+            !output.exists(),
+            "partial save should be removed on failure"
+        );
+        assert!(
+            !previous_path(&output).exists(),
+            "partial .previous should be removed on failure"
+        );
     }
 }

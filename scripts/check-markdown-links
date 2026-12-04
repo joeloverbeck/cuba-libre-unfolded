@@ -1,0 +1,299 @@
+#!/usr/bin/env bash
+# Checks internal relative Markdown links and `#fragment` anchors across the
+# repository's Markdown documents (#432 retrospective). Fenced code blocks and
+# inline code spans are skipped; docs/principles/ is the adopted constitution,
+# kept verbatim.
+#
+# With no arguments, checks README.md, CLAUDE.md, CODING_STANDARDS.md,
+# GLOSSARY.md, docs/*.md, art/*.md and .claude/skills/*.md (excluding
+# docs/principles/), tracked and untracked. With file arguments, checks only
+# those files (such as a negative control).
+set -euo pipefail
+
+repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+
+declare -a files=()
+if (($# > 0)); then
+  for arg in "$@"; do
+    files+=("$(realpath -- "$arg")")
+  done
+else
+  cd -- "$repo_root"
+  mapfile -d '' -t rel_files < <(
+    git ls-files -z --cached --others --exclude-standard -- \
+      README.md CLAUDE.md CODING_STANDARDS.md GLOSSARY.md \
+      'docs/*.md' 'art/*.md' '.claude/skills/*.md' ':(exclude)docs/principles/'
+  )
+  wait "$!" || { echo "Markdown relative links: listing files failed" >&2; exit 1; }
+  if ((${#rel_files[@]} == 0)); then
+    echo "Markdown relative links: found no Markdown files to check" >&2
+    exit 1
+  fi
+  for rel in "${rel_files[@]}"; do
+    [[ -f $rel ]] || continue
+    files+=("$repo_root/$rel")
+  done
+fi
+
+LC_ALL=C.UTF-8 awk -v repo_root="$repo_root" '
+function strip_inline_code(line,   out, i, n, k, j, m, found) {
+  out = ""
+  i = 1
+  n = length(line)
+  while (i <= n) {
+    if (substr(line, i, 1) == "`") {
+      k = 1
+      while (i + k <= n && substr(line, i + k, 1) == "`") k++
+      j = i + k
+      found = 0
+      while (j <= n) {
+        if (substr(line, j, 1) == "`") {
+          m = 1
+          while (j + m <= n && substr(line, j + m, 1) == "`") m++
+          if (m == k) {
+            i = j + m
+            found = 1
+            break
+          }
+          j += m
+        } else {
+          j++
+        }
+      }
+      if (!found) {
+        out = out substr(line, i, k)
+        i += k
+      }
+    } else {
+      out = out substr(line, i, 1)
+      i++
+    }
+  }
+  return out
+}
+
+# Updates CommonMark fence state in `state["in"]`, `state["ch"]`, `state["len"]`.
+# Returns 1 when `line` opens, lies inside, or closes a fenced block.
+function step_fence(line, state,   trimmed, ch, len, info) {
+  trimmed = line
+  sub(/^[[:space:]]+/, "", trimmed)
+  if (!state["in"]) {
+    if (match(trimmed, /^(`{3,}|~{3,})/)) {
+      ch = substr(trimmed, 1, 1)
+      len = RLENGTH
+      info = substr(trimmed, len + 1)
+      # CommonMark: a backtick fence info string cannot contain backticks
+      # (so an inline code line such as ```code``` is not an opening fence).
+      if (ch == "`" && index(info, "`") > 0) return 0
+      state["in"] = 1
+      state["ch"] = ch
+      state["len"] = len
+      return 1
+    }
+    return 0
+  }
+  if (state["ch"] == "`" && match(trimmed, /^`{3,}[[:space:]]*$/)) {
+    sub(/[[:space:]]+$/, "", trimmed)
+    if (length(trimmed) >= state["len"]) {
+      state["in"] = 0
+      state["ch"] = ""
+      state["len"] = 0
+    }
+  } else if (state["ch"] == "~" && match(trimmed, /^~{3,}[[:space:]]*$/)) {
+    sub(/[[:space:]]+$/, "", trimmed)
+    if (length(trimmed) >= state["len"]) {
+      state["in"] = 0
+      state["ch"] = ""
+      state["len"] = 0
+    }
+  }
+  return 1
+}
+
+function heading_slug(text,   s, out, i, c, pre, mid, post) {
+  s = text
+  sub(/^[[:space:]]+/, "", s)
+  sub(/[[:space:]]+#+[[:space:]]*$/, "", s)
+  sub(/[[:space:]]+$/, "", s)
+  # Unwrap inline Markdown links `[label](url)` -> `label`.
+  while (match(s, /\[[^]]*\]\([^)]*\)/)) {
+    pre = substr(s, 1, RSTART - 1)
+    mid = substr(s, RSTART + 1, RLENGTH - 2)
+    post = substr(s, RSTART + RLENGTH)
+    sub(/\]\(.*$/, "", mid)
+    s = pre mid post
+  }
+  # Strip backticks, emphasis asterisks and Unicode punctuation stripped by GitHub.
+  gsub(/[`*]/, "", s)
+  gsub(/(—|–|·|’|‘|“|”|×|…|§)/, "", s)
+  # Lowercase ASCII and common Spanish/Latin-1 capitals (mawk is byte-oriented).
+  s = tolower(s)
+  gsub(/Á/, "á", s); gsub(/É/, "é", s); gsub(/Í/, "í", s)
+  gsub(/Ó/, "ó", s); gsub(/Ú/, "ú", s); gsub(/Ü/, "ü", s); gsub(/Ñ/, "ñ", s)
+  out = ""
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == " ") {
+      out = out "-"
+    } else if (c ~ /^[[:alnum:]_-]$/ || c >= "\200") {
+      out = out c
+    }
+  }
+  return out
+}
+
+function normalize_path(path,   parts, n, stack, sp, i, p, res) {
+  n = split(path, parts, "/")
+  sp = 0
+  for (i = 1; i <= n; i++) {
+    p = parts[i]
+    if (p == "" || p == ".") continue
+    if (p == "..") {
+      if (sp > 0) sp--
+    } else {
+      stack[++sp] = p
+    }
+  }
+  res = ""
+  for (i = 1; i <= sp; i++) res = res "/" stack[i]
+  return res == "" ? "/" : res
+}
+
+function dirname_of(path,   d) {
+  d = path
+  sub(/\/[^\/]*$/, "", d)
+  return d == "" ? "/" : d
+}
+
+function display_path(path,   prefix) {
+  prefix = repo_root "/"
+  if (index(path, prefix) == 1) return substr(path, length(prefix) + 1)
+  return path
+}
+
+function load_anchors(path,   line, fstate, slug, count, rc, seen_slug) {
+  if (path in anchors_loaded) return anchors_loaded[path]
+  fstate["in"] = 0; fstate["ch"] = ""; fstate["len"] = 0
+  delete seen_slug
+  rc = (getline line < path)
+  if (rc < 0) {
+    anchors_loaded[path] = 0
+    return 0
+  }
+  anchors_loaded[path] = 1
+  while (rc > 0) {
+    if (!step_fence(line, fstate)) {
+      if (match(line, /^#{1,6}[[:space:]]+/)) {
+        slug = heading_slug(substr(line, RSTART + RLENGTH))
+        if (slug != "") {
+          if (slug in seen_slug) {
+            count = seen_slug[slug]
+            seen_slug[slug] = count + 1
+            slug = slug "-" count
+          } else {
+            seen_slug[slug] = 1
+          }
+          anchor[path SUBSEP slug] = 1
+        }
+      }
+    }
+    rc = (getline line < path)
+  }
+  close(path)
+  return 1
+}
+
+function file_exists(path,   cmd, ok) {
+  if (path in exists_cache) return exists_cache[path]
+  # Directories and files both pass `[ -e ]`.
+  cmd = "test -e " sq(path)
+  ok = (system(cmd) == 0) ? 1 : 0
+  exists_cache[path] = ok
+  return ok
+}
+
+function sq(s,   t) {
+  t = s
+  gsub(/\x27/, "\x27\\\x27\x27", t)
+  return "\x27" t "\x27"
+}
+
+function check_target(src, lineno, raw,   target, hash, path_part, frag, resolved) {
+  target = raw
+  sub(/^[[:space:]]+/, "", target)
+  sub(/[[:space:]]+$/, "", target)
+  # Strip optional `<...>` angle brackets around a destination.
+  if (substr(target, 1, 1) == "<" && substr(target, length(target), 1) == ">") {
+    target = substr(target, 2, length(target) - 2)
+  } else {
+    # Drop optional link title after whitespace.
+    sub(/[[:space:]].*$/, "", target)
+  }
+  if (target == "") return
+  # Skip external URLs and non-file schemes.
+  if (target ~ /^[A-Za-z][A-Za-z0-9+.-]*:/) return
+
+  links_checked++
+  hash = index(target, "#")
+  if (hash > 0) {
+    path_part = substr(target, 1, hash - 1)
+    frag = substr(target, hash + 1)
+  } else {
+    path_part = target
+    frag = ""
+  }
+
+  if (path_part == "") {
+    resolved = src
+  } else if (substr(path_part, 1, 1) == "/") {
+    # Leading `/` resolves against the repository root, as on GitHub.
+    resolved = normalize_path(repo_root path_part)
+  } else {
+    resolved = normalize_path(dirname_of(src) "/" path_part)
+  }
+
+  if (!file_exists(resolved)) {
+    printf "%s:%d: broken relative link (%s) -> %s\n",
+      display_path(src), lineno, target, display_path(resolved) > "/dev/stderr"
+    bad = 1
+    return
+  }
+
+  if (frag != "" && resolved ~ /\.md$/) {
+    if (!load_anchors(resolved)) {
+      printf "%s:%d: could not read Markdown target (%s)\n",
+        display_path(src), lineno, target > "/dev/stderr"
+      bad = 1
+      return
+    }
+    if (!((resolved SUBSEP frag) in anchor)) {
+      printf "%s:%d: broken anchor #%s in %s (link: %s)\n",
+        display_path(src), lineno, frag, display_path(resolved), target > "/dev/stderr"
+      bad = 1
+    }
+  }
+}
+
+FNR == 1 {
+  files_checked++
+  main_fence["in"] = 0; main_fence["ch"] = ""; main_fence["len"] = 0
+}
+{
+  if (step_fence($0, main_fence)) next
+
+  clean = strip_inline_code($0)
+  rest = clean
+  while (match(rest, /\[[^]]*\]\([^)]+\)/)) {
+    tok = substr(rest, RSTART, RLENGTH)
+    rest = substr(rest, RSTART + RLENGTH)
+    sub(/^\[[^]]*\]\(/, "", tok)
+    sub(/\)$/, "", tok)
+    check_target(FILENAME, FNR, tok)
+  }
+}
+END {
+  if (bad) exit 1
+  printf "Markdown relative links: %d relative link(s) across %d file(s) resolve\n",
+    links_checked + 0, files_checked + 0
+}
+' "${files[@]}"
