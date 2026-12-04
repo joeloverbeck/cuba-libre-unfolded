@@ -10,7 +10,7 @@ mod counts;
 pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
 pub(crate) mod manifesto;
-mod paid_rally;
+pub(crate) mod paid_rally;
 mod pile_facts;
 mod played;
 mod rally;
@@ -40,10 +40,10 @@ use manifesto::CARD_19_ORDER;
 pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 #[cfg(all(test, feature = "tabletop"))]
 pub(crate) use paid_rally::CAMAGUEY_RALLY_ACTIONS;
-pub use paid_rally::PaidRally;
 pub(crate) use paid_rally::WITHDRAW as WITHDRAW_RALLY_REQUEST;
 #[cfg(feature = "tabletop")]
 pub(crate) use paid_rally::{DECLINE_LAUNDER, LAUNDER_OTHER, LAUNDER_OWN};
+pub use paid_rally::{PaidRally, PendingExchange, PendingHolderCash};
 pub use pile_facts::{
     DeckFacts, DeckWords, NextPropaganda, PlayedCard, PlayedPile, PlayedWords, next_propaganda,
     next_propaganda_words,
@@ -1169,7 +1169,29 @@ impl Choice {
     }
     #[cfg(feature = "tabletop")]
     pub(crate) fn paid_rally_action(&self) -> Option<RallyAction> {
-        paid_rally::payment(self.action()).map(|(_, action)| action)
+        paid_rally::payment(self.action())
+            .map(|(_, action)| action)
+            .or_else(|| {
+                paid_rally::exchange_open(self.action()).map(|(_, underground, _)| {
+                    RallyAction::ReplaceWithBase {
+                        underground,
+                        active: 2 - underground,
+                    }
+                })
+            })
+    }
+
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn paid_rally_exchange_holders(&self) -> Option<(u8, Vec<(State, u8)>)> {
+        paid_rally::exchange_open(self.action())
+            .map(|(_, underground, holders)| (underground, holders))
+    }
+
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn paid_rally_exchange_cash(&self) -> Option<(usize, CashDestination)> {
+        let space = self.space()?;
+        let (slot, slug) = paid_rally::exchange_cash(self.action())?;
+        Some((slot, CashDestination::parse(space, slug)?))
     }
 
     /// The action without its match revision: `terror:santiago` for the id
@@ -2275,6 +2297,7 @@ impl Game {
                 || action == "end-assault"
                 || Self::is_construct_action(action)
                 || paid_rally::payment(action).is_some()
+                || action == paid_rally::EXCHANGE_COMMIT
                 || action == paid_rally::FINISH
                 || action == paid_rally::DECLINE_LAUNDER
                 || manifesto::is_placement(action)
@@ -2427,6 +2450,13 @@ impl Game {
             preview.next_card = after.eligibility().next_card;
         } else if let Some((_, rally_action)) = paid_rally::payment(action) {
             preview.placement_available_forces = self.paid_rally_placement(after, rally_action);
+        } else if action == paid_rally::EXCHANGE_COMMIT
+            && let Some(pending) = self
+                .paid_rally
+                .as_ref()
+                .and_then(|r| r.pending_exchange.as_ref())
+        {
+            preview.placement_available_forces = self.paid_rally_placement(after, pending.action());
         } else if matches!(action, "government:pass" | "end-assault") {
             preview.records = after.eligibility().government_box;
             preview.next = after.next();
@@ -2606,8 +2636,21 @@ impl Game {
             notes.push("The Event costs 0 Resources. After eligibility is adjusted (R 2.3.7), card 18 stays in preview.".into());
         } else if action.starts_with("rally:") {
             notes.push("The free Rally adds no eligibility penalty (R 5.5).".into());
-        } else if paid_rally::payment(action).is_some() {
+        } else if let Some((space_id, rally_action)) = paid_rally::payment(action) {
             notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).".into());
+            if let RallyAction::FlipUnderground(n) = rally_action
+                && n > 0
+            {
+                let carried = paid_rally::active_carried_cash(self.space_named(space_id));
+                if carried > 0 {
+                    notes.push(format!(
+                        "{carried} Cash moves Underground with Directorio's {} and stays Directorio's (R 4.5.2).",
+                        if n == 1 { "Guerrilla" } else { "Guerrillas" }
+                    ));
+                }
+            }
+        } else if action == paid_rally::EXCHANGE_COMMIT {
+            notes.extend(self.paid_rally_exchange_notes());
         } else if action == paid_rally::FINISH
             && after
                 .paid_rally
@@ -2628,15 +2671,16 @@ impl Game {
             notes.push(format!("R 3.3.4: pay 1 Resource, {TERROR_EFFECTS}."));
         } else if let Some(syndicate) = self.syndicate_notes(after, action) {
             notes.extend(syndicate);
+        } else if self.paid_rally.as_ref().is_some_and(|r| !r.finished)
+            && action.starts_with("remove:")
+        {
+            notes.push("R 1.4.1: after Done, Rally uses the remaining pieces.".into());
+            notes.extend(self.holder_return_notes(action));
+            notes.extend(self.paid_rally_removal_notes(after));
         } else if self.current_card == 21 && action.starts_with("remove:") {
-            if self.paid_rally.as_ref().is_some_and(|r| !r.finished) {
-                notes.push("R 1.4.1: after Done, Rally uses the remaining pieces.".into());
-                notes.extend(self.holder_return_notes(action));
-            } else {
-                notes.push("R 1.4.1: after Done, Fangio uses the remaining pieces.".into());
-                notes.extend(self.holder_return_notes(action));
-                notes.extend(self.fangio_removal_notes(after));
-            }
+            notes.push("R 1.4.1: after Done, Fangio uses the remaining pieces.".into());
+            notes.extend(self.holder_return_notes(action));
+            notes.extend(self.fangio_removal_notes(after));
         } else if self.current_card == 21 && action == "directorio:pass" {
             notes.push(
                 "Directorio stays Eligible. Card 21 ends after Eligibility is adjusted. Raúl stays in preview (R 1.8, 2.3.3, 2.3.7)."
@@ -3591,7 +3635,9 @@ impl Game {
                 if let Some(choices) = self.transfer_choices() {
                     return choices;
                 }
-                return self.paid_rally_choices(rally);
+                let mut choices = self.paid_rally_choices(rally);
+                choices.extend(self.voluntary_cash_transfer_choice());
+                return choices;
             }
             if let Some(manifesto) = &self.manifesto {
                 return self.event_choices(|| self.manifesto_decisions(manifesto), |_| None);
@@ -4325,21 +4371,11 @@ impl Game {
                     };
                     // Any group holding Cash uses R 4.5.2 holder-return choices so the
                     // owner chooses where the Cash goes in the same decision.
-                    // In #434's intermediate slice, Cash-holder removal during paid Rally
-                    // stays visibly unsupported until #435 supplies the Cash Rally flow.
                     if s.cash.iter().any(|held| held.of(p)) {
                         let label = format!("Return {n} {pieces} to Available");
-                        let rally_open = self.paid_rally.as_ref().is_some_and(|r| !r.finished);
                         choices.extend(
-                            self.return_choices(s, p, n, &label, "R 1.4.1", |action| {
-                                if rally_open && action.contains(":holder:") {
-                                    Some(
-                                        "R 4.5.2: returning a piece that holds Cash during Rally is not yet supported in this build."
-                                            .into(),
-                                    )
-                                } else {
-                                    owed_terror_refusal()
-                                }
+                            self.return_choices(s, p, n, &label, "R 1.4.1", |_| {
+                                owed_terror_refusal()
                             }),
                         );
                         continue;
@@ -4442,7 +4478,9 @@ impl Game {
                         if let Some(reason) = self.transfer_refusal(action) {
                             Some(reason)
                         } else if seen.parse::<u64>() == Ok(revision) {
-                            self.construct_refusal(action).map(str::to_owned)
+                            self.construct_refusal(action)
+                                .map(str::to_owned)
+                                .or_else(|| self.paid_rally_exchange_refusal(action))
                         } else {
                             None
                         }
@@ -4578,6 +4616,15 @@ impl Game {
             _ if let Some((space, rally_action)) = paid_rally::payment(action) => {
                 self.apply_paid_rally(space, rally_action)?
             }
+            _ if paid_rally::exchange_open(action).is_some() => {
+                self.apply_paid_rally_exchange_open(action)?
+            }
+            _ if paid_rally::exchange_cash(action).is_some() => {
+                self.apply_paid_rally_exchange_cash(action)?
+            }
+            paid_rally::EXCHANGE_RECHOOSE => self.apply_paid_rally_exchange_rechoose()?,
+            paid_rally::EXCHANGE_CANCEL => self.apply_paid_rally_exchange_cancel()?,
+            paid_rally::EXCHANGE_COMMIT => self.apply_paid_rally_exchange_commit()?,
             construct::CONSTRUCT_PLAIN | construct::LIMITED | construct::CONSTRUCT_PROFIT => {
                 return self.apply_construct(action, next_revision);
             }

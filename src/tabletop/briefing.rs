@@ -499,6 +499,21 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 rules,
             });
         }
+        if matches!(
+            option,
+            "paid-rally:exchange:commit"
+                | "paid-rally:exchange:rechoose"
+                | "paid-rally:exchange:cancel"
+        ) {
+            let (entries, rules) = option_entries(choice, "OPTION");
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: "R 3.3.1, 4.5.2",
+                entries,
+                rules,
+            });
+        }
         if option == "paid-rally:finish" {
             let (entries, rules) = option_entries(choice, "OPTION");
             let opens_launder = choice
@@ -614,6 +629,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             "manifesto:decline" => "Card 19 · R 5.1",
             "directorio:pass" => "R 2.3.3",
             "directorio:rally" => "R 3.3.1",
+            "paid-rally:exchange:commit"
+            | "paid-rally:exchange:rechoose"
+            | "paid-rally:exchange:cancel" => "R 3.3.1, 4.5.2",
             "paid-rally:finish" => "R 2.3.7, 3.1, 3.3.1",
             crate::game::DECLINE_LAUNDER => "R 2.3.6, 2.3.7, 4.5.2",
             crate::game::LAUNDER_OWN | crate::game::LAUNDER_OTHER => "R 2.3.6, 3.3.5, 4.5.2",

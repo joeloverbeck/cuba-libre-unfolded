@@ -438,36 +438,42 @@ fn both_fangio_event_endings_offer_rally_and_apply_live_havana_and_camaguey_rule
         ]
     );
 
-    // Intermediate #434 R 4.5.2 gate: voluntary removal of Directorio's Cash holder in Havana
-    // is visibly unsupported until #435, while removing non-Cash Camagüey pieces stays supported.
+    // #435: Voluntary removal of Directorio's Cash holder in Havana is now supported with
+    // explicit R 4.5.2 Cash destination choices; bare `:holder:1` without a destination stays refused.
     act(&mut shaded, "remove");
     let removal = shaded.observe();
-    let holder_removals: Vec<_> = removal
+    let holder_lead = removal
         .choices
         .iter()
-        .filter(|c| c.action().starts_with("remove:havana:") && c.action().contains(":holder:"))
+        .find(|c| c.action() == "remove:havana:underground:1:holder:1")
+        .unwrap();
+    assert!(!holder_lead.supported);
+    let holder_dests: Vec<&str> = removal
+        .choices
+        .iter()
+        .filter(|c| {
+            c.action()
+                .starts_with("remove:havana:underground:1:holder:1:cash:")
+                && c.supported
+        })
+        .map(|c| c.action())
         .collect();
-    assert!(!holder_removals.is_empty());
-    assert!(holder_removals.iter().all(|c| !c.supported));
-    assert!(
-        holder_removals
-            .iter()
-            .any(|c| c.action().contains(":cash:") && c.explanation.contains("4.5.2"))
-    );
-    assert!(
-        removal
-            .choices
-            .iter()
-            .any(|c| c.action() == "remove:camaguey-province:underground:1" && c.supported)
+    assert_eq!(
+        holder_dests,
+        [
+            "remove:havana:underground:1:holder:1:cash:government:troops",
+            "remove:havana:underground:1:holder:1:cash:government:troops:1",
+            "remove:havana:underground:1:holder:1:cash:government:police",
+            "remove:havana:underground:1:holder:1:cash:syndicate:underground",
+            "remove:havana:underground:1:holder:1:cash:available",
+        ]
     );
     let removal_saved = std::fs::read(&shaded_path).unwrap();
-    for refused in &holder_removals {
-        assert!(
-            shaded
-                .submit(Directorio, removal.revision, &refused.id)
-                .is_err()
-        );
-    }
+    assert!(
+        shaded
+            .submit(Directorio, removal.revision, &holder_lead.id)
+            .is_err()
+    );
     assert_eq!(std::fs::read(&shaded_path).unwrap(), removal_saved);
     act(&mut shaded, "done-removal");
 
@@ -614,14 +620,8 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
     assert_eq!(
         settled.paid_rally.as_ref().map(|r| r.resolutions.clone()),
         Some(vec![
-            RallyResolution {
-                space: "camaguey-province".into(),
-                action: RallyAction::Place(2),
-            },
-            RallyResolution {
-                space: "matanzas".into(),
-                action: RallyAction::Place(1),
-            },
+            RallyResolution::simple("camaguey-province".into(), RallyAction::Place(2)),
+            RallyResolution::simple("matanzas".into(), RallyAction::Place(1)),
         ])
     );
 
@@ -931,6 +931,617 @@ fn paid_no_effect_and_zero_payment_finish_and_side_decisions_work_across_open_ra
         0
     );
     assert_eq!(rem_done.eligibility.eligible, [false, true, false, true]);
+}
+
+/// #435 played route 1: In the accepted shaded *Fangio* position (Las Villas Casino open,
+/// Directorio's sole Underground Guerrilla in Havana holds 1 Cash, Government's Troop in
+/// Havana holds 1 Cash, `cash_available == 2`), Directorio opens Rally and voluntarily
+/// removes its Havana Cash holder, exercising:
+/// - transferring to a different faction's piece (Syndicate Guerrilla, AND stacking onto
+///   Government's existing Troop holder),
+/// - returning to Cash Available (`2 → 3`),
+/// - same-build reopen while removal mode is open and after commit,
+/// - reports and faction briefs accounting for every marker.
+#[test]
+fn shaded_fangio_rally_voluntary_removal_moves_havana_cash_holder_and_reopens() {
+    use cuba_libre_unfolded::HeldCash;
+    use cuba_libre_unfolded::faction_seats::Brief;
+
+    let dir = tempfile::tempdir().unwrap();
+    let setup = |path: &Path| {
+        let mut session = accepted_card_21_opening(path);
+        for action in [
+            "event:shaded",
+            "fangio:shaded:open:las-villas",
+            "fangio:shaded:cash:havana:directorio:underground",
+            "fangio:shaded:commit",
+            "directorio:rally",
+            "remove",
+        ] {
+            act(&mut session, action);
+        }
+        session
+    };
+
+    // Branch A: Transfer to Syndicate's Underground Guerrilla in Havana (different faction).
+    let syn_path = dir.path().join("to-syndicate.json");
+    let syn = setup(&syn_path);
+    let pending_obs = syn.observe();
+    let pending_bytes = std::fs::read(&syn_path).unwrap();
+    drop(syn);
+    let mut syn = Session::open(&syn_path, None).unwrap();
+    assert_eq!(syn.observe(), pending_obs);
+    assert_eq!(std::fs::read(&syn_path).unwrap(), pending_bytes);
+
+    let to_syn = "remove:havana:underground:1:holder:1:cash:syndicate:underground";
+    let syn_choice = pending_obs
+        .choices
+        .iter()
+        .find(|c| c.action() == to_syn)
+        .unwrap();
+    assert!(syn_choice.supported);
+    let syn_preview = syn_choice.preview.as_ref().unwrap();
+    assert!(
+        syn_preview
+            .on_commit
+            .iter()
+            .any(|i| i.text == "Havana: 1 Cash goes under Syndicate's Guerrilla, Syndicate owns it"),
+        "{:?}",
+        syn_preview.on_commit
+    );
+    assert!(
+        syn_preview
+            .notes
+            .iter()
+            .any(|n| n.contains("No Directorio Guerrilla stays in Havana")),
+        "{:?}",
+        syn_preview.notes
+    );
+    act(&mut syn, to_syn);
+    act(&mut syn, "done-removal");
+    let after_syn = syn.observe();
+    assert!(after_syn.effected);
+    assert!(
+        after_syn
+            .choices
+            .iter()
+            .all(|c| c.action() != "back-to-choice")
+    );
+    assert_eq!(after_syn.cash_available, 2);
+    assert_eq!(
+        count_piece(
+            &after_syn,
+            "havana",
+            Directorio,
+            Kind::Guerrilla,
+            Some(State::Underground)
+        ),
+        0
+    );
+    assert_eq!(available_count(&after_syn, Directorio, Kind::Guerrilla), 11);
+    let held_syn: Vec<_> = HeldCash::on(&after_syn.spaces)
+        .into_iter()
+        .map(|h| (h.space, h.owner, h.kind, h.holder, h.cash))
+        .collect();
+    assert_eq!(
+        held_syn,
+        [
+            ("havana".into(), Government, Kind::Troops, 1, 1),
+            ("havana".into(), Syndicate, Kind::Guerrilla, 1, 1),
+        ]
+    );
+    // Reports and every faction brief account for both markers.
+    let reports = syn.reports();
+    let rally_report = reports.last().unwrap();
+    assert_eq!(rally_report.action, Action::PaidRally);
+    assert!(
+        rally_report.articles.iter().any(|a| {
+            a.lines.iter().any(|l| {
+                l == "Havana: the 1 Cash returned with Directorio's Guerrilla goes under Syndicate's Guerrilla, Syndicate owns it."
+            })
+        }),
+        "{:?}",
+        rally_report.articles
+    );
+    for faction in Faction::ALL {
+        let brief = serde_json::to_value(Brief::of(&after_syn, faction)).unwrap();
+        assert_eq!(brief["cash"]["available"], 2);
+        assert_eq!(brief["cash"]["held"].as_array().unwrap().len(), 2);
+        let view = serde_json::to_value(View::of(
+            &after_syn,
+            syn.reports(),
+            syn.proclamations(),
+            faction,
+            [Player::Human; 4],
+        ))
+        .unwrap();
+        assert_eq!(view["state"]["cash_available"], 2);
+        assert_eq!(view["state"]["cash"].as_array().unwrap().len(), 2);
+    }
+    // Same-build reopen preserves committed Cash custody and reports.
+    drop(syn);
+    let reopened_syn = Session::open(&syn_path, None).unwrap();
+    assert_eq!(reopened_syn.observe(), after_syn);
+    assert_eq!(reopened_syn.reports(), reports);
+
+    // Branch B: Stack onto Government's existing Troop holder (`government:troops:1` -> 2 Cash).
+    let stack_path = dir.path().join("stack-on-gov-troop.json");
+    let mut stack = setup(&stack_path);
+    act(
+        &mut stack,
+        "remove:havana:underground:1:holder:1:cash:government:troops:1",
+    );
+    act(&mut stack, "done-removal");
+    let after_stack = stack.observe();
+    let held_stack: Vec<_> = HeldCash::on(&after_stack.spaces)
+        .into_iter()
+        .map(|h| (h.space, h.owner, h.kind, h.holder, h.cash))
+        .collect();
+    assert_eq!(
+        held_stack,
+        [("havana".into(), Government, Kind::Troops, 1, 2)]
+    );
+    assert_eq!(after_stack.cash_available, 2);
+
+    // Branch C: Return to Cash Available (`2 -> 3`).
+    let avail_path = dir.path().join("to-available.json");
+    let mut avail = setup(&avail_path);
+    act(
+        &mut avail,
+        "remove:havana:underground:1:holder:1:cash:available",
+    );
+    act(&mut avail, "done-removal");
+    let after_avail = avail.observe();
+    assert_eq!(after_avail.cash_available, 3);
+    let held_avail: Vec<_> = HeldCash::on(&after_avail.spaces)
+        .into_iter()
+        .map(|h| (h.space, h.owner, h.kind, h.holder, h.cash))
+        .collect();
+    assert_eq!(
+        held_avail,
+        [("havana".into(), Government, Kind::Troops, 1, 1)]
+    );
+    let avail_reports = avail.reports();
+    assert!(
+        avail_reports.last().unwrap().articles.iter().any(|a| {
+            a.lines.iter().any(|l| {
+                l == "Havana: the 1 Cash returned with Directorio's Guerrilla goes back to Available."
+            }) && a.lines.iter().any(|l| l == "Cash Available 2 → 3.")
+        }),
+        "{:?}",
+        avail_reports.last().unwrap().articles
+    );
+    drop(avail);
+    let reopened_avail = Session::open(&avail_path, None).unwrap();
+    assert_eq!(reopened_avail.observe(), after_avail);
+}
+
+/// #435 played route 2: Full played Base exchange with a Directorio Cash holder in Havana!
+/// Card 20 The Twelve returns 2 Syndicate Guerrillas (`syndicate-underground-2`), leaving
+/// 2 Underground Directorio Guerrillas in Havana; Syndicate's Profit places 1 Cash on
+/// Directorio's Havana Guerrilla; card 21 unshaded Fangio shifts Havana to Passive Support.
+/// Exercises opening the pending Base exchange, same-build reopen mid-destination and
+/// ready-to-commit, Rechoose, Cancel, atomic Commit (payment + both returns + Base + Cash),
+/// reports, faction briefs, and same-build reopen after Commit.
+#[test]
+fn played_havana_base_exchange_with_cash_holder_commits_atomically_and_reopens() {
+    use cuba_libre_unfolded::faction_seats::Brief;
+    use cuba_libre_unfolded::{CashDestination, HeldCash};
+
+    let dir = tempfile::tempdir().unwrap();
+    let setup = |path: &Path| {
+        let mut session = havana_tie(path);
+        for action in [
+            "event:shaded",
+            "the-twelve:remove:havana:syndicate-underground-2",
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:directorio:underground",
+            "profit:commit",
+            "end-construct",
+            "advance-card",
+            "event:unshaded",
+            "fangio:shift:havana",
+            "directorio:rally",
+        ] {
+            act(&mut session, action);
+        }
+        session
+    };
+
+    // Branch 1: Open pending Base exchange, reopen awaiting destination, pick Police,
+    // reopen ready to commit, rechoose to Available, commit atomically, verify reports/briefs/reopen!
+    let path = dir.path().join("havana-exchange.json");
+    let mut session = setup(&path);
+    let open = session.observe();
+    assert_eq!(open.cash_available, 3);
+    assert_eq!(
+        count_piece(
+            &open,
+            "havana",
+            Directorio,
+            Kind::Guerrilla,
+            Some(State::Underground)
+        ),
+        2
+    );
+    // Only 1 non-holder Underground Guerrilla exists -> plain `base:2` is NOT offered;
+    // `base:2:holders:underground:1` IS offered.
+    assert!(
+        !open
+            .choices
+            .iter()
+            .any(|c| c.action() == "paid-rally:havana:base:2")
+    );
+    assert!(
+        open.choices
+            .iter()
+            .any(|c| c.action() == "paid-rally:havana:base:2:holders:underground:1" && c.supported)
+    );
+
+    act(
+        &mut session,
+        "paid-rally:havana:base:2:holders:underground:1",
+    );
+    let awaiting_dest = session.observe();
+    assert_eq!(awaiting_dest.resources[Directorio.index()], 4);
+    assert_eq!(
+        awaiting_dest
+            .paid_rally
+            .as_ref()
+            .unwrap()
+            .pending_exchange
+            .as_ref()
+            .unwrap()
+            .space,
+        "havana"
+    );
+    // Reopen while awaiting Cash destination preserves exact pending exchange.
+    drop(session);
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), awaiting_dest);
+
+    // Choose Government Police as recipient, then reopen ready-to-commit!
+    act(&mut session, "paid-rally:exchange:cash:1:government:police");
+    let ready = session.observe();
+    let commit = ready
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:exchange:commit")
+        .unwrap();
+    assert!(commit.supported);
+    let preview = commit.preview.as_ref().unwrap();
+    assert!(
+        preview
+            .on_commit
+            .iter()
+            .any(|i| i.text == "Havana: 1 Cash goes under Government's Police, Government owns it"),
+        "{:?}",
+        preview.on_commit
+    );
+    drop(session);
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), ready);
+
+    // Rechoose to Cash Available -> commits atomically -> `cash_available` 3 -> 4, so Finish is also open!
+    act(&mut session, "paid-rally:exchange:rechoose");
+    act(&mut session, "paid-rally:exchange:cash:1:available");
+    let ready_avail = session.observe();
+    let commit_avail = ready_avail
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:exchange:commit")
+        .unwrap();
+    assert!(
+        commit_avail
+            .on_commit()
+            .iter()
+            .any(|i| i.text == "Havana: 1 Cash goes back to Available")
+    );
+    assert!(
+        commit_avail
+            .on_commit()
+            .iter()
+            .any(|i| i.text == "Cash Available 3 → 4")
+    );
+
+    act(&mut session, "paid-rally:exchange:commit");
+    let committed = session.observe();
+    assert_eq!(committed.resources[Directorio.index()], 3);
+    assert_eq!(
+        count_piece(&committed, "havana", Directorio, Kind::Guerrilla, None),
+        0
+    );
+    assert_eq!(
+        count_piece(&committed, "havana", Directorio, Kind::Base, None),
+        1
+    );
+    assert_eq!(available_count(&committed, Directorio, Kind::Guerrilla), 11);
+    assert_eq!(available_count(&committed, Directorio, Kind::Base), 2);
+    assert_eq!(committed.cash_available, 4);
+    assert!(HeldCash::on(&committed.spaces).is_empty());
+    let step = &committed.paid_rally.as_ref().unwrap().resolutions[0];
+    assert_eq!(step.cash_moves.len(), 1);
+    assert_eq!(step.cash_moves[0].destination, CashDestination::Available);
+
+    // Report and faction briefs account for the returned Cash marker.
+    let reports = session.reports();
+    let rally_report = reports.last().unwrap();
+    assert_eq!(rally_report.action, Action::PaidRally);
+    assert!(
+        rally_report.articles.iter().any(|a| {
+            a.title == "Directorio Rallies in Havana"
+                && a.lines.iter().any(|l| {
+                    l == "Havana: the 1 Cash returned with Directorio's Guerrilla goes back to Available."
+                })
+                && a.lines.iter().any(|l| l == "Cash Available 3 → 4.")
+        }),
+        "{:?}",
+        rally_report.articles
+    );
+    for faction in Faction::ALL {
+        let brief = serde_json::to_value(Brief::of(&committed, faction)).unwrap();
+        assert_eq!(brief["cash"]["available"], 4);
+        assert!(brief["cash"]["held"].as_array().unwrap().is_empty());
+    }
+    // Same-build reopen after Commit reproduces exact position and reports.
+    drop(session);
+    let mut reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.observe(), committed);
+    assert_eq!(reopened.reports(), reports);
+    // Zero Cash remains on the map -> Finish Rally settles card 21 directly!
+    act(&mut reopened, "paid-rally:finish");
+    assert_eq!(
+        reopened.observe().eligibility.eligible,
+        [false, true, false, true]
+    );
+
+    // Branch 2: Cancel leaves Resources, pieces, Base, Cash, and `back-to-choice` intact!
+    let cancel_path = dir.path().join("havana-cancel.json");
+    let mut cancelled = setup(&cancel_path);
+    let before_open = cancelled.observe();
+    act(
+        &mut cancelled,
+        "paid-rally:havana:base:2:holders:underground:1",
+    );
+    act(
+        &mut cancelled,
+        "paid-rally:exchange:cash:1:government:troops",
+    );
+    act(&mut cancelled, "paid-rally:exchange:cancel");
+    let after_cancel = cancelled.observe();
+    assert_eq!(after_cancel.resources, before_open.resources);
+    assert_eq!(after_cancel.spaces, before_open.spaces);
+    assert_eq!(after_cancel.available, before_open.available);
+    assert_eq!(after_cancel.cash_available, before_open.cash_available);
+    assert!(
+        after_cancel
+            .choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.supported)
+    );
+}
+
+/// #435 EVID-9 recheck: standalone voluntary Cash transfer (`cash-transfer`) stays
+/// inspection-only (`supported: false`, citing R 4.5.2, R 1.5.1, and local policy
+/// `“Voluntary Cash transfers”`) across all new card 21 Rally occurrences (open Rally
+/// on unshaded & shaded Fangio, removal mode, after Cash custody transfers to another
+/// faction or Cash Available, pending Base exchange awaiting destination & ready to
+/// commit) and representative challenge positions (no-Cash two-Casino route where none
+/// is offered). Visible to BOTH the deciding seat (Directorio) and every Cash-owning
+/// faction seat; refusal leaves revision, save, and all Cash in place.
+#[test]
+fn evid9_voluntary_cash_transfer_recheck_across_card_21_rally_occurrences() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let assert_evid9_at = |session: &mut Session,
+                           save_path: &Path,
+                           expected_owners: &[Faction],
+                           label: &str| {
+        let obs = session.observe();
+        let any_cash = !expected_owners.is_empty();
+        let offered = obs.choices.iter().find(|c| c.action() == "cash-transfer");
+        if !any_cash {
+            assert!(
+                offered.is_none(),
+                "{label}: no Cash held -> no cash-transfer"
+            );
+            for faction in Faction::ALL {
+                let view = View::of(
+                    &obs,
+                    session.reports(),
+                    session.proclamations(),
+                    faction,
+                    [Player::Human; 4],
+                );
+                assert!(
+                    !view
+                        .choices
+                        .iter()
+                        .any(|c| c.id.ends_with(":cash-transfer")),
+                    "{label}: {faction:?} must not see cash-transfer when no Cash is held"
+                );
+            }
+            return;
+        }
+        let ct = offered.unwrap_or_else(|| panic!("{label}: cash-transfer must be offered"));
+        assert!(
+            !ct.supported,
+            "{label}: cash-transfer must stay inspection-only"
+        );
+        for cited in ["R 4.5.2", "R 1.5.1", "“Voluntary Cash transfers”"] {
+            assert!(
+                ct.explanation.contains(cited),
+                "{label}: missing {cited} in {}",
+                ct.explanation
+            );
+        }
+        for faction in Faction::ALL {
+            let view = View::of(
+                &obs,
+                session.reports(),
+                session.proclamations(),
+                faction,
+                [Player::Human; 4],
+            );
+            let should_see = faction == obs.owner || expected_owners.contains(&faction);
+            let seen = view
+                .choices
+                .iter()
+                .find(|c| c.id.ends_with(":cash-transfer"));
+            assert_eq!(
+                seen.is_some(),
+                should_see,
+                "{label}: {faction:?} visibility mismatch (owner={:?}, holders={expected_owners:?})",
+                obs.owner
+            );
+            if let Some(offer) = seen {
+                assert!(
+                    !offer.supported,
+                    "{label}: {faction:?} offer must be unsupported"
+                );
+            }
+        }
+        // Submitting `cash-transfer` as Directorio or any Cash owner is refused without mutation.
+        let before_bytes = std::fs::read(save_path).unwrap();
+        let before_spaces = obs.spaces.clone();
+        for submitter in Faction::ALL {
+            assert!(
+                session.submit(submitter, obs.revision, &ct.id).is_err(),
+                "{label}: {submitter:?} submission must be refused"
+            );
+        }
+        assert_eq!(
+            session.observe().revision,
+            obs.revision,
+            "{label}: revision mutated"
+        );
+        assert_eq!(
+            session.observe().spaces,
+            before_spaces,
+            "{label}: Cash/spaces mutated"
+        );
+        assert_eq!(
+            std::fs::read(save_path).unwrap(),
+            before_bytes,
+            "{label}: save mutated"
+        );
+    };
+
+    // 1. Accepted unshaded Fangio -> open paid Rally (Government owns Cash; Directorio decides).
+    let unshaded_path = dir.path().join("evid9-unshaded.json");
+    let mut unshaded = accepted_card_21_opening(&unshaded_path);
+    for action in ["event:unshaded", "fangio:shift:havana", "directorio:rally"] {
+        act(&mut unshaded, action);
+    }
+    assert_evid9_at(
+        &mut unshaded,
+        &unshaded_path,
+        &[Government],
+        "unshaded open Rally",
+    );
+
+    // 2. Accepted shaded Fangio -> open paid Rally, removal mode, after transferring to Syndicate,
+    //    and pending R 2.3.6 Launder after paying a space.
+    let shaded_path = dir.path().join("evid9-shaded.json");
+    let mut shaded = accepted_card_21_opening(&shaded_path);
+    for action in [
+        "event:shaded",
+        "fangio:shaded:open:las-villas",
+        "fangio:shaded:cash:havana:directorio:underground",
+        "fangio:shaded:commit",
+        "directorio:rally",
+    ] {
+        act(&mut shaded, action);
+    }
+    assert_evid9_at(
+        &mut shaded,
+        &shaded_path,
+        &[Government, Directorio],
+        "shaded open Rally",
+    );
+    act(&mut shaded, "remove");
+    assert_evid9_at(
+        &mut shaded,
+        &shaded_path,
+        &[Government, Directorio],
+        "shaded Rally removal mode",
+    );
+    act(
+        &mut shaded,
+        "remove:havana:underground:1:holder:1:cash:syndicate:underground",
+    );
+    act(&mut shaded, "done-removal");
+    // Now Government and Syndicate own Cash; Directorio still decides and sees `cash-transfer`!
+    assert_evid9_at(
+        &mut shaded,
+        &shaded_path,
+        &[Government, Syndicate],
+        "shaded Rally after Cash moves to Syndicate",
+    );
+    act(&mut shaded, "paid-rally:camaguey-province:place:2");
+    act(&mut shaded, "paid-rally:finish");
+    assert!(
+        shaded
+            .observe()
+            .paid_rally
+            .as_ref()
+            .is_some_and(|r| r.launder_pending)
+    );
+    assert_evid9_at(
+        &mut shaded,
+        &shaded_path,
+        &[Government, Syndicate],
+        "pending R 2.3.6 Launder after Rally Cash transfer",
+    );
+
+    // 3. Played Base exchange with Cash holder: awaiting Cash destination and ready to commit.
+    let exch_path = dir.path().join("evid9-exchange.json");
+    let mut exch = havana_tie(&exch_path);
+    for action in [
+        "event:shaded",
+        "the-twelve:remove:havana:syndicate-underground-2",
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:directorio:underground",
+        "profit:commit",
+        "end-construct",
+        "advance-card",
+        "event:unshaded",
+        "fangio:shift:havana",
+        "directorio:rally",
+        "paid-rally:havana:base:2:holders:underground:1",
+    ] {
+        act(&mut exch, action);
+    }
+    assert_evid9_at(
+        &mut exch,
+        &exch_path,
+        &[Directorio],
+        "pending Base exchange awaiting Cash destination",
+    );
+    act(&mut exch, "paid-rally:exchange:cash:1:government:police");
+    assert_evid9_at(
+        &mut exch,
+        &exch_path,
+        &[Directorio],
+        "pending Base exchange ready to commit",
+    );
+    act(&mut exch, "paid-rally:exchange:commit");
+    assert_evid9_at(
+        &mut exch,
+        &exch_path,
+        &[Government],
+        "after Base exchange transferred Cash to Government Police",
+    );
+
+    // 4. Challenge position: no-Cash two-Casino shaded route (`cash_available == 4`) -> none offered.
+    let nocash_path = dir.path().join("evid9-nocash.json");
+    let mut nocash = two_casino_no_cash_shaded_handoff(&nocash_path);
+    act(&mut nocash, "directorio:rally");
+    assert_evid9_at(&mut nocash, &nocash_path, &[], "two-Casino no-Cash Rally");
 }
 
 /// #436: Full R 2.3.6 Launder lifecycle on card 21 played routes:

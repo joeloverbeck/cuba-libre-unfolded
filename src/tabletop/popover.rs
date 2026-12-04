@@ -391,6 +391,10 @@ pub(super) struct Card {
     pub stepper: Option<Stepper>,
     /// A piece popover's Cancel button.
     pub cancel: bool,
+    /// Optional checked choice submitted by Cancel (used by a pending Base exchange's
+    /// Cash destination popover so Cancel clears the pending exchange).
+    #[serde(skip)]
+    pub cancel_submit: Option<(Faction, String)>,
     pub footer: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     rally: Option<paid_rally::Procedures>,
@@ -414,6 +418,10 @@ impl Card {
         };
         for row in &mut self.rows {
             row.button = None;
+        }
+        self.cancel_submit = None;
+        if let Some(rally) = &mut self.rally {
+            rally.hide_commit_controls();
         }
         if self.footer == FOOTER {
             self.footer = format!(
@@ -869,6 +877,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         rows,
         stepper: None,
         cancel: false,
+        cancel_submit: None,
         footer: if profit {
             PROFIT_FOOTER.into()
         } else if fangio_shaded {
@@ -916,6 +925,13 @@ pub(super) fn focusable(
             "popover:commit".into(),
             Action::Submit(row.owner, card.revision, choice.clone()),
         ));
+    }
+    if card.kind == CardKind::HolderReturn && card.cancel {
+        let action = match &card.cancel_submit {
+            Some((owner, choice)) => Action::Submit(*owner, card.revision, choice.clone()),
+            None => Action::Dismiss,
+        };
+        stops.push(("popover:cancel".into(), action));
     }
     stops
 }
@@ -1149,6 +1165,7 @@ pub(super) fn piece_content(
             }],
             stepper: None,
             cancel: false,
+            cancel_submit: None,
             footer: PROTECTED_FOOTER.into(),
         });
     }
@@ -1226,6 +1243,7 @@ pub(super) fn piece_content(
             count: target.count,
         }),
         cancel: true,
+        cancel_submit: None,
         footer: PIECE_FOOTER.into(),
     })
 }
@@ -2376,7 +2394,11 @@ fn piece_body(
                     ChildOf(body),
                 ))
                 .id();
-            cancel(commands, ink, actions, s);
+            let action = match &card.cancel_submit {
+                Some((owner, choice)) => Action::Submit(*owner, card.revision, choice.clone()),
+                None => Action::Dismiss,
+            };
+            cancel(commands, ink, actions, action, s);
         }
         return;
     }
@@ -2432,12 +2454,12 @@ fn piece_body(
         s,
     );
     if card.cancel {
-        cancel(commands, ink, actions, s);
+        cancel(commands, ink, actions, Action::Dismiss, s);
     }
 }
 
-/// The piece popover's Cancel: it closes the popover and decides nothing.
-fn cancel(commands: &mut Commands, ink: &Ink, actions: Entity, s: f32) {
+/// The piece or pending-exchange popover's Cancel button.
+fn cancel(commands: &mut Commands, ink: &Ink, actions: Entity, action: Action, s: f32) {
     let regular = ink.art.font.clone();
     let cancel = commands
         .spawn((
@@ -2449,7 +2471,7 @@ fn cancel(commands: &mut Commands, ink: &Ink, actions: Entity, s: f32) {
             Control {
                 name: "popover:cancel".into(),
                 choice: false,
-                action: Action::Dismiss,
+                action,
             },
             ChildOf(actions),
         ))
@@ -2546,19 +2568,29 @@ pub(super) fn draw(
         popover.piece = None;
     }
     let offered = |space: &str| targeting.state(space).is_some_and(SpaceState::choosable);
-    if popover
-        .pinned
+    let pending_exchange_space = view
+        .paid_rally
         .as_ref()
-        .is_some_and(|(space, revision)| *revision != view.revision || !offered(space))
+        .and_then(|r| r.pending_exchange.as_ref())
+        .map(|p| p.space.as_str());
+    if let Some((space, revision)) = popover.pinned.as_ref()
+        && (*revision != view.revision || !offered(space))
     {
-        popover.pinned = None;
-        popover.selected = None;
+        if ui.plays(Faction::Directorio)
+            && pending_exchange_space == Some(space.as_str())
+            && *revision + 1 == view.revision
+            && offered(space)
+        {
+            let kept = space.clone();
+            popover.pinned = Some((kept, view.revision));
+            popover.selected = None;
+        } else {
+            popover.pinned = None;
+            popover.selected = None;
+        }
     }
-    let s = if view.paid_rally.is_some() || twelve_open(view) {
-        (window.width() / 1920.).min(window.height() / 1080.)
-    } else {
-        reference_pixel(&window)
-    };
+    let designed_scale = (window.width() / 1920.).min(window.height() / 1080.);
+    let ref_scale = reference_pixel(&window);
     let pinned = popover.pinned.as_ref().map(|(space, _)| space.clone());
     // A space's popover opens on a click only; hover keeps the status tag.
     let space = pinned.clone();
@@ -2586,18 +2618,19 @@ pub(super) fn draw(
                 .then_some(popover.selected.as_deref())
                 .flatten();
             piece_content(view, targeting.piece(&key)?, quantity, selected)
-                .map(|card| (card.read_by(&ui), kept.is_some(), s))
+                .map(|card| (card.read_by(&ui), kept.is_some(), ref_scale))
         })
     } else {
         // The room `place` keeps the card in: the clear area less its two margins.
-        let room =
-            main_view.clear(&window).height() - 2. * frame::MARGIN * reference_pixel(&window);
+        let room = main_view.clear(&window).height() - 2. * frame::MARGIN * ref_scale;
         space.and_then(|space| {
             content(view, &space, popover.selected.as_deref()).map(|card| {
                 let s = if card.twelve.is_some() {
-                    the_twelve::fit(&card, s, room)
+                    the_twelve::fit(&card, designed_scale, room)
+                } else if card.rally.is_some() {
+                    designed_scale
                 } else {
-                    s
+                    ref_scale
                 };
                 (card.read_by(&ui), pinned.is_some(), s)
             })

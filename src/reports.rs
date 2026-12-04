@@ -509,6 +509,9 @@ enum Item {
         space: String,
         action: RallyAction,
         payment: Option<Balance>,
+        cash_moves: Vec<crate::ReturnedCash>,
+        carried_cash: u8,
+        cash_available: (u8, u8),
     },
     NoRally(Faction),
 }
@@ -859,6 +862,9 @@ fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
                 space: after.space(&step.space).name.clone(),
                 action: step.action,
                 payment: Some(balance(before, after, faction)),
+                cash_moves: step.cash_moves.clone(),
+                carried_cash: step.carried_cash,
+                cash_available: (before.cash_available, after.cash_available),
             });
         }
         return;
@@ -880,6 +886,9 @@ fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
             space: after.space(&step.space).name.clone(),
             action: step.action,
             payment: None,
+            cash_moves: step.cash_moves.clone(),
+            carried_cash: step.carried_cash,
+            cash_available: (before.cash_available, after.cash_available),
         });
     }
     if after.event_ended() && !before.event_ended() && rally.resolutions.is_empty() {

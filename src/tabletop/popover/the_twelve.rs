@@ -371,6 +371,7 @@ pub(super) fn content(
         }],
         stepper: None,
         cancel: true,
+        cancel_submit: None,
         footer: String::new(),
         rally: None,
         twelve: Some(Quantities {
