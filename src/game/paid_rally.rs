@@ -189,10 +189,14 @@ fn state_rank(state: State) -> u8 {
     }
 }
 
+pub(crate) type ExchangeOpen<'a> = (&'a str, u8, Vec<(State, u8)>);
+type ValidatedCashMove = (usize, u8, CashDestination);
+type HolderSpec = (State, u8, u8);
+
 /// Parses `paid-rally:<space>:base:<n>:holders:<spec>` where `<spec>` lists 1 or 2
 /// `<underground|active>:<k>` holders in canonical order (Underground before Active,
 /// ascending 1-based ordinal).
-pub(crate) fn exchange_open(action: &str) -> Option<(&str, u8, Vec<(State, u8)>)> {
+pub(crate) fn exchange_open(action: &str) -> Option<ExchangeOpen<'_>> {
     let (prefix, spec) = action.split_once(HOLDERS)?;
     let (space, rally_action) = payment(prefix)?;
     let RallyAction::ReplaceWithBase {
@@ -287,7 +291,7 @@ fn holder_phrase(state: State, k: u8, cash: u8) -> String {
         State::Active => "Active",
         _ => "",
     };
-    let which = if k == 1 {
+    if k == 1 {
         format!("the {face} Guerrilla holding {}", cash_words(cash))
     } else {
         format!(
@@ -295,8 +299,7 @@ fn holder_phrase(state: State, k: u8, cash: u8) -> String {
             ordinal(k),
             cash_words(cash)
         )
-    };
-    which
+    }
 }
 
 fn holders_slug(holders: &[(State, u8)]) -> String {
@@ -464,7 +467,7 @@ impl Game {
         &self,
         rally: &PaidRally,
         pending: &PendingExchange,
-    ) -> Result<(Vec<(usize, u8, CashDestination)>, Space), String> {
+    ) -> Result<(Vec<ValidatedCashMove>, Space), String> {
         let resolved = self.resolve_pending_holders(rally, pending)?;
         let space = self.space_named(&pending.space);
         let indices: Vec<usize> = resolved.iter().map(|(i, _)| *i).collect();
@@ -848,7 +851,7 @@ impl Game {
                     }
                 }
                 // 2 holders returned together.
-                let mut pairs: Vec<((State, u8, u8), (State, u8, u8))> = Vec::new();
+                let mut pairs: Vec<(HolderSpec, HolderSpec)> = Vec::new();
                 match (underground, active) {
                     (2, 0) => {
                         for i in 0..u_holders.len() {

@@ -2573,20 +2573,20 @@ pub(super) fn draw(
         .as_ref()
         .and_then(|r| r.pending_exchange.as_ref())
         .map(|p| p.space.as_str());
-    if let Some((space, revision)) = popover.pinned.as_ref() {
-        if *revision != view.revision || !offered(space) {
-            if ui.plays(Faction::Directorio)
-                && pending_exchange_space == Some(space.as_str())
-                && *revision + 1 == view.revision
-                && offered(space)
-            {
-                let kept = space.clone();
-                popover.pinned = Some((kept, view.revision));
-                popover.selected = None;
-            } else {
-                popover.pinned = None;
-                popover.selected = None;
-            }
+    if let Some((space, revision)) = popover.pinned.as_ref()
+        && (*revision != view.revision || !offered(space))
+    {
+        if ui.plays(Faction::Directorio)
+            && pending_exchange_space == Some(space.as_str())
+            && *revision + 1 == view.revision
+            && offered(space)
+        {
+            let kept = space.clone();
+            popover.pinned = Some((kept, view.revision));
+            popover.selected = None;
+        } else {
+            popover.pinned = None;
+            popover.selected = None;
         }
     }
     let designed_scale = (window.width() / 1920.).min(window.height() / 1080.);
