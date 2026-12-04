@@ -143,7 +143,7 @@ elif ((rc > 1)); then
   echo "persisted serde default search failed: git grep exited $rc" >&2
   exit 1
 fi
-echo "persisted serde defaults: none in src/game.rs, src/game/ or src/save.rs"
+echo "persisted serde defaults: none of the single-line #[serde(...default...)] forms in src/game.rs, src/game/ or src/save.rs (multi-line forms checked by persistence.rs)"
 scripts/markdown-lines
 scripts/check-rule-policies
 scripts/check-markdown-links

@@ -72,6 +72,44 @@ function strip_inline_code(line,   out, i, n, k, j, m, found) {
   return out
 }
 
+# Updates CommonMark fence state in `state["in"]`, `state["ch"]`, `state["len"]`.
+# Returns 1 when `line` opens, lies inside, or closes a fenced block.
+function step_fence(line, state,   trimmed, ch, len, info) {
+  trimmed = line
+  sub(/^[[:space:]]+/, "", trimmed)
+  if (!state["in"]) {
+    if (match(trimmed, /^(`{3,}|~{3,})/)) {
+      ch = substr(trimmed, 1, 1)
+      len = RLENGTH
+      info = substr(trimmed, len + 1)
+      # CommonMark: a backtick fence info string cannot contain backticks
+      # (so an inline code line such as ```code``` is not an opening fence).
+      if (ch == "`" && index(info, "`") > 0) return 0
+      state["in"] = 1
+      state["ch"] = ch
+      state["len"] = len
+      return 1
+    }
+    return 0
+  }
+  if (state["ch"] == "`" && match(trimmed, /^`{3,}[[:space:]]*$/)) {
+    sub(/[[:space:]]+$/, "", trimmed)
+    if (length(trimmed) >= state["len"]) {
+      state["in"] = 0
+      state["ch"] = ""
+      state["len"] = 0
+    }
+  } else if (state["ch"] == "~" && match(trimmed, /^~{3,}[[:space:]]*$/)) {
+    sub(/[[:space:]]+$/, "", trimmed)
+    if (length(trimmed) >= state["len"]) {
+      state["in"] = 0
+      state["ch"] = ""
+      state["len"] = 0
+    }
+  }
+  return 1
+}
+
 function heading_slug(text,   s, out, i, c, pre, mid, post) {
   s = text
   sub(/^[[:space:]]+/, "", s)
@@ -85,15 +123,19 @@ function heading_slug(text,   s, out, i, c, pre, mid, post) {
     sub(/\]\(.*$/, "", mid)
     s = pre mid post
   }
-  # Strip backticks and emphasis asterisks (underscores remain in slugs).
+  # Strip backticks, emphasis asterisks and Unicode punctuation stripped by GitHub.
   gsub(/[`*]/, "", s)
+  gsub(/(—|–|·|’|‘|“|”|×|…|§)/, "", s)
+  # Lowercase ASCII and common Spanish/Latin-1 capitals (mawk is byte-oriented).
   s = tolower(s)
+  gsub(/Á/, "á", s); gsub(/É/, "é", s); gsub(/Í/, "í", s)
+  gsub(/Ó/, "ó", s); gsub(/Ú/, "ú", s); gsub(/Ü/, "ü", s); gsub(/Ñ/, "ñ", s)
   out = ""
   for (i = 1; i <= length(s); i++) {
     c = substr(s, i, 1)
     if (c == " ") {
       out = out "-"
-    } else if (c ~ /^[[:alnum:]_-]$/) {
+    } else if (c ~ /^[[:alnum:]_-]$/ || c >= "\200") {
       out = out c
     }
   }
@@ -129,10 +171,9 @@ function display_path(path,   prefix) {
   return path
 }
 
-function load_anchors(path,   line, fenced, fence_char, slug, count, id, rc, rest, tag, seen_slug) {
+function load_anchors(path,   line, fstate, slug, count, rc, seen_slug) {
   if (path in anchors_loaded) return anchors_loaded[path]
-  fenced = 0
-  fence_char = ""
+  fstate["in"] = 0; fstate["ch"] = ""; fstate["len"] = 0
   delete seen_slug
   rc = (getline line < path)
   if (rc < 0) {
@@ -141,16 +182,7 @@ function load_anchors(path,   line, fenced, fence_char, slug, count, id, rc, res
   }
   anchors_loaded[path] = 1
   while (rc > 0) {
-    if (!fenced && match(line, /^[[:space:]]*(```+|~~~+)/)) {
-      fenced = 1
-      fence_char = substr(line, RSTART, RLENGTH)
-      sub(/^[[:space:]]+/, "", fence_char)
-      fence_char = substr(fence_char, 1, 1)
-    } else if (fenced && ((fence_char == "`" && line ~ /^[[:space:]]*```+[[:space:]]*$/) ||
-                          (fence_char == "~" && line ~ /^[[:space:]]*~~~+[[:space:]]*$/))) {
-      fenced = 0
-      fence_char = ""
-    } else if (!fenced) {
+    if (!step_fence(line, fstate)) {
       if (match(line, /^#{1,6}[[:space:]]+/)) {
         slug = heading_slug(substr(line, RSTART + RLENGTH))
         if (slug != "") {
@@ -162,15 +194,6 @@ function load_anchors(path,   line, fenced, fence_char, slug, count, id, rc, res
             seen_slug[slug] = 1
           }
           anchor[path SUBSEP slug] = 1
-        }
-      }
-      rest = line
-      while (match(rest, /<a[[:space:]]+[^>]*\b(id|name)="[^"]+"/)) {
-        tag = substr(rest, RSTART, RLENGTH)
-        rest = substr(rest, RSTART + RLENGTH)
-        if (match(tag, /"[^"]+"/)) {
-          id = substr(tag, RSTART + 1, RLENGTH - 2)
-          anchor[path SUBSEP id] = 1
         }
       }
     }
@@ -223,7 +246,8 @@ function check_target(src, lineno, raw,   target, hash, path_part, frag, resolve
   if (path_part == "") {
     resolved = src
   } else if (substr(path_part, 1, 1) == "/") {
-    resolved = normalize_path(path_part)
+    # Leading `/` resolves against the repository root, as on GitHub.
+    resolved = normalize_path(repo_root path_part)
   } else {
     resolved = normalize_path(dirname_of(src) "/" path_part)
   }
@@ -252,28 +276,12 @@ function check_target(src, lineno, raw,   target, hash, path_part, frag, resolve
 
 FNR == 1 {
   files_checked++
-  fenced = 0
-  fence_char = ""
+  main_fence["in"] = 0; main_fence["ch"] = ""; main_fence["len"] = 0
 }
 {
-  line = $0
-  if (!fenced && match(line, /^[[:space:]]*(```+|~~~+)/)) {
-    fenced = 1
-    fence_char = substr(line, RSTART, RLENGTH)
-    sub(/^[[:space:]]+/, "", fence_char)
-    fence_char = substr(fence_char, 1, 1)
-    next
-  }
-  if (fenced) {
-    if ((fence_char == "`" && line ~ /^[[:space:]]*```+[[:space:]]*$/) ||
-        (fence_char == "~" && line ~ /^[[:space:]]*~~~+[[:space:]]*$/)) {
-      fenced = 0
-      fence_char = ""
-    }
-    next
-  }
+  if (step_fence($0, main_fence)) next
 
-  clean = strip_inline_code(line)
+  clean = strip_inline_code($0)
   rest = clean
   while (match(rest, /\[[^]]*\]\([^)]+\)/)) {
     tok = substr(rest, RSTART, RLENGTH)
