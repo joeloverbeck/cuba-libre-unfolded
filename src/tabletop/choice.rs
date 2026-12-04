@@ -612,6 +612,34 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     line.words.clone()
 }
 
+/// Government's committed Fangio Event (shaded or unshaded) as context notes retained
+/// for Directorio's 2nd Eligible decision and card 21's ended panel (#359 Exception 1).
+pub(super) fn fangio_context_notes(view: &Observation) -> Vec<(String, String)> {
+    if let Some(fangio) = view.fangio_shaded.as_ref().filter(|e| e.committed) {
+        return if fangio.record.is_empty() {
+            vec![(
+                "fangio-record".into(),
+                "Government · Fangio · no Casino space could resolve (R 5.1.3).".into(),
+            )]
+        } else {
+            fangio
+                .record
+                .iter()
+                .enumerate()
+                .map(|(i, line)| {
+                    let name = if i == 0 {
+                        "fangio-record".to_owned()
+                    } else {
+                        format!("fangio-record:{}", i + 1)
+                    };
+                    (name, format!("Government · Fangio · {line}"))
+                })
+                .collect()
+        };
+    }
+    fangio_record(view).unwrap_or_default()
+}
+
 /// The committed shift of Fangio's unshaded Event and its authority-recorded standing
 /// changes, as Directorio's handoff panel states them.
 fn fangio_record(view: &Observation) -> Option<Vec<(String, String)>> {
@@ -1089,21 +1117,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if let Some(fangio) = &view.fangio_shaded {
         if fangio.committed {
             let mut text = PanelText::uninstructed();
-            if fangio.record.is_empty() {
-                text.note(
-                    "fangio-record",
-                    "Government · Fangio · no Casino space could resolve (R 5.1.3).",
-                );
-            } else {
-                text.notes(fangio.record.iter().enumerate().map(|(i, line)| {
-                    let name = if i == 0 {
-                        "fangio-record".to_owned()
-                    } else {
-                        format!("fangio-record:{}", i + 1)
-                    };
-                    (name, format!("Government · Fangio · {line}"))
-                }));
-            }
+            text.notes(fangio_context_notes(view));
             return text;
         }
         if view.removal.is_some() || view.transfer.is_some() {

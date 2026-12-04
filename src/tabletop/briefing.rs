@@ -509,15 +509,17 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 });
             }
             let (mut entries, rules) = option_entries(choice, "OPTION");
-            entries.push(entry(
-                "2ND ELIGIBLE",
-                "Government executed Fangio's shaded Event. Directorio may Pass or execute an Operation, with a Special Activity if desired (R 2.3.3–2.3.4).",
-            ));
+            if option != "directorio:pass" {
+                entries.push(entry(
+                    "2ND ELIGIBLE",
+                    "Government executed Fangio's shaded Event. Directorio may Pass or execute an Operation, with a Special Activity if desired (R 2.3.3–2.3.4).",
+                ));
+            }
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
                 rule: if option == "directorio:pass" {
-                    "Card 21 · R 1.8, 2.3.3"
+                    "Card 21 · R 1.8, 2.3.3, 2.3.7"
                 } else {
                     "Card 21 · R 2.3.4"
                 },
@@ -540,7 +542,8 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 choice.label.clone()
             },
             rule: match option {
-                "government:pass" | "directorio:pass" => "Card 21 · R 1.8, 2.3.3",
+                "government:pass" => "Card 21 · R 1.8, 2.3.3",
+                "directorio:pass" => "Card 21 · R 1.8, 2.3.3, 2.3.7",
                 "directorio:operation" => "Card 21 · R 2.3.4, 4.1",
                 "event:unshaded" | "event:shaded" => "Card 21 · R 2.3.4, 5.2",
                 _ => "Card 21 · R 2.3.4",

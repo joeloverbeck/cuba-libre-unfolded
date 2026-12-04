@@ -228,7 +228,7 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
         next.options,
         ["Pass", "Operation (with or without a Special Activity)"]
     );
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
+    assert_eq!(Stands::of(session.game()), Stands::Open);
 
     // Action report & Edition record Government's Event, City, shift, and standing change.
     let report = session.reports().pop().unwrap();
@@ -295,8 +295,8 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
         [Player::Agent, Player::Human, Player::Agent, Player::Human],
     );
     assert_eq!(dr_view.decision.faction, Some(Directorio));
-    assert_eq!(dr_view.decision.stands, Stands::BuildEnds);
-    assert!(!dr_view.decision.yours);
+    assert_eq!(dr_view.decision.stands, Stands::Open);
+    assert!(dr_view.decision.yours);
     assert!(
         dr_view.decision.note.contains("2nd Eligible"),
         "{}",
@@ -304,16 +304,19 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
     );
     assert!(dr_view.proclamations.can_publish);
     assert_eq!(dr_view.proclamations.published.len(), 1);
-    let dr_actions: Vec<&str> = dr_view
+    let dr_actions: Vec<(&str, bool)> = dr_view
         .choices
         .iter()
-        .map(|c| c.id.split_once(':').unwrap().1)
+        .map(|c| (c.id.split_once(':').unwrap().1, c.supported))
         .collect();
     assert_eq!(
         dr_actions,
-        ["directorio:pass", "directorio:operation", "cash-transfer"]
+        [
+            ("directorio:pass", true),
+            ("directorio:operation", false),
+            ("cash-transfer", false),
+        ]
     );
-    assert!(dr_view.choices.iter().all(|c| !c.supported));
     let dr_json = serde_json::to_value(&dr_view).unwrap();
     assert_eq!(dr_json["state"]["fangio"]["shift"]["space"], "havana");
     assert_eq!(dr_json["state"]["fangio"]["shift"]["from"], 2);
@@ -372,7 +375,7 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
             .submit(
                 Directorio,
                 after.revision,
-                &format!("{}:directorio:pass", after.revision)
+                &format!("{}:directorio:operation", after.revision)
             )
             .is_err()
     );

@@ -333,6 +333,7 @@ mod tests {
                 "fangio:shaded:open:la-habana",
                 "fangio:shaded:cash:havana:directorio:underground",
                 "fangio:shaded:commit",
+                "directorio:pass",
             ],
             &mut out,
         );
@@ -354,6 +355,7 @@ mod tests {
             "remove:havana:troops:1",
             "done-removal",
             "fangio:shift:havana",
+            "directorio:pass",
         ] {
             decide(&mut fangio_unshaded, action);
             out.push((action.to_owned(), fangio_unshaded.clone()));
@@ -679,7 +681,7 @@ mod tests {
             Faction::M26 => e.m26_box,
             Faction::Government => e.government_box,
             Faction::Syndicate => e.syndicate_box,
-            Faction::Directorio => None,
+            Faction::Directorio => e.directorio_box,
         }
     }
 
@@ -818,7 +820,7 @@ mod tests {
                     Faction::M26 => e.m26_box,
                     Faction::Government => e.government_box,
                     Faction::Syndicate => e.syndicate_box,
-                    Faction::Directorio => None,
+                    Faction::Directorio => e.directorio_box,
                 };
                 let by_box = recorded.map(|b| (b == crate::SequenceBox::Pass) == eligible);
                 let by_card = e.next_card.map(|n| n[f.index()].eligible == eligible);

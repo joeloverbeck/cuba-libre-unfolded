@@ -626,7 +626,7 @@ fn recorded(at: &Moment, faction: Faction) -> Option<&'static str> {
         Faction::M26 => at.eligibility.m26_box,
         Faction::Government => at.eligibility.government_box,
         Faction::Syndicate => at.eligibility.syndicate_box,
-        _ => None,
+        Faction::Directorio => at.eligibility.directorio_box,
     }?;
     Some(
         if at.card == 20 && record == crate::SequenceBox::OperationWithSpecialActivity {

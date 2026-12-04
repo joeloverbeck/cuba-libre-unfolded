@@ -387,12 +387,13 @@ fn native_fangio_shaded_edits_commits_and_hands_off_to_directorio() {
     );
     app.capture("fangio-directorio-handoff");
 
-    // Directorio's faction-seat view sees the actual results, Cash ownership, and
-    // inspection-only Pass + Operation with optional Special Activity.
+    // Directorio's faction-seat view sees the actual results, Cash ownership,
+    // executable Pass, and inspection-only Operation with optional Special Activity.
     let (_, dr_seen) = app.ask(&["observe", &directorio]);
     let dr_view = &dr_seen["view"];
-    assert_eq!(dr_view["decision"]["stands"], "build-ends");
+    assert_eq!(dr_view["decision"]["stands"], "open");
     assert_eq!(dr_view["decision"]["faction"], "Directorio");
+    assert_eq!(dr_view["decision"]["yours"], true);
     assert_eq!(dr_view["proclamations"]["can_publish"], true);
     assert_eq!(dr_view["state"]["cash_available"], 2);
     assert_eq!(dr_view["state"]["fangio_shaded"]["committed"], true);
@@ -408,7 +409,7 @@ fn native_fangio_shaded_edits_commits_and_hands_off_to_directorio() {
     // Repeated commit and inspection-only Directorio action are refused without mutation.
     let done_bytes = app.save_bytes();
     app.decide(&government, "fangio:shaded:commit", "refused");
-    app.decide(&directorio, "directorio:pass", "refused");
+    app.decide(&directorio, "directorio:operation", "refused");
     assert_eq!(app.save_bytes(), done_bytes);
 
     // Restart after commit restores the exact Directorio handoff and Directorio's real
@@ -435,4 +436,273 @@ fn native_fangio_shaded_edits_commits_and_hands_off_to_directorio() {
         .unwrap();
     assert_eq!(syn_rival["standing"], committed_obs["standings"][3]);
     app.quit();
+}
+
+/// #433: Pass as Directorio after either Government Fangio Event at 3840×2160.
+///
+/// Exercises:
+/// 1. Human Directorio after unshaded Fangio (Havana shift): pins Pass to preview +1
+///    Resource (4 → 5) and all four card 22 Eligibility adjustments, commits Pass with
+///    no Edition emitted, verifies the ended panel (Pass record, 4 Eligibility items,
+///    retained Fangio context, Raúl preview), occupied PASS box hover tag, readable Raúl
+///    card tag, and same-build reopen.
+/// 2. Agent-held Directorio after shaded Fangio (Las Villas open + Directorio Havana
+///    Cash): verifies held view (`stands: open`, `yours: true`), wrong-seat / inspection-
+///    only refusals, commits Pass through the faction seat, verifies Pass Edition opens
+///    and dismisses to the settled ended panel with shaded Fangio context, verifies
+///    settled `build-ends` view & repeat/stale refusals, and reopens cleanly.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; Directorio Pass settling card 21 from both Fangio Events at 4K"]
+fn native_directorio_passes_on_fangio_and_settles_card_21() {
+    // Route 1: Human Directorio Passes after unshaded Fangio (Havana shift).
+    let mut app = available_forces::unlaunched("fangio-pass-unshaded-", "issue-433");
+    reach_fangio_with_profit_cash(&app.save);
+    {
+        let mut session = Session::open(&app.save, None).unwrap();
+        submit_setup(&mut session, &["event:unshaded", "fangio:shift:havana"]);
+    }
+    app.launch_size("3840x2160");
+    let handoff = app.settle();
+    let handoff_rev = handoff["observation"]["revision"].as_u64().unwrap();
+    assert_eq!(handoff["observation"]["current_card"], 21);
+    assert_eq!(handoff["observation"]["preview_card"], 22);
+    assert_eq!(handoff["observation"]["owner"], "Directorio");
+    assert_eq!(handoff["observation"]["resources"][2], 4);
+
+    // Pin Pass and verify the preview briefing (Resource gain + card 22 Eligibility).
+    app.activate("option:directorio:pass", handoff_rev);
+    let preview = app.table();
+    let pass_text = tag_text(&preview["table"]["briefing"]);
+    for expected in [
+        "Directorio Resources 4 → 5",
+        "Records Pass (R 2.3.3)",
+        "Government · Ineligible for card 22 · executed the Event",
+        "26July · Eligible for card 22 · took no Operation or Event",
+        "Directorio · Eligible for card 22 · Passed",
+        "Syndicate · Eligible for card 22 · took no Operation or Event",
+    ] {
+        assert!(
+            pass_text.contains(expected),
+            "missing `{expected}` in {pass_text}"
+        );
+    }
+    app.capture("fangio-unshaded-pass-preview");
+
+    // Human confirms Pass: no Edition opens, card 21 settles with Raúl still in preview.
+    let settled = app.choose("directorio:pass");
+    let settled_obs = settled["observation"].clone();
+    let settled_rev = settled_obs["revision"].as_u64().unwrap();
+    assert_eq!(settled_rev, handoff_rev + 1);
+    assert!(settled["table"]["newspaper"]["open"].is_null());
+    assert_eq!(settled_obs["current_card"], 21);
+    assert_eq!(settled_obs["preview_card"], 22);
+    assert_eq!(settled_obs["resources"][2], 5);
+    assert_eq!(settled_obs["eligibility"]["directorio_box"], "Pass");
+    assert_eq!(
+        settled_obs["eligibility"]["eligible"],
+        json!([false, true, true, true])
+    );
+    assert_eq!(settled_obs["choices"], json!([]));
+
+    // Ended panel displays Directorio's Pass, 4 Eligibility adjustments, Raúl subtitle,
+    // and Government's earlier unshaded Fangio shift as context.
+    assert_eq!(
+        choice_part(&settled, "execution-heading")["text"],
+        "Directorio · passed"
+    );
+    assert!(
+        choice_part(&settled, "execution-subtitle")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Raúl remains the preview"),
+        "{}",
+        choice_part(&settled, "execution-subtitle")
+    );
+    let done_list = settled["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|list| list["kind"] == "done-result")
+        .expect("DONE list on ended panel");
+    assert_eq!(
+        done_list["items"],
+        json!([
+            "Directorio Resources 4 → 5",
+            "Recorded Pass (R 2.3.3)",
+            "Government · Ineligible for card 22 · executed the Event",
+            "26July · Eligible for card 22 · took no Operation or Event",
+            "Directorio · Eligible for card 22 · Passed",
+            "Syndicate · Eligible for card 22 · took no Operation or Event",
+        ])
+    );
+    assert!(
+        choice_part(&settled, "fangio-record")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Government · Fangio · Havana"),
+        "{}",
+        choice_part(&settled, "fangio-record")
+    );
+
+    // Sequence of Play shows adjusted card 22 Eligibility and occupied PASS box.
+    let track = &settled["table"]["eligibility"]["track"];
+    assert_eq!(track["adjusted"], true);
+    assert_eq!(track["occupied"], "eligibility:pass");
+    assert_eq!(track["occupant"], "Directorio");
+    assert_eq!(track["ineligible"], json!(["Government"]));
+    app.capture("fangio-unshaded-pass-settled");
+
+    // Hovering the occupied PASS box reports Directorio's Pass and card 22 adjustment.
+    app.point("eligibility:pass");
+    let hovered_box = app.table();
+    let tag = &hovered_box["table"]["eligibility"]["tag"];
+    assert_eq!(tag["occupied"], true);
+    assert!(
+        tag["body"]
+            .as_str()
+            .unwrap()
+            .contains("Directorio Passed as 2nd Eligible: +1 Resource (4 → 5)"),
+        "{tag}"
+    );
+    assert_eq!(
+        tag["note"],
+        "Eligibility for card 22 was adjusted after card 21 (R 2.3.7)."
+    );
+
+    // Raúl remains readable in preview.
+    app.activate("card:preview", settled_rev);
+    let preview_card = app.table();
+    let shown_card = &preview_card["table"]["card"]["shown"];
+    assert_eq!(shown_card["pinned"], true, "{shown_card}");
+    assert_eq!(shown_card["card"], "card:preview", "{shown_card}");
+    assert_eq!(shown_card["number"], 22, "{shown_card}");
+    assert_eq!(shown_card["title"], "22 · Raúl", "{shown_card}");
+
+    // Same-build reopen restores the exact settled position once.
+    app.quit();
+    app.launch_size("3840x2160");
+    let reopened = app.settle();
+    assert_eq!(reopened["observation"], settled_obs);
+    assert_eq!(
+        choice_part(&reopened, "execution-heading")["text"],
+        "Directorio · passed"
+    );
+    app.quit();
+
+    // Route 2: Agent-held Directorio Passes after shaded Fangio (Edition emitted).
+    let mut shaded = available_forces::unlaunched("fangio-pass-shaded-", "issue-433");
+    reach_fangio_with_profit_cash(&shaded.save);
+    {
+        let mut session = Session::open(&shaded.save, None).unwrap();
+        submit_setup(
+            &mut session,
+            &[
+                "event:shaded",
+                "fangio:shaded:open:las-villas",
+                "fangio:shaded:cash:havana:directorio:underground",
+                "fangio:shaded:commit",
+            ],
+        );
+    }
+    shaded.launch_size("3840x2160");
+    let shaded_handoff = shaded.settle();
+    let shaded_rev = shaded_handoff["observation"]["revision"].as_u64().unwrap();
+    assert_eq!(shaded_handoff["observation"]["owner"], "Directorio");
+    assert_eq!(shaded_handoff["observation"]["cash_available"], 2);
+
+    let government = shaded.seat_agent(GOVERNMENT, "government");
+    let directorio = shaded.seat_agent(DIRECTORIO, "directorio");
+
+    let (_, dr_before) = shaded.ask(&["observe", &directorio]);
+    assert_eq!(dr_before["view"]["decision"]["stands"], "open");
+    assert_eq!(dr_before["view"]["decision"]["yours"], true);
+
+    // Wrong-seat and inspection-only submissions are refused without mutating the save.
+    let before_bytes = shaded.save_bytes();
+    shaded.decide(&government, "directorio:pass", "refused");
+    shaded.decide(&directorio, "directorio:operation", "refused");
+    shaded.decide(&directorio, "cash-transfer", "refused");
+    assert_eq!(shaded.save_bytes(), before_bytes);
+
+    // Agent Directorio commits Pass: Edition opens for the human player.
+    shaded.decide(&directorio, "directorio:pass", "applied");
+    let edition_frame = shaded.settled_table();
+    let open_edition = &edition_frame["table"]["newspaper"]["open"];
+    assert!(
+        !open_edition.is_null(),
+        "Directorio Pass Edition must open after agent commits: {}",
+        edition_frame["table"]["newspaper"]
+    );
+    let report = &open_edition["report"];
+    assert_eq!(report["card"], 21);
+    assert_eq!(report["faction"], "Directorio");
+    assert_eq!(report["action"], "pass");
+    assert_eq!(report["recorded"], "Pass");
+    assert_eq!(report["summary"], "Directorio receives 1 Resource, 4 → 5.");
+    shaded.capture("fangio-shaded-pass-edition");
+
+    // Dismissing the Edition reveals the settled card 21 panel with shaded Fangio context.
+    let shaded_settled = shaded.key("Escape");
+    assert!(shaded_settled["table"]["newspaper"]["open"].is_null());
+    let shaded_obs = shaded_settled["observation"].clone();
+    assert_eq!(shaded_obs["revision"], shaded_rev + 1);
+    assert_eq!(shaded_obs["resources"][2], 5);
+    assert_eq!(shaded_obs["cash_available"], 2);
+    assert_eq!(shaded_obs["eligibility"]["directorio_box"], "Pass");
+    assert_eq!(
+        shaded_obs["eligibility"]["eligible"],
+        json!([false, true, true, true])
+    );
+    assert_eq!(
+        choice_part(&shaded_settled, "execution-heading")["text"],
+        "Directorio · passed"
+    );
+    assert!(
+        choice_part(&shaded_settled, "fangio-record")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Las Villas"),
+        "{}",
+        choice_part(&shaded_settled, "fangio-record")
+    );
+    assert!(
+        choice_part(&shaded_settled, "fangio-record:2")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Havana"),
+        "{}",
+        choice_part(&shaded_settled, "fangio-record:2")
+    );
+    shaded.capture("fangio-shaded-pass-settled");
+
+    // Settled faction-seat view reports build-ends and refuses stale/repeated commits.
+    let (_, dr_after) = shaded.ask(&["observe", &directorio]);
+    let dr_view = &dr_after["view"];
+    assert_eq!(dr_view["decision"]["stands"], "build-ends");
+    assert_eq!(dr_view["decision"]["yours"], false);
+    assert_eq!(dr_view["state"]["preview_card"]["number"], 22);
+    assert_eq!(dr_view["state"]["preview_card"]["title"], "Raúl");
+    assert_eq!(
+        dr_view["state"]["eligibility"]["eligible"],
+        json!([false, true, true, true])
+    );
+    assert_eq!(dr_view["state"]["eligibility"]["directorio_box"], "Pass");
+    assert_eq!(dr_view["choices"], json!([]));
+    let settled_bytes = shaded.save_bytes();
+    let (code, stale) = shaded.ask(&[
+        "choose",
+        &directorio,
+        &shaded_rev.to_string(),
+        &format!("{shaded_rev}:directorio:pass"),
+    ]);
+    assert_ne!(code, 0, "stale Pass must be refused: {stale}");
+    assert_eq!(stale["status"], "refused", "{stale}");
+    shaded.decide(&directorio, "directorio:pass", "refused");
+    assert_eq!(shaded.save_bytes(), settled_bytes);
+
+    // Same-build reopen restores the settled shaded-Fangio Pass position.
+    shaded.quit();
+    shaded.launch_size("3840x2160");
+    assert_eq!(shaded.settle()["observation"], shaded_obs);
+    shaded.quit();
 }

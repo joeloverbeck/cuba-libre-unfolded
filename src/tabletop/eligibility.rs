@@ -207,6 +207,15 @@ fn recorded(view: &Observation) -> Option<(Faction, Slot)> {
                 .and_then(Slot::of)
                 .map(|slot| (Faction::Syndicate, slot))
         })
+        // Card 21: Government's Event is in the result panel; Directorio's 2nd Eligible
+        // Pass (R 2.3.3) takes the Pass box and stays there once Eligibility is adjusted.
+        .or_else(|| {
+            (view.current_card == 21)
+                .then_some(eligibility.directorio_box)
+                .flatten()
+                .and_then(Slot::of)
+                .map(|slot| (Faction::Directorio, slot))
+        })
 }
 
 pub(super) fn track(view: &Observation) -> Track {
@@ -332,7 +341,9 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
     });
     let body = match (slot, occupied) {
         (Slot::Pass, true)
-            if let Some(faction @ (Faction::Government | Faction::Syndicate)) = occupant =>
+            if let Some(
+                faction @ (Faction::Government | Faction::Syndicate | Faction::Directorio),
+            ) = occupant =>
         {
             let income = view
                 .recorded_resources
@@ -341,7 +352,7 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
                 .map_or_else(String::new, |r| {
                     format!(" +{} ({} → {}),", resources(r.to - r.from), r.from, r.to)
                 });
-            let role = if faction == Faction::Syndicate {
+            let role = if matches!(faction, Faction::Syndicate | Faction::Directorio) {
                 " as 2nd Eligible"
             } else {
                 ""
@@ -402,6 +413,8 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
             "Eligibility for card 20 was adjusted after card 19 (R 2.3.7)."
         } else if view.card_20_complete() {
             "Eligibility for card 21 was adjusted after card 20 (R 2.3.7)."
+        } else if view.card_21_complete() {
+            "Eligibility for card 22 was adjusted after card 21 (R 2.3.7)."
         } else if view.current_card == 21 {
             "Card 21 Eligibility set after card 20 (R 2.3.7)."
         } else if view.current_card == 20 {
@@ -1467,5 +1480,59 @@ mod tests {
         for slot in Slot::ALL {
             assert_eq!(serde_json::to_value(slot).unwrap(), slot.name());
         }
+    }
+
+    #[test]
+    fn card_21_directorio_pass_occupies_pass_box_and_adjusts_for_raul() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+            .iter()
+            .copied()
+            .chain([
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                "syndicate:construct",
+                "construct:las-villas:place",
+                "end-construct",
+                "advance-card",
+                "event:unshaded",
+                "fangio:shift:havana",
+                "directorio:pass",
+            ])
+        {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let shown_track = track(&view);
+        assert!(shown_track.adjusted);
+        assert_eq!(shown_track.occupied, Some(Slot::Pass));
+        assert_eq!(shown_track.occupant, Some(Faction::Directorio));
+        assert_eq!(shown_track.ineligible, [Faction::Government]);
+        let row_states: Vec<(Faction, bool)> = shown_track
+            .rows
+            .iter()
+            .map(|r| (r.faction, r.eligible))
+            .collect();
+        assert_eq!(
+            row_states,
+            [
+                (Faction::M26, true),
+                (Faction::Syndicate, true),
+                (Faction::Government, false),
+                (Faction::Directorio, true),
+            ]
+        );
+        let tag = content(&view, Slot::Pass);
+        assert!(tag.occupied);
+        assert!(
+            tag.body
+                .contains("Directorio Passed as 2nd Eligible: +1 Resource (4 → 5)"),
+            "{}",
+            tag.body
+        );
+        assert_eq!(
+            tag.note,
+            "Eligibility for card 22 was adjusted after card 21 (R 2.3.7)."
+        );
     }
 }

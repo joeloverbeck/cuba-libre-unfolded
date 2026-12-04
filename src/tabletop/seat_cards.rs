@@ -112,7 +112,7 @@ const STRIP_TAKE_BACK: &str = "seat-strip:take-back";
 pub(super) fn deciding(view: &Observation, ui: &Interface) -> Option<(Faction, SeatState)> {
     let state = ui.seats[view.owner.index()];
     (state != SeatState::Human
-        && !view.card_19_complete()
+        && !view.card_complete()
         && !view.choices.iter().any(Choice::turns_the_card))
     .then_some((view.owner, state))
 }

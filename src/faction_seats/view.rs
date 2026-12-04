@@ -292,27 +292,9 @@ impl Decision {
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
                 "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
             ),
-            Stands::BuildEnds
-                if (seen.fangio.as_ref().is_some_and(crate::FangioView::is_resolved)
-                    || seen
-                        .fangio_shaded
-                        .as_ref()
-                        .is_some_and(|event| event.committed))
-                    && seen.owner == faction =>
-            {
-                "You are 2nd Eligible on card 21 after Government's Event (R 2.3.4). Inspect Pass and Operation with optional Special Activity. This build stops at your decision."
+            Stands::BuildEnds if seen.card_21_complete() => {
+                "Card 21 ended: Eligibility is adjusted for card 22 (Raúl). Raúl remains in preview, and this build stops here."
                     .to_owned()
-            }
-            Stands::BuildEnds
-                if seen.fangio.as_ref().is_some_and(crate::FangioView::is_resolved)
-                    || seen
-                        .fangio_shaded
-                        .as_ref()
-                        .is_some_and(|event| event.committed) =>
-            {
-                format!(
-                    "{decider} is 2nd Eligible on card 21 after Government's Event (R 2.3.4). This build stops at that faction's decision."
-                )
             }
             Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
                 "You are 1st Eligible. Inspect the action options. This build stops at your decision."
@@ -340,10 +322,34 @@ impl Decision {
                 "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7): make one of your supported choices."
                     .to_owned()
             }
+            Stands::Open
+                if yours
+                    && seen.current_card == 21
+                    && (seen.fangio.as_ref().is_some_and(crate::FangioView::is_resolved)
+                        || seen
+                            .fangio_shaded
+                            .as_ref()
+                            .is_some_and(|event| event.committed)) =>
+            {
+                "You are 2nd Eligible on card 21 after Government's Event (R 2.3.4): make one of your supported choices."
+                    .to_owned()
+            }
             Stands::Open if yours => "You decide: make one of your supported choices.".to_owned(),
             Stands::Open if choices.iter().any(|choice| choice.supported) => format!(
                 "{decider} decides. Your choices below stay offered meanwhile, and nothing waits for them."
             ),
+            Stands::Open
+                if seen.current_card == 21
+                    && (seen.fangio.as_ref().is_some_and(crate::FangioView::is_resolved)
+                        || seen
+                            .fangio_shaded
+                            .as_ref()
+                            .is_some_and(|event| event.committed)) =>
+            {
+                format!(
+                    "{decider} is 2nd Eligible on card 21 after Government's Event (R 2.3.4) and decides."
+                )
+            }
             Stands::Open
                 if seen.current_card == 21
                     && seen.fangio.is_none()

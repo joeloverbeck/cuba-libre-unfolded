@@ -656,7 +656,7 @@ fn evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21
             seat,
             players,
         );
-        assert_eq!(view.decision.stands, Stands::BuildEnds);
+        assert_eq!(view.decision.stands, Stands::Open);
         let offer = view
             .choices
             .iter()
@@ -707,7 +707,7 @@ fn evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21
             seat,
             players,
         );
-        assert_eq!(view.decision.stands, Stands::BuildEnds);
+        assert_eq!(view.decision.stands, Stands::Open);
         let offer = view
             .choices
             .iter()

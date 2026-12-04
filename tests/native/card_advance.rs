@@ -5847,7 +5847,8 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
     let (_, dr_seen) = app.ask(&["observe", &directorio]);
     let dr_view = &dr_seen["view"];
     assert_eq!(dr_view["decision"]["faction"], "Directorio");
-    assert_eq!(dr_view["decision"]["stands"], "build-ends");
+    assert_eq!(dr_view["decision"]["stands"], "open");
+    assert_eq!(dr_view["decision"]["yours"], true);
     assert_eq!(dr_view["state"]["fangio"]["shift"]["space"], "havana");
     assert_eq!(dr_view["state"]["fangio"]["shift"]["to"], 1);
     assert_eq!(
@@ -5880,7 +5881,7 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
     for (rev, bad) in [
         (open_rev, format!("{open_rev}:fangio:shift:havana")),
         (handoff_rev, format!("{handoff_rev}:fangio:shift:santiago")),
-        (handoff_rev, format!("{handoff_rev}:directorio:pass")),
+        (handoff_rev, format!("{handoff_rev}:directorio:operation")),
     ] {
         let (code, answer) = app.ask(&["choose", &directorio, &rev.to_string(), &bad]);
         assert_ne!(code, 0, "{bad} must be refused: {answer}");
