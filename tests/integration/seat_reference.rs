@@ -307,6 +307,7 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
         "remove",
         "done-removal",
         "fangio:shift:havana",
+        "directorio:pass",
     ] {
         explore::choose(&mut card_21_unshaded, action);
         observe(&card_21_unshaded);
@@ -319,6 +320,7 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
         "remove:havana:troops:1",
         "done-removal",
         "fangio:shaded:commit",
+        "directorio:pass",
     ] {
         explore::choose(&mut card_21, action);
         observe(&card_21);

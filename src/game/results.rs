@@ -204,7 +204,9 @@ impl Game {
             "syndicate:pass" if self.current_card == 20 => {
                 vec![next_card_item(Faction::Syndicate, true, next)]
             }
-            "syndicate:pass" | paid_rally::FINISH | "resolve-shaded" => card_end,
+            "syndicate:pass" | "directorio:pass" | paid_rally::FINISH | "resolve-shaded" => {
+                card_end
+            }
             // The free Rally's last step completes card 17's unshaded Event.
             a if a.starts_with("rally:") => card_end,
             a if fangio::resolves(a) => vec![next_card_item(Faction::Government, false, next)],
@@ -341,6 +343,17 @@ impl Game {
                 "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
                 self.current_card
             )),
+            "directorio:pass" => {
+                if self.resources[Faction::Directorio.index()] == RESOURCE_CAP {
+                    notes.push(format!(
+                        "Directorio is already at the {RESOURCE_CAP}-Resource cap, so its balance stays at {RESOURCE_CAP} (R 1.8)."
+                    ));
+                }
+                notes.push(format!(
+                    "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
+                    self.current_card
+                ));
+            }
             "government:pass" => notes.push(format!(
                 "Pass gains {GOVERNMENT_PASS_INCOME} Resources, up to {RESOURCE_CAP}. Syndicate becomes 1st Eligible (R 1.8, 2.3.3)."
             )),

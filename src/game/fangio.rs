@@ -427,29 +427,30 @@ impl Game {
     }
 
     /// Directorio's 2nd Eligible options on card 21 after Government executes *Fangio*
-    /// (R 2.3.3–2.3.4): Pass and Operation with an optional Special Activity, offered
-    /// for inspection only.
+    /// (R 2.3.3–2.3.4): Pass settles card 21 and adjusts Eligibility for card 22 (*Raúl*),
+    /// while Operation with an optional Special Activity stays offered for inspection only.
     pub(super) fn fangio_directorio_choices(&self) -> Vec<Choice> {
         const INSPECT: &str = "This build offers inspection only.";
         let balance = self.resources[Faction::Directorio.index()];
-        let after_pass = balance.saturating_add(1).min(RESOURCE_CAP);
-        [
-            (
+        let after_pass = Self::directorio_pass_balance(balance);
+        vec![
+            self.offer(
                 "directorio:pass",
                 "Pass",
+                true,
                 format!(
-                    "R 2.3.3: Directorio gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible for card 22."
+                    "Directorio gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. Finish card 21 and adjust Eligibility for card 22 (R 1.8, 2.3.3, 2.3.7)."
                 ),
             ),
-            (
+            self.offer(
                 "directorio:operation",
                 "Operation with optional Special Activity",
-                "R 2.3.4, 4.1: after Government's Event, Directorio is 2nd Eligible and may execute an Operation (Rally, March, Attack or Terror), with an optional Special Activity (Ambush, Assassinate or Subvert).".into(),
+                false,
+                format!(
+                    "R 2.3.4, 4.1: after Government's Event, Directorio is 2nd Eligible and may execute an Operation (Rally, March, Attack or Terror), with an optional Special Activity (Ambush, Assassinate or Subvert). {INSPECT}"
+                ),
             ),
         ]
-        .into_iter()
-        .map(|(id, label, rule)| self.offer(id, label, false, format!("{rule} {INSPECT}")))
-        .collect()
     }
 }
 
@@ -803,14 +804,16 @@ mod tests {
                 text: EventText::Unshaded,
             }
         );
-        let dr_actions: Vec<&str> = after.choices.iter().map(|c| c.action()).collect();
-        assert_eq!(dr_actions, ["directorio:pass", "directorio:operation"]);
-        assert!(
-            after
-                .choices
-                .iter()
-                .all(|c| !c.supported && c.owner == Faction::Directorio)
+        let dr_actions: Vec<(&str, bool)> = after
+            .choices
+            .iter()
+            .map(|c| (c.action(), c.supported))
+            .collect();
+        assert_eq!(
+            dr_actions,
+            [("directorio:pass", true), ("directorio:operation", false)]
         );
+        assert!(after.choices.iter().all(|c| c.owner == Faction::Directorio));
 
         // Repeated and stale submissions after handoff are refused without mutation.
         let handoff_snap = game.clone();
@@ -823,7 +826,91 @@ mod tests {
             .is_err()
         );
         assert!(submit(&mut game, Faction::Government, "fangio:shift:havana").is_err());
-        assert!(submit(&mut game, Faction::Directorio, "directorio:pass").is_err());
+        assert!(submit(&mut game, Faction::Directorio, "directorio:operation").is_err());
         assert_eq!(game, handoff_snap);
+    }
+
+    /// Rule fixture (labelled separately from played routes): the accepted Fangio routes
+    /// leave Directorio with 4 Resources, so the 49-Resource cap (R 1.8) is prepared here
+    /// after both unshaded and shaded Fangio Events. Passing at 49 keeps the balance at 49,
+    /// records Pass once, adjusts card 22 Eligibility once, and refuses repeat commits.
+    #[test]
+    fn directorio_pass_at_49_resource_cap_records_without_exceeding_49_from_both_events() {
+        for shaded in [false, true] {
+            let mut game = card_21_opening();
+            if shaded {
+                submit(&mut game, Faction::Government, "event:shaded").unwrap();
+                submit(
+                    &mut game,
+                    Faction::Government,
+                    "fangio:shaded:open:las-villas",
+                )
+                .unwrap();
+                submit(
+                    &mut game,
+                    Faction::Government,
+                    "fangio:shaded:cash:havana:directorio:underground",
+                )
+                .unwrap();
+                submit(&mut game, Faction::Government, "fangio:shaded:commit").unwrap();
+            } else {
+                submit(&mut game, Faction::Government, "event:unshaded").unwrap();
+                submit(&mut game, Faction::Government, "fangio:shift:havana").unwrap();
+            }
+
+            // Prepare the 49-Resource cap rule fixture on Directorio.
+            game.resources[Faction::Directorio.index()] = RESOURCE_CAP;
+            let before = game.observe();
+            let mut reports = crate::reports::Reports::new(&before);
+            let pass = choice(&game, "directorio:pass");
+            assert!(pass.supported);
+            assert!(
+                pass.explanation.contains("(49 → 49)"),
+                "{}",
+                pass.explanation
+            );
+            let preview = pass.preview.as_ref().expect("capped Pass has preview");
+            assert!(preview.resources.is_empty(), "{:?}", preview.resources);
+            assert_eq!(preview.records, Some(SequenceBox::Pass));
+            assert!(preview.next_card.is_some());
+            assert!(
+                pass.rule_notes
+                    .iter()
+                    .any(|n| n.contains("49") && n.contains("R 1.8")),
+                "{:?}",
+                pass.rule_notes
+            );
+
+            submit(&mut game, Faction::Directorio, "directorio:pass").unwrap();
+            let after = game.observe();
+            assert_eq!(after.resources[Faction::Directorio.index()], RESOURCE_CAP);
+            assert_eq!(after.passed, [false, false, true, false]);
+            assert_eq!(
+                after.recorded_resources,
+                [ResourceChange {
+                    faction: Faction::Directorio,
+                    from: RESOURCE_CAP,
+                    to: RESOURCE_CAP,
+                }]
+            );
+            assert_eq!(after.eligibility.directorio_box, Some(SequenceBox::Pass));
+            assert_eq!(after.eligibility.eligible, [false, true, true, true]);
+            assert!(after.card_21_complete());
+            assert!(after.choices.is_empty());
+
+            reports.record(&after, None);
+            let report = reports.all().pop().unwrap();
+            assert!(report.complete);
+            assert_eq!(report.recorded, Some("Pass"));
+            assert_eq!(
+                report.summary.as_deref(),
+                Some("Directorio receives 0 Resources, 49 → 49.")
+            );
+
+            // Repeated Pass after settle is refused without mutation.
+            let settled_snap = game.clone();
+            assert!(submit(&mut game, Faction::Directorio, "directorio:pass").is_err());
+            assert_eq!(game, settled_snap);
+        }
     }
 }

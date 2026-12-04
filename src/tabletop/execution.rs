@@ -1252,6 +1252,46 @@ fn note(slug: &str, words: impl Into<String>) -> (String, String) {
 pub(super) fn ending(view: &Observation) -> Option<Ended> {
     let e = &view.eligibility;
     let card = view.preview_card;
+    if view.card_21_complete() {
+        let subtitle = format!(
+            "Card 21 complete · Eligibility adjusted (R 2.3.7)\n{} remains the preview",
+            view.cards.preview.title
+        );
+        if let Some(record) = e.directorio_box {
+            let done = view
+                .recorded_resources
+                .iter()
+                .filter(|r| r.faction == Faction::Directorio)
+                .map(|r| {
+                    (
+                        format!("resources-record:{}", r.faction.slug()),
+                        r.item().text,
+                    )
+                })
+                .chain([("box-record".to_owned(), record.recorded().text)])
+                .chain(super::eligibility::done(card, e.next_card?));
+            let mut notes = vec![];
+            if view
+                .recorded_resources
+                .iter()
+                .any(|r| r.faction == Faction::Directorio && r.from == r.to)
+            {
+                notes.push(note(
+                    "resource-cap",
+                    "Directorio is at the 49-Resource cap, so Pass adds 0 Resources (R 1.8).",
+                ));
+            }
+            // Government's earlier Fangio Event: record of an earlier action (#359 Exception 1).
+            notes.extend(choice::fangio_context_notes(view));
+            return Some(Ended::new(
+                "Directorio · passed",
+                subtitle,
+                Faction::Directorio,
+                done,
+                notes,
+            ));
+        }
+    }
     if view.card_19_complete() {
         let rally = view.paid_rally.as_ref()?;
         let manifesto = view.manifesto.as_ref()?;
@@ -3138,6 +3178,110 @@ mod tests {
             game.submit(Faction::M26, 1, &format!("1:{action}"))
                 .unwrap();
             assert_eq!(lines_wait(mode(&game.observe())), wait, "{action}");
+        }
+    }
+
+    /// #433: Card 21 ended panel after Directorio Passes (from both unshaded and shaded
+    /// Fangio, and at the 49-Resource cap): shows Pass record, Resource change, all four
+    /// card 22 Eligibility items, Raúl in preview, and Government's earlier Fangio Event
+    /// retained as context.
+    #[test]
+    fn card_21_pass_ended_panel_shows_pass_eligibility_and_fangio_context() {
+        for (shaded, capped) in [(false, false), (true, false), (true, true)] {
+            let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+            for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+                .iter()
+                .copied()
+                .chain([
+                    "event:shaded",
+                    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                    "syndicate:construct",
+                    "construct:las-villas:place",
+                    "end-construct",
+                    "advance-card",
+                ])
+            {
+                game.apply(action).unwrap();
+            }
+            if shaded {
+                for action in [
+                    "event:shaded",
+                    "fangio:shaded:open:las-villas",
+                    "fangio:shaded:cash:havana:directorio:underground",
+                    "fangio:shaded:commit",
+                ] {
+                    game.apply(action).unwrap();
+                }
+            } else {
+                game.apply("event:unshaded").unwrap();
+                game.apply("fangio:shift:havana").unwrap();
+            }
+            if capped {
+                game.resources[Faction::Directorio.index()] = 49;
+            }
+            game.apply("directorio:pass").unwrap();
+            let view = game.observe();
+            assert!(!decision_panel(&view));
+            let ended = ending(&view).expect("card 21 Pass draws ended panel");
+            assert_eq!(ended.heading, "Directorio · passed");
+            assert_eq!(ended.faction, Faction::Directorio);
+            assert!(
+                ended.subtitle.contains("Raúl remains the preview"),
+                "{}",
+                ended.subtitle
+            );
+            let done_items: Vec<&str> = ended.column.lists[0]
+                .items
+                .iter()
+                .map(|l| l.words.as_str())
+                .collect();
+            let expected_res = if capped {
+                "Directorio Resources 49 → 49"
+            } else {
+                "Directorio Resources 4 → 5"
+            };
+            assert!(done_items.contains(&expected_res), "{done_items:?}");
+            assert!(
+                done_items.contains(&"Recorded Pass (R 2.3.3)"),
+                "{done_items:?}"
+            );
+            assert!(
+                done_items.contains(&"Government · Ineligible for card 22 · executed the Event"),
+                "{done_items:?}"
+            );
+            assert!(
+                done_items.contains(&"26July · Eligible for card 22 · took no Operation or Event"),
+                "{done_items:?}"
+            );
+            assert!(
+                done_items.contains(&"Directorio · Eligible for card 22 · Passed"),
+                "{done_items:?}"
+            );
+            assert!(
+                done_items
+                    .contains(&"Syndicate · Eligible for card 22 · took no Operation or Event"),
+                "{done_items:?}"
+            );
+            let notes: Vec<(&str, &str)> = ended
+                .column
+                .lines
+                .iter()
+                .map(|l| (l.name.as_str(), l.words.as_str()))
+                .collect();
+            assert!(
+                notes
+                    .iter()
+                    .any(|(part, text)| *part == "fangio-record"
+                        && text.contains("Government · Fangio")),
+                "{notes:?}"
+            );
+            assert_eq!(
+                notes
+                    .iter()
+                    .any(|(part, _)| *part == "ended-note:resource-cap"),
+                capped,
+                "{notes:?}"
+            );
         }
     }
 }
