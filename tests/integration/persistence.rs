@@ -947,6 +947,182 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     );
 }
 
+/// ADR 0003 requires saves to decode strictly with no defaults for missing fields and no
+/// omitted serialized fields on persisted (`Deserialize`) types. Inspecting the Rust AST of
+/// `src/game.rs`, `src/game/**/*.rs` and `src/save.rs` catches both top-level and nested
+/// persisted structs and enums while allowing `skip_serializing_if` on `Serialize`-only
+/// view types (#432 retrospective).
+#[test]
+fn persisted_types_never_use_serde_default_or_skip_serializing_if() {
+    fn has_derive_deserialize(attrs: &[syn::Attribute]) -> bool {
+        attrs.iter().any(|attr| {
+            if !attr.path().is_ident("derive") {
+                return false;
+            }
+            let Ok(paths) = attr.parse_args_with(
+                syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+            ) else {
+                return false;
+            };
+            paths.iter().any(|path| {
+                path.segments
+                    .last()
+                    .is_some_and(|segment| segment.ident == "Deserialize")
+            })
+        })
+    }
+
+    fn check_serde_attrs(attrs: &[syn::Attribute], location: &str, violations: &mut Vec<String>) {
+        for attr in attrs {
+            if !attr.path().is_ident("serde") {
+                continue;
+            }
+            attr.parse_nested_meta(|meta| {
+                if meta.path.is_ident("default") {
+                    violations.push(format!("{location}: forbidden #[serde(default)] (ADR 0003)"));
+                } else if meta.path.is_ident("skip_serializing_if") {
+                    violations.push(format!(
+                        "{location}: forbidden #[serde(skip_serializing_if)] on Deserialize type (ADR 0003)"
+                    ));
+                }
+                if meta.input.peek(syn::Token![=]) {
+                    let _: syn::Token![=] = meta.input.parse()?;
+                    let _: syn::Expr = meta.input.parse()?;
+                } else if meta.input.peek(syn::token::Paren) {
+                    let content;
+                    syn::parenthesized!(content in meta.input);
+                    let _: proc_macro2::TokenStream = content.parse()?;
+                }
+                Ok(())
+            })
+            .unwrap_or_else(|error| panic!("{location}: parsing #[serde(...)]: {error}"));
+        }
+    }
+
+    fn check_fields(fields: &syn::Fields, owner: &str, violations: &mut Vec<String>) {
+        for (index, field) in fields.iter().enumerate() {
+            let field_name = field
+                .ident
+                .as_ref()
+                .map_or_else(|| index.to_string(), ToString::to_string);
+            check_serde_attrs(&field.attrs, &format!("{owner}.{field_name}"), violations);
+        }
+    }
+
+    fn check_items(items: &[syn::Item], prefix: &str, violations: &mut Vec<String>) {
+        for item in items {
+            match item {
+                syn::Item::Struct(item) if has_derive_deserialize(&item.attrs) => {
+                    let name = format!("{prefix}::{}", item.ident);
+                    check_serde_attrs(&item.attrs, &name, violations);
+                    check_fields(&item.fields, &name, violations);
+                }
+                syn::Item::Enum(item) if has_derive_deserialize(&item.attrs) => {
+                    let name = format!("{prefix}::{}", item.ident);
+                    check_serde_attrs(&item.attrs, &name, violations);
+                    for variant in &item.variants {
+                        let variant_name = format!("{name}::{}", variant.ident);
+                        check_serde_attrs(&variant.attrs, &variant_name, violations);
+                        check_fields(&variant.fields, &variant_name, violations);
+                    }
+                }
+                syn::Item::Mod(item) => {
+                    if let Some((_, nested)) = &item.content {
+                        let mod_prefix = format!("{prefix}::{}", item.ident);
+                        check_items(nested, &mod_prefix, violations);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn scan_source(label: &str, source: &str) -> Vec<String> {
+        let parsed = syn::parse_file(source)
+            .unwrap_or_else(|error| panic!("parsing {label} with syn: {error}"));
+        let mut violations = Vec::new();
+        check_items(&parsed.items, label, &mut violations);
+        violations
+    }
+
+    fn collect_rs(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .unwrap_or_else(|error| panic!("reading {}: {error}", dir.display()))
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                collect_rs(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    // Negative controls proving the AST check rejects defaults and skipped fields on
+    // Deserialize types while allowing skip_serializing_if on Serialize-only views.
+    let synthetic_bad = r#"
+        #[derive(Deserialize)]
+        #[serde(default)]
+        struct BadContainer { a: u8 }
+
+        #[derive(serde::Deserialize)]
+        struct BadFields {
+            #[serde(default = "zero")]
+            b: u8,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            c: Option<u8>,
+        }
+
+        #[derive(Deserialize)]
+        enum BadEnum {
+            Variant {
+                #[serde(default)]
+                d: u8,
+            }
+        }
+
+        #[derive(Serialize)]
+        struct AllowedView {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            shown: Option<u8>,
+        }
+    "#;
+    let synthetic_hits = scan_source("synthetic", synthetic_bad);
+    assert_eq!(
+        synthetic_hits.len(),
+        4,
+        "expected exactly 4 synthetic violations, got: {synthetic_hits:#?}"
+    );
+    assert!(
+        synthetic_hits
+            .iter()
+            .all(|hit| !hit.contains("AllowedView"))
+    );
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![root.join("src/game.rs"), root.join("src/save.rs")];
+    collect_rs(&root.join("src/game"), &mut files);
+    assert!(
+        files.len() > 2,
+        "expected src/game/**/*.rs files to be scanned"
+    );
+
+    let mut violations = Vec::new();
+    for path in &files {
+        let rel = path.strip_prefix(root).unwrap().display().to_string();
+        let source =
+            std::fs::read_to_string(path).unwrap_or_else(|error| panic!("reading {rel}: {error}"));
+        violations.extend(scan_source(&rel, &source));
+    }
+    assert!(
+        violations.is_empty(),
+        "persisted Deserialize types must not use serde(default) or serde(skip_serializing_if) (ADR 0003):\n{}",
+        violations.join("\n")
+    );
+}
+
 /// Each refusal leaves the save and its previous record byte for byte as they were.
 /// Another format, and decisions that do not replay to the position, say another
 /// build wrote the save; checksum and size refusals keep their own words.
