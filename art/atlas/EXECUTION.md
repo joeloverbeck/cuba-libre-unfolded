@@ -35,7 +35,7 @@ The owner selected **EX-A, Pinned step tag** in #83's round ([selection on #58](
   - **The transfer:** TM-B's modal decides. After Wait, the pending request holds the Resource transfer step, and the commit opens it in the giver's colour (TM-B's primary plate). End Terror and Back each withdraw the request when pinned.
 - **The die-presented frame** (#74) is unchanged: the tray takes the panel while the die is shown, and Continue Terror returns to the steps, where the roll is now a DONE item.
 - **After the Operation:** Operation Only and Pass keep the [ended panel](#ended-panels). With Kidnap, the panel shows Directorio's options using [AC-B](CHOICE.md).
-- **After a card ends** (Alberto Bayo's Event on card 17, Syndicate's action on card 18 or 20, Directorio's Rally on card 19), the [ended panel](#ended-panels) states what the action did and the card's Eligibility.
+- **After a card ends** (Alberto Bayo's Event on card 17, Syndicate's action on card 18 or 20, Directorio's Rally on card 19, Directorio's Pass or Rally on card 21), the [ended panel](#ended-panels) states what the action did and the card's Eligibility.
 - **The clash rule** (#58, extended to step tags in #83's selection): a space or piece popover wins over an open step tag. The tag reopens from its row, and reopening it closes the popover. Escape and a click on the map outside the tag close it, as they do for AC-B's tag. Pinning a step takes the tag's place from the BRIEFING ribbon's tag; the ribbon reopens its own.
 - **Keyboard:** Tab and Shift+Tab move through the steps that can be pinned, Kidnap's Cancel, the commit, then the ribbon and its tabs, and then the map's spaces ([the playing guide](../../docs/playing.md)). Enter or Space activates the focused control, which has the [focus mark](FOCUS-MARK.md), as a click would.
 
@@ -63,7 +63,7 @@ Every item is the rules authority's, in the order it happened:
 - Eligibility for the next card: 26July's own after its Pass or Terror ("26July becomes Ineligible for card 18"), or the card's four adjustments once it has ended (`eligibility-record:<faction>`, "Directorio · Ineligible for card 20 · executed Rally"), the subtitle citing R 2.3.7;
 - and the shaded Event's restriction (`restriction-record`).
 
-The rule notes (`ended-note:<slug>`) hold status lines and rule sentences: the Resources left, "No spaces paid", the free Rally's cost and penalty, card 20's local-policy box, 26July's adjustment after the card, what the next faction may do (shown, not executed) and whether card 17's Event follows. On card 19 the Manifesto's record (`manifesto-record:<faction>`), 26July's earlier Event, is a rule note, as in the decision panel (#359's Exception 1). Syndicate's ended panel lists only its own Pass income, not Government's earlier Pass.
+The rule notes (`ended-note:<slug>`) hold status lines and rule sentences: the Resources left, "No spaces paid", the free Rally's cost and penalty, card 20's local-policy box, 26July's adjustment after the card, what the next faction may do (shown, not executed) and whether card 17's Event follows. On card 19 the Manifesto's record (`manifesto-record:<faction>`), 26July's earlier Event, is a rule note, as in the decision panel (#359's Exception 1); on card 21 Government's earlier Fangio Event (`fangio-record`, `fangio-record:<n>`, `fangio-standing:*`) is likewise a rule note on both Pass and Rally ended panels. Syndicate's ended panel lists only its own Pass income, not Government's earlier Pass.
 
 ## Files
 

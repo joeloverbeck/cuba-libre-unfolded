@@ -75,11 +75,22 @@ fn family(choice: &Choice) -> String {
         .strip_prefix("paid-rally:")
         .and_then(|rest| rest.split_once(':'))
         && choice.space() == Some(space)
-        && let Some((procedure, count)) = rest.split_once(':')
-        && matches!(procedure, "place" | "base" | "flip")
-        && count.parse::<u8>().is_ok()
     {
-        return format!("paid-rally:<space>:{procedure}:<n>");
+        if let Some((before_holders, _)) = rest.split_once(":holders:")
+            && let Some(("base", count)) = before_holders.split_once(':')
+            && count.parse::<u8>().is_ok()
+        {
+            return "paid-rally:<space>:base:<n>:holders:<spec>".into();
+        }
+        if let Some((procedure, count)) = rest.split_once(':')
+            && matches!(procedure, "place" | "base" | "flip")
+            && count.parse::<u8>().is_ok()
+        {
+            return format!("paid-rally:<space>:{procedure}:<n>");
+        }
+    }
+    if action.starts_with("paid-rally:exchange:cash:") {
+        return "paid-rally:exchange:cash:<slot>:<destination>".into();
     }
     if action
         .strip_prefix("the-twelve:remove:")
@@ -298,6 +309,17 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
         explore::choose(&mut card_21, action);
         observe(&card_21);
     }
+    let mut card_21_rally = card_21.clone();
+    for action in [
+        "event:unshaded",
+        "fangio:shift:havana",
+        "directorio:rally",
+        "paid-rally:havana:place:1",
+        "paid-rally:finish",
+    ] {
+        explore::choose(&mut card_21_rally, action);
+        observe(&card_21_rally);
+    }
     let mut card_21_unshaded = card_21.clone();
     for action in [
         "event:unshaded",
@@ -307,6 +329,7 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
         "remove",
         "done-removal",
         "fangio:shift:havana",
+        "directorio:pass",
     ] {
         explore::choose(&mut card_21_unshaded, action);
         observe(&card_21_unshaded);
@@ -323,7 +346,73 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
         explore::choose(&mut card_21, action);
         observe(&card_21);
     }
+    let mut card_21_pass = card_21.clone();
+    explore::choose(&mut card_21_pass, "directorio:pass");
+    observe(&card_21_pass);
+    // Walk paid Rally into pending Launder (own-faction Cash) and Finish without laundering.
+    for action in [
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+    ] {
+        explore::choose(&mut card_21, action);
+        observe(&card_21);
+    }
+    // Also visit other-faction Launder (`paid-rally:launder:other`) on card 21.
+    let mut card_21_other_cash = construct;
+    for action in [
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:government:troops",
+        "profit:commit",
+        "end-construct",
+        "advance-card",
+        "event:shaded",
+        "fangio:shaded:open:las-villas",
+        "fangio:shaded:cash:havana:directorio:underground",
+        "fangio:shaded:commit",
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+    ] {
+        explore::choose(&mut card_21_other_cash, action);
+        observe(&card_21_other_cash);
+    }
     visit_cash_transfer(&mut observe);
+    visit_rally_cash_exchange(&mut observe);
+}
+
+/// Played Base exchange with a Directorio Cash holder (#435): visits the
+/// `:holders:<spec>`, `exchange:cash:<slot>:<destination>`, `exchange:rechoose`,
+/// `exchange:cancel` and `exchange:commit` choice families on a played route.
+fn visit_rally_cash_exchange(observe: &mut impl FnMut(&Game)) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = super::persistence::havana_tie(&dir.path().join("rally-cash.json"));
+    for action in [
+        "event:shaded",
+        "the-twelve:remove:havana:syndicate-underground-2",
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:directorio:underground",
+        "profit:commit",
+        "end-construct",
+        "advance-card",
+        "event:unshaded",
+        "fangio:shift:havana",
+        "directorio:rally",
+        "paid-rally:havana:base:2:holders:underground:1",
+        "paid-rally:exchange:cash:1:government:police",
+        "paid-rally:exchange:rechoose",
+        "paid-rally:exchange:cash:1:available",
+        "paid-rally:exchange:commit",
+    ] {
+        super::persistence::act(&mut session, action);
+        observe(session.game());
+    }
 }
 
 /// A removed holder's Cash and the voluntary transfer's inspection (#348), on the

@@ -255,4 +255,116 @@ mod tests {
             row.lines
         );
     }
+
+    /// Shaded Fangio Rally (#435): Directorio's lone Havana Underground Guerrilla holds
+    /// Cash and its `:holder:` destination choices are supported, opening the selected
+    /// Atlas `HolderReturn` popover with every surviving Havana Guerrilla/cube and
+    /// Cash Available, plus the warning that no Directorio Guerrilla stays.
+    #[test]
+    fn shaded_fangio_rally_cash_holder_removal_opens_holder_return_popover() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+            .iter()
+            .copied()
+            .chain([
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                "syndicate:construct",
+                "construct:las-villas:place",
+                "end-construct",
+                "advance-card",
+                "event:shaded",
+                "fangio:shaded:open:las-villas",
+                "fangio:shaded:cash:havana:directorio:underground",
+                "fangio:shaded:commit",
+                "directorio:rally",
+                "remove",
+            ])
+        {
+            game.apply(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        let view = game.observe();
+        let removal = crate::targets::removal_targets(&view).unwrap();
+        let target = removal
+            .pieces
+            .iter()
+            .find(|p| p.space == "havana" && p.group == "underground")
+            .unwrap();
+        assert_eq!(
+            (target.count, target.removable, target.mark),
+            (1, 1, PieceState::Removable)
+        );
+        let open = piece_content(&view, target, 1, None).unwrap();
+        assert_eq!(open.kind, CardKind::HolderReturn);
+        assert_eq!(open.title, "Directorio Guerrilla · Underground");
+        assert!(open.cancel);
+        assert_eq!(
+            heads(&open),
+            [
+                (
+                    "Return the Guerrilla holding Cash to Available",
+                    "choose who receives its Cash",
+                    Mark::NotYet
+                ),
+                ("Government Troops", "Government owns it", Mark::Selectable),
+                ("Government Police", "Government owns it", Mark::Selectable),
+                (
+                    "Syndicate Guerrilla · Underground",
+                    "Syndicate owns it",
+                    Mark::Selectable
+                ),
+                (
+                    "Remove the Cash to Available",
+                    "nobody owns it",
+                    Mark::Selectable
+                ),
+            ]
+        );
+        assert!(open.rows[0].lines[0].1.ends_with(
+            "No Directorio Guerrilla stays in Havana: a transfer gives the Cash to another faction."
+        ));
+        let police = "remove:havana:underground:1:holder:1:cash:government:police";
+        let chosen = piece_content(&view, target, 1, Some(police)).unwrap();
+        let row = chosen.rows.iter().find(|r| r.chosen).unwrap();
+        assert_eq!(row.button.as_deref(), Some("Remove 1 Guerrilla"));
+        assert!(row.lines.iter().any(|(k, l)| {
+            *k == LineKind::ON_COMMIT
+                && l == "Havana: 1 Cash goes under Government's Police, Government owns it"
+        }));
+    }
+
+    /// View fixture: if all `:holder:` destinations for a Cash holder are refused in
+    /// the authority's view, hovering it renders the `"Cash holder · …"` protected tag
+    /// with the authority's refusal rather than `"Protected · … · the last one"`.
+    #[test]
+    fn unsupported_cash_holder_removal_tag_reports_authority_refusal() {
+        let game =
+            played("the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1");
+        let mut view = game.observe();
+        for choice in &mut view.choices {
+            if choice.action().contains(":holder:1:cash:") {
+                choice.supported = false;
+                choice.explanation = "Refused for this view fixture (R 4.5.2).".into();
+            }
+        }
+        let removal = crate::targets::removal_targets(&view).unwrap();
+        let target = removal
+            .pieces
+            .iter()
+            .find(|p| p.space == "havana" && p.group == "underground")
+            .unwrap();
+        assert_eq!(
+            (target.count, target.removable, target.mark),
+            (1, 0, PieceState::Protected)
+        );
+        let tag = piece_content(&view, target, 1, None).unwrap();
+        assert_eq!(tag.kind, CardKind::Protected);
+        assert_eq!(tag.title, "Cash holder · Syndicate Guerrilla");
+        assert_eq!(tag.subtitle, "Havana · Underground · holds Cash");
+        assert_eq!(
+            tag.rows[0].lines,
+            [note("Refused for this view fixture (R 4.5.2).")]
+        );
+    }
 }

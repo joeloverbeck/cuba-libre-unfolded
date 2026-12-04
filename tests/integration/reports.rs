@@ -1665,6 +1665,10 @@ mod reader {
                         let s = Faction::Syndicate;
                         done.passed = Some([held(s), holds(s)]);
                     }
+                    ("directorio", _) if parts[1] == "pass" => {
+                        let d = Faction::Directorio;
+                        done.passed = Some([held(d), holds(d)]);
+                    }
                     ("kidnap", _) if parts.get(1) == Some(&"roll") => {
                         done.kidnapped = true;
                         done.at("Santiago de Cuba");
@@ -1960,9 +1964,20 @@ mod reader {
         let manifesto = card == 19 && !paid_rally;
         // Card 20: 26July is 1st Eligible and only its shaded Event is played.
         let twelve = card == 20 && twelve_resolved.is_none();
-        let fangio = card == 21;
+        // Card 21: Directorio is 2nd Eligible once Government's Fangio Event has committed.
+        let fangio_resolved = (card == 21)
+            .then(|| {
+                played.decisions[..from].iter().position(|(_, a)| {
+                    a == "fangio:shaded:commit" || a.starts_with("fangio:shift:")
+                })
+            })
+            .flatten();
+        let fangio = card == 21 && fangio_resolved.is_none();
+        let fangio_directorio = fangio_resolved.is_some();
         let executor = if fangio {
             Faction::Government
+        } else if fangio_directorio {
+            Faction::Directorio
         } else if twelve_resolved.is_some() {
             Faction::Syndicate
         } else if twelve {
@@ -2015,7 +2030,9 @@ mod reader {
                 }
                 Faction::M26 if made("pass") => Some("Pass"),
                 Faction::M26 => (seen.action == ActionChoice::Terror).then_some("Terror"),
-                Faction::Directorio if paid_rally => played.decisions[..upto]
+                Faction::Directorio if fangio_directorio && made("directorio:pass") => Some("Pass"),
+                Faction::Directorio if paid_rally || fangio_directorio => played.decisions
+                    [since..upto]
                     .iter()
                     .rev()
                     .find(|(_, a)| matches!(a.as_str(), "directorio:rally" | "back-to-choice"))
@@ -2049,6 +2066,7 @@ mod reader {
                 1 + all().rposition(|a| a == "advance-card").unwrap()
             }
             Faction::M26 => 0,
+            Faction::Directorio if fangio_directorio => 1 + fangio_resolved.unwrap(),
             Faction::Directorio if paid_rally => manifesto_end.unwrap(),
             Faction::Directorio => 1 + all().position(|a| a == "end-terror").unwrap_or(0),
             Faction::Government if fangio => 1 + all().rposition(|a| a == "advance-card").unwrap(),
@@ -2075,6 +2093,7 @@ mod reader {
                 | "government:pass"
                 | "end-assault"
                 | "syndicate:pass"
+                | "directorio:pass"
                 | "end-construct"
                 | "paid-rally:finish"
         ) || (executor == Faction::Directorio && ended(after))
@@ -2084,7 +2103,7 @@ mod reader {
         let kidnapped = all().any(|a| a == "kidnap:roll");
         // R 2.3.4: the box of a recorded action. Directorio's Event has none in this build.
         let recorded = match last {
-            "pass" | "government:pass" | "syndicate:pass" => Some("Pass"),
+            "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
             "end-terror" if kidnapped => Some("Operation with Special Activity"),
             "end-terror" | "end-assault" => Some("Operation Only"),
             // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
@@ -2108,7 +2127,7 @@ mod reader {
             _ => return Err(format!("unexpected card {card}")),
         };
         same("card title", &report.card_title, &title)?;
-        let role = if card == 21 {
+        let role = if fangio {
             "1st Eligible"
         } else if !manifesto
             && !twelve
@@ -3076,6 +3095,14 @@ mod reader {
             (_, Faction::M26, _) => {
                 say("26July is Ineligible for the next card.");
                 say("Next: Directorio, 2nd Eligible.");
+            }
+            (_, Faction::Directorio, Some("Pass")) if before.current_card == 21 => {
+                say("Card 22: 26July, Directorio and Syndicate Eligible, Government Ineligible.");
+            }
+            (_, Faction::Directorio, _) if before.current_card == 21 => {
+                say(
+                    "Card 22: 26July and Syndicate Eligible, Government and Directorio Ineligible.",
+                );
             }
             (_, Faction::Directorio, _) if before.current_card == 19 => {
                 say("Card 20: Government, 26July and Syndicate Eligible, Directorio Ineligible.");

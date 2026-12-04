@@ -333,6 +333,7 @@ mod tests {
                 "fangio:shaded:open:la-habana",
                 "fangio:shaded:cash:havana:directorio:underground",
                 "fangio:shaded:commit",
+                "directorio:pass",
             ],
             &mut out,
         );
@@ -345,6 +346,22 @@ mod tests {
             .unwrap()
             .1
             .clone();
+        // Walk the no-Cash two-Casino shaded Fangio route through Directorio's paid Rally
+        // and Finish so the commit oracle and PanelExtents layout checks cover card 21 Rally too.
+        let mut fangio_rally = fangio_unshaded.clone();
+        for action in [
+            "event:shaded",
+            "fangio:shaded:open:la-habana",
+            "fangio:shaded:open:pinar-del-rio",
+            "fangio:shaded:commit",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:2",
+            "paid-rally:matanzas:place:1",
+            "paid-rally:finish",
+        ] {
+            decide(&mut fangio_rally, action);
+            out.push((action.to_owned(), fangio_rally.clone()));
+        }
         for action in [
             "event:unshaded",
             "transfer",
@@ -354,6 +371,7 @@ mod tests {
             "remove:havana:troops:1",
             "done-removal",
             "fangio:shift:havana",
+            "directorio:pass",
         ] {
             decide(&mut fangio_unshaded, action);
             out.push((action.to_owned(), fangio_unshaded.clone()));
@@ -374,6 +392,11 @@ mod tests {
             "done-removal",
             "fangio:shaded:cash:havana:government:police:1",
             "fangio:shaded:commit",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:2",
+            "paid-rally:matanzas:place:1",
+            "paid-rally:finish",
+            "paid-rally:decline-launder",
         ] {
             decide(&mut fangio_holder, action);
             out.push((format!("fangio-holder:{action}"), fangio_holder.clone()));
@@ -679,7 +702,7 @@ mod tests {
             Faction::M26 => e.m26_box,
             Faction::Government => e.government_box,
             Faction::Syndicate => e.syndicate_box,
-            Faction::Directorio => None,
+            Faction::Directorio => e.directorio_box,
         }
     }
 
@@ -818,7 +841,7 @@ mod tests {
                     Faction::M26 => e.m26_box,
                     Faction::Government => e.government_box,
                     Faction::Syndicate => e.syndicate_box,
-                    Faction::Directorio => None,
+                    Faction::Directorio => e.directorio_box,
                 };
                 let by_box = recorded.map(|b| (b == crate::SequenceBox::Pass) == eligible);
                 let by_card = e.next_card.map(|n| n[f.index()].eligible == eligible);

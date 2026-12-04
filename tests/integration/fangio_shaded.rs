@@ -235,19 +235,29 @@ fn mixed_pair_restarts_while_editing_and_after_commit_with_directorio_handoff() 
         Directorio,
         players,
     );
-    assert_eq!(dr_view.decision.stands, Stands::BuildEnds);
+    assert_eq!(dr_view.decision.stands, Stands::Open);
     assert_eq!(dr_view.decision.faction, Some(Directorio));
+    assert!(dr_view.decision.yours);
     assert!(dr_view.proclamations.can_publish);
     assert_eq!(dr_view.proclamations.published.len(), 1);
     assert_eq!(
         dr_view
             .choices
             .iter()
-            .map(|c| c.id.split_once(':').unwrap().1)
+            .map(|c| (c.id.split_once(':').unwrap().1, c.supported))
             .collect::<Vec<_>>(),
-        ["directorio:pass", "directorio:operation", "cash-transfer"]
+        [
+            ("directorio:pass", true),
+            ("directorio:rally", true),
+            ("directorio:march", false),
+            ("directorio:attack", false),
+            ("directorio:terror", false),
+            ("directorio:subvert", false),
+            ("directorio:ambush", false),
+            ("directorio:assassinate", false),
+            ("cash-transfer", false),
+        ]
     );
-    assert!(dr_view.choices.iter().all(|c| !c.supported));
     assert_eq!(dr_view.state.cash.len(), 1);
     assert_eq!(dr_view.state.cash[0].owner, Directorio);
     assert_eq!(dr_view.state.cash_available, 3);

@@ -469,6 +469,16 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 rules,
             });
         }
+        if matches!(option, "back-to-choice" | "paid-rally:withdraw") {
+            let (entries, rules) = option_entries(choice, "OPTION");
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: "R 1.5.1 · local policy",
+                entries,
+                rules,
+            });
+        }
         if option == "transfer"
             || view.transfer.is_some()
             || option == "remove"
@@ -489,44 +499,84 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 rules,
             });
         }
-        if let Some(fangio) = &view.fangio_shaded {
-            if fangio.open {
-                let entries = vec![if let Some(list) = on_commit(OnCommit::of(choice)) {
-                    list
-                } else {
-                    instruction("SELECTION", &choice.explanation)
-                }];
-                return Some(Briefing {
-                    option: option.into(),
-                    title: choice.label.clone(),
-                    rule: if option == crate::game::fangio_shaded::COMMIT {
-                        "Card 21 · R 1.4.4, 4.5.2, 5.1.3"
-                    } else {
-                        "Card 21 · R 5.1"
-                    },
-                    entries,
-                    rules: choice.rule_notes.join(" "),
-                });
-            }
-            let (mut entries, rules) = option_entries(choice, "OPTION");
-            entries.push(entry(
-                "2ND ELIGIBLE",
-                "Government executed Fangio's shaded Event. Directorio may Pass or execute an Operation, with a Special Activity if desired (R 2.3.3–2.3.4).",
-            ));
+        if matches!(
+            option,
+            "paid-rally:exchange:commit"
+                | "paid-rally:exchange:rechoose"
+                | "paid-rally:exchange:cancel"
+        ) {
+            let (entries, rules) = option_entries(choice, "OPTION");
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
-                rule: if option == "directorio:pass" {
-                    "Card 21 · R 1.8, 2.3.3"
+                rule: "R 3.3.1, 4.5.2",
+                entries,
+                rules,
+            });
+        }
+        if option == "paid-rally:finish" {
+            let (entries, rules) = option_entries(choice, "OPTION");
+            let opens_launder = choice
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.next_card.is_none());
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: if opens_launder {
+                    "R 2.3.6, 3.1, 3.3.1"
                 } else {
-                    "Card 21 · R 2.3.4"
+                    "R 2.3.7, 3.1, 3.3.1"
                 },
                 entries,
                 rules,
             });
         }
+        if option == crate::game::DECLINE_LAUNDER {
+            let (entries, rules) = option_entries(choice, "OPTION");
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: "R 2.3.6, 2.3.7, 4.5.2",
+                entries,
+                rules,
+            });
+        }
+        if matches!(
+            option,
+            crate::game::LAUNDER_OWN | crate::game::LAUNDER_OTHER
+        ) {
+            let (entries, rules) = option_entries(choice, "OPTION");
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: "R 2.3.6, 3.3.5, 4.5.2",
+                entries,
+                rules,
+            });
+        }
+        if let Some(fangio) = &view.fangio_shaded
+            && fangio.open
+        {
+            let entries = vec![if let Some(list) = on_commit(OnCommit::of(choice)) {
+                list
+            } else {
+                instruction("SELECTION", &choice.explanation)
+            }];
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: if option == crate::game::fangio_shaded::COMMIT {
+                    "Card 21 · R 1.4.4, 4.5.2, 5.1.3"
+                } else {
+                    "Card 21 · R 5.1"
+                },
+                entries,
+                rules: choice.rule_notes.join(" "),
+            });
+        }
         let (mut entries, rules) = option_entries(choice, "OPTION");
-        if view.fangio.is_none() {
+        if view.fangio.is_none() && view.fangio_shaded.is_none() {
             entries.push(entry(
                 "WHY GOVERNMENT IS FIRST",
                 "Fangio's order is 26July, Syndicate, Government, Directorio. 26July executed the Event and Syndicate executed Construct on card 20, so both are Ineligible (R 2.3.7). Government comes before Directorio.",
@@ -540,8 +590,15 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 choice.label.clone()
             },
             rule: match option {
-                "government:pass" | "directorio:pass" => "Card 21 · R 1.8, 2.3.3",
-                "directorio:operation" => "Card 21 · R 2.3.4, 4.1",
+                "government:pass" => "Card 21 · R 1.8, 2.3.3",
+                "directorio:pass" => "Card 21 · R 1.8, 2.3.3, 2.3.7",
+                "directorio:rally" => "Card 21 · R 3.1, 3.3.1",
+                "directorio:march" => "Card 21 · R 3.3.2",
+                "directorio:attack" => "Card 21 · R 3.3.3",
+                "directorio:terror" => "Card 21 · R 3.3.4",
+                "directorio:subvert" => "Card 21 · R 4.1, 4.4.1",
+                "directorio:ambush" => "Card 21 · R 4.1, 4.4.2",
+                "directorio:assassinate" => "Card 21 · R 4.1, 4.4.3",
                 "event:unshaded" | "event:shaded" => "Card 21 · R 2.3.4, 5.2",
                 _ => "Card 21 · R 2.3.4",
             },
@@ -572,7 +629,12 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             "manifesto:decline" => "Card 19 · R 5.1",
             "directorio:pass" => "R 2.3.3",
             "directorio:rally" => "R 3.3.1",
+            "paid-rally:exchange:commit"
+            | "paid-rally:exchange:rechoose"
+            | "paid-rally:exchange:cancel" => "R 3.3.1, 4.5.2",
             "paid-rally:finish" => "R 2.3.7, 3.1, 3.3.1",
+            crate::game::DECLINE_LAUNDER => "R 2.3.6, 2.3.7, 4.5.2",
+            crate::game::LAUNDER_OWN | crate::game::LAUNDER_OTHER => "R 2.3.6, 3.3.5, 4.5.2",
             _ if choice.event_text().is_some() => "Card 19 · R 2.3.4, 5.1",
             _ => "R 2.3.4",
         };
@@ -1490,6 +1552,52 @@ mod tests {
         assert!(
             lines.iter().all(|(line, _)| line.contains(' ')),
             "{lines:?}"
+        );
+    }
+
+    /// #433 spec review: card 21 `directorio:pass` briefing at the 49-Resource cap omits the
+    /// unchanged `49 → 49` Resource commit line and includes the R 1.8 cap rule note.
+    #[test]
+    fn card_21_directorio_pass_briefing_at_49_cap_shows_cap_note_and_omits_unchanged_resources() {
+        let mut game = card_20();
+        for action in [
+            "syndicate:construct",
+            "construct:las-villas:place",
+            "end-construct",
+            "advance-card",
+            "event:unshaded",
+            "fangio:shift:havana",
+        ] {
+            game.apply(action).unwrap();
+        }
+        game.resources[Faction::Directorio.index()] = 49;
+        let briefing = content(&game.observe(), "directorio:pass").expect("Pass briefing");
+        assert_eq!(briefing.rule, "Card 21 · R 1.8, 2.3.3, 2.3.7");
+        let on_commit = briefing
+            .entries
+            .iter()
+            .find(|e| e.kind.is_on_commit())
+            .expect("ON COMMIT list");
+        assert!(
+            on_commit
+                .items
+                .iter()
+                .all(|item| !item.contains("Resources")),
+            "unchanged 49 → 49 Resource line must be omitted: {:?}",
+            on_commit.items
+        );
+        assert!(
+            on_commit
+                .items
+                .iter()
+                .any(|item| item == "Records Pass (R 2.3.3)"),
+            "{:?}",
+            on_commit.items
+        );
+        assert!(
+            briefing.rules.contains("49-Resource cap"),
+            "{}",
+            briefing.rules
         );
     }
 }

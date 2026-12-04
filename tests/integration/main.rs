@@ -36,6 +36,8 @@ mod editions;
 mod eligibility;
 mod faction_seats;
 mod fangio_advance;
+mod fangio_pass;
+mod fangio_rally;
 mod fangio_shaded;
 mod fangio_side;
 mod fangio_unshaded;

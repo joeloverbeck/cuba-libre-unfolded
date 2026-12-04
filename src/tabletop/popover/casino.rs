@@ -159,6 +159,7 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
             count: target.count,
         }),
         cancel: true,
+        cancel_submit: None,
         footer: if pivot.is_some() {
             "0 Resources · no Profit".into()
         } else {

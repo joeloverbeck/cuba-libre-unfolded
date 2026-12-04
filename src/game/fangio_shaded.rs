@@ -1110,10 +1110,22 @@ mod tests {
         assert_eq!(next.faction, Faction::Directorio);
         assert_eq!(next.role, "2nd Eligible");
         assert_eq!(
-            done.choices.iter().map(|c| c.action()).collect::<Vec<_>>(),
-            ["directorio:pass", "directorio:operation", "cash-transfer"]
+            done.choices
+                .iter()
+                .map(|c| (c.action(), c.supported))
+                .collect::<Vec<_>>(),
+            [
+                ("directorio:pass", true),
+                ("directorio:rally", true),
+                ("directorio:march", false),
+                ("directorio:attack", false),
+                ("directorio:terror", false),
+                ("directorio:subvert", false),
+                ("directorio:ambush", false),
+                ("directorio:assassinate", false),
+                ("cash-transfer", false),
+            ]
         );
-        assert!(done.choices.iter().all(|c| !c.supported));
 
         // Repeated commit refused without mutation.
         let rev = game.revision;

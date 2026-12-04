@@ -601,6 +601,14 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     if line.words == super::execution::MAP_LINE {
         return super::execution::MAP_LINE_READING.to_owned();
     }
+    if line.name == "rally-launder-line" {
+        return MAP_LINE
+            .lines(
+                "Rally payments closed · Directorio decides Launder (R 2.3.6).",
+                &[false; 4],
+            )
+            .join("\n");
+    }
     if line.name == "fangio-map-line" {
         let reading = if view.fangio_shaded.is_some() {
             FANGIO_SHADED_READING
@@ -610,6 +618,34 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
         return MAP_LINE.lines(reading, &[false; 4]).join("\n");
     }
     line.words.clone()
+}
+
+/// Government's committed Fangio Event (shaded or unshaded) as context notes retained
+/// for Directorio's 2nd Eligible decision and card 21's ended panel (#359 Exception 1).
+pub(super) fn fangio_context_notes(view: &Observation) -> Vec<(String, String)> {
+    if let Some(fangio) = view.fangio_shaded.as_ref().filter(|e| e.committed) {
+        return if fangio.record.is_empty() {
+            vec![(
+                "fangio-record".into(),
+                "Government · Fangio · no Casino space could resolve (R 5.1.3).".into(),
+            )]
+        } else {
+            fangio
+                .record
+                .iter()
+                .enumerate()
+                .map(|(i, line)| {
+                    let name = if i == 0 {
+                        "fangio-record".to_owned()
+                    } else {
+                        format!("fangio-record:{}", i + 1)
+                    };
+                    (name, format!("Government · Fangio · {line}"))
+                })
+                .collect()
+        };
+    }
+    fangio_record(view).unwrap_or_default()
 }
 
 /// The committed shift of Fangio's unshaded Event and its authority-recorded standing
@@ -1086,24 +1122,88 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
+    if let Some(rally) = &view.paid_rally {
+        let mut text = if rally.launder_pending {
+            PanelText::instructed(
+                "rally-launder-line",
+                "Rally payments closed · inspect Launder (R 2.3.6) or finish without it.".into(),
+            )
+        } else if view.transfer.is_none() && view.removal.is_none() {
+            let line = if let Some(pending) = &rally.pending_exchange {
+                let space_name = view
+                    .spaces
+                    .iter()
+                    .find(|s| s.id == pending.space)
+                    .map_or(pending.space.as_str(), |s| s.name.as_str());
+                let has_cash_choice = view
+                    .choices
+                    .iter()
+                    .any(|c| c.paid_rally_exchange_cash().is_some() && c.supported);
+                let can_commit = view
+                    .choices
+                    .iter()
+                    .any(|c| c.action() == crate::game::paid_rally::EXCHANGE_COMMIT && c.supported);
+                let can_rechoose = view.choices.iter().any(|c| {
+                    c.action() == crate::game::paid_rally::EXCHANGE_RECHOOSE && c.supported
+                });
+                if has_cash_choice {
+                    format!("Choose Cash destination in {space_name} on the map, or cancel below.")
+                } else if can_commit {
+                    format!("Confirm {space_name}'s Base exchange on the map, or cancel below.")
+                } else if can_rechoose {
+                    format!(
+                        "Pending Base exchange in {space_name} cannot commit now. Change Cash destination or cancel below."
+                    )
+                } else {
+                    format!(
+                        "Pending Base exchange in {space_name} is obsolete. Cancel the pending Base exchange below."
+                    )
+                }
+            } else if view
+                .choices
+                .iter()
+                .any(|choice| choice.site.is_some() && choice.supported)
+            {
+                "Choose a space on the map or finish Rally.".into()
+            } else {
+                "No spaces can be paid for now.".into()
+            };
+            PanelText::instructed("rally-map-line", line)
+        } else {
+            PanelText::uninstructed()
+        };
+        text.done(rally.resolutions.iter().flat_map(|step| {
+            let space = view
+                .spaces
+                .iter()
+                .find(|space| space.id == step.space)
+                .expect("A committed Rally uses a map space");
+            let mut items = vec![(
+                format!("rally-record:{}", step.space),
+                step.paid_done(&space.name).text,
+            )];
+            for (idx, cash_item) in step.paid_cash_done().into_iter().enumerate() {
+                items.push((
+                    format!("rally-cash:{}:{}", step.space, idx + 1),
+                    cash_item.text,
+                ));
+            }
+            items
+        }));
+        // A paid space whose Rally moved nothing, or a flip that carried Cash, is a rule note.
+        text.notes(rally.resolutions.iter().filter_map(|step| {
+            let space = view.spaces.iter().find(|space| space.id == step.space)?;
+            Some((
+                format!("rally-none:{}", step.space),
+                step.paid_note(&space.name)?,
+            ))
+        }));
+        return text;
+    }
     if let Some(fangio) = &view.fangio_shaded {
         if fangio.committed {
             let mut text = PanelText::uninstructed();
-            if fangio.record.is_empty() {
-                text.note(
-                    "fangio-record",
-                    "Government · Fangio · no Casino space could resolve (R 5.1.3).",
-                );
-            } else {
-                text.notes(fangio.record.iter().enumerate().map(|(i, line)| {
-                    let name = if i == 0 {
-                        "fangio-record".to_owned()
-                    } else {
-                        format!("fangio-record:{}", i + 1)
-                    };
-                    (name, format!("Government · Fangio · {line}"))
-                }));
-            }
+            text.notes(fangio_context_notes(view));
             return text;
         }
         if view.removal.is_some() || view.transfer.is_some() {
@@ -1212,44 +1312,6 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             }
         };
         return PanelText::instructed("twelve-map-line", words);
-    }
-    if let Some(rally) = &view.paid_rally {
-        let mut text = if view.transfer.is_none() && view.removal.is_none() {
-            PanelText::instructed(
-                "rally-map-line",
-                if view
-                    .choices
-                    .iter()
-                    .any(|choice| choice.site.is_some() && choice.supported)
-                {
-                    "Choose a space on the map or finish Rally.".into()
-                } else {
-                    "No spaces can be paid for now.".into()
-                },
-            )
-        } else {
-            PanelText::uninstructed()
-        };
-        text.done(rally.resolutions.iter().map(|step| {
-            let space = view
-                .spaces
-                .iter()
-                .find(|space| space.id == step.space)
-                .expect("A committed Rally uses a map space");
-            (
-                format!("rally-record:{}", step.space),
-                step.paid_done(&space.name).text,
-            )
-        }));
-        // A paid space whose Rally moved nothing is a rule note (OPS-4 resume, item 7).
-        text.notes(rally.resolutions.iter().filter_map(|step| {
-            let space = view.spaces.iter().find(|space| space.id == step.space)?;
-            Some((
-                format!("rally-none:{}", step.space),
-                step.paid_note(&space.name)?,
-            ))
-        }));
-        return text;
     }
     if let Some(event) = view.manifesto.as_ref().filter(|event| event.complete()) {
         let mut text = PanelText::uninstructed();
@@ -1669,7 +1731,13 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
             "Shaded Event · remove half, rounded up: {quota}\nEvery faction's Guerrillas count, both faces"
         );
     }
-    if view.paid_rally.is_some() {
+    if let Some(rally) = &view.paid_rally {
+        if rally.launder_pending {
+            return format!(
+                "After paid Rally · R 2.3.6 Launder\nDirectorio has {} left",
+                resources(view.resources[Faction::Directorio.index()])
+            );
+        }
         if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
             return format!("{} decides the Resource transfer", giver.name());
         }
@@ -1908,6 +1976,14 @@ pub(super) fn panel(
             let second = view.eligibility.second.unwrap_or(view.owner);
             format!("{} · 2nd Eligible", second.name())
         }
+        _ if view
+            .paid_rally
+            .as_ref()
+            .is_some_and(|rally| rally.launder_pending) =>
+        {
+            "Directorio · Launder".into()
+        }
+        _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
         _ if view.current_card == 21
             && (view.fangio_shaded.as_ref().is_some_and(|e| e.committed)
                 || view
@@ -1923,7 +1999,6 @@ pub(super) fn panel(
         }
         _ if view.current_card == 21 => "Government · Fangio".into(),
         _ if view.current_card == 20 => "26July · The Twelve".into(),
-        _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
         _ if view.manifesto.is_some() => match &view.next {
             Some(next) => format!("{} · {}", next.faction.name(), next.role),
             None => view.cards.current.title.into(),
@@ -2523,9 +2598,7 @@ fn map_focusable(
     targeting: &Targeting,
     popover: &Popover,
 ) -> Vec<(String, Action)> {
-    if view.executing == Some(Faction::Syndicate)
-        && let Some(removal) = targeting.removal.as_ref()
-    {
+    if let Some(removal) = targeting.removal.as_ref() {
         return super::popover::pieces_focusable(view, ui, removal, popover);
     }
     // Profit's +3 tags are stops of their own, whatever the spaces offer (#347).
@@ -5435,6 +5508,129 @@ mod tests {
         assert_eq!(
             panel_line_content(&shaded_view, true, &line),
             FANGIO_SHADED_READING
+        );
+    }
+
+    #[test]
+    fn panel_lines_show_obsolete_instruction_when_unassigned_pending_exchange_breaks() {
+        use crate::{CashHolder, Group, Kind, State};
+
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::CAMAGUEY_RALLY_ACTIONS {
+            game.apply(action).unwrap();
+        }
+        let cam_idx = game
+            .spaces
+            .iter()
+            .position(|s| s.id == "camaguey-province")
+            .unwrap();
+        game.available
+            .iter_mut()
+            .find(|p| p.faction == Faction::Directorio && p.kind == Kind::Guerrilla)
+            .unwrap()
+            .count -= 1;
+        game.spaces[cam_idx]
+            .pieces
+            .iter_mut()
+            .find(|p| {
+                p.faction == Faction::Directorio
+                    && p.kind == Kind::Guerrilla
+                    && p.state == State::Underground
+            })
+            .unwrap()
+            .count += 1;
+        game.spaces[cam_idx].cash.push(CashHolder {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 2,
+        });
+        game.spaces[cam_idx].cash.push(CashHolder {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        });
+        game.available
+            .iter_mut()
+            .find(|p| p.faction == Faction::Government && p.kind == Kind::Troops)
+            .unwrap()
+            .count -= 1;
+        game.spaces[cam_idx].pieces.push(Group {
+            faction: Faction::Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            count: 1,
+        });
+
+        game.apply("paid-rally:camaguey-province:base:2:holders:underground:1,underground:2")
+            .unwrap();
+
+        // Case 1: Obsolete holder BEFORE any Cash destination is chosen (`next_unassigned() == Some(0)`).
+        let mut obs_holder = game.clone();
+        obs_holder.apply("remove").unwrap();
+        obs_holder
+            .apply("remove:camaguey-province:underground:1:holder:1:cash:available")
+            .unwrap();
+        obs_holder.apply("done-removal").unwrap();
+        let view = obs_holder.observe();
+        assert_eq!(
+            view.paid_rally
+                .as_ref()
+                .unwrap()
+                .pending_exchange
+                .as_ref()
+                .unwrap()
+                .next_unassigned(),
+            Some(0)
+        );
+        let line = panel_lines(&view).lines.remove(0);
+        assert_eq!(line.name, "rally-map-line");
+        let flat = line.words.replace('\n', " ");
+        assert!(
+            flat.contains("obsolete") && flat.contains("Cancel"),
+            "unexpected instruction for obsolete pre-destination holder: {:?}",
+            line.words
+        );
+        assert!(
+            !flat.contains("Choose Cash destination"),
+            "must not tell player to choose Cash destination when holder is obsolete: {:?}",
+            line.words
+        );
+
+        // Case 2: Obsolete slot-1 destination while slot 2 is STILL unassigned (`next_unassigned() == Some(1)`).
+        let mut obs_dest = game.clone();
+        obs_dest
+            .apply("paid-rally:exchange:cash:1:directorio:underground")
+            .unwrap();
+        obs_dest.apply("remove").unwrap();
+        obs_dest
+            .apply("remove:camaguey-province:underground:1")
+            .unwrap();
+        obs_dest.apply("done-removal").unwrap();
+        let view = obs_dest.observe();
+        assert_eq!(
+            view.paid_rally
+                .as_ref()
+                .unwrap()
+                .pending_exchange
+                .as_ref()
+                .unwrap()
+                .next_unassigned(),
+            Some(1)
+        );
+        let line = panel_lines(&view).lines.remove(0);
+        assert_eq!(line.name, "rally-map-line");
+        let flat = line.words.replace('\n', " ");
+        assert!(
+            flat.contains("cannot commit now") && flat.contains("Change Cash destination"),
+            "unexpected instruction for obsolete slot-1 destination: {:?}",
+            line.words
+        );
+        assert!(
+            !flat.contains("Choose Cash destination"),
+            "must not tell player to choose Cash destination when slot-1 destination is obsolete: {:?}",
+            line.words
         );
     }
 }

@@ -24,6 +24,21 @@ impl Rally {
 pub struct RallyResolution {
     pub space: String,
     pub action: RallyAction,
+    /// Cash movements committed atomically with a Base exchange (R 4.5.2).
+    pub cash_moves: Vec<ReturnedCash>,
+    /// Cash markers carried Underground by flipped Guerrillas (R 4.5.2).
+    pub carried_cash: u8,
+}
+
+impl RallyResolution {
+    pub fn simple(space: String, action: RallyAction) -> Self {
+        Self {
+            space,
+            action,
+            cash_moves: vec![],
+            carried_cash: 0,
+        }
+    }
 }
 
 /// R 3.3.1 gives a choice of procedure in each qualifying space, with the affected
@@ -305,10 +320,7 @@ impl Game {
                     .into_iter()
                     .map(move |action| {
                         (
-                            RallyResolution {
-                                space: space.id.clone(),
-                                action,
-                            },
+                            RallyResolution::simple(space.id.clone(), action),
                             target.explanation(action),
                         )
                     })
@@ -406,6 +418,20 @@ impl Game {
             }
         }
         space.pieces = pieces;
+        if let RallyAction::FlipUnderground(n) = step.action
+            && n > 0
+        {
+            // R 4.5.2: Cash markers placed beneath a Guerrilla move with it when it flips
+            // Underground, preserving ownership and stacked Cash counts.
+            for held in &mut space.cash {
+                if held.faction == beneficiary
+                    && held.kind == Kind::Guerrilla
+                    && held.state == State::Active
+                {
+                    held.state = State::Underground;
+                }
+            }
+        }
         self.available = available;
         Ok(())
     }

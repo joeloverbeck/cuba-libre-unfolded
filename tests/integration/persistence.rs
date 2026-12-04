@@ -855,7 +855,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "22", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "25", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -898,7 +898,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "22",
+        saved["identity"]["format"], "25",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     assert_eq!(
@@ -920,6 +920,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
             "available",
             "construct",
             "current_card",
+            "directorio_pass_from",
             "draw_deck",
             "effect",
             "event",
@@ -1161,6 +1162,136 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
         serde_json::to_value(Session::open(&path, None).unwrap().game()).unwrap(),
         *position
     );
+}
+
+/// ADR 0003 & `docs/agents/saves.md`: persisted `PaidRally`, `PendingHolderCash`, and
+/// `RallyResolution` fields carry no `#[serde(default)]` or `skip_serializing_if`, so
+/// every field serializes explicitly even when `null`/`false`/`[]`/`0` and omitting any
+/// of them fails shape decoding without touching the save.
+#[test]
+fn paid_rally_cash_fields_serialize_explicitly_and_refuse_missing_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("paid-rally-shape.json");
+    let mut session = Session::create_seeded(&path, Session::KIDNAP_ROLLS_1).unwrap();
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "event:shaded",
+        "resolve-shaded",
+        "advance-card",
+        "government:pass",
+        "syndicate:pass",
+        "advance-card",
+        "m26:event",
+        "manifesto:decline",
+        "manifesto:place:camaguey-province:guerrilla-base",
+        "manifesto:decline",
+        "manifesto:decline",
+        "directorio:rally",
+    ] {
+        act(&mut session, action);
+    }
+    // 1. Open Rally with `pending_exchange: null`: omitting `pending_exchange` must fail.
+    let open_saved = record(&path);
+    assert!(open_saved["payload"]["position"]["paid_rally"]["pending_exchange"].is_null());
+    {
+        let mut altered = open_saved.clone();
+        assert!(
+            altered["payload"]["position"]["paid_rally"]
+                .as_object_mut()
+                .unwrap()
+                .remove("pending_exchange")
+                .is_some()
+        );
+        let bytes = reseal(&altered);
+        std::fs::write(&path, &bytes).unwrap();
+        let refusal = format!("{:#}", Session::open(&path, None).err().unwrap());
+        assert_another_build(&refusal);
+        assert!(
+            refusal.contains("missing field `pending_exchange`"),
+            "{refusal}"
+        );
+        std::fs::write(&path, reseal(&open_saved)).unwrap();
+    }
+
+    // 2. Commit a plain Rally resolution (`cash_moves: []`, `carried_cash: 0`):
+    // both fields serialize explicitly and omitting either must fail shape decode.
+    let mut session = Session::open(&path, None).unwrap();
+    act(&mut session, "paid-rally:camaguey-province:place:1");
+    drop(session);
+    let resolved = record(&path);
+    let res0 = &resolved["payload"]["position"]["paid_rally"]["resolutions"][0];
+    assert_eq!(res0["cash_moves"], serde_json::json!([]));
+    assert_eq!(res0["carried_cash"], serde_json::json!(0));
+    for field in ["cash_moves", "carried_cash"] {
+        let mut altered = resolved.clone();
+        assert!(
+            altered["payload"]["position"]["paid_rally"]["resolutions"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove(field)
+                .is_some()
+        );
+        let bytes = reseal(&altered);
+        std::fs::write(&path, &bytes).unwrap();
+        let refusal = format!("{:#}", Session::open(&path, None).err().unwrap());
+        assert_another_build(&refusal);
+        assert!(
+            refusal.contains(&format!("missing field `{field}`")),
+            "{refusal}"
+        );
+    }
+
+    // 3. Played pending Base exchange (`PendingHolderCash.{destination, obsolete, destination_obsolete}`
+    // all default-valued: `null`, `false`, `false`): every field serializes explicitly and
+    // omitting any of them fails shape decode.
+    let pending_path = dir.path().join("pending-exchange-shape.json");
+    let mut p_session = havana_tie(&pending_path);
+    for action in [
+        "event:shaded",
+        "the-twelve:remove:havana:syndicate-underground-2",
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:directorio:underground",
+        "profit:commit",
+        "end-construct",
+        "advance-card",
+        "event:unshaded",
+        "fangio:shift:havana",
+        "directorio:rally",
+        "paid-rally:havana:base:2:holders:underground:1",
+    ] {
+        act(&mut p_session, action);
+    }
+    drop(p_session);
+    let pending_saved = record(&pending_path);
+    let holder0 =
+        &pending_saved["payload"]["position"]["paid_rally"]["pending_exchange"]["holders"][0];
+    assert!(holder0["destination"].is_null());
+    assert_eq!(holder0["obsolete"], serde_json::json!(false));
+    assert_eq!(holder0["destination_obsolete"], serde_json::json!(false));
+    for field in ["destination", "obsolete", "destination_obsolete"] {
+        let mut altered = pending_saved.clone();
+        assert!(
+            altered["payload"]["position"]["paid_rally"]["pending_exchange"]["holders"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove(field)
+                .is_some()
+        );
+        let bytes = reseal(&altered);
+        std::fs::write(&pending_path, &bytes).unwrap();
+        let refusal = format!("{:#}", Session::open(&pending_path, None).err().unwrap());
+        assert_another_build(&refusal);
+        assert!(
+            refusal.contains(&format!("missing field `{field}`")),
+            "{refusal}"
+        );
+    }
 }
 
 /// Submits each action and restarts after it: the reopened save shows exactly what
