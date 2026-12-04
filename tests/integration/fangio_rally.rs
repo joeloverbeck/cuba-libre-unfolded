@@ -1941,7 +1941,7 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
 /// #437 cross-feature (#435 -> #436) verification on live played routes:
 /// 1. Accepted shaded *Fangio* position (Directorio + Government each hold 1 Cash in Havana):
 ///    Directorio opens Rally, voluntarily removes its Havana Cash holder and transfers Cash
-///    to Syndicate's Havana Guerrilla, pays Camagüey Province (`place:2` -> 6 local, 8 Available,
+///    to Syndicate's Havana Guerrilla, pays Camagüey Province (`place:2` -> 6 local, 9 Available,
 ///    3 Resources, Directorio Control), and commits `paid-rally:finish`. R 2.3.6 pending Launder
 ///    reflects the live custody change: `paid-rally:launder:own` is absent, `paid-rally:launder:other`
 ///    is labeled `"Launder · other factions' Cash"` naming both Government and Syndicate, and

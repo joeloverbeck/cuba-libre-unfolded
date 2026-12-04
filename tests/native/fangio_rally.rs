@@ -1,5 +1,5 @@
-//! #434 & #436: Play Directorio's ordinary paid Rally and R 2.3.6 Launder inspection on Fangio
-//! (card 21) at 3840×2160.
+//! #434–#437: Play Directorio's ordinary paid Rally, Cash custody, R 2.3.6 Launder inspection,
+//! and end-to-end 4K verification on Fangio (card 21) at 3840×2160.
 //!
 //! Exercises both Fangio Event starting positions at the 4K native table seam (pointer and
 //! keyboard Tab/Enter):
@@ -1009,7 +1009,7 @@ fn setup_own_only_shaded_fangio_handoff(path: &Path) {
 
 /// #437: Cross-feature #435 -> #436 verification at 3840×2160 (pointer + Tab/Enter):
 /// 1. Live played shaded *Fangio* sequence where Directorio voluntarily removes its Havana
-///    Cash-holding Guerrilla (crowded 5-row `HolderReturn` popover) and transfers Cash to
+///    Cash-holding Guerrilla (crowded 5-destination / 6-row `HolderReturn` popover) and transfers Cash to
 ///    Syndicate's Havana Guerrilla, recruits 2 in Camagüey Province, and finishes Rally ->
 ///    pending Launder reflects the new custody (no `launder:own`, `"Launder · other factions' Cash"`
 ///    naming Government and Syndicate). Exercises mixed human/agent seats (`Directorio` deciding,
