@@ -1135,17 +1135,28 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     .iter()
                     .find(|s| s.id == pending.space)
                     .map_or(pending.space.as_str(), |s| s.name.as_str());
-                if pending.next_unassigned().is_some() {
-                    format!("Choose Cash destination in {space_name} on the map, or cancel below.")
-                } else if view
+                let has_cash_choice = view
                     .choices
                     .iter()
-                    .any(|c| c.action() == crate::game::paid_rally::EXCHANGE_COMMIT && c.supported)
-                {
+                    .any(|c| c.paid_rally_exchange_cash().is_some() && c.supported);
+                let can_commit = view
+                    .choices
+                    .iter()
+                    .any(|c| c.action() == crate::game::paid_rally::EXCHANGE_COMMIT && c.supported);
+                let can_rechoose = view.choices.iter().any(|c| {
+                    c.action() == crate::game::paid_rally::EXCHANGE_RECHOOSE && c.supported
+                });
+                if has_cash_choice {
+                    format!("Choose Cash destination in {space_name} on the map, or cancel below.")
+                } else if can_commit {
                     format!("Confirm {space_name}'s Base exchange on the map, or cancel below.")
-                } else {
+                } else if can_rechoose {
                     format!(
                         "Pending Base exchange in {space_name} cannot commit now. Change Cash destination or cancel below."
+                    )
+                } else {
+                    format!(
+                        "Pending Base exchange in {space_name} is obsolete. Cancel the pending Base exchange below."
                     )
                 }
             } else if view
@@ -5497,6 +5508,129 @@ mod tests {
         assert_eq!(
             panel_line_content(&shaded_view, true, &line),
             FANGIO_SHADED_READING
+        );
+    }
+
+    #[test]
+    fn panel_lines_show_obsolete_instruction_when_unassigned_pending_exchange_breaks() {
+        use crate::{CashHolder, Group, Kind, State};
+
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::CAMAGUEY_RALLY_ACTIONS {
+            game.apply(action).unwrap();
+        }
+        let cam_idx = game
+            .spaces
+            .iter()
+            .position(|s| s.id == "camaguey-province")
+            .unwrap();
+        game.available
+            .iter_mut()
+            .find(|p| p.faction == Faction::Directorio && p.kind == Kind::Guerrilla)
+            .unwrap()
+            .count -= 1;
+        game.spaces[cam_idx]
+            .pieces
+            .iter_mut()
+            .find(|p| {
+                p.faction == Faction::Directorio
+                    && p.kind == Kind::Guerrilla
+                    && p.state == State::Underground
+            })
+            .unwrap()
+            .count += 1;
+        game.spaces[cam_idx].cash.push(CashHolder {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 2,
+        });
+        game.spaces[cam_idx].cash.push(CashHolder {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        });
+        game.available
+            .iter_mut()
+            .find(|p| p.faction == Faction::Government && p.kind == Kind::Troops)
+            .unwrap()
+            .count -= 1;
+        game.spaces[cam_idx].pieces.push(Group {
+            faction: Faction::Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            count: 1,
+        });
+
+        game.apply("paid-rally:camaguey-province:base:2:holders:underground:1,underground:2")
+            .unwrap();
+
+        // Case 1: Obsolete holder BEFORE any Cash destination is chosen (`next_unassigned() == Some(0)`).
+        let mut obs_holder = game.clone();
+        obs_holder.apply("remove").unwrap();
+        obs_holder
+            .apply("remove:camaguey-province:underground:1:holder:1:cash:available")
+            .unwrap();
+        obs_holder.apply("done-removal").unwrap();
+        let view = obs_holder.observe();
+        assert_eq!(
+            view.paid_rally
+                .as_ref()
+                .unwrap()
+                .pending_exchange
+                .as_ref()
+                .unwrap()
+                .next_unassigned(),
+            Some(0)
+        );
+        let line = panel_lines(&view).lines.remove(0);
+        assert_eq!(line.name, "rally-map-line");
+        let flat = line.words.replace('\n', " ");
+        assert!(
+            flat.contains("obsolete") && flat.contains("Cancel"),
+            "unexpected instruction for obsolete pre-destination holder: {:?}",
+            line.words
+        );
+        assert!(
+            !flat.contains("Choose Cash destination"),
+            "must not tell player to choose Cash destination when holder is obsolete: {:?}",
+            line.words
+        );
+
+        // Case 2: Obsolete slot-1 destination while slot 2 is STILL unassigned (`next_unassigned() == Some(1)`).
+        let mut obs_dest = game.clone();
+        obs_dest
+            .apply("paid-rally:exchange:cash:1:directorio:underground")
+            .unwrap();
+        obs_dest.apply("remove").unwrap();
+        obs_dest
+            .apply("remove:camaguey-province:underground:1")
+            .unwrap();
+        obs_dest.apply("done-removal").unwrap();
+        let view = obs_dest.observe();
+        assert_eq!(
+            view.paid_rally
+                .as_ref()
+                .unwrap()
+                .pending_exchange
+                .as_ref()
+                .unwrap()
+                .next_unassigned(),
+            Some(1)
+        );
+        let line = panel_lines(&view).lines.remove(0);
+        assert_eq!(line.name, "rally-map-line");
+        let flat = line.words.replace('\n', " ");
+        assert!(
+            flat.contains("cannot commit now") && flat.contains("Change Cash destination"),
+            "unexpected instruction for obsolete slot-1 destination: {:?}",
+            line.words
+        );
+        assert!(
+            !flat.contains("Choose Cash destination"),
+            "must not tell player to choose Cash destination when slot-1 destination is obsolete: {:?}",
+            line.words
         );
     }
 }

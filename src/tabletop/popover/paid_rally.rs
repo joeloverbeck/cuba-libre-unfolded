@@ -1,14 +1,64 @@
 //! The selected refined B frame in art/atlas/paid-rally/rally.figcraft, and the
 //! selected Atlas HolderReturn destination step when a Base exchange returns Cash
 //! holders (R 3.3.1, 4.5.2).
+use super::super::emblems::Naming;
+use super::super::lettering::Column;
 use super::*;
 use crate::{
     CashDestination, Group, Kind, PendingExchange, RallyAction, Space, State, support_level,
 };
 
 pub(super) const WIDTH: f32 = 430.;
-pub(super) const HEIGHT: f32 = 539.;
+const EFFECT_TOP: f32 = 310.;
+const BASE_EFFECT_HEIGHT: f32 = 158.;
+const CASH_START_Y: f32 = 111.;
+const CASH_COLUMN_WIDTH: f32 = 390.;
+const CASH_PARAGRAPH_GAP: f32 = 4.;
+const BUTTON_GAP: f32 = 11.;
+const BUTTON_HEIGHT: f32 = 44.;
+const BOTTOM_MARGIN: f32 = 16.;
 const FACTION: Faction = Faction::Directorio;
+
+/// Measures wrapped Cash preview lines in Lato Regular across the payment column and
+/// returns `(laid_out_lines, effect_height)`, growing `effect_height` past the base
+/// 158 px when multi-line 2-holder previews need more vertical room.
+fn cash_lines_layout(cash_lines: &[String]) -> (Vec<(f32, f32, f32, String)>, f32) {
+    if cash_lines.is_empty() {
+        return (Vec::new(), BASE_EFFECT_HEIGHT);
+    }
+    let (size, line_height) = if cash_lines.len() == 1 {
+        (14., 18.)
+    } else {
+        (13., 17.)
+    };
+    let column = Column {
+        size,
+        width: CASH_COLUMN_WIDTH,
+        naming: Naming::Names,
+    };
+    let mut y = CASH_START_Y;
+    let mut out = Vec::new();
+    for (idx, paragraph) in cash_lines.iter().enumerate() {
+        if idx > 0 {
+            y += CASH_PARAGRAPH_GAP;
+        }
+        for visual in column.lines(paragraph, &[false; 4]) {
+            out.push((y, line_height, size, visual));
+            y += line_height;
+        }
+    }
+    let effect_height = (y + 4.).max(BASE_EFFECT_HEIGHT);
+    (out, effect_height)
+}
+
+pub(super) fn height(card: &Card) -> f32 {
+    let effect_height = card
+        .rally
+        .as_ref()
+        .and_then(|r| r.preview.as_ref())
+        .map_or(BASE_EFFECT_HEIGHT, |p| cash_lines_layout(&p.cash_lines).1);
+    EFFECT_TOP + effect_height + BUTTON_GAP + BUTTON_HEIGHT + BOTTOM_MARGIN
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Procedure {
@@ -173,6 +223,20 @@ fn exchange_chip_and_summary(
             "Active"
         }
     };
+    let ordinal = |n: u8| match n {
+        1 => "1st".into(),
+        2 => "2nd".into(),
+        3 => "3rd".into(),
+        _ => format!("{n}th"),
+    };
+    let holder_text = |state: State, k: u8, cash: u8| {
+        let face = face_word(state);
+        if k == 1 {
+            format!("{face} ({cash} Cash)")
+        } else {
+            format!("{} {face} ({cash} Cash)", ordinal(k))
+        }
+    };
     match holders {
         None => {
             let chip = match (underground, active) {
@@ -202,11 +266,7 @@ fn exchange_chip_and_summary(
             };
             let chip = format!("{}+{other_letter}", tag(*s, *k));
             let cash = holder_cash_count(place, *s, *k);
-            let summary = format!(
-                "{} holder {k} ({cash} Cash) + 1 {}.",
-                face_word(*s),
-                face_word(other)
-            );
+            let summary = format!("{} + 1 {}.", holder_text(*s, *k, cash), face_word(other));
             let slug = format!(
                 "{}:{k}",
                 if *s == State::Underground {
@@ -226,9 +286,9 @@ fn exchange_chip_and_summary(
             let c1 = holder_cash_count(place, *s1, *k1);
             let c2 = holder_cash_count(place, *s2, *k2);
             let summary = format!(
-                "{} {k1} ({c1} Cash) + {} {k2} ({c2} Cash).",
-                face_word(*s1),
-                face_word(*s2)
+                "{} + {}.",
+                holder_text(*s1, *k1, c1),
+                holder_text(*s2, *k2, c2)
             );
             let s1_slug = if *s1 == State::Underground {
                 "underground"
@@ -279,7 +339,7 @@ fn pending_destination_card(
     let live_cash = holder_cash_count(place, holder.state, holder.holder).max(holder.cash);
     let title = if pending.holders.len() > 1 {
         format!(
-            "{} · Cash holder {} of {}",
+            "{} · Cash destination {} of {}",
             place.name,
             slot + 1,
             pending.holders.len()
@@ -699,10 +759,12 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
         {
             cash_lines.push(rest.replace(" goes ", " → "));
         } else if item.text.starts_with("Cash Available ") {
-            if let Some(last) = cash_lines.last_mut() {
-                last.push_str(&format!(" ({})", item.text));
-            } else {
-                cash_lines.push(item.text.clone());
+            let mut available_lines = cash_lines
+                .iter_mut()
+                .filter(|line| line.ends_with("→ back to Available"));
+            match (available_lines.next(), available_lines.next()) {
+                (Some(line), None) => line.push_str(&format!(" ({})", item.text)),
+                _ => cash_lines.push(item.text.clone()),
             }
         }
     }
@@ -965,7 +1027,15 @@ pub(super) fn draw(
         top += SEPARATOR_HEIGHT;
     }
 
-    let effect = layout.node(body, [20., 310., 390., 158.], "rally-payment-preview");
+    let effect_height = rally
+        .preview
+        .as_ref()
+        .map_or(BASE_EFFECT_HEIGHT, |p| cash_lines_layout(&p.cash_lines).1);
+    let effect = layout.node(
+        body,
+        [20., EFFECT_TOP, 390., effect_height],
+        "rally-payment-preview",
+    );
     layout.text(
         effect,
         [0., 1., 176., 17.],
@@ -1008,7 +1078,8 @@ pub(super) fn draw(
         );
     }
 
-    let button = [20., 479., 390., 44.];
+    let button_top = EFFECT_TOP + effect_height + BUTTON_GAP;
+    let button = [20., button_top, 390., BUTTON_HEIGHT];
     if let Some(label) = &card.rows[0].button {
         let pay = layout.solid(body, button, "popover-commit", PRIMARY);
         layout.control(pay, "popover:commit", payment_action(card));
@@ -1298,12 +1369,15 @@ fn draw_payment(layout: &mut Layout, effect: Entity, preview: &Payment, action: 
         (if compact { 14. } else { 15. }, false, QUIET),
     );
     if compact {
-        let single = preview.cash_lines.len() == 1;
-        for (i, line) in preview.cash_lines.iter().take(2).enumerate() {
-            let y = 111. + i as f32 * 22.;
-            let h = if single { 44. } else { 22. };
-            let size = if single { 14. } else { 13. };
-            layout.text(effect, [0., y, 390., h], line, (size, false, INK));
+        let (lines, _) = cash_lines_layout(&preview.cash_lines);
+        for (y, h, size, text) in lines {
+            let node = layout.text(
+                effect,
+                [0., y, CASH_COLUMN_WIDTH, h],
+                text,
+                (size, false, INK),
+            );
+            layout.commands.entity(node).insert(TextLayout::no_wrap());
         }
     }
 }
@@ -1410,13 +1484,30 @@ mod tests {
         let exchange_variants = rally.selected_variants(Procedure::Exchange).unwrap();
         let chips: Vec<String> = exchange_variants.iter().map(|o| o.variant().1).collect();
         assert_eq!(chips, ["U1+U", "U2+U", "U1+U2"]);
+        let summaries: Vec<&str> = exchange_variants
+            .iter()
+            .map(|o| o.summary.as_deref().unwrap())
+            .collect();
+        assert_eq!(
+            summaries,
+            [
+                "Underground (2 Cash) + 1 Underground.",
+                "2nd Underground (1 Cash) + 1 Underground.",
+                "Underground (2 Cash) + 2nd Underground (1 Cash).",
+            ]
+        );
+        for summary in &summaries {
+            assert!(!summary.contains("holder 1"), "{summary}");
+            assert!(!summary.contains("Underground 1"), "{summary}");
+            assert!(!summary.contains("Underground 2"), "{summary}");
+        }
 
         // 2. Opening pending exchange switches Camagüey's popover to CardKind::HolderReturn (slot 1).
         game.apply(two_act).unwrap();
         let view = game.observe();
         let slot1 = super::super::content(&view, "camaguey-province", None).unwrap();
         assert_eq!(slot1.kind, CardKind::HolderReturn);
-        assert_eq!(slot1.title, "Camagüey Province · Cash holder 1 of 2");
+        assert_eq!(slot1.title, "Camagüey Province · Cash destination 1 of 2");
         assert!(slot1.cancel);
         assert!(slot1.cancel_submit.is_some());
         let troops = "paid-rally:exchange:cash:1:government:troops";
@@ -1431,7 +1522,7 @@ mod tests {
         let view = game.observe();
         let slot2 = super::super::content(&view, "camaguey-province", None).unwrap();
         assert_eq!(slot2.kind, CardKind::HolderReturn);
-        assert_eq!(slot2.title, "Camagüey Province · Cash holder 2 of 2");
+        assert_eq!(slot2.title, "Camagüey Province · Cash destination 2 of 2");
         let stack_troops = "paid-rally:exchange:cash:2:government:troops:1";
         let slot2_chosen =
             super::super::content(&view, "camaguey-province", Some(stack_troops)).unwrap();
@@ -1471,5 +1562,154 @@ mod tests {
                 "popover:commit"
             ]
         );
+    }
+
+    #[test]
+    fn two_holder_cash_preview_attributes_available_accurately_and_wraps_within_bounds() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::CAMAGUEY_RALLY_ACTIONS {
+            game.apply(action).unwrap();
+        }
+        let cam_idx = game
+            .spaces
+            .iter()
+            .position(|s| s.id == "camaguey-province")
+            .unwrap();
+        game.available
+            .iter_mut()
+            .find(|p| p.faction == FACTION && p.kind == Kind::Guerrilla)
+            .unwrap()
+            .count -= 1;
+        game.spaces[cam_idx]
+            .pieces
+            .iter_mut()
+            .find(|p| {
+                p.faction == FACTION && p.kind == Kind::Guerrilla && p.state == State::Underground
+            })
+            .unwrap()
+            .count += 1;
+        game.available
+            .iter_mut()
+            .find(|p| p.faction == Faction::Government && p.kind == Kind::Troops)
+            .unwrap()
+            .count -= 1;
+        game.spaces[cam_idx].pieces.push(Group {
+            faction: Faction::Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            count: 1,
+        });
+        game.spaces[cam_idx].cash.push(CashHolder {
+            faction: FACTION,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 2,
+        });
+        game.spaces[cam_idx].cash.push(CashHolder {
+            faction: FACTION,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        });
+        game.apply("paid-rally:camaguey-province:base:2:holders:underground:1,underground:2")
+            .unwrap();
+
+        // Case A: Holder 1 -> Cash Available, Holder 2 -> surviving Government Troops.
+        // `(Cash Available 1 → 3)` MUST attach to holder 1's return line, NEVER to holder 2's!
+        let mut mixed = game.clone();
+        mixed.apply("paid-rally:exchange:cash:1:available").unwrap();
+        mixed
+            .apply("paid-rally:exchange:cash:2:government:troops")
+            .unwrap();
+        let mixed_card =
+            super::super::content(&mixed.observe(), "camaguey-province", None).unwrap();
+        let mixed_preview = mixed_card.rally.as_ref().unwrap().preview.as_ref().unwrap();
+        assert_eq!(
+            mixed_preview.cash_lines,
+            [
+                "2 Cash → back to Available (Cash Available 1 → 3)",
+                "1 Cash → under Government's Troops, Government owns it",
+            ]
+        );
+        assert!(!mixed_preview.cash_lines[1].contains("Cash Available"));
+
+        // Case B: Both holders -> Cash Available puts the combined Cash Available change
+        // on its own line rather than misattributing both holders' total to holder 2 alone.
+        let mut both_avail = game.clone();
+        both_avail
+            .apply("paid-rally:exchange:cash:1:available")
+            .unwrap();
+        both_avail
+            .apply("paid-rally:exchange:cash:2:available")
+            .unwrap();
+        let both_card =
+            super::super::content(&both_avail.observe(), "camaguey-province", None).unwrap();
+        let both_preview = both_card.rally.as_ref().unwrap().preview.as_ref().unwrap();
+        assert_eq!(
+            both_preview.cash_lines,
+            [
+                "2 Cash → back to Available",
+                "1 Cash → back to Available",
+                "Cash Available 1 → 4",
+            ]
+        );
+
+        // Case C: Long 2-holder wrapped lines (e.g. stacked onto a 2nd holder) advance `y`
+        // by measured wrapped line height without overlapping each other or the Pay button.
+        let long_lines = vec![
+            "2 Cash → under Government's Troops holding Cash, Government owns it".to_owned(),
+            "1 Cash → under Directorio's 2nd Underground Guerrilla holding Cash, Directorio owns it"
+                .to_owned(),
+        ];
+        let (laid, effect_h) = cash_lines_layout(&long_lines);
+        assert!(
+            laid.len() >= 3,
+            "expected multi-line wrapping for long 2-holder lines: {laid:?}"
+        );
+        let col = Column {
+            size: 13.,
+            width: CASH_COLUMN_WIDTH,
+            naming: Naming::Names,
+        };
+        for pair in laid.windows(2) {
+            let (y0, h0, _, _) = &pair[0];
+            let (y1, _, _, _) = &pair[1];
+            assert!(
+                y0 + h0 <= *y1,
+                "wrapped Cash lines overlap: prev ({y0} + {h0}) > next ({y1})"
+            );
+        }
+        for (_, _, _, text) in &laid {
+            let w = col.width(text, &[false; 4]);
+            assert!(
+                w <= CASH_COLUMN_WIDTH + 0.5,
+                "wrapped line exceeds column width ({w} > {CASH_COLUMN_WIDTH}): {text:?}"
+            );
+        }
+        let (last_y, last_h, _, _) = laid.last().unwrap();
+        assert!(
+            last_y + last_h <= effect_h,
+            "last Cash line ({last_y} + {last_h}) overflows effect height ({effect_h})"
+        );
+        let button_top = EFFECT_TOP + effect_h + BUTTON_GAP;
+        assert!(EFFECT_TOP + effect_h < button_top);
+        assert!(effect_h > BASE_EFFECT_HEIGHT);
+
+        // Also check `height(&card)` accounts for the grown effect height on `both_card` and `mixed_card`.
+        for card in [&mixed_card, &both_card] {
+            let lines = &card
+                .rally
+                .as_ref()
+                .unwrap()
+                .preview
+                .as_ref()
+                .unwrap()
+                .cash_lines;
+            let (laid, eh) = cash_lines_layout(lines);
+            let (ly, lh, _, _) = laid.last().unwrap();
+            assert!(ly + lh <= eh);
+            let btn_top = EFFECT_TOP + eh + BUTTON_GAP;
+            assert!(btn_top + BUTTON_HEIGHT + BOTTOM_MARGIN <= height(card));
+        }
     }
 }

@@ -941,7 +941,7 @@ fn paid_no_effect_and_zero_payment_finish_and_side_decisions_work_across_open_ra
 ///   Government's existing Troop holder),
 /// - returning to Cash Available (`2 → 3`),
 /// - same-build reopen while removal mode is open and after commit,
-/// - reports and faction briefs accounting for every marker.
+/// - reports and seat briefs accounting for every marker.
 #[test]
 fn shaded_fangio_rally_voluntary_removal_moves_havana_cash_holder_and_reopens() {
     use cuba_libre_unfolded::HeldCash;
@@ -1030,7 +1030,7 @@ fn shaded_fangio_rally_voluntary_removal_moves_havana_cash_holder_and_reopens() 
             ("havana".into(), Syndicate, Kind::Guerrilla, 1, 1),
         ]
     );
-    // Reports and every faction brief account for both markers.
+    // Reports and every seat brief account for both markers.
     let reports = syn.reports();
     let rally_report = reports.last().unwrap();
     assert_eq!(rally_report.action, Action::PaidRally);
@@ -1122,7 +1122,7 @@ fn shaded_fangio_rally_voluntary_removal_moves_havana_cash_holder_and_reopens() 
 /// Directorio's Havana Guerrilla; card 21 unshaded Fangio shifts Havana to Passive Support.
 /// Exercises opening the pending Base exchange, same-build reopen mid-destination and
 /// ready-to-commit, Rechoose, Cancel, atomic Commit (payment + both returns + Base + Cash),
-/// reports, faction briefs, and same-build reopen after Commit.
+/// reports, seat briefs, and same-build reopen after Commit.
 #[test]
 fn played_havana_base_exchange_with_cash_holder_commits_atomically_and_reopens() {
     use cuba_libre_unfolded::faction_seats::Brief;
@@ -1211,6 +1211,12 @@ fn played_havana_base_exchange_with_cash_holder_commits_atomically_and_reopens()
         .find(|c| c.action() == "paid-rally:exchange:commit")
         .unwrap();
     assert!(commit.supported);
+    assert!(
+        !commit.rule_notes.is_empty()
+            && commit.rule_notes.iter().any(|n| n.contains("R 3.1, 3.3.1")),
+        "expected EXCHANGE_COMMIT rule_notes: {:?}",
+        commit.rule_notes
+    );
     let preview = commit.preview.as_ref().unwrap();
     assert!(
         preview
@@ -1265,7 +1271,7 @@ fn played_havana_base_exchange_with_cash_holder_commits_atomically_and_reopens()
     assert_eq!(step.cash_moves.len(), 1);
     assert_eq!(step.cash_moves[0].destination, CashDestination::Available);
 
-    // Report and faction briefs account for the returned Cash marker.
+    // Report and seat briefs account for the returned Cash marker.
     let reports = session.reports();
     let rally_report = reports.last().unwrap();
     assert_eq!(rally_report.action, Action::PaidRally);

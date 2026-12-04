@@ -83,15 +83,13 @@ pub struct PendingHolderCash {
     pub holder: u8,
     /// Cash markers held by this holder when selected.
     pub cash: u8,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "Option::deserialize")]
     pub destination: Option<CashDestination>,
     /// True if a mid-Rally voluntary removal removed this specific holder (even if
     /// another holder shifted into the same ordinal).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub obsolete: bool,
     /// True if a mid-Rally voluntary removal removed a holder in the same group as
     /// this holder's chosen destination holder, invalidating the destination slot.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub destination_obsolete: bool,
 }
 
@@ -130,7 +128,7 @@ pub struct PaidRally {
     pub(super) committed_side_effect: bool,
     pub launder_pending: bool,
     pub(super) finished: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "Option::deserialize")]
     pub pending_exchange: Option<PendingExchange>,
 }
 
@@ -439,9 +437,9 @@ impl Game {
         {
             if h.destination_obsolete {
                 return Err(format!(
-                    "{}: the chosen Cash destination for holder {} is obsolete after a board change. Change Cash destinations or cancel (R 4.5.2).",
+                    "{}: the chosen Cash destination for the {} returned holder is obsolete after a board change. Change Cash destinations or cancel (R 4.5.2).",
                     space.name,
-                    prev + 1
+                    ordinal(prev as u8 + 1)
                 ));
             }
             let Some(dest) = &h.destination else {
@@ -478,9 +476,9 @@ impl Game {
         {
             if h.destination_obsolete {
                 return Err(format!(
-                    "{}: the chosen Cash destination for holder {} is obsolete after a board change. Change Cash destinations or cancel (R 4.5.2).",
+                    "{}: the chosen Cash destination for the {} returned holder is obsolete after a board change. Change Cash destinations or cancel (R 4.5.2).",
                     space.name,
-                    slot + 1
+                    ordinal(slot as u8 + 1)
                 ));
             }
             let Some(dest) = &h.destination else {
@@ -549,7 +547,7 @@ impl Game {
                             "{}: the chosen Cash destination{} is no longer legal after a board change. Change Cash destination or cancel (R 4.5.2).",
                             space.name,
                             if pending.holders.len() > 1 {
-                                format!(" for holder {}", slot + 1)
+                                format!(" for the {} returned holder", ordinal(slot as u8 + 1))
                             } else {
                                 String::new()
                             }
@@ -586,7 +584,7 @@ impl Game {
                     };
                     let step_note = if pending.holders.len() > 1 {
                         format!(
-                            "Holder {} of {} ({})",
+                            "Cash destination {} of {} ({})",
                             slot + 1,
                             pending.holders.len(),
                             cash_words(live_cash)
@@ -1108,7 +1106,13 @@ impl Game {
             if self.resolve_pending_holders(rally, pending).is_err() {
                 return "Pending exchange obsolete.".into();
             }
-            if pending.next_unassigned().is_some() {
+            if let Some(slot) = pending.next_unassigned() {
+                if self
+                    .pending_space_before_slot(rally, pending, slot)
+                    .is_err()
+                {
+                    return "Cash destination obsolete.".into();
+                }
                 return "Choose Cash destination.".into();
             }
             if self.validate_pending_commit(rally, pending).is_err() {
@@ -2047,7 +2051,7 @@ mod tests {
             after.paid_rally.as_ref().unwrap().resolutions[0].carried_cash,
             3
         );
-        // Reports and every faction brief account for all 3 carried Cash markers on the
+        // Reports and every seat brief account for all 3 carried Cash markers on the
         // flipped Underground Guerrillas, and EVID-9 cash-transfer stays inspection-only
         // for Directorio (deciding + owner) and absent for non-owners.
         let mut reports = crate::reports::Reports::new(&view);
@@ -2314,7 +2318,7 @@ mod tests {
         );
         assert_eq!(two_holders.cash_available(), 1);
         assert_eq!(two_holders.cash_violation(), None);
-        // Reports and every faction brief account for both returned holders' stacked Cash,
+        // Reports and every seat brief account for both returned holders' stacked Cash,
         // and EVID-9 cash-transfer is visible to Directorio (deciding) and Government (new owner).
         let mut two_reports = crate::reports::Reports::new(&ready);
         two_reports.record_decision(&after_two, None, EXCHANGE_COMMIT);
@@ -2635,5 +2639,104 @@ mod tests {
             game.apply(DECLINE_LAUNDER).unwrap();
             assert!(game.observe().eligibility.next_card.is_some());
         }
+    }
+
+    #[test]
+    fn space_reason_reports_obsolete_pending_exchange_even_when_unassigned() {
+        let mut game = camaguey_rally();
+        let c_idx = game
+            .spaces
+            .iter()
+            .position(|s| s.id == "camaguey-province")
+            .unwrap();
+        // Legal fixture: 3 Underground DR Guerrillas (2 Cash holders + 1 non-holder)
+        // in Camagüey Province.
+        game.available
+            .iter_mut()
+            .find(|p| p.faction == FACTION && p.kind == Kind::Guerrilla)
+            .unwrap()
+            .count -= 1;
+        game.spaces[c_idx]
+            .pieces
+            .iter_mut()
+            .find(|p| {
+                p.faction == FACTION && p.kind == Kind::Guerrilla && p.state == State::Underground
+            })
+            .unwrap()
+            .count += 1;
+        game.spaces[c_idx].cash.push(CashHolder {
+            faction: FACTION,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 2,
+        });
+        game.spaces[c_idx].cash.push(CashHolder {
+            faction: FACTION,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        });
+        let open_two = "paid-rally:camaguey-province:base:2:holders:underground:1,underground:2";
+        game.apply(open_two).unwrap();
+
+        // Case 1: Obsolete holder BEFORE any Cash destination is chosen (`next_unassigned() == Some(0)`).
+        let mut obs_holder = game.clone();
+        obs_holder.apply("remove").unwrap();
+        obs_holder
+            .apply("remove:camaguey-province:underground:1:holder:1:cash:available")
+            .unwrap();
+        obs_holder.apply("done-removal").unwrap();
+        let view = obs_holder.observe();
+        let pending = view
+            .paid_rally
+            .as_ref()
+            .unwrap()
+            .pending_exchange
+            .as_ref()
+            .unwrap();
+        assert_eq!(pending.next_unassigned(), Some(0));
+        let reason = view
+            .space_reasons
+            .iter()
+            .find(|r| r.space == "camaguey-province")
+            .map(|r| r.reason.as_str());
+        assert_eq!(reason, Some("Pending exchange obsolete."));
+
+        // Case 2: Obsolete slot-1 destination while slot 2 is STILL unassigned (`next_unassigned() == Some(1)`).
+        let mut obs_dest = game.clone();
+        obs_dest
+            .apply("paid-rally:exchange:cash:1:directorio:underground")
+            .unwrap();
+        assert_eq!(
+            obs_dest
+                .paid_rally
+                .as_ref()
+                .unwrap()
+                .pending_exchange
+                .as_ref()
+                .unwrap()
+                .next_unassigned(),
+            Some(1)
+        );
+        obs_dest.apply("remove").unwrap();
+        obs_dest
+            .apply("remove:camaguey-province:underground:1")
+            .unwrap();
+        obs_dest.apply("done-removal").unwrap();
+        let view = obs_dest.observe();
+        let pending = view
+            .paid_rally
+            .as_ref()
+            .unwrap()
+            .pending_exchange
+            .as_ref()
+            .unwrap();
+        assert_eq!(pending.next_unassigned(), Some(1));
+        let reason = view
+            .space_reasons
+            .iter()
+            .find(|r| r.space == "camaguey-province")
+            .map(|r| r.reason.as_str());
+        assert_eq!(reason, Some("Cash destination obsolete."));
     }
 }
