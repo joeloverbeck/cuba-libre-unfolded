@@ -855,7 +855,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "23", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "24", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -898,7 +898,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "23",
+        saved["identity"]["format"], "24",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     assert_eq!(
