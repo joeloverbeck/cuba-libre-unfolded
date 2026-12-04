@@ -560,7 +560,7 @@ fn native_free_rally_can_choose_zero_in_a_qualifying_base_space() {
     }
     assert_eq!(
         after["event"]["Complete"]["Unshaded"]["resolutions"],
-        json!([{"space":"sierra-maestra","action":{"Place":0}}])
+        json!([{"space":"sierra-maestra","action":{"Place":0},"carried_cash":0,"cash_moves":[]}])
     );
     // Placing none changes nothing, so it is a rule note, not DONE (final review W3).
     assert!(

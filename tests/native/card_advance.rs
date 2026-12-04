@@ -3297,7 +3297,7 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
     assert_eq!(after["resources"][2], 4);
     assert_eq!(
         after["paid_rally"]["resolutions"],
-        json!([{"space":"camaguey-province","action":{"ReplaceWithBase":{"underground":2,"active":0}}}])
+        json!([{"space":"camaguey-province","action":{"ReplaceWithBase":{"underground":2,"active":0}},"carried_cash":0,"cash_moves":[]}])
     );
     assert_eq!(
         available_forces::drawn_count(&settled, "directorio-guerrilla"),
@@ -3383,7 +3383,7 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
     assert_eq!(recovered["resources"][2], 4);
     assert_eq!(
         recovered["paid_rally"]["resolutions"],
-        json!([{"space":"camaguey-province","action":{"FlipUnderground":0}}])
+        json!([{"space":"camaguey-province","action":{"FlipUnderground":0},"carried_cash":0,"cash_moves":[]}])
     );
     let (status, told) = app.ask(&["observe", &directorio]);
     assert_eq!(status, 0);
@@ -3483,7 +3483,7 @@ fn assert_rally_payment(view: &Value, here: u8, available: u8, placed: u8) {
     assert_eq!(view["resources"][2], 4);
     assert_eq!(
         view["paid_rally"]["resolutions"],
-        json!([{"space":"camaguey-province","action":{"Place":placed}}])
+        json!([{"space":"camaguey-province","action":{"Place":placed},"carried_cash":0,"cash_moves":[]}])
     );
     let choices = view["choices"].as_array().unwrap();
     assert!(
@@ -3749,7 +3749,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     assert_eq!(
         recruited["paid_rally"]["resolutions"],
         json!([
-            {"space": SPACE, "action": {"Place": 1}}
+            {"space": SPACE, "action": {"Place": 1}, "carried_cash": 0, "cash_moves": []}
         ])
     );
     app.capture("rally-recruited-after-transfer-and-removal");
@@ -3863,8 +3863,8 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
         assert_eq!(
             paid["paid_rally"]["resolutions"],
             json!([
-                {"space":first, "action":{"Place":1}},
-                {"space":second, "action":{"Place":1}}
+                {"space":first, "action":{"Place":1}, "carried_cash":0, "cash_moves":[]},
+                {"space":second, "action":{"Place":1}, "carried_cash":0, "cash_moves":[]}
             ])
         );
         // #360: each paid space is a DONE item in the authority's words.

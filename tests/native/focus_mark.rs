@@ -82,11 +82,18 @@ fn assert_unmarked(app: &mut Native, when: &str) {
 }
 
 /// Whether the control of this name carries the mark while it is a stop: not a space, a
-/// card, a pile, the marker supply or a ledger row.
+/// 3D map piece in removal mode, a card, a pile, the marker supply or a ledger row.
 fn carries(stop: &str) -> bool {
-    !["space:", "card:", "pile:", "available:", "marker-supply"]
-        .iter()
-        .any(|prefix| stop.starts_with(prefix))
+    ![
+        "space:",
+        "own-piece:",
+        "card:",
+        "pile:",
+        "available:",
+        "marker-supply",
+    ]
+    .iter()
+    .any(|prefix| stop.starts_with(prefix))
 }
 
 /// The control with keyboard focus, in the modal while it is shown.
