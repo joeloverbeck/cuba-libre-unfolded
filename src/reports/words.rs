@@ -416,10 +416,34 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 space,
                 action,
                 payment,
+                cash_moves,
+                carried_cash,
+                cash_available,
             } => {
                 let mut lines = vec![rally(*action)];
                 if let Some(payment) = payment {
                     lines.push(pays(*faction, payment.from - payment.to, *payment));
+                }
+                if *carried_cash > 0 {
+                    let flipped = match action {
+                        RallyAction::FlipUnderground(n) => *n,
+                        _ => 1,
+                    };
+                    lines.push(format!(
+                        "{carried_cash} Cash moves Underground with {}'s {} and stays {}'s.",
+                        faction.name(),
+                        kind_name(Kind::Guerrilla, flipped),
+                        faction.name()
+                    ));
+                }
+                for moved in cash_moves {
+                    lines.push(returned_cash(moved));
+                }
+                if !cash_moves.is_empty() && cash_available.0 != cash_available.1 {
+                    lines.push(format!(
+                        "Cash Available {} → {}.",
+                        cash_available.0, cash_available.1
+                    ));
                 }
                 Some(article(
                     format!("{} Rallies in {space}", faction.name()),

@@ -1295,11 +1295,18 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             let done = rally
                 .resolutions
                 .iter()
-                .map(|step| {
-                    (
+                .flat_map(|step| {
+                    let mut items = vec![(
                         format!("rally-record:{}", step.space),
                         step.paid_done(space_name(view, &step.space)).text,
-                    )
+                    )];
+                    for (idx, cash_item) in step.paid_cash_done().into_iter().enumerate() {
+                        items.push((
+                            format!("rally-cash:{}:{}", step.space, idx + 1),
+                            cash_item.text,
+                        ));
+                    }
+                    items
                 })
                 .chain(super::eligibility::done(card, e.next_card?));
             let mut notes = vec![];
@@ -1335,11 +1342,18 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         let done = rally
             .resolutions
             .iter()
-            .map(|step| {
-                (
+            .flat_map(|step| {
+                let mut items = vec![(
                     format!("rally-record:{}", step.space),
                     step.paid_done(space_name(view, &step.space)).text,
-                )
+                )];
+                for (idx, cash_item) in step.paid_cash_done().into_iter().enumerate() {
+                    items.push((
+                        format!("rally-cash:{}:{}", step.space, idx + 1),
+                        cash_item.text,
+                    ));
+                }
+                items
             })
             .chain(super::eligibility::done(card, e.next_card?));
         let mut notes = vec![];

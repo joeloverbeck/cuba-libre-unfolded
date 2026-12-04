@@ -584,6 +584,7 @@ impl Game {
         items.extend(preview.standings.iter().map(|s| s.item().text));
         let mut items: Vec<ResultItem> = items.into_iter().map(ResultItem::new).collect();
         items.extend(self.holder_return_items(after, action));
+        items.extend(self.paid_rally_exchange_cash_items(after, action));
         items
     }
 }

@@ -426,3 +426,293 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
     );
     zero.quit();
 }
+
+fn setup_accepted_shaded_fangio_handoff(path: &Path) {
+    let mut session = Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap();
+    submit_setup(&mut session, CARD_20_HAVANA_TIE);
+    submit_setup(
+        &mut session,
+        &[
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:government:troops",
+            "profit:commit",
+            "end-construct",
+            "advance-card",
+            "event:shaded",
+            "fangio:shaded:open:las-villas",
+            "fangio:shaded:cash:havana:directorio:underground",
+            "fangio:shaded:commit",
+        ],
+    );
+}
+
+fn setup_played_havana_cash_exchange_rally(path: &Path) {
+    let mut session = Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap();
+    // Replace the split removal with `syndicate-underground-2` so both Underground
+    // Directorio Guerrillas stay in Havana; Profit places Cash on one, and unshaded
+    // Fangio opens Havana to Rally.
+    let tie_before_mix = &CARD_20_HAVANA_TIE[..CARD_20_HAVANA_TIE.len() - 1];
+    submit_setup(&mut session, tie_before_mix);
+    submit_setup(
+        &mut session,
+        &[
+            "the-twelve:remove:havana:syndicate-underground-2",
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:directorio:underground",
+            "profit:commit",
+            "end-construct",
+            "advance-card",
+            "event:unshaded",
+            "fangio:shift:havana",
+            "directorio:rally",
+        ],
+    );
+}
+
+/// #435: Carry and return Cash during Directorio's Rally at 3840×2160 (pointer + keyboard):
+/// 1. Accepted shaded *Fangio* position: voluntary removal of Directorio's Havana Cash
+///    holder through `CardKind::HolderReturn`, transferring to Syndicate's Guerrilla
+///    by pointer (with reopen) and returning to Cash Available by keyboard (Tab/Enter),
+///    plus `EVID-9` `option:cash-transfer` visibility check.
+/// 2. Played Havana Base exchange with a Directorio Cash holder: `CardKind::PaidRally`
+///    → `CardKind::HolderReturn` Cash destination step (with reopen) → keyboard destination
+///    choice returning to `CardKind::PaidRally` payment preview → Cancel check → atomic
+///    commit (`Pay 1 · Exchange for 1 Base`) moving Cash to Government Police, DONE items
+///    (`rally-record:havana`, `rally-cash:havana:1`), and same-build reopen.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; Directorio Rally Cash removal and Base exchange at 4K"]
+fn native_directorio_rally_cash_removal_and_base_exchange_at_4k() {
+    use super::syndicate_card_20::{popover_rows, wads};
+
+    // 1. Accepted shaded Fangio: voluntary removal of Directorio's Havana Cash holder.
+    let mut rem = available_forces::unlaunched("fangio-rally-cash-removal-", "issue-435");
+    setup_accepted_shaded_fangio_handoff(&rem.save);
+    rem.launch_size("3840x2160");
+    let handoff = rem.settle();
+    assert_eq!(handoff["observation"]["cash_available"], 2);
+
+    choose_row(&mut rem, "directorio:rally");
+    choice_part(&rem.table(), "option:cash-transfer");
+    choose_row(&mut rem, "remove");
+    choice_part(&rem.table(), "option:cash-transfer");
+
+    let rem_rev = rem.revision();
+    rem.activate(
+        "piece:havana Directorio Guerrilla Underground holder 1",
+        rem_rev,
+    );
+    let open = rem.settled_table();
+    assert_eq!(open["table"]["popover"]["kind"], "holder-return");
+    assert_eq!(
+        popover_rows(&open)
+            .into_iter()
+            .map(|(head, kind, _)| (head, kind))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "Return the Guerrilla holding Cash to Available",
+                "choose who receives its Cash"
+            ),
+            ("Government Troops", "Government owns it"),
+            ("Government Troops · holding Cash", "Government owns it"),
+            ("Government Police", "Government owns it"),
+            ("Syndicate Guerrilla · Underground", "Syndicate owns it"),
+            ("Remove the Cash to Available", "nobody owns it"),
+        ]
+        .map(|(h, k)| (h.to_owned(), k.to_owned()))
+    );
+    rem.capture("fangio-rally-havana-holder-popover");
+
+    let to_syn = "remove:havana:underground:1:holder:1:cash:syndicate:underground";
+    rem.activate(&format!("popover:row:{to_syn}"), rem_rev);
+    let chosen = rem.settled_table();
+    assert_eq!(chosen["table"]["popover"]["kind"], "holder-return");
+    rem.capture("fangio-rally-havana-holder-syndicate-chosen");
+
+    let before_removal_bytes = rem.save_bytes();
+    rem.activate("popover:commit", rem_rev);
+    let moved = rem.settled_table();
+    assert_eq!(moved["observation"]["cash_available"], 2);
+    assert_eq!(
+        wads(&moved)
+            .into_iter()
+            .map(|(space, owner, kind, cash, _, motion)| (space, owner, kind, cash, motion))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "havana".into(),
+                "Government".into(),
+                "Troops".into(),
+                1,
+                "resting".into()
+            ),
+            (
+                "havana".into(),
+                "Syndicate".into(),
+                "Guerrilla".into(),
+                1,
+                "resting".into()
+            ),
+        ]
+    );
+    rem.capture("fangio-rally-havana-holder-to-syndicate");
+    let moved_obs = moved["observation"].clone();
+    rem.quit();
+
+    // Same-build reopen after transfer preserves exact observation & resting wads.
+    rem.launch_size("3840x2160");
+    let reopened = rem.settle();
+    assert_eq!(reopened["observation"], moved_obs);
+    assert_eq!(wads(&reopened), wads(&moved));
+    rem.quit();
+
+    // From pre-removal save: drive keyboard Tab/Enter to return Cash to Available (2 -> 3).
+    std::fs::write(&rem.save, &before_removal_bytes).unwrap();
+    rem.launch_size("3840x2160");
+    rem.settle();
+    rem.press_by_keyboard("own-piece:havana:underground");
+    let to_avail = "remove:havana:underground:1:holder:1:cash:available";
+    rem.press_by_keyboard(&format!("popover:row:{to_avail}"));
+    rem.press_by_keyboard("popover:commit");
+    let after_avail = rem.settled_table();
+    assert_eq!(after_avail["observation"]["cash_available"], 3);
+    assert_eq!(
+        wads(&after_avail)
+            .into_iter()
+            .map(|(space, owner, kind, cash, _, motion)| (space, owner, kind, cash, motion))
+            .collect::<Vec<_>>(),
+        [(
+            "havana".into(),
+            "Government".into(),
+            "Troops".into(),
+            1,
+            "resting".into()
+        )]
+    );
+    rem.quit();
+
+    // 2. Played Havana Base exchange with Directorio Cash holder:
+    //    PaidRally -> HolderReturn -> reopen -> keyboard pick Police -> PaidRally payment preview
+    //    -> Cancel check -> atomic commit -> DONE items & reopen!
+    let mut exch = available_forces::unlaunched("fangio-rally-cash-exchange-", "issue-435");
+    setup_played_havana_cash_exchange_rally(&exch.save);
+    exch.launch_size("3840x2160");
+    let exch_open = exch.settle();
+    assert_eq!(exch_open["observation"]["cash_available"], 3);
+    choice_part(&exch_open, "option:cash-transfer");
+
+    // Open Havana's PaidRally popover, pick Exchange row, capture, and click Choose Cash destination!
+    let rev0 = exch.revision();
+    exch.activate("space:havana", rev0);
+    exch.activate("popover:row:exchange", rev0);
+    let exch_row = exch.settled_table();
+    assert_eq!(exch_row["table"]["popover"]["kind"], "paid-rally");
+    assert_eq!(
+        exch_row["table"]["popover"]["card"]["rows"][0]["button"],
+        "Choose Cash destination"
+    );
+    exch.capture("fangio-rally-exchange-open");
+
+    exch.activate("popover:commit", rev0);
+    let dest_step = exch.settled_table();
+    assert_eq!(dest_step["table"]["popover"]["kind"], "holder-return");
+    assert_eq!(
+        dest_step["table"]["popover"]["card"]["title"],
+        "Havana · Cash destination"
+    );
+    choice_part(&dest_step, "option:cash-transfer");
+    exch.capture("fangio-rally-exchange-holder-return");
+
+    // Same-build reopen while awaiting Cash destination preserves exact pending exchange.
+    let awaiting_obs = dest_step["observation"].clone();
+    exch.quit();
+    exch.launch_size("3840x2160");
+    let awaiting_reopened = exch.settle();
+    assert_eq!(awaiting_reopened["observation"], awaiting_obs);
+
+    // Keyboard Tab/Enter: open space:havana, select Government Police, confirm destination ->
+    // transitions seamlessly back to PaidRally payment preview!
+    tab_to(&mut exch, "space:havana");
+    press(&mut exch, "Enter", "space:havana");
+    tab_to(
+        &mut exch,
+        "popover:row:paid-rally:exchange:cash:1:government:police",
+    );
+    press(
+        &mut exch,
+        "Enter",
+        "popover:row:paid-rally:exchange:cash:1:government:police",
+    );
+    tab_to(&mut exch, "popover:commit");
+    press(&mut exch, "Enter", "popover:commit");
+    let preview = exch.settled_table();
+    assert_eq!(preview["table"]["popover"]["kind"], "paid-rally");
+    assert_eq!(
+        preview["table"]["popover"]["card"]["rows"][0]["button"],
+        "Pay 1  ·  Exchange for 1 Base"
+    );
+    exch.capture("fangio-rally-exchange-payment-preview");
+
+    // Save ready-to-commit bytes, verify Cancel discards pending exchange cleanly without mutation!
+    let ready_bytes = exch.save_bytes();
+    let ready_rev = exch.revision();
+    exch.activate("popover:cancel", ready_rev);
+    let cancelled = exch.settled_table();
+    assert!(cancelled["observation"]["paid_rally"]["pending_exchange"].is_null());
+    assert_eq!(cancelled["observation"]["resources"][2], 4);
+    assert_eq!(cancelled["observation"]["cash_available"], 3);
+    exch.quit();
+
+    // Restore ready-to-commit save, reopen Havana popover, and commit atomically!
+    std::fs::write(&exch.save, &ready_bytes).unwrap();
+    exch.launch_size("3840x2160");
+    exch.settle();
+    let commit_rev = exch.revision();
+    exch.activate("space:havana", commit_rev);
+    exch.activate("popover:commit", commit_rev);
+    let committed = exch.settled_table();
+    assert_eq!(committed["observation"]["resources"][2], 3);
+    assert_eq!(committed["observation"]["cash_available"], 3);
+    let done_list = committed["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["part"] == "results-label:done")
+        .unwrap();
+    assert_eq!(
+        done_list["items"],
+        json!([
+            "Havana · paid 1 Resource · replaced 2 Underground and 0 Active with a Base",
+            "Havana: 1 Cash goes under Government's Police, Government owns it",
+        ])
+    );
+    choice_part(&committed, "rally-record:havana");
+    choice_part(&committed, "rally-cash:havana:1");
+    assert_eq!(
+        wads(&committed)
+            .into_iter()
+            .map(|(space, owner, kind, cash, _, motion)| (space, owner, kind, cash, motion))
+            .collect::<Vec<_>>(),
+        [(
+            "havana".into(),
+            "Government".into(),
+            "Police".into(),
+            1,
+            "resting".into()
+        )]
+    );
+    exch.capture("fangio-rally-exchange-committed");
+
+    // Same-build reopen after commit reproduces exact observation, DONE list, and resting wad.
+    let committed_obs = committed["observation"].clone();
+    exch.quit();
+    exch.launch_size("3840x2160");
+    let final_reopened = exch.settle();
+    assert_eq!(final_reopened["observation"], committed_obs);
+    assert_eq!(wads(&final_reopened), wads(&committed));
+    exch.quit();
+}

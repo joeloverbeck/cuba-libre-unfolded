@@ -1116,33 +1116,57 @@ const TWELVE_NONE: &str =
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if let Some(rally) = &view.paid_rally {
         let mut text = if view.transfer.is_none() && view.removal.is_none() {
-            PanelText::instructed(
-                "rally-map-line",
-                if view
+            let line = if let Some(pending) = &rally.pending_exchange {
+                let space_name = view
+                    .spaces
+                    .iter()
+                    .find(|s| s.id == pending.space)
+                    .map_or(pending.space.as_str(), |s| s.name.as_str());
+                if pending.next_unassigned().is_some() {
+                    format!("Choose Cash destination in {space_name} on the map, or cancel below.")
+                } else if view
                     .choices
                     .iter()
-                    .any(|choice| choice.site.is_some() && choice.supported)
+                    .any(|c| c.action() == crate::game::paid_rally::EXCHANGE_COMMIT && c.supported)
                 {
-                    "Choose a space on the map or finish Rally.".into()
+                    format!("Confirm {space_name}'s Base exchange on the map, or cancel below.")
                 } else {
-                    "No spaces can be paid for now.".into()
-                },
-            )
+                    format!(
+                        "Pending Base exchange in {space_name} cannot commit now. Change Cash destination or cancel below."
+                    )
+                }
+            } else if view
+                .choices
+                .iter()
+                .any(|choice| choice.site.is_some() && choice.supported)
+            {
+                "Choose a space on the map or finish Rally.".into()
+            } else {
+                "No spaces can be paid for now.".into()
+            };
+            PanelText::instructed("rally-map-line", line)
         } else {
             PanelText::uninstructed()
         };
-        text.done(rally.resolutions.iter().map(|step| {
+        text.done(rally.resolutions.iter().flat_map(|step| {
             let space = view
                 .spaces
                 .iter()
                 .find(|space| space.id == step.space)
                 .expect("A committed Rally uses a map space");
-            (
+            let mut items = vec![(
                 format!("rally-record:{}", step.space),
                 step.paid_done(&space.name).text,
-            )
+            )];
+            for (idx, cash_item) in step.paid_cash_done().into_iter().enumerate() {
+                items.push((
+                    format!("rally-cash:{}:{}", step.space, idx + 1),
+                    cash_item.text,
+                ));
+            }
+            items
         }));
-        // A paid space whose Rally moved nothing is a rule note (OPS-4 resume, item 7).
+        // A paid space whose Rally moved nothing, or a flip that carried Cash, is a rule note.
         text.notes(rally.resolutions.iter().filter_map(|step| {
             let space = view.spaces.iter().find(|space| space.id == step.space)?;
             Some((
@@ -2539,9 +2563,7 @@ fn map_focusable(
     targeting: &Targeting,
     popover: &Popover,
 ) -> Vec<(String, Action)> {
-    if view.executing == Some(Faction::Syndicate)
-        && let Some(removal) = targeting.removal.as_ref()
-    {
+    if let Some(removal) = targeting.removal.as_ref() {
         return super::popover::pieces_focusable(view, ui, removal, popover);
     }
     // Profit's +3 tags are stops of their own, whatever the spaces offer (#347).

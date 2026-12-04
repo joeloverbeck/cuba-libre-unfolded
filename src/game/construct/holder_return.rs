@@ -21,7 +21,7 @@ const HOLDER: &str = ":holder:";
 const CASH: &str = ":cash:";
 const AVAILABLE: &str = "available";
 /// The rule a holder's return follows for its Cash, a rule note beside its items.
-const CASH_MOVES: &str = "A removed piece's Cash goes at once to another Guerrilla or cube in its space, or back to Available (R 4.5.2).";
+pub(in crate::game) const CASH_MOVES: &str = "A removed piece's Cash goes at once to another Guerrilla or cube in its space, or back to Available (R 4.5.2).";
 /// The refusal of a return that would take a holder without its Cash's destination.
 pub(in crate::game) const CHOOSE_DESTINATION: &str =
     "Choose who receives its Cash, or remove it to Available (R 4.5.2).";
@@ -30,7 +30,7 @@ pub(crate) const VOLUNTARY: &str = "cash-transfer";
 const VOLUNTARY_POLICY: &str = "This build offers voluntary Cash transfers for inspection only: Cash moves only when the executing faction returns the piece holding it (local policy, “Voluntary Cash transfers”).";
 
 /// Where a removed holder's Cash goes (R 4.5.2).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CashDestination {
     /// Back to Available: nobody owns it.
     Available,
@@ -41,14 +41,14 @@ pub enum CashDestination {
 impl CashDestination {
     /// The part of a return's id after `:cash:`: `available`, or the receiving piece as
     /// `profit:place` names it.
-    fn slug(&self) -> String {
+    pub(in crate::game) fn slug(&self) -> String {
         match self {
             Self::Available => AVAILABLE.into(),
             Self::Holder(p) => p.slug(),
         }
     }
 
-    fn parse(space: &str, slug: &str) -> Option<Self> {
+    pub(in crate::game) fn parse(space: &str, slug: &str) -> Option<Self> {
         if slug == AVAILABLE {
             return Some(Self::Available);
         }
@@ -115,7 +115,7 @@ fn without(space: &Space, group: &Group, n: u8, holder: usize) -> Space {
 
 /// Where the Cash of the holder a return takes may go: each Guerrilla or cube left in
 /// the space, as Profit mode's holder rows list them, then Available.
-fn destinations(after: &Space) -> Vec<CashDestination> {
+pub(in crate::game) fn destinations(after: &Space) -> Vec<CashDestination> {
     cash_holders(after)
         .into_iter()
         .map(CashDestination::Holder)
@@ -167,7 +167,8 @@ fn holder_return(spaces: &[Space], executor: Faction, action: &str) -> Option<Re
 }
 
 /// Where a returned holder's Cash went, for a report to state (R 4.5.2).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReturnedCash {
     /// The space's name.
     pub space: String,
@@ -342,6 +343,13 @@ impl Game {
         }
         self.return_own_pieces(executor, plain(selection))?;
         self.on_holder_removed(&space_id, executor, taken.kind, taken.state, taken.ordinal);
+        self.on_paid_rally_holder_removed(
+            &space_id,
+            executor,
+            taken.kind,
+            taken.state,
+            taken.ordinal,
+        );
         Ok(())
     }
 
@@ -419,7 +427,7 @@ impl Game {
 
 /// The warning a holder's return gives when no Guerrilla or cube of `faction` stays in
 /// the space to receive the Cash.
-fn no_own_holder_left(after: &Space, faction: Faction) -> Option<String> {
+pub(in crate::game) fn no_own_holder_left(after: &Space, faction: Faction) -> Option<String> {
     let stays = after.pieces.iter().any(|p| {
         p.faction == faction && matches!(p.kind, Kind::Troops | Kind::Police | Kind::Guerrilla)
     });
@@ -448,7 +456,7 @@ fn piece_words(kind: Kind) -> (&'static str, &'static str) {
 }
 
 /// "1 Cash", "2 Cash".
-fn cash_words(cash: u8) -> String {
+pub(in crate::game) fn cash_words(cash: u8) -> String {
     format!("{cash} Cash")
 }
 
