@@ -344,11 +344,7 @@ impl Game {
                 self.current_card
             )),
             "directorio:pass" => {
-                if self.resources[Faction::Directorio.index()] == RESOURCE_CAP {
-                    notes.push(format!(
-                        "Directorio is already at the {RESOURCE_CAP}-Resource cap, so its balance stays at {RESOURCE_CAP} (R 1.8)."
-                    ));
-                }
+                notes.extend(self.directorio_pass_cap_note());
                 notes.push(format!(
                     "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
                     self.current_card
@@ -383,7 +379,7 @@ impl Game {
                     .as_ref()
                     .is_some_and(|r| r.resolutions.is_empty()) =>
             {
-                notes.push("Finish without paying for a space. Committed side effects stand (local policy, #285).".into());
+                notes.push("Finish without paying for a space. Earns no Pass income; committed side effects stand (local policy, #285).".into());
             }
             // The decline that ends the Manifesto lists its box and 26July's
             // Eligibility; what its explanation says besides them stays a note.

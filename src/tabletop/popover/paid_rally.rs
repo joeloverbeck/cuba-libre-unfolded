@@ -74,6 +74,8 @@ pub(super) struct Procedures {
     arithmetic: String,
     recovery: String,
     preview: Option<Payment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refusal: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -114,7 +116,13 @@ pub(super) fn content(
         .find(|(effect, _)| matches!(effect, RallyAction::Place(_)));
     let initial = choices
         .iter()
-        .find(|(effect, _)| *effect == RallyAction::Place(1))
+        .find(|(effect, c)| *effect == RallyAction::Place(1) && c.supported)
+        .or_else(|| choices.iter().find(|(_, c)| c.supported))
+        .or_else(|| {
+            choices
+                .iter()
+                .find(|(effect, _)| *effect == RallyAction::Place(1))
+        })
         .or_else(|| choices.first())?;
     let &(effect, choice) = choices
         .iter()
@@ -184,6 +192,15 @@ pub(super) fn content(
             arithmetic,
             recovery: recovery.into(),
             preview: payment_preview(view, place, choice),
+            refusal: (!choice.supported && !choice.site.as_ref().is_some_and(|s| s.unpayable))
+                .then(|| {
+                    choice
+                        .explanation
+                        .lines()
+                        .next()
+                        .unwrap_or(&choice.explanation)
+                        .to_owned()
+                }),
         }),
     })
 }
@@ -469,6 +486,14 @@ pub(super) fn draw(
     );
     if let Some(preview) = &rally.preview {
         draw_payment(&mut layout, effect, preview, rally.selected);
+    } else if let Some(refusal) = &rally.refusal {
+        layout.text(
+            effect,
+            [0., 35., 390., 24.],
+            "Not yet supported here.",
+            (19., true, INK),
+        );
+        layout.text(effect, [0., 66., 390., 80.], refusal, (15., false, QUIET));
     } else {
         layout.text(
             effect,

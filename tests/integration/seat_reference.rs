@@ -298,6 +298,17 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
         explore::choose(&mut card_21, action);
         observe(&card_21);
     }
+    let mut card_21_rally = card_21.clone();
+    for action in [
+        "event:unshaded",
+        "fangio:shift:havana",
+        "directorio:rally",
+        "paid-rally:havana:place:1",
+        "paid-rally:finish",
+    ] {
+        explore::choose(&mut card_21_rally, action);
+        observe(&card_21_rally);
+    }
     let mut card_21_unshaded = card_21.clone();
     for action in [
         "event:unshaded",

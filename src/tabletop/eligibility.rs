@@ -713,12 +713,30 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         );
     }
     let [x, y] = fig::RECORDED_LABEL;
-    let card_19_complete = view.card_19_complete();
+    let rally_history: Option<(u8, [(&str, &str); 2])> = if view.card_19_complete() {
+        Some((
+            19,
+            [
+                ("event", "26JULY · MANIFESTO EVENT"),
+                ("rally", "DIRECTORIO · RALLY"),
+            ],
+        ))
+    } else if view.card_21_complete() && view.paid_rally.is_some() {
+        Some((
+            21,
+            [
+                ("event", "GOVERNMENT · FANGIO EVENT"),
+                ("rally", "DIRECTORIO · RALLY"),
+            ],
+        ))
+    } else {
+        None
+    };
     let recorded = label(
         commands,
         art,
-        &if card_19_complete {
-            "CARD 19 · RECORDED ACTIONS".into()
+        &if let Some((card, _)) = rally_history {
+            format!("CARD {card} · RECORDED ACTIONS")
         } else if track.adjusted {
             format!("CARD {} · RECORDED ACTION", view.current_card)
         } else if view.current_card == 20 && track.occupant == Some(Faction::Syndicate) {
@@ -735,15 +753,9 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         o,
     );
     part(commands, recorded, "eligibility-label:recorded".into());
-    if card_19_complete {
+    if let Some((card, rows)) = rally_history {
         // Use the existing record rows, which become a read-only action history.
-        for ((name, words), top) in [
-            ("event", "26JULY · MANIFESTO EVENT"),
-            ("rally", "DIRECTORIO · RALLY"),
-        ]
-        .into_iter()
-        .zip(fig::BOX_TOPS)
-        {
+        for ((name, words), top) in rows.into_iter().zip(fig::BOX_TOPS) {
             let x = fig::BOX_LABEL_X;
             let (_, size, label_top) = Slot::Pass.label();
             let caps = label(
@@ -758,10 +770,10 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
                 s,
                 o,
             );
-            part(commands, caps, format!("eligibility-card-19:{name}"));
+            part(commands, caps, format!("eligibility-card-{card}:{name}"));
         }
     }
-    for slot in Slot::ALL.into_iter().filter(|_| !card_19_complete) {
+    for slot in Slot::ALL.into_iter().filter(|_| rally_history.is_none()) {
         let top = fig::BOX_TOPS[slot.index()] + shift;
         let area = rect(fig::BOX_X, top, fig::BOX_W, fig::BOX_H);
         let occupied = track.occupied == Some(slot);
@@ -1530,6 +1542,65 @@ mod tests {
             "{}",
             tag.body
         );
+        assert_eq!(
+            tag.note,
+            "Eligibility for card 22 was adjusted after card 21 (R 2.3.7)."
+        );
+    }
+
+    #[test]
+    fn card_21_directorio_rally_leaves_no_box_occupied_and_adjusts_for_raul() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+            .iter()
+            .copied()
+            .chain([
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                "syndicate:construct-profit",
+                "profit",
+                "profit:side:close",
+                "profit:close:la-habana:casino:1",
+                "profit:commit",
+                "construct:las-villas:place",
+                "end-construct",
+                "advance-card",
+                "event:shaded",
+                "fangio:shaded:open:la-habana",
+                "fangio:shaded:open:las-villas",
+                "fangio:shaded:commit",
+                "directorio:rally",
+                "paid-rally:camaguey-province:place:2",
+                "paid-rally:finish",
+            ])
+        {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let shown_track = track(&view);
+        assert!(shown_track.adjusted);
+        assert_eq!(shown_track.occupied, None);
+        assert_eq!(shown_track.occupant, None);
+        assert_eq!(
+            shown_track.ineligible,
+            [Faction::Government, Faction::Directorio]
+        );
+        let row_states: Vec<(Faction, bool)> = shown_track
+            .rows
+            .iter()
+            .map(|r| (r.faction, r.eligible))
+            .collect();
+        assert_eq!(
+            row_states,
+            [
+                (Faction::M26, true),
+                (Faction::Syndicate, true),
+                (Faction::Government, false),
+                (Faction::Directorio, false),
+            ]
+        );
+        let tag = content(&view, Slot::Pass);
+        assert!(!tag.occupied);
         assert_eq!(
             tag.note,
             "Eligibility for card 22 was adjusted after card 21 (R 2.3.7)."

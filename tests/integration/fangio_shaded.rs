@@ -248,7 +248,13 @@ fn mixed_pair_restarts_while_editing_and_after_commit_with_directorio_handoff() 
             .collect::<Vec<_>>(),
         [
             ("directorio:pass", true),
-            ("directorio:operation", false),
+            ("directorio:rally", true),
+            ("directorio:march", false),
+            ("directorio:attack", false),
+            ("directorio:terror", false),
+            ("directorio:subvert", false),
+            ("directorio:ambush", false),
+            ("directorio:assassinate", false),
             ("cash-transfer", false),
         ]
     );

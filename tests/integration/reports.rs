@@ -2031,7 +2031,8 @@ mod reader {
                 Faction::M26 if made("pass") => Some("Pass"),
                 Faction::M26 => (seen.action == ActionChoice::Terror).then_some("Terror"),
                 Faction::Directorio if fangio_directorio && made("directorio:pass") => Some("Pass"),
-                Faction::Directorio if paid_rally => played.decisions[..upto]
+                Faction::Directorio if paid_rally || fangio_directorio => played.decisions
+                    [since..upto]
                     .iter()
                     .rev()
                     .find(|(_, a)| matches!(a.as_str(), "directorio:rally" | "back-to-choice"))

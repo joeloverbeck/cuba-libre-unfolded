@@ -313,7 +313,13 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
         dr_actions,
         [
             ("directorio:pass", true),
-            ("directorio:operation", false),
+            ("directorio:rally", true),
+            ("directorio:march", false),
+            ("directorio:attack", false),
+            ("directorio:terror", false),
+            ("directorio:subvert", false),
+            ("directorio:ambush", false),
+            ("directorio:assassinate", false),
             ("cash-transfer", false),
         ]
     );
@@ -375,7 +381,7 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
             .submit(
                 Directorio,
                 after.revision,
-                &format!("{}:directorio:operation", after.revision)
+                &format!("{}:directorio:march", after.revision)
             )
             .is_err()
     );

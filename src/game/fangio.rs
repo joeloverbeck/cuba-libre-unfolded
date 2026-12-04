@@ -428,11 +428,15 @@ impl Game {
 
     /// Directorio's 2nd Eligible options on card 21 after Government executes *Fangio*
     /// (R 2.3.3–2.3.4): Pass settles card 21 and adjusts Eligibility for card 22 (*Raúl*),
-    /// while Operation with an optional Special Activity stays offered for inspection only.
+    /// Rally without a Special Activity opens paid Rally on the map (R 3.1, 3.3.1), and
+    /// March, Attack, Terror and Directorio's Special Activities stay offered for inspection.
     pub(super) fn fangio_directorio_choices(&self) -> Vec<Choice> {
         const INSPECT: &str = "This build offers inspection only.";
         let balance = self.resources[Faction::Directorio.index()];
         let after_pass = Self::directorio_pass_balance(balance);
+        let inspect = |id: &str, label: &str, rule: &str| {
+            self.offer(id, label, false, format!("{rule} {INSPECT}"))
+        };
         vec![
             self.offer(
                 "directorio:pass",
@@ -443,12 +447,40 @@ impl Game {
                 ),
             ),
             self.offer(
-                "directorio:operation",
-                "Operation with optional Special Activity",
-                false,
-                format!(
-                    "R 2.3.4, 4.1: after Government's Event, Directorio is 2nd Eligible and may execute an Operation (Rally, March, Attack or Terror), with an optional Special Activity (Ambush, Assassinate or Subvert). {INSPECT}"
-                ),
+                paid_rally::START,
+                "Rally without a Special Activity",
+                true,
+                "R 3.3.1. Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment, Base exchange or recovery before paying 1 Resource.",
+            ),
+            inspect(
+                "directorio:march",
+                "March · Operation",
+                "R 3.3.2: move Directorio Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.",
+            ),
+            inspect(
+                "directorio:attack",
+                "Attack · Operation",
+                "R 3.3.3: select spaces with a Directorio Guerrilla and an enemy piece; pay 1 Resource per space to Activate all Directorio Guerrillas there and roll to remove or close up to 2 enemy pieces.",
+            ),
+            inspect(
+                "directorio:terror",
+                "Terror · Operation",
+                "R 3.3.4: select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place Terror and shift toward Neutral (or Sabotage an economic center).",
+            ),
+            inspect(
+                "directorio:subvert",
+                "Subvert · Special Activity",
+                "R 4.1, 4.4.1: with Rally or March, in 1 Directorio-Controlled Province, add its Population to Directorio Resources and set it to Neutral.",
+            ),
+            inspect(
+                "directorio:ambush",
+                "Ambush · Special Activity",
+                "R 4.1, 4.3.2, 4.4.2: with Attack, in 1 Attack space with an Underground Directorio Guerrilla, succeed automatically without rolling or Activating that Guerrilla.",
+            ),
+            inspect(
+                "directorio:assassinate",
+                "Assassinate · Special Activity",
+                "R 4.1, 4.4.3: with Terror, in 1 Terror space where Directorio Guerrillas outnumber Police, remove or close any 1 enemy piece and commandeer any removed Cash.",
             ),
         ]
     }
@@ -811,7 +843,16 @@ mod tests {
             .collect();
         assert_eq!(
             dr_actions,
-            [("directorio:pass", true), ("directorio:operation", false)]
+            [
+                ("directorio:pass", true),
+                ("directorio:rally", true),
+                ("directorio:march", false),
+                ("directorio:attack", false),
+                ("directorio:terror", false),
+                ("directorio:subvert", false),
+                ("directorio:ambush", false),
+                ("directorio:assassinate", false),
+            ]
         );
         assert!(after.choices.iter().all(|c| c.owner == Faction::Directorio));
 
@@ -826,7 +867,7 @@ mod tests {
             .is_err()
         );
         assert!(submit(&mut game, Faction::Government, "fangio:shift:havana").is_err());
-        assert!(submit(&mut game, Faction::Directorio, "directorio:operation").is_err());
+        assert!(submit(&mut game, Faction::Directorio, "directorio:march").is_err());
         assert_eq!(game, handoff_snap);
     }
 

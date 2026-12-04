@@ -1291,6 +1291,43 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 notes,
             ));
         }
+        if let Some(rally) = &view.paid_rally {
+            let done = rally
+                .resolutions
+                .iter()
+                .map(|step| {
+                    (
+                        format!("rally-record:{}", step.space),
+                        step.paid_done(space_name(view, &step.space)).text,
+                    )
+                })
+                .chain(super::eligibility::done(card, e.next_card?));
+            let mut notes = vec![];
+            if rally.resolutions.is_empty() {
+                notes.push(note("none-paid", "No spaces paid."));
+            }
+            for step in &rally.resolutions {
+                if let Some(words) = step.paid_note(space_name(view, &step.space)) {
+                    notes.push(note(&format!("rally-none:{}", step.space), words));
+                }
+            }
+            notes.push(note(
+                "left",
+                format!(
+                    "Directorio has {} left.",
+                    resources(view.resources[Faction::Directorio.index()])
+                ),
+            ));
+            // Government's earlier Fangio Event: record of an earlier action (#359 Exception 1).
+            notes.extend(choice::fangio_context_notes(view));
+            return Some(Ended::new(
+                "Directorio · Rally finished",
+                subtitle,
+                Faction::Directorio,
+                done,
+                notes,
+            ));
+        }
     }
     if view.card_19_complete() {
         let rally = view.paid_rally.as_ref()?;
@@ -3280,6 +3317,110 @@ mod tests {
                     .iter()
                     .any(|(part, _)| *part == "ended-note:resource-cap"),
                 capped,
+                "{notes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn card_21_rally_ended_panel_uses_card_19_boxless_treatment_and_fangio_context() {
+        for (paid_actions, expect_none_paid, expect_rally_none) in [
+            (&[][..], true, false),
+            (&["paid-rally:camaguey-province:place:0"][..], false, true),
+            (
+                &[
+                    "paid-rally:camaguey-province:place:2",
+                    "paid-rally:matanzas:place:1",
+                ][..],
+                false,
+                false,
+            ),
+        ] {
+            let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+            for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+                .iter()
+                .copied()
+                .chain([
+                    "event:shaded",
+                    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                    "syndicate:construct-profit",
+                    "profit",
+                    "profit:side:close",
+                    "profit:close:la-habana:casino:1",
+                    "profit:commit",
+                    "construct:las-villas:place",
+                    "end-construct",
+                    "advance-card",
+                    "event:shaded",
+                    "fangio:shaded:open:la-habana",
+                    "fangio:shaded:open:las-villas",
+                    "fangio:shaded:commit",
+                    "directorio:rally",
+                ])
+                .chain(paid_actions.iter().copied())
+                .chain(["paid-rally:finish"])
+            {
+                game.apply(action)
+                    .unwrap_or_else(|e| panic!("{action}: {e}"));
+            }
+            let view = game.observe();
+            assert!(!decision_panel(&view));
+            let ended = ending(&view).expect("card 21 Rally draws ended panel");
+            assert_eq!(ended.heading, "Directorio · Rally finished");
+            assert_eq!(ended.faction, Faction::Directorio);
+            assert!(
+                ended.subtitle.contains("Raúl remains the preview"),
+                "{}",
+                ended.subtitle
+            );
+            let done_parts: Vec<&str> = ended.column.lists[0]
+                .items
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect();
+            assert!(
+                !done_parts.contains(&"box-record"),
+                "card 21 Rally must not record a Sequence of Play box: {done_parts:?}"
+            );
+            let done_items: Vec<&str> = ended.column.lists[0]
+                .items
+                .iter()
+                .map(|l| l.words.as_str())
+                .collect();
+            assert!(
+                done_items.contains(&"Directorio · Ineligible for card 22 · executed Rally"),
+                "{done_items:?}"
+            );
+            assert!(
+                done_items.contains(&"Government · Ineligible for card 22 · executed the Event"),
+                "{done_items:?}"
+            );
+            let notes: Vec<(&str, &str)> = ended
+                .column
+                .lines
+                .iter()
+                .map(|l| (l.name.as_str(), l.words.as_str()))
+                .collect();
+            assert_eq!(
+                notes.iter().any(|(p, _)| *p == "ended-note:none-paid"),
+                expect_none_paid,
+                "{notes:?}"
+            );
+            assert_eq!(
+                notes
+                    .iter()
+                    .any(|(p, _)| *p == "ended-note:rally-none:camaguey-province"),
+                expect_rally_none,
+                "{notes:?}"
+            );
+            assert!(
+                notes.iter().any(|(p, _)| *p == "ended-note:left"),
+                "{notes:?}"
+            );
+            assert!(
+                notes
+                    .iter()
+                    .any(|(p, t)| *p == "fangio-record" && t.contains("Government · Fangio")),
                 "{notes:?}"
             );
         }
