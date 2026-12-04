@@ -19,20 +19,14 @@ impl Rally {
     }
 }
 
-fn is_zero(n: &u8) -> bool {
-    *n == 0
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RallyResolution {
     pub space: String,
     pub action: RallyAction,
     /// Cash movements committed atomically with a Base exchange (R 4.5.2).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cash_moves: Vec<ReturnedCash>,
     /// Cash markers carried Underground by flipped Guerrillas (R 4.5.2).
-    #[serde(default, skip_serializing_if = "is_zero")]
     pub carried_cash: u8,
 }
 

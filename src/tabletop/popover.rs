@@ -1582,7 +1582,7 @@ fn spawn(
                 top: px(0.),
                 width: px(width * s),
                 height: match card.kind {
-                    CardKind::PaidRally => px(paid_rally::HEIGHT * s),
+                    CardKind::PaidRally => px(paid_rally::height(card) * s),
                     CardKind::TheTwelve => px(the_twelve::height(card) * s),
                     _ if casino => px(casino::height(card) * s),
                     _ => Val::Auto,
