@@ -4290,7 +4290,7 @@ impl Game {
                             self.return_choices(s, p, n, &label, "R 1.4.1", |action| {
                                 if rally_open && action.contains(":holder:") {
                                     Some(
-                                        "R 4.5.2: returning a piece that holds Cash during Rally is not yet supported in this intermediate build."
+                                        "R 4.5.2: returning a piece that holds Cash during Rally is not yet supported in this build."
                                             .into(),
                                     )
                                 } else {

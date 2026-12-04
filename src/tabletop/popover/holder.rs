@@ -255,4 +255,67 @@ mod tests {
             row.lines
         );
     }
+
+    /// Shaded Fangio Rally (#434): Directorio's lone Havana Underground Guerrilla holds
+    /// Cash and its `:holder:` choices are unsupported in this build, so hovering it in
+    /// removal mode reports the R 4.5.2 unsupported reason instead of `"Protected · … · the last one"`.
+    #[test]
+    fn shaded_fangio_rally_cash_holder_removal_tag_reports_r452_unsupported() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+            .iter()
+            .copied()
+            .chain([
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                "syndicate:construct",
+                "construct:las-villas:place",
+                "end-construct",
+                "advance-card",
+                "event:shaded",
+                "fangio:shaded:open:las-villas",
+                "fangio:shaded:cash:havana:directorio:underground",
+                "fangio:shaded:commit",
+                "directorio:rally",
+                "remove",
+            ])
+        {
+            game.apply(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        let view = game.observe();
+        let removal = crate::targets::removal_targets(&view).unwrap();
+        let target = removal
+            .pieces
+            .iter()
+            .find(|p| p.space == "havana" && p.group == "underground")
+            .unwrap();
+        assert_eq!(
+            (target.count, target.removable, target.mark),
+            (1, 0, PieceState::Protected)
+        );
+        let tag = piece_content(&view, target, 1, None).unwrap();
+        assert_eq!(tag.kind, CardKind::Protected);
+        assert_eq!(tag.title, "Cash holder · Directorio Guerrilla");
+        assert_eq!(tag.subtitle, "Havana · Underground · holds Cash");
+        assert_eq!(tag.footer, PROTECTED_FOOTER);
+        assert!(!tag.cancel);
+        assert_eq!(tag.rows.len(), 1);
+        let row = &tag.rows[0];
+        assert_eq!(row.mark, Mark::Unavailable);
+        assert_eq!(row.button, None);
+        assert!(
+            row.choice
+                .as_deref()
+                .is_some_and(|id| id.contains(":holder:1:cash:")),
+            "{:?}",
+            row.choice
+        );
+        assert_eq!(
+            row.lines,
+            [note(
+                "R 4.5.2: returning a piece that holds Cash during Rally is not yet supported in this build."
+            )]
+        );
+    }
 }

@@ -81,6 +81,34 @@ fn exclusion(space: &Space) -> Option<&'static str> {
     }
 }
 
+/// Whether `space` holds a Directorio Guerrilla with Cash in `state`.
+fn has_cash_holder(space: &Space, state: State) -> bool {
+    space
+        .cash
+        .iter()
+        .any(|h| h.faction == FACTION && h.kind == Kind::Guerrilla && h.state == state)
+}
+
+/// R 4.5.2 refusal for a Rally procedure that flips or replaces a Directorio Guerrilla holding Cash.
+fn cash_rally_refusal(space: &Space, action: RallyAction) -> Option<&'static str> {
+    match action {
+        RallyAction::FlipUnderground(n) if n > 0 && has_cash_holder(space, State::Active) => Some(
+            "R 4.5.2: flipping an Active Guerrilla that holds Cash is not yet supported in this build.",
+        ),
+        RallyAction::ReplaceWithBase {
+            underground,
+            active,
+        } if (underground > 0 && has_cash_holder(space, State::Underground))
+            || (active > 0 && has_cash_holder(space, State::Active)) =>
+        {
+            Some(
+                "R 4.5.2: Base exchange involving a Guerrilla that holds Cash requires choosing Cash destinations and is not yet supported in this build.",
+            )
+        }
+        _ => None,
+    }
+}
+
 impl Game {
     pub(super) fn paid_rally_choices(&self, rally: &PaidRally) -> Vec<Choice> {
         let available = total(&self.available, FACTION, Kind::Guerrilla);
@@ -128,30 +156,14 @@ impl Game {
                     .stopped_by_cost(!can_pay),
                 );
             }
-            let has_cash_holder = |state: State| {
-                space
-                    .cash
-                    .iter()
-                    .any(|h| h.faction == FACTION && h.kind == Kind::Guerrilla && h.state == state)
-            };
             for exchange in rally::base_exchanges(space, FACTION, available_bases) {
-                let RallyAction::ReplaceWithBase {
-                    underground,
-                    active,
-                } = exchange
-                else {
+                let RallyAction::ReplaceWithBase { underground, .. } = exchange else {
                     unreachable!("A Base exchange replaces Guerrillas")
                 };
-                let cash_blocked = (underground > 0 && has_cash_holder(State::Underground))
-                    || (active > 0 && has_cash_holder(State::Active));
-                let (supported, explanation, cost_stopped) = if cash_blocked {
-                    (
-                        false,
-                        format!(
-                            "R 4.5.2: Base exchange involving a Guerrilla that holds Cash requires choosing Cash destinations and is not yet supported in this intermediate build.\n{payment}"
-                        ),
-                        false,
-                    )
+                let (supported, explanation, cost_stopped) = if let Some(refusal) =
+                    cash_rally_refusal(space, exchange)
+                {
+                    (false, format!("{refusal}\n{payment}"), false)
                 } else {
                     (
                         can_pay,
@@ -193,18 +205,12 @@ impl Game {
                 } else {
                     flip.description()
                 };
-                let flip_cash_blocked = active > 0 && has_cash_holder(State::Active);
-                let (supported, explanation, cost_stopped) = if flip_cash_blocked {
-                    (
-                        false,
-                        format!(
-                            "R 4.5.2: flipping an Active Guerrilla that holds Cash is not yet supported in this intermediate build.\n{payment}"
-                        ),
-                        false,
-                    )
-                } else {
-                    (can_pay, format!("{effect}\n{payment}"), !can_pay)
-                };
+                let (supported, explanation, cost_stopped) =
+                    if let Some(refusal) = cash_rally_refusal(space, flip) {
+                        (false, format!("{refusal}\n{payment}"), false)
+                    } else {
+                        (can_pay, format!("{effect}\n{payment}"), !can_pay)
+                    };
                 choices.push(
                     self.offer(
                         &format!("{PAYMENT}{}:flip:{active}", space.id),
@@ -242,7 +248,7 @@ impl Game {
         let (finish_supported, explanation) = if launder_opportunity {
             (
                 false,
-                "R 2.3.6: Cash is held on the map after a paid Rally space, so a Launder opportunity exists before Eligibility adjusts. Inspecting Launder and finishing without it is not yet supported in this intermediate build.",
+                "R 2.3.6: Cash is held on the map after a paid Rally space, so a Launder opportunity exists before Eligibility adjusts. Inspecting Launder and finishing without it is not yet supported in this build.",
             )
         } else if rally.resolutions.is_empty() {
             (
@@ -305,32 +311,8 @@ impl Game {
         space: &str,
         action: RallyAction,
     ) -> Result<(), String> {
-        let target = self.space_named(space);
-        let has_cash_holder = |state: State| {
-            target
-                .cash
-                .iter()
-                .any(|h| h.faction == FACTION && h.kind == Kind::Guerrilla && h.state == state)
-        };
-        match action {
-            RallyAction::FlipUnderground(n) if n > 0 && has_cash_holder(State::Active) => {
-                return Err(
-                    "R 4.5.2: flipping an Active Guerrilla that holds Cash is not yet supported in this intermediate build."
-                        .into(),
-                );
-            }
-            RallyAction::ReplaceWithBase {
-                underground,
-                active,
-            } if (underground > 0 && has_cash_holder(State::Underground))
-                || (active > 0 && has_cash_holder(State::Active)) =>
-            {
-                return Err(
-                    "R 4.5.2: Base exchange involving a Guerrilla that holds Cash is not yet supported in this intermediate build."
-                        .into(),
-                );
-            }
-            _ => {}
+        if let Some(refusal) = cash_rally_refusal(self.space_named(space), action) {
+            return Err(refusal.into());
         }
         let step = RallyResolution {
             space: space.into(),
@@ -651,7 +633,7 @@ mod tests {
             );
         }
 
-        // Base-limited recruitment ceiling-bound: Camagüey (1 Base + 1 Pop = 2, Available = 12).
+        // Base-limited recruitment ceiling-bound: Camagüey (1 Base + 1 Pop = 2, Available = 11).
         let cam_places: Vec<String> = game
             .observe()
             .choices

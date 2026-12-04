@@ -465,7 +465,7 @@ impl Game {
             inspect(
                 "directorio:terror",
                 "Terror · Operation",
-                "R 3.3.4: select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place Terror and shift toward Neutral (or Sabotage an economic center).",
+                "R 3.3.4: select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place a Terror marker and shift toward Neutral (or Sabotage an economic center).",
             ),
             inspect(
                 "directorio:subvert",
@@ -475,7 +475,7 @@ impl Game {
             inspect(
                 "directorio:ambush",
                 "Ambush · Special Activity",
-                "R 4.1, 4.3.2, 4.4.2: with Attack, in 1 Attack space with an Underground Directorio Guerrilla, succeed automatically without rolling or Activating that Guerrilla.",
+                "R 4.1, 4.3.2, 4.4.2: with Attack, in 1 Attack space with an Underground Directorio Guerrilla, Activate 1 Underground Guerrilla only, succeed automatically without rolling (remove the 2 enemy pieces normally), and place 1 Available Directorio Guerrilla Underground as if a \"1\" had been rolled.",
             ),
             inspect(
                 "directorio:assassinate",
@@ -953,5 +953,51 @@ mod tests {
             assert!(submit(&mut game, Faction::Directorio, "directorio:pass").is_err());
             assert_eq!(game, settled_snap);
         }
+    }
+
+    /// Directorio's inspection briefings on card 21 accurately state pinned Living Rules
+    /// R 4.3.2 / R 4.4.2 (Ambush) and glossary terminology ("Terror marker").
+    #[test]
+    fn directorio_handoff_inspection_texts_match_rules_and_glossary() {
+        let mut game = card_21_opening();
+        submit(&mut game, Faction::Government, "event:unshaded").unwrap();
+        submit(&mut game, Faction::Government, "fangio:shift:havana").unwrap();
+
+        let ambush = choice(&game, "directorio:ambush");
+        assert!(!ambush.supported);
+        assert!(
+            ambush
+                .explanation
+                .contains("Activate 1 Underground Guerrilla only"),
+            "{}",
+            ambush.explanation
+        );
+        assert!(
+            ambush
+                .explanation
+                .contains("succeed automatically without rolling"),
+            "{}",
+            ambush.explanation
+        );
+        assert!(
+            ambush.explanation.contains(
+                "place 1 Available Directorio Guerrilla Underground as if a \"1\" had been rolled"
+            ),
+            "{}",
+            ambush.explanation
+        );
+        assert!(
+            !ambush.explanation.contains("without rolling or Activating"),
+            "{}",
+            ambush.explanation
+        );
+
+        let terror = choice(&game, "directorio:terror");
+        assert!(!terror.supported);
+        assert!(
+            terror.explanation.contains("place a Terror marker"),
+            "{}",
+            terror.explanation
+        );
     }
 }

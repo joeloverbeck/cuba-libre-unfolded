@@ -1082,10 +1082,46 @@ pub(super) fn piece_content(
     let key = format!("{}:{}", target.space, target.group);
     if target.mark == PieceState::Protected {
         let refused = choice(1)?;
-        let (reason, then) = refused
+        let holder_prefix = format!("{}:holder:", refused.action());
+        let holder_refused = view.choices.iter().find(|c| {
+            c.action().starts_with(&holder_prefix) && c.cash_destination().is_some() && !c.supported
+        });
+        let (reason_choice, title, subtitle) = if let Some(holder) = holder_refused {
+            let holding = if target.count == 1 {
+                "holds Cash"
+            } else {
+                "all hold Cash"
+            };
+            let subtitle = if target.kind == crate::Kind::Guerrilla {
+                format!("{} · {:?} · {holding}", place.name, target.state)
+            } else {
+                format!("{} · {holding}", place.name)
+            };
+            (
+                holder,
+                format!("Cash holder · {} {one}", executor.name()),
+                subtitle,
+            )
+        } else {
+            (
+                refused,
+                format!("Protected · {} {one}", executor.name()),
+                format!(
+                    "{} · {:?} · {}",
+                    place.name,
+                    target.state,
+                    if target.count == 1 {
+                        "the last one"
+                    } else {
+                        "all protected"
+                    }
+                ),
+            )
+        };
+        let (reason, then) = reason_choice
             .explanation
             .rsplit_once(". ")
-            .map_or((refused.explanation.clone(), None), |(r, t)| {
+            .map_or((reason_choice.explanation.clone(), None), |(r, t)| {
                 (format!("{r}."), Some(t.to_owned()))
             });
         let mut lines = vec![note(reason)];
@@ -1097,20 +1133,11 @@ pub(super) fn piece_content(
             space: target.space.clone(),
             piece: Some(key),
             revision: view.revision,
-            title: format!("Protected · {} {one}", executor.name()),
-            subtitle: format!(
-                "{} · {:?} · {}",
-                place.name,
-                target.state,
-                if target.count == 1 {
-                    "the last one"
-                } else {
-                    "all protected"
-                }
-            ),
+            title,
+            subtitle,
             rows: vec![Row {
-                choice: Some(refused.id.clone()),
-                owner: refused.owner,
+                choice: Some(reason_choice.id.clone()),
+                owner: reason_choice.owner,
                 mark: Mark::Unavailable,
                 chosen: false,
                 head: String::new(),
