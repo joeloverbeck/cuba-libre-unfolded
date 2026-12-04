@@ -204,9 +204,11 @@ impl Game {
             "syndicate:pass" if self.current_card == 20 => {
                 vec![next_card_item(Faction::Syndicate, true, next)]
             }
-            "syndicate:pass" | "directorio:pass" | paid_rally::FINISH | "resolve-shaded" => {
-                card_end
-            }
+            "syndicate:pass"
+            | "directorio:pass"
+            | paid_rally::FINISH
+            | paid_rally::DECLINE_LAUNDER
+            | "resolve-shaded" => card_end,
             // The free Rally's last step completes card 17's unshaded Event.
             a if a.starts_with("rally:") => card_end,
             a if fangio::resolves(a) => vec![next_card_item(Faction::Government, false, next)],
@@ -380,6 +382,13 @@ impl Game {
                     .is_some_and(|r| r.resolutions.is_empty()) =>
             {
                 notes.push("Finish without paying for a space. Earns no Pass income; committed side effects stand (local policy, #285).".into());
+            }
+            paid_rally::DECLINE_LAUNDER => {
+                notes.push(format!(
+                    "Cash stays with its current holders (R 4.5.2). Card {} ends after Eligibility is adjusted; {} remains in preview (R 2.3.7).",
+                    self.current_card,
+                    titles::title(self.draw_deck[0])
+                ));
             }
             // The decline that ends the Manifesto lists its box and 26July's
             // Eligibility; what its explanation says besides them stays a note.

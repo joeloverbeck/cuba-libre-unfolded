@@ -501,14 +501,41 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         }
         if option == "paid-rally:finish" {
             let (entries, rules) = option_entries(choice, "OPTION");
+            let opens_launder = choice
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.next_card.is_none());
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
-                rule: if choice.supported {
-                    "R 2.3.7, 3.1, 3.3.1"
+                rule: if opens_launder {
+                    "R 2.3.6, 3.1, 3.3.1"
                 } else {
-                    "R 2.3.6"
+                    "R 2.3.7, 3.1, 3.3.1"
                 },
+                entries,
+                rules,
+            });
+        }
+        if option == crate::game::DECLINE_LAUNDER {
+            let (entries, rules) = option_entries(choice, "OPTION");
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: "R 2.3.6, 2.3.7, 4.5.2",
+                entries,
+                rules,
+            });
+        }
+        if matches!(
+            option,
+            crate::game::LAUNDER_OWN | crate::game::LAUNDER_OTHER
+        ) {
+            let (entries, rules) = option_entries(choice, "OPTION");
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: "R 2.3.6, 3.3.5, 4.5.2",
                 entries,
                 rules,
             });
@@ -588,6 +615,8 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             "directorio:pass" => "R 2.3.3",
             "directorio:rally" => "R 3.3.1",
             "paid-rally:finish" => "R 2.3.7, 3.1, 3.3.1",
+            crate::game::DECLINE_LAUNDER => "R 2.3.6, 2.3.7, 4.5.2",
+            crate::game::LAUNDER_OWN | crate::game::LAUNDER_OTHER => "R 2.3.6, 3.3.5, 4.5.2",
             _ if choice.event_text().is_some() => "Card 19 · R 2.3.4, 5.1",
             _ => "R 2.3.4",
         };

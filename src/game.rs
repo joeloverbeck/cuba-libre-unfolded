@@ -42,6 +42,8 @@ pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 pub(crate) use paid_rally::CAMAGUEY_RALLY_ACTIONS;
 pub use paid_rally::PaidRally;
 pub(crate) use paid_rally::WITHDRAW as WITHDRAW_RALLY_REQUEST;
+#[cfg(feature = "tabletop")]
+pub(crate) use paid_rally::{DECLINE_LAUNDER, LAUNDER_OTHER, LAUNDER_OWN};
 pub use pile_facts::{
     DeckFacts, DeckWords, NextPropaganda, PlayedCard, PlayedPile, PlayedWords, next_propaganda,
     next_propaganda_words,
@@ -1813,6 +1815,14 @@ impl Game {
             next: self.next(),
             operation: match self.action {
                 _ if self.card_21_complete() => "Card 21 ended: Eligibility adjusted",
+                _ if current_card == 21
+                    && self
+                        .paid_rally
+                        .as_ref()
+                        .is_some_and(|rally| rally.launder_pending) =>
+                {
+                    "Directorio decides whether to Launder Cash after Rally"
+                }
                 _ if current_card == 21 && self.paid_rally.is_some() => "Directorio executes Rally",
                 _ if self.fangio_shaded_resolved() || self.fangio_resolved() => {
                     "Government executed Fangio: Directorio is 2nd Eligible on card 21"
@@ -1835,6 +1845,13 @@ impl Game {
                 _ if self.the_twelve_open() => "26July executes the shaded Event of The Twelve",
                 _ if current_card == 20 => "26July is 1st Eligible on card 20",
                 _ if self.card_19_complete() => "Card 19 ended: Eligibility adjusted",
+                _ if self
+                    .paid_rally
+                    .as_ref()
+                    .is_some_and(|rally| rally.launder_pending) =>
+                {
+                    "Directorio decides whether to Launder Cash after Rally"
+                }
                 _ if self.paid_rally.is_some() => "Directorio executes Rally",
                 _ if manifesto_ended => "Directorio is 2nd Eligible on card 19",
                 _ if manifesto.is_some() => "26July executes Sierra Maestra Manifesto",
@@ -1930,7 +1947,7 @@ impl Game {
     fn space_reasons(&self, choices: &[Choice]) -> Vec<SpaceReason> {
         let rally = self.paid_rally.as_ref().filter(|rally| {
             matches!(self.current_card, 19 | 21)
-                && !rally.finished
+                && rally.payment_open()
                 && self.transfer.is_none()
                 && self.removal.is_none()
         });
@@ -2259,6 +2276,7 @@ impl Game {
                 || Self::is_construct_action(action)
                 || paid_rally::payment(action).is_some()
                 || action == paid_rally::FINISH
+                || action == paid_rally::DECLINE_LAUNDER
                 || manifesto::is_placement(action)
                 || choice.removal().is_some()
                 || choice.casino_closure().is_some() =>
@@ -2423,7 +2441,7 @@ impl Game {
             preview.records = eligibility.directorio_box;
             preview.next_card = eligibility.next_card;
             preview.next = after.next();
-        } else if action == paid_rally::FINISH {
+        } else if matches!(action, paid_rally::FINISH | paid_rally::DECLINE_LAUNDER) {
             preview.next_card = after.eligibility().next_card;
         } else if after.m26_action_ended && !action.starts_with("remove:") {
             if matches!(action, "end-terror" | "pass") {
@@ -2590,6 +2608,22 @@ impl Game {
             notes.push("The free Rally adds no eligibility penalty (R 5.5).".into());
         } else if paid_rally::payment(action).is_some() {
             notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).".into());
+        } else if action == paid_rally::FINISH
+            && after
+                .paid_rally
+                .as_ref()
+                .is_some_and(|rally| rally.launder_pending)
+        {
+            notes.push(
+                "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision before Eligibility adjusts."
+                    .into(),
+            );
+        } else if action == paid_rally::DECLINE_LAUNDER {
+            notes.push(format!(
+                "Cash stays with its current holders (R 4.5.2). Card {} ends after Eligibility is adjusted; {} remains in preview (R 2.3.7).",
+                self.current_card,
+                titles::title(self.draw_deck[0])
+            ));
         } else if action.starts_with("terror:") {
             notes.push(format!("R 3.3.4: pay 1 Resource, {TERROR_EFFECTS}."));
         } else if let Some(syndicate) = self.syndicate_notes(after, action) {
@@ -2724,7 +2758,7 @@ impl Game {
     pub(crate) fn executing(&self) -> Option<Faction> {
         if self.current_card == 21 {
             if let Some(rally) = &self.paid_rally {
-                return (!rally.finished).then_some(Faction::Directorio);
+                return rally.payment_open().then_some(Faction::Directorio);
             }
             return (self.fangio_shaded_open() || self.fangio_open()).then_some(fangio::EXECUTOR);
         }
@@ -2736,7 +2770,7 @@ impl Game {
         }
         if self.current_card == 19 {
             if let Some(rally) = &self.paid_rally {
-                return (!rally.finished).then_some(Faction::Directorio);
+                return rally.payment_open().then_some(Faction::Directorio);
             }
             return self
                 .manifesto
@@ -3493,6 +3527,11 @@ impl Game {
                 return vec![];
             }
             if let Some(rally) = &self.paid_rally {
+                if rally.launder_pending {
+                    let mut choices = self.paid_rally_launder_choices();
+                    choices.extend(self.voluntary_cash_transfer_choice());
+                    return choices;
+                }
                 if self.removal.is_some() {
                     return self.removal_menu();
                 }
@@ -3540,6 +3579,11 @@ impl Game {
             if let Some(rally) = &self.paid_rally {
                 if rally.finished {
                     return vec![self.advance_choice()];
+                }
+                if rally.launder_pending {
+                    let mut choices = self.paid_rally_launder_choices();
+                    choices.extend(self.voluntary_cash_transfer_choice());
+                    return choices;
                 }
                 if self.removal.is_some() {
                     return self.removal_menu();
@@ -4070,7 +4114,7 @@ impl Game {
                 }
                 // Card 19's Rally stays recorded on card 20, finished: only an open
                 // one has a withdrawal.
-                if let Some(rally) = self.paid_rally.as_ref().filter(|r| !r.finished) {
+                if let Some(rally) = self.paid_rally.as_ref().filter(|r| r.payment_open()) {
                     choices.push(self.paid_rally_withdrawal(rally));
                 }
                 Some(choices)
@@ -4505,10 +4549,25 @@ impl Game {
             MANIFESTO_EVENT => self.manifesto = Some(Manifesto::default()),
             paid_rally::START => self.paid_rally = Some(PaidRally::default()),
             paid_rally::FINISH => {
-                self.paid_rally
+                let open_launder = self
+                    .paid_rally
+                    .as_ref()
+                    .is_some_and(|rally| self.paid_rally_launder_opportunity(rally));
+                let rally = self.paid_rally.as_mut().expect("Paid Rally is open");
+                if open_launder {
+                    rally.launder_pending = true;
+                } else {
+                    rally.finished = true;
+                }
+                self.transfer = None;
+            }
+            paid_rally::DECLINE_LAUNDER => {
+                let rally = self
+                    .paid_rally
                     .as_mut()
-                    .expect("Paid Rally is open")
-                    .finished = true;
+                    .expect("Paid Rally Launder is pending");
+                rally.launder_pending = false;
+                rally.finished = true;
             }
             MANIFESTO_DECLINE => self
                 .manifesto
@@ -4525,7 +4584,12 @@ impl Game {
             _ if self.construct_is_open() => return self.apply_construct(action, next_revision),
             _ if self.current_card == 18 => return self.apply_assault(action, next_revision),
             "terror" if self.action == ActionChoice::Open => self.action = ActionChoice::Terror,
-            "back-to-choice" if self.paid_rally.is_some() => {
+            "back-to-choice"
+                if self
+                    .paid_rally
+                    .as_ref()
+                    .is_some_and(PaidRally::payment_open) =>
+            {
                 self.paid_rally = None;
                 self.transfer = None;
             }
@@ -4712,7 +4776,9 @@ impl Game {
     /// Directorio's paid Rally while it is open. Its finished record stays on card 20,
     /// where 26July's side decisions must not mark it.
     fn open_paid_rally(&mut self) -> Option<&mut PaidRally> {
-        self.paid_rally.as_mut().filter(|rally| !rally.finished)
+        self.paid_rally
+            .as_mut()
+            .filter(|rally| rally.payment_open())
     }
     /// An authorized Resource transfer, within the limits that offered it.
     fn move_resources(&mut self, giver: Faction, recipient: Faction, amount: u8) {

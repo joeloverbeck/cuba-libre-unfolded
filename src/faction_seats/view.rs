@@ -285,6 +285,10 @@ impl Decision {
             &seen.transfer,
             Some(Transfer::Authorizing { waited: true, .. })
         );
+        let launder_pending = seen
+            .paid_rally
+            .as_ref()
+            .is_some_and(|rally| rally.launder_pending);
         let fangio_handoff = seen.current_card == 21
             && seen.paid_rally.is_none()
             && (seen
@@ -333,6 +337,10 @@ impl Decision {
                 "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7): make one of your supported choices."
                     .to_owned()
             }
+            Stands::Open if yours && launder_pending => {
+                "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to end the card and adjust Eligibility."
+                    .to_owned()
+            }
             Stands::Open if yours && fangio_handoff => {
                 "You are 2nd Eligible on card 21 after Government's Event (R 2.3.4): make one of your supported choices."
                     .to_owned()
@@ -340,6 +348,9 @@ impl Decision {
             Stands::Open if yours => "You decide: make one of your supported choices.".to_owned(),
             Stands::Open if choices.iter().any(|choice| choice.supported) => format!(
                 "{decider} decides. Your choices below stay offered meanwhile, and nothing waits for them."
+            ),
+            Stands::Open if launder_pending => format!(
+                "{decider} closed Rally's payment step and decides whether to Launder Cash (R 2.3.6) or finish without laundering."
             ),
             Stands::Open if fangio_handoff => format!(
                 "{decider} is 2nd Eligible on card 21 after Government's Event (R 2.3.4) and decides."
@@ -363,7 +374,12 @@ impl Decision {
                 placement.name()
             ));
         }
-        if seen.paid_rally.is_some() && (seen.transfer.is_some() || seen.removal.is_some()) {
+        if seen
+            .paid_rally
+            .as_ref()
+            .is_some_and(crate::PaidRally::payment_open)
+            && (seen.transfer.is_some() || seen.removal.is_some())
+        {
             note.push_str(" Directorio’s Rally remains open during this decision.");
         }
         if (seen.fangio.as_ref().is_some_and(crate::FangioView::is_open)

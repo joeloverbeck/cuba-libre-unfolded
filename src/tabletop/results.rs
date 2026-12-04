@@ -392,6 +392,11 @@ mod tests {
             "done-removal",
             "fangio:shaded:cash:havana:government:police:1",
             "fangio:shaded:commit",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:2",
+            "paid-rally:matanzas:place:1",
+            "paid-rally:finish",
+            "paid-rally:decline-launder",
         ] {
             decide(&mut fangio_holder, action);
             out.push((format!("fangio-holder:{action}"), fangio_holder.clone()));
