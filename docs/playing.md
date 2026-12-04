@@ -179,7 +179,7 @@ During Rally, pin **Resource transfer** or **Remove own pieces** and select its 
 
 Select **Pay 1** to resolve the chosen procedure and use the space. Recruiting zero or Rallying where all Guerrillas are already Underground still costs 1 Resource and uses the space. The panel lists each payment under DONE, in order. Restarting restores the paid spaces, changed forces and remaining choices.
 
-Pin **Finish Rally**, then select **Finish Rally** to confirm. Finishing with zero spaces paid follows the [local rule policy](local-rule-policies.md#zero-space-directorio-rally-on-card-19). The result retains the Manifesto's placements and declines and shows Eligibility for *The Twelve*.
+Pin **Finish Rally**, then select **Finish Rally** to confirm. Finishing with zero spaces paid follows the [local rule policy](local-rule-policies.md#zero-space-directorio-rally-on-cards-19-and-21). The result retains the Manifesto's placements and declines and shows Eligibility for *The Twelve*.
 
 Select **Advance to The Twelve** to continue from that result. *The Twelve* crosses to the played pile and *Fangio* turns face up on the draw deck. 26July is 1st Eligible. Pin either Event text or another action to inspect it. This build plays the shaded Event; the other options are for inspection.
 
