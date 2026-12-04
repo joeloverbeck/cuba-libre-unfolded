@@ -5,6 +5,9 @@ use crate::game::pile_facts::ordinal;
 
 pub(super) const START: &str = "directorio:rally";
 pub(super) const FINISH: &str = "paid-rally:finish";
+pub(crate) const DECLINE_LAUNDER: &str = "paid-rally:decline-launder";
+pub(crate) const LAUNDER_OWN: &str = "paid-rally:launder:own";
+pub(crate) const LAUNDER_OTHER: &str = "paid-rally:launder:other";
 pub(crate) const WITHDRAW: &str = "paid-rally:withdraw";
 pub(super) const EXCHANGE_CASH: &str = "paid-rally:exchange:cash:";
 pub(crate) const EXCHANGE_COMMIT: &str = "paid-rally:exchange:commit";
@@ -125,6 +128,7 @@ impl PendingExchange {
 pub struct PaidRally {
     pub resolutions: Vec<RallyResolution>,
     pub(super) committed_side_effect: bool,
+    pub launder_pending: bool,
     pub(super) finished: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_exchange: Option<PendingExchange>,
@@ -137,6 +141,11 @@ impl PaidRally {
 
     pub(super) fn committed(&self) -> bool {
         self.committed_side_effect || !self.resolutions.is_empty()
+    }
+
+    /// Whether Rally's payment step is open (before closing to pending Launder or Finish).
+    pub fn payment_open(&self) -> bool {
+        !self.launder_pending && !self.finished
     }
 }
 
@@ -958,25 +967,108 @@ impl Game {
                 "Reconsider the action before Rally commits an effect (local policy, #284).",
             ));
         }
-        let launder_opportunity =
-            !rally.resolutions.is_empty() && self.cash_available() < CASH_MARKERS;
-        let (finish_supported, explanation) = if launder_opportunity {
-            (
-                false,
-                "R 2.3.6: Cash is held on the map after a paid Rally space, so a Launder opportunity exists before Eligibility adjusts. Inspecting Launder and finishing without it is not yet supported in this build.",
-            )
+        let launder_opportunity = self.paid_rally_launder_opportunity(rally);
+        let explanation = if launder_opportunity {
+            "Close Rally's payment step and inspect R 2.3.6 Launder options before Eligibility adjusts (Cash is held on the map after a paid Rally space)."
         } else if rally.resolutions.is_empty() {
-            (
-                true,
-                "Finish without paying for a space. Earns no Pass income; committed side effects stand. Directorio becomes Ineligible (local policy, #285; R 2.3.7).",
-            )
+            "Finish without paying for a space. Earns no Pass income; committed side effects stand. Directorio becomes Ineligible (local policy, #285; R 2.3.7)."
         } else {
-            (
-                true,
-                "Finish Rally and adjust Eligibility. Directorio becomes Ineligible (R 2.3.7).",
-            )
+            "Finish Rally and adjust Eligibility. Directorio becomes Ineligible (R 2.3.7)."
         };
-        choices.push(self.offer(FINISH, "Finish Rally", finish_supported, explanation));
+        choices.push(self.offer(FINISH, "Finish Rally", true, explanation));
+        choices
+    }
+
+    /// Cash markers currently owned by `faction` on the map, and the distinct space
+    /// names where those markers sit (in map order).
+    fn cash_holdings_of(&self, faction: Faction) -> (u8, Vec<&str>) {
+        let mut count = 0u8;
+        let mut spaces = Vec::new();
+        for space in &self.spaces {
+            let here: u8 = space
+                .cash
+                .iter()
+                .filter(|held| held.faction == faction)
+                .map(|held| held.cash)
+                .sum();
+            if here > 0 {
+                count += here;
+                spaces.push(space.name.as_str());
+            }
+        }
+        (count, spaces)
+    }
+
+    /// Whether R 2.3.6 offers a Launder opportunity at Finish Rally: Directorio paid
+    /// Resources for at least one Rally space (including a paid no-effect procedure)
+    /// without a Special Activity, and at least one faction holds Cash on the map.
+    pub(super) fn paid_rally_launder_opportunity(&self, rally: &PaidRally) -> bool {
+        !rally.resolutions.is_empty() && self.cash_available() < CASH_MARKERS
+    }
+
+    /// Choices offered while Directorio's R 2.3.6 Launder decision is pending after
+    /// closing Rally's payment step: **Finish without laundering** plus the applicable
+    /// own-faction and/or other-faction Cash Launder inspection options.
+    pub(super) fn paid_rally_launder_choices(&self) -> Vec<Choice> {
+        let mut choices = Vec::new();
+        choices.push(self.offer(
+            DECLINE_LAUNDER,
+            "Finish without laundering",
+            true,
+            format!(
+                "Finish Rally without laundering Cash. All Cash markers stay with their current holders (R 4.5.2), card {} ends, and Eligibility adjusts for card {} (R 2.3.7).",
+                self.current_card, self.draw_deck[0]
+            ),
+        ));
+        let (own_count, own_spaces) = self.cash_holdings_of(FACTION);
+        if own_count > 0 {
+            let places = own_spaces.join(", ");
+            choices.push(self.offer(
+                LAUNDER_OWN,
+                "Launder · Directorio Cash",
+                false,
+                format!(
+                    "R 2.3.6, 4.5.2: Directorio holds {own_count} Cash in {places} and paid Resources for Rally without a Special Activity, so it may remove 1 of its own Cash markers to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Taking Launder is not executable in this build."
+                ),
+            ));
+        }
+        let others: Vec<(Faction, u8, Vec<&str>)> = Faction::ALL
+            .into_iter()
+            .filter(|&f| f != FACTION)
+            .filter_map(|f| {
+                let (count, spaces) = self.cash_holdings_of(f);
+                (count > 0).then_some((f, count, spaces))
+            })
+            .collect();
+        if !others.is_empty() {
+            let label = match others.as_slice() {
+                [(faction, ..)] => format!("Launder · {} Cash", faction.name()),
+                _ => "Launder · other factions' Cash".into(),
+            };
+            let holdings: Vec<String> = others
+                .iter()
+                .map(|(faction, count, spaces)| {
+                    format!(
+                        "{} holds {count} Cash in {}",
+                        faction.name(),
+                        spaces.join(", ")
+                    )
+                })
+                .collect();
+            let summary = match holdings.as_slice() {
+                [one] => one.clone(),
+                [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+                [] => String::new(),
+            };
+            choices.push(self.offer(
+                LAUNDER_OTHER,
+                label,
+                false,
+                format!(
+                    "R 2.3.6, 4.5.2: {summary}. Another faction may remove 1 of its own Cash markers to enable Directorio to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Authorizing another faction's Cash and taking Launder are not executable in this build."
+                ),
+            ));
+        }
         choices
     }
 
@@ -1874,8 +1966,9 @@ mod tests {
 
     /// #435: Flipping Active Directorio Guerrillas that hold Cash (including stacked Cash
     /// and multiple holders) carries every marker Underground and preserves Directorio
-    /// ownership (R 4.5.2), while R 2.3.6 Launder still gates `paid-rally:finish` after
-    /// ≥ 1 paid space until #436.
+    /// ownership (R 4.5.2); after paying a space with Cash on the map, `paid-rally:finish`
+    /// opens R 2.3.6 pending Launder (#436) and **Finish without laundering** preserves all
+    /// carried Cash markers.
     #[test]
     fn flip_carries_all_cash_markers_underground_and_preserves_ownership() {
         let mut game = camaguey_rally();
@@ -1987,10 +2080,31 @@ mod tests {
                 assert!(!offer.supported);
             }
         }
-        // R 2.3.6 Launder gate on Finish remains intact until #436.
+        // After a paid Cash-carrying flip, Finish opens R 2.3.6 pending Launder (#436),
+        // and Finish without laundering preserves all 3 Underground Cash markers.
         let finish = after.choices.iter().find(|c| c.action() == FINISH).unwrap();
-        assert!(!finish.supported);
-        assert!(finish.explanation.contains("2.3.6") && finish.explanation.contains("Launder"));
+        assert!(finish.supported);
+        game.submit(FACTION, after.revision, &finish.id).unwrap();
+        let pending = game.observe();
+        assert!(
+            pending
+                .paid_rally
+                .as_ref()
+                .is_some_and(|r| r.launder_pending)
+        );
+        assert!(pending.eligibility.next_card.is_none());
+        assert!(
+            pending
+                .choices
+                .iter()
+                .any(|c| c.action() == LAUNDER_OWN && !c.supported)
+        );
+        assert!(pending.choices.iter().all(|c| c.action() != LAUNDER_OTHER));
+        game.apply(DECLINE_LAUNDER).unwrap();
+        let done = game.observe();
+        assert_eq!(done.cash_available, 1);
+        assert_eq!(done.spaces[cam_idx].cash, after.spaces[cam_idx].cash);
+        assert!(done.eligibility.next_card.is_some());
     }
 
     /// #435 legal fixtures: Base exchange distinguishes holders from non-holders,
@@ -2321,5 +2435,202 @@ mod tests {
         obs_dest.apply(EXCHANGE_COMMIT).unwrap();
         assert_eq!(obs_dest.cash_available(), 3); // 2 Cash returned to Available, Holder 2's 1 Cash stays!
         assert_eq!(obs_dest.cash_violation(), None);
+    }
+
+    /// Rule-fixture verification of all 6 R 2.3.6 Launder evaluation matrix cases at Finish Rally:
+    /// 1. Own-faction Cash only -> pending Launder with own inspection option only
+    /// 2. Other-faction Cash only -> pending Launder with other inspection option only
+    /// 3. Both own + other faction Cash -> pending Launder with both inspection options
+    /// 4. No held Cash -> direct finish (no Launder step)
+    /// 5. Zero payments with Cash on map -> direct finish (no Launder step)
+    /// 6. Paid no-effect (`place:0` and `flip:0`) with Cash on map -> pending Launder opens
+    #[test]
+    fn r236_launder_evaluation_matrix_covers_all_six_cases() {
+        let havana_idx = |g: &Game| g.spaces.iter().position(|s| s.id == "havana").unwrap();
+        let cam_idx = |g: &Game| g.spaces.iter().position(|s| s.id == CAMAGUEY).unwrap();
+
+        // Case 1: Own-faction Cash only (Directorio holds Cash in Camagüey).
+        {
+            let mut game = camaguey_rally();
+            let idx = cam_idx(&game);
+            game.spaces[idx].cash.push(CashHolder {
+                faction: FACTION,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 1,
+            });
+            game.apply("paid-rally:matanzas:place:1").unwrap();
+            game.apply(FINISH).unwrap();
+            let view = game.observe();
+            assert!(view.paid_rally.as_ref().unwrap().launder_pending);
+            assert!(view.executing.is_none());
+            assert!(view.space_reasons.is_empty());
+            assert_eq!(view.owner, FACTION);
+            let own = view
+                .choices
+                .iter()
+                .find(|c| c.action() == LAUNDER_OWN)
+                .expect("own Launder offered");
+            assert!(!own.supported);
+            assert!(own.explanation.contains("2.3.6"));
+            assert!(own.explanation.contains("Limited Operation"));
+            assert!(own.explanation.contains("Construct"));
+            assert!(view.choices.iter().all(|c| c.action() != LAUNDER_OTHER));
+            // Payment step is closed: paying another space or taking Launder is refused.
+            let snap = game.clone();
+            assert!(game.submit(FACTION, view.revision, &own.id).is_err());
+            assert!(
+                game.submit(
+                    FACTION,
+                    view.revision,
+                    &format!("{}:paid-rally:camaguey-province:place:1", view.revision)
+                )
+                .is_err()
+            );
+            assert_eq!(game, snap);
+            // Finish without laundering completes the card and preserves Cash.
+            game.apply(DECLINE_LAUNDER).unwrap();
+            let done = game.observe();
+            assert!(!done.paid_rally.as_ref().unwrap().launder_pending);
+            assert!(done.eligibility.next_card.is_some());
+            assert_eq!(done.cash_available, CASH_MARKERS - 1);
+        }
+
+        // Case 2: Other-faction Cash only (Government holds Cash in Havana).
+        {
+            let mut game = camaguey_rally();
+            let idx = havana_idx(&game);
+            game.spaces[idx].cash.push(CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            });
+            game.apply("paid-rally:matanzas:place:1").unwrap();
+            game.apply(FINISH).unwrap();
+            let view = game.observe();
+            assert!(view.paid_rally.as_ref().unwrap().launder_pending);
+            assert!(view.choices.iter().all(|c| c.action() != LAUNDER_OWN));
+            let other = view
+                .choices
+                .iter()
+                .find(|c| c.action() == LAUNDER_OTHER)
+                .expect("other Launder offered");
+            assert!(!other.supported);
+            assert_eq!(other.label, "Launder · Government Cash");
+            assert!(other.explanation.contains("Government"));
+            assert!(other.explanation.contains("Limited Operation"));
+            assert!(other.explanation.contains("Construct"));
+            assert!(other.explanation.contains("3.3.5"));
+            game.apply(DECLINE_LAUNDER).unwrap();
+            assert_eq!(game.observe().cash_available, CASH_MARKERS - 1);
+        }
+
+        // Case 3: Both own + other faction Cash (Directorio + Government + Syndicate).
+        {
+            let mut game = camaguey_rally();
+            let c_idx = cam_idx(&game);
+            let h_idx = havana_idx(&game);
+            game.spaces[c_idx].cash.push(CashHolder {
+                faction: FACTION,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 1,
+            });
+            game.spaces[h_idx].cash.push(CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            });
+            deploy(
+                &mut game,
+                h_idx,
+                Group {
+                    faction: Faction::Syndicate,
+                    kind: Kind::Guerrilla,
+                    state: State::Underground,
+                    count: 1,
+                },
+            );
+            game.spaces[h_idx].cash.push(CashHolder {
+                faction: Faction::Syndicate,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 1,
+            });
+            game.apply("paid-rally:matanzas:place:1").unwrap();
+            game.apply(FINISH).unwrap();
+            let view = game.observe();
+            assert!(
+                view.choices
+                    .iter()
+                    .any(|c| c.action() == LAUNDER_OWN && !c.supported)
+            );
+            let other = view
+                .choices
+                .iter()
+                .find(|c| c.action() == LAUNDER_OTHER)
+                .expect("other Launder offered");
+            assert!(!other.supported);
+            assert_eq!(other.label, "Launder · other factions' Cash");
+            assert!(other.explanation.contains("Government"));
+            assert!(other.explanation.contains("Syndicate"));
+            game.apply(DECLINE_LAUNDER).unwrap();
+            assert_eq!(game.observe().cash_available, CASH_MARKERS - 3);
+        }
+
+        // Case 4: No held Cash -> direct finish (no Launder step).
+        {
+            let mut game = camaguey_rally();
+            assert_eq!(game.cash_available(), CASH_MARKERS);
+            game.apply("paid-rally:matanzas:place:1").unwrap();
+            game.apply(FINISH).unwrap();
+            let view = game.observe();
+            assert!(!view.paid_rally.as_ref().unwrap().launder_pending);
+            assert!(view.eligibility.next_card.is_some());
+        }
+
+        // Case 5: Zero payments with Cash on map -> direct finish (R 2.3.6 requires paying Resources).
+        {
+            let mut game = camaguey_rally();
+            let c_idx = cam_idx(&game);
+            game.spaces[c_idx].cash.push(CashHolder {
+                faction: FACTION,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 1,
+            });
+            game.apply(FINISH).unwrap();
+            let view = game.observe();
+            assert!(!view.paid_rally.as_ref().unwrap().launder_pending);
+            assert!(view.eligibility.next_card.is_some());
+            assert_eq!(view.cash_available, CASH_MARKERS - 1);
+        }
+
+        // Case 6: Paid no-effect (`place:0` and `flip:0`) with Cash on map -> pending Launder opens.
+        for procedure in [
+            "paid-rally:camaguey-province:place:0",
+            "paid-rally:camaguey-province:flip:0",
+        ] {
+            let mut game = camaguey_rally();
+            let h_idx = havana_idx(&game);
+            game.spaces[h_idx].cash.push(CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            });
+            game.apply(procedure).unwrap();
+            game.apply(FINISH).unwrap();
+            let view = game.observe();
+            assert!(
+                view.paid_rally.as_ref().unwrap().launder_pending,
+                "{procedure} paid 1 Resource and must open pending Launder"
+            );
+            assert!(view.eligibility.next_card.is_none());
+            game.apply(DECLINE_LAUNDER).unwrap();
+            assert!(game.observe().eligibility.next_card.is_some());
+        }
     }
 }

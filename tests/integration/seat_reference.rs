@@ -342,10 +342,44 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
         "remove:havana:troops:1",
         "done-removal",
         "fangio:shaded:commit",
-        "directorio:pass",
     ] {
         explore::choose(&mut card_21, action);
         observe(&card_21);
+    }
+    let mut card_21_pass = card_21.clone();
+    explore::choose(&mut card_21_pass, "directorio:pass");
+    observe(&card_21_pass);
+    // Walk paid Rally into pending Launder (own-faction Cash) and Finish without laundering.
+    for action in [
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+    ] {
+        explore::choose(&mut card_21, action);
+        observe(&card_21);
+    }
+    // Also visit other-faction Launder (`paid-rally:launder:other`) on card 21.
+    let mut card_21_other_cash = construct;
+    for action in [
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:government:troops",
+        "profit:commit",
+        "end-construct",
+        "advance-card",
+        "event:shaded",
+        "fangio:shaded:open:las-villas",
+        "fangio:shaded:cash:havana:directorio:underground",
+        "fangio:shaded:commit",
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+    ] {
+        explore::choose(&mut card_21_other_cash, action);
+        observe(&card_21_other_cash);
     }
     visit_cash_transfer(&mut observe);
     visit_rally_cash_exchange(&mut observe);

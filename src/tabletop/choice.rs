@@ -601,6 +601,14 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     if line.words == super::execution::MAP_LINE {
         return super::execution::MAP_LINE_READING.to_owned();
     }
+    if line.name == "rally-launder-line" {
+        return MAP_LINE
+            .lines(
+                "Rally payments closed · Directorio decides Launder (R 2.3.6).",
+                &[false; 4],
+            )
+            .join("\n");
+    }
     if line.name == "fangio-map-line" {
         let reading = if view.fangio_shaded.is_some() {
             FANGIO_SHADED_READING
@@ -1115,7 +1123,12 @@ const TWELVE_NONE: &str =
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if let Some(rally) = &view.paid_rally {
-        let mut text = if view.transfer.is_none() && view.removal.is_none() {
+        let mut text = if rally.launder_pending {
+            PanelText::instructed(
+                "rally-launder-line",
+                "Rally payments closed · inspect Launder (R 2.3.6) or finish without it.".into(),
+            )
+        } else if view.transfer.is_none() && view.removal.is_none() {
             let line = if let Some(pending) = &rally.pending_exchange {
                 let space_name = view
                     .spaces
@@ -1707,7 +1720,13 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
             "Shaded Event · remove half, rounded up: {quota}\nEvery faction's Guerrillas count, both faces"
         );
     }
-    if view.paid_rally.is_some() {
+    if let Some(rally) = &view.paid_rally {
+        if rally.launder_pending {
+            return format!(
+                "After paid Rally · R 2.3.6 Launder\nDirectorio has {} left",
+                resources(view.resources[Faction::Directorio.index()])
+            );
+        }
         if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
             return format!("{} decides the Resource transfer", giver.name());
         }
@@ -1946,6 +1965,13 @@ pub(super) fn panel(
             let second = view.eligibility.second.unwrap_or(view.owner);
             format!("{} · 2nd Eligible", second.name())
         }
+        _ if view
+            .paid_rally
+            .as_ref()
+            .is_some_and(|rally| rally.launder_pending) =>
+        {
+            "Directorio · Launder".into()
+        }
         _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
         _ if view.current_card == 21
             && (view.fangio_shaded.as_ref().is_some_and(|e| e.committed)
@@ -2151,8 +2177,6 @@ pub(super) fn panel(
                 } else {
                     "CHOOSE FIRST"
                 }
-            } else if act == "paid-rally:finish" {
-                "UNAVAILABLE"
             } else if choice.accompanies.is_some() {
                 "CONDITIONAL"
             } else {
