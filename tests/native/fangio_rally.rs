@@ -24,11 +24,36 @@
 //!    via keyboard, verifies both Havana Cash wads preserved, card 22 Eligibility adjusted once,
 //!    closed proclamations, held seat state, reopen, and `.previous` pre-decline recovery.
 use super::construct::choose_row;
-use super::faction_seats::{DIRECTORIO, GOVERNMENT};
+use super::faction_seats::{DIRECTORIO, GOVERNMENT, SYNDICATE, seat};
 use super::map_keys::{press, tab_to};
 use super::space_reason::hover;
 use super::*;
 use cuba_libre_unfolded::save::Session;
+
+fn dr_guerrillas_in(obs: &Value, space_id: &str) -> u64 {
+    obs["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == space_id)
+        .unwrap()["pieces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["faction"] == "Directorio" && p["kind"] == "Guerrilla")
+        .map(|p| p["count"].as_u64().unwrap())
+        .sum()
+}
+
+fn dr_available_guerrillas(obs: &Value) -> u64 {
+    obs["available"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["faction"] == "Directorio" && p["kind"] == "Guerrilla")
+        .map(|p| p["count"].as_u64().unwrap())
+        .sum()
+}
 
 const CARD_20_HAVANA_TIE: &[&str] = &[
     "terror",
@@ -150,6 +175,8 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
     let after_havana = unshaded.table();
     let after_havana_obs = after_havana["observation"].clone();
     assert_eq!(after_havana_obs["resources"][2], 3);
+    assert_eq!(dr_guerrillas_in(&after_havana_obs, "havana"), 2);
+    assert_eq!(dr_available_guerrillas(&after_havana_obs), 9);
     hover(
         &mut unshaded,
         "havana",
@@ -196,6 +223,14 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
         "Directorio · Rally finished"
     );
     assert_eq!(unshaded_done["observation"]["cash_available"], 3);
+    assert_eq!(
+        unshaded_done["observation"]["eligibility"]["eligible"],
+        json!([false, true, false, true])
+    );
+    assert_eq!(
+        unshaded_done["observation"]["cards"]["preview"]["title"],
+        "Raúl"
+    );
     unshaded.quit();
 
     // 2. Established no-Cash two-Casino shaded Fangio route: complete end-to-end paid Rally,
@@ -952,4 +987,386 @@ fn native_directorio_rally_launder_inspects_reopens_and_finishes_without_launder
         serde_json::to_value(recovered.observe()).unwrap(),
         pending_obs
     );
+}
+
+fn setup_own_only_shaded_fangio_handoff(path: &Path) {
+    let mut session = Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap();
+    submit_setup(&mut session, CARD_20_HAVANA_TIE);
+    submit_setup(
+        &mut session,
+        &[
+            "syndicate:construct",
+            "construct:las-villas:place",
+            "end-construct",
+            "advance-card",
+            "event:shaded",
+            "fangio:shaded:open:las-villas",
+            "fangio:shaded:cash:havana:directorio:underground",
+            "fangio:shaded:commit",
+        ],
+    );
+}
+
+/// #437: Cross-feature #435 -> #436 verification at 3840×2160 (pointer + Tab/Enter):
+/// 1. Live played shaded *Fangio* sequence where Directorio voluntarily removes its Havana
+///    Cash-holding Guerrilla (crowded 5-row `HolderReturn` popover) and transfers Cash to
+///    Syndicate's Havana Guerrilla, recruits 2 in Camagüey Province, and finishes Rally ->
+///    pending Launder reflects the new custody (no `launder:own`, `"Launder · other factions' Cash"`
+///    naming Government and Syndicate). Exercises mixed human/agent seats (`Directorio` deciding,
+///    `Syndicate` at-table, `Government`/`26July` human), foreign/stale/inspection refusals,
+///    agent disconnect & reconnect, same-build reopen while pending, keyboard `seat-strip:take-back`
+///    cancelling a held agent choice without double-firing, keyboard Finish without laundering,
+///    *Raúl* preview card inspection over the settled table, and reopen while ended.
+/// 2. Live played own-only shaded *Fangio* sequence where returning sole Havana Cash to
+///    Available (`3 -> 4`) before Finish Rally settles card 21 directly with no Launder step.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; #435->#436 Cash custody into Launder, mixed seats, takeover, reconnect and Raúl preview at 4K"]
+fn native_fangio_rally_cash_custody_launder_mixed_seats_and_recovery_at_4k() {
+    use super::syndicate_card_20::{popover_rows, wads};
+
+    // Part 1: Accepted shaded Fangio -> transfer Directorio's Cash to Syndicate -> Camagüey
+    // place:2 -> Finish Rally -> other-factions-only Launder -> mixed seats, reconnect, reopen,
+    // takeover without double-firing, settle, Raúl preview, and ended reopen.
+    let mut app = available_forces::unlaunched("fangio-437-custody-launder-", "issue-437");
+    setup_accepted_shaded_fangio_handoff(&app.save);
+    app.launch_size("3840x2160");
+    let handoff = app.settle();
+    assert_eq!(handoff["observation"]["current_card"], 21);
+    assert_eq!(handoff["observation"]["preview_card"], 22);
+    assert_eq!(handoff["observation"]["resources"][2], 4);
+    assert_eq!(handoff["observation"]["cash_available"], 2);
+    assert_eq!(dr_available_guerrillas(&handoff["observation"]), 10);
+    assert_eq!(dr_guerrillas_in(&handoff["observation"], "havana"), 1);
+    assert_eq!(
+        dr_guerrillas_in(&handoff["observation"], "camaguey-province"),
+        4
+    );
+
+    // Open Rally; Havana stays excluded at Active Support.
+    choose_row(&mut app, "directorio:rally");
+    hover(
+        &mut app,
+        "havana",
+        "not-involved",
+        Some("Active Support blocks Rally."),
+        "fangio-437-havana-blocked",
+    );
+
+    // Voluntary removal of Directorio's Havana Cash holder -> transfer to Syndicate Guerrilla.
+    choose_row(&mut app, "remove");
+    let rem_rev = app.revision();
+    app.activate(
+        "piece:havana Directorio Guerrilla Underground holder 1",
+        rem_rev,
+    );
+    let holder_pop = app.settled_table();
+    assert_eq!(holder_pop["table"]["popover"]["kind"], "holder-return");
+    assert_eq!(popover_rows(&holder_pop).len(), 6);
+    app.activate(
+        "popover:row:remove:havana:underground:1:holder:1:cash:syndicate:underground",
+        rem_rev,
+    );
+    app.activate("popover:commit", rem_rev);
+    let _ = app.settled_table();
+    choose_row(&mut app, "done-removal");
+
+    // Recruit 2 in Camagüey Province via pointer (3 Resources, 6 local, 9 Available).
+    let rally_rev = app.revision();
+    app.activate("space:camaguey-province", rally_rev);
+    app.activate("popover:quantity:2", rally_rev);
+    app.activate("popover:commit", rally_rev);
+    let after_cam = app.table();
+    assert_eq!(after_cam["observation"]["resources"][2], 3);
+    assert_eq!(
+        dr_guerrillas_in(&after_cam["observation"], "camaguey-province"),
+        6
+    );
+    assert_eq!(dr_available_guerrillas(&after_cam["observation"]), 9);
+
+    // Finish Rally opens pending Launder reflecting ONLY other-faction Cash (Government + Syndicate).
+    choose_row(&mut app, "paid-rally:finish");
+    let pending = app.table();
+    let pending_obs = pending["observation"].clone();
+    let pending_rev = pending_obs["revision"].as_u64().unwrap();
+    assert_eq!(pending_obs["paid_rally"]["launder_pending"], true);
+    assert!(pending_obs["executing"].is_null());
+    assert!(pending_obs["eligibility"]["next_card"].is_null());
+    assert!(pending["table"]["map_targets"].is_null());
+    assert_eq!(
+        choice_part(&pending, "choice-heading")["text"],
+        "Directorio · Launder"
+    );
+    assert!(
+        pending_obs["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| !c["id"]
+                .as_str()
+                .unwrap()
+                .ends_with(":paid-rally:launder:own")),
+        "Directorio no longer holds Cash: launder:own must be absent"
+    );
+    assert_eq!(
+        choice_part(&pending, "option:paid-rally:launder:other-label")["text"],
+        "Launder · other factions' Cash"
+    );
+
+    // Inspect multi-faction other-Cash briefing by pointer and capture 4K PNG.
+    app.activate("option:paid-rally:launder:other", pending_rev);
+    let other_tag = app.table();
+    let other_text = tag_text(&other_tag["table"]["briefing"]);
+    assert!(
+        other_text.contains("Government holds 1 Cash in Havana")
+            && other_text.contains("Syndicate holds 1 Cash in Havana")
+            && other_text.contains("Limited Operation")
+            && other_text.contains("Construct")
+            && other_text.contains("3.3.5"),
+        "{other_text}"
+    );
+    app.capture("fangio-437-other-factions-launder-briefing");
+
+    // Inspect Finish without laundering briefing via keyboard (Tab/Enter) and capture 4K PNG.
+    tab_to(&mut app, "option:paid-rally:decline-launder");
+    press(&mut app, "Enter", "option:paid-rally:decline-launder");
+    app.capture("fangio-437-decline-launder-briefing");
+    app.key("Escape");
+
+    // Mixed-seat ownership while pending Launder is open: Directorio & Syndicate agent-held,
+    // Government & 26July human. Verify visible seat states, seat strip, and disabled human commits.
+    let directorio = app.seat_agent(DIRECTORIO, "directorio");
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let mixed = app.settle_for_agents();
+    assert_eq!(seat(&mixed, "Directorio")["state"], "thinking");
+    assert_eq!(seat(&mixed, "Syndicate")["state"], "at-table");
+    assert_eq!(seat(&mixed, "Government")["state"], "human");
+    assert_eq!(seat(&mixed, "M26")["state"], "human");
+    assert!(
+        mixed["table"]["seat_cards"]["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["part"] == "seat-strip-title"),
+        "expected seat-strip-title while agent holds Directorio: {}",
+        mixed["table"]["seat_cards"]["parts"]
+    );
+    app.offers_nothing();
+    app.capture("fangio-437-mixed-seat-pending-launder");
+
+    // Foreign, stale, and inspection-only refusals while pending Launder is open mutate nothing.
+    let pending_bytes = app.save_bytes();
+    app.decide(&syndicate, "paid-rally:decline-launder", "refused");
+    app.decide(&directorio, "paid-rally:launder:other", "refused");
+    app.decide(&directorio, "paid-rally:finish", "refused");
+    let stale_rev = (pending_rev - 1).to_string();
+    let (code, stale) = app.ask(&[
+        "choose",
+        &directorio,
+        &stale_rev,
+        &format!("{stale_rev}:paid-rally:decline-launder"),
+    ]);
+    assert_ne!(
+        code, 0,
+        "stale pending Launder choice must be refused: {stale}"
+    );
+    assert_eq!(stale["status"], "refused");
+    assert_eq!(app.save_bytes(), pending_bytes);
+
+    // Agent disconnect & reconnect on the pending Launder decision recovers exact custody & choices.
+    let (code, left) = app.ask(&["leave", &directorio]);
+    assert_eq!((code, &left["status"]), (0, &json!("left")), "{left}");
+    let after_leave = app.settle_for_agents();
+    assert_eq!(seat(&after_leave, "Directorio")["state"], "awaiting");
+    let (code, rejoined) = app.ask(&["join", "directorio"]);
+    assert_eq!(
+        (code, &rejoined["status"]),
+        (0, &json!("joined")),
+        "{rejoined}"
+    );
+    let dr_view = &rejoined["view"];
+    assert_eq!(dr_view["revision"], pending_rev);
+    assert_eq!(dr_view["decision"]["faction"], "Directorio");
+    assert_eq!(dr_view["decision"]["yours"], true);
+    assert_eq!(dr_view["state"]["cash"].as_array().unwrap().len(), 2);
+    let cam_control = dr_view["state"]["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "camaguey-province")
+        .unwrap()["control"]
+        .as_str();
+    assert_eq!(cam_control, Some("Directorio"));
+    let dr_choices: Vec<&str> = dr_view["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert!(
+        dr_choices.contains(&format!("{pending_rev}:paid-rally:decline-launder").as_str())
+            && dr_choices.contains(&format!("{pending_rev}:paid-rally:launder:other").as_str())
+            && dr_choices.contains(&format!("{pending_rev}:cash-transfer").as_str())
+            && !dr_choices
+                .iter()
+                .any(|c| c.ends_with(":paid-rally:launder:own")),
+        "{dr_choices:?}"
+    );
+
+    // Same-build reopen while pending Launder is open reproduces exact observation & resting wads.
+    let expected_wads = wads(&mixed);
+    app.quit();
+    app.launch_size("3840x2160");
+    let reopened_pending = app.settle();
+    assert_eq!(reopened_pending["observation"], pending_obs);
+    assert_eq!(wads(&reopened_pending), expected_wads);
+
+    // Human takeover via keyboard `seat-strip:take-back` while an agent's Finish-without-laundering
+    // choice is held behind a pinned briefing: cancels the held choice without double-firing!
+    let directorio2 = app.seat_agent(DIRECTORIO, "directorio");
+    let _ = app.settle_for_agents();
+    app.activate("option:paid-rally:launder:other", pending_rev);
+    app.decide(&directorio2, "paid-rally:decline-launder", "held");
+    let _ = app.settled_table();
+    tab_to(&mut app, "seat-strip:take-back");
+    press(&mut app, "Enter", "seat-strip:take-back");
+    let after_takeback = app.settled_table();
+    assert_eq!(seat(&after_takeback, "Directorio")["state"], "human");
+    assert_eq!(after_takeback["observation"]["revision"], pending_rev);
+    let (_, closed) = app.ask(&["observe", &directorio2]);
+    assert_eq!(closed["status"], "closed");
+    assert!(
+        closed["reason"]
+            .as_str()
+            .unwrap()
+            .contains("was not applied"),
+        "{closed}"
+    );
+    app.key("Escape");
+
+    // Human completes Finish without laundering via keyboard Tab/Enter -> fires exactly once!
+    tab_to(&mut app, "option:paid-rally:decline-launder");
+    press(&mut app, "Enter", "option:paid-rally:decline-launder");
+    let decline_choice = format!("{pending_rev}:paid-rally:decline-launder");
+    tab_to(&mut app, &decline_choice);
+    press(&mut app, "Enter", &decline_choice);
+    let settled = app.table();
+    let settled_obs = settled["observation"].clone();
+    assert_eq!(settled_obs["revision"], pending_rev + 1);
+    assert!(settled["table"]["newspaper"]["open"].is_null());
+    assert_eq!(
+        choice_part(&settled, "execution-heading")["text"],
+        "Directorio · Rally finished"
+    );
+    assert_eq!(settled_obs["cash_available"], 2);
+    assert_eq!(
+        settled_obs["eligibility"]["eligible"],
+        json!([false, true, false, true])
+    );
+    assert!(settled_obs["eligibility"]["directorio_box"].is_null());
+    assert_eq!(
+        wads(&settled)
+            .into_iter()
+            .map(|(space, owner, kind, cash, _, motion)| (space, owner, kind, cash, motion))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "havana".into(),
+                "Government".into(),
+                "Troops".into(),
+                1,
+                "resting".into()
+            ),
+            (
+                "havana".into(),
+                "Syndicate".into(),
+                "Guerrilla".into(),
+                1,
+                "resting".into()
+            ),
+        ]
+    );
+    app.capture("fangio-437-settled-after-takeover");
+
+    // Inspect Raúl preview card tag over the settled card 21 table and capture 4K PNG.
+    let settled_rev = settled_obs["revision"].as_u64().unwrap();
+    app.activate("card:preview", settled_rev);
+    let preview_card = app.table();
+    let shown = &preview_card["table"]["card"]["shown"];
+    assert_eq!(shown["pinned"], true, "{shown}");
+    assert_eq!(shown["card"], "card:preview", "{shown}");
+    assert_eq!(shown["number"], 22, "{shown}");
+    assert_eq!(shown["title"], "22 · Raúl", "{shown}");
+    app.capture("fangio-437-settled-raul-preview");
+    app.key("Escape");
+
+    // Stale, repeated, and foreign refusals after settlement leave save intact.
+    let settled_dr = app.seat_agent(DIRECTORIO, "directorio");
+    let settled_gov = app.seat_agent(GOVERNMENT, "government");
+    let settled_bytes = app.save_bytes();
+    let (code, stale_end) = app.ask(&[
+        "choose",
+        &settled_dr,
+        &pending_rev.to_string(),
+        &decline_choice,
+    ]);
+    assert_ne!(
+        code, 0,
+        "stale decline after settle must refuse: {stale_end}"
+    );
+    assert_eq!(stale_end["status"], "refused");
+    app.decide(&settled_dr, "paid-rally:decline-launder", "refused");
+    app.decide(&settled_gov, "advance-card", "refused");
+    assert_eq!(app.save_bytes(), settled_bytes);
+
+    // Same-build reopen after settlement reproduces exact observation & transferred resting wads.
+    let settled_wads = wads(&settled);
+    app.quit();
+    app.launch_size("3840x2160");
+    let reopened_settled = app.settle();
+    assert_eq!(reopened_settled["observation"], settled_obs);
+    assert_eq!(wads(&reopened_settled), settled_wads);
+    app.quit();
+
+    // Part 2: Played own-only shaded Fangio -> return sole Havana Cash to Available (3 -> 4) ->
+    // pay Camagüey Province -> Finish Rally settles card 21 directly with NO Launder decision!
+    let mut direct = available_forces::unlaunched("fangio-437-return-available-", "issue-437");
+    setup_own_only_shaded_fangio_handoff(&direct.save);
+    direct.launch_size("3840x2160");
+    let start = direct.settle();
+    assert_eq!(start["observation"]["cash_available"], 3);
+    choose_row(&mut direct, "directorio:rally");
+    choose_row(&mut direct, "remove");
+    direct.press_by_keyboard("own-piece:havana:underground");
+    direct.press_by_keyboard("popover:row:remove:havana:underground:1:holder:1:cash:available");
+    direct.press_by_keyboard("popover:commit");
+    let _ = direct.settled_table();
+    choose_row(&mut direct, "done-removal");
+    assert_eq!(direct.table()["observation"]["cash_available"], 4);
+    assert!(wads(&direct.table()).is_empty());
+
+    let cam_rev = direct.revision();
+    direct.activate("space:camaguey-province", cam_rev);
+    direct.activate("popover:quantity:2", cam_rev);
+    direct.activate("popover:commit", cam_rev);
+    choose_row(&mut direct, "paid-rally:finish");
+    let direct_settled = direct.table();
+    assert_eq!(
+        direct_settled["observation"]["paid_rally"]["launder_pending"],
+        false
+    );
+    assert_eq!(direct_settled["observation"]["cash_available"], 4);
+    assert_eq!(
+        direct_settled["observation"]["eligibility"]["eligible"],
+        json!([false, true, false, true])
+    );
+    assert_eq!(
+        choice_part(&direct_settled, "execution-heading")["text"],
+        "Directorio · Rally finished"
+    );
+    assert!(wads(&direct_settled).is_empty());
+    let direct_obs = direct_settled["observation"].clone();
+    direct.quit();
+    direct.launch_size("3840x2160");
+    assert_eq!(direct.settle()["observation"], direct_obs);
+    direct.quit();
 }
