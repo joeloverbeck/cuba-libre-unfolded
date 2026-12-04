@@ -409,7 +409,7 @@ fn native_fangio_shaded_edits_commits_and_hands_off_to_directorio() {
     // Repeated commit and inspection-only Directorio action are refused without mutation.
     let done_bytes = app.save_bytes();
     app.decide(&government, "fangio:shaded:commit", "refused");
-    app.decide(&directorio, "directorio:operation", "refused");
+    app.decide(&directorio, "directorio:march", "refused");
     assert_eq!(app.save_bytes(), done_bytes);
 
     // Restart after commit restores the exact Directorio handoff and Directorio's real
@@ -620,7 +620,7 @@ fn native_directorio_passes_on_fangio_and_settles_card_21() {
     // Wrong-seat and inspection-only submissions are refused without mutating the save.
     let before_bytes = shaded.save_bytes();
     shaded.decide(&government, "directorio:pass", "refused");
-    shaded.decide(&directorio, "directorio:operation", "refused");
+    shaded.decide(&directorio, "directorio:march", "refused");
     shaded.decide(&directorio, "cash-transfer", "refused");
     assert_eq!(shaded.save_bytes(), before_bytes);
 
@@ -675,11 +675,30 @@ fn native_directorio_passes_on_fangio_and_settles_card_21() {
     );
     shaded.capture("fangio-shaded-pass-settled");
 
-    // Settled faction-seat view reports build-ends and refuses stale/repeated commits.
+    // Settled card 21 closes proclamations (no Draft dispatch button), clears decision.faction,
+    // and keeps Directorio's held seat at "at-table" rather than "build-ends" (#433 spec review).
+    assert!(
+        shaded_settled["table"]["main_view"]["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|part| part["part"] != "proclamation-write"),
+        "Draft dispatch must not be drawn on settled card 21"
+    );
+    let seat_factions = shaded_settled["table"]["faction_seats"]["factions"]
+        .as_array()
+        .unwrap();
+    assert_eq!(seat_factions[2]["state"], "at-table", "{seat_factions:?}");
     let (_, dr_after) = shaded.ask(&["observe", &directorio]);
     let dr_view = &dr_after["view"];
     assert_eq!(dr_view["decision"]["stands"], "build-ends");
+    assert!(
+        dr_view["decision"]["faction"].is_null(),
+        "{}",
+        dr_view["decision"]
+    );
     assert_eq!(dr_view["decision"]["yours"], false);
+    assert_eq!(dr_view["proclamations"]["can_publish"], false);
     assert_eq!(dr_view["state"]["preview_card"]["number"], 22);
     assert_eq!(dr_view["state"]["preview_card"]["title"], "Raúl");
     assert_eq!(

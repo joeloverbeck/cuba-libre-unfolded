@@ -321,7 +321,10 @@ impl<R> Host<R> {
     pub fn state(&self, faction: Faction, game: &Game, now: Instant) -> SeatState {
         match self.seats.holder(&faction) {
             Holder::Human => return SeatState::Human,
-            _ if game.owner() == faction && Stands::of(game) == Stands::BuildEnds => {
+            _ if !game.card_21_complete()
+                && game.owner() == faction
+                && Stands::of(game) == Stands::BuildEnds =>
+            {
                 return SeatState::BuildEnds;
             }
             Holder::Unclaimed => return SeatState::Awaiting,

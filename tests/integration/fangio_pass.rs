@@ -26,12 +26,48 @@
 //!   refused without mutating the match or save.
 use super::persistence::{SPLIT, act, havana_tie};
 use cuba_libre_unfolded::editions::Editions;
-use cuba_libre_unfolded::faction_seats::{Player, Stands, View};
-use cuba_libre_unfolded::reports::Action;
+use cuba_libre_unfolded::faction_seats::{Host, Player, SeatState, Stands, Table, View};
+use cuba_libre_unfolded::reports::{Action, Report};
 use cuba_libre_unfolded::{
-    CardEndEligibility, EligibilityReason, Faction, ResourceChange, SequenceBox, save::Session,
+    CardEndEligibility, EligibilityReason, Faction, Game, ResourceChange, SequenceBox,
+    save::{Proclamation, Session},
 };
 use std::path::Path;
+use std::time::Instant;
+
+struct SessionTable<'a>(&'a mut Session);
+
+impl Table for SessionTable<'_> {
+    fn game(&self) -> &Game {
+        self.0.game()
+    }
+    fn reports(&self) -> Vec<Report> {
+        self.0.reports()
+    }
+    fn proclamations(&self) -> &[Proclamation] {
+        self.0.proclamations()
+    }
+    fn settled(&self) -> bool {
+        true
+    }
+    fn commit(&mut self, faction: Faction, revision: u64, choice: &str) -> Result<(), String> {
+        self.0
+            .submit(faction, revision, choice)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    fn publish(
+        &mut self,
+        faction: Faction,
+        revision: u64,
+        card: u8,
+        text: &str,
+    ) -> Result<(), String> {
+        self.0
+            .publish(faction, revision, card, text)
+            .map_err(|e| e.to_string())
+    }
+}
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
@@ -137,7 +173,7 @@ fn assert_pass_preview_and_settle(
         (Government, "directorio:pass"),
         (M26, "directorio:pass"),
         (Syndicate, "directorio:pass"),
-        (Directorio, "directorio:operation"),
+        (Directorio, "directorio:march"),
         (Directorio, "cash-transfer"),
     ] {
         assert!(
@@ -277,6 +313,36 @@ fn assert_pass_preview_and_settle(
     // Government Ineligible, 26July/Syndicate/Directorio Eligible, Government's Event
     // context, and Directorio's Pass report.
     let players = [Player::Human, Player::Human, Player::Agent, Player::Human];
+    // Settled card 21 closes proclamations, clears decision.faction, and keeps held seats
+    // at AtTable / Awaiting rather than BuildEnds (#433 spec review).
+    let mut host: Host<usize> = Host::new();
+    let now = Instant::now();
+    host.hand_over(Directorio);
+    assert_eq!(
+        host.state(Directorio, session.game(), now),
+        SeatState::Awaiting
+    );
+    let join = host.receive(
+        r#"{"op":"join","faction":"directorio"}"#,
+        1,
+        &mut SessionTable(session),
+        now,
+    );
+    assert_eq!(join[0].1["status"], "joined", "{join:?}");
+    assert_eq!(
+        host.state(Directorio, session.game(), now),
+        SeatState::AtTable
+    );
+    assert!(
+        session
+            .publish(
+                Directorio,
+                settled.revision,
+                21,
+                "Too late after Pass settled card 21."
+            )
+            .is_err()
+    );
     for seat in Faction::ALL {
         let view = View::of(
             &settled,
@@ -286,7 +352,9 @@ fn assert_pass_preview_and_settle(
             players,
         );
         assert_eq!(view.decision.stands, Stands::BuildEnds);
+        assert_eq!(view.decision.faction, None);
         assert!(!view.decision.yours);
+        assert!(!view.proclamations.can_publish);
         assert!(
             view.decision.note.contains("Raúl"),
             "{seat:?}: {}",
@@ -320,7 +388,7 @@ fn assert_pass_preview_and_settle(
     for (seat, rev, action) in [
         (Directorio, handoff.revision, "directorio:pass"),
         (Directorio, settled.revision, "directorio:pass"),
-        (Directorio, settled.revision, "directorio:operation"),
+        (Directorio, settled.revision, "directorio:march"),
         (Directorio, settled.revision, "cash-transfer"),
         (Government, settled.revision, "directorio:pass"),
         (M26, settled.revision, "advance-card"),

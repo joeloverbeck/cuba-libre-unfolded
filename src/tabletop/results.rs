@@ -346,6 +346,22 @@ mod tests {
             .unwrap()
             .1
             .clone();
+        // Walk the no-Cash two-Casino shaded Fangio route through Directorio's paid Rally
+        // and Finish so the commit oracle and PanelExtents layout checks cover card 21 Rally too.
+        let mut fangio_rally = fangio_unshaded.clone();
+        for action in [
+            "event:shaded",
+            "fangio:shaded:open:la-habana",
+            "fangio:shaded:open:pinar-del-rio",
+            "fangio:shaded:commit",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:2",
+            "paid-rally:matanzas:place:1",
+            "paid-rally:finish",
+        ] {
+            decide(&mut fangio_rally, action);
+            out.push((action.to_owned(), fangio_rally.clone()));
+        }
         for action in [
             "event:unshaded",
             "transfer",

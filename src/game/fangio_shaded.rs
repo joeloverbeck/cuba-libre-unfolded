@@ -1116,7 +1116,13 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 ("directorio:pass", true),
-                ("directorio:operation", false),
+                ("directorio:rally", true),
+                ("directorio:march", false),
+                ("directorio:attack", false),
+                ("directorio:terror", false),
+                ("directorio:subvert", false),
+                ("directorio:ambush", false),
+                ("directorio:assassinate", false),
                 ("cash-transfer", false),
             ]
         );

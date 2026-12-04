@@ -1691,7 +1691,10 @@ impl Game {
         let after_card_18 = current_card >= 19;
         let eligibility = self.eligibility();
         let manifesto = self.manifesto.as_ref().filter(|_| current_card == 19);
-        let paid_rally = self.paid_rally.as_ref().filter(|_| current_card == 19);
+        let paid_rally = self
+            .paid_rally
+            .as_ref()
+            .filter(|_| matches!(current_card, 19 | 21));
         let manifesto_ended = manifesto.is_some_and(Manifesto::complete);
         let piles = Piles::new(&played_cards, current_card, self.draw_deck.len());
         let played_pile = pile_facts::played_pile(&played_cards, current_card);
@@ -1810,6 +1813,7 @@ impl Game {
             next: self.next(),
             operation: match self.action {
                 _ if self.card_21_complete() => "Card 21 ended: Eligibility adjusted",
+                _ if current_card == 21 && self.paid_rally.is_some() => "Directorio executes Rally",
                 _ if self.fangio_shaded_resolved() || self.fangio_resolved() => {
                     "Government executed Fangio: Directorio is 2nd Eligible on card 21"
                 }
@@ -1924,10 +1928,12 @@ impl Game {
     /// map spaces (#170). In Rally, the map still explains which spaces are paid
     /// or excluded when no procedure remains.
     fn space_reasons(&self, choices: &[Choice]) -> Vec<SpaceReason> {
-        let rally = self
-            .paid_rally
-            .as_ref()
-            .filter(|rally| !rally.finished && self.transfer.is_none() && self.removal.is_none());
+        let rally = self.paid_rally.as_ref().filter(|rally| {
+            matches!(self.current_card, 19 | 21)
+                && !rally.finished
+                && self.transfer.is_none()
+                && self.removal.is_none()
+        });
         if rally.is_none() && choices.iter().all(|c| c.site.is_none()) {
             return vec![];
         }
@@ -2098,7 +2104,7 @@ impl Game {
     /// decision (R 2.3.3–2.3.4).
     fn next(&self) -> Option<Next> {
         if self.current_card == 21 {
-            if self.card_21_complete() {
+            if self.card_21_complete() || self.paid_rally.is_some() {
                 return None;
             }
             return (self.fangio_shaded_resolved() || self.fangio_resolved()).then(|| Next {
@@ -2589,19 +2595,20 @@ impl Game {
         } else if let Some(syndicate) = self.syndicate_notes(after, action) {
             notes.extend(syndicate);
         } else if self.current_card == 21 && action.starts_with("remove:") {
-            notes.push("R 1.4.1: after Done, Fangio uses the remaining pieces.".into());
-            notes.extend(self.holder_return_notes(action));
-            notes.extend(self.fangio_removal_notes(after));
+            if self.paid_rally.as_ref().is_some_and(|r| !r.finished) {
+                notes.push("R 1.4.1: after Done, Rally uses the remaining pieces.".into());
+                notes.extend(self.holder_return_notes(action));
+            } else {
+                notes.push("R 1.4.1: after Done, Fangio uses the remaining pieces.".into());
+                notes.extend(self.holder_return_notes(action));
+                notes.extend(self.fangio_removal_notes(after));
+            }
         } else if self.current_card == 21 && action == "directorio:pass" {
             notes.push(
                 "Directorio stays Eligible. Card 21 ends after Eligibility is adjusted. Raúl stays in preview (R 1.8, 2.3.3, 2.3.7)."
                     .into(),
             );
-            if self.resources[Faction::Directorio.index()] == RESOURCE_CAP {
-                notes.push(format!(
-                    "Directorio is already at the {RESOURCE_CAP}-Resource cap, so its balance stays at {RESOURCE_CAP} (R 1.8)."
-                ));
-            }
+            notes.extend(self.directorio_pass_cap_note());
         } else if self.current_card == 21 {
             notes.extend(self.fangio_notes(after, action));
         } else if self.current_card == 20 {
@@ -2716,6 +2723,9 @@ impl Game {
     }
     pub(crate) fn executing(&self) -> Option<Faction> {
         if self.current_card == 21 {
+            if let Some(rally) = &self.paid_rally {
+                return (!rally.finished).then_some(Faction::Directorio);
+            }
             return (self.fangio_shaded_open() || self.fangio_open()).then_some(fangio::EXECUTOR);
         }
         if self.current_card == 20 {
@@ -2855,6 +2865,14 @@ impl Game {
 
     fn directorio_pass_balance(balance: u8) -> u8 {
         balance.saturating_add(1).min(RESOURCE_CAP)
+    }
+
+    pub(super) fn directorio_pass_cap_note(&self) -> Option<String> {
+        (self.resources[Faction::Directorio.index()] == RESOURCE_CAP).then(|| {
+            format!(
+                "Directorio is already at the {RESOURCE_CAP}-Resource cap, so its balance stays at {RESOURCE_CAP} (R 1.8)."
+            )
+        })
     }
 
     /// The Sequence of Play box Syndicate's completed action takes on card 18 or 20.
@@ -3473,6 +3491,17 @@ impl Game {
         if self.current_card == 21 {
             if self.card_21_complete() {
                 return vec![];
+            }
+            if let Some(rally) = &self.paid_rally {
+                if self.removal.is_some() {
+                    return self.removal_menu();
+                }
+                if let Some(choices) = self.transfer_choices() {
+                    return choices;
+                }
+                let mut choices = self.paid_rally_choices(rally);
+                choices.extend(self.voluntary_cash_transfer_choice());
+                return choices;
             }
             if self.fangio_shaded_resolved() || self.fangio_resolved() {
                 let mut choices = self.fangio_directorio_choices();
@@ -4252,11 +4281,21 @@ impl Game {
                     };
                     // Any group holding Cash uses R 4.5.2 holder-return choices so the
                     // owner chooses where the Cash goes in the same decision.
+                    // In #434's intermediate slice, Cash-holder removal during paid Rally
+                    // stays visibly unsupported until #435 supplies the Cash Rally flow.
                     if s.cash.iter().any(|held| held.of(p)) {
                         let label = format!("Return {n} {pieces} to Available");
+                        let rally_open = self.paid_rally.as_ref().is_some_and(|r| !r.finished);
                         choices.extend(
-                            self.return_choices(s, p, n, &label, "R 1.4.1", |_| {
-                                owed_terror_refusal()
+                            self.return_choices(s, p, n, &label, "R 1.4.1", |action| {
+                                if rally_open && action.contains(":holder:") {
+                                    Some(
+                                        "R 4.5.2: returning a piece that holds Cash during Rally is not yet supported in this intermediate build."
+                                            .into(),
+                                    )
+                                } else {
+                                    owed_terror_refusal()
+                                }
                             }),
                         );
                         continue;

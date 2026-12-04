@@ -1114,6 +1114,44 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
+    if let Some(rally) = &view.paid_rally {
+        let mut text = if view.transfer.is_none() && view.removal.is_none() {
+            PanelText::instructed(
+                "rally-map-line",
+                if view
+                    .choices
+                    .iter()
+                    .any(|choice| choice.site.is_some() && choice.supported)
+                {
+                    "Choose a space on the map or finish Rally.".into()
+                } else {
+                    "No spaces can be paid for now.".into()
+                },
+            )
+        } else {
+            PanelText::uninstructed()
+        };
+        text.done(rally.resolutions.iter().map(|step| {
+            let space = view
+                .spaces
+                .iter()
+                .find(|space| space.id == step.space)
+                .expect("A committed Rally uses a map space");
+            (
+                format!("rally-record:{}", step.space),
+                step.paid_done(&space.name).text,
+            )
+        }));
+        // A paid space whose Rally moved nothing is a rule note (OPS-4 resume, item 7).
+        text.notes(rally.resolutions.iter().filter_map(|step| {
+            let space = view.spaces.iter().find(|space| space.id == step.space)?;
+            Some((
+                format!("rally-none:{}", step.space),
+                step.paid_note(&space.name)?,
+            ))
+        }));
+        return text;
+    }
     if let Some(fangio) = &view.fangio_shaded {
         if fangio.committed {
             let mut text = PanelText::uninstructed();
@@ -1226,44 +1264,6 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             }
         };
         return PanelText::instructed("twelve-map-line", words);
-    }
-    if let Some(rally) = &view.paid_rally {
-        let mut text = if view.transfer.is_none() && view.removal.is_none() {
-            PanelText::instructed(
-                "rally-map-line",
-                if view
-                    .choices
-                    .iter()
-                    .any(|choice| choice.site.is_some() && choice.supported)
-                {
-                    "Choose a space on the map or finish Rally.".into()
-                } else {
-                    "No spaces can be paid for now.".into()
-                },
-            )
-        } else {
-            PanelText::uninstructed()
-        };
-        text.done(rally.resolutions.iter().map(|step| {
-            let space = view
-                .spaces
-                .iter()
-                .find(|space| space.id == step.space)
-                .expect("A committed Rally uses a map space");
-            (
-                format!("rally-record:{}", step.space),
-                step.paid_done(&space.name).text,
-            )
-        }));
-        // A paid space whose Rally moved nothing is a rule note (OPS-4 resume, item 7).
-        text.notes(rally.resolutions.iter().filter_map(|step| {
-            let space = view.spaces.iter().find(|space| space.id == step.space)?;
-            Some((
-                format!("rally-none:{}", step.space),
-                step.paid_note(&space.name)?,
-            ))
-        }));
-        return text;
     }
     if let Some(event) = view.manifesto.as_ref().filter(|event| event.complete()) {
         let mut text = PanelText::uninstructed();
@@ -1922,6 +1922,7 @@ pub(super) fn panel(
             let second = view.eligibility.second.unwrap_or(view.owner);
             format!("{} · 2nd Eligible", second.name())
         }
+        _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
         _ if view.current_card == 21
             && (view.fangio_shaded.as_ref().is_some_and(|e| e.committed)
                 || view
@@ -1937,7 +1938,6 @@ pub(super) fn panel(
         }
         _ if view.current_card == 21 => "Government · Fangio".into(),
         _ if view.current_card == 20 => "26July · The Twelve".into(),
-        _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
         _ if view.manifesto.is_some() => match &view.next {
             Some(next) => format!("{} · {}", next.faction.name(), next.role),
             None => view.cards.current.title.into(),
@@ -2127,6 +2127,8 @@ pub(super) fn panel(
                 } else {
                     "CHOOSE FIRST"
                 }
+            } else if act == "paid-rally:finish" {
+                "UNAVAILABLE"
             } else if choice.accompanies.is_some() {
                 "CONDITIONAL"
             } else {

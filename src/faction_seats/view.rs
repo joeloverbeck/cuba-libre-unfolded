@@ -202,9 +202,10 @@ impl Stands {
         Self::among(&game.choices())
     }
 
-    /// Even at the inspection checkpoint, the new card has its own public allowance.
+    /// Even at card 20's inspection checkpoint, the card keeps its own public allowance;
+    /// once card 21 settles (`card_21_complete`), no faction decides and proclamations close.
     pub(crate) fn permits_proclamation(self, card: u8) -> bool {
-        self == Self::Open || (matches!(card, 20 | 21) && self == Self::BuildEnds)
+        self == Self::Open || (card == 20 && self == Self::BuildEnds)
     }
 
     pub(crate) fn among(choices: &[Choice]) -> Self {
@@ -284,6 +285,16 @@ impl Decision {
             &seen.transfer,
             Some(Transfer::Authorizing { waited: true, .. })
         );
+        let fangio_handoff = seen.current_card == 21
+            && seen.paid_rally.is_none()
+            && (seen
+                .fangio
+                .as_ref()
+                .is_some_and(crate::FangioView::is_resolved)
+                || seen
+                    .fangio_shaded
+                    .as_ref()
+                    .is_some_and(|event| event.committed));
         let mut note = match stands {
             Stands::BuildEnds if seen.the_twelve.is_some() && seen.owner == faction => {
                 "You are 2nd Eligible after Syndicate's Pass. Inspect the action options. This build stops at your decision."
@@ -322,15 +333,7 @@ impl Decision {
                 "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7): make one of your supported choices."
                     .to_owned()
             }
-            Stands::Open
-                if yours
-                    && seen.current_card == 21
-                    && (seen.fangio.as_ref().is_some_and(crate::FangioView::is_resolved)
-                        || seen
-                            .fangio_shaded
-                            .as_ref()
-                            .is_some_and(|event| event.committed)) =>
-            {
+            Stands::Open if yours && fangio_handoff => {
                 "You are 2nd Eligible on card 21 after Government's Event (R 2.3.4): make one of your supported choices."
                     .to_owned()
             }
@@ -338,18 +341,9 @@ impl Decision {
             Stands::Open if choices.iter().any(|choice| choice.supported) => format!(
                 "{decider} decides. Your choices below stay offered meanwhile, and nothing waits for them."
             ),
-            Stands::Open
-                if seen.current_card == 21
-                    && (seen.fangio.as_ref().is_some_and(crate::FangioView::is_resolved)
-                        || seen
-                            .fangio_shaded
-                            .as_ref()
-                            .is_some_and(|event| event.committed)) =>
-            {
-                format!(
-                    "{decider} is 2nd Eligible on card 21 after Government's Event (R 2.3.4) and decides."
-                )
-            }
+            Stands::Open if fangio_handoff => format!(
+                "{decider} is 2nd Eligible on card 21 after Government's Event (R 2.3.4) and decides."
+            ),
             Stands::Open
                 if seen.current_card == 21
                     && seen.fangio.is_none()
@@ -386,7 +380,7 @@ impl Decision {
             ));
         }
         Self {
-            faction: Some(seen.owner),
+            faction: (!seen.card_21_complete()).then_some(seen.owner),
             stands,
             yours,
             note,

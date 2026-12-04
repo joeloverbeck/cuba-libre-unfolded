@@ -43,11 +43,11 @@ Syndicate becomes 2nd Eligible and may Pass or choose a Limited Operation under 
 
 The same applies to Syndicate's Construct without a Special Activity as 2nd Eligible on card 20, after 26July's Event: Finish with zero payments records the Operation in the [Operation + Special Activity box](#the-operation--special-activity-box-on-card-20), earns no Pass income and makes Syndicate Ineligible for card 21. Spec [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) applies the existing policy there; [#344](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/344) implements it.
 
-### Zero-space Directorio Rally on card 19
+### Zero-space Directorio Rally on cards 19 and 21
 
 **Rules.** R 3.1 and 3.3.1 charge 1 Resource per selected space and specify no minimum for this Rally. R 2.3.7 makes Directorio Ineligible once it executes the Operation.
 
-**Policy.** The owner approved an extension of the zero-space precedent to Directorio's ordinary Rally without a Special Activity on card 19. Finish can commit with no paid spaces, costs zero Resources, earns no Pass income, and preserves earlier committed side effects. Paying to recruit zero still costs 1 Resource and uses the selected space. [Owner approval recorded on #285](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/285#issuecomment-7241674058)
+**Policy.** The owner approved an extension of the zero-space precedent to Directorio's ordinary Rally without a Special Activity on card 19, and spec [#432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432) extends the same policy to Directorio's ordinary Rally on card 21 (*Fangio*). Finish can commit with no paid spaces, costs zero Resources, earns no Pass income, and preserves earlier committed side effects. Paying to recruit zero still costs 1 Resource and uses the selected space. [Owner approval recorded on #285](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/285#issuecomment-7241674058) · [Spec #432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432)
 
 ### Leaving Limited Construct on card 18
 
@@ -117,9 +117,9 @@ The first three were specified in [#61](https://github.com/joeloverbeck/cuba-lib
 
 **Policy:** Going back or ending Terror withdraws a pending Transfer request. 26July may do either while the giver is still deciding.
 
-### Leaving Directorio’s paid Rally on card 19
+### Leaving Directorio’s paid Rally on cards 19 and 21
 
-**Policy:** Before the first paid space, nonzero transfer or voluntary removal, Directorio may go back to the action choice. This also withdraws its pending request. After a committed effect, Directorio can withdraw a later request and continue Rally. The effect stands. [Rally side decisions (#284)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/284)
+**Policy:** Before the first paid space, nonzero transfer or voluntary removal, Directorio may go back to the action choice. This also withdraws its pending request. After a committed effect, Directorio can withdraw a later request and continue Rally. The effect stands. [Rally side decisions (#284)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/284) · [Spec #432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432)
 
 ### Profit before Construct on card 20
 

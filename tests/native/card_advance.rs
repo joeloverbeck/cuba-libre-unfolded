@@ -5832,16 +5832,26 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
     );
     app.capture("fangio-unshaded-directorio-pass");
 
-    app.activate("option:directorio:operation", handoff_rev);
-    let dr_op = app.table();
-    let op_text = tag_text(&dr_op["table"]["briefing"]);
+    app.activate("option:directorio:rally", handoff_rev);
+    let dr_rally = app.table();
+    let rally_text = tag_text(&dr_rally["table"]["briefing"]);
     assert!(
-        op_text.contains("Rally, March, Attack or Terror")
-            && op_text.contains("Ambush, Assassinate or Subvert")
-            && !op_text.contains("WHY GOVERNMENT IS FIRST"),
-        "{op_text}"
+        rally_text.contains("R 3.3.1")
+            && rally_text.contains("Neutral or Passive")
+            && !rally_text.contains("WHY GOVERNMENT IS FIRST"),
+        "{rally_text}"
     );
-    app.capture("fangio-unshaded-directorio-operation");
+    app.capture("fangio-unshaded-directorio-rally");
+
+    app.activate("option:directorio:march", handoff_rev);
+    let dr_march = app.table();
+    let march_text = tag_text(&dr_march["table"]["briefing"]);
+    assert!(
+        march_text.contains("R 3.3.2")
+            && march_text.contains("inspection only")
+            && !march_text.contains("WHY GOVERNMENT IS FIRST"),
+        "{march_text}"
+    );
 
     // Check Directorio's real held faction seat view.
     let (_, dr_seen) = app.ask(&["observe", &directorio]);
@@ -5863,7 +5873,17 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
         .collect();
     assert_eq!(
         dr_choices,
-        ["directorio:pass", "directorio:operation", "cash-transfer"]
+        [
+            "directorio:pass",
+            "directorio:rally",
+            "directorio:march",
+            "directorio:attack",
+            "directorio:terror",
+            "directorio:subvert",
+            "directorio:ambush",
+            "directorio:assassinate",
+            "cash-transfer",
+        ]
     );
 
     // Publish a Directorio proclamation on card 21 and verify repeated/stale/wrong-seat
@@ -5881,7 +5901,7 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
     for (rev, bad) in [
         (open_rev, format!("{open_rev}:fangio:shift:havana")),
         (handoff_rev, format!("{handoff_rev}:fangio:shift:santiago")),
-        (handoff_rev, format!("{handoff_rev}:directorio:operation")),
+        (handoff_rev, format!("{handoff_rev}:directorio:march")),
     ] {
         let (code, answer) = app.ask(&["choose", &directorio, &rev.to_string(), &bad]);
         assert_ne!(code, 0, "{bad} must be refused: {answer}");

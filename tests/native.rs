@@ -33,6 +33,8 @@ mod construct;
 mod construct_transfers;
 #[path = "native/faction_seats.rs"]
 mod faction_seats;
+#[path = "native/fangio_rally.rs"]
+mod fangio_rally;
 #[path = "native/fangio_shaded.rs"]
 mod fangio_shaded;
 #[path = "native/fangio_side.rs"]
