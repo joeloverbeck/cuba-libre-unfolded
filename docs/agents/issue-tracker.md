@@ -6,7 +6,7 @@ Use `gh` from this clone. Before creating an issue, verify the target with `gh r
 
 For GitHub connector discovery, filter by the tool names needed for the current operation before printing schemas. For a ticket, fetch the issue first. Fetch its comments when checking activation or other recorded decisions.
 
-If a sandboxed GitHub read or fetch fails at DNS, auth or API connectivity, retry the same lookup through the approved host execution route. This applies to the first tracker lookup, sibling fetches for foundation 3, and the PR reads that precede CI verification.
+If a sandboxed GitHub read or fetch fails at DNS, auth or API connectivity, retry the same lookup through the approved host execution route and reuse host execution for subsequent GitHub reads and fetches in that session. This applies to tracker lookups, sibling fetches for foundation 3, `scripts/check-pr-base`, and the PR reads that precede CI verification.
 
 For authorized issue comments on this repository, start with `gh` through the approved host execution route while the connector lacks issue-comment permission ([#418](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/418#issuecomment-7392582860)). For other authorized writes, use host `gh` when the connector lacks the needed write capability or sandboxed GitHub connectivity has failed. After a connector permission refusal and a successful host `gh` write, use host `gh` for the batch's remaining authorized writes to that repository. Read the affected issue or PR to confirm the batch's intended effects before reporting it complete. If the outcome of an earlier write is unclear, look up its intended effect on the issue or PR. For a create without a returned number, search the repository by the intended title or head branch. Retry only when readback confirms the effect is absent. Leave the write pending if the readback remains inconclusive.
 
@@ -32,7 +32,7 @@ GitHub issues and PRs share a number space. Resolve a bare number before acting,
 
 ## Checking WORK-3
 
-Count completed non-primary work items since the last owner-accepted primary-path merge from GitHub rather than a local counter (`GOV-2`). Run `gh pr list --state merged --limit 10 --json number,title,mergedAt` to find that merge and count subsequent non-primary merges; inspect the last primary spec's closing comment (`gh issue view <N> --json comments`) only when the reset is not clear from the titles.
+Count completed non-primary work items since the last owner-accepted primary-path merge from GitHub rather than a local counter (`GOV-2`). Run `gh pr list --state merged --limit 10 --json number,title,mergedAt` to find that merge and count subsequent non-primary merges; inspect the last primary spec's closing comment (`gh issue view <N> --json state,comments --jq '{state, last: .comments[-1].body}'`) only when the reset is not clear from the titles.
 
 ## Workflow change walkthroughs
 
