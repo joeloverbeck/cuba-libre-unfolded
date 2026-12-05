@@ -1108,7 +1108,12 @@ fn native_raul_advance_and_pass_with_held_factions() {
     app.decide(&directorio, "advance-card", "refused");
     assert_eq!(app.save_bytes(), bytes);
     let revision = before["revision"].as_u64().unwrap();
-    let landed = app.activate(&format!("{revision}:advance-card"), revision);
+    assert_eq!(
+        choice_part(&app.table(), "advance-card-label")["text"],
+        "Advance to Raúl"
+    );
+    commit_advance(&mut app, revision);
+    let landed = app.settle();
     card_piles::assert_piles(&landed, 23, 29, 22, 23);
     let opened = landed["observation"].clone();
     assert_eq!(opened["revision"], revision + 1);
