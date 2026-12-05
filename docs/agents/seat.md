@@ -456,7 +456,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.marker_supply` | Marker supply counts (`available`, `terror_on_map`, `sabotage_on_map`). |
 | `observation.capabilities` | Active lasting Capability names. |
 | `observation.momentum` | Active Momentum names. |
-| `observation.finished` | Whether the shown 26July action has been recorded. Applies to the opening action on card 17 and to Pass on Raúl. |
+| `observation.finished` | Whether the shown 26July action has been recorded. Applies to the opening action on card 17 and to Pass or completed Rally on Raúl. |
 | `observation.choices` | Offered choices (`id`, `owner`, `label`, `supported`, `accompanies`, `explanation`, `preview`, `rule_notes`, `remedies`, `site`). |
 | `observation.next` | Next faction to act, its role and options after a recorded action, or null. |
 | `observation.operation` | Non-empty phase or status sentence describing the current decision or completed card state. |
