@@ -205,7 +205,7 @@ impl Stands {
     /// Even at card 20's inspection checkpoint, the card keeps its own public allowance;
     /// once card 21 settles (`card_21_complete`), no faction decides and proclamations close.
     pub(crate) fn permits_proclamation(self, card: u8) -> bool {
-        self == Self::Open || (card == 20 && self == Self::BuildEnds)
+        self == Self::Open || (matches!(card, 20 | 22) && self == Self::BuildEnds)
     }
 
     pub(crate) fn among(choices: &[Choice]) -> Self {
@@ -307,8 +307,8 @@ impl Decision {
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
                 "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
             ),
-            Stands::BuildEnds if seen.card_21_complete() => {
-                "Card 21 ended: Eligibility is adjusted for card 22 (Raúl). Raúl remains in preview, and this build stops here."
+            Stands::BuildEnds if seen.current_card == 22 => {
+                "Syndicate is 1st Eligible after 26July's Pass. Raúl remains open. Syndicate can inspect Pass, either Event text, or an Operation with or without a Special Activity (R 2.3.3–4)."
                     .to_owned()
             }
             Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
@@ -321,6 +321,9 @@ impl Decision {
             Stands::BuildEnds => format!(
                 "The build stops here: {decider} would decide next, and this build plays none of its options. No faction can act, and nothing more will come."
             ),
+            Stands::Card if seen.card_21_complete() => {
+                "Fangio is settled. The human can advance to Raúl.".to_owned()
+            }
             Stands::Card => {
                 "The human turns the card. Until then no faction has a choice to make.".to_owned()
             }

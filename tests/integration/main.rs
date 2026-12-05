@@ -59,6 +59,7 @@ mod player_folders;
 mod popover;
 mod position;
 mod previews;
+mod raul;
 mod removal;
 mod reports;
 mod save_quit;

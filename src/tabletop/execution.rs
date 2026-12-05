@@ -826,7 +826,7 @@ fn header(
 /// its rows, rather than the execution or ended panel.
 pub(super) fn decision_panel(view: &Observation) -> bool {
     !view.card_complete()
-        && (view.current_card == 18
+        && (matches!(view.current_card, 18 | 22)
             || view.eligibility.directorio_handoff()
             || view
                 .event

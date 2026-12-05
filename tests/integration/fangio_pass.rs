@@ -18,8 +18,8 @@
 //!   - 26July: Eligible (`NoOperationOrEvent`)
 //!   - Directorio: Eligible (`Passed`)
 //!   - Syndicate: Eligible (`NoOperationOrEvent`)
-//! - Card 21 remains current and *Raúl* (card 22) remains readable in preview (no advance
-//!   in this build). Government's earlier Fangio Event remains intact as context.
+//! - Card 21 remains current and *Raúl* (card 22) remains readable in preview (Advance
+//!   in this build is human-owned). Government's earlier Fangio Event remains intact as context.
 //! - Editions emit Directorio's Pass report when Directorio is agent-held and stay silent
 //!   when human-played. Exact-replay reopen restores the settled position, report and
 //!   Eligibility once. Stale, repeated, wrong-seat and inspection-only submissions are
@@ -73,7 +73,10 @@ use Faction::{Directorio, Government, M26, Syndicate};
 
 /// Accepted #403 card 21 opening: Construct Las Villas + Profit Cash under Government Troops.
 fn card_21_accepted_opening(path: &Path) -> Session {
-    let mut session = havana_tie(path);
+    advance_to_fangio(havana_tie(path))
+}
+
+pub(super) fn advance_to_fangio(mut session: Session) -> Session {
     for action in [
         "event:shaded",
         SPLIT,
@@ -225,8 +228,8 @@ fn assert_pass_preview_and_settle(
         Some(expected_card_22_eligibility())
     );
     assert_eq!(settled.next, None);
-    assert!(settled.choices.is_empty(), "{:?}", settled.choices);
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
+    super::raul::assert_only_advance(&settled);
+    assert_eq!(Stands::of(session.game()), Stands::Card);
 
     // Government's earlier Fangio Event stays intact as context.
     if unshaded {
@@ -351,7 +354,7 @@ fn assert_pass_preview_and_settle(
             seat,
             players,
         );
-        assert_eq!(view.decision.stands, Stands::BuildEnds);
+        assert_eq!(view.decision.stands, Stands::Card);
         assert_eq!(view.decision.faction, None);
         assert!(!view.decision.yours);
         assert!(!view.proclamations.can_publish);

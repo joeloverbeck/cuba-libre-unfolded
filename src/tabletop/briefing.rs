@@ -457,6 +457,21 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if view.executing == Some(Faction::Syndicate) {
         return construct_content(view, option);
     }
+    if view.current_card == 22 {
+        let choice = listed(view, option)?;
+        let (entries, rules) = option_entries(choice, "OPTION");
+        return Some(Briefing {
+            option: option.into(),
+            title: choice.label.clone(),
+            rule: match option {
+                "pass" | "syndicate:pass" => "R 1.8, 2.3.3",
+                "event:unshaded" | "event:shaded" => "R 2.3.4, 5.2",
+                _ => "R 2.3.4",
+            },
+            entries,
+            rules,
+        });
+    }
     if view.current_card == 21 {
         let choice = listed(view, option)?;
         if option == crate::game::VOLUNTARY_CASH_TRANSFER {

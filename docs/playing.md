@@ -229,7 +229,13 @@ At Directorio's 2nd Eligible handoff, the panel recalls Government's committed F
   - **Cash during Rally (R 4.5.2):** flipping Active Guerrillas Underground carries every Cash marker with them and preserves Directorio ownership. Voluntarily removing a Cash-holding Guerrilla moves its Cash to any surviving Guerrilla or cube in the space or back to Available. Exchanging Guerrillas for a Base distinguishes Cash holders from non-holders, steps through Cash destination selection for each returned holder, returns to the payment preview showing destinations and resulting ownership, and commits payment, returns, Base placement and all Cash movements atomically.
 - **Launder after paid Rally (R 2.3.6):** when at least one space was paid (including a paid no-effect procedure) and any faction holds Cash on the map, **Finish Rally** closes the payment step and opens the pending Launder decision before Eligibility adjusts. Inspect the applicable own-faction and/or other-faction Cash Launder options (explaining the free additional Limited Operation and its Construct exclusion, R 3.3.5), then confirm **Finish without laundering** to settle card 21 while leaving all Cash with its current holders. Taking Launder and another faction's authorization of its Cash stay outside the executable choices.
 
-Once card 21 settles, *Raúl* remains readable in preview, proclamations close for card 21, and this build stops there. Restarting mid-Event, at the handoff, during Rally, or after card 21 settles resumes the same position.
+Once card 21 settles, proclamations close for *Fangio*. Select **Advance to Raúl** as the human host, even if an agent holds a faction seat. Restarting mid-Event, at the handoff, during Rally, or after card 21 settles resumes the same position.
+
+### Raúl (card 22)
+
+*Raúl* becomes current, revealing *Radio Rebelde* in preview, with 23 cards played and 29 in the draw deck. 26July is 1st Eligible and Syndicate is 2nd Eligible. Government is Ineligible, and Directorio stays Eligible if it Passed on *Fangio*.
+
+**Pass** gives 26July 1 Resource up to 49 and preserves its Eligibility for the next card. Syndicate then becomes 1st Eligible. It can inspect Pass, either Event text, and its Operation and Special Activity options. The build stops at this open decision on *Raúl*. Both lasting effects are inactive. Restarting resumes the saved decision.
 
 ## Handing a faction to an agent
 

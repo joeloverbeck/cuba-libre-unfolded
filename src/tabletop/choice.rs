@@ -1719,6 +1719,16 @@ fn subtitle_note(view: &Observation) -> Option<String> {
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
 fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent: bool) -> String {
+    if view.current_card == 22 {
+        return if view.action == ActionChoice::Pass {
+            format!(
+                "Raúl remains open · 26July Passed and stays Eligible\n26July has {}",
+                resources(view.resources[Faction::M26.index()])
+            )
+        } else {
+            format!("Raúl · {}", resources(view.resources[view.owner.index()]))
+        };
+    }
     if let Some(event) = &view.the_twelve {
         if event.removal.is_some() {
             return twelve_second_subtitle(view);
@@ -1998,6 +2008,7 @@ pub(super) fn panel(
             "Government · Voluntary removal".into()
         }
         _ if view.current_card == 21 => "Government · Fangio".into(),
+        _ if view.current_card == 22 => format!("{} · 1st Eligible", view.owner.name()),
         _ if view.current_card == 20 => "26July · The Twelve".into(),
         _ if view.manifesto.is_some() => match &view.next {
             Some(next) => format!("{} · {}", next.faction.name(), next.role),
@@ -2386,7 +2397,7 @@ pub(super) fn panel(
     }
     if let Some(strip) = super::seat_cards::strip(view, ui) {
         let hint = panel_options(view).next().map(|_| {
-            if matches!(view.current_card, 20 | 21)
+            if matches!(view.current_card, 20..=22)
                 && strip.1 == crate::faction_seats::SeatState::BuildEnds
             {
                 "Hover or focus an option for its briefing.".to_owned()
@@ -2629,7 +2640,7 @@ fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String, Action)> 
         )];
     }
     match view.action {
-        _ if view.current_card == 18
+        _ if matches!(view.current_card, 18 | 22)
             || view.action == ActionChoice::Open
             || view.eligibility.directorio_handoff()
             || view.event.as_ref().is_some_and(EventProgress::pending) =>
@@ -3154,7 +3165,7 @@ pub(super) fn draw(
     };
     let view = game.observe();
     let directorio = view.eligibility.directorio_handoff();
-    let choosing = view.current_card == 18
+    let choosing = matches!(view.current_card, 18 | 22)
         || view.action == ActionChoice::Open
         || directorio
         || view.event.as_ref().is_some_and(EventProgress::pending);
