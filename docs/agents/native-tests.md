@@ -64,6 +64,12 @@ When a briefing infers several choices from board state, play a qualifying posit
 
 ## Evidence for exact review
 
+For the first probe of a new seat regression, run that selector alone. Reuse
+the request patterns in [`commit_advance`](../../tests/native/card_advance.rs)
+for a revision-bound Advance and [`map_keys::press`](../../tests/native/map_keys.rs)
+for Enter or Space with the expected focused identity. Use `Native::activate`
+for a named component and `Native::choose` for a decision.
+
 Run every new or changed native regression alone before the broader focused selectors. Let the runner choose them: `scripts/heavy scripts/native --changed-since REV` lists them in both test binaries, the library tests under the seat module included, and runs them one at a time; `--changed-since REV --list` only prints the list.
 
 REV is the work's base, such as `git merge-base HEAD origin/main` or the integration branch the ticket started from. A regression is listed when it is new, its own code changed, or its code names a changed or removed item of the native test sources, an import included, directly or through other test items. Names are matched without type or trait resolution, so a same-named item elsewhere can add regressions to the list. The runner also prints what it cannot tell: a changed or removed trait-impl item such as `Drop::drop`, which the compiler calls where no code names it, a changed glob import, a changed or removed module declaration, and a changed item no regression names.
@@ -175,6 +181,14 @@ scripts/heavy scripts/native --exact main_view::native_main_view_fills_the_windo
 ## Card advances and Event decisions
 
 Set `CUBA_TEST_CARDS` to the [private card directory](../../README.md#where-files-live). Run the checks that reach the changed behavior before integrating the ticket.
+
+Start the endpoint's first worked route with the retained playthrough's seed
+and decisions when the ticket names one. For a newly displayed card, check
+the public card facts, including the printed faction order, against the pinned
+source page. Inspect one decision's preview in the native briefing, then
+check the saved confirmation and the receiving faction's held seat view.
+Compare the committed facts and action report after reopening at the
+ticket's required point.
 
 When extending play past the previous build end, run the seat-state regression on the extended build. It follows mixed human and agent seats through card advance, wakes a waiting agent for its owed placement, and verifies that a held Rally stays open after Directorio spends its last Resource. It stops on card 19, so it does not check the new endpoint: check the seat states there in that endpoint's own regression, as the Twelve regressions do for card 20.
 
