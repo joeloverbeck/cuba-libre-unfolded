@@ -2299,7 +2299,7 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
 ///   (no `cash-transfer`; Directorio owns `back-to-choice` before effect and `paid-rally:withdraw`
 ///   after effect), voluntary removal (single `cash-transfer` plus holder Cash destinations),
 ///   pending Launder (`executing == None`, single `cash-transfer`, no `remove`/`transfer`), and
-///   settled completion (`only Advance offered, Raúl in preview).
+///   settled completion (only Advance offered, Raúl in preview).
 /// - Card 20 retains card 19's finished `paid_rally` record for opening Eligibility without
 ///   reopening paid Rally.
 #[test]

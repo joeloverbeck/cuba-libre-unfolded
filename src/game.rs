@@ -423,14 +423,14 @@ pub struct Standing {
     pub extra: String,
     pub contributions: Vec<String>,
 }
-/// 26July's decision as 1st Eligible on card 17 (R 2.3.2–2.3.4).
+/// 26July's decision as 1st Eligible on Alberto Bayo or Raúl (R 2.3.2–2.3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionChoice {
     /// The action choice is open: Pass and Terror are playable; the Event, Rally,
     /// March and Attack are listed but not in this task.
     Open,
-    /// R 2.3.3: +1 Resource, 26July stays Eligible and Directorio becomes 1st Eligible.
-    /// The task ends there.
+    /// R 2.3.3: +1 Resource up to the cap, 26July stays Eligible, and the next
+    /// Eligible faction in card order becomes 1st Eligible.
     Pass,
     /// Terror is chosen: 26July executes it until End Terror.
     Terror,
@@ -997,8 +997,8 @@ pub struct Observation {
     pub marker_supply: MarkerSupply,
     pub capabilities: Vec<String>,
     pub momentum: Vec<String>,
-    /// True once 26July's first action on card 17 is recorded. Directorio's Event
-    /// can still be pending. Card-end eligibility is in `eligibility.next_card`.
+    /// True once the 26July action shown here is recorded. Card-end Eligibility
+    /// is in `eligibility.next_card`.
     pub finished: bool,
     pub choices: Vec<Choice>,
     /// The next faction to act, its role, and its options after a recorded action
@@ -1030,7 +1030,8 @@ pub struct Observation {
     /// Terror, a Kidnap roll or a removal. Until then 26July may go back to its action
     /// choice (local policy, #58), so a step that waits says whether it still can.
     pub effected: bool,
-    /// The balance before and after a recorded Pass on this card (R 2.3.3, 1.8).
+    /// Balances from Passes drawn in the earlier cards' recorded-action panels.
+    /// On Raúl, the committed balance change is in the action report.
     pub recorded_resources: Vec<ResourceChange>,
     /// The standings those recorded Passes changed through their Resources, such as
     /// Syndicate's margin (R 7.2): what each Pass's ON COMMIT list promised.
@@ -1714,6 +1715,7 @@ impl Game {
         let current_card = self.current_card();
         played_cards.extend(17..current_card);
         let after_card_18 = current_card >= 19;
+        let show_m26_action = !after_card_18 || current_card == 22;
         let eligibility = self.eligibility();
         let manifesto = self.manifesto.as_ref().filter(|_| current_card == 19);
         let paid_rally = self
@@ -1751,10 +1753,10 @@ impl Game {
         Observation {
             revision: self.revision,
             owner: self.owner(),
-            action: if after_card_18 && current_card != 22 {
-                ActionChoice::Open
-            } else {
+            action: if show_m26_action {
                 self.action
+            } else {
+                ActionChoice::Open
             },
             executing: self.executing(),
             event_executor: if manifesto.is_some() {
@@ -1836,7 +1838,7 @@ impl Game {
             ),
             capabilities,
             momentum,
-            finished: !after_card_18 && self.m26_action_ended,
+            finished: show_m26_action && self.m26_action_ended,
             choices,
             next: self.next(),
             operation: match self.action {
@@ -1953,7 +1955,7 @@ impl Game {
             } else if let Some(rally) = paid_rally {
                 rally.committed()
             } else {
-                !after_card_18 && self.effect
+                show_m26_action && self.effect
             },
             recorded_resources: self.recorded_resources(),
             recorded_standings: self.recorded_standings(),
@@ -4100,8 +4102,8 @@ impl Game {
         self.syndicate_options(true)
     }
 
-    /// Syndicate's Pass, Operations and Special Activities; the 1st Eligible may also
-    /// execute the Event (R 2.3.4). Pass and Construct without a Special Activity play.
+    /// Syndicate's Pass, Operations and Special Activities. The 1st Eligible may
+    /// also execute the Event (R 2.3.4). On Raúl, all these choices are for inspection.
     pub(super) fn syndicate_options(&self, first_eligible: bool) -> Vec<Choice> {
         let terror_refusal = if self.spaces.iter().any(|space| {
             space.pieces.iter().any(|piece| {

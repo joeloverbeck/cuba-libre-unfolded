@@ -37,8 +37,28 @@ fn settled_fangio_advances_and_26july_pass_hands_raul_to_syndicate() {
     let opened = session.observe();
     assert_eq!((opened.current_card, opened.preview_card), (22, 23));
     assert_eq!((opened.piles.played, opened.piles.deck), (23, 29));
+    // Official playbook p. 33: Raúl prints MSGD and Radio Rebelde prints MSDG.
+    assert_eq!(
+        opened.cards.current.order,
+        [
+            Faction::M26,
+            Faction::Syndicate,
+            Faction::Government,
+            Faction::Directorio
+        ]
+    );
+    assert_eq!(
+        opened.cards.preview.order,
+        [
+            Faction::M26,
+            Faction::Syndicate,
+            Faction::Directorio,
+            Faction::Government
+        ]
+    );
     assert_eq!(opened.eligibility.first, Faction::M26);
     assert_eq!(opened.eligibility.second, Some(Faction::Syndicate));
+    assert!(!opened.finished);
     assert_eq!(opened.eligibility.eligible, [false, true, true, true]);
     assert_eq!(opened.spaces, settled.spaces);
     assert_eq!(opened.resources, settled.resources);
@@ -49,18 +69,37 @@ fn settled_fangio_advances_and_26july_pass_hands_raul_to_syndicate() {
 
     let mut session = Session::open(&path, None).unwrap();
     assert_eq!(session.observe(), opened);
+    let pass = opened
+        .choices
+        .iter()
+        .find(|c| c.action() == "pass")
+        .unwrap();
+    assert!(
+        pass.on_commit()
+            .iter()
+            .any(|item| item.text.contains("26July stays Eligible for card 23"))
+    );
     act(&mut session, "pass");
     let passed = session.observe();
     assert_eq!(opened.resources[Faction::M26.index()], 3);
     assert_eq!(passed.resources[Faction::M26.index()], 4);
     assert_eq!(passed.current_card, 22);
     assert_eq!(passed.owner, Faction::Syndicate);
+    assert!(passed.finished);
     assert_eq!(passed.eligibility.first, Faction::Syndicate);
     assert_eq!(passed.eligibility.m26_box, Some(SequenceBox::Pass));
     assert_eq!(passed.eligibility.m26_next_card, Some(true));
     assert_eq!(passed.eligibility.next_card, None);
     assert_eq!(passed.spaces, opened.spaces);
-    assert_eq!(Session::open(&path, None).unwrap().observe(), passed);
+    let report = session.reports().pop().unwrap();
+    assert_eq!(report.recorded, Some("Pass"));
+    assert_eq!(
+        report.summary.as_deref(),
+        Some("26July receives 1 Resource, 3 → 4.")
+    );
+    let reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.observe(), passed);
+    assert_eq!(reopened.reports().last(), Some(&report));
 }
 
 #[test]

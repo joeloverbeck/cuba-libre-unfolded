@@ -182,7 +182,7 @@ impl Game {
     }
 
     /// The Eligibility a commit that ends an action settles (R 2.3.3, 2.3.7): 26July's
-    /// for card 18 after its Pass on card 17; each faction's for the next card when
+    /// for the next card after its Pass; each faction's for the next card when
     /// the commit completes the card; and otherwise the acting faction's, Eligible
     /// after a Pass and Ineligible after an Operation.
     fn eligibility_items(&self, preview: &Preview, action: &str) -> Vec<ResultItem> {
@@ -195,7 +195,7 @@ impl Game {
             .collect();
         let item = |words: String| vec![ResultItem::new(words)];
         match action {
-            "pass" if self.current_card == 17 => preview
+            "pass" if matches!(self.current_card, 17 | 22) => preview
                 .m26_next_card
                 .map(|eligible| vec![next_card_item(Faction::M26, eligible, next)])
                 .unwrap_or_default(),

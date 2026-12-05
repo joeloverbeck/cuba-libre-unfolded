@@ -1149,10 +1149,23 @@ fn native_raul_advance_and_pass_with_held_factions() {
             format!("Event · {text}")
         );
     }
-    app.activate("option:pass", opened_at);
+    let preview = app.activate("option:pass", opened_at);
+    assert_eq!(
+        preview["table"]["briefing"]["entries"][0]["items"],
+        json!([
+            "26July Resources 3 → 4",
+            "Records Pass (R 2.3.3)",
+            "26July stays Eligible for card 23"
+        ])
+    );
     app.capture("raul-26july-pass-preview");
-    let passed = app.choose("pass");
+    available_forces::focus(&mut app, &format!("{opened_at}:pass"));
+    let passed = app.key("Enter");
     let after = passed["observation"].clone();
+    assert_eq!(
+        passed["table"]["notice"],
+        "26July passed: 3 → 4 Resources and stays Eligible. Syndicate is 1st Eligible. Saved."
+    );
     assert_eq!(after["revision"], opened_at + 1);
     assert_eq!(after["current_card"], 22);
     assert_eq!(after["resources"][1], 4);
@@ -1167,6 +1180,15 @@ fn native_raul_advance_and_pass_with_held_factions() {
     let (_, reply) = app.ask(&["observe", &syndicate]);
     let syndicate_view = &reply["view"];
     assert_eq!(syndicate_view["decision"]["faction"], "Syndicate");
+    assert_eq!(syndicate_view["state"]["m26_action_recorded"], true);
+    assert_eq!(
+        syndicate_view["results"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["summary"],
+        "26July receives 1 Resource, 3 → 4."
+    );
     assert!(
         syndicate_view["decision"]["note"]
             .as_str()
@@ -1177,6 +1199,15 @@ fn native_raul_advance_and_pass_with_held_factions() {
     app.decide(&syndicate, "event:shaded", "refused");
     assert_eq!(app.save_bytes(), passed_bytes);
     app.capture("raul-syndicate-first-eligible");
+    let after_at = after["revision"].as_u64().unwrap();
+    for (action, title) in [
+        ("event:shaded", "Event · shaded"),
+        ("syndicate:construct", "Construct · Operation"),
+    ] {
+        let inspected = app.activate(&format!("option:{action}"), after_at);
+        assert_eq!(choice_part(&inspected, "briefing-title")["text"], title);
+    }
+    assert_eq!(app.save_bytes(), passed_bytes);
     app.quit();
 }
 

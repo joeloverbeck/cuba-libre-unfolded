@@ -1786,11 +1786,17 @@ fn notice(
         "pass" => {
             // The record Pass committed: its Resources, 26July's Eligibility for the
             // next card and the next faction's role.
-            let gained: Vec<String> = after
-                .recorded_resources
-                .iter()
-                .map(|r| format!("+{}", resources(r.to.saturating_sub(r.from))))
-                .collect();
+            let gained = if after.current_card == 22 {
+                let seat = Faction::M26.index();
+                format!("{} → {} Resources", previous.resources[seat], after.resources[seat])
+            } else {
+                let changes: Vec<_> = after
+                    .recorded_resources
+                    .iter()
+                    .map(|r| format!("+{}", resources(r.to.saturating_sub(r.from))))
+                    .collect();
+                crate::reports::listing(&changes)
+            };
             let eligibility = match after.eligibility.m26_next_card {
                 Some(true) => " and stays Eligible",
                 Some(false) => " and becomes Ineligible after this card",
@@ -1799,10 +1805,7 @@ fn notice(
             let next = after.next.as_ref().map_or(String::new(), |n| {
                 format!(" {} is {}.", n.faction.name(), n.role)
             });
-            format!(
-                "26July passed: {}{eligibility}.{next} Saved.",
-                crate::reports::listing(&gained)
-            )
+            format!("26July passed: {gained}{eligibility}.{next} Saved.")
         }
         "terror" => match after.executing {
             Some(executing) => {

@@ -459,7 +459,15 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     }
     if view.current_card == 22 {
         let choice = listed(view, option)?;
-        let (entries, rules) = option_entries(choice, "OPTION");
+        let (entries, mut rules) = option_entries(choice, "OPTION");
+        if option == "pass"
+            && let Some(next) = choice
+                .preview
+                .as_ref()
+                .and_then(|preview| preview.next.as_ref())
+        {
+            rules = format!("{} becomes {} (R 2.3.3).", next.faction.name(), next.role);
+        }
         return Some(Briefing {
             option: option.into(),
             title: choice.label.clone(),

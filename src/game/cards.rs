@@ -466,7 +466,12 @@ fn printed(number: u8) -> Printed {
             lasting: PrintedLasting::CapabilityOrMomentum,
         },
         23 => Printed {
-            order: CARD_20_ORDER,
+            order: [
+                Faction::M26,
+                Faction::Syndicate,
+                Faction::Directorio,
+                Faction::Government,
+            ],
             kind: EventKind::DualUse,
             lasting: PrintedLasting::None,
         },

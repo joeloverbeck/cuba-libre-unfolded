@@ -90,9 +90,9 @@ pub struct Decision {
 #[derive(Debug, Serialize)]
 pub struct State {
     pub operation: &'static str,
-    /// 26July's action on card 17.
+    /// The displayed 26July action on card 17 or Raúl.
     pub action: ActionChoice,
-    /// Whether 26July's action on card 17 is recorded.
+    /// Whether the displayed 26July action is recorded.
     pub m26_action_recorded: bool,
     pub executing: Option<Faction>,
     pub event_executor: Option<Faction>,
@@ -202,8 +202,8 @@ impl Stands {
         Self::among(&game.choices())
     }
 
-    /// Even at card 20's inspection checkpoint, the card keeps its own public allowance;
-    /// once card 21 settles (`card_21_complete`), no faction decides and proclamations close.
+    /// Proclamations are open while a faction can play on the card. They also
+    /// remain open at the inspection-only decisions on cards 20 and 22.
     pub(crate) fn permits_proclamation(self, card: u8) -> bool {
         self == Self::Open || (matches!(card, 20 | 22) && self == Self::BuildEnds)
     }
