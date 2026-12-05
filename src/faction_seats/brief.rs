@@ -4,7 +4,7 @@
 //! advice, and tells nothing that the faction may not know.
 
 use super::view::{RULES, Rules};
-use crate::{Faction, Group, HeldCash, Kind, Observation, Played, Standing, State};
+use crate::{Faction, Group, HeldCash, Kind, Observation, Played, PlayedOn, Standing, State};
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -170,15 +170,65 @@ impl Action {
             rule,
             purpose,
             accompanies,
-            played: match Played::of(faction, name) {
-                Played::Nowhere => "not in this build".into(),
-                Played::OnCard(card) => format!("on card {card}"),
-                Played::FreeRally(card) => format!(
-                    "on card {card}, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there"
-                ),
-            },
+            played: format_played(Played::of(faction, name)),
         }
     }
+}
+
+fn format_played(played: Played) -> String {
+    let cards = format_cards(&played.on_cards);
+    let free = played.free_rally.map(|card| {
+        format!(
+            "on card {card}, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there"
+        )
+    });
+    match (cards, free) {
+        (None, None) => "not in this build".into(),
+        (Some(cards), None) => cards,
+        (None, Some(free)) => free,
+        (Some(cards), Some(free)) => format!("{cards} as a paid Operation; and {free}"),
+    }
+}
+
+fn format_cards(on_cards: &[PlayedOn]) -> Option<String> {
+    if on_cards.is_empty() {
+        return None;
+    }
+    let listed = if on_cards
+        .iter()
+        .any(|entry| entry.optional_activity.is_some())
+    {
+        let parts: Vec<String> = on_cards
+            .iter()
+            .map(|entry| match entry.optional_activity {
+                Some(activity) => format!("on card {} (with or without {activity})", entry.card),
+                None => format!("on card {}", entry.card),
+            })
+            .collect();
+        match parts.as_slice() {
+            [only] => only.clone(),
+            [first, second] => format!("{first}, and {second}"),
+            many => format!(
+                "{}, and {}",
+                many[..many.len() - 1].join(", "),
+                many.last().unwrap()
+            ),
+        }
+    } else {
+        match on_cards {
+            [only] => format!("on card {}", only.card),
+            [first, second] => format!("on cards {} and {}", first.card, second.card),
+            many => {
+                let head = many[..many.len() - 1]
+                    .iter()
+                    .map(|entry| entry.card.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("on cards {head} and {}", many.last().unwrap().card)
+            }
+        }
+    };
+    Some(listed)
 }
 
 fn who(faction: Faction) -> &'static str {

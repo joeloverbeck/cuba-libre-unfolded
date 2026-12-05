@@ -48,7 +48,7 @@ pub use pile_facts::{
     DeckFacts, DeckWords, NextPropaganda, PlayedCard, PlayedPile, PlayedWords, next_propaganda,
     next_propaganda_words,
 };
-pub use played::Played;
+pub use played::{Played, PlayedOn};
 pub use rally::{Rally, RallyAction, RallyResolution};
 pub use results::{CARD_20_CONSTRUCT_BOX, ResultItem, next_card_item};
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};

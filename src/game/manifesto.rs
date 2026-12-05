@@ -324,28 +324,36 @@ impl Game {
         plans
     }
 
+    /// Directorio's 2nd Eligible options on card 19 after *Sierra Maestra Manifesto*
+    /// finishes its placements (R 2.3.4, 3.3.1): paid Rally without a Special Activity
+    /// plays; Pass and Operation with optional Special Activity stay outside this
+    /// continuation.
+    pub(super) fn manifesto_directorio_choices(&self) -> Vec<Choice> {
+        vec![
+            self.offer(
+                "directorio:pass",
+                "Pass",
+                false,
+                "R 2.3.3. Directorio would stay Eligible and gain 1 Resource.\nExecuting Pass is outside this continuation.",
+            ),
+            self.offer(
+                paid_rally::START,
+                "Rally without a Special Activity",
+                true,
+                "R 3.3.1. Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment before paying 1 Resource.",
+            ),
+            self.offer(
+                "directorio:operation",
+                "Operation with optional Special Activity",
+                false,
+                "R 2.3.4. An Operation may include a Special Activity.\nThese alternatives are outside this continuation.",
+            ),
+        ]
+    }
+
     pub(super) fn manifesto_decisions(&self, manifesto: &Manifesto) -> Vec<Choice> {
         let Some(faction) = manifesto.pending() else {
-            return vec![
-                self.offer(
-                    "directorio:pass",
-                    "Pass",
-                    false,
-                    "R 2.3.3. Directorio would stay Eligible and gain 1 Resource.\nExecuting Pass is outside this continuation.",
-                ),
-                self.offer(
-                    paid_rally::START,
-                    "Rally without a Special Activity",
-                    true,
-                    "R 3.3.1. Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment before paying 1 Resource.",
-                ),
-                self.offer(
-                    "directorio:operation",
-                    "Operation with optional Special Activity",
-                    false,
-                    "R 2.3.4. An Operation may include a Special Activity.\nThese alternatives are outside this continuation.",
-                ),
-            ];
+            return self.manifesto_directorio_choices();
         };
         let after = manifesto.handoff();
         let placements = self.manifesto_placements(faction);
