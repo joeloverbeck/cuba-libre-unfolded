@@ -326,7 +326,8 @@ impl Game {
 
     /// Directorio's 2nd Eligible options on card 19 after *Sierra Maestra Manifesto*
     /// finishes its placements (R 2.3.4, 3.3.1): paid Rally without a Special Activity
-    /// plays; Pass and Operations with a Special Activity stay inspection-only.
+    /// plays; Pass and Operation with optional Special Activity stay outside this
+    /// continuation.
     pub(super) fn manifesto_directorio_choices(&self) -> Vec<Choice> {
         vec![
             self.offer(

@@ -176,7 +176,7 @@ impl Action {
 }
 
 fn format_played(played: Played) -> String {
-    let cards = format_cards(&played.on_cards, played.free_rally.is_some());
+    let cards = format_cards(&played.on_cards);
     let free = played.free_rally.map(|card| {
         format!(
             "on card {card}, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there"
@@ -186,19 +186,14 @@ fn format_played(played: Played) -> String {
         (None, None) => "not in this build".into(),
         (Some(cards), None) => cards,
         (None, Some(free)) => free,
-        (Some(cards), Some(free)) => format!("{cards}; and {free}"),
+        (Some(cards), Some(free)) => format!("{cards} as a paid Operation; and {free}"),
     }
 }
 
-fn format_cards(on_cards: &[PlayedOn], has_free_rally: bool) -> Option<String> {
+fn format_cards(on_cards: &[PlayedOn]) -> Option<String> {
     if on_cards.is_empty() {
         return None;
     }
-    let suffix = if has_free_rally {
-        " as a paid Operation"
-    } else {
-        ""
-    };
     let listed = if on_cards
         .iter()
         .any(|entry| entry.optional_activity.is_some())
@@ -233,7 +228,7 @@ fn format_cards(on_cards: &[PlayedOn], has_free_rally: bool) -> Option<String> {
             }
         }
     };
-    Some(format!("{listed}{suffix}"))
+    Some(listed)
 }
 
 fn who(faction: Faction) -> &'static str {
