@@ -704,7 +704,35 @@ impl Game {
         choices
     }
 
-    pub(super) fn paid_rally_choices(&self, rally: &PaidRally) -> Vec<Choice> {
+    /// Open choices for an unfinished paid Rally on cards 19 (*Sierra Maestra Manifesto*)
+    /// and 21 (*Fangio*). Callers check their own completion conditions first.
+    ///
+    /// Precedence: pending Launder (with voluntary Cash transfer inspection) →
+    /// voluntary removal (whose `removal_menu` already appends voluntary Cash transfer once) →
+    /// open Resource transfer → ordinary payment or pending Base exchange (with voluntary
+    /// Cash transfer inspection).
+    pub(super) fn open_paid_rally_choices(&self, rally: &PaidRally) -> Vec<Choice> {
+        debug_assert!(
+            !rally.finished,
+            "callers handle finished Rally before open choices"
+        );
+        if rally.launder_pending {
+            let mut choices = self.paid_rally_launder_choices();
+            choices.extend(self.voluntary_cash_transfer_choice());
+            return choices;
+        }
+        if self.removal.is_some() {
+            return self.removal_menu();
+        }
+        if let Some(choices) = self.transfer_choices() {
+            return choices;
+        }
+        let mut choices = self.paid_rally_choices(rally);
+        choices.extend(self.voluntary_cash_transfer_choice());
+        choices
+    }
+
+    fn paid_rally_choices(&self, rally: &PaidRally) -> Vec<Choice> {
         if let Some(pending) = &rally.pending_exchange {
             return self.pending_exchange_choices(rally, pending);
         }
@@ -1010,7 +1038,7 @@ impl Game {
     /// Choices offered while Directorio's R 2.3.6 Launder decision is pending after
     /// closing Rally's payment step: **Finish without laundering** plus the applicable
     /// own-faction and/or other-faction Cash Launder inspection options.
-    pub(super) fn paid_rally_launder_choices(&self) -> Vec<Choice> {
+    fn paid_rally_launder_choices(&self) -> Vec<Choice> {
         let mut choices = Vec::new();
         choices.push(self.offer(
             DECLINE_LAUNDER,

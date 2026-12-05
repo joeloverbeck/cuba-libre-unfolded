@@ -3719,20 +3719,7 @@ impl Game {
                 return vec![];
             }
             if let Some(rally) = &self.paid_rally {
-                if rally.launder_pending {
-                    let mut choices = self.paid_rally_launder_choices();
-                    choices.extend(self.voluntary_cash_transfer_choice());
-                    return choices;
-                }
-                if self.removal.is_some() {
-                    return self.removal_menu();
-                }
-                if let Some(choices) = self.transfer_choices() {
-                    return choices;
-                }
-                let mut choices = self.paid_rally_choices(rally);
-                choices.extend(self.voluntary_cash_transfer_choice());
-                return choices;
+                return self.open_paid_rally_choices(rally);
             }
             if self.fangio_shaded_resolved() || self.fangio_resolved() {
                 let mut choices = self.fangio_directorio_choices();
@@ -3772,20 +3759,7 @@ impl Game {
                 if rally.finished {
                     return vec![self.advance_choice()];
                 }
-                if rally.launder_pending {
-                    let mut choices = self.paid_rally_launder_choices();
-                    choices.extend(self.voluntary_cash_transfer_choice());
-                    return choices;
-                }
-                if self.removal.is_some() {
-                    return self.removal_menu();
-                }
-                if let Some(choices) = self.transfer_choices() {
-                    return choices;
-                }
-                let mut choices = self.paid_rally_choices(rally);
-                choices.extend(self.voluntary_cash_transfer_choice());
-                return choices;
+                return self.open_paid_rally_choices(rally);
             }
             if let Some(manifesto) = &self.manifesto {
                 return self.event_choices(|| self.manifesto_decisions(manifesto), |_| None);
