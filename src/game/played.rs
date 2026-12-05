@@ -1,93 +1,218 @@
 //! Which Operations, Special Activities and Events this build plays. Ordinary coverage
-//! comes from the offered menus. The free Rally and the Manifesto use their own
-//! declarations of the factions that can execute them, and Profit is read from
-//! Syndicate's card 20 menu, where Construct with Profit offers it.
+//! comes from the offered menus across cards 17–21. The free Rally and the Manifesto
+//! Event use their own declarations of the factions that can execute them.
 use super::*;
 use std::sync::LazyLock;
 
-/// Where this build lets a faction take an Operation or a Special Activity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Played {
-    Nowhere,
-    /// Among the options of the faction's action on this card.
-    OnCard(u8),
-    /// As the free Rally that this card's unshaded Event grants the faction that Directorio
-    /// selects, in each space where it has a Base (R 5.1, 5.5).
-    FreeRally(u8),
+/// One card on which a faction's Operation or Special Activity is offered as playable in
+/// this build, together with any supported Special Activity offered alongside it there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayedOn {
+    pub card: u8,
+    /// Supported Special Activity that may accompany this Operation on `card` when the
+    /// menu offers the Operation both with and without it (for example, Profit with
+    /// Construct on card 20).
+    pub optional_activity: Option<&'static str>,
 }
 
-/// The options this build lists for each faction's action, in `Faction::ALL`'s order, and the
-/// card they are on.
-static MENUS: LazyLock<[(u8, Vec<Choice>); 4]> = LazyLock::new(|| {
+/// Where this build lets a faction take an Operation or a Special Activity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Played {
+    /// Cards whose offered menu lets the faction take this Operation or Special Activity
+    /// in its turn, or via another option of that menu as Terror opens Kidnap.
+    pub on_cards: Vec<PlayedOn>,
+    /// Card whose unshaded Event conditionally grants this faction a free Rally in each
+    /// space where it has a Base (R 5.1, 5.5).
+    pub free_rally: Option<u8>,
+}
+
+/// Every offered action menu of this build paired with its faction and card number, in
+/// card order. Read from `Game::opening()`'s own menu builders so `Played::of` stays
+/// derived from the rules authority's choices rather than a second table.
+static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|| {
     let game = Game::opening();
-    Faction::ALL.map(|faction| match faction {
-        Faction::M26 => (17, game.opening_choices()),
-        Faction::Directorio => (17, game.directorio_choices()),
-        Faction::Government => (18, game.government_choices()),
-        Faction::Syndicate => {
-            let mut choices = game.syndicate_choices();
-            choices.push(game.limited_construct_choice());
-            (18, choices)
-        }
-    })
+    let mut card_18_syndicate = game.syndicate_choices();
+    card_18_syndicate.push(game.limited_construct_choice());
+    vec![
+        (Faction::M26, 17, game.opening_choices()),
+        (Faction::Directorio, 17, game.directorio_choices()),
+        (Faction::Government, 18, game.government_choices()),
+        (Faction::Syndicate, 18, card_18_syndicate),
+        (Faction::M26, 19, game.manifesto_choices()),
+        (Faction::Directorio, 19, game.manifesto_directorio_choices()),
+        (Faction::M26, 20, game.the_twelve_choices()),
+        (Faction::Syndicate, 20, game.twelve_syndicate_choices()),
+        (Faction::Government, 20, game.twelve_government_choices()),
+        (Faction::Government, 21, game.fangio_choices()),
+        (Faction::Directorio, 21, game.fangio_directorio_choices()),
+    ]
 });
 
-/// Syndicate's options as 2nd Eligible on card 20, after 26July's Event: Construct
-/// with Profit plays there (#346).
-static CARD_20_SYNDICATE: LazyLock<Vec<Choice>> =
-    LazyLock::new(|| Game::opening().syndicate_options(false));
+fn option_matches_action(option: &Choice, action: &str) -> bool {
+    option.action().rsplit(':').next() == Some(action)
+        || (action == "construct" && option.action() == construct::LIMITED)
+        || (action == "profit" && option.action() == construct::CONSTRUCT_PROFIT)
+}
 
-/// Government's options as 1st Eligible on card 21 (*Fangio*, #399).
-static CARD_21_GOVERNMENT: LazyLock<Vec<Choice>> =
-    LazyLock::new(|| Game::opening().fangio_choices());
+fn paired_activity_name(option: &Choice) -> Option<&'static str> {
+    (option.action() == construct::CONSTRUCT_PROFIT).then_some("Profit")
+}
 
 impl Played {
     /// Where this build plays `name`, an Operation or Special Activity of `faction`: an
-    /// option that can be chosen, or that another of the menu opens, as Terror opens Kidnap.
+    /// option that can be chosen, or that another of the menu opens, as Terror opens Kidnap,
+    /// plus card 17's conditional free Rally grant when applicable.
     pub fn of(faction: Faction, name: &str) -> Self {
-        let (card, options) = &MENUS[faction.index()];
         let action = name.to_lowercase().replace(' ', "-");
-        if options.iter().any(|option| {
-            let name_matches = option.action().rsplit(':').next() == Some(&action)
-                || (action == "construct" && option.action() == "syndicate:limited-operation");
-            name_matches && (option.supported || !option.remedies.is_empty())
-        }) {
-            Self::OnCard(*card)
-        } else if faction == Faction::Syndicate
-            && action == "profit"
-            && CARD_20_SYNDICATE
-                .iter()
-                .any(|option| option.action() == construct::CONSTRUCT_PROFIT && option.supported)
-        {
-            Self::OnCard(20)
-        } else if action == "rally" && rally::BENEFICIARIES.contains(&faction) {
-            Self::FreeRally(17)
-        } else {
-            Self::Nowhere
+        let mut on_cards = Vec::new();
+        for (menu_faction, card, options) in ACTION_MENUS.iter() {
+            if *menu_faction != faction {
+                continue;
+            }
+            let playable = options.iter().any(|option| {
+                option_matches_action(option, &action)
+                    && (option.supported || !option.remedies.is_empty())
+            });
+            if playable {
+                let optional_activity = options.iter().find_map(|option| {
+                    let accompanies_this = option
+                        .accompanies
+                        .as_deref()
+                        .is_some_and(|op| op.rsplit(':').next() == Some(action.as_str()));
+                    (option.supported && accompanies_this)
+                        .then(|| paired_activity_name(option))
+                        .flatten()
+                });
+                on_cards.push(PlayedOn {
+                    card: *card,
+                    optional_activity,
+                });
+            }
+        }
+        let free_rally =
+            (action == "rally" && rally::BENEFICIARIES.contains(&faction)).then_some(17);
+        Self {
+            on_cards,
+            free_rally,
         }
     }
 }
 
 /// The factions that may execute `text` of the Event of `card` in this build.
+/// Preserves existing card-face Event coverage on cards 17, 18, 19 and 21.
 pub(super) fn event_by(card: u8, text: Option<EventText>) -> Vec<Faction> {
     if card == 19 {
         return vec![manifesto::EXECUTOR];
     }
-    if card == 21 {
-        let playable = CARD_21_GOVERNMENT
-            .iter()
-            .any(|option| option.supported && option.event_text() == Some(text));
-        return playable
-            .then_some(Faction::Government)
-            .into_iter()
-            .collect();
+    if !matches!(card, 17 | 18 | 21) {
+        return Vec::new();
     }
     Faction::ALL
         .into_iter()
         .filter(|faction| {
-            let (on, options) = &MENUS[faction.index()];
-            let events = |option: &Choice| option.supported && option.event_text() == Some(text);
-            *on == card && options.iter().any(events)
+            ACTION_MENUS.iter().any(|(menu_faction, on, options)| {
+                menu_faction == faction
+                    && *on == card
+                    && options
+                        .iter()
+                        .any(|option| option.supported && option.event_text() == Some(text))
+            })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn played_of_reports_paid_rally_construct_with_optional_profit_and_negative_controls() {
+        assert_eq!(
+            Played::of(Faction::Directorio, "Rally"),
+            Played {
+                on_cards: vec![
+                    PlayedOn {
+                        card: 19,
+                        optional_activity: None,
+                    },
+                    PlayedOn {
+                        card: 21,
+                        optional_activity: None,
+                    },
+                ],
+                free_rally: Some(17),
+            }
+        );
+        assert_eq!(
+            Played::of(Faction::M26, "Rally"),
+            Played {
+                on_cards: vec![],
+                free_rally: Some(17),
+            }
+        );
+        assert_eq!(
+            Played::of(Faction::Syndicate, "Construct"),
+            Played {
+                on_cards: vec![
+                    PlayedOn {
+                        card: 18,
+                        optional_activity: None,
+                    },
+                    PlayedOn {
+                        card: 20,
+                        optional_activity: Some("Profit"),
+                    },
+                ],
+                free_rally: None,
+            }
+        );
+        assert_eq!(
+            Played::of(Faction::Syndicate, "Profit"),
+            Played {
+                on_cards: vec![PlayedOn {
+                    card: 20,
+                    optional_activity: None,
+                }],
+                free_rally: None,
+            }
+        );
+        // Negative control: Fangio (card 21) lists Government Assault as inspection-only.
+        assert_eq!(
+            Played::of(Faction::Government, "Assault"),
+            Played {
+                on_cards: vec![PlayedOn {
+                    card: 18,
+                    optional_activity: None,
+                }],
+                free_rally: None,
+            }
+        );
+    }
+
+    #[test]
+    fn event_by_preserves_existing_card_face_event_coverage() {
+        assert_eq!(
+            event_by(17, Some(EventText::Unshaded)),
+            vec![Faction::Directorio]
+        );
+        assert_eq!(
+            event_by(17, Some(EventText::Shaded)),
+            vec![Faction::Directorio]
+        );
+        assert_eq!(event_by(18, None), Vec::<Faction>::new());
+        assert_eq!(event_by(19, None), vec![Faction::M26]);
+        assert_eq!(event_by(20, Some(EventText::Shaded)), Vec::<Faction>::new());
+        assert_eq!(
+            event_by(21, Some(EventText::Unshaded)),
+            vec![Faction::Government]
+        );
+        assert_eq!(
+            event_by(21, Some(EventText::Shaded)),
+            vec![Faction::Government]
+        );
+        assert_eq!(
+            event_by(22, Some(EventText::Unshaded)),
+            Vec::<Faction>::new()
+        );
+    }
 }

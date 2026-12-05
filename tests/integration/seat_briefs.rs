@@ -7,9 +7,13 @@
 use crate::{explore, faction_seats::later_positions};
 use cuba_libre_unfolded::{
     Choice, Faction, Game, Kind, State,
-    faction_seats::{Brief, Pieces},
+    faction_seats::{Brief, Host, Pieces, Table},
+    reports::Report,
+    save::{Proclamation, Session},
 };
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
@@ -373,6 +377,9 @@ const NOT: &str = "not in this build";
 /// Card 17's unshaded text gives the free Rally to 26July or Directorio, in each space it
 /// has a Base, as if Neutral; the executing faction selects which (R 5.1), here Directorio.
 const FREE: &str = "on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+/// Directorio plays ordinary paid Rally on cards 19 and 21 in addition to card 17's
+/// conditional Event grant.
+const DIRECTORIO_RALLY: &str = "on cards 19 and 21 as a paid Operation; and on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 
 /// A name and its section, with where this build plays it.
 type Operation = (&'static str, &'static str, &'static str);
@@ -413,7 +420,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
     (
         Directorio,
         [
-            ("Rally", "R 3.3.1", FREE),
+            ("Rally", "R 3.3.1", DIRECTORIO_RALLY),
             ("March", "R 3.3.2", NOT),
             ("Attack", "R 3.3.3", NOT),
             ("Terror", "R 3.3.4", NOT),
@@ -430,7 +437,11 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
             ("Rally", "R 3.3.1", NOT),
             ("March", "R 3.3.2", NOT),
             ("Terror", "R 3.3.4", NOT),
-            ("Construct", "R 3.3.5", "on card 18"),
+            (
+                "Construct",
+                "R 3.3.5",
+                "on card 18, and on card 20 (with or without Profit)",
+            ),
         ],
         [
             (
@@ -530,75 +541,251 @@ fn what_differs_by_faction_in_the_rules_differs_in_the_briefs() {
     }
 }
 
-/// The Operation or Special Activity `choice` takes, if it takes one; granting the Event's
+/// The Operations and Special Activities `choice` takes, if any; granting the Event's
 /// Rally does not Rally anywhere. Every action the positions offer is named, so a new one
 /// fails here until it is.
-fn taken(choice: &Choice) -> Option<(Faction, &'static str)> {
+fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
     match choice.action() {
-        "government:assault" => Some((choice.owner, "Assault")),
-        "syndicate:limited-operation" | "syndicate:construct" => Some((choice.owner, "Construct")),
-        // Construct with Profit, Use Profit and Profit mode's decisions take Profit.
-        "syndicate:construct-profit" => Some((choice.owner, "Profit")),
-        profit if profit == "profit" || profit.starts_with("profit:") => {
-            Some((choice.owner, "Profit"))
+        "government:assault" => vec![(choice.owner, "Assault")],
+        "syndicate:limited-operation" | "syndicate:construct" => {
+            vec![(choice.owner, "Construct")]
         }
-        "government:pass" | "syndicate:pass" | "kidnap:cancel" => None,
-        beneficiary if beneficiary.starts_with("rally:beneficiary:") => None,
+        // Construct with Profit takes both Construct and Profit; Use Profit and Profit
+        // mode's decisions take Profit.
+        "syndicate:construct-profit" => {
+            vec![(choice.owner, "Construct"), (choice.owner, "Profit")]
+        }
+        profit if profit == "profit" || profit.starts_with("profit:") => {
+            vec![(choice.owner, "Profit")]
+        }
+        "directorio:rally" => vec![(choice.owner, "Rally")],
+        "paid-rally:finish" => vec![],
+        paid if paid.starts_with("paid-rally:") => vec![(choice.owner, "Rally")],
+        "government:pass" | "syndicate:pass" | "directorio:pass" | "kidnap:cancel"
+        | "m26:event" | "cash-transfer" => vec![],
+        beneficiary if beneficiary.starts_with("rally:beneficiary:") => vec![],
         action => match action.split(':').next().unwrap() {
-            "terror" => Some((choice.owner, "Terror")),
-            "kidnap" => Some((choice.owner, "Kidnap")),
-            "rally" => Some((choice.owner, "Rally")),
-            "assault" => Some((choice.owner, "Assault")),
-            "construct" => Some((choice.owner, "Construct")),
+            "terror" => vec![(choice.owner, "Terror")],
+            "kidnap" => vec![(choice.owner, "Kidnap")],
+            "rally" => vec![(choice.owner, "Rally")],
+            "assault" => vec![(choice.owner, "Assault")],
+            "construct" => vec![(choice.owner, "Construct")],
             "pass" | "event" | "resolve-shaded" | "transfer" | "give" | "ask" | "authorize"
             | "decline" | "wait" | "reopen" | "back" | "back-to-choice" | "remove"
-            | "done-removal" | "end-terror" | "end-assault" | "end-construct" | "advance-card" => {
-                None
-            }
+            | "done-removal" | "end-terror" | "end-assault" | "end-construct" | "advance-card"
+            | "manifesto" | "the-twelve" | "fangio" => vec![],
             _ => panic!("{action}"),
         },
     }
 }
 
-/// A brief's marks are what the rules authority offers in play. An Operation or Special
-/// Activity is marked "on card N" exactly when N is the first card some reachable position of
-/// which offers a choice that takes it and can be chosen. The free Rally's mark has two conditions, and is
-/// on exactly the factions that Directorio may select in some position. Of them 26July meets
-/// the second, a Base, so its Rally is offered; Directorio has none in any position, and its
-/// Rally never is.
+/// Parses an `Action.played` summary back into its claimed ordinary cards, any optional
+/// Special Activity paired with a card, and whether it includes card 17's conditional
+/// free Rally grant. Panics on unexpected wording so silent drift fails the check.
+fn parse_played(played: &str) -> (BTreeSet<u8>, BTreeMap<u8, BTreeSet<String>>, bool) {
+    if played == NOT {
+        return (BTreeSet::new(), BTreeMap::new(), false);
+    }
+    if played == FREE {
+        return (BTreeSet::new(), BTreeMap::new(), true);
+    }
+    let (ordinary_part, has_free) = if let Some(prefix) = played.strip_suffix(FREE) {
+        let prefix = prefix
+            .strip_suffix("; and ")
+            .unwrap_or_else(|| panic!("unexpected free Rally joiner: {played}"));
+        let prefix = prefix
+            .strip_suffix(" as a paid Operation")
+            .unwrap_or_else(|| panic!("missing paid Operation distinction: {played}"));
+        (prefix, true)
+    } else {
+        (played, false)
+    };
+    let mut cards = BTreeSet::new();
+    let mut optional: BTreeMap<u8, BTreeSet<String>> = BTreeMap::new();
+    if let Some(rest) = ordinary_part.strip_prefix("on cards ") {
+        for token in rest.replace(" and ", ", ").split(", ") {
+            cards.insert(
+                token
+                    .parse::<u8>()
+                    .unwrap_or_else(|_| panic!("unexpected card token {token:?} in {played}")),
+            );
+        }
+    } else {
+        for clause in ordinary_part.split(", and ").flat_map(|s| s.split(", ")) {
+            let rest = clause
+                .strip_prefix("on card ")
+                .unwrap_or_else(|| panic!("unexpected clause {clause:?} in {played}"));
+            if let Some((card, activity)) = rest.split_once(" (with or without ") {
+                let card = card
+                    .parse::<u8>()
+                    .unwrap_or_else(|_| panic!("unexpected card {card:?} in {played}"));
+                let activity = activity
+                    .strip_suffix(')')
+                    .unwrap_or_else(|| panic!("unclosed optional activity in {played}"));
+                cards.insert(card);
+                optional
+                    .entry(card)
+                    .or_default()
+                    .insert(activity.to_owned());
+            } else {
+                cards.insert(
+                    rest.parse::<u8>()
+                        .unwrap_or_else(|_| panic!("unexpected card {rest:?} in {played}")),
+                );
+            }
+        }
+    }
+    (cards, optional, has_free)
+}
+
+/// Replays the Havana tie route up to Manifesto's Directorio handoff, card 20 Syndicate's
+/// handoff, card 21 Government's Fangio opening, and both Fangio Event endings (unshaded
+/// and shaded) through Directorio's paid Rally handoff and open Rally.
+fn later_card_routes() -> Vec<(&'static str, Game)> {
+    let mut route = Vec::new();
+    let mut game = Game::opening_with_seed(Session::KIDNAP_ROLLS_1);
+    // Walk HAVANA_TIE_DECISIONS up to card 19 Directorio handoff (index 16) and open paid
+    // Rally (index 17), then finish card 19 and enter card 20.
+    for (step, action) in crate::persistence::HAVANA_TIE_DECISIONS.iter().enumerate() {
+        if step == 16 {
+            assert_eq!(game.observe().current_card, 19);
+            assert_eq!(game.observe().owner, Directorio);
+            route.push(("card 19 Manifesto handoff", game.clone()));
+        } else if step == 17 {
+            assert_eq!(game.observe().current_card, 19);
+            assert_eq!(game.observe().executing, Some(Directorio));
+            route.push(("card 19 open paid Rally", game.clone()));
+        }
+        explore::choose(&mut game, action);
+    }
+    // Card 20: The Twelve shaded -> Syndicate handoff (plain Construct + Construct with Profit).
+    for action in ["event:shaded", crate::persistence::SPLIT] {
+        explore::choose(&mut game, action);
+    }
+    assert_eq!(game.observe().current_card, 20);
+    assert_eq!(game.observe().owner, Syndicate);
+    route.push(("card 20 Syndicate handoff", game.clone()));
+
+    let mut profit_open = game.clone();
+    for action in ["syndicate:construct-profit", "profit"] {
+        explore::choose(&mut profit_open, action);
+        route.push(("card 20 Construct with Profit", profit_open.clone()));
+    }
+
+    // Advance to card 21 (Fangio) Government opening (accepted #403 route).
+    for action in [
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:government:troops",
+        "profit:commit",
+        "end-construct",
+        "advance-card",
+    ] {
+        explore::choose(&mut game, action);
+    }
+    assert_eq!(game.observe().current_card, 21);
+    assert_eq!(game.observe().owner, Government);
+    route.push(("card 21 Fangio Government opening", game.clone()));
+
+    // Branch A: unshaded Fangio -> Directorio handoff -> open paid Rally.
+    let mut unshaded = game.clone();
+    for action in ["event:unshaded", "fangio:shift:havana"] {
+        explore::choose(&mut unshaded, action);
+    }
+    assert_eq!(unshaded.observe().current_card, 21);
+    assert_eq!(unshaded.observe().owner, Directorio);
+    route.push(("card 21 unshaded Fangio handoff", unshaded.clone()));
+    explore::choose(&mut unshaded, "directorio:rally");
+    route.push(("card 21 unshaded open paid Rally", unshaded));
+
+    // Branch B: shaded Fangio -> Directorio handoff -> open paid Rally.
+    let mut shaded = game;
+    for action in [
+        "event:shaded",
+        "fangio:shaded:open:las-villas",
+        "fangio:shaded:cash:havana:directorio:underground",
+        "fangio:shaded:commit",
+    ] {
+        explore::choose(&mut shaded, action);
+    }
+    assert_eq!(shaded.observe().current_card, 21);
+    assert_eq!(shaded.observe().owner, Directorio);
+    route.push(("card 21 shaded Fangio handoff", shaded.clone()));
+    explore::choose(&mut shaded, "directorio:rally");
+    route.push(("card 21 shaded open paid Rally", shaded));
+
+    route
+}
+
+/// A brief's marks are what the rules authority offers in play across cards 17–21. An
+/// Operation or Special Activity names every card on which a reached position offers a
+/// supported choice taking it (plus optional Profit on card 20 Construct), and keeps card
+/// 17's conditional free Rally grant distinct from ordinary paid Operations. Negative
+/// controls such as Government's inspection-only Assault on card 21 are never marked.
 #[test]
 fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
     let explored = explore::all_explored().flat_map(|explored| &explored.nodes);
     let later = later_positions();
     let later = later.iter().map(|history| history.last().unwrap());
-    let mut found: BTreeMap<(usize, &str), BTreeSet<u8>> = BTreeMap::new();
+    let routes = later_card_routes();
+    let mut found_ordinary: BTreeMap<(usize, &str), BTreeSet<u8>> = BTreeMap::new();
+    let mut found_optional: BTreeMap<(usize, &str), BTreeMap<u8, BTreeSet<String>>> =
+        BTreeMap::new();
     let mut selected = BTreeSet::new();
     let mut with_base = BTreeSet::new();
+    let mut saw_m26_free_rally = false;
+    let mut saw_card_21_assault_inspection = false;
     // Where Resources may be transferred or own pieces removed: by whom, on which card.
     let mut dealings: BTreeMap<&str, BTreeSet<(usize, u8)>> = BTreeMap::new();
-    // Syndicate's 2nd Eligible decision on card 20, and its Construct with Profit (#346).
-    let mut card_20 = Game::opening_with_seed(cuba_libre_unfolded::save::Session::KIDNAP_ROLLS_1);
-    for action in crate::persistence::HAVANA_TIE_DECISIONS
-        .iter()
-        .chain(&["event:shaded", crate::persistence::SPLIT])
-    {
-        explore::choose(&mut card_20, action);
-    }
-    let mut card_20s = vec![card_20.clone()];
-    for action in ["syndicate:construct-profit", "profit"] {
-        explore::choose(&mut card_20, action);
-        card_20s.push(card_20.clone());
-    }
-    for (card_20, game) in explored
-        .map(|node| (false, &node.game))
-        .chain(later.map(|game| (false, game)))
-        .chain(card_20s.iter().map(|game| (true, game)))
+
+    for game in explored
+        .map(|node| &node.game)
+        .chain(later)
+        .chain(routes.iter().map(|(_, game)| game))
     {
         let seen = game.observe();
-        for choice in seen.choices.iter().filter(|choice| choice.supported) {
-            if let Some((faction, name)) = taken(choice) {
-                let cards = found.entry((faction.index(), name)).or_default();
-                cards.insert(seen.current_card);
+        for choice in &seen.choices {
+            if seen.current_card == 21
+                && choice.owner == Government
+                && choice.action() == "government:assault"
+            {
+                assert!(
+                    !choice.supported,
+                    "Government Assault on Fangio must stay inspection-only"
+                );
+                saw_card_21_assault_inspection = true;
+            }
+            if !choice.supported {
+                continue;
+            }
+            let is_free_rally_action = seen.current_card == 17
+                && choice.action().starts_with("rally:")
+                && !choice.action().starts_with("rally:beneficiary:");
+            if is_free_rally_action {
+                assert_eq!(choice.owner, M26);
+                saw_m26_free_rally = true;
+            } else {
+                for (faction, name) in taken(choice) {
+                    found_ordinary
+                        .entry((faction.index(), name))
+                        .or_default()
+                        .insert(seen.current_card);
+                }
+            }
+            if choice.action() == "syndicate:construct-profit" {
+                assert!(
+                    seen.choices
+                        .iter()
+                        .any(|c| c.action() == "syndicate:construct" && c.supported),
+                    "Construct without Profit must also be supported alongside Construct with Profit"
+                );
+                found_optional
+                    .entry((Syndicate.index(), "Construct"))
+                    .or_default()
+                    .entry(seen.current_card)
+                    .or_default()
+                    .insert("Profit".to_owned());
             }
             match choice.action() {
                 "rally:beneficiary:26july" => {
@@ -615,58 +802,260 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
                     };
                     let executing = seen.executing.expect("R 1.5.1, 1.4.1");
                     assert_eq!(choice.owner, executing);
-                    let places = dealings.entry(name).or_default();
-                    places.insert((executing.index(), seen.current_card));
+                    dealings
+                        .entry(name)
+                        .or_default()
+                        .insert((executing.index(), seen.current_card));
                 }
                 _ => {}
             }
         }
         // The free Rally's Bases are those of card 17's positions.
-        for group in seen
-            .spaces
-            .iter()
-            .flat_map(|space| &space.pieces)
-            .filter(|_| !card_20)
-        {
-            if group.kind == Kind::Base && group.count > 0 {
-                with_base.insert(group.faction.index());
+        if seen.current_card == 17 {
+            for group in seen.spaces.iter().flat_map(|space| &space.pieces) {
+                if group.kind == Kind::Base && group.count > 0 {
+                    with_base.insert(group.faction.index());
+                }
             }
         }
     }
-    let mut marked = BTreeMap::new();
+
+    assert!(
+        saw_m26_free_rally,
+        "card 17 unshaded Event must offer 26July's conditional free Rally"
+    );
+    assert!(
+        saw_card_21_assault_inspection,
+        "negative control: card 21 must offer Government Assault as inspection-only"
+    );
+
+    let mut marked_ordinary: BTreeMap<(usize, &str), BTreeSet<u8>> = BTreeMap::new();
+    let mut marked_optional: BTreeMap<(usize, &str), BTreeMap<u8, BTreeSet<String>>> =
+        BTreeMap::new();
     let mut free = BTreeSet::new();
     for faction in Faction::ALL {
         let brief = brief(&opening(), faction);
         for action in brief.operations.iter().chain(&brief.special_activities) {
-            if action.played == FREE {
+            let (cards, optional, has_free) = parse_played(&action.played);
+            if !cards.is_empty() {
+                marked_ordinary.insert((faction.index(), action.name), cards);
+            }
+            if !optional.is_empty() {
+                marked_optional.insert((faction.index(), action.name), optional);
+            }
+            if has_free {
                 assert_eq!(action.name, "Rally");
                 free.insert(faction.index());
-            } else if let Some(card) = action.played.strip_prefix("on card ") {
-                let card: BTreeSet<u8> = [card.parse().unwrap()].into();
-                marked.insert((faction.index(), action.name), card);
             }
         }
     }
-    let rally = found.remove(&(M26.index(), "Rally"));
-    assert_eq!(rally, Some([17].into()));
-    let first: BTreeMap<_, BTreeSet<u8>> = found
-        .into_iter()
-        .map(|(action, cards)| (action, [*cards.first().unwrap()].into()))
-        .collect();
-    assert_eq!(marked, first);
+
+    assert_eq!(marked_ordinary, found_ordinary);
+    assert_eq!(marked_optional, found_optional);
     assert_eq!(free, selected);
     assert!(with_base.contains(&M26.index()));
     assert!(!with_base.contains(&Directorio.index()));
 
-    // What every brief says of transfers and of removing one's own pieces.
-    let mut places: BTreeSet<_> = [(M26, 17), (Directorio, 17), (Government, 18)]
-        .map(|(faction, card)| (faction.index(), card))
-        .into();
-    places.insert((Syndicate.index(), 18));
-    // Card 20's Construct with Profit offers both too (#346).
-    places.insert((Syndicate.index(), 20));
+    // What every brief says of transfers and of removing one's own pieces across cards 17–21.
+    let places: BTreeSet<_> = [
+        (M26, 17),
+        (Directorio, 17),
+        (Government, 18),
+        (Syndicate, 18),
+        (Directorio, 19),
+        (Syndicate, 20),
+        (Directorio, 21),
+    ]
+    .map(|(faction, card)| (faction.index(), card))
+    .into();
     assert_eq!(dealings["transfer"], places);
     assert_eq!(dealings["remove"], places);
+}
+
+struct ReadOnlyTable<'a>(&'a Game);
+
+impl Table for ReadOnlyTable<'_> {
+    fn game(&self) -> &Game {
+        self.0
+    }
+    fn reports(&self) -> Vec<Report> {
+        Vec::new()
+    }
+    fn proclamations(&self) -> &[Proclamation] {
+        &[]
+    }
+    fn settled(&self) -> bool {
+        true
+    }
+    fn commit(&mut self, _: Faction, _: u64, _: &str) -> Result<(), String> {
+        unreachable!("join/rejoin brief inspection does not submit")
+    }
+    fn publish(&mut self, _: Faction, _: u64, _: u8, _: &str) -> Result<(), String> {
+        unreachable!("join/rejoin brief inspection does not publish")
+    }
+}
+
+fn join_and_rejoin_brief(game: &Game, faction: Faction) -> (Value, Value) {
+    let mut host = Host::new();
+    host.hand_over(faction);
+    let mut table = ReadOnlyTable(game);
+    let now = Instant::now();
+    let mut ask = |request: Value| -> Value {
+        let mut answers = host.receive(&request.to_string(), 1usize, &mut table, now);
+        assert_eq!(answers.len(), 1, "{answers:?}");
+        answers.pop().unwrap().1
+    };
+    let joined = ask(json!({"op": "join", "faction": faction.name()}));
+    assert_eq!(joined["status"], "joined", "{joined}");
+    let player = joined["player"].as_str().unwrap().to_owned();
+    let rejoined = ask(json!({"op": "join", "faction": faction.name(), "player": player}));
+    assert_eq!(rejoined["status"], "refused", "{rejoined}");
+    assert!(
+        rejoined["error"]
+            .as_str()
+            .unwrap()
+            .contains("You already play"),
+        "{rejoined}"
+    );
+    assert_eq!(
+        joined["brief"], rejoined["brief"],
+        "identity rejoin must return the same seat brief"
+    );
+    (joined["view"].clone(), joined["brief"].clone())
+}
+
+fn brief_action<'a>(brief: &'a Value, group: &str, name: &str) -> &'a Value {
+    brief[group]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == name)
+        .unwrap_or_else(|| panic!("{group} lacks {name}"))
+}
+
+/// At each reached handoff on cards 19, 20 and 21 (including both Fangio Event texts),
+/// join and identity rejoin deliver the production seat brief beside the live offered
+/// choices, and the brief reconciles with those offers while keeping build-wide support
+/// distinct from the present decision.
+#[test]
+fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_handoffs() {
+    let routes: BTreeMap<&str, Game> = later_card_routes().into_iter().collect();
+
+    // 1. Card 19 Directorio after Manifesto, plus both Fangio endings on card 21.
+    for (label, card) in [
+        ("card 19 Manifesto handoff", 19u8),
+        ("card 21 unshaded Fangio handoff", 21u8),
+        ("card 21 shaded Fangio handoff", 21u8),
+    ] {
+        let game = &routes[label];
+        let seen = game.observe();
+        assert_eq!(seen.current_card, card, "{label}");
+        assert_eq!(seen.owner, Directorio, "{label}");
+        assert!(
+            seen.choices
+                .iter()
+                .any(|c| c.action() == "directorio:rally" && c.supported),
+            "{label} must offer supported directorio:rally"
+        );
+        let (view, dr_brief) = join_and_rejoin_brief(game, Directorio);
+        assert!(
+            view["choices"].as_array().unwrap().iter().any(|c| c["id"]
+                .as_str()
+                .unwrap()
+                .ends_with(":directorio:rally")
+                && c["supported"] == true),
+            "{label}: live view must offer supported directorio:rally"
+        );
+        let dr_rally = brief_action(&dr_brief, "operations", "Rally");
+        assert_eq!(dr_rally["played"], DIRECTORIO_RALLY, "{label}");
+        assert_eq!(
+            dr_brief,
+            serde_json::to_value(Brief::of(&seen, Directorio)).unwrap(),
+            "{label}"
+        );
+        // 26July's Rally remains solely card 17's conditional free grant at the same position.
+        let (_, m26_brief) = join_and_rejoin_brief(game, M26);
+        assert_eq!(
+            brief_action(&m26_brief, "operations", "Rally")["played"],
+            FREE,
+            "{label}: 26July Rally must stay distinct from Directorio's paid Operation"
+        );
+    }
+
+    // 2. Card 20 Syndicate after The Twelve: Construct without Profit and Construct with Profit.
+    let card_20 = &routes["card 20 Syndicate handoff"];
+    let seen_20 = card_20.observe();
+    assert_eq!(seen_20.current_card, 20);
+    assert_eq!(seen_20.owner, Syndicate);
+    let (syn_view, syn_brief) = join_and_rejoin_brief(card_20, Syndicate);
+    let syn_choices = syn_view["choices"].as_array().unwrap();
+    assert!(syn_choices.iter().any(|c| {
+        c["id"].as_str().unwrap().ends_with(":syndicate:construct") && c["supported"] == true
+    }));
+    assert!(syn_choices.iter().any(|c| {
+        c["id"]
+            .as_str()
+            .unwrap()
+            .ends_with(":syndicate:construct-profit")
+            && c["supported"] == true
+    }));
+    let construct = brief_action(&syn_brief, "operations", "Construct");
+    assert_eq!(
+        construct["played"],
+        "on card 18, and on card 20 (with or without Profit)"
+    );
+    assert!(
+        construct["purpose"]
+            .as_str()
+            .unwrap()
+            .contains("on card 20 after 26July's Event, as an Operation with or without Profit"),
+        "Construct played must agree with its existing purpose"
+    );
+    assert_eq!(
+        brief_action(&syn_brief, "special_activities", "Profit")["played"],
+        "on card 20"
+    );
+
+    // 3. Card 21 Government opening on Fangio: inspection-only Assault negative control.
+    let card_21_govt = &routes["card 21 Fangio Government opening"];
+    let (govt_view, govt_brief) = join_and_rejoin_brief(card_21_govt, Government);
+    assert!(
+        govt_view["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(
+                |c| c["id"].as_str().unwrap().ends_with(":government:assault")
+                    && c["supported"] == false
+            ),
+        "Fangio opening must list Government Assault as inspection-only"
+    );
+    assert_eq!(
+        brief_action(&govt_brief, "operations", "Assault")["played"],
+        "on card 18",
+        "inspection-only Assault on card 21 must not mark Assault played on card 21"
+    );
+
+    // 4. Build-wide support stays identical across positions, distinct from the present decision.
+    for faction in Faction::ALL {
+        let opening_brief = brief(&opening(), faction);
+        let opening_played: Vec<(&str, &str)> = opening_brief
+            .operations
+            .iter()
+            .chain(&opening_brief.special_activities)
+            .map(|a| (a.name, a.played.as_str()))
+            .collect();
+        for (label, game) in &routes {
+            let here = brief(game, faction);
+            let here_played: Vec<(&str, &str)> = here
+                .operations
+                .iter()
+                .chain(&here.special_activities)
+                .map(|a| (a.name, a.played.as_str()))
+                .collect();
+            assert_eq!(here_played, opening_played, "{faction:?} at {label}");
+        }
+    }
 }
 
 /// What every brief says of this build's decisions beside its lists: when a Special Activity
