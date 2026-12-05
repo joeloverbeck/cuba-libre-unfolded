@@ -1347,10 +1347,15 @@ fn evid9_voluntary_cash_transfer_recheck_across_card_21_rally_occurrences() {
                            label: &str| {
         let obs = session.observe();
         let any_cash = !expected_owners.is_empty();
+        let offered_count = obs
+            .choices
+            .iter()
+            .filter(|c| c.action() == "cash-transfer")
+            .count();
         let offered = obs.choices.iter().find(|c| c.action() == "cash-transfer");
         if !any_cash {
-            assert!(
-                offered.is_none(),
+            assert_eq!(
+                offered_count, 0,
                 "{label}: no Cash held -> no cash-transfer"
             );
             for faction in Faction::ALL {
@@ -1371,6 +1376,10 @@ fn evid9_voluntary_cash_transfer_recheck_across_card_21_rally_occurrences() {
             }
             return;
         }
+        assert_eq!(
+            offered_count, 1,
+            "{label}: cash-transfer must appear exactly once"
+        );
         let ct = offered.unwrap_or_else(|| panic!("{label}: cash-transfer must be offered"));
         assert!(
             !ct.supported,
@@ -1392,16 +1401,21 @@ fn evid9_voluntary_cash_transfer_recheck_across_card_21_rally_occurrences() {
                 [Player::Human; 4],
             );
             let should_see = faction == obs.owner || expected_owners.contains(&faction);
+            let seen_count = view
+                .choices
+                .iter()
+                .filter(|c| c.id.ends_with(":cash-transfer"))
+                .count();
+            assert_eq!(
+                seen_count,
+                usize::from(should_see),
+                "{label}: {faction:?} cash-transfer count mismatch (owner={:?}, holders={expected_owners:?})",
+                obs.owner
+            );
             let seen = view
                 .choices
                 .iter()
                 .find(|c| c.id.ends_with(":cash-transfer"));
-            assert_eq!(
-                seen.is_some(),
-                should_see,
-                "{label}: {faction:?} visibility mismatch (owner={:?}, holders={expected_owners:?})",
-                obs.owner
-            );
             if let Some(offer) = seen {
                 assert!(
                     !offer.supported,
@@ -2278,4 +2292,175 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
         .map(|h| (h.space, h.owner, h.kind, h.holder, h.cash))
         .collect();
     assert_eq!(held_c, [("havana".into(), Government, Kind::Police, 1, 1)]);
+}
+
+/// #441: Preserved open-decision precedence and card boundaries across paid Rally states:
+/// - Card 21 with held Cash: ordinary payment (single `cash-transfer`), open Resource transfer
+///   (no `cash-transfer`; Directorio owns `back-to-choice` before effect and `paid-rally:withdraw`
+///   after effect), voluntary removal (single `cash-transfer` plus holder Cash destinations),
+///   pending Launder (`executing == None`, single `cash-transfer`, no `remove`/`transfer`), and
+///   settled completion (`choices` empty, Raúl in preview).
+/// - Card 20 retains card 19's finished `paid_rally` record for opening Eligibility without
+///   reopening paid Rally.
+#[test]
+fn open_paid_rally_dispatch_preserves_state_precedence_and_card_boundaries() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let path = dir.path().join("fangio-precedence.json");
+    let mut s = accepted_card_21_opening(&path);
+    for action in [
+        "event:shaded",
+        "fangio:shaded:open:las-villas",
+        "fangio:shaded:cash:havana:directorio:underground",
+        "fangio:shaded:commit",
+        "directorio:rally",
+    ] {
+        act(&mut s, action);
+    }
+
+    // 1. Ordinary payment open: executing is Directorio, single inspection-only `cash-transfer`.
+    let open = s.observe();
+    assert_eq!(open.executing, Some(Directorio));
+    assert!(open.paid_rally.as_ref().is_some_and(|r| r.payment_open()));
+    assert_eq!(
+        open.choices
+            .iter()
+            .filter(|c| c.action() == "cash-transfer" && !c.supported)
+            .count(),
+        1
+    );
+
+    // 2. Resource transfer open before committed effect: no `cash-transfer`, Directorio owns
+    // `back-to-choice` while Government owns authorization.
+    act(&mut s, "transfer");
+    let selecting = s.observe();
+    assert_eq!(selecting.executing, Some(Directorio));
+    assert_eq!(
+        selecting
+            .choices
+            .iter()
+            .filter(|c| c.action() == "cash-transfer")
+            .count(),
+        0
+    );
+    act(&mut s, "ask:0:1");
+    let authorizing_before = s.observe();
+    assert_eq!(authorizing_before.owner, Government);
+    assert_eq!(authorizing_before.executing, Some(Directorio));
+    assert_eq!(
+        authorizing_before
+            .choices
+            .iter()
+            .filter(|c| c.action() == "cash-transfer")
+            .count(),
+        0
+    );
+    assert!(
+        authorizing_before
+            .choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.owner == Directorio && c.supported)
+    );
+    act(&mut s, "back-to-choice");
+    assert!(s.observe().paid_rally.is_none());
+
+    // 3. Reopen Rally, commit a paid space, then check transfer withdrawal (`paid-rally:withdraw`).
+    act(&mut s, "directorio:rally");
+    act(&mut s, "paid-rally:camaguey-province:place:2");
+    act(&mut s, "transfer");
+    act(&mut s, "ask:0:1");
+    let authorizing_after = s.observe();
+    assert_eq!(authorizing_after.owner, Government);
+    assert_eq!(authorizing_after.executing, Some(Directorio));
+    assert_eq!(
+        authorizing_after
+            .choices
+            .iter()
+            .filter(|c| c.action() == "cash-transfer")
+            .count(),
+        0
+    );
+    assert!(
+        authorizing_after
+            .choices
+            .iter()
+            .all(|c| c.action() != "back-to-choice")
+    );
+    assert!(
+        authorizing_after
+            .choices
+            .iter()
+            .any(|c| c.action() == "paid-rally:withdraw" && c.owner == Directorio && c.supported)
+    );
+    act(&mut s, "paid-rally:withdraw");
+
+    // 4. Voluntary removal open: single `cash-transfer` (from `removal_menu`, never duplicated)
+    // and holder Cash destination choices preserved.
+    act(&mut s, "remove");
+    let removing = s.observe();
+    assert_eq!(removing.owner, Directorio);
+    assert_eq!(removing.executing, Some(Directorio));
+    assert_eq!(
+        removing
+            .choices
+            .iter()
+            .filter(|c| c.action() == "cash-transfer" && !c.supported)
+            .count(),
+        1
+    );
+    assert!(removing.choices.iter().any(|c| {
+        c.action() == "remove:havana:underground:1:holder:1:cash:syndicate:underground"
+            && c.supported
+    }));
+    act(&mut s, "done-removal");
+
+    // 5. Pending Launder: payment closed (`executing == None`), Directorio owns Finish without
+    // laundering, Launder options and single `cash-transfer` are inspection-only, no side menus.
+    act(&mut s, "paid-rally:finish");
+    let launder = s.observe();
+    assert_eq!(launder.owner, Directorio);
+    assert_eq!(launder.executing, None);
+    assert!(
+        launder
+            .paid_rally
+            .as_ref()
+            .is_some_and(|r| r.launder_pending && !r.payment_open())
+    );
+    let launder_summary: Vec<(&str, Faction, bool)> = launder
+        .choices
+        .iter()
+        .map(|c| (c.action(), c.owner, c.supported))
+        .collect();
+    assert_eq!(
+        launder_summary,
+        [
+            ("paid-rally:decline-launder", Directorio, true),
+            ("paid-rally:launder:own", Directorio, false),
+            ("paid-rally:launder:other", Directorio, false),
+            ("cash-transfer", Directorio, false),
+        ]
+    );
+
+    // 6. Settled card 21 after declining Launder: no further choices, Raúl in preview.
+    act(&mut s, "paid-rally:decline-launder");
+    let settled = s.observe();
+    assert!(settled.choices.is_empty());
+    assert_eq!(settled.preview_card, 22);
+    assert!(settled.eligibility.next_card.is_some());
+
+    // 7. Card 20 derives opening Eligibility from card 19's retained finished `paid_rally`
+    // record without exposing or reopening paid Rally.
+    let card20_path = dir.path().join("card-20-retained-rally.json");
+    let card20 = havana_tie(&card20_path).observe();
+    assert_eq!(card20.current_card, 20);
+    assert_eq!(card20.owner, M26);
+    assert_eq!(card20.executing, None);
+    assert!(card20.paid_rally.is_none());
+    assert_eq!(card20.eligibility.eligible, [true, true, false, true]);
+    assert!(
+        card20
+            .choices
+            .iter()
+            .all(|c| !c.action().starts_with("paid-rally:"))
+    );
 }
