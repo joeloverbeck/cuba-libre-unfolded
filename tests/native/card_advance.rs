@@ -1159,8 +1159,14 @@ fn native_raul_advance_and_pass_with_held_factions() {
         ])
     );
     app.capture("raul-26july-pass-preview");
-    available_forces::focus(&mut app, &format!("{opened_at}:pass"));
-    let passed = app.key("Enter");
+    let pass_id = format!("{opened_at}:pass");
+    available_forces::focus(&mut app, &pass_id);
+    let pressed = app.request(
+        json!({"op":"key","revision":opened_at,"key":"Enter","focused":pass_id}),
+        true,
+    );
+    assert_eq!(pressed["status"], "pressed");
+    let passed = app.settle();
     let after = passed["observation"].clone();
     assert_eq!(
         passed["table"]["notice"],
