@@ -371,6 +371,9 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
                 "Syndicate executed Construct {activity}, as 2nd Eligible after 26July's Event: an Operation, with a Special Activity if desired (R 2.3.4).{next}"
             )
         }
+        (Slot::Pass, true) if view.current_card == 22 => format!(
+            "26July Passed and stays Eligible. Syndicate is now 1st Eligible (R 2.3.3).{next}"
+        ),
         (Slot::Pass, true) => {
             let gained: Vec<String> = view
                 .recorded_resources

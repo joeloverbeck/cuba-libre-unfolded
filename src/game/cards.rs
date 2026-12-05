@@ -2,7 +2,7 @@
 //! printed on each face, and where its Event stands in the current play. The card tag
 //! and the development seat only read these.
 //!
-//! The faces admitted in this build are cards 17 through 22. Their titles, faction
+//! The faces admitted in this build are cards 17 through 23. Their titles, faction
 //! orders, Event layouts and lasting-effect boxes are transcribed from the supplied
 //! faces, and what their Events do is stated in this repository's own words. The titles of
 //! all 52 cards are in `titles`.
@@ -319,6 +319,18 @@ impl EventStatement {
                     "Card 22; R 1.8, 4.3.3, 5.2, 5.4, 6.5",
                 ),
             ],
+            23 => &[
+                (
+                    Some(Unshaded),
+                    "Shift two Provinces one level each toward Active Opposition.",
+                    "Card 23; R 1.6, 5.2",
+                ),
+                (
+                    Some(Shaded),
+                    "Remove a 26July Base from a Province.",
+                    "Card 23; R 1.4.1, 5.2",
+                ),
+            ],
             _ => unreachable!("card {card} is not among the admitted faces"),
         };
         texts
@@ -453,6 +465,16 @@ fn printed(number: u8) -> Printed {
             kind: EventKind::DualUse,
             lasting: PrintedLasting::CapabilityOrMomentum,
         },
+        23 => Printed {
+            order: [
+                Faction::M26,
+                Faction::Syndicate,
+                Faction::Directorio,
+                Faction::Government,
+            ],
+            kind: EventKind::DualUse,
+            lasting: PrintedLasting::None,
+        },
         _ => unreachable!("card {number} is not among the admitted faces"),
     }
 }
@@ -503,6 +525,12 @@ impl Game {
     fn current_event(&self) -> EventStatus {
         let eligibility = self.eligibility();
         let second = eligibility.second;
+        if self.current_card() == 22 {
+            return EventStatus::Open {
+                faction: eligibility.first,
+                role: Role::First,
+            };
+        }
         if self.current_card() == 21 {
             let faction = eligibility.first;
             if self.fangio_shaded_resolved() {

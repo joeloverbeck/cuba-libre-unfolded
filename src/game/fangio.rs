@@ -937,7 +937,9 @@ mod tests {
             assert_eq!(after.eligibility.directorio_box, Some(SequenceBox::Pass));
             assert_eq!(after.eligibility.eligible, [false, true, true, true]);
             assert!(after.card_21_complete());
-            assert!(after.choices.is_empty());
+            assert_eq!(after.choices.len(), 1);
+            assert!(after.choices[0].supported);
+            assert!(after.choices[0].turns_the_card());
 
             reports.record(&after, None);
             let report = reports.all().pop().unwrap();

@@ -216,11 +216,11 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:paid-rally:exchange:rechoose` | Clears chosen Cash destination(s) on the pending Base exchange so Directorio can choose surviving recipients again without cancelling the exchange. |
 | `<revision>:paid-rally:exchange:cancel` | Discards the pending Base exchange and its Cash destination choices without changing Resources, pieces or Cash. |
 | `<revision>:paid-rally:<space>:flip:<n>` | Pay 1 Resource and use the space. All `<n>` Active Directorio Guerrillas there turn Underground, carrying any Cash they hold and preserving ownership (R 4.5.2). Zero applies when no Guerrillas change face. |
-| `<revision>:paid-rally:finish` | Pin `option:paid-rally:finish` and confirm **Finish Rally**. On card 19, the result adjusts Eligibility for card 20 and offers the human **Advance to The Twelve** (`decision.stands: card`). On card 21, when zero spaces were paid or no Cash is held on the map, Finish settles card 21 and adjusts Eligibility for card 22 (*Raúl*, `decision.stands: build-ends`, `decision.faction: null`); when Cash is held on the map after at least one paid space, Finish closes Rally's payment step and opens the pending R 2.3.6 Launder decision (`observation.paid_rally.launder_pending: true`) before Eligibility adjusts. |
-| `<revision>:paid-rally:decline-launder` | While R 2.3.6 Launder is pending after a paid Rally, pin `option:paid-rally:decline-launder` and confirm **Finish without laundering**. Leaves all Cash markers with their current holders (R 4.5.2), settles card 21, and adjusts Eligibility once for card 22 (*Raúl*, `decision.stands: build-ends`, `decision.faction: null`). |
+| `<revision>:paid-rally:finish` | Pin `option:paid-rally:finish` and confirm **Finish Rally**. On card 19, the result adjusts Eligibility for card 20 and offers the human **Advance to The Twelve** (`decision.stands: card`). On card 21, when zero spaces were paid or no Cash is held on the map, Finish settles card 21 and adjusts Eligibility for card 22 (*Raúl*, `decision.stands: card`, `decision.faction: null`); when Cash is held on the map after at least one paid space, Finish closes Rally's payment step and opens the pending R 2.3.6 Launder decision (`observation.paid_rally.launder_pending: true`) before Eligibility adjusts. |
+| `<revision>:paid-rally:decline-launder` | While R 2.3.6 Launder is pending after a paid Rally, pin `option:paid-rally:decline-launder` and confirm **Finish without laundering**. Leaves all Cash markers with their current holders (R 4.5.2), settles card 21, and adjusts Eligibility once for card 22 (*Raúl*, `decision.stands: card`, `decision.faction: null`). |
 | `<revision>:paid-rally:launder:own` | While R 2.3.6 Launder is pending and Directorio owns Cash on the map: inspection-only option describing removing 1 Directorio Cash marker to immediately execute 1 additional, free Limited Operation of any type except Construct (R 2.3.6, 3.3.5, 4.5.2). Always refused without mutating the match. |
 | `<revision>:paid-rally:launder:other` | While R 2.3.6 Launder is pending and another faction owns Cash on the map: inspection-only option naming each Cash-owning faction and describing another faction removing its own Cash marker to enable Directorio's additional, free Limited Operation except Construct (R 2.3.6, 3.3.5, 4.5.2). Always refused without mutating the match. |
-| `<revision>:pass`, `<revision>:terror` | 26July's supported action choices on card 17. On card 20 these are inspection choices. |
+| `<revision>:pass`, `<revision>:terror` | 26July's supported action choices on card 17. On card 20 these are inspection choices. On card 22, 26July can Pass. |
 | `<revision>:event:shaded` | Listed for inspection at 26July's card 17 opening decision. Directorio can choose Alberto Bayo's shaded text after Kidnap. Pin its option to preview the flips. On card 20, 26July pins `option:event:shaded` and commits it to open The Twelve's shaded Event; the explanation names the spaces tied for the most Guerrillas and the number to remove. On card 21, Government pins `option:event:shaded` and commits it to open Fangio's shaded Event. |
 | `<revision>:fangio:shaded:open:<space>` | While Fangio's shaded Event is open, selects opening 1 existing closed Casino for free in `<space>`. Pick `space:<space>`, select the row and confirm with `popover:commit`. Replaces any prior selection in `<space>`. |
 | `<revision>:fangio:shaded:cash:<space>:<faction>:<group>[:<n>]` | While Fangio's shaded Event is open, selects placing 1 Available Cash marker with that Guerrilla or cube in `<space>` (no Profit income; holder's faction owns the Cash). Pick `space:<space>`, select the holder row and confirm with `popover:commit`. Replaces any prior selection in `<space>`. |
@@ -233,7 +233,7 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:directorio:pass`, `<revision>:directorio:limited-operation` | Directorio's other legal options after Kidnap (`directorio:pass` is offered for inspection on cards 17 and 19, and is executable on card 21 as 2nd Eligible after either Government Fangio Event: pin `option:directorio:pass` to preview the +1 Resource gain up to 49 and card 22 Eligibility adjustment, then commit to settle card 21 with Raúl still in preview). Read their briefings for what they do and the build limits. |
 | `<revision>:rally:beneficiary:26july`, `<revision>:rally:beneficiary:directorio` | Directorio chooses the beneficiary of Alberto Bayo’s unshaded Rally. |
 | `<revision>:rally:sierra-maestra:place:0`, `<revision>:rally:sierra-maestra:place:1`, `<revision>:rally:sierra-maestra:place:2`, `<revision>:rally:sierra-maestra:place:3`, `<revision>:rally:sierra-maestra:place:4` | 26July chooses how many Guerrillas to place Underground in Sierra Maestra when its Base qualifies. The offered quantities range from 0 to the ceiling the board and Available Forces allow. |
-| `<revision>:advance-card` | The human saves the transition from a completed card 17, 18, 19 or 20 to the preview card. On card 21, Government can execute either text of Fangio (unshaded or shaded) or inspect its other options through their `option:` components or through the held faction view. |
+| `<revision>:advance-card` | The human saves the transition from a completed card 17, 18, 19, 20 or 21 to the preview card. On card 21, Government can execute either text of Fangio (unshaded or shaded) or inspect its other options through their `option:` components or through the held faction view. |
 | `<revision>:government:pass` | Pin `option:government:pass` to preview the income, then commit using the offered choice. On card 20 after Syndicate's Pass and on card 21 as 1st Eligible, it is offered for inspection only. |
 | `<revision>:government:event` | Government's Pact of Caracas briefing. |
 | `<revision>:government:train`, `<revision>:government:garrison`, `<revision>:government:sweep` | Government's opening Operation briefings. |
@@ -299,6 +299,13 @@ After Government Passes, `recorded_resources` gives its before and after balance
 After Syndicate finishes, `eligibility.syndicate_box` records its action and `eligibility.next_card` gives each faction's adjusted Eligibility.
 
 After Directorio Passes on card 21, `eligibility.directorio_box` records `Pass`, `recorded_resources` gives Directorio's before and after balances (capped at 49, R 1.8), and `eligibility.next_card` gives each faction's adjusted Eligibility for card 22 (Raúl remains in preview).
+
+After Directorio Passes or finishes Rally on card 21, the human can activate
+`<revision>:advance-card`. On card 22, pin `option:pass` and activate the
+choice `<revision>:pass`, or pin `option:event:unshaded` and
+`option:event:shaded` to inspect Raúl's texts. After Pass,
+`eligibility.m26_box` is `Pass`, `eligibility.m26_next_card` is true and
+`next` gives Syndicate's 1st Eligible options.
 
 ### Example: a Resource transfer
 
@@ -441,7 +448,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.marker_supply` | Marker supply counts (`available`, `terror_on_map`, `sabotage_on_map`). |
 | `observation.capabilities` | Active lasting Capability names. |
 | `observation.momentum` | Active Momentum names. |
-| `observation.finished` | Whether 26July's first action on card 17 has been recorded (resets to false on card 19+). |
+| `observation.finished` | Whether the shown 26July action has been recorded. Applies to the opening action on card 17 and to Pass on Raúl. |
 | `observation.choices` | Offered choices (`id`, `owner`, `label`, `supported`, `accompanies`, `explanation`, `preview`, `rule_notes`, `remedies`, `site`). |
 | `observation.next` | Next faction to act, its role and options after a recorded action, or null. |
 | `observation.operation` | Non-empty phase or status sentence describing the current decision or completed card state. |
@@ -457,8 +464,8 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.kidnap_open` | Whether Kidnap is open awaiting its roll or cancel. |
 | `observation.removal` | Active voluntary piece-removal mode state, or null. |
 | `observation.effected` | Whether the first real effect has occurred in the open Operation. |
-| `observation.recorded_resources` | Resource balances before and after recorded Passes on the current card. |
-| `observation.recorded_standings` | Standings changed by recorded Passes on the current card (omitted when empty). |
+| `observation.recorded_resources` | Balances before and after Passes used by the earlier cards' recorded-action panels. Raúl's Pass preview shows the balance before confirmation. Its committed balances appear in the action report. |
+| `observation.recorded_standings` | Standings changed by the Resource changes in `recorded_resources` (omitted when empty). |
 | `observation.resolved` | Spaces where Terror resolved on the current card and Resources paid. |
 | `observation.kidnap_stakes` | Current Kidnap roll stakes before rolling, or null. |
 | `observation.space_reasons` | Per-space `{space, reason}` lines for the open decision's hover tags. |

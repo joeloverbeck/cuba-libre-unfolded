@@ -2062,7 +2062,7 @@ mod reader {
         };
         // Where the action began: at the opening, or after the decision that ended the last.
         let began = match executor {
-            Faction::M26 if manifesto || twelve => {
+            Faction::M26 if manifesto || twelve || card == 22 => {
                 1 + all().rposition(|a| a == "advance-card").unwrap()
             }
             Faction::M26 => 0,
@@ -2124,6 +2124,7 @@ mod reader {
             19 => "Sierra Maestra Manifesto",
             20 => "The Twelve",
             21 => "Fangio",
+            22 => "Raúl",
             _ => return Err(format!("unexpected card {card}")),
         };
         same("card title", &report.card_title, &title)?;
@@ -3090,7 +3091,11 @@ mod reader {
             }
             (_, Faction::M26, Some("Pass")) => {
                 say("26July is Eligible for the next card.");
-                say("Next: Directorio, 1st Eligible.");
+                if before.current_card == 22 {
+                    say("Next: Syndicate, 1st Eligible.");
+                } else {
+                    say("Next: Directorio, 1st Eligible.");
+                }
             }
             (_, Faction::M26, _) => {
                 say("26July is Ineligible for the next card.");

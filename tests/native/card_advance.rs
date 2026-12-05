@@ -991,6 +991,7 @@ fn assert_missing_or_changed_face_is_recoverable(
         "card-20.png",
         "card-21.png",
         "card-22.png",
+        "card-23.png",
         "cuba-libre-card-back.png",
     ] {
         if name != face {
@@ -1078,6 +1079,142 @@ fn commit_advance(app: &mut Native, revision: u64) -> Value {
     );
     assert_eq!(done["status"], "activated", "{done}");
     done
+}
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; advance from settled Fangio and Pass on Raúl at 4K"]
+fn native_raul_advance_and_pass_with_held_factions() {
+    let mut app = available_forces::unlaunched("raul-advance-", "issue-452");
+    // Replay the retained #437 unshaded route to its checked Directorio Pass.
+    super::fangio_rally::setup_unshaded_fangio_handoff(&app.save, 6_976_242_631_109_477_033);
+    {
+        let mut session = Session::open(&app.save, None).unwrap();
+        submit_setup(&mut session, &["directorio:pass"]);
+    }
+
+    app.launch_size("3840x2160");
+    let settled = app.settle();
+    card_piles::assert_piles(&settled, 22, 30, 21, 22);
+    let before = settled["observation"].clone();
+    assert_card_advance_is_the_only_choice(&before);
+    let bytes = app.save_bytes();
+    let previous = fs::read(previous_path(&app.save)).unwrap();
+    assert_missing_or_changed_face_is_recoverable(&app, &bytes, &previous, "card-23.png");
+    app.quit();
+
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], before);
+    let directorio = app.seat_agent("F3", "directorio");
+    app.decide(&directorio, "advance-card", "refused");
+    assert_eq!(app.save_bytes(), bytes);
+    let revision = before["revision"].as_u64().unwrap();
+    assert_eq!(
+        choice_part(&app.table(), "advance-card-label")["text"],
+        "Advance to Raúl"
+    );
+    commit_advance(&mut app, revision);
+    let landed = app.settle();
+    card_piles::assert_piles(&landed, 23, 29, 22, 23);
+    let opened = landed["observation"].clone();
+    assert_eq!(opened["revision"], revision + 1);
+    assert_eq!(opened["owner"], "M26");
+    for action in ["terror", "terror:kidnap"] {
+        assert_eq!(
+            choice_part(&landed, &format!("pill:{action}-label"))["text"],
+            "INSPECT"
+        );
+    }
+    for field in [
+        "spaces",
+        "available",
+        "standings",
+        "resources",
+        "cash_available",
+    ] {
+        assert_eq!(opened[field], before[field], "{field}");
+    }
+    app.capture("raul-open-with-radio-rebelde-preview");
+    card_piles::assert_piles_drawn(&app, "raul-open-with-radio-rebelde-preview", &landed);
+    app.quit();
+
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], opened);
+    let syndicate = app.seat_agent("F4", "syndicate");
+    app.decide(&syndicate, "pass", "refused");
+    let opened_at = opened["revision"].as_u64().unwrap();
+    for (action, text) in [("event:unshaded", "unshaded"), ("event:shaded", "shaded")] {
+        app.activate(&format!("option:{action}"), opened_at);
+        assert_eq!(
+            choice_part(&app.table(), "briefing-title")["text"],
+            format!("Event · {text}")
+        );
+    }
+    let preview = app.activate("option:pass", opened_at);
+    assert_eq!(
+        preview["table"]["briefing"]["entries"][0]["items"],
+        json!([
+            "26July Resources 3 → 4",
+            "Records Pass (R 2.3.3)",
+            "26July stays Eligible for card 23"
+        ])
+    );
+    app.capture("raul-26july-pass-preview");
+    let pass_id = format!("{opened_at}:pass");
+    available_forces::focus(&mut app, &pass_id);
+    let pressed = app.request(
+        json!({"op":"key","revision":opened_at,"key":"Enter","focused":pass_id}),
+        true,
+    );
+    assert_eq!(pressed["status"], "pressed");
+    let passed = app.settle();
+    let after = passed["observation"].clone();
+    assert_eq!(
+        passed["table"]["notice"],
+        "26July passed: 3 → 4 Resources and stays Eligible. Syndicate is 1st Eligible. Saved."
+    );
+    assert_eq!(after["revision"], opened_at + 1);
+    assert_eq!(after["current_card"], 22);
+    assert_eq!(after["resources"][1], 4);
+    assert_eq!(after["owner"], "Syndicate");
+    assert_eq!(after["spaces"], opened["spaces"]);
+    assert_eq!(after["eligibility"]["m26_box"], "Pass");
+    assert_eq!(after["next"]["role"], "1st Eligible");
+    assert_eq!(
+        choice_part(&passed, "choice-heading")["text"],
+        "Syndicate · 1st Eligible"
+    );
+    let (_, reply) = app.ask(&["observe", &syndicate]);
+    let syndicate_view = &reply["view"];
+    assert_eq!(syndicate_view["decision"]["faction"], "Syndicate");
+    assert_eq!(syndicate_view["state"]["m26_action_recorded"], true);
+    assert_eq!(
+        syndicate_view["results"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["summary"],
+        "26July receives 1 Resource, 3 → 4."
+    );
+    assert!(
+        syndicate_view["decision"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("1st Eligible")
+    );
+    let passed_bytes = app.save_bytes();
+    app.decide(&syndicate, "event:shaded", "refused");
+    assert_eq!(app.save_bytes(), passed_bytes);
+    app.capture("raul-syndicate-first-eligible");
+    let after_at = after["revision"].as_u64().unwrap();
+    for (action, title) in [
+        ("event:shaded", "Event · shaded"),
+        ("syndicate:construct", "Construct · Operation"),
+    ] {
+        let inspected = app.activate(&format!("option:{action}"), after_at);
+        assert_eq!(choice_part(&inspected, "briefing-title")["text"], title);
+    }
+    assert_eq!(app.save_bytes(), passed_bytes);
+    app.quit();
 }
 
 /// Steps the seat's clock until the advance is `seconds` old, to the nearest step,
@@ -1630,6 +1767,7 @@ fn assert_missing_or_changed_back_refuses(app: &Native, saved: &[u8], prior: &[u
         "card-20.png",
         "card-21.png",
         "card-22.png",
+        "card-23.png",
     ] {
         fs::copy(app.cards.join(name), wrong_cards.path().join(name)).unwrap();
     }
