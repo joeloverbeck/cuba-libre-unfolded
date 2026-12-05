@@ -185,9 +185,10 @@ Set `CUBA_TEST_CARDS` to the [private card directory](../../README.md#where-file
 Start the endpoint's first worked route with the retained playthrough's seed
 and decisions when the ticket names one. For a newly displayed card, check
 the public card facts, including the printed faction order, against the pinned
-source page. Follow one decision from its native briefing through the saved
-confirmation and the receiving faction's live view. Compare the committed
-facts and action report after reopening at the ticket's required point.
+source page. Inspect one decision's preview in the native briefing, then
+check the saved confirmation and the receiving faction's held seat view.
+Compare the committed facts and action report after reopening at the
+ticket's required point.
 
 When extending play past the previous build end, run the seat-state regression on the extended build. It follows mixed human and agent seats through card advance, wakes a waiting agent for its owed placement, and verifies that a held Rally stays open after Directorio spends its last Resource. It stops on card 19, so it does not check the new endpoint: check the seat states there in that endpoint's own regression, as the Twelve regressions do for card 20.
 
