@@ -301,8 +301,8 @@ After Syndicate finishes, `eligibility.syndicate_box` records its action and `el
 After Directorio Passes on card 21, `eligibility.directorio_box` records `Pass`, `recorded_resources` gives Directorio's before and after balances (capped at 49, R 1.8), and `eligibility.next_card` gives each faction's adjusted Eligibility for card 22 (Raúl remains in preview).
 
 After Directorio Passes or finishes Rally on card 21, the human can activate
-`<revision>:advance-card`. On card 22, pin `option:pass` and use
-`choice-commit` to Pass as 26July, or pin `option:event:unshaded` and
+`<revision>:advance-card`. On card 22, pin `option:pass` and activate the
+choice `<revision>:pass`, or pin `option:event:unshaded` and
 `option:event:shaded` to inspect Raúl's texts. After Pass,
 `eligibility.m26_box` is `Pass`, `eligibility.m26_next_card` is true and
 `next` gives Syndicate's 1st Eligible options.

@@ -1145,8 +1145,7 @@ fn native_raul_advance_and_pass_with_held_factions() {
     }
     app.activate("option:pass", opened_at);
     app.capture("raul-26july-pass-preview");
-    app.activate("choice-commit", opened_at);
-    let passed = app.table();
+    let passed = app.choose("pass");
     let after = passed["observation"].clone();
     assert_eq!(after["revision"], opened_at + 1);
     assert_eq!(after["current_card"], 22);
