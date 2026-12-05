@@ -1082,6 +1082,219 @@ fn commit_advance(app: &mut Native, revision: u64) -> Value {
 }
 
 #[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; play Raúl's no-Cash Rally at 4K"]
+fn native_raul_paid_rally_without_cash_reopens_and_hands_off() {
+    use super::{
+        construct::choose_row,
+        map_keys::{press, tab_to},
+        space_reason::hover,
+    };
+
+    let mut app = available_forces::unlaunched("raul-rally-", "issue-453");
+    super::fangio_rally::setup_two_casino_no_cash_shaded_handoff(&app.save);
+    {
+        let mut session = Session::open(&app.save, None).unwrap();
+        submit_setup(&mut session, &["directorio:pass"]);
+    }
+
+    app.launch_size("3840x2160");
+    let settled = app.settle();
+    let at = settled["observation"]["revision"].as_u64().unwrap();
+    commit_advance(&mut app, at);
+    let landed = app.settle();
+    card_piles::assert_piles(&landed, 23, 29, 22, 23);
+    choose_row(&mut app, "rally");
+    let unfunded = app.table();
+    assert_eq!(unfunded["observation"]["cash_available"], 4);
+    assert_eq!(unfunded["observation"]["executing"], "M26");
+    assert_eq!(unfunded["observation"]["resources"][1], 0);
+    hover(
+        &mut app,
+        "sierra-maestra",
+        "unpayable",
+        Some("Needs 1 26July Resource."),
+        "raul-rally-unaffordable",
+    );
+    hover(
+        &mut app,
+        "la-habana",
+        "not-involved",
+        Some("Passive Support blocks Rally."),
+        "raul-rally-support-exclusion",
+    );
+
+    choose_row(&mut app, "transfer");
+    app.choose("ask:0:3");
+    app.choose("wait");
+    let withdrawn = app.choose("back-to-choice");
+    assert!(withdrawn["observation"]["paid_rally"].is_null());
+    assert_eq!(
+        withdrawn["observation"]["resources"],
+        unfunded["observation"]["resources"]
+    );
+
+    choose_row(&mut app, "rally");
+    choose_row(&mut app, "transfer");
+    app.choose("ask:0:3");
+    let funded = app.choose("authorize:3");
+    assert_eq!(funded["observation"]["resources"][1], 3);
+
+    let mut recovery = available_forces::unlaunched("raul-rally-recovery-", "issue-453");
+    fs::write(&recovery.save, app.save_bytes()).unwrap();
+
+    let player = app.seat_agent("F2", "26july");
+    let (_, reply) = app.ask(&["observe", &player]);
+    let seat = &reply["view"];
+    assert_eq!(seat["decision"]["faction"], "M26");
+    assert_eq!(
+        seat["state"]["space_reasons"],
+        funded["observation"]["space_reasons"]
+    );
+    assert!(seat["choices"].as_array().unwrap().iter().any(|choice| {
+        choice["id"]
+            .as_str()
+            .unwrap()
+            .ends_with(":paid-rally:sierra-maestra:place:4")
+            && choice["supported"] == true
+    }));
+    app.key("F2");
+
+    tab_to(&mut app, "space:sierra-maestra");
+    let opened = press(&mut app, "Enter", "space:sierra-maestra");
+    assert_eq!(opened["table"]["popover"]["kind"], "paid-rally");
+    tab_to(&mut app, "popover:quantity:4");
+    let previewed = press(&mut app, "Enter", "popover:quantity:4");
+    let pop = &previewed["table"]["popover"]["card"];
+    assert!(
+        pop["subtitle"]
+            .as_str()
+            .unwrap()
+            .starts_with("26July Rally")
+    );
+    assert_eq!(pop["rally"]["preview"]["resources"], json!([3, 2]));
+    assert_eq!(pop["rally"]["preview"]["here"], json!([0, 4]));
+    app.capture("raul-rally-sierra-maestra-preview");
+    tab_to(&mut app, "popover:commit");
+    let paid = press(&mut app, "Enter", "popover:commit");
+    assert_eq!(paid["observation"]["resources"][1], 2);
+    choose_row(&mut app, "transfer");
+    app.choose("ask:0:1");
+    app.choose("wait");
+    let at = app.revision();
+    let withdraw = format!("{at}:paid-rally:withdraw");
+    tab_to(&mut app, &withdraw);
+    let continued = press(&mut app, "Enter", &withdraw);
+    assert!(continued["observation"]["transfer"].is_null());
+    assert_eq!(
+        continued["observation"]["resources"],
+        paid["observation"]["resources"]
+    );
+    assert_eq!(
+        continued["observation"]["paid_rally"],
+        paid["observation"]["paid_rally"]
+    );
+    let pending = continued["observation"].clone();
+    hover(
+        &mut app,
+        "sierra-maestra",
+        "not-involved",
+        Some("Rally paid here (R 3.1)."),
+        "raul-rally-space-paid",
+    );
+    app.quit();
+
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], pending);
+    let at = app.revision();
+    app.activate("space:santiago", at);
+    let exchange = app.activate("popover:row:exchange", at);
+    let exchange_preview = &exchange["table"]["popover"]["card"]["rally"]["preview"];
+    assert_eq!(exchange_preview["resources"], json!([2, 1]));
+    assert_eq!(exchange_preview["here"], json!([2, 0]));
+    assert_eq!(exchange_preview["bases_here"], json!([0, 1]));
+    app.capture("raul-rally-santiago-exchange");
+    let exchanged = app.activate("popover:commit", at);
+    assert_eq!(exchanged["observation"]["resources"][1], 1);
+    let at = app.revision();
+    app.activate("space:matanzas", at);
+    let exhausted = app.activate("popover:commit", at);
+    assert_eq!(exhausted["observation"]["resources"][1], 0);
+    assert!(
+        exhausted["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|choice| { choice["supported"] != true || choice["site"].is_null() })
+    );
+    hover(
+        &mut app,
+        "santiago",
+        "not-involved",
+        Some("Rally paid here (R 3.1)."),
+        "raul-rally-exhausted-paid",
+    );
+    hover(
+        &mut app,
+        "la-habana",
+        "not-involved",
+        Some("Passive Support blocks Rally."),
+        "raul-rally-exhausted-excluded",
+    );
+    choose_row(&mut app, "paid-rally:finish");
+    let handoff = app.table();
+    let after = &handoff["observation"];
+    assert_eq!(after["owner"], "Syndicate");
+    assert_eq!(after["eligibility"]["m26_box"], "OperationOnly");
+    assert_eq!(
+        after["next"]["options"],
+        json!(["Pass", "Limited Operation"])
+    );
+    assert!(after["eligibility"]["next_card"].is_null());
+    assert_eq!(
+        choice_part(&handoff, "choice-heading")["text"],
+        "Syndicate · 2nd Eligible"
+    );
+    app.capture("raul-rally-syndicate-handoff");
+    let syndicate = app.seat_agent("F4", "syndicate");
+    let (_, reply) = app.ask(&["observe", &syndicate]);
+    let view = &reply["view"];
+    assert_eq!(view["decision"]["faction"], "Syndicate");
+    assert!(
+        view["decision"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("2nd Eligible")
+    );
+    let report = view["results"].as_array().unwrap().last().unwrap();
+    assert_eq!(report["recorded"], "Operation Only");
+    assert_eq!(
+        report["spaces"],
+        json!(["Sierra Maestra", "Santiago de Cuba", "Matanzas"])
+    );
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(&app.settle()["observation"], after);
+    app.quit();
+
+    // The same played position also offers recovery at the Sierra Maestra Base.
+    recovery.launch_size("3840x2160");
+    let before = recovery.settle();
+    let at = before["observation"]["revision"].as_u64().unwrap();
+    recovery.activate("space:sierra-maestra", at);
+    let recover = recovery.activate("popover:row:recover", at);
+    let pop = &recover["table"]["popover"]["card"]["rally"];
+    assert_eq!(pop["selected_action"], "paid-rally:sierra-maestra:flip:0");
+    assert_eq!(pop["preview"]["resources"], json!([3, 2]));
+    recovery.capture("raul-rally-sierra-maestra-recovery");
+    let recovered = recovery.activate("popover:commit", at);
+    assert_eq!(recovered["observation"]["resources"][1], 2);
+    assert_eq!(
+        recovered["observation"]["spaces"],
+        before["observation"]["spaces"]
+    );
+}
+
+#[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; advance from settled Fangio and Pass on Raúl at 4K"]
 fn native_raul_advance_and_pass_with_held_factions() {
     let mut app = available_forces::unlaunched("raul-advance-", "issue-452");

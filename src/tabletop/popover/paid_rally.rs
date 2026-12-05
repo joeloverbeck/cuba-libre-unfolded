@@ -4,9 +4,9 @@
 use super::super::emblems::Naming;
 use super::super::lettering::Column;
 use super::*;
-use crate::{
-    CashDestination, Group, Kind, PendingExchange, RallyAction, Space, State, support_level,
-};
+#[cfg(test)]
+use crate::Group;
+use crate::{CashDestination, Kind, PendingExchange, RallyAction, Space, State, support_level};
 
 pub(super) const WIDTH: f32 = 430.;
 const EFFECT_TOP: f32 = 310.;
@@ -94,11 +94,13 @@ impl Procedure {
         }
     }
 
-    fn image(self) -> Option<&'static str> {
-        match self {
-            Self::Recruit => Some("atlas-available-directorio-guerrilla.png"),
-            Self::Exchange => Some("atlas-available-directorio-base.png"),
-            Self::Recover => None,
+    fn image(self, faction: Faction) -> Option<&'static str> {
+        match (self, faction) {
+            (Self::Recruit, Faction::M26) => Some("atlas-available-26july-guerrilla.png"),
+            (Self::Exchange, Faction::M26) => Some("atlas-available-26july-base.png"),
+            (Self::Recruit, _) => Some("atlas-available-directorio-guerrilla.png"),
+            (Self::Exchange, _) => Some("atlas-available-directorio-base.png"),
+            (Self::Recover, _) => None,
         }
     }
 }
@@ -187,10 +189,6 @@ struct Payment {
 struct RecoveryFaces {
     active: [u8; 2],
     underground: [u8; 2],
-}
-
-fn count(pieces: &[Group], kind: Kind) -> u8 {
-    crate::game::total(pieces, FACTION, kind)
 }
 
 fn holder_cash_count(place: &Space, state: State, k: u8) -> u8 {
@@ -563,6 +561,7 @@ pub(super) fn content(
         .iter()
         .find(|(_, choice)| Some(choice.action()) == selected)
         .unwrap_or(initial);
+    let faction = choice.owner;
 
     let exchange_has_holders = choices
         .iter()
@@ -577,15 +576,16 @@ pub(super) fn content(
         RallyAction::FlipUnderground(n) => Some(*n),
         _ => None,
     }) {
-        None => "Requires a Directorio Base.",
-        Some(0) => match count(&place.pieces, Kind::Guerrilla) {
+        None => format!("Requires a {} Base.", faction.name()),
+        Some(0) => match crate::game::total(&place.pieces, faction, Kind::Guerrilla) {
             0 => "No Guerrillas here.",
             1 => "Already Underground.",
             2 => "Both are already Underground.",
             _ => "All are already Underground.",
-        },
-        Some(1) => "Turn 1 Active Guerrilla Underground.",
-        Some(_) => "Turn all Active Guerrillas Underground.",
+        }
+        .into(),
+        Some(1) => "Turn 1 Active Guerrilla Underground.".into(),
+        Some(_) => "Turn all Active Guerrillas Underground.".into(),
     };
 
     let button = choice.supported.then(|| match effect {
@@ -644,7 +644,11 @@ pub(super) fn content(
         piece: None,
         revision: view.revision,
         title: place.name.clone(),
-        subtitle: format!("Directorio Rally  ·  {}", support_level(place.support)),
+        subtitle: format!(
+            "{} Rally  ·  {}",
+            faction.name(),
+            support_level(place.support)
+        ),
         rows: vec![Row {
             choice: Some(choice.id.clone()),
             owner: choice.owner,
@@ -671,7 +675,7 @@ pub(super) fn content(
             selected: effect,
             selected_action: Some(choice.action().into()),
             arithmetic,
-            recovery: recovery.into(),
+            recovery,
             preview: payment_preview(view, place, choice),
             cash_step_note,
             refusal: (!choice.supported && !choice.site.as_ref().is_some_and(|s| s.unpayable))
@@ -689,23 +693,24 @@ pub(super) fn content(
 }
 
 fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option<Payment> {
+    let faction = choice.owner;
     let preview = choice.preview.as_ref()?;
     let payment = preview
         .resources
         .iter()
-        .find(|change| change.faction == FACTION)?;
+        .find(|change| change.faction == faction)?;
     let change = |kind| {
-        let here = count(&place.pieces, kind);
-        let available = count(&view.available, kind);
+        let here = crate::game::total(&place.pieces, faction, kind);
+        let available = crate::game::total(&view.available, faction, kind);
         let placed = preview
             .placement_available_forces
             .iter()
-            .find(|p| p.piece.kind == kind && p.piece.faction == FACTION);
+            .find(|p| p.piece.kind == kind && p.piece.faction == faction);
         let added = placed.map_or(0, |p| p.piece.count);
         let returned: u8 = preview
             .removed
             .iter()
-            .filter(|p| p.kind == kind && p.faction == FACTION)
+            .filter(|p| p.kind == kind && p.faction == faction)
             .map(|p| p.count)
             .sum();
         let available_after = placed.map_or(available + returned, |p| p.to);
@@ -721,13 +726,13 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
         place
             .pieces
             .iter()
-            .find(|p| p.faction == FACTION && p.kind == Kind::Guerrilla && p.state == state)
+            .find(|p| p.faction == faction && p.kind == Kind::Guerrilla && p.state == state)
             .map_or(0, |p| p.count)
     };
     let recovery_faces = preview
         .flips
         .iter()
-        .find(|p| p.faction == FACTION && p.to == State::Underground)
+        .find(|p| p.faction == faction && p.to == State::Underground)
         .map(|flip| {
             let active = face_count(State::Active);
             let underground = face_count(State::Underground);
@@ -739,7 +744,7 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
     let standing = preview
         .standings
         .iter()
-        .find(|change| change.faction == FACTION)
+        .find(|change| change.faction == faction)
         .map(|s| [s.score_from, s.score_to]);
     let control = match (place.control(), preview.control.first()) {
         (_, Some(change)) => format!(
@@ -747,7 +752,7 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
             control_name(change.from),
             control_name(change.to)
         ),
-        (Some(FACTION), None) if standing.is_some() => "Control retained".into(),
+        (Some(owner), None) if owner == faction && standing.is_some() => "Control retained".into(),
         (Some(owner), None) => format!("{} retains Control.", owner.name()),
         (None, None) => "The space stays Uncontrolled.".into(),
     };
@@ -994,8 +999,9 @@ pub(super) fn draw(
         bold,
         scale,
     };
+    let faction = card.rows[0].owner;
     layout.solid(body, [0., 0., WIDTH, 4.], "popover-rule", PRIMARY);
-    layout.image(body, [20., 18., 30., 30.], &emblems::image(FACTION));
+    layout.image(body, [20., 18., 30., 30.], &emblems::image(faction));
     layout.text(body, [61., 11., 348., 31.], &card.title, (26., true, INK));
     layout.text(
         body,
@@ -1043,7 +1049,7 @@ pub(super) fn draw(
         (14., true, QUIET),
     );
     if let Some(preview) = &rally.preview {
-        draw_payment(&mut layout, effect, preview, rally.selected);
+        draw_payment(&mut layout, effect, preview, rally.selected, faction);
     } else if let Some(cash_note) = &rally.cash_step_note {
         layout.text(
             effect,
@@ -1073,7 +1079,7 @@ pub(super) fn draw(
         layout.text(
             effect,
             [0., 35., 390., 24.],
-            "Needs 1 Directorio Resource.",
+            format!("Needs 1 {} Resource.", faction.name()),
             (19., true, INK),
         );
     }
@@ -1085,7 +1091,12 @@ pub(super) fn draw(
         layout.control(pay, "popover:commit", payment_action(card));
         layout.centered(pay, [0., 9., 390., 25.], label, PAPER);
     } else if rally.preview.is_some() || rally.cash_step_note.is_some() {
-        layout.centered(body, button, "Directorio’s seat pays", QUIET);
+        layout.centered(
+            body,
+            button,
+            format!("{}’s seat pays", faction.name()),
+            QUIET,
+        );
     }
 }
 
@@ -1113,7 +1124,7 @@ fn draw_procedure(
     {
         layout.control(row, procedure.control(), Action::Row(choice.action.clone()));
     }
-    if let Some(image) = procedure.image() {
+    if let Some(image) = procedure.image(card.rows[0].owner) {
         layout.image(row, [28., 9., 19., 24.], image);
     }
     let color = if choice.is_some() { INK } else { QUIET };
@@ -1254,11 +1265,18 @@ fn draw_variants(
     }
 }
 
-fn draw_payment(layout: &mut Layout, effect: Entity, preview: &Payment, action: RallyAction) {
+fn draw_payment(
+    layout: &mut Layout,
+    effect: Entity,
+    preview: &Payment,
+    action: RallyAction,
+    faction: Faction,
+) {
     let control = match preview.standing {
         Some([from, to]) => format!(
-            "{}  ·  Directorio standing {from} → {to}",
-            preview.control.trim_end_matches('.')
+            "{}  ·  {} standing {from} → {to}",
+            preview.control.trim_end_matches('.'),
+            faction.name(),
         ),
         None => preview.control.clone(),
     };
@@ -1353,7 +1371,7 @@ fn draw_payment(layout: &mut Layout, effect: Entity, preview: &Payment, action: 
     layout.text(
         effect,
         [0., res_top, 174., 20.],
-        "Directorio Resources",
+        format!("{} Resources", faction.name()),
         (if compact { 16. } else { 17. }, false, INK),
     );
     layout.text(

@@ -307,6 +307,12 @@ impl Decision {
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
                 "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
             ),
+            Stands::BuildEnds
+                if seen.current_card == 22 && seen.eligibility.m26_box == Some(crate::SequenceBox::OperationOnly) =>
+            {
+                "Syndicate is 2nd Eligible after 26July's Rally. Raúl remains open. Syndicate can inspect Pass or a Limited Operation in one space (R 2.3.4–5)."
+                    .to_owned()
+            }
             Stands::BuildEnds if seen.current_card == 22 => {
                 "Syndicate is 1st Eligible after 26July's Pass. Raúl remains open. Syndicate can inspect Pass, either Event text, or an Operation with or without a Special Activity (R 2.3.3–4)."
                     .to_owned()
@@ -383,7 +389,10 @@ impl Decision {
             .is_some_and(crate::PaidRally::payment_open)
             && (seen.transfer.is_some() || seen.removal.is_some())
         {
-            note.push_str(" Directorio’s Rally remains open during this decision.");
+            note.push_str(&format!(
+                " {}’s Rally remains open during this decision.",
+                crate::game::paid_rally::faction(seen.current_card).name()
+            ));
         }
         if (seen.fangio.as_ref().is_some_and(crate::FangioView::is_open)
             || seen.fangio_shaded.as_ref().is_some_and(|e| e.open))

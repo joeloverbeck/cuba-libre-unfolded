@@ -102,24 +102,9 @@ fn accepted_card_21_opening(path: &Path) -> Session {
 /// Established no-Cash two-Casino shaded Fangio handoff (`cash_available == 4`):
 /// card 20 closes La Habana's Casino via Profit Close and places Las Villas's closed Casino;
 /// shaded Fangio opens both Casinos so zero Cash is on the map.
-fn two_casino_no_cash_shaded_handoff(path: &Path) -> Session {
+pub(super) fn two_casino_no_cash_shaded_handoff(path: &Path) -> Session {
     let mut session = havana_tie(path);
-    for action in [
-        "event:shaded",
-        SPLIT,
-        "syndicate:construct-profit",
-        "profit",
-        "profit:side:close",
-        "profit:close:la-habana:casino:1",
-        "profit:commit",
-        "construct:las-villas:place",
-        "end-construct",
-        "advance-card",
-        "event:shaded",
-        "fangio:shaded:open:la-habana",
-        "fangio:shaded:open:las-villas",
-        "fangio:shaded:commit",
-    ] {
+    for action in NO_CASH_FANGIO {
         act(&mut session, action);
     }
     let handoff = session.observe();
@@ -129,6 +114,23 @@ fn two_casino_no_cash_shaded_handoff(path: &Path) -> Session {
     assert_eq!(handoff.resources[Directorio.index()], 4);
     session
 }
+
+pub(super) const NO_CASH_FANGIO: &[&str] = &[
+    "event:shaded",
+    SPLIT,
+    "syndicate:construct-profit",
+    "profit",
+    "profit:side:close",
+    "profit:close:la-habana:casino:1",
+    "profit:commit",
+    "construct:las-villas:place",
+    "end-construct",
+    "advance-card",
+    "event:shaded",
+    "fangio:shaded:open:la-habana",
+    "fangio:shaded:open:las-villas",
+    "fangio:shaded:commit",
+];
 
 fn expected_card_22_rally_eligibility() -> [CardEndEligibility; 4] {
     [

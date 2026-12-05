@@ -318,6 +318,9 @@ impl Moment {
             return Action::Pass;
         }
         match faction {
+            f if self.paid_rally.is_some() && f == crate::game::paid_rally::faction(self.card) => {
+                Action::PaidRally
+            }
             Faction::M26 if self.manifesto.is_some() => Action::Manifesto,
             Faction::M26 if self.the_twelve.is_some() => Action::EventShaded,
             Faction::M26 => match self.action {
@@ -325,7 +328,6 @@ impl Moment {
                 ActionChoice::Pass => Action::Pass,
                 ActionChoice::Terror => Action::Terror,
             },
-            Faction::Directorio if self.paid_rally.is_some() => Action::PaidRally,
             Faction::Directorio => match &self.event {
                 None => Action::Undecided,
                 Some(
@@ -848,10 +850,10 @@ fn lost(was: &Space, is: &Space) -> Vec<Group> {
         .collect()
 }
 
-/// What the free Rally of the Event's unshaded text or Directorio's paid Rally did.
+/// What the free Rally of the Event's unshaded text or the ordinary paid Rally did.
 fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
     if let Some(rally) = &after.paid_rally {
-        let faction = Faction::Directorio;
+        let faction = crate::game::paid_rally::faction(after.card);
         let done = before
             .paid_rally
             .as_ref()
