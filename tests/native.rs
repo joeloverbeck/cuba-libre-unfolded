@@ -737,7 +737,9 @@ fn seat_failure(request: &Value, stdout: &[u8]) -> String {
         Err(error) => return format!("seat reply could not be decoded: {error}"),
     };
     let error = reply["error"].as_str().unwrap_or("seat reply has no error");
-    let target = request["choice"].as_str().or(request["component"].as_str());
+    let target = ["choice", "component", "focused"]
+        .into_iter()
+        .find_map(|field| request[field].as_str());
     let revision_bound_name = target
         .and_then(|name| name.strip_prefix("option:"))
         .zip(reply["revision"].as_u64())
@@ -757,7 +759,7 @@ fn seat_failure(request: &Value, stdout: &[u8]) -> String {
 }
 
 #[test]
-fn seat_failure_shows_revision_bound_choice_for_component_requests() {
+fn seat_failure_shows_the_targeted_choice() {
     let reply = json!({
         "revision": 40,
         "error": "target not shown",
@@ -767,8 +769,11 @@ fn seat_failure_shows_revision_bound_choice_for_component_requests() {
             {"name": "40:finish", "choice": true}
         ]}
     });
-    for component in ["option:back-to-choice", "40:back-to-choice"] {
-        let request = json!({"op": "activate", "component": component});
+    for request in [
+        json!({"op": "activate", "component": "option:back-to-choice"}),
+        json!({"op": "activate", "component": "40:back-to-choice"}),
+        json!({"op": "key", "key": "Enter", "focused": "40:back-to-choice"}),
+    ] {
         let diagnostic = seat_failure(&request, &serde_json::to_vec(&reply).unwrap());
         let (error, controls) = diagnostic.split_once("\nmatching controls: ").unwrap();
         assert_eq!(error, "target not shown");

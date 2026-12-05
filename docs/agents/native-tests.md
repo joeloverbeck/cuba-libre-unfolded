@@ -69,8 +69,11 @@ For the first probe of a new seat regression, run that selector alone. Reuse
 the request patterns in [`commit_advance`](../../tests/native/card_advance.rs)
 for a revision-bound Advance and [`map_keys::press`](../../tests/native/map_keys.rs)
 for Enter or Space with the expected focused identity. In the settled reply,
-find the control in `table.controls`. When its `choice` is `true`, pass its
-name to `Native::choose`. For a named component, use `Native::activate`.
+find the control in `table.controls`. When its `choice` is `true`, pass the
+action without its revision prefix to `Native::choose`. For example,
+`40:back-to-choice` means `Native::choose("back-to-choice")`. Use the full
+name in a direct seat request's `choice` field. For a named component, pass
+its name to `Native::activate`.
 
 When extending a playable endpoint, read the first settled reply from the
 played position before freezing the first candidate for broader checks. Use
