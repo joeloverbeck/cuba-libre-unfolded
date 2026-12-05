@@ -28,7 +28,7 @@ fi
 echo "conflict markers: none"
 # The play regressions run the README example with an isolated home through
 # the same Cargo test invocation below.
-# docs/agents/native-tests.md catalogues every native regression, one bullet per test (#91). A
+# docs/agents/native-catalogue.md catalogues every native regression, one bullet per test (#91). A
 # native regression is a `fn native_*` with an `#[ignore` attribute among the attribute,
 # `//` comment and blank lines above it; a helper of that name is not one (#369's
 # `cuba-tools` entry point tripped the earlier name-only match). This relies on each
@@ -36,7 +36,7 @@ echo "conflict markers: none"
 # single-line `#[ignore…]`. grep exits 1 on no match, which
 # pipefail would turn into a silent failure here; an empty side fails below with its own
 # message instead.
-documented=$({ grep -oE '^- `native_[a-z0-9_]+`' docs/agents/native-tests.md || [[ $? == 1 ]]; } | sed 's/^- `//; s/`$//' | sort)
+documented=$({ grep -oE '^- `native_[a-z0-9_]+`' docs/agents/native-catalogue.md || [[ $? == 1 ]]; } | sed 's/^- `//; s/`$//' | sort)
 defined=$(find src tests -name '*.rs' -exec awk '
   FNR == 1 { ignored = 0 }
   /^[[:space:]]*#\[ignore/ { ignored = 1; next }
@@ -44,11 +44,11 @@ defined=$(find src tests -name '*.rs' -exec awk '
   match($0, /fn native_[a-z0-9_]+/) { if (ignored) print substr($0, RSTART + 3, RLENGTH - 3) }
   { ignored = 0 }' {} + | sort -u)
 if [[ -z $documented || -z $defined ]]; then
-  echo "native catalogue: found no native tests in docs/agents/native-tests.md or in src/ and tests/" >&2
+  echo "native catalogue: found no native tests in docs/agents/native-catalogue.md or in src/ and tests/" >&2
   exit 1
 fi
 if [[ $documented != "$defined" ]]; then
-  echo "native catalogue: docs/agents/native-tests.md differs from the native tests (< documented, > defined):" >&2
+  echo "native catalogue: docs/agents/native-catalogue.md differs from the native tests (< documented, > defined):" >&2
   diff <(echo "$documented") <(echo "$defined") >&2 || true
   exit 1
 fi
@@ -206,7 +206,7 @@ began=$SECONDS
 # Exercise focused native discovery in CI with the real libtest binaries.
 # Listing needs neither the private card faces nor a renderer.
 default_catalogue=$(awk -F '`' '/^- `native_[a-z0-9_]+`/ && !/ \(requires `occupancy-review`\)/ {print $2}' \
-  docs/agents/native-tests.md | sort)
+  docs/agents/native-catalogue.md | sort)
 registered=$(scripts/native --list | sed -n 's/: test$//p' | sed 's/.*:://' | sort)
 if [[ $default_catalogue != "$registered" ]]; then
   echo 'default native catalogue differs from registered selectors (< catalogue, > harnesses):' >&2
