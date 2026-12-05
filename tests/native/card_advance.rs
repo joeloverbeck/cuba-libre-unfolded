@@ -991,6 +991,7 @@ fn assert_missing_or_changed_face_is_recoverable(
         "card-20.png",
         "card-21.png",
         "card-22.png",
+        "card-23.png",
         "cuba-libre-card-back.png",
     ] {
         if name != face {
@@ -1107,7 +1108,7 @@ fn native_raul_advance_and_pass_with_held_factions() {
     app.decide(&directorio, "advance-card", "refused");
     assert_eq!(app.save_bytes(), bytes);
     let revision = before["revision"].as_u64().unwrap();
-    commit_advance(&mut app, revision);
+    app.activate("advance-card", revision);
     let landed = app.settle();
     card_piles::assert_piles(&landed, 23, 29, 22, 23);
     let opened = landed["observation"].clone();
@@ -1123,6 +1124,7 @@ fn native_raul_advance_and_pass_with_held_factions() {
         assert_eq!(opened[field], before[field], "{field}");
     }
     app.capture("raul-open-with-radio-rebelde-preview");
+    card_piles::assert_piles_drawn(&app, "raul-open-with-radio-rebelde-preview", &landed);
     app.quit();
 
     app.launch_size("3840x2160");
@@ -1130,6 +1132,13 @@ fn native_raul_advance_and_pass_with_held_factions() {
     let syndicate = app.seat_agent("F4", "syndicate");
     app.decide(&syndicate, "pass", "refused");
     let opened_at = opened["revision"].as_u64().unwrap();
+    for (action, text) in [("event:unshaded", "unshaded"), ("event:shaded", "shaded")] {
+        app.activate(&format!("option:{action}"), opened_at);
+        assert_eq!(
+            choice_part(&app.table(), "briefing-title")["text"],
+            format!("Event · {text}")
+        );
+    }
     app.activate("option:pass", opened_at);
     app.capture("raul-26july-pass-preview");
     app.activate("choice-commit", opened_at);
@@ -1155,7 +1164,9 @@ fn native_raul_advance_and_pass_with_held_factions() {
             .unwrap()
             .contains("1st Eligible")
     );
+    let passed_bytes = app.save_bytes();
     app.decide(&syndicate, "event:shaded", "refused");
+    assert_eq!(app.save_bytes(), passed_bytes);
     app.capture("raul-syndicate-first-eligible");
     app.quit();
 }
@@ -1710,6 +1721,7 @@ fn assert_missing_or_changed_back_refuses(app: &Native, saved: &[u8], prior: &[u
         "card-20.png",
         "card-21.png",
         "card-22.png",
+        "card-23.png",
     ] {
         fs::copy(app.cards.join(name), wrong_cards.path().join(name)).unwrap();
     }
