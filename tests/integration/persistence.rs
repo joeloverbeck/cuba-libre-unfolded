@@ -1889,6 +1889,97 @@ fn card_18_finishes_reach_the_manifesto_endpoint_with_their_actual_consequences(
         );
         assert_eq!(after.eligibility.second, Some(Faction::Directorio));
         assert_eq!(after.owner, Faction::M26);
+        // Living Rules §§2.3.3–2.3.4, 3.3.1–3.3.4 and 4.3.1–4.3.3 establish 26July's
+        // ordered 1st Eligible Operation/Special Activity pairings on card 19.
+        let rev = after.revision;
+        let listed: Vec<_> = after
+            .choices
+            .iter()
+            .map(|c| (c.id.as_str(), c.supported, c.accompanies.as_deref()))
+            .collect();
+        let expected_ids = [
+            (format!("{rev}:pass"), false, None),
+            (format!("{rev}:m26:event"), true, None),
+            (format!("{rev}:rally"), false, None),
+            (
+                format!("{rev}:rally:infiltrate"),
+                false,
+                Some(format!("{rev}:rally")),
+            ),
+            (format!("{rev}:march"), false, None),
+            (
+                format!("{rev}:march:infiltrate"),
+                false,
+                Some(format!("{rev}:march")),
+            ),
+            (format!("{rev}:attack"), false, None),
+            (
+                format!("{rev}:attack:ambush"),
+                false,
+                Some(format!("{rev}:attack")),
+            ),
+            (format!("{rev}:terror"), false, None),
+            (
+                format!("{rev}:terror:kidnap"),
+                false,
+                Some(format!("{rev}:terror")),
+            ),
+        ];
+        let expected: Vec<_> = expected_ids
+            .iter()
+            .map(|(id, supported, accompanies)| (id.as_str(), *supported, accompanies.as_deref()))
+            .collect();
+        assert_eq!(listed, expected, "{name}");
+        assert!(
+            after.choices.iter().all(|c| c.owner == Faction::M26),
+            "{name}"
+        );
+        assert!(
+            after.choices.iter().all(|c| c.remedies.is_empty()),
+            "card 19 must not carry card 17 remedies ({name})"
+        );
+        assert!(
+            after.choices.iter().all(|c| {
+                !c.label.contains("not in this task") && !c.label.contains("offered once chosen")
+            }),
+            "card 19 labels must not leak card 17 suffixes ({name})"
+        );
+        let choice = |action: &str| after.choices.iter().find(|c| c.action() == action).unwrap();
+        assert!(choice("pass").label.contains("+1 Resource"), "{name}");
+        assert!(
+            choice("pass")
+                .explanation
+                .contains("outside this continuation"),
+            "{name}"
+        );
+        assert_eq!(choice("m26:event").label, "Event", "{name}");
+        assert_eq!(choice("terror").label, "Terror · Operation", "{name}");
+        assert_eq!(
+            choice("terror:kidnap").label,
+            "Kidnap · with Terror",
+            "{name}"
+        );
+        assert!(
+            choice("terror")
+                .explanation
+                .contains("outside this continuation"),
+            "{name}"
+        );
+        assert!(
+            choice("terror:kidnap")
+                .explanation
+                .contains("outside this continuation"),
+            "{name}"
+        );
+        for action in ["pass", "terror", "terror:kidnap"] {
+            assert!(
+                session
+                    .submit(Faction::M26, rev, &format!("{rev}:{action}"))
+                    .is_err(),
+                "{name} accepted unsupported {action}"
+            );
+            assert_eq!(session.observe(), after, "{name} mutated on {action}");
+        }
         assert_eq!(after.eligible, before.eligible);
         assert_eq!(
             (
@@ -3983,6 +4074,112 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         assert_eq!(opening.eligibility.first, M26);
         assert_eq!(opening.eligibility.second, Some(Syndicate));
         assert_eq!(opening.owner, M26);
+        // Living Rules §§2.3.3–2.3.4, 3.3.1–3.3.4 and 4.3.1–4.3.3 establish 26July's
+        // ordered 1st Eligible Operation/Special Activity pairings on card 20.
+        let rev = opening.revision;
+        let listed: Vec<_> = opening
+            .choices
+            .iter()
+            .map(|c| (c.id.as_str(), c.supported, c.accompanies.as_deref()))
+            .collect();
+        let expected_ids = [
+            (format!("{rev}:pass"), false, None),
+            (format!("{rev}:event:unshaded"), false, None),
+            (format!("{rev}:event:shaded"), true, None),
+            (format!("{rev}:rally"), false, None),
+            (
+                format!("{rev}:rally:infiltrate"),
+                false,
+                Some(format!("{rev}:rally")),
+            ),
+            (format!("{rev}:march"), false, None),
+            (
+                format!("{rev}:march:infiltrate"),
+                false,
+                Some(format!("{rev}:march")),
+            ),
+            (format!("{rev}:attack"), false, None),
+            (
+                format!("{rev}:attack:ambush"),
+                false,
+                Some(format!("{rev}:attack")),
+            ),
+            (format!("{rev}:terror"), false, None),
+            (
+                format!("{rev}:terror:kidnap"),
+                false,
+                Some(format!("{rev}:terror")),
+            ),
+        ];
+        let expected: Vec<_> = expected_ids
+            .iter()
+            .map(|(id, supported, accompanies)| (id.as_str(), *supported, accompanies.as_deref()))
+            .collect();
+        assert_eq!(listed, expected);
+        assert!(opening.choices.iter().all(|c| c.owner == M26));
+        assert!(
+            opening.choices.iter().all(|c| c.remedies.is_empty()),
+            "card 20 must not carry card 17 remedies"
+        );
+        let choice = |action: &str| {
+            opening
+                .choices
+                .iter()
+                .find(|c| c.action() == action)
+                .unwrap()
+        };
+        let shaded = choice("event:shaded");
+        if paid {
+            assert!(
+                shaded
+                    .explanation
+                    .contains("Havana and Camagüey Province are tied for the most Guerrillas, 4 each, so the Event removes 2."),
+                "{}",
+                shaded.explanation
+            );
+        } else {
+            assert!(
+                shaded
+                    .explanation
+                    .contains("Havana has the most Guerrillas, 4, so the Event removes 2."),
+                "{}",
+                shaded.explanation
+            );
+        }
+        assert!(
+            choice("rally:infiltrate")
+                .explanation
+                .contains("Rally can place or turn a Guerrilla Underground")
+        );
+        assert!(
+            choice("march:infiltrate")
+                .explanation
+                .contains("Unavailable here.")
+        );
+        assert!(
+            choice("attack:ambush")
+                .explanation
+                .contains("Unavailable here.")
+        );
+        assert!(
+            choice("terror")
+                .explanation
+                .contains("No Terror space qualifies.")
+        );
+        assert!(
+            choice("terror:kidnap")
+                .explanation
+                .contains("Unavailable here.")
+        );
+        for action in ["pass", "terror", "terror:kidnap"] {
+            assert!(
+                session
+                    .submit(M26, rev, &format!("{rev}:{action}"))
+                    .is_err(),
+                "card 20 accepted unsupported {action}"
+            );
+            assert_eq!(session.observe(), opening);
+        }
         assert_eq!(opening.action, ActionChoice::Open);
         assert_eq!(opening.executing, None);
         assert_eq!(opening.spaces, finished.spaces);
@@ -4070,6 +4267,7 @@ fn the_twelve_distinguishes_an_oriente_terror_space_from_ambush_and_kidnap() {
             .unwrap()
             .explanation
     };
+    assert!(!explanation("march:infiltrate").contains("Unavailable here."));
     assert!(!explanation("terror").contains("No Terror space qualifies"));
     assert!(
         explanation("attack:ambush")

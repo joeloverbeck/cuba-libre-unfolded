@@ -3313,6 +3313,78 @@ impl Game {
             rule_notes: vec![],
         }
     }
+}
+
+/// 26July's eight 1st Eligible Operation and Special Activity rows (R 3.3.1–3.3.4,
+/// 4.3.1–4.3.3).
+#[derive(Clone, Copy)]
+enum M26FirstAction {
+    Rally,
+    RallyInfiltrate,
+    March,
+    MarchInfiltrate,
+    Attack,
+    AttackAmbush,
+    Terror,
+    TerrorKidnap,
+}
+
+/// Card-specific presentation and availability for one of 26July's eight shared rows.
+struct M26FirstRow {
+    label: String,
+    supported: bool,
+    explanation: String,
+    remedies: Vec<String>,
+}
+
+/// Single production definition of 26July's eight 1st Eligible Operation and Special
+/// Activity rows: order, action ID, base label and accompanying Operation (R 4.3.1–4.3.3).
+const M26_FIRST_ACTIONS: [(M26FirstAction, &str, &str, Option<&str>); 8] = [
+    (M26FirstAction::Rally, "rally", "Rally", None),
+    (
+        M26FirstAction::RallyInfiltrate,
+        "rally:infiltrate",
+        "Infiltrate · with Rally",
+        Some("rally"),
+    ),
+    (M26FirstAction::March, "march", "March", None),
+    (
+        M26FirstAction::MarchInfiltrate,
+        "march:infiltrate",
+        "Infiltrate · with March",
+        Some("march"),
+    ),
+    (M26FirstAction::Attack, "attack", "Attack", None),
+    (
+        M26FirstAction::AttackAmbush,
+        "attack:ambush",
+        "Ambush · with Attack",
+        Some("attack"),
+    ),
+    (M26FirstAction::Terror, "terror", "Terror · Operation", None),
+    (
+        M26FirstAction::TerrorKidnap,
+        "terror:kidnap",
+        "Kidnap · with Terror",
+        Some("terror"),
+    ),
+];
+
+impl Game {
+    /// 26July's eight 1st Eligible Operation and Special Activity rows in Living Rules
+    /// order, with revision-bound `accompanies` links (R 3.3.1–3.3.4, 4.3.1–4.3.3).
+    fn m26_first_operations_and_activities(
+        &self,
+        mut row: impl FnMut(M26FirstAction, &'static str) -> M26FirstRow,
+    ) -> [Choice; 8] {
+        M26_FIRST_ACTIONS.map(|(action, id, base_label, accompanies)| {
+            let entry = row(action, base_label);
+            let mut choice = self.offer(id, entry.label, entry.supported, entry.explanation);
+            choice.accompanies = accompanies.map(|op| format!("{}:{op}", self.revision));
+            choice.remedies = entry.remedies;
+            choice
+        })
+    }
     /// 26July's complete option set as 1st Eligible on card 17 (R 2.3.4): Pass, the
     /// Event's two texts and its four Operations, each Special Activity under the
     /// Operations it may accompany (R 4.3.1–4.3.3).
@@ -3320,94 +3392,124 @@ impl Game {
         const ABSENT: &str =
             "Listed so the option set is complete; not in this task, so it cannot be chosen here.";
         let resources = self.resources[Faction::M26.index()];
-        let absent = |id: &str, label: &str, rule: &str| {
-            self.offer(
-                id,
-                format!("{label} · not in this task"),
-                false,
-                format!("{rule} {ABSENT}"),
-            )
+        let absent_row = |label: &str, rule: &str| M26FirstRow {
+            label: format!("{label} · not in this task"),
+            supported: false,
+            explanation: format!("{rule} {ABSENT}"),
+            remedies: vec![],
         };
-        let under = |mut choice: Choice, operation: &str| {
-            choice.accompanies = Some(format!("{}:{operation}", self.revision));
-            choice
-        };
-        vec![
+        let mut choices = vec![
             self.offer(
                 "pass",
-                format!("Pass · +1 Resource ({resources} → {})", resources.saturating_add(1).min(RESOURCE_CAP)),
+                format!(
+                    "Pass · +1 Resource ({resources} → {})",
+                    resources.saturating_add(1).min(RESOURCE_CAP)
+                ),
                 true,
                 "R 2.3.3: 26July gains 1 Resource and stays Eligible; Directorio becomes 1st Eligible. The task ends without executing Directorio.",
             ),
-            absent(
+            self.offer(
                 "event:unshaded",
-                "Event (unshaded)",
-                &format!("26July's opening decision (R 2.3.4, 5.2). Card 17, Vet trains guerrillas: {CARD_17_UNSHADED}"),
-            ),
-            absent(
-                "event:shaded",
-                "Event (shaded)",
-                &format!("26July's opening decision (R 2.3.4, 5.2). Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED}"),
-            ),
-            absent("rally", "Rally", "R 3.3.1: Rally places or flips 26July Guerrillas or a Base."),
-            under(
-                absent("rally:infiltrate", "Infiltrate · with Rally", "R 4.3.1: Infiltrate accompanies Rally or March."),
-                "rally",
-            ),
-            absent("march", "March", "R 3.3.2: March moves 26July Guerrillas."),
-            under(
-                absent("march:infiltrate", "Infiltrate · with March", "R 4.3.1: Infiltrate accompanies Rally or March."),
-                "march",
-            ),
-            absent("attack", "Attack", "R 3.3.3: Attack rolls to remove enemy pieces."),
-            under(
-                absent("attack:ambush", "Ambush · with Attack", "R 4.3.2: Ambush accompanies Attack."),
-                "attack",
+                "Event (unshaded) · not in this task",
+                false,
+                format!(
+                    "26July's opening decision (R 2.3.4, 5.2). Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} {ABSENT}"
+                ),
             ),
             self.offer(
-                "terror",
-                "Terror · Operation",
-                true,
-                format!("R 3.3.4: in each selected space pay 1 Resource, {TERROR_EFFECTS}. While 26July executes Terror, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy)."),
+                "event:shaded",
+                "Event (shaded) · not in this task",
+                false,
+                format!(
+                    "26July's opening decision (R 2.3.4, 5.2). Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} {ABSENT}"
+                ),
             ),
-            under(
-                {
-                    let mut kidnap = self.offer(
-                        "terror:kidnap",
-                        "Kidnap · with Terror · offered once chosen",
-                        false,
-                        "R 4.1, 4.3.3: Kidnap accompanies Terror in a space selected for that Terror, here Santiago. Choose Terror; Kidnap is then offered.",
-                    );
-                    kidnap.remedies.push("Choose Terror".to_owned());
-                    kidnap
+        ];
+        choices.extend(self.m26_first_operations_and_activities(|action, label| {
+            match action {
+                M26FirstAction::Rally => absent_row(
+                    label,
+                    "R 3.3.1: Rally places or flips 26July Guerrillas or a Base.",
+                ),
+                M26FirstAction::RallyInfiltrate => {
+                    absent_row(label, "R 4.3.1: Infiltrate accompanies Rally or March.")
+                }
+                M26FirstAction::March => {
+                    absent_row(label, "R 3.3.2: March moves 26July Guerrillas.")
+                }
+                M26FirstAction::MarchInfiltrate => {
+                    absent_row(label, "R 4.3.1: Infiltrate accompanies Rally or March.")
+                }
+                M26FirstAction::Attack => {
+                    absent_row(label, "R 3.3.3: Attack rolls to remove enemy pieces.")
+                }
+                M26FirstAction::AttackAmbush => {
+                    absent_row(label, "R 4.3.2: Ambush accompanies Attack.")
+                }
+                M26FirstAction::Terror => M26FirstRow {
+                    label: label.to_owned(),
+                    supported: true,
+                    explanation: format!(
+                        "R 3.3.4: in each selected space pay 1 Resource, {TERROR_EFFECTS}. While 26July executes Terror, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy)."
+                    ),
+                    remedies: vec![],
                 },
-                "terror",
-            ),
-        ]
+                M26FirstAction::TerrorKidnap => M26FirstRow {
+                    label: format!("{label} · offered once chosen"),
+                    supported: false,
+                    explanation: "R 4.1, 4.3.3: Kidnap accompanies Terror in a space selected for that Terror, here Santiago. Choose Terror; Kidnap is then offered.".to_owned(),
+                    remedies: vec!["Choose Terror".to_owned()],
+                },
+            }
+        }));
+        choices
     }
     /// The 1st Eligible menu on Sierra Maestra Manifesto (R 2.3.4).
     fn manifesto_choices(&self) -> Vec<Choice> {
-        let mut options = self.opening_choices();
-        options.retain(|choice| choice.event_text().is_none());
-        for choice in &mut options {
-            choice.supported = false;
-            choice.remedies.clear();
-            choice.label = choice
-                .label
-                .trim_end_matches(" · not in this task")
-                .trim_end_matches(" · offered once chosen")
-                .to_owned();
-            if choice.action() == "pass" {
-                choice.explanation = "R 2.3.3: 26July would gain 1 Resource and remain Eligible. Pass is outside this continuation.".into();
-            } else if choice.action() == "terror" || choice.action() == "terror:kidnap" {
-                choice.explanation = "R 3.3.4, 4.3.3: Terror and its accompanying Special Activity Kidnap are outside this continuation.".into();
-            }
-        }
-        options.insert(
-            1,
+        const ABSENT: &str =
+            "Listed so the option set is complete; not in this task, so it cannot be chosen here.";
+        let resources = self.resources[Faction::M26.index()];
+        let mut choices = vec![
+            self.offer(
+                "pass",
+                format!(
+                    "Pass · +1 Resource ({resources} → {})",
+                    resources.saturating_add(1).min(RESOURCE_CAP)
+                ),
+                false,
+                "R 2.3.3: 26July would gain 1 Resource and remain Eligible. Pass is outside this continuation.",
+            ),
             self.offer(MANIFESTO_EVENT, "Event", true, cards::MANIFESTO),
-        );
-        options
+        ];
+        choices.extend(self.m26_first_operations_and_activities(|action, label| {
+            let explanation = match action {
+                M26FirstAction::Rally => {
+                    format!("R 3.3.1: Rally places or flips 26July Guerrillas or a Base. {ABSENT}")
+                }
+                M26FirstAction::RallyInfiltrate | M26FirstAction::MarchInfiltrate => {
+                    format!("R 4.3.1: Infiltrate accompanies Rally or March. {ABSENT}")
+                }
+                M26FirstAction::March => {
+                    format!("R 3.3.2: March moves 26July Guerrillas. {ABSENT}")
+                }
+                M26FirstAction::Attack => {
+                    format!("R 3.3.3: Attack rolls to remove enemy pieces. {ABSENT}")
+                }
+                M26FirstAction::AttackAmbush => {
+                    format!("R 4.3.2: Ambush accompanies Attack. {ABSENT}")
+                }
+                M26FirstAction::Terror | M26FirstAction::TerrorKidnap => {
+                    "R 3.3.4, 4.3.3: Terror and its accompanying Special Activity Kidnap are outside this continuation.".to_owned()
+                }
+            };
+            M26FirstRow {
+                label: label.to_owned(),
+                supported: false,
+                explanation,
+                remedies: vec![],
+            }
+        }));
+        choices
     }
 
     fn directorio_choices(&self) -> Vec<Choice> {
@@ -3477,36 +3579,82 @@ impl Game {
                     && count(Faction::M26, Kind::Guerrilla)
                         > count(Faction::Government, Kind::Police)
             });
-        [
-            ("pass", "Pass", "R 2.3.3: 26July gains 1 Resource, up to the limit, and stays Eligible.", None),
-            ("event:unshaded", "Event · unshaded", THE_TWELVE_UNSHADED, None),
-            ("event:shaded", "Event · shaded", THE_TWELVE_SHADED, None),
-            ("rally", "Rally", "R 3.3.1: pay 1 Resource per Neutral or Opposition City or Province to place 26July forces or turn its Guerrillas Underground where it has a Base.", None),
-            ("rally:infiltrate", "Infiltrate · with Rally", "R 4.1, 4.3.1: Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla. Rally can place or turn a Guerrilla Underground before Infiltrate.", Some("rally")),
-            ("march", "March", "R 3.3.2: move 26July Guerrillas to adjacent spaces. Pay 1 Resource per destination City or Province, or 0 for an Economic Center.", None),
-            ("march:infiltrate", "Infiltrate · with March", "R 4.3.1: Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla.", Some("march")),
-            ("attack", "Attack", "R 3.3.3: pay 1 Resource per space with a 26July Guerrilla and an enemy piece to roll for removals.", None),
-            ("attack:ambush", "Ambush · with Attack", "R 4.3.2: Ambush needs an Underground 26July Guerrilla in an Attack space before the Attack there resolves.", Some("attack")),
-            ("terror", "Terror · Operation", "R 3.3.4: select spaces with an Underground 26July Guerrilla. Terror shifts a City or Province toward Active Opposition or Sabotages an Economic Center.", None),
-            ("terror:kidnap", "Kidnap · with Terror", "R 4.3.3: select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.", Some("terror")),
-        ]
-        .into_iter()
-        .map(|(id, label, explanation, operation)| {
-            let status = match id {
-                "march:infiltrate" if !has_underground => "Unavailable here. March cannot turn Active Guerrillas Underground, and none are Underground. ",
-                "attack:ambush" if !ambush_space => "Unavailable here. No Attack space has an Underground 26July Guerrilla. ",
-                "terror:kidnap" if !kidnap_space => "Unavailable here. No Terror space meets all Kidnap conditions. ",
-                "terror" if !has_underground => "No Terror space qualifies. Operation Only can finish with zero spaces under the local Terror policy. ",
-                _ => "",
+        let mut choices = vec![
+            self.offer(
+                "pass",
+                "Pass",
+                false,
+                format!(
+                    "R 2.3.3: 26July gains 1 Resource, up to the limit, and stays Eligible. {INSPECT}"
+                ),
+            ),
+            self.offer(
+                "event:unshaded",
+                "Event · unshaded",
+                false,
+                format!("{THE_TWELVE_UNSHADED} {INSPECT}"),
+            ),
+            self.the_twelve_selection(THE_TWELVE_SHADED),
+        ];
+        choices.extend(self.m26_first_operations_and_activities(|action, label| {
+            let (rule, status) = match action {
+                M26FirstAction::Rally => (
+                    "R 3.3.1: pay 1 Resource per Neutral or Opposition City or Province to place 26July forces or turn its Guerrillas Underground where it has a Base.",
+                    "",
+                ),
+                M26FirstAction::RallyInfiltrate => (
+                    "R 4.1, 4.3.1: Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla. Rally can place or turn a Guerrilla Underground before Infiltrate.",
+                    "",
+                ),
+                M26FirstAction::March => (
+                    "R 3.3.2: move 26July Guerrillas to adjacent spaces. Pay 1 Resource per destination City or Province, or 0 for an Economic Center.",
+                    "",
+                ),
+                M26FirstAction::MarchInfiltrate => (
+                    "R 4.3.1: Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla.",
+                    if has_underground {
+                        ""
+                    } else {
+                        "Unavailable here. March cannot turn Active Guerrillas Underground, and none are Underground. "
+                    },
+                ),
+                M26FirstAction::Attack => (
+                    "R 3.3.3: pay 1 Resource per space with a 26July Guerrilla and an enemy piece to roll for removals.",
+                    "",
+                ),
+                M26FirstAction::AttackAmbush => (
+                    "R 4.3.2: Ambush needs an Underground 26July Guerrilla in an Attack space before the Attack there resolves.",
+                    if ambush_space {
+                        ""
+                    } else {
+                        "Unavailable here. No Attack space has an Underground 26July Guerrilla. "
+                    },
+                ),
+                M26FirstAction::Terror => (
+                    "R 3.3.4: select spaces with an Underground 26July Guerrilla. Terror shifts a City or Province toward Active Opposition or Sabotages an Economic Center.",
+                    if has_underground {
+                        ""
+                    } else {
+                        "No Terror space qualifies. Operation Only can finish with zero spaces under the local Terror policy. "
+                    },
+                ),
+                M26FirstAction::TerrorKidnap => (
+                    "R 4.3.3: select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.",
+                    if kidnap_space {
+                        ""
+                    } else {
+                        "Unavailable here. No Terror space meets all Kidnap conditions. "
+                    },
+                ),
             };
-            if id == "event:shaded" {
-                return self.the_twelve_selection(explanation);
+            M26FirstRow {
+                label: label.to_owned(),
+                supported: false,
+                explanation: format!("{rule} {status}{INSPECT}"),
+                remedies: vec![],
             }
-            let mut choice = self.offer(id, label, false, format!("{explanation} {status}{INSPECT}"));
-            choice.accompanies = operation.map(|operation| format!("{}:{operation}", self.revision));
-            choice
-        })
-        .collect()
+        }));
+        choices
     }
 
     fn advance_choice(&self) -> Choice {
