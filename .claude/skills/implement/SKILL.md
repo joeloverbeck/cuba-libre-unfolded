@@ -28,7 +28,7 @@ Before exact review of a workflow change, follow the [workflow walkthrough](../.
 
 Run typechecking and single test files regularly. As soon as a shared signature changes, typecheck all targets that use it with the affected features enabled. For a signature used by the tabletop, run `scripts/heavy cargo check --locked --all-targets --features tabletop`.
 
-Run the [affected integration selectors before Vulkan](../../../docs/agents/native-tests.md#before-vulkan). For an early native driver probe, use the single-selector procedure in [Evidence for exact review](../../../docs/agents/native-tests.md#evidence-for-exact-review).
+Run the [affected integration selectors before Vulkan](../../../docs/agents/native-tests.md#before-vulkan). Use the [single-selector procedure for the first native probe](../../../docs/agents/native-tests.md#evidence-for-exact-review). For a playable extension, use the probe to ground the existing route inventory before committing the first candidate for broader checks.
 
 For a native rules ticket with unchanged launcher, harness and assets, commit the local candidate after the affected integration selectors pass and before gathering native evidence. For other native tickets, the usual order is to commit after the focused development probes pass. Keep dirty runs available for diagnosis.
 

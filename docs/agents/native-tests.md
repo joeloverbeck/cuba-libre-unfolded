@@ -50,12 +50,13 @@ A complete warm two-worker run above 20 minutes on the owner's RTX 2080 Ti trigg
 
 ## Before Vulkan
 
-Run affected integration selectors when changing a report article, choice family, or faction-view field. Use `scripts/heavy cargo test --locked --test integration <selector>` with one selector per command. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
+Run affected integration selectors when changing a report article, choice family, seat brief, or faction-view field. Use `scripts/heavy cargo test --locked --test integration <selector>` with one selector per command. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
 
 | Change | Selectors |
 |---|---|
 | Report articles, summaries, or committed facts | `reports::` |
 | Choice families or seat briefs | `seat_reference::`, `seat_briefs::` |
+| Static seat brief text | `faction_seats::no_brief_depends_on_what_is_hidden` |
 | Faction-view projection or choice ownership | `faction_seats::` |
 
 When changing how a report receives committed facts, cover the whole action, a continuation starting after a relevant request or reply, and a cancelled attempt when the rules allow one. For a behavior-preserving change, run those assertions against the starting revision before changing the handoff.
@@ -67,8 +68,20 @@ When a briefing infers several choices from board state, play a qualifying posit
 For the first probe of a new seat regression, run that selector alone. Reuse
 the request patterns in [`commit_advance`](../../tests/native/card_advance.rs)
 for a revision-bound Advance and [`map_keys::press`](../../tests/native/map_keys.rs)
-for Enter or Space with the expected focused identity. Use `Native::activate`
-for a named component and `Native::choose` for a decision.
+for Enter or Space with the expected focused identity. In the settled reply,
+find the control in `table.controls`. When its `choice` is `true`, pass its
+name to `Native::choose`. For a named component, use `Native::activate`.
+
+When extending a playable endpoint, read the first settled reply from the
+played position before freezing the first candidate for broader checks. Use
+the offered choices and their owners to update the ticket's existing route
+inventory. In the isolated probe, exercise each applicable distinct procedure,
+any change of control between players, and the last legal map choice when the
+action can still remain open after it. Record which cases need prepared
+positions. The first Raúl reply offered Base exchange and recovery alongside
+recruitment. The revised probe also exercised the requester's withdrawal after
+the giver set a transfer request aside and reached the exhausted map before
+finishing. [#453](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/453)
 
 Run every new or changed native regression alone before the broader focused selectors. Let the runner choose them: `scripts/heavy scripts/native --changed-since REV` lists them in both test binaries, the library tests under the seat module included, and runs them one at a time; `--changed-since REV --list` only prints the list.
 
