@@ -13,7 +13,7 @@ For authorized issue comments on this repository, start with `gh` through the ap
 ## Operations
 
 - Create: `gh issue create --title "..." --body-file <file>`.
-- Read: `gh issue view <number> --json number,title,body,labels,comments`.
+- Read: `gh issue view <number> --json number,title,body,labels,comments` (add `--jq` to select specific fields or comments); prefer `--json` over human-formatted `--comments` output, which adds terminal spinners and 80-column wrapping that trigger inline truncation.
 - List: `gh issue list --state open --json number,title,body,labels`.
 - Comment: `gh issue comment <number> --body-file <file>`.
 - Label: `gh issue edit <number> --add-label "..."` or `--remove-label "..."`.
