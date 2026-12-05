@@ -1118,6 +1118,12 @@ fn native_raul_advance_and_pass_with_held_factions() {
     let opened = landed["observation"].clone();
     assert_eq!(opened["revision"], revision + 1);
     assert_eq!(opened["owner"], "M26");
+    for action in ["terror", "terror:kidnap"] {
+        assert_eq!(
+            choice_part(&landed, &format!("pill:{action}-label"))["text"],
+            "INSPECT"
+        );
+    }
     for field in [
         "spaces",
         "available",

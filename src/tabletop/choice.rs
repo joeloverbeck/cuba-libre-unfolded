@@ -2188,6 +2188,9 @@ pub(super) fn panel(
                 "INSPECT"
             };
             (choice.label.as_str(), (!choice.supported).then_some(pill))
+        } else if view.current_card == 22 {
+            let label = if act == "pass" { "Pass" } else { &choice.label };
+            (label, (!choice.supported).then_some("INSPECT"))
         } else if view.current_card == 21 {
             let status = if act == crate::game::fangio_shaded::COMMIT {
                 if view
@@ -2300,7 +2303,7 @@ pub(super) fn panel(
                 5,
             );
         }
-        let wide_pill = act == "terror:kidnap" && view.current_card != 20;
+        let wide_pill = act == "terror:kidnap" && !matches!(view.current_card, 20 | 22);
         let pill_width = if wide_pill {
             fig::PILL_WIDE
         } else {
