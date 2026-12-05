@@ -2,10 +2,12 @@
 
 - `native_raul_paid_rally_without_cash_reopens_and_hands_off` (#453) starts
   from the two-Casino shaded Fangio route and Advances at 3840×2160. It checks
-  funded, unaffordable, excluded and paid space handling, pays for four Sierra
-  Maestra recruits by keyboard, compares the held 26July view, and reopens
-  mid-Rally. Finish shows the held Syndicate seat its 2nd Eligible options
-  and the Operation Only report. Direct-run evidence goes to
+  unaffordable, excluded and paid spaces, both pending-request withdrawals,
+  keyboard recruitment, and the held 26July view. After reopening, it pays for
+  Santiago's Base exchange and a single recruit in Matanzas, then inspects
+  the exhausted map. Finish records Operation Only and gives the held
+  Syndicate seat its 2nd Eligible options. It reopens that handoff and tests
+  zero-flip recovery on a copy of the pre-payment save. Direct-run evidence goes to
   `local/verification/issue-453/`.
 
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.

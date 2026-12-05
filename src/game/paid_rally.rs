@@ -28,7 +28,7 @@ pub(crate) fn faction(card: u8) -> Faction {
 }
 
 impl RallyResolution {
-    /// A paid Rally space as Directorio's DONE item (spec #353): the space, what it
+    /// A paid Rally space as the executing faction's DONE item (spec #353): the space, what it
     /// paid and what Rally did there, such as "Camagüey Province · paid 1 Resource ·
     /// placed 1 Underground Guerrilla". A procedure that moved nothing (placing none,
     /// or flipping none) is no change, so the item states only the payment and a rule
@@ -1391,6 +1391,9 @@ impl Game {
     /// Explains why an unoffered `paid-rally:exchange:` or Cash-holder Base exchange
     /// submission was refused (for `Game::submit` fallback messages).
     pub(super) fn paid_rally_exchange_refusal(&self, action: &str) -> Option<String> {
+        if faction(self.current_card) != FACTION {
+            return None;
+        }
         let rally = self.paid_rally.as_ref().filter(|r| !r.finished)?;
         if let Some((slot, slug)) = exchange_cash(action) {
             let pending = rally.pending_exchange.as_ref()?;

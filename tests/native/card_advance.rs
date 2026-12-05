@@ -1125,8 +1125,22 @@ fn native_raul_paid_rally_without_cash_reopens_and_hands_off() {
 
     choose_row(&mut app, "transfer");
     app.choose("ask:0:3");
+    app.choose("wait");
+    let withdrawn = app.choose("back-to-choice");
+    assert!(withdrawn["observation"]["paid_rally"].is_null());
+    assert_eq!(
+        withdrawn["observation"]["resources"],
+        unfunded["observation"]["resources"]
+    );
+
+    choose_row(&mut app, "rally");
+    choose_row(&mut app, "transfer");
+    app.choose("ask:0:3");
     let funded = app.choose("authorize:3");
     assert_eq!(funded["observation"]["resources"][1], 3);
+
+    let mut recovery = available_forces::unlaunched("raul-rally-recovery-", "issue-453");
+    fs::write(&recovery.save, app.save_bytes()).unwrap();
 
     let player = app.seat_agent("F2", "26july");
     let (_, reply) = app.ask(&["observe", &player]);
@@ -1145,8 +1159,8 @@ fn native_raul_paid_rally_without_cash_reopens_and_hands_off() {
     }));
     app.key("F2");
 
-    let at = app.revision();
-    let opened = app.activate("space:sierra-maestra", at);
+    tab_to(&mut app, "space:sierra-maestra");
+    let opened = press(&mut app, "Enter", "space:sierra-maestra");
     assert_eq!(opened["table"]["popover"]["kind"], "paid-rally");
     tab_to(&mut app, "popover:quantity:4");
     let previewed = press(&mut app, "Enter", "popover:quantity:4");
@@ -1163,7 +1177,23 @@ fn native_raul_paid_rally_without_cash_reopens_and_hands_off() {
     tab_to(&mut app, "popover:commit");
     let paid = press(&mut app, "Enter", "popover:commit");
     assert_eq!(paid["observation"]["resources"][1], 2);
-    let pending = paid["observation"].clone();
+    choose_row(&mut app, "transfer");
+    app.choose("ask:0:1");
+    app.choose("wait");
+    let at = app.revision();
+    let withdraw = format!("{at}:paid-rally:withdraw");
+    tab_to(&mut app, &withdraw);
+    let continued = press(&mut app, "Enter", &withdraw);
+    assert!(continued["observation"]["transfer"].is_null());
+    assert_eq!(
+        continued["observation"]["resources"],
+        paid["observation"]["resources"]
+    );
+    assert_eq!(
+        continued["observation"]["paid_rally"],
+        paid["observation"]["paid_rally"]
+    );
+    let pending = continued["observation"].clone();
     hover(
         &mut app,
         "sierra-maestra",
@@ -1175,6 +1205,41 @@ fn native_raul_paid_rally_without_cash_reopens_and_hands_off() {
 
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], pending);
+    let at = app.revision();
+    app.activate("space:santiago", at);
+    let exchange = app.activate("popover:row:exchange", at);
+    let exchange_preview = &exchange["table"]["popover"]["card"]["rally"]["preview"];
+    assert_eq!(exchange_preview["resources"], json!([2, 1]));
+    assert_eq!(exchange_preview["here"], json!([2, 0]));
+    assert_eq!(exchange_preview["bases_here"], json!([0, 1]));
+    app.capture("raul-rally-santiago-exchange");
+    let exchanged = app.activate("popover:commit", at);
+    assert_eq!(exchanged["observation"]["resources"][1], 1);
+    let at = app.revision();
+    app.activate("space:matanzas", at);
+    let exhausted = app.activate("popover:commit", at);
+    assert_eq!(exhausted["observation"]["resources"][1], 0);
+    assert!(
+        exhausted["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|choice| { choice["supported"] != true || choice["site"].is_null() })
+    );
+    hover(
+        &mut app,
+        "santiago",
+        "not-involved",
+        Some("Rally paid here (R 3.1)."),
+        "raul-rally-exhausted-paid",
+    );
+    hover(
+        &mut app,
+        "la-habana",
+        "not-involved",
+        Some("Passive Support blocks Rally."),
+        "raul-rally-exhausted-excluded",
+    );
     choose_row(&mut app, "paid-rally:finish");
     let handoff = app.table();
     let after = &handoff["observation"];
@@ -1202,7 +1267,31 @@ fn native_raul_paid_rally_without_cash_reopens_and_hands_off() {
     );
     let report = view["results"].as_array().unwrap().last().unwrap();
     assert_eq!(report["recorded"], "Operation Only");
-    assert_eq!(report["spaces"], json!(["Sierra Maestra"]));
+    assert_eq!(
+        report["spaces"],
+        json!(["Sierra Maestra", "Santiago de Cuba", "Matanzas"])
+    );
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(&app.settle()["observation"], after);
+    app.quit();
+
+    // The same played position also offers recovery at the Sierra Maestra Base.
+    recovery.launch_size("3840x2160");
+    let before = recovery.settle();
+    let at = before["observation"]["revision"].as_u64().unwrap();
+    recovery.activate("space:sierra-maestra", at);
+    let recover = recovery.activate("popover:row:recover", at);
+    let pop = &recover["table"]["popover"]["card"]["rally"];
+    assert_eq!(pop["selected_action"], "paid-rally:sierra-maestra:flip:0");
+    assert_eq!(pop["preview"]["resources"], json!([3, 2]));
+    recovery.capture("raul-rally-sierra-maestra-recovery");
+    let recovered = recovery.activate("popover:commit", at);
+    assert_eq!(recovered["observation"]["resources"][1], 2);
+    assert_eq!(
+        recovered["observation"]["spaces"],
+        before["observation"]["spaces"]
+    );
 }
 
 #[test]

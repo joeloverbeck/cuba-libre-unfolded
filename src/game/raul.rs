@@ -124,6 +124,31 @@ mod tests {
                 count: 2,
             });
         }
+
+        let mut capped = game.clone();
+        let supply = capped
+            .available
+            .iter_mut()
+            .find(|group| group.faction == Faction::M26 && group.kind == Kind::Guerrilla)
+            .unwrap();
+        let moved = supply.count - 1;
+        supply.count = 1;
+        capped
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == "oriente")
+            .unwrap()
+            .pieces
+            .iter_mut()
+            .find(|group| group.faction == Faction::M26 && group.kind == Kind::Guerrilla)
+            .unwrap()
+            .count += moved;
+        capped.apply("rally").unwrap();
+        let cap = capped.observe();
+        let offered = |action| cap.choices.iter().any(|choice| choice.action() == action);
+        assert!(offered("paid-rally:sierra-maestra:place:1"));
+        assert!(!offered("paid-rally:sierra-maestra:place:2"));
+
         game.apply("rally").unwrap();
         let offered = game.observe();
         for underground in 0..=2 {

@@ -103,6 +103,26 @@ fn raul_paid_rally_reopens_and_hands_syndicate_the_limited_decision() {
         paid.revision,
         &recruit(4),
     );
+    let incorrect_mix = refuse(
+        &mut session,
+        &path,
+        Faction::M26,
+        paid.revision,
+        "paid-rally:santiago:base:2",
+    );
+    assert_eq!(incorrect_mix, "Stale or unknown choice identity.");
+    let exchange = "paid-rally:santiago:base:0";
+    act(&mut session, exchange);
+    let exchanged = session.observe();
+    assert_eq!(exchanged.resources[Faction::M26.index()], 1);
+    let repeated = refuse(
+        &mut session,
+        &path,
+        Faction::M26,
+        exchanged.revision,
+        exchange,
+    );
+    assert_eq!(repeated, "Stale or unknown choice identity.");
     act(&mut session, "paid-rally:finish");
 
     let handoff = session.observe();
@@ -434,16 +454,21 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
     }
 }
 
-fn refuse(session: &mut Session, path: &Path, faction: Faction, revision: u64, action: &str) {
+fn refuse(
+    session: &mut Session,
+    path: &Path,
+    faction: Faction,
+    revision: u64,
+    action: &str,
+) -> String {
     let before = session.observe();
     let bytes = fs::read(path).unwrap();
     let previous = fs::read(previous_path(path)).unwrap();
-    assert!(
-        session
-            .submit(faction, revision, &format!("{revision}:{action}"))
-            .is_err()
-    );
+    let refused = session
+        .submit(faction, revision, &format!("{revision}:{action}"))
+        .unwrap_err();
     assert_eq!(session.observe(), before);
     assert_eq!(fs::read(path).unwrap(), bytes);
     assert_eq!(fs::read(previous_path(path)).unwrap(), previous);
+    refused.to_string()
 }

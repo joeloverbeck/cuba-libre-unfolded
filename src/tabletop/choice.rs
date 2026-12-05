@@ -568,11 +568,13 @@ fn panel_options(view: &Observation) -> impl Iterator<Item = &Choice> {
 
 /// Once the giver's modal is set aside, the human requester can use an offered withdrawal.
 fn pending_withdrawal<'a>(view: &'a Observation, ui: &Interface) -> Option<&'a Choice> {
+    let m26_rally = view.current_card == 22 && view.executing == Some(Faction::M26);
     if !matches!(view.transfer, Some(Transfer::Authorizing { .. }))
-        || !matches!(
-            view.executing,
-            Some(Faction::Syndicate | Faction::Directorio)
-        )
+        || !(m26_rally
+            || matches!(
+                view.executing,
+                Some(Faction::Syndicate | Faction::Directorio)
+            ))
         || super::transfer::shown(view.transfer.as_ref(), view.owner, ui)
     {
         return None;
