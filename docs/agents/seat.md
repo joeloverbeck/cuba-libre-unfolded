@@ -183,7 +183,7 @@ Name these in a request's `"component"`. Families use `<…>` for the varying pa
 | `popover:row:<action>` | Space popover | The row for `<action>`. |
 | `popover:row:recruit`, `popover:quantity:<n>` | Paid Rally popover | Focuses recruitment and selects an offered quantity for the preview. These controls leave the match revision unchanged. |
 | `popover:row:exchange`, `popover:exchange:<n>`, `popover:exchange:<n>:<holders>`, `popover:exchange:rechoose` | Paid Rally popover | Previews an offered Base exchange. When several mixes are offered, `<n>` is the number of Underground Guerrillas to return; when Cash holders are present, `<holders>` distinguishes specific holder(s) from non-holders, and `popover:exchange:rechoose` reopens Cash destination selection from the pending exchange preview. |
-| `popover:row:recover` | Paid Rally popover | Previews turning all Directorio Guerrillas there Underground. |
+| `popover:row:recover` | Paid Rally popover | Previews turning all the Rallying faction's Guerrillas there Underground. |
 | `popover:commit` | Space or piece popover | Commits. In The Twelve's popover it is **Remove N Guerrillas**, enabled only when the quantities make a complete offered mix. |
 | `popover:casino-close`, `popover:casino-return` | Casino popover during Construct | Commit closing the selected quantity in place or returning it to Available. A closed group offers return. |
 | `popover:quantity:minus`, `popover:quantity:plus` | Piece popover | Steps the quantity. |
@@ -206,6 +206,7 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:manifesto:decline` | Pin `option:manifesto:decline` for the decision owner's decline and next handoff. Commit using the offered choice. |
 | `<revision>:manifesto:place:<space>:<mix>` | Open `space:<space>`, select `popover:row:manifesto:place:<space>:<mix>`, then activate `popover:commit`. Read the offered ID for the chosen faction and mix, for example `<revision>:manifesto:place:santiago:guerrilla-base`. `preview.placement_available_forces` reports each piece group and its Available count before and after the move. The preview also gives changes in `control` and `standings`. |
 | `<revision>:directorio:rally` | Pin `option:directorio:rally` and confirm Rally without a Special Activity after the Manifesto (card 19) or after either Government *Fangio* Event (card 21). |
+| `<revision>:rally` | Pin `option:rally` and confirm 26July's ordinary paid Rally on *Raúl* (card 22) when no Cash is held. Use the same paid Rally space and procedure controls. |
 | `<revision>:directorio:operation` | Inspect Directorio's options for other Operations and accompanying Special Activities on card 19. |
 | `<revision>:directorio:march`, `<revision>:directorio:attack`, `<revision>:directorio:terror`, `<revision>:directorio:subvert`, `<revision>:directorio:ambush`, `<revision>:directorio:assassinate` | Inspect Directorio's other Operations and Special Activities on card 21 as 2nd Eligible after Government executes *Fangio* (R 2.3.4, 3.3.2–3.3.4, 4.4). |
 | `<revision>:paid-rally:<space>:place:<n>` | Pay 1 Resource and use the space, placing the offered number of Directorio Guerrillas Underground. Open `space:<space>`, choose `popover:quantity:<n>` when several quantities are offered, then activate `popover:commit`. A held Directorio player submits the same revision-bound choice. |
@@ -258,7 +259,7 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:syndicate:event` | Inspect Pact of Caracas after Government Passes. |
 | `<revision>:syndicate:rally`, `<revision>:syndicate:march`, `<revision>:syndicate:terror` | Inspect Syndicate's other Operations, as 1st Eligible on card 18 or 2nd Eligible on card 20. |
 | `<revision>:syndicate:profit`, `<revision>:syndicate:muscle`, `<revision>:syndicate:bribe` | Inspect Syndicate's Special Activities and which Operations they may accompany. On card 20, `syndicate:construct-profit` takes Profit's place. |
-| `<revision>:rally`, `<revision>:march`, `<revision>:attack`, `<revision>:rally:infiltrate`, `<revision>:march:infiltrate`, `<revision>:attack:ambush`, `<revision>:terror:kidnap` | Listed so 26July's option set is complete; unsupported, with the reason in `explanation`. |
+| `<revision>:march`, `<revision>:attack`, `<revision>:rally:infiltrate`, `<revision>:march:infiltrate`, `<revision>:attack:ambush`, `<revision>:terror:kidnap` | Listed so 26July's option set is complete, with the current support status and reason in `explanation`. |
 | `<revision>:end-terror`, `<revision>:terror:<space>`, `<revision>:kidnap` | Execution steps during Terror. End Terror's `preview.on_commit` is its ON COMMIT list, one item each in the rules authority's words: the box it records, 26July's Ineligibility after the card (R 2.3.7) and, while a request is pending, its withdrawal (local policy, #58); its `notes` keep the explanations (spec #353). |
 | `<revision>:transfer` | Opens a Resource transfer during Terror, Directorio's Event choices, either Rally, Government's Assault, Syndicate's Construct, the Manifesto, The Twelve's shaded Event or either Fangio Event text. |
 | `<revision>:remove` | Opens voluntary removal during Terror, Directorio's Event choices, either Rally, Government's Assault, the Manifesto, The Twelve's shaded Event or either Fangio Event text. During Construct, it opens **Manage own pieces**. |
@@ -306,6 +307,12 @@ choice `<revision>:pass`, or pin `option:event:unshaded` and
 `option:event:shaded` to inspect Raúl's texts. After Pass,
 `eligibility.m26_box` is `Pass`, `eligibility.m26_next_card` is true and
 `next` gives Syndicate's 1st Eligible options.
+
+After 26July finishes paid Rally on card 22, `eligibility.m26_box` is
+`OperationOnly`, `next` gives Syndicate's 2nd Eligible options, and
+`eligibility.next_card` is null until Raúl settles. While Rally is pending,
+`observation.space_reasons` explains each space's eligibility and payment state
+and `observation.paid_rally` holds the procedures already paid for.
 
 ### Example: a Resource transfer
 
@@ -422,7 +429,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.eligibility` | Sequence of Play eligibility state, recorded boxes and `next_card` / `event_restriction`. |
 | `observation.event` | Card 17 Event progress while open or resolved through card 18 (omitted when null). |
 | `observation.manifesto` | Card 19 Manifesto declines and placements while open or resolved on card 19 (omitted when null). |
-| `observation.paid_rally` | Directorio paid Rally state (`resolutions`, `committed_side_effect`, `launder_pending`, `pending_exchange`, `finished`) while open, awaiting Cash destination(s) or R 2.3.6 Launder, or resolved on card 19 or card 21 (omitted when null). |
+| `observation.paid_rally` | Paid Rally state (`resolutions`, `committed_side_effect`, `launder_pending`, `pending_exchange`, `finished`). Directorio on cards 19 and 21, 26July on card 22. Omitted when null. |
 | `observation.the_twelve` | Card 20 shaded *The Twelve* tied targets, quotas and committed return (omitted when null). |
 | `observation.fangio_shaded` | Card 21 shaded *Fangio* selections, `max_effects`, `obsolete`, `reach`, `refused` and `record` (omitted when null). |
 | `observation.fangio` | Card 21 unshaded *Fangio* qualifying `cities` while open and committed `shift` once resolved (omitted when null). |

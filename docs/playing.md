@@ -237,6 +237,20 @@ Once card 21 settles, proclamations close for *Fangio*. Select **Advance to Raú
 
 **Pass** gives 26July 1 Resource up to 49 and preserves its Eligibility for the next card. Syndicate then becomes 1st Eligible. It can inspect Pass, either Event text, and its Operation and Special Activity options. The build stops at this open decision on *Raúl*. Both lasting effects are inactive. Restarting resumes the saved decision.
 
+With no Cash on the map, select **Rally** to play without a Special Activity.
+Choose a Neutral or Opposition City or Province on the map. Its popover shows
+the 1-Resource payment and the effects before you commit. With a 26July Base
+there, recruitment can use up to twice the number of Bases plus twice the
+population, limited by Available Guerrillas. The popover also shows the
+applicable Base exchanges and the option to turn Guerrillas Underground.
+Resource transfers and own-piece removal update the available procedures.
+
+**Finish Rally** records Operation Only even if you paid in zero spaces.
+It earns no Pass income. A space paid for zero recruits still costs 1 Resource.
+Syndicate then becomes 2nd Eligible and can inspect Pass or a Limited Operation
+in one space. *Raúl* remains open, with the card's Eligibility adjustment
+pending. Restarting can also resume Rally before you finish it.
+
 ## Handing a faction to an agent
 
 An external Claude Code or Codex session can play a faction for you. The four cards along the bottom say who plays each faction ([SEATS.md](../art/atlas/SEATS.md)). **Hand over** gives a faction to an agent, **Copy its line** copies the one line to [paste in its session](#opening-a-session), and **Take back** makes it yours again. F1 to F4 hand Government, 26July, Directorio and Syndicate over and take them back too. A session joins on the game's socket, by default `cuba-libre-players.sock` in `$XDG_RUNTIME_DIR`, or where you launched with `--player-socket`. The game starts no session.

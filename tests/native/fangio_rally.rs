@@ -103,7 +103,7 @@ pub(super) fn setup_unshaded_fangio_handoff(path: &Path, seed: u64) {
     );
 }
 
-fn setup_two_casino_no_cash_shaded_handoff(path: &Path) {
+pub(super) fn setup_two_casino_no_cash_shaded_handoff(path: &Path) {
     let mut session = Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap();
     submit_setup(&mut session, CARD_20_HAVANA_TIE);
     submit_setup(

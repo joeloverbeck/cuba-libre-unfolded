@@ -1,5 +1,6 @@
 use super::{
     fangio_pass::advance_to_fangio,
+    fangio_rally::two_casino_no_cash_shaded_handoff,
     persistence::{HAVANA_TIE_DECISIONS, act},
 };
 use cuba_libre_unfolded::{Faction, LastingEffect, Observation, SequenceBox, save::Session};
@@ -10,6 +11,203 @@ pub(super) fn assert_only_advance(view: &Observation) {
     assert_eq!(view.choices.len(), 1);
     assert!(view.choices[0].supported);
     assert_eq!(view.choices[0].action(), "advance-card");
+}
+
+fn open_no_cash_rally(path: &Path) -> Session {
+    let mut session = two_casino_no_cash_shaded_handoff(path);
+    for action in ["directorio:pass", "advance-card", "rally"] {
+        act(&mut session, action);
+    }
+    session
+}
+
+#[test]
+fn raul_paid_rally_reopens_and_hands_syndicate_the_limited_decision() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("raul-rally.json");
+    let mut session = open_no_cash_rally(&path);
+
+    let open = session.observe();
+    assert_eq!(open.owner, Faction::M26);
+    assert_eq!(open.cash_available, 4);
+    // The established two-Casino route spent 26July's last Resource on card 17.
+    // Exercise genuine funding before the Sierra Maestra payment.
+    assert_eq!(open.resources[Faction::M26.index()], 0);
+    let recruit = |n| format!("paid-rally:sierra-maestra:place:{n}");
+    let unaffordable = open
+        .choices
+        .iter()
+        .find(|c| c.action() == recruit(4))
+        .unwrap();
+    assert!(!unaffordable.supported);
+    assert!(unaffordable.explanation.contains("Needs 1 26July Resource"));
+    refuse(
+        &mut session,
+        &path,
+        Faction::M26,
+        open.revision,
+        &recruit(4),
+    );
+    for action in ["transfer", "ask:0:3"] {
+        act(&mut session, action);
+    }
+    let requested = session.observe();
+    assert_eq!(requested.owner, Faction::Government);
+    refuse(
+        &mut session,
+        &path,
+        Faction::M26,
+        requested.revision,
+        "authorize:3",
+    );
+    act(&mut session, "decline");
+    assert_eq!(session.observe().resources, open.resources);
+    act(&mut session, "back-to-choice");
+    for action in ["rally", "transfer", "ask:0:3", "authorize:3"] {
+        act(&mut session, action);
+    }
+    let open = session.observe();
+    assert_eq!(open.resources[Faction::M26.index()], 3);
+    assert!(!open.choices.iter().any(|c| c.action() == "back-to-choice"));
+    for n in 0..=4 {
+        assert!(
+            open.choices
+                .iter()
+                .any(|c| c.action() == recruit(n) && c.supported)
+        );
+    }
+    assert!(!open.choices.iter().any(|c| c.action() == recruit(5)));
+    refuse(
+        &mut session,
+        &path,
+        Faction::Directorio,
+        open.revision,
+        &recruit(4),
+    );
+    refuse(
+        &mut session,
+        &path,
+        Faction::M26,
+        open.revision - 1,
+        &recruit(4),
+    );
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), open);
+    act(&mut session, &recruit(4));
+    let paid = session.observe();
+    assert_eq!(paid.resources[Faction::M26.index()], 2);
+    refuse(
+        &mut session,
+        &path,
+        Faction::M26,
+        paid.revision,
+        &recruit(4),
+    );
+    act(&mut session, "paid-rally:finish");
+
+    let handoff = session.observe();
+    assert_eq!(handoff.owner, Faction::Syndicate);
+    assert_eq!(handoff.eligibility.first, Faction::M26);
+    assert_eq!(handoff.eligibility.second, Some(Faction::Syndicate));
+    assert_eq!(
+        handoff.eligibility.m26_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert_eq!(handoff.eligibility.next_card, None);
+    let next = handoff.next.as_ref().unwrap();
+    assert_eq!(next.role, "2nd Eligible");
+    assert_eq!(next.options, ["Pass", "Limited Operation"]);
+    assert_eq!(
+        session.reports().last().unwrap().recorded,
+        Some("Operation Only")
+    );
+    assert_eq!(Session::open(&path, None).unwrap().observe(), handoff);
+}
+
+#[test]
+fn raul_rally_explains_spaces_and_records_zero_payments_or_zero_recruits() {
+    let dir = tempfile::tempdir().unwrap();
+    let finish_path = dir.path().join("finish.json");
+    let mut zero = open_no_cash_rally(&finish_path);
+    let unfunded = zero.observe();
+    act(&mut zero, "paid-rally:finish");
+    let finished = zero.observe();
+    assert_eq!(finished.resources, unfunded.resources);
+    assert_eq!(finished.spaces, unfunded.spaces);
+    assert_eq!(
+        finished.eligibility.m26_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert_eq!(finished.owner, Faction::Syndicate);
+    assert_eq!(finished.eligibility.next_card, None);
+    assert_eq!(
+        Session::open(&finish_path, None).unwrap().observe(),
+        finished
+    );
+
+    let pay_path = dir.path().join("pay.json");
+    let mut rally = open_no_cash_rally(&pay_path);
+    for action in ["transfer", "ask:0:3", "authorize:3"] {
+        act(&mut rally, action);
+    }
+    let funded = rally.observe();
+    for (space, expected) in [
+        ("havana", "Active Support blocks Rally."),
+        ("la-habana", "Passive Support blocks Rally."),
+        ("ec-pinar-la-habana", "No Rally in economic centers."),
+        ("sierra-maestra", "Rally costs 1 Resource (R 3.3.1)."),
+    ] {
+        assert!(
+            funded
+                .space_reasons
+                .iter()
+                .any(|r| r.space == space && r.reason == expected)
+        );
+    }
+    let pay_zero = "paid-rally:sierra-maestra:place:0";
+    act(&mut rally, pay_zero);
+    let paid = rally.observe();
+    assert_eq!(paid.resources[Faction::M26.index()], 2);
+    assert_eq!(paid.spaces, funded.spaces);
+    assert_eq!(paid.available, funded.available);
+    assert!(
+        paid.space_reasons
+            .iter()
+            .any(|r| r.space == "sierra-maestra" && r.reason == "Rally paid here (R 3.1).")
+    );
+    refuse(&mut rally, &pay_path, Faction::M26, paid.revision, pay_zero);
+    act(&mut rally, "paid-rally:matanzas:place:1");
+    act(&mut rally, "paid-rally:finish");
+    assert_eq!(rally.observe().resources[Faction::M26.index()], 1);
+}
+
+#[test]
+fn raul_rally_base_removal_recomputes_recruitment() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rally-removal.json");
+    let mut rally = open_no_cash_rally(&path);
+    for action in ["remove", "remove:sierra-maestra:base:1", "done-removal"] {
+        act(&mut rally, action);
+    }
+    let removed = rally.observe();
+    for action in [
+        "back-to-choice",
+        "paid-rally:sierra-maestra:flip:0",
+        "paid-rally:sierra-maestra:place:4",
+    ] {
+        refuse(&mut rally, &path, Faction::M26, removed.revision, action);
+    }
+    for action in [
+        "transfer",
+        "ask:0:1",
+        "authorize:1",
+        "paid-rally:sierra-maestra:place:1",
+    ] {
+        act(&mut rally, action);
+    }
+    assert_eq!(rally.observe().resources[Faction::M26.index()], 0);
+    act(&mut rally, "paid-rally:finish");
+    assert_eq!(rally.observe().owner, Faction::Syndicate);
 }
 
 #[test]

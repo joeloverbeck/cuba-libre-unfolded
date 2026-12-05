@@ -391,6 +391,9 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
                 e.second.expect("card 17 has a 2nd Eligible faction").name()
             )
         }
+        (Slot::OperationOnly, true) if view.current_card == 22 => format!(
+            "26July finished Rally and recorded Operation Only. Syndicate is 2nd Eligible and may Pass or take a Limited Operation (R 2.3.4–5).{next}"
+        ),
         (Slot::OperationOnly, true) if occupant == Some(Faction::Government) => format!(
             "Government finished Assault and recorded Operation Only.{next}"
         ),

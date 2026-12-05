@@ -748,6 +748,7 @@ fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
         || view.the_twelve.is_some()
         || view.fangio_shaded.is_some()
         || view.fangio.is_some()
+        || (view.current_card == 22 && view.paid_rally.is_some())
         || view.event.as_ref().is_some_and(EventProgress::pending)
     {
         let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
@@ -1123,6 +1124,15 @@ const TWELVE_NONE: &str =
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if let Some(rally) = &view.paid_rally {
+        if view.current_card == 22 && view.finished {
+            let mut text = PanelText::uninstructed();
+            text.notes(std::iter::once((
+                "raul-rally-record".into(),
+                "26July recorded Operation Only. Syndicate can Pass or choose a Limited Operation."
+                    .into(),
+            )));
+            return text;
+        }
         let mut text = if rally.launder_pending {
             PanelText::instructed(
                 "rally-launder-line",
@@ -1719,12 +1729,14 @@ fn subtitle_note(view: &Observation) -> Option<String> {
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
 fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent: bool) -> String {
-    if view.current_card == 22 {
+    if view.current_card == 22 && (view.paid_rally.is_none() || view.finished) {
         return if view.action == ActionChoice::Pass {
             format!(
                 "Raúl remains open · 26July Passed and stays Eligible\n26July has {}",
                 resources(view.resources[Faction::M26.index()])
             )
+        } else if view.finished {
+            "Raúl remains open · 26July finished Rally".into()
         } else {
             format!("Raúl · {}", resources(view.resources[view.owner.index()]))
         };
@@ -1742,6 +1754,7 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
         );
     }
     if let Some(rally) = &view.paid_rally {
+        let faction = crate::game::paid_rally::faction(view.current_card);
         if rally.launder_pending {
             return format!(
                 "After paid Rally · R 2.3.6 Launder\nDirectorio has {} left",
@@ -1752,11 +1765,11 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
             return format!("{} decides the Resource transfer", giver.name());
         }
         if view.removal.is_some() {
-            return "Choose a Directorio piece to remove.".into();
+            return format!("Choose a {} piece to remove.", faction.name());
         }
         return format!(
             "Without a Special Activity · {} left",
-            resources(view.resources[Faction::Directorio.index()])
+            resources(view.resources[faction.index()])
         );
     }
     if let Some(manifesto) = &view.manifesto {
@@ -1993,7 +2006,15 @@ pub(super) fn panel(
         {
             "Directorio · Launder".into()
         }
-        _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
+        _ if view.current_card == 22 && view.finished && view.paid_rally.is_some() => {
+            "Syndicate · 2nd Eligible".into()
+        }
+        _ if view.paid_rally.is_some() => {
+            format!(
+                "{} · Rally",
+                crate::game::paid_rally::faction(view.current_card).name()
+            )
+        }
         _ if view.current_card == 21
             && (view.fangio_shaded.as_ref().is_some_and(|e| e.committed)
                 || view
@@ -2096,6 +2117,7 @@ pub(super) fn panel(
     for (name, top, words) in fig::SECTIONS.into_iter().filter(|_| {
         !event_pending
             && !card_18
+            && !(view.current_card == 22 && view.paid_rally.is_some())
             && view.manifesto.is_none()
             && view.the_twelve.is_none()
             && view.fangio_shaded.is_none()

@@ -1721,7 +1721,7 @@ impl Game {
         let paid_rally = self
             .paid_rally
             .as_ref()
-            .filter(|_| matches!(current_card, 19 | 21));
+            .filter(|_| matches!(current_card, 19 | 21 | 22));
         let manifesto_ended = manifesto.is_some_and(Manifesto::complete);
         let piles = Piles::new(&played_cards, current_card, self.draw_deck.len());
         let played_pile = pile_facts::played_pile(&played_cards, current_card);
@@ -1838,13 +1838,17 @@ impl Game {
             ),
             capabilities,
             momentum,
-            finished: show_m26_action && self.m26_action_ended,
+            finished: show_m26_action && (self.m26_action_ended || self.raul_rally_finished()),
             choices,
             next: self.next(),
             operation: match self.action {
                 _ if current_card == 22 && self.action == ActionChoice::Pass => {
                     "26July Passed: Syndicate is 1st Eligible on Raúl"
                 }
+                _ if self.raul_rally_finished() => {
+                    "26July finished Rally: Syndicate is 2nd Eligible on Raúl"
+                }
+                _ if current_card == 22 && paid_rally.is_some() => "26July executes Rally",
                 _ if current_card == 22 => "26July is 1st Eligible on Raúl",
                 _ if self.card_21_complete() => "Card 21 ended: Eligibility adjusted",
                 _ if current_card == 21
@@ -1978,7 +1982,7 @@ impl Game {
     /// or excluded when no procedure remains.
     fn space_reasons(&self, choices: &[Choice]) -> Vec<SpaceReason> {
         let rally = self.paid_rally.as_ref().filter(|rally| {
-            matches!(self.current_card, 19 | 21)
+            matches!(self.current_card, 19 | 21 | 22)
                 && rally.payment_open()
                 && self.transfer.is_none()
                 && self.removal.is_none()
@@ -2152,6 +2156,13 @@ impl Game {
     /// The next faction's role and options after the acting faction records a
     /// decision (R 2.3.3–2.3.4).
     fn next(&self) -> Option<Next> {
+        if self.raul_rally_finished() {
+            return Some(Next {
+                faction: Faction::Syndicate,
+                role: "2nd Eligible".into(),
+                options: vec!["Pass".into(), "Limited Operation".into()],
+            });
+        }
         if self.current_card == 22 {
             return (self.action == ActionChoice::Pass).then(|| Next {
                 faction: Faction::Syndicate,
@@ -2490,6 +2501,10 @@ impl Game {
             preview.next = after.next();
         } else if matches!(action, paid_rally::FINISH | paid_rally::DECLINE_LAUNDER) {
             preview.next_card = after.eligibility().next_card;
+            if after.raul_rally_finished() {
+                preview.records = Some(SequenceBox::OperationOnly);
+                preview.next = after.next();
+            }
         } else if after.m26_action_ended && !action.starts_with("remove:") {
             if matches!(action, "end-terror" | "pass") {
                 let e = after.eligibility();
@@ -2663,10 +2678,14 @@ impl Game {
             if let RallyAction::FlipUnderground(n) = rally_action
                 && n > 0
             {
-                let carried = paid_rally::active_carried_cash(self.space_named(space_id));
+                let faction_name = paid_rally::faction(self.current_card).name();
+                let carried = paid_rally::active_carried_cash(
+                    self.space_named(space_id),
+                    paid_rally::faction(self.current_card),
+                );
                 if carried > 0 {
                     notes.push(format!(
-                        "{carried} Cash moves Underground with Directorio's {} and stays Directorio's (R 4.5.2).",
+                        "{carried} Cash moves Underground with {faction_name}'s {} and stays {faction_name}'s (R 4.5.2).",
                         if n == 1 { "Guerrilla" } else { "Guerrillas" }
                     ));
                 }
@@ -2823,7 +2842,11 @@ impl Game {
     }
     pub(crate) fn executing(&self) -> Option<Faction> {
         if self.current_card == 22 {
-            return None;
+            return self
+                .paid_rally
+                .as_ref()
+                .filter(|rally| rally.payment_open())
+                .map(|_| Faction::M26);
         }
         if self.current_card == 21 {
             if let Some(rally) = &self.paid_rally {
@@ -3003,7 +3026,12 @@ impl Game {
                     .next()
                     .expect("Raúl opens with an Eligible faction"),
                 second: in_order.next(),
-                m26_box: passed.then_some(SequenceBox::Pass),
+                m26_box: if passed {
+                    Some(SequenceBox::Pass)
+                } else {
+                    self.raul_rally_finished()
+                        .then_some(SequenceBox::OperationOnly)
+                },
                 m26_next_card: passed.then_some(true),
                 government_box: None,
                 syndicate_box: None,
@@ -3302,6 +3330,8 @@ impl Game {
     pub(crate) fn owner(&self) -> Faction {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
+        } else if self.raul_rally_finished() {
+            Faction::Syndicate
         } else if self.current_card == 22 {
             self.eligibility().first
         } else if self.fangio_resolved() {
@@ -4116,15 +4146,24 @@ impl Game {
         } else {
             " No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space."
         };
+        let raul = self.current_card == 22;
+        let limited = raul && !first_eligible;
         let offer = |id: &str, label: &str, rule: &str| {
+            let (label, restriction) = if limited && id != "pass" {
+                (
+                    label.replace(" · Operation", " · Limited Operation"),
+                    " Limited to one space (R 2.3.5).",
+                )
+            } else {
+                (label.to_owned(), "")
+            };
             self.offer(
                 &format!("syndicate:{id}"),
                 label,
                 false,
-                format!("{rule} This build offers inspection only."),
+                format!("{rule}{restriction} This build offers inspection only."),
             )
         };
-        let raul = self.current_card == 22;
         let mut choices = if raul {
             vec![offer(
                 "pass",
@@ -4134,7 +4173,7 @@ impl Game {
         } else {
             vec![self.syndicate_pass_choice()]
         };
-        if raul {
+        if raul && first_eligible {
             choices.extend(self.raul_event_choices());
         } else if first_eligible {
             choices.push(offer(
@@ -4170,6 +4209,11 @@ impl Game {
             } else {
                 self.plain_construct_choice()
             },
+        ]);
+        if limited {
+            return choices;
+        }
+        choices.extend([
             if first_eligible {
                 offer(
                     "profit",
@@ -4795,6 +4839,7 @@ impl Game {
             _ if the_twelve::resolves(action) => self.apply_twelve_removal(action)?,
             MANIFESTO_EVENT => self.manifesto = Some(Manifesto::default()),
             paid_rally::START => self.paid_rally = Some(PaidRally::default()),
+            "rally" if self.current_card == 22 => self.paid_rally = Some(PaidRally::default()),
             paid_rally::FINISH => {
                 let open_launder = self
                     .paid_rally

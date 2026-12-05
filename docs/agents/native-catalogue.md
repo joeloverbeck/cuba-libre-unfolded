@@ -1,5 +1,13 @@
 # Native regression catalogue
 
+- `native_raul_paid_rally_without_cash_reopens_and_hands_off` (#453) starts
+  from the two-Casino shaded Fangio route and Advances at 3840×2160. It checks
+  funded, unaffordable, excluded and paid space handling, pays for four Sierra
+  Maestra recruits by keyboard, compares the held 26July view, and reopens
+  mid-Rally. Finish shows the held Syndicate seat its 2nd Eligible options
+  and the Operation Only report. Direct-run evidence goes to
+  `local/verification/issue-453/`.
+
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
 - `native_raul_advance_and_pass_with_held_factions` (#452) advances from settled Fangio with Directorio held, compares carried position and both piles, checks Radio Rebelde's face admission and refusal, reopens on either side of Advance, and plays 26July's Pass into the held Syndicate seat's 1st Eligible inspection. Evidence goes to `local/verification/issue-452/` when run directly.

@@ -216,14 +216,15 @@ struct RallyTarget<'a> {
     bases: u8,
 }
 
+/// Recruitment where the Rallying faction already has a Base (R 3.3.1).
+pub(super) fn recruitment_ceiling(faction: Faction, bases: u8, population: u8) -> u8 {
+    let multiplier = if faction == Faction::M26 { 2 } else { 1 };
+    multiplier * (bases + population)
+}
+
 impl RallyTarget<'_> {
     fn ceiling(&self) -> u8 {
-        let multiplier = if self.beneficiary == Faction::M26 {
-            2
-        } else {
-            1
-        };
-        multiplier * (self.bases + self.space.population)
+        recruitment_ceiling(self.beneficiary, self.bases, self.space.population)
     }
 
     fn explanation(&self, action: RallyAction) -> String {

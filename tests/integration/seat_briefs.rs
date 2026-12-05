@@ -380,6 +380,7 @@ const FREE: &str = "on card 17, if Directorio executes the unshaded Event and se
 /// Directorio plays ordinary paid Rally on cards 19 and 21 in addition to card 17's
 /// conditional Event grant.
 const DIRECTORIO_RALLY: &str = "on cards 19 and 21 as a paid Operation; and on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+const M26_RALLY: &str = "on card 22 as a paid Operation; and on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 
 /// A name and its section, with where this build plays it.
 type Operation = (&'static str, &'static str, &'static str);
@@ -406,7 +407,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
     (
         M26,
         [
-            ("Rally", "R 3.3.1", FREE),
+            ("Rally", "R 3.3.1", M26_RALLY),
             ("March", "R 3.3.2", NOT),
             ("Attack", "R 3.3.3", NOT),
             ("Terror", "R 3.3.4", "on card 17"),
@@ -659,6 +660,18 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
         explore::choose(&mut game, action);
     }
     // Card 20: The Twelve shaded -> Syndicate handoff (plain Construct + Construct with Profit).
+    let mut no_cash = game.clone();
+    for action in crate::fangio_rally::NO_CASH_FANGIO
+        .iter()
+        .copied()
+        .chain(["directorio:pass", "advance-card"])
+    {
+        explore::choose(&mut no_cash, action);
+    }
+    route.push(("card 22 Raúl 26July opening", no_cash.clone()));
+    explore::choose(&mut no_cash, "rally");
+    route.push(("card 22 open 26July paid Rally", no_cash));
+
     for action in ["event:shaded", crate::persistence::SPLIT] {
         explore::choose(&mut game, action);
     }
@@ -718,7 +731,7 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
     route
 }
 
-/// A brief's marks are what the rules authority offers in play across cards 17–21. An
+/// A brief's marks are what the rules authority offers in play across cards 17–22. An
 /// Operation or Special Activity names every card on which a reached position offers a
 /// supported choice taking it (plus optional Profit on card 20 Construct), and keeps card
 /// 17's conditional free Rally grant distinct from ordinary paid Operations. Negative
@@ -856,7 +869,7 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
     assert!(with_base.contains(&M26.index()));
     assert!(!with_base.contains(&Directorio.index()));
 
-    // What every brief says of transfers and of removing one's own pieces across cards 17–21.
+    // What every brief says of transfers and of removing one's own pieces across cards 17–22.
     let places: BTreeSet<_> = [
         (M26, 17),
         (Directorio, 17),
@@ -865,6 +878,7 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
         (Directorio, 19),
         (Syndicate, 20),
         (Directorio, 21),
+        (M26, 22),
     ]
     .map(|(faction, card)| (faction.index(), card))
     .into();
@@ -973,11 +987,11 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
             serde_json::to_value(Brief::of(&seen, Directorio)).unwrap(),
             "{label}"
         );
-        // 26July's Rally remains solely card 17's conditional free grant at the same position.
+        // 26July's ordinary paid Rally on Raúl and its conditional free grant are distinct.
         let (_, m26_brief) = join_and_rejoin_brief(game, M26);
         assert_eq!(
             brief_action(&m26_brief, "operations", "Rally")["played"],
-            FREE,
+            M26_RALLY,
             "{label}: 26July Rally must stay distinct from Directorio's paid Operation"
         );
     }
@@ -1082,7 +1096,7 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
             ("dealings", "R 1.4.1"),
             (
                 "dealings",
-                "26July executes Terror or the Event's free Rally",
+                "26July executes Terror, the Event's free Rally, or paid Rally on card 22",
             ),
             ("dealings", "Directorio executes the Event"),
             ("dealings", "the Government executes Assault"),
