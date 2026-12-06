@@ -120,32 +120,6 @@ pub(crate) fn shifted_support(space: &Space) -> i8 {
     (space.support - shift_steps(space)).max(-2)
 }
 
-/// Population-weighted Total Support contribution of one space (R 1.6.3).
-fn support_contribution(population: u8, level: i8) -> i16 {
-    i16::from(population) * i16::from(level.max(0))
-}
-
-/// Population-weighted Total Opposition contribution of one space (R 1.6.3).
-fn opposition_contribution(population: u8, level: i8) -> i16 {
-    i16::from(population) * i16::from((-level).max(0))
-}
-
-/// Total Support across the map (R 1.6.3).
-pub(crate) fn total_support_of(spaces: &[Space]) -> i16 {
-    spaces
-        .iter()
-        .map(|s| support_contribution(s.population, s.support))
-        .sum()
-}
-
-/// Total Opposition across the map (R 1.6.3).
-pub(crate) fn total_opposition_of(spaces: &[Space]) -> i16 {
-    spaces
-        .iter()
-        .map(|s| opposition_contribution(s.population, s.support))
-        .sum()
-}
-
 /// The City id an unshaded *Fangio* shift choice names, or `None` for another action.
 pub fn shift_space(action: &str) -> Option<&str> {
     action.strip_prefix(SHIFT).filter(|s| !s.is_empty())
@@ -179,11 +153,10 @@ impl Game {
                 let has_m26 = has_m26_piece(space);
                 let steps = shift_steps(space);
                 let resulting_support = shifted_support(space);
-                let total_support_delta = support_contribution(space.population, resulting_support)
-                    - support_contribution(space.population, space.support);
-                let total_opposition_delta =
-                    opposition_contribution(space.population, resulting_support)
-                        - opposition_contribution(space.population, space.support);
+                let before = space.opinion_contribution();
+                let after = space.opinion_contribution_at(resulting_support);
+                let total_support_delta = after.support - before.support;
+                let total_opposition_delta = after.opposition - before.opposition;
                 FangioCity {
                     space: space.id.clone(),
                     population: space.population,
@@ -232,8 +205,8 @@ impl Game {
     /// Provinces and Economic Centers are excluded. A City already at Active Opposition
     /// stays choosable (`effect: false`) with the rule note explaining why no shift occurs.
     pub(super) fn fangio_unshaded_resolutions(&self) -> Vec<Choice> {
-        let ts_before = total_support_of(&self.spaces);
-        let to_before = total_opposition_of(&self.spaces);
+        let ts_before = total_support(&self.spaces);
+        let to_before = total_opposition(&self.spaces);
         self.fangio_cities()
             .into_iter()
             .map(|city| {
@@ -408,10 +381,10 @@ impl Game {
                     .into(),
             );
         }
-        let ts_before = total_support_of(&self.spaces);
-        let ts_after = total_support_of(&after.spaces);
-        let to_before = total_opposition_of(&self.spaces);
-        let to_after = total_opposition_of(&after.spaces);
+        let ts_before = total_support(&self.spaces);
+        let ts_after = total_support(&after.spaces);
+        let to_before = total_opposition(&self.spaces);
+        let to_after = total_opposition(&after.spaces);
         notes.push(Self::fangio_totals_line(
             space.population,
             ts_before,
@@ -566,19 +539,40 @@ mod tests {
 
         // Case A: no 26July piece -> 1 level (+1 -> 0).
         let mut without = base.clone();
-        let ts0 = total_support_of(&without.spaces);
-        let to0 = total_opposition_of(&without.spaces);
+        let ts0 = total_support(&without.spaces);
+        let to0 = total_opposition(&without.spaces);
         let govt0 = standing(&without, Faction::Government);
         let m26_0 = standing(&without, Faction::M26);
 
         submit(&mut without, Faction::Government, "event:unshaded").unwrap();
         // Opening commits nothing on the board yet.
         assert_eq!(without.spaces, base.spaces);
+        let offered = without
+            .fangio_cities()
+            .into_iter()
+            .find(|city| city.space == "camaguey-city")
+            .unwrap();
+        assert_eq!(
+            (offered.total_support_delta, offered.total_opposition_delta),
+            (-1, 0)
+        );
         let c = choice(&without, "fangio:shift:camaguey-city");
         assert!(c.supported);
         assert_eq!(
             c.site.as_ref().map(|s| (s.space.as_str(), s.effect)),
             Some(("camaguey-city", true))
+        );
+        assert!(
+            c.explanation
+                .contains(&format!("Total Support {ts0} → {} (-1)", ts0 - 1)),
+            "{}",
+            c.explanation
+        );
+        assert!(
+            c.explanation
+                .contains(&format!("Total Opposition stays {to0}")),
+            "{}",
+            c.explanation
         );
         let preview = c.preview.as_ref().unwrap();
         assert_eq!(preview.support.len(), 1);
@@ -586,8 +580,13 @@ mod tests {
         assert_eq!(preview.standings.len(), 1);
         assert_eq!(preview.standings[0].faction, Faction::Government);
         assert_eq!(
-            preview.standings[0].score_to,
-            preview.standings[0].score_from - 1
+            (
+                preview.standings[0].score_from,
+                preview.standings[0].score_to,
+                preview.standings[0].margin_from,
+                preview.standings[0].margin_to,
+            ),
+            (govt0.0, govt0.0 - 1, govt0.1, govt0.1 - 1)
         );
 
         submit(
@@ -597,8 +596,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(without.space_named("camaguey-city").support, 0);
-        assert_eq!(total_support_of(&without.spaces), ts0 - 1);
-        assert_eq!(total_opposition_of(&without.spaces), to0);
+        assert_eq!(total_support(&without.spaces), ts0 - 1);
+        assert_eq!(total_opposition(&without.spaces), to0);
         assert_eq!(
             standing(&without, Faction::Government),
             (govt0.0 - 1, govt0.1 - 1)
@@ -614,16 +613,57 @@ mod tests {
         ] {
             let mut with_m26 = base.clone();
             deploy(&mut with_m26, "camaguey-city", Faction::M26, kind, state, 1);
-            let ts_b = total_support_of(&with_m26.spaces);
-            let to_b = total_opposition_of(&with_m26.spaces);
+            let ts_b = total_support(&with_m26.spaces);
+            let to_b = total_opposition(&with_m26.spaces);
             let govt_b = standing(&with_m26, Faction::Government);
             let m26_b = standing(&with_m26, Faction::M26);
 
             submit(&mut with_m26, Faction::Government, "event:unshaded").unwrap();
+            let offered = with_m26
+                .fangio_cities()
+                .into_iter()
+                .find(|city| city.space == "camaguey-city")
+                .unwrap();
+            assert_eq!(
+                (offered.total_support_delta, offered.total_opposition_delta),
+                (-1, 1)
+            );
             let c = choice(&with_m26, "fangio:shift:camaguey-city");
+            assert!(
+                c.explanation
+                    .contains(&format!("Total Support {ts_b} → {} (-1)", ts_b - 1)),
+                "{}",
+                c.explanation
+            );
+            assert!(
+                c.explanation
+                    .contains(&format!("Total Opposition {to_b} → {} (+1)", to_b + 1)),
+                "{}",
+                c.explanation
+            );
             let preview = c.preview.as_ref().unwrap();
             assert_eq!((preview.support[0].from, preview.support[0].to), (1, -1));
             assert_eq!(preview.standings.len(), 2);
+            assert_eq!(preview.standings[0].faction, Faction::Government);
+            assert_eq!(
+                (
+                    preview.standings[0].score_from,
+                    preview.standings[0].score_to,
+                    preview.standings[0].margin_from,
+                    preview.standings[0].margin_to,
+                ),
+                (govt_b.0, govt_b.0 - 1, govt_b.1, govt_b.1 - 1)
+            );
+            assert_eq!(preview.standings[1].faction, Faction::M26);
+            assert_eq!(
+                (
+                    preview.standings[1].score_from,
+                    preview.standings[1].score_to,
+                    preview.standings[1].margin_from,
+                    preview.standings[1].margin_to,
+                ),
+                (m26_b.0, m26_b.0 + 1, m26_b.1, m26_b.1 + 1)
+            );
 
             submit(
                 &mut with_m26,
@@ -632,8 +672,8 @@ mod tests {
             )
             .unwrap();
             assert_eq!(with_m26.space_named("camaguey-city").support, -1);
-            assert_eq!(total_support_of(&with_m26.spaces), ts_b - 1);
-            assert_eq!(total_opposition_of(&with_m26.spaces), to_b + 1);
+            assert_eq!(total_support(&with_m26.spaces), ts_b - 1);
+            assert_eq!(total_opposition(&with_m26.spaces), to_b + 1);
             assert_eq!(
                 standing(&with_m26, Faction::Government),
                 (govt_b.0 - 1, govt_b.1 - 1)
@@ -658,13 +698,54 @@ mod tests {
         // Without 26July: +2 -> +1 (Total Support -6).
         let mut without = base.clone();
         clear_m26_in(&mut without, "havana");
-        let ts0 = total_support_of(&without.spaces);
-        let to0 = total_opposition_of(&without.spaces);
+        let ts0 = total_support(&without.spaces);
+        let to0 = total_opposition(&without.spaces);
+        let govt0 = standing(&without, Faction::Government);
+        let m26_0 = standing(&without, Faction::M26);
         submit(&mut without, Faction::Government, "event:unshaded").unwrap();
+        let offered = without
+            .fangio_cities()
+            .into_iter()
+            .find(|city| city.space == "havana")
+            .unwrap();
+        assert_eq!(
+            (offered.total_support_delta, offered.total_opposition_delta),
+            (-6, 0)
+        );
+        let c = choice(&without, "fangio:shift:havana");
+        assert!(
+            c.explanation
+                .contains(&format!("Total Support {ts0} → {} (-6)", ts0 - 6)),
+            "{}",
+            c.explanation
+        );
+        assert!(
+            c.explanation
+                .contains(&format!("Total Opposition stays {to0}")),
+            "{}",
+            c.explanation
+        );
+        let preview = c.preview.as_ref().unwrap();
+        assert_eq!(preview.standings.len(), 1);
+        assert_eq!(preview.standings[0].faction, Faction::Government);
+        assert_eq!(
+            (
+                preview.standings[0].score_from,
+                preview.standings[0].score_to,
+                preview.standings[0].margin_from,
+                preview.standings[0].margin_to,
+            ),
+            (govt0.0, govt0.0 - 6, govt0.1, govt0.1 - 6)
+        );
         submit(&mut without, Faction::Government, "fangio:shift:havana").unwrap();
         assert_eq!(without.space_named("havana").support, 1);
-        assert_eq!(total_support_of(&without.spaces), ts0 - 6);
-        assert_eq!(total_opposition_of(&without.spaces), to0);
+        assert_eq!(total_support(&without.spaces), ts0 - 6);
+        assert_eq!(total_opposition(&without.spaces), to0);
+        assert_eq!(
+            standing(&without, Faction::Government),
+            (govt0.0 - 6, govt0.1 - 6)
+        );
+        assert_eq!(standing(&without, Faction::M26), m26_0);
 
         // With 26July: +2 -> 0 (Total Support -12).
         let mut with_m26 = base.clone();
@@ -677,13 +758,54 @@ mod tests {
             State::Underground,
             1,
         );
-        let ts1 = total_support_of(&with_m26.spaces);
-        let to1 = total_opposition_of(&with_m26.spaces);
+        let ts1 = total_support(&with_m26.spaces);
+        let to1 = total_opposition(&with_m26.spaces);
+        let govt1 = standing(&with_m26, Faction::Government);
+        let m26_1 = standing(&with_m26, Faction::M26);
         submit(&mut with_m26, Faction::Government, "event:unshaded").unwrap();
+        let offered = with_m26
+            .fangio_cities()
+            .into_iter()
+            .find(|city| city.space == "havana")
+            .unwrap();
+        assert_eq!(
+            (offered.total_support_delta, offered.total_opposition_delta),
+            (-12, 0)
+        );
+        let c = choice(&with_m26, "fangio:shift:havana");
+        assert!(
+            c.explanation
+                .contains(&format!("Total Support {ts1} → {} (-12)", ts1 - 12)),
+            "{}",
+            c.explanation
+        );
+        assert!(
+            c.explanation
+                .contains(&format!("Total Opposition stays {to1}")),
+            "{}",
+            c.explanation
+        );
+        let preview = c.preview.as_ref().unwrap();
+        assert_eq!(preview.standings.len(), 1);
+        assert_eq!(preview.standings[0].faction, Faction::Government);
+        assert_eq!(
+            (
+                preview.standings[0].score_from,
+                preview.standings[0].score_to,
+                preview.standings[0].margin_from,
+                preview.standings[0].margin_to,
+            ),
+            (govt1.0, govt1.0 - 12, govt1.1, govt1.1 - 12)
+        );
         submit(&mut with_m26, Faction::Government, "fangio:shift:havana").unwrap();
         assert_eq!(with_m26.space_named("havana").support, 0);
-        assert_eq!(total_support_of(&with_m26.spaces), ts1 - 12);
-        assert_eq!(total_opposition_of(&with_m26.spaces), to1);
+        assert_eq!(total_support(&with_m26.spaces), ts1 - 12);
+        assert_eq!(total_opposition(&with_m26.spaces), to1);
+        assert_eq!(
+            standing(&with_m26, Faction::Government),
+            (govt1.0 - 12, govt1.1 - 12)
+        );
+        assert_eq!(standing(&with_m26, Faction::M26), m26_1);
     }
 
     /// Worked oracle #4: One-level remainder — Passive Opposition (-1) with a 26July piece
@@ -697,15 +819,43 @@ mod tests {
         assert_eq!((santiago.population, santiago.support), (1, -1));
         assert!(has_m26_piece(santiago));
 
-        let ts0 = total_support_of(&game.spaces);
-        let to0 = total_opposition_of(&game.spaces);
+        let ts0 = total_support(&game.spaces);
+        let to0 = total_opposition(&game.spaces);
         let m26_0 = standing(&game, Faction::M26);
         let govt_0 = standing(&game, Faction::Government);
 
         submit(&mut game, Faction::Government, "event:unshaded").unwrap();
+        let offered = game
+            .fangio_cities()
+            .into_iter()
+            .find(|city| city.space == "santiago")
+            .unwrap();
+        assert_eq!(
+            (offered.total_support_delta, offered.total_opposition_delta),
+            (0, 1)
+        );
         let c = choice(&game, "fangio:shift:santiago");
+        assert!(
+            c.explanation.contains(&format!(
+                "Total Support stays {ts0}; Total Opposition {to0} → {} (+1).",
+                to0 + 1
+            )),
+            "{}",
+            c.explanation
+        );
         let preview = c.preview.as_ref().unwrap();
         assert_eq!((preview.support[0].from, preview.support[0].to), (-1, -2));
+        assert_eq!(preview.standings.len(), 1);
+        assert_eq!(preview.standings[0].faction, Faction::M26);
+        assert_eq!(
+            (
+                preview.standings[0].score_from,
+                preview.standings[0].score_to,
+                preview.standings[0].margin_from,
+                preview.standings[0].margin_to,
+            ),
+            (m26_0.0, m26_0.0 + 1, m26_0.1, m26_0.1 + 1)
+        );
         assert!(
             preview
                 .notes
@@ -717,8 +867,8 @@ mod tests {
 
         submit(&mut game, Faction::Government, "fangio:shift:santiago").unwrap();
         assert_eq!(game.space_named("santiago").support, -2);
-        assert_eq!(total_support_of(&game.spaces), ts0);
-        assert_eq!(total_opposition_of(&game.spaces), to0 + 1);
+        assert_eq!(total_support(&game.spaces), ts0);
+        assert_eq!(total_opposition(&game.spaces), to0 + 1);
         assert_eq!(standing(&game, Faction::Government), govt_0);
         assert_eq!(standing(&game, Faction::M26), (m26_0.0 + 1, m26_0.1 + 1));
     }
@@ -734,12 +884,28 @@ mod tests {
             .find(|s| s.id == "santiago")
             .unwrap()
             .support = -2;
-        let ts0 = total_support_of(&game.spaces);
-        let to0 = total_opposition_of(&game.spaces);
+        let ts0 = total_support(&game.spaces);
+        let to0 = total_opposition(&game.spaces);
         let standings0 = game.standings();
 
         submit(&mut game, Faction::Government, "event:unshaded").unwrap();
+        let offered = game
+            .fangio_cities()
+            .into_iter()
+            .find(|city| city.space == "santiago")
+            .unwrap();
+        assert_eq!(
+            (offered.total_support_delta, offered.total_opposition_delta),
+            (0, 0)
+        );
         let c = choice(&game, "fangio:shift:santiago");
+        assert!(
+            c.explanation.contains(&format!(
+                "Total Support stays {ts0}; Total Opposition stays {to0}."
+            )),
+            "{}",
+            c.explanation
+        );
         assert!(c.supported);
         assert_eq!(
             c.site.as_ref().map(|s| (s.space.as_str(), s.effect)),
@@ -767,8 +933,8 @@ mod tests {
 
         submit(&mut game, Faction::Government, "fangio:shift:santiago").unwrap();
         assert_eq!(game.space_named("santiago").support, -2);
-        assert_eq!(total_support_of(&game.spaces), ts0);
-        assert_eq!(total_opposition_of(&game.spaces), to0);
+        assert_eq!(total_support(&game.spaces), ts0);
+        assert_eq!(total_opposition(&game.spaces), to0);
         assert_eq!(game.standings(), standings0);
         assert_eq!(game.owner(), Faction::Directorio);
         assert_eq!(game.eligibility().government_box, Some(SequenceBox::Event));

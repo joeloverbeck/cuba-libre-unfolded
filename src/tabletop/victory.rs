@@ -106,20 +106,23 @@ fn content(view: &crate::Observation, faction: Faction) -> Shown {
     // Render the model's contributing public facts directly. This is not a
     // parser of Standing's prose, nor an alternate source of totals/margins.
     for space in &view.spaces {
-        let multiplier = match faction {
-            Faction::Government => space.support.max(0),
-            Faction::M26 => (-space.support).max(0),
-            Faction::Directorio => i8::from(space.control() == Some(faction)),
-            Faction::Syndicate => 0,
+        let opinion = space.opinion_contribution();
+        let (multiplier, value) = match faction {
+            Faction::Government => (opinion.support_multiplier, opinion.support),
+            Faction::M26 => (opinion.opposition_multiplier, opinion.opposition),
+            Faction::Directorio => {
+                if space.control() == Some(faction) {
+                    (1, i16::from(space.population))
+                } else {
+                    (0, 0)
+                }
+            }
+            Faction::Syndicate => (0, 0),
         };
-        if multiplier > 0 && space.population > 0 {
+        if value > 0 {
             rows.push((
                 space.name.clone(),
-                format!(
-                    "{} × {multiplier} = {}",
-                    space.population,
-                    space.population as i16 * multiplier as i16
-                ),
+                format!("{} × {multiplier} = {value}", space.population),
             ));
         }
         for piece in &space.pieces {
@@ -415,6 +418,50 @@ mod tests {
                 .conditions
                 .iter()
                 .any(|line| line.starts_with("Resources >30 · 15 − 30"))
+        );
+    }
+
+    #[test]
+    fn victory_breakdown_lists_worked_r_1_6_3_contributions_for_all_factions() {
+        let view = crate::Game::opening().observe();
+        let govt = content(&view, Faction::Government);
+        assert_eq!(govt.formula, "16 Support − 18 = -2");
+        assert_eq!(
+            govt.rows,
+            vec![
+                ("Havana".into(), "6 × 2 = 12".into()),
+                ("Camagüey City".into(), "1 × 1 = 1".into()),
+                ("Pinar del Río".into(), "1 × 2 = 2".into()),
+                ("La Habana".into(), "1 × 1 = 1".into()),
+            ]
+        );
+        let m26 = content(&view, Faction::M26);
+        assert_eq!(m26.formula, "6 Opposition + 1 Base − 15 = -8");
+        assert_eq!(
+            m26.rows,
+            vec![
+                ("Matanzas".into(), "1 × 1 = 1".into()),
+                ("Camagüey Province".into(), "1 × 1 = 1".into()),
+                ("Oriente".into(), "2 × 1 = 2".into()),
+                ("Sierra Maestra".into(), "1 × 2 = 2".into()),
+                ("Sierra Maestra Base".into(), "1".into()),
+            ]
+        );
+        let dr = content(&view, Faction::Directorio);
+        assert_eq!(dr.formula, "1 Controlled pop. + 0 Bases − 9 = -8");
+        assert_eq!(
+            dr.rows,
+            vec![("Camagüey Province".into(), "1 × 1 = 1".into())]
+        );
+        let syn = content(&view, Faction::Syndicate);
+        assert_eq!(syn.formula, "Lower of -4 and -15 = -15");
+        assert_eq!(
+            syn.rows,
+            vec![
+                ("Havana".into(), "1 Casino".into()),
+                ("Pinar del Río".into(), "1 Casino".into()),
+                ("La Habana".into(), "1 Casino".into()),
+            ]
         );
     }
 }

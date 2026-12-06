@@ -414,6 +414,27 @@ impl Space {
         2u8.saturating_sub(bases)
     }
 
+    /// This space's R 1.6.3 population-weighted contribution to Total Support and
+    /// Total Opposition at its current opinion level.
+    pub fn opinion_contribution(&self) -> OpinionContribution {
+        self.opinion_contribution_at(self.support)
+    }
+
+    /// This space's R 1.6.3 population-weighted contribution to Total Support and
+    /// Total Opposition at a proposed opinion `level`. Economic centers carry
+    /// neither Population nor Support/Opposition (R 1.6) and contribute zero.
+    pub fn opinion_contribution_at(&self, level: i8) -> OpinionContribution {
+        if self.terrain == Terrain::EconomicCenter {
+            return OpinionContribution {
+                support_multiplier: 0,
+                support: 0,
+                opposition_multiplier: 0,
+                opposition: 0,
+            };
+        }
+        opinion_contribution(self.population, level)
+    }
+
     /// The Cash markers held here.
     pub fn held_cash(&self) -> u8 {
         self.cash.iter().map(|held| held.cash).sum()
@@ -1510,6 +1531,49 @@ pub fn support_level(level: i8) -> &'static str {
         -1 => "Passive Opposition",
         _ => "Active Opposition",
     }
+}
+/// One space's R 1.6.3 population-weighted contribution to Total Support and
+/// Total Opposition.
+///
+/// Passive counts Population once (`×1`), Active counts it twice (`×2`), and
+/// Neutral contributes zero to both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpinionContribution {
+    /// Population multiplier for Total Support (`0`, `1`, or `2`).
+    pub support_multiplier: u8,
+    /// Population-weighted contribution to Total Support (`population × support_multiplier`).
+    pub support: i16,
+    /// Population multiplier for Total Opposition (`0`, `1`, or `2`).
+    pub opposition_multiplier: u8,
+    /// Population-weighted contribution to Total Opposition (`population × opposition_multiplier`).
+    pub opposition: i16,
+}
+/// Population-weighted Total Support and Total Opposition contribution for one
+/// space's `population` at an actual or proposed opinion `level` (R 1.6.3).
+pub fn opinion_contribution(population: u8, level: i8) -> OpinionContribution {
+    let clamped = level.clamp(-2, 2);
+    let support_multiplier = clamped.max(0) as u8;
+    let opposition_multiplier = (-clamped).max(0) as u8;
+    OpinionContribution {
+        support_multiplier,
+        support: i16::from(population) * i16::from(support_multiplier),
+        opposition_multiplier,
+        opposition: i16::from(population) * i16::from(opposition_multiplier),
+    }
+}
+/// Total Support across `spaces` (R 1.6.3).
+pub fn total_support(spaces: &[Space]) -> i16 {
+    spaces
+        .iter()
+        .map(|space| space.opinion_contribution().support)
+        .sum()
+}
+/// Total Opposition across `spaces` (R 1.6.3).
+pub fn total_opposition(spaces: &[Space]) -> i16 {
+    spaces
+        .iter()
+        .map(|space| space.opinion_contribution().opposition)
+        .sum()
 }
 fn group(faction: Faction, kind: Kind, count: u8) -> Group {
     Group {
@@ -3243,30 +3307,24 @@ impl Game {
                 let mut score = 0;
                 let mut contributions = vec![];
                 for s in &self.spaces {
-                    let value = match f {
-                        Faction::Government => s.population as i16 * s.support.max(0) as i16,
-                        Faction::M26 => s.population as i16 * (-s.support).max(0) as i16,
+                    let opinion = s.opinion_contribution();
+                    let (multiplier, value) = match f {
+                        Faction::Government => (opinion.support_multiplier, opinion.support),
+                        Faction::M26 => (opinion.opposition_multiplier, opinion.opposition),
                         Faction::Directorio => {
                             if s.control() == Some(f) {
-                                s.population as i16
+                                (1, i16::from(s.population))
                             } else {
-                                0
+                                (0, 0)
                             }
                         }
-                        Faction::Syndicate => 0,
+                        Faction::Syndicate => (0, 0),
                     };
                     if value > 0 {
                         score += value;
                         contributions.push(format!(
                             "{}: {} × {} = {}",
-                            s.name,
-                            s.population,
-                            if s.population > 0 {
-                                value / s.population as i16
-                            } else {
-                                0
-                            },
-                            value
+                            s.name, s.population, multiplier, value
                         ));
                     }
                     for p in &s.pieces {
@@ -6080,5 +6138,111 @@ mod base_stacking_tests {
         // An empty economic center has 0 ordinary Base slots (R 1.4.2).
         ec.pieces.clear();
         assert_eq!(ec.ordinary_base_capacity(), 0, "{}", ec.id);
+    }
+}
+
+#[cfg(test)]
+mod opinion_contribution_tests {
+    use super::{
+        Faction, Game, OpinionContribution, Terrain, opinion_contribution, total_opposition,
+        total_support,
+    };
+
+    #[test]
+    fn opinion_contribution_follows_r_1_6_3_across_levels_populations_and_opening_totals() {
+        for (level, sm, s, om, o) in [
+            (2, 2, 12, 0, 0),
+            (1, 1, 6, 0, 0),
+            (0, 0, 0, 0, 0),
+            (-1, 0, 0, 1, 6),
+            (-2, 0, 0, 2, 12),
+        ] {
+            assert_eq!(
+                opinion_contribution(6, level),
+                OpinionContribution {
+                    support_multiplier: sm,
+                    support: s,
+                    opposition_multiplier: om,
+                    opposition: o,
+                },
+                "pop 6 level {level}"
+            );
+        }
+
+        for (level, sm, s, om, o) in [
+            (2, 2, 2, 0, 0),
+            (1, 1, 1, 0, 0),
+            (0, 0, 0, 0, 0),
+            (-1, 0, 0, 1, 1),
+            (-2, 0, 0, 2, 2),
+        ] {
+            assert_eq!(
+                opinion_contribution(1, level),
+                OpinionContribution {
+                    support_multiplier: sm,
+                    support: s,
+                    opposition_multiplier: om,
+                    opposition: o,
+                },
+                "pop 1 level {level}"
+            );
+        }
+
+        for level in -2..=2 {
+            let zero = opinion_contribution(0, level);
+            assert_eq!(
+                (zero.support, zero.opposition),
+                (0, 0),
+                "pop 0 level {level}"
+            );
+        }
+
+        // Clamped out-of-range levels never panic or exceed ×2.
+        assert_eq!(
+            opinion_contribution(6, i8::MIN),
+            opinion_contribution(6, -2)
+        );
+        assert_eq!(opinion_contribution(6, i8::MAX), opinion_contribution(6, 2));
+
+        let opening = Game::opening_with_seed(1);
+        let havana = opening.space_named("havana");
+        assert_eq!(havana.opinion_contribution().support, 12);
+        assert_eq!(
+            havana.opinion_contribution_at(1).support - havana.opinion_contribution().support,
+            -6
+        );
+        assert_eq!(
+            havana.opinion_contribution_at(0).support - havana.opinion_contribution().support,
+            -12
+        );
+
+        let cam = opening.space_named("camaguey-city");
+        let cam_before = cam.opinion_contribution();
+        let cam_after = cam.opinion_contribution_at(-1);
+        assert_eq!(cam_after.support - cam_before.support, -1);
+        assert_eq!(cam_after.opposition - cam_before.opposition, 1);
+
+        let ec = opening
+            .spaces
+            .iter()
+            .find(|s| s.terrain == Terrain::EconomicCenter)
+            .unwrap();
+        let zero = OpinionContribution {
+            support_multiplier: 0,
+            support: 0,
+            opposition_multiplier: 0,
+            opposition: 0,
+        };
+        assert_eq!(ec.opinion_contribution(), zero);
+        assert_eq!(ec.opinion_contribution_at(2), zero);
+
+        // Opening map totals (R 1.6.3) stay distinct from 26July's standing (which adds its Base).
+        assert_eq!(total_support(&opening.spaces), 16);
+        assert_eq!(total_opposition(&opening.spaces), 6);
+        let standings = opening.standings();
+        assert_eq!(standings[Faction::Government.index()].score, 16);
+        assert_eq!(standings[Faction::Government.index()].margin, -2);
+        assert_eq!(standings[Faction::M26.index()].score, 7);
+        assert_eq!(standings[Faction::M26.index()].margin, -8);
     }
 }
