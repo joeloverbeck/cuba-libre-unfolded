@@ -50,12 +50,13 @@ A complete warm two-worker run above 20 minutes on the owner's RTX 2080 Ti trigg
 
 ## Before Vulkan
 
-Run affected integration selectors when changing a report article, choice family, or faction-view field. Use `scripts/heavy cargo test --locked --test integration <selector>` with one selector per command. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
+Run affected integration selectors when changing a report article, choice family, seat brief, or faction-view field. Use `scripts/heavy cargo test --locked --test integration <selector>` with one selector per command. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
 
 | Change | Selectors |
 |---|---|
 | Report articles, summaries, or committed facts | `reports::` |
 | Choice families or seat briefs | `seat_reference::`, `seat_briefs::` |
+| Static seat brief text | `faction_seats::no_brief_depends_on_what_is_hidden` |
 | Faction-view projection or choice ownership | `faction_seats::` |
 
 When changing how a report receives committed facts, cover the whole action, a continuation starting after a relevant request or reply, and a cancelled attempt when the rules allow one. For a behavior-preserving change, run those assertions against the starting revision before changing the handoff.
@@ -63,6 +64,31 @@ When changing how a report receives committed facts, cover the whole action, a c
 When a briefing infers several choices from board state, play a qualifying position and a near miss that shares the premise but fails another required condition. Check each choice's explanation and support status in the match observation before Vulkan. The [#299 wording regression](../../tests/integration/persistence.rs) checks the explanations when Underground Guerrillas in Oriente qualify it for Terror while the space lacks an enemy piece for Ambush and the location required by Kidnap.
 
 ## Evidence for exact review
+
+For the first probe of a new seat regression, run that selector alone. Reuse
+the request patterns in [`commit_advance`](../../tests/native/card_advance.rs)
+for a revision-bound Advance and [`map_keys::press`](../../tests/native/map_keys.rs)
+for Enter or Space with the expected focused identity. In the settled reply,
+find the control in `table.controls`. When its `choice` is `true`, pass the
+action without its revision prefix to `Native::choose`. For example,
+`40:back-to-choice` means `Native::choose("back-to-choice")`. Use the full
+name in a direct seat request's `choice` field. For a named component, pass
+its name to `Native::activate`.
+
+When extending a playable endpoint, read the first settled reply from the
+played position before freezing the first candidate for broader checks. Use
+the offered choices and their owners to update the ticket's existing route
+inventory. In the isolated probe, exercise each applicable distinct procedure,
+any change of control between players, and the last legal map choice when the
+action can still remain open after it. Compare the owner shown at the table
+with the checked choice owner in each of those states. Exercise the applicable
+submission, cancellation or refusal through the rendered controls. When the
+played route cannot reach a required case, run the smallest prepared native
+fixture before wider checks and mark it in the route inventory. The first
+Raúl reply offered Base exchange and recovery alongside recruitment. The
+revised probe also exercised the requester's withdrawal after the giver set
+a transfer request aside and reached the exhausted map before finishing.
+[#453](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/453)
 
 Run every new or changed native regression alone before the broader focused selectors. Let the runner choose them: `scripts/heavy scripts/native --changed-since REV` lists them in both test binaries, the library tests under the seat module included, and runs them one at a time; `--changed-since REV --list` only prints the list.
 
@@ -175,6 +201,14 @@ scripts/heavy scripts/native --exact main_view::native_main_view_fills_the_windo
 ## Card advances and Event decisions
 
 Set `CUBA_TEST_CARDS` to the [private card directory](../../README.md#where-files-live). Run the checks that reach the changed behavior before integrating the ticket.
+
+Start the endpoint's first worked route with the retained playthrough's seed
+and decisions when the ticket names one. For a newly displayed card, check
+the public card facts, including the printed faction order, against the pinned
+source page. Inspect one decision's preview in the native briefing, then
+check the saved confirmation and the receiving faction's held seat view.
+Compare the committed facts and action report after reopening at the
+ticket's required point.
 
 When extending play past the previous build end, run the seat-state regression on the extended build. It follows mixed human and agent seats through card advance, wakes a waiting agent for its owed placement, and verifies that a held Rally stays open after Directorio spends its last Resource. It stops on card 19, so it does not check the new endpoint: check the seat states there in that endpoint's own regression, as the Twelve regressions do for card 20.
 

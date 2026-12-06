@@ -731,6 +731,59 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
     app.quit();
 }
 
+fn seat_failure(request: &Value, stdout: &[u8]) -> String {
+    let reply: Value = match serde_json::from_slice(stdout) {
+        Ok(reply) => reply,
+        Err(error) => return format!("seat reply could not be decoded: {error}"),
+    };
+    let error = reply["error"].as_str().unwrap_or("seat reply has no error");
+    let target = ["choice", "component", "focused"]
+        .into_iter()
+        .find_map(|field| request[field].as_str());
+    let revision_bound_name = target
+        .and_then(|name| name.strip_prefix("option:"))
+        .zip(reply["revision"].as_u64())
+        .map(|(name, revision)| format!("{revision}:{name}"));
+    let controls = reply["table"]["controls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|control| {
+            let name = control["name"].as_str()?;
+            let choice = control["choice"].as_bool()?;
+            let option_match = choice && revision_bound_name.as_deref() == Some(name);
+            (Some(name) == target || option_match).then(|| json!({"name": name, "choice": choice}))
+        })
+        .collect::<Vec<_>>();
+    format!("{error}\nmatching controls: {}", Value::Array(controls))
+}
+
+#[test]
+fn seat_failure_shows_the_targeted_choice() {
+    let reply = json!({
+        "revision": 40,
+        "error": "target not shown",
+        "table": {"controls": [
+            {"name": "39:back-to-choice", "choice": true},
+            {"name": "40:back-to-choice", "choice": true},
+            {"name": "40:finish", "choice": true}
+        ]}
+    });
+    for request in [
+        json!({"op": "activate", "component": "option:back-to-choice"}),
+        json!({"op": "activate", "component": "40:back-to-choice"}),
+        json!({"op": "key", "key": "Enter", "focused": "40:back-to-choice"}),
+    ] {
+        let diagnostic = seat_failure(&request, &serde_json::to_vec(&reply).unwrap());
+        let (error, controls) = diagnostic.split_once("\nmatching controls: ").unwrap();
+        assert_eq!(error, "target not shown");
+        assert_eq!(
+            serde_json::from_str::<Value>(controls).unwrap(),
+            json!([{"name": "40:back-to-choice", "choice": true}])
+        );
+    }
+}
+
 struct Native {
     root: PathBuf,
     cards: PathBuf,
@@ -923,25 +976,26 @@ impl Native {
             .args(["seat", self.socket.to_str().unwrap(), &request.to_string()])
             .output()
             .unwrap();
-        std::fs::write(
-            self.root.join(format!("{:03}-response.jsonl", self.step)),
-            &output.stdout,
-        )
-        .unwrap();
-        std::fs::write(
-            self.root.join(format!("{:03}-request.json", self.step)),
-            serde_json::to_vec(request).unwrap(),
-        )
-        .unwrap();
+        let response_path = self.root.join(format!("{:03}-response.jsonl", self.step));
+        let request_path = self.root.join(format!("{:03}-request.json", self.step));
+        std::fs::write(&response_path, &output.stdout).unwrap();
+        std::fs::write(&request_path, serde_json::to_vec(request).unwrap()).unwrap();
         self.step += 1;
         assert_eq!(
             output.status.success(),
             success,
-            "request {request}: {} {}",
-            String::from_utf8_lossy(&output.stderr),
-            String::from_utf8_lossy(&output.stdout)
+            "request {request}: {}\nrequest file: {}\nresponse file: {}\n{}",
+            seat_failure(request, &output.stdout),
+            request_path.display(),
+            response_path.display(),
+            String::from_utf8_lossy(&output.stderr)
         );
-        serde_json::from_slice(&output.stdout).unwrap()
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+            panic!(
+                "could not decode seat reply {}: {error}",
+                response_path.display()
+            )
+        })
     }
     #[track_caller]
     fn observe(&mut self) -> Value {
