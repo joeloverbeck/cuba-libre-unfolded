@@ -1076,6 +1076,25 @@ fn save_format_matches_all_persisted_type_shapes() {
         }
     }
 
+    fn format_field(
+        field: &syn::Field,
+        label: Option<&str>,
+        refs: &mut BTreeSet<String>,
+    ) -> String {
+        collect_type_idents(&field.ty, refs);
+        let serde = serde_summary(&field.attrs);
+        let ty = normalize_tokens(&field.ty);
+        let core = match label {
+            Some(name) => format!("{name}: {ty}"),
+            None => ty,
+        };
+        if serde.is_empty() {
+            core
+        } else {
+            format!("{serde} {core}")
+        }
+    }
+
     fn format_fields(fields: &syn::Fields, refs: &mut BTreeSet<String>) -> String {
         match fields {
             syn::Fields::Named(named) => {
@@ -1084,14 +1103,7 @@ fn save_format_matches_all_persisted_type_shapes() {
                     .iter()
                     .map(|f| {
                         let name = f.ident.as_ref().unwrap().to_string();
-                        collect_type_idents(&f.ty, refs);
-                        let serde = serde_summary(&f.attrs);
-                        let ty = normalize_tokens(&f.ty);
-                        let desc = if serde.is_empty() {
-                            format!("{name}: {ty}")
-                        } else {
-                            format!("{serde} {name}: {ty}")
-                        };
+                        let desc = format_field(f, Some(&name), refs);
                         (name, desc)
                     })
                     .collect();
@@ -1109,16 +1121,7 @@ fn save_format_matches_all_persisted_type_shapes() {
                 let entries: Vec<String> = unnamed
                     .unnamed
                     .iter()
-                    .map(|f| {
-                        collect_type_idents(&f.ty, refs);
-                        let serde = serde_summary(&f.attrs);
-                        let ty = normalize_tokens(&f.ty);
-                        if serde.is_empty() {
-                            ty
-                        } else {
-                            format!("{serde} {ty}")
-                        }
-                    })
+                    .map(|f| format_field(f, None, refs))
                     .collect();
                 format!("({})", entries.join(", "))
             }
@@ -1129,6 +1132,29 @@ fn save_format_matches_all_persisted_type_shapes() {
     struct TypeEntry {
         signature: String,
         refs: BTreeSet<String>,
+    }
+
+    fn record_type(
+        types: &mut BTreeMap<String, TypeEntry>,
+        file: &str,
+        name: String,
+        attrs: &[syn::Attribute],
+        sep: &str,
+        body: String,
+        refs: BTreeSet<String>,
+    ) {
+        let serde = serde_summary(attrs);
+        let signature = format!(
+            "{file}::{name}{}{}{sep}{body}",
+            if serde.is_empty() { "" } else { " " },
+            serde
+        );
+        assert!(
+            types
+                .insert(name.clone(), TypeEntry { signature, refs })
+                .is_none(),
+            "duplicate Deserialize type name `{name}`"
+        );
     }
 
     fn scan_items(
@@ -1142,28 +1168,14 @@ fn save_format_matches_all_persisted_type_shapes() {
                 syn::Item::Struct(s)
                     if !is_cfg_test(&s.attrs) && has_derive_deserialize(&s.attrs) =>
                 {
-                    let name = s.ident.to_string();
                     let mut refs = BTreeSet::new();
-                    let serde = serde_summary(&s.attrs);
                     let body = format_fields(&s.fields, &mut refs);
-                    let signature = format!(
-                        "{file}::{name}{}{} {body}",
-                        if serde.is_empty() { "" } else { " " },
-                        serde
-                    );
-                    assert!(
-                        types
-                            .insert(name.clone(), TypeEntry { signature, refs })
-                            .is_none(),
-                        "duplicate Deserialize type name `{name}`"
-                    );
+                    record_type(types, file, s.ident.to_string(), &s.attrs, " ", body, refs);
                 }
                 syn::Item::Enum(e)
                     if !is_cfg_test(&e.attrs) && has_derive_deserialize(&e.attrs) =>
                 {
-                    let name = e.ident.to_string();
                     let mut refs = BTreeSet::new();
-                    let serde = serde_summary(&e.attrs);
                     let mut variants: Vec<(String, String)> = e
                         .variants
                         .iter()
@@ -1192,16 +1204,14 @@ fn save_format_matches_all_persisted_type_shapes() {
                         .map(|(_, d)| d)
                         .collect::<Vec<_>>()
                         .join(" | ");
-                    let signature = format!(
-                        "{file}::{name}{}{} = {body}",
-                        if serde.is_empty() { "" } else { " " },
-                        serde
-                    );
-                    assert!(
-                        types
-                            .insert(name.clone(), TypeEntry { signature, refs })
-                            .is_none(),
-                        "duplicate Deserialize type name `{name}`"
+                    record_type(
+                        types,
+                        file,
+                        e.ident.to_string(),
+                        &e.attrs,
+                        " = ",
+                        body,
+                        refs,
                     );
                 }
                 syn::Item::Type(t) if !is_cfg_test(&t.attrs) => {
