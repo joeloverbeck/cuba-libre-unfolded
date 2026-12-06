@@ -1148,6 +1148,42 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
     }
 }
 
+/// Build-scope availability lives in `Action::played` (which is derived from live menus and
+/// reconciled above), never as stale restrictions inside `purpose`, and `ranking` stays free
+/// of hardcoded played-card spans (#455 retrospective).
+#[test]
+fn action_purposes_stay_free_of_build_scope_caveats_and_ranking_stays_card_agnostic() {
+    let mentions_card_number = |text: &str| {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        words.windows(2).any(|pair| {
+            let head = pair[0].trim_matches(|c: char| !c.is_ascii_alphanumeric());
+            let next = pair[1].trim_matches(|c: char| !c.is_ascii_alphanumeric());
+            (head.eq_ignore_ascii_case("card") || head.eq_ignore_ascii_case("cards"))
+                && next.chars().next().is_some_and(|c| c.is_ascii_digit())
+        })
+    };
+    for faction in Faction::ALL {
+        let b = brief(&opening(), faction);
+        assert!(
+            b.ranking.contains("This build plays no Propaganda Round")
+                && !mentions_card_number(b.ranking),
+            "{faction:?} ranking must not hardcode a played-card span: {}",
+            b.ranking
+        );
+        for action in b.operations.iter().chain(&b.special_activities) {
+            let lower = action.purpose.to_ascii_lowercase();
+            for forbidden in ["playable", "this build"] {
+                assert!(
+                    !lower.contains(forbidden),
+                    "{faction:?} {} purpose must not embed build-scope caveat {forbidden:?}: {}",
+                    action.name,
+                    action.purpose
+                );
+            }
+        }
+    }
+}
+
 /// Each Operation and Special Activity the authority's own menus list is in the brief, by
 /// the section the menu cites, and the brief lists no other. Directorio's menu names none.
 #[test]

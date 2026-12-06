@@ -104,7 +104,7 @@ fn prepare<'a>(
         let source = match &explicit {
             Some(source) => source.clone(),
             None => fs::read_to_string(&config)
-                .map(PathBuf::from)
+                .map(|raw| PathBuf::from(raw.trim_end_matches(&['\r', '\n'][..])))
                 .and_then(|path| path.canonicalize())
                 .with_context(|| format!(
                     "Missing private cards: {names}. Set the private source with scripts/play --card-source DIRECTORY (saved in {}).",
@@ -356,5 +356,33 @@ if [[ -n ${CUBA_PLAY_FIXTURE_UPDATE:-} ]]; then test -s "$data/cards/card-20.png
         let error = prepare(&data, Some(&source), [input()]).unwrap_err();
         assert!(format!("{error:#}").contains("must be a directory"));
         assert!(!unrelated.join(name).exists());
+    }
+
+    #[test]
+    fn remembered_card_source_accepts_a_trailing_line_ending() {
+        let home = tempdir().unwrap();
+        let data = home.path().join("data");
+        let source = home.path().join("source");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir(&source).unwrap();
+        let name = "card-23.png";
+        fs::write(source.join(name), b"radio").unwrap();
+        let hash = digest(b"radio");
+        let input = || CardInput {
+            name,
+            collection_dir: "images/cards",
+            length: 5,
+            hash: &hash,
+        };
+        for ending in ["\n", "\r\n"] {
+            let _ = fs::remove_file(data.join("cards").join(name));
+            fs::write(
+                data.join("card-source"),
+                format!("{}{ending}", source.display()),
+            )
+            .unwrap();
+            prepare(&data, None, [input()]).unwrap();
+            assert_eq!(fs::read(data.join("cards").join(name)).unwrap(), b"radio");
+        }
     }
 }
