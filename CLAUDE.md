@@ -62,10 +62,10 @@ The Pictures resource collection is external reference material. Do not commit i
 
 ### Reading, output and waiting
 
-- Read a large file by section: find the heading with `grep -n`, then read that range. After a truncated read, narrow the range.
+- Start discovery with matching paths, symbols and line numbers. Read the enclosing section when a decision depends on it. Narrow a truncated read.
 - Constitution rules by identifier: `rule PURP-3 WORK-1` prints them (with revision and ID framing), to read or to quote into a brief. Install it once per machine with `cargo install --locked --git https://github.com/joeloverbeck/principles-for-repos --rev 63c91dc8b1438f91fa545a5c77065de4561b94fb --bin rule`.
 - Game rules by section: `scripts/rules-text 4.5.2` prints the pinned Living Rules; quote rules from its output.
-- For discovery and status checks, aim for at most 2,000 tokens of output across the whole batch. Report each command’s outcome, errors, and truncation. Keep verbose output under `local/verification/` and return the relevant lines and log path. When a decision depends on source text, read the applicable section directly.
+- Share one 2,000-token output budget across a discovery or status batch, including parallel calls. Cap the combined output or divide the budget among commands. Report each outcome, error and truncation. Keep verbose output under `local/verification/` and return the relevant lines and log path.
 - Wait for a subagent's or background command's completion notification; poll only state nothing will notify about, at the pace it changes.
 - Branching, committing, builds, test runs, Blender jobs or editor work: `docs/agents/parallel-work.md`.
 
