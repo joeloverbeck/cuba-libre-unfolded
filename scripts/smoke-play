@@ -208,10 +208,14 @@ if (($# == 4)); then
   [[ $face =~ ^card-[0-9]+\.png$ ]] || fail 'NEW_FACE must name a card face'
   [[ -d $install/cards && -f $install/card-source && -f $install/saves/task.json ]] ||
     fail 'PREVIOUS_PROFILE must contain the installed cards, remembered source and task.json'
+  [[ -r $install/card-source ]] ||
+    fail "PREVIOUS_PROFILE card-source is not readable: $install/card-source"
   remembered_source=$(<"$install/card-source")
-  remembered_source=${remembered_source%$'\r'}
-  [[ -d $remembered_source ]] ||
-    fail "PREVIOUS_PROFILE card-source is not an existing directory: $remembered_source"
+  while [[ $remembered_source == *$'\r' || $remembered_source == *$'\n' ]]; do
+    remembered_source=${remembered_source%?}
+  done
+  [[ -d $remembered_source && -r $remembered_source && -x $remembered_source ]] ||
+    fail "PREVIOUS_PROFILE card-source is not a readable directory: $remembered_source"
   [[ ! -e $install/cards/$face && ! -L $install/cards/$face ]] ||
     fail 'PREVIOUS_PROFILE already contains NEW_FACE'
 fi

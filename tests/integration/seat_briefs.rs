@@ -1153,12 +1153,21 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
 /// of hardcoded played-card spans (#455 retrospective).
 #[test]
 fn action_purposes_stay_free_of_build_scope_caveats_and_ranking_stays_card_agnostic() {
+    let mentions_card_number = |text: &str| {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        words.windows(2).any(|pair| {
+            let head = pair[0].trim_matches(|c: char| !c.is_ascii_alphanumeric());
+            let next = pair[1].trim_matches(|c: char| !c.is_ascii_alphanumeric());
+            (head.eq_ignore_ascii_case("card") || head.eq_ignore_ascii_case("cards"))
+                && next.chars().next().is_some_and(|c| c.is_ascii_digit())
+        })
+    };
     for faction in Faction::ALL {
         let b = brief(&opening(), faction);
         assert!(
             b.ranking.contains("This build plays no Propaganda Round")
-                && !b.ranking.contains("cards 17 and 18"),
-            "{faction:?} ranking must not hardcode an outdated card span: {}",
+                && !mentions_card_number(b.ranking),
+            "{faction:?} ranking must not hardcode a played-card span: {}",
             b.ranking
         );
         for action in b.operations.iter().chain(&b.special_activities) {
