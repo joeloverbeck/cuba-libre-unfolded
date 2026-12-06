@@ -44,7 +44,7 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
 - **Native evidence.** From a worktree, `scripts/native` writes to `<main checkout>/local/verification/native/<branch>/<revision>-<time>-<suffix>/`, or `<revision>-dirty-<time>-<suffix>/` from a tree that differs from the revision, and prints that path. Anything else a worktree keeps under its own `local/` is deleted with it: move it out before `git worktree remove`.
 - **A native app holds the lock.** The `cuba-libre` a native test launches inherits the heavy lock and keeps it until it quits, or until its seat ends it after 30 minutes without a request. So a test keeps its app's socket directory alive until the app is dropped, on a failing path too: build the directory before the app, and return the two from a helper as one `NativeRun` (`tests/native.rs`), which drops the app first so its `quit` still reaches the socket. In #145 a failing probe removed the socket first, and its app held the lock for half an hour.
 - **Who holds the lock.** If a heavy command waits while no build runs, run `fuser -v local/heavy.lock` in the main checkout: `flock` is a waiting command, `exe` is an app, and `readlink /proc/<pid>/cwd` gives a process's checkout.
-- **Stopping a heavy command.** `scripts/heavy --stop`, from the checkout whose command it was, ends that checkout's heavy commands and any apps they left. After interrupting a foreground or background run, stop its remaining heavy scope before starting a replacement there. Commands in other checkouts have their own scopes and can acquire the lock once it is released. If the checkout is gone or its other work should continue, find the interrupted app's `run-cuba-heavy-*` scope in `/proc/<pid>/cgroup` and stop that specific scope with `systemctl --user stop`.
+- **Stopping a heavy command.** `scripts/heavy --stop`, from the checkout whose command it was, ends that checkout's heavy commands and any apps they left. After interrupting a foreground or background run, let its remaining scope stop and release the lock before starting a replacement there. Commands in other checkouts have their own scopes and can then acquire the lock. If the checkout is gone or its other work should continue, identify the surviving process as above. Read its `run-cuba-heavy-*` scope in `/proc/<pid>/cgroup` and stop that specific scope with `systemctl --user stop`.
 
 ### Detached local checks
 
@@ -55,9 +55,11 @@ scripts/detached scripts/check
 ```
 
 Run wider focused Vulkan selections from the clean candidate through the same
-launcher. Pass the admitted card directory and the renderer used for the
-other runs on that candidate. Substitute the selected filters and worker
-count for this example.
+launcher. Pass the admitted card directory and renderer settings used for the
+other runs on that candidate. The example uses the default Vulkan driver.
+Forward any `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` or `CUBA_NATIVE_SOFTWARE_VULKAN`
+overrides as extra `--setenv=NAME=VALUE` arguments. Substitute the selected
+filters and worker count for this example.
 
 ```bash
 scripts/detached --setenv="CUBA_TEST_CARDS=$CUBA_TEST_CARDS" \
