@@ -80,11 +80,15 @@ played position before freezing the first candidate for broader checks. Use
 the offered choices and their owners to update the ticket's existing route
 inventory. In the isolated probe, exercise each applicable distinct procedure,
 any change of control between players, and the last legal map choice when the
-action can still remain open after it. Record which cases need prepared
-positions. The first Raúl reply offered Base exchange and recovery alongside
-recruitment. The revised probe also exercised the requester's withdrawal after
-the giver set a transfer request aside and reached the exhausted map before
-finishing. [#453](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/453)
+action can still remain open after it. Compare the owner shown at the table
+with the checked choice owner in each of those states. Exercise the applicable
+submission, cancellation or refusal through the rendered controls. When the
+played route cannot reach a required case, run the smallest prepared native
+fixture before wider checks and mark it in the route inventory. The first
+Raúl reply offered Base exchange and recovery alongside recruitment. The
+revised probe also exercised the requester's withdrawal after the giver set
+a transfer request aside and reached the exhausted map before finishing.
+[#453](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/453)
 
 Run every new or changed native regression alone before the broader focused selectors. Let the runner choose them: `scripts/heavy scripts/native --changed-since REV` lists them in both test binaries, the library tests under the seat module included, and runs them one at a time; `--changed-since REV --list` only prints the list.
 
