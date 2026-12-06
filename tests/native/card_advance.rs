@@ -1587,6 +1587,13 @@ fn native_raul_cash_rally_reopens_launder_and_hands_off() {
     let report = view["results"].as_array().unwrap().last().unwrap();
     assert_eq!(report["recorded"], "Operation Only");
     assert_eq!(report["spaces"], json!(["Sierra Maestra"]));
+    assert_syndicate_handoff_reconnect_and_take_back(
+        &mut app,
+        &syndicate,
+        "2nd Eligible",
+        &view["choices"],
+        &handoff_obs,
+    );
 
     // Same-build reopen after declining Launder preserves Cash, single payment, and handoff.
     app.quit();
@@ -1892,6 +1899,13 @@ fn native_raul_advance_and_pass_with_held_factions() {
         assert_eq!(choice_part(&inspected, "briefing-title")["text"], title);
     }
     assert_eq!(app.save_bytes(), passed_bytes);
+    assert_syndicate_handoff_reconnect_and_take_back(
+        &mut app,
+        &syndicate,
+        "1st Eligible",
+        &syndicate_view["choices"],
+        &after,
+    );
 
     // Same-build reopen after Pass preserves single 3 -> 4 income, proclamation, and handoff.
     app.quit();
@@ -1941,6 +1955,145 @@ fn native_raul_advance_and_pass_with_held_factions() {
         "Syndicate · 1st Eligible"
     );
     agent_pass_app.quit();
+}
+
+/// Exercises User Story 25 at Syndicate's Raúl handoff (`BuildEnds`): Syndicate disconnects
+/// (`leave`) and reconnects (`join`) with exact handoff revision, owner, and choices under a
+/// single controller, then the human returns control to human via keyboard
+/// `seat:syndicate:take-back` (`seat-strip:take-back` is omitted at `BuildEnds`) so Syndicate's
+/// seat state updates to `"human"` and the former agent session is closed and cannot act.
+fn assert_syndicate_handoff_reconnect_and_take_back(
+    app: &mut Native,
+    syndicate: &str,
+    expected_role: &str,
+    expected_choices: &Value,
+    expected_obs: &Value,
+) {
+    use super::{
+        faction_seats::seat,
+        map_keys::{press, tab_to},
+    };
+
+    let handoff_rev = expected_obs["revision"].as_u64().unwrap();
+    let saved_bytes = app.save_bytes();
+
+    let before = app.table();
+    assert_eq!(seat(&before, "Syndicate")["state"], "build-ends");
+    let controls = before["table"]["controls"].as_array().unwrap();
+    assert!(
+        controls
+            .iter()
+            .any(|c| c["name"] == "seat:syndicate:take-back"),
+        "expected seat:syndicate:take-back at BuildEnds"
+    );
+    assert!(
+        !controls.iter().any(|c| c["name"] == "seat-strip:take-back"),
+        "seat-strip:take-back must not appear at BuildEnds"
+    );
+
+    let (code, left) = app.ask(&["leave", syndicate]);
+    assert_eq!((code, &left["status"]), (0, &json!("left")), "{left}");
+    let (old_code, old_obs) = app.ask(&["observe", syndicate]);
+    assert_eq!(
+        (old_code, &old_obs["status"]),
+        (1, &json!("refused")),
+        "left session must not observe: {old_obs}"
+    );
+    let (code, rejoined) = app.ask(&["join", "syndicate"]);
+    assert_eq!(
+        (code, &rejoined["status"]),
+        (0, &json!("joined")),
+        "{rejoined}"
+    );
+    let syndicate_again = rejoined["player"].as_str().unwrap().to_owned();
+    assert_ne!(syndicate_again, syndicate);
+    let rejoined_view = &rejoined["view"];
+    assert_eq!(rejoined_view["revision"], handoff_rev);
+    assert_eq!(rejoined_view["decision"]["faction"], "Syndicate");
+    assert_eq!(rejoined_view["decision"]["stands"], "build-ends");
+    assert!(
+        rejoined_view["decision"]["note"]
+            .as_str()
+            .unwrap()
+            .contains(expected_role),
+        "{}",
+        rejoined_view["decision"]["note"]
+    );
+    assert_eq!(rejoined_view["factions"][3]["played_by"], "agent");
+    assert_eq!(&rejoined_view["choices"], expected_choices);
+    assert!(
+        !rejoined_view["choices"].as_array().unwrap().is_empty(),
+        "expected Syndicate inspection choices at handoff"
+    );
+
+    let (dup_code, dup_join) = app.ask(&["join", "syndicate"]);
+    assert_eq!(
+        (dup_code, &dup_join["status"]),
+        (1, &json!("refused")),
+        "second Syndicate join must be refused: {dup_join}"
+    );
+    assert!(
+        dup_join["error"]
+            .as_str()
+            .unwrap()
+            .contains("already plays Syndicate"),
+        "{dup_join}"
+    );
+
+    let after_rejoin = app.settle_for_agents();
+    assert_eq!(seat(&after_rejoin, "Syndicate")["state"], "build-ends");
+    tab_to(app, "seat:syndicate:take-back");
+    let after_takeback = press(app, "Enter", "seat:syndicate:take-back");
+    assert_eq!(seat(&after_takeback, "Syndicate")["state"], "human");
+    assert_eq!(&after_takeback["observation"], expected_obs);
+
+    let rev_str = handoff_rev.to_string();
+    let (obs_code, closed_obs) = app.ask(&["observe", &syndicate_again]);
+    assert_eq!(
+        (obs_code, &closed_obs["status"]),
+        (0, &json!("closed")),
+        "taken-back session must be closed: {closed_obs}"
+    );
+    assert!(
+        closed_obs["reason"]
+            .as_str()
+            .unwrap()
+            .contains("The human plays Syndicate now"),
+        "{closed_obs}"
+    );
+    let choice_id = expected_choices[0]["id"].as_str().unwrap();
+    let (choose_code, closed_choose) = app.ask(&["choose", &syndicate_again, &rev_str, choice_id]);
+    assert_eq!(
+        (choose_code, &closed_choose["status"]),
+        (0, &json!("closed")),
+        "taken-back session must not choose: {closed_choose}"
+    );
+    let (pub_code, closed_pub) = app.ask(&[
+        "publish",
+        &syndicate_again,
+        &rev_str,
+        "22",
+        "Closed Syndicate session must not publish.",
+    ]);
+    assert_eq!(
+        (pub_code, &closed_pub["status"]),
+        (0, &json!("closed")),
+        "taken-back session must not publish: {closed_pub}"
+    );
+    let (rejoin_code, rejoin_refused) = app.ask(&["join", "syndicate"]);
+    assert_eq!(
+        (rejoin_code, &rejoin_refused["status"]),
+        (1, &json!("refused")),
+        "join must be refused once human took back Syndicate: {rejoin_refused}"
+    );
+    assert!(
+        rejoin_refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("The human plays Syndicate"),
+        "{rejoin_refused}"
+    );
+    assert_eq!(app.save_bytes(), saved_bytes);
 }
 
 /// Steps the seat's clock until the advance is `seconds` old, to the nearest step,

@@ -8,7 +8,9 @@
   during Launder. It then takes back a held agent `decline-launder` choice via
   keyboard `seat-strip:take-back` without double-firing, declines by keyboard to
   preserve both holders and give the Syndicate seat its 2nd Eligible decision,
-  reopens at that handoff without double payment, and verifies that an
+  exercises Syndicate disconnect (`leave`), reconnect (`join`), single-controller
+  refusal, and keyboard human takeover (`seat:syndicate:take-back`) at that
+  handoff, reopens at that handoff without double payment, and verifies that an
   agent-held 26July Cash-bearing paid Rally opens a factual newspaper Edition on
   Raúl. Direct-run evidence goes to `local/verification/issue-454/` and
   `local/verification/issue-455/`.
@@ -42,10 +44,12 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   (`leave`), reconnect (`join`) and keyboard takeover (`seat-strip:take-back`)
   of a held Pass without double-firing, plays 26July's Pass by keyboard into
   Syndicate's 1st Eligible inspection, publishes and reads a card 22 public
-  proclamation (refusing a second post), reopens after Pass without repeating
-  the 3→4 income, checks the unshaded Havana Passive Support Rally exclusion
-  hover tag at 4K, and verifies that an agent-held 26July Pass opens a factual
-  newspaper Edition for the human. Evidence goes to
+  proclamation (refusing a second post), exercises Syndicate disconnect
+  (`leave`), reconnect (`join`), single-controller refusal, and keyboard human
+  takeover (`seat:syndicate:take-back`) at that handoff, reopens after Pass
+  without repeating the 3→4 income, checks the unshaded Havana Passive Support
+  Rally exclusion hover tag at 4K, and verifies that an agent-held 26July Pass
+  opens a factual newspaper Edition for the human. Evidence goes to
   `local/verification/issue-452/` and `local/verification/issue-455/` when run
   directly.
 
