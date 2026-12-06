@@ -301,19 +301,19 @@ pub(super) fn draw(
                 2 => "Active Support",
                 _ => return None,
             };
-            let contribution = if space.support == 0 {
-                "0 Support/Opposition".into()
-            } else {
+            let weighted = space.opinion_contribution();
+            let contribution = if weighted.support_multiplier > 0 {
                 format!(
-                    "×{} · {} +{}",
-                    space.support.abs(),
-                    if space.support > 0 {
-                        "Government"
-                    } else {
-                        "26July"
-                    },
-                    space.population as i16 * space.support.abs() as i16
+                    "×{} · Government +{}",
+                    weighted.support_multiplier, weighted.support
                 )
+            } else if weighted.opposition_multiplier > 0 {
+                format!(
+                    "×{} · 26July +{}",
+                    weighted.opposition_multiplier, weighted.opposition
+                )
+            } else {
+                "0 Support/Opposition".into()
             };
             (
                 Some(space.control().map_or("Uncontrolled", Faction::name).into()),
