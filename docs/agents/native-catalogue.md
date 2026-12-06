@@ -1,5 +1,12 @@
 # Native regression catalogue
 
+- `native_raul_cash_rally_reopens_launder_and_hands_off` (#454) advances from
+  shaded Fangio with Government and Directorio Cash in Havana. It pays for
+  four Sierra Maestra recruits at 3840×2160, checks both inspection-only choices
+  at the table and faction seats, and reopens during Launder. Declining by
+  keyboard preserves both holders and gives the returning Syndicate seat its
+  2nd Eligible decision. Direct-run evidence goes to `local/verification/issue-454/`.
+
 - `native_raul_paid_rally_without_cash_reopens_and_hands_off` (#453) starts
   from the two-Casino shaded Fangio route and Advances at 3840×2160. It checks
   unaffordable, excluded and paid spaces, both pending-request withdrawals,

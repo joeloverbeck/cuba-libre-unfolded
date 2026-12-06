@@ -475,7 +475,18 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 "pass" | "syndicate:pass" => "R 1.8, 2.3.3",
                 "event:unshaded" | "event:shaded" => "R 2.3.4, 5.2",
                 "rally" => "R 3.1, 3.3.1",
+                "paid-rally:finish"
+                    if choice.preview.as_ref().is_some_and(|p| p.next.is_none()) =>
+                {
+                    "R 2.3.6, 3.1, 3.3.1"
+                }
                 "paid-rally:finish" => "R 2.3.4–5, 3.1, 3.3.1",
+                crate::game::DECLINE_LAUNDER => "R 2.3.4–6, 4.5.2",
+                crate::game::LAUNDER_OWN | crate::game::LAUNDER_OTHER => "R 2.3.6, 3.3.5, 4.5.2",
+                crate::game::VOLUNTARY_CASH_TRANSFER => "R 1.5.1, 4.5.2",
+                "paid-rally:exchange:commit"
+                | "paid-rally:exchange:rechoose"
+                | "paid-rally:exchange:cancel" => "R 3.3.1, 4.5.2",
                 "back-to-choice" | "paid-rally:withdraw" => "R 1.5.1 · local policy",
                 "transfer" => "R 1.5.1, 1.8",
                 "remove" | "done-removal" => "R 1.4.1",

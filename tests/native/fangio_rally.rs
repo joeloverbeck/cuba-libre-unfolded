@@ -493,7 +493,11 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
 }
 
 fn setup_accepted_shaded_fangio_handoff(path: &Path) {
-    let mut session = Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap();
+    setup_shaded_fangio_cash_handoff(path, Session::KIDNAP_ROLLS_1);
+}
+
+pub(super) fn setup_shaded_fangio_cash_handoff(path: &Path, seed: u64) {
+    let mut session = Session::create_seeded(path, seed).unwrap();
     submit_setup(&mut session, CARD_20_HAVANA_TIE);
     submit_setup(
         &mut session,

@@ -1314,7 +1314,9 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 notes.push(note("none-paid", "No spaces paid."));
             }
             for step in &rally.resolutions {
-                if let Some(words) = step.paid_note(space_name(view, &step.space)) {
+                if let Some(words) =
+                    step.paid_note(space_name(view, &step.space), Faction::Directorio)
+                {
                     notes.push(note(&format!("rally-none:{}", step.space), words));
                 }
             }
@@ -1362,7 +1364,8 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         }
         // A paid space whose Rally moved nothing (OPS-4 resume, item 7).
         for step in &rally.resolutions {
-            if let Some(words) = step.paid_note(space_name(view, &step.space)) {
+            if let Some(words) = step.paid_note(space_name(view, &step.space), Faction::Directorio)
+            {
                 notes.push(note(&format!("rally-none:{}", step.space), words));
             }
         }

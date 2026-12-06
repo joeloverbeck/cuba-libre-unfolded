@@ -1295,6 +1295,175 @@ fn native_raul_paid_rally_without_cash_reopens_and_hands_off() {
 }
 
 #[test]
+#[ignore = "requires private card faces and a Vulkan renderer"]
+fn native_raul_cash_rally_reopens_launder_and_hands_off() {
+    use super::{
+        construct::choose_row,
+        faction_seats::{DIRECTORIO, GOVERNMENT, M26, SYNDICATE},
+        map_keys::{press, tab_to},
+    };
+
+    let mut app = available_forces::unlaunched("raul-cash-rally-", "issue-454");
+    super::fangio_rally::setup_shaded_fangio_cash_handoff(&app.save, 6_976_242_631_109_477_033);
+    {
+        let mut session = Session::open(&app.save, None).unwrap();
+        submit_setup(
+            &mut session,
+            &[
+                "directorio:rally",
+                "paid-rally:camaguey-province:place:2",
+                "paid-rally:finish",
+                "paid-rally:decline-launder",
+            ],
+        );
+    }
+
+    app.launch_size("3840x2160");
+    let at = app.revision();
+    commit_advance(&mut app, at);
+    let landed = app.settle();
+    card_piles::assert_piles(&landed, 23, 29, 22, 23);
+    choose_row(&mut app, "rally");
+    let before = app.table();
+    assert_eq!(before["observation"]["resources"][1], 3);
+    let havana_cash = |reply: &Value| {
+        reply["observation"]["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|space| space["id"] == "havana")
+            .unwrap()["cash"]
+            .clone()
+    };
+    assert_eq!(havana_cash(&before)[0]["faction"], "Government");
+    assert_eq!(havana_cash(&before)[1]["faction"], "Directorio");
+    assert_eq!(
+        choice_part(&before, "pill:cash-transfer-label")["text"],
+        "INSPECT"
+    );
+
+    let at = app.revision();
+    app.activate("space:sierra-maestra", at);
+    let preview = app.activate("popover:quantity:4", at);
+    let rally = &preview["table"]["popover"]["card"]["rally"]["preview"];
+    assert_eq!(rally["resources"], json!([3, 2]));
+    assert_eq!(rally["available"], json!([12, 8]));
+    assert_eq!(rally["here"], json!([0, 4]));
+    app.capture("raul-cash-rally-payment");
+    let paid = app.activate("popover:commit", at);
+    assert_eq!(havana_cash(&paid), havana_cash(&before));
+    assert_eq!(
+        choice_part(&paid, "rally-record:sierra-maestra")["text"],
+        "Sierra Maestra · paid 1 Resource · placed 4 Underground Guerrillas"
+    );
+
+    choose_row(&mut app, "paid-rally:finish");
+    let pending = app.table();
+    let pending_obs = &pending["observation"];
+    let at = pending_obs["revision"].as_u64().unwrap();
+    assert_eq!(pending_obs["paid_rally"]["launder_pending"], true);
+    assert_eq!(
+        choice_part(&pending, "choice-heading")["text"],
+        "26July · Launder"
+    );
+    for action in ["cash-transfer", "paid-rally:launder:other"] {
+        assert_eq!(
+            choice_part(&pending, &format!("pill:{action}-label"))["text"],
+            "INSPECT"
+        );
+        app.activate(&format!("option:{action}"), at);
+        let pinned = app.table();
+        let text = tag_text(&pinned["table"]["briefing"]);
+        let expected = if action == "cash-transfer" {
+            ["Cash owner", "R 4.5.2", "inspection only"]
+        } else {
+            [
+                "Government holds 1 Cash in Havana",
+                "Directorio holds 1 Cash in Havana",
+                "enable 26July",
+            ]
+        };
+        assert!(expected.iter().all(|words| text.contains(words)), "{text}");
+        app.capture(&format!("raul-inspect-{}", action.replace(':', "-")));
+        let bytes = app.save_bytes();
+        app.activate("choice-commit", at);
+        assert_eq!(app.table()["table"]["slip"]["kind"], "refusal");
+        assert_eq!(app.save_bytes(), bytes);
+    }
+    assert_eq!(&app.table()["observation"], pending_obs);
+
+    let m26 = app.seat_agent(M26, "26july");
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let directorio = app.seat_agent(DIRECTORIO, "directorio");
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let bytes = app.save_bytes();
+    for (seat, cash_transfer, launder) in [
+        (&m26, true, true),
+        (&government, true, false),
+        (&directorio, true, false),
+        (&syndicate, false, false),
+    ] {
+        let (_, reply) = app.ask(&["observe", seat]);
+        let view = &reply["view"];
+        assert_eq!(view["decision"]["faction"], "M26");
+        let inspected = |action| {
+            view["choices"].as_array().unwrap().iter().any(|choice| {
+                choice["id"] == format!("{at}:{action}") && choice["supported"] == false
+            })
+        };
+        assert_eq!(inspected("cash-transfer"), cash_transfer);
+        assert_eq!(inspected("paid-rally:launder:other"), launder);
+        assert!(!inspected("paid-rally:launder:own"));
+        if cash_transfer {
+            app.decide(seat, "cash-transfer", "refused");
+        }
+    }
+    app.decide(&m26, "paid-rally:launder:other", "refused");
+    app.decide(&syndicate, "paid-rally:decline-launder", "refused");
+    assert_eq!(app.save_bytes(), bytes);
+
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(&app.settle()["observation"], pending_obs);
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    tab_to(&mut app, "option:paid-rally:decline-launder");
+    let preview = press(&mut app, "Enter", "option:paid-rally:decline-launder");
+    let text = tag_text(&preview["table"]["briefing"]);
+    assert!(text.contains("Raúl remains open"), "{text}");
+    app.capture("raul-finish-without-laundering");
+    let decline = format!("{at}:paid-rally:decline-launder");
+    tab_to(&mut app, &decline);
+    press(&mut app, "Enter", &decline);
+    let handoff = app.settle_for_agents();
+    assert_eq!(handoff["observation"]["current_card"], 22);
+    assert_eq!(
+        handoff["observation"]["eligibility"]["m26_box"],
+        "OperationOnly"
+    );
+    assert!(handoff["observation"]["eligibility"]["next_card"].is_null());
+    assert_eq!(havana_cash(&handoff), havana_cash(&before));
+    app.capture("raul-cash-rally-syndicate-handoff");
+
+    let (_, reply) = app.ask(&["observe", &syndicate]);
+    let view = &reply["view"];
+    assert_eq!(view["decision"]["faction"], "Syndicate");
+    assert!(
+        view["decision"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("2nd Eligible")
+    );
+    assert_eq!(
+        handoff["observation"]["next"]["options"],
+        json!(["Pass", "Limited Operation"])
+    );
+    let report = view["results"].as_array().unwrap().last().unwrap();
+    assert_eq!(report["recorded"], "Operation Only");
+    assert_eq!(report["spaces"], json!(["Sierra Maestra"]));
+    app.quit();
+}
+
+#[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; advance from settled Fangio and Pass on Raúl at 4K"]
 fn native_raul_advance_and_pass_with_held_factions() {
     let mut app = available_forces::unlaunched("raul-advance-", "issue-452");

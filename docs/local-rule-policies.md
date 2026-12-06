@@ -79,6 +79,12 @@ The same applies to Syndicate's Construct without a Special Activity as 2nd Elig
 
 A removed or replaced holder's Cash is played in full and is not narrowed: any executing faction returning its own piece holding Cash (Syndicate returning a Guerrilla during Construct on card 20, Government returning a Troop or Police cube during *Fangio* on card 21, or Directorio removing or exchanging Cash-holding Guerrillas for a Base during Rally on card 21) names its destination — any other Guerrilla or cube in the space of any faction, or Available (R 4.5.2), preserving stacked Cash accounting, and flipping Cash-holding Guerrillas Underground carries every Cash marker with them.
 
+26July's paid Rally on *Raúl* uses the same policy (#454). **Transfer Cash**
+is inspectable while Cash is held during the payment choices, removal,
+pending Base exchange and pending Launder. The deciding seat and Cash owners
+see the refused offer. Removing or exchanging a 26July holder allows a
+destination choice. Flipping a holding Guerrilla Underground keeps its Cash.
+
 **Narrowing and scope (EVID-9):** the excluded occurrence is a Cash owner choosing to move its existing Cash to another piece in the same space with no piece removed, during card 20 Construct or during card 21 (*Fangio* opening, execution, Directorio's handoff, Directorio's paid Rally, pending Base-exchange Cash destination choices, and pending R 2.3.6 Launder decision). Rechecked separately on played routes and rule fixtures across every occurrence in cards 20 and 21; none of the surviving card 21 occurrences blocks Government's unshaded or shaded *Fangio* Event, Government's mid-Event removal or Resource transfers, Directorio's handoff, Directorio's paid Rally (including Cash carry on flip, voluntary removal of Cash holders, and Cash-bearing Base exchange), or Directorio's pending Launder inspection and **Finish without laundering**:
 
 - **Card 20 played routes:**

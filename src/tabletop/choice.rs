@@ -1207,7 +1207,10 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             let space = view.spaces.iter().find(|space| space.id == step.space)?;
             Some((
                 format!("rally-none:{}", step.space),
-                step.paid_note(&space.name)?,
+                step.paid_note(
+                    &space.name,
+                    crate::game::paid_rally::faction(view.current_card),
+                )?,
             ))
         }));
         return text;
@@ -1759,8 +1762,9 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
         let faction = crate::game::paid_rally::faction(view.current_card);
         if rally.launder_pending {
             return format!(
-                "After paid Rally · R 2.3.6 Launder\nDirectorio has {} left",
-                resources(view.resources[Faction::Directorio.index()])
+                "After paid Rally · R 2.3.6 Launder\n{} has {} left",
+                faction.name(),
+                resources(view.resources[faction.index()])
             );
         }
         if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
@@ -2006,7 +2010,10 @@ pub(super) fn panel(
             .as_ref()
             .is_some_and(|rally| rally.launder_pending) =>
         {
-            "Directorio · Launder".into()
+            format!(
+                "{} · Launder",
+                crate::game::paid_rally::faction(view.current_card).name()
+            )
         }
         _ if view.current_card == 22 && view.finished && view.paid_rally.is_some() => {
             "Syndicate · 2nd Eligible".into()
