@@ -383,13 +383,7 @@ impl Game {
         if let Some(reason) = exclusion(space, faction) {
             return Err(reason.into());
         }
-        let bases: u8 = space
-            .pieces
-            .iter()
-            .filter(|p| p.kind == Kind::Base)
-            .map(|p| p.count)
-            .sum();
-        if bases >= 2 {
+        if space.ordinary_base_capacity() == 0 {
             return Err(format!(
                 "{}: already at the 2-Base stacking limit (R 1.4.2). Cancel the pending Base exchange.",
                 space.name
@@ -3204,5 +3198,81 @@ pub(crate) mod tests {
                     && c.owner == Faction::Directorio
                     && c.supported)
         );
+    }
+
+    #[test]
+    fn pending_base_exchange_refuses_commit_when_another_faction_fills_the_last_slot() {
+        let mut game = camaguey_rally();
+        let cam_idx = game.spaces.iter().position(|s| s.id == CAMAGUEY).unwrap();
+        deploy(
+            &mut game,
+            cam_idx,
+            Group {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                count: 1,
+            },
+        );
+        game.spaces[cam_idx].cash.push(CashHolder {
+            faction: FACTION,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        });
+        assert_eq!(game.cash_violation(), None);
+
+        game.apply("paid-rally:camaguey-province:base:2:holders:underground:1")
+            .unwrap();
+        game.apply("paid-rally:exchange:cash:1:government:troops")
+            .unwrap();
+        let ready = game.observe();
+        assert!(
+            ready
+                .choices
+                .iter()
+                .any(|c| c.action() == EXCHANGE_COMMIT && c.supported)
+        );
+
+        // Another faction fills the second ordinary Base slot before confirmation (R 1.4.2).
+        deploy(
+            &mut game,
+            cam_idx,
+            Group {
+                faction: Faction::Government,
+                kind: Kind::Base,
+                state: State::Ordinary,
+                count: 1,
+            },
+        );
+
+        let obs = game.observe();
+        let reason = obs
+            .space_reasons
+            .iter()
+            .find(|r| r.space == CAMAGUEY)
+            .map(|r| r.reason.as_str());
+        assert_eq!(reason, Some("Pending exchange obsolete."));
+        let commit = obs
+            .choices
+            .iter()
+            .find(|c| c.action() == EXCHANGE_COMMIT)
+            .expect("obsolete commit choice stays visible with refusal");
+        assert!(!commit.supported);
+        assert!(
+            commit
+                .explanation
+                .contains("2-Base stacking limit (R 1.4.2)"),
+            "{}",
+            commit.explanation
+        );
+
+        let snap = game.clone();
+        let rev = obs.revision;
+        let err = game
+            .submit(FACTION, rev, &format!("{rev}:{EXCHANGE_COMMIT}"))
+            .unwrap_err();
+        assert!(err.contains("2-Base stacking limit (R 1.4.2)"), "{err}");
+        assert_eq!(game, snap);
     }
 }

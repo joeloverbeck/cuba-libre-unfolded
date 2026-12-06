@@ -395,6 +395,25 @@ impl Space {
         Ok(())
     }
 
+    /// Remaining ordinary non-Casino Base slots in this space (R 1.4.2).
+    ///
+    /// Cities and Provinces share two non-Casino Base slots across Government,
+    /// 26July, and Directorio; economic centers have none. Casinos occupy
+    /// separate slots. Events that expressly override stacking (such as
+    /// *Sinatra*, R 1.4.2, 5.1.1) apply their own text outside this query.
+    pub fn ordinary_base_capacity(&self) -> u8 {
+        if self.terrain == Terrain::EconomicCenter {
+            return 0;
+        }
+        let bases = self
+            .pieces
+            .iter()
+            .filter(|p| p.kind == Kind::Base)
+            .map(|p| p.count)
+            .sum::<u8>();
+        2u8.saturating_sub(bases)
+    }
+
     /// The Cash markers held here.
     pub fn held_cash(&self) -> u8 {
         self.cash.iter().map(|held| held.cash).sum()
@@ -5952,5 +5971,114 @@ mod space_reason_tests {
         let funded = reach(one, [(1, 4), (2, 5), (3, 15)], more);
         assert_eq!(funded.observe().resources, [5, 0, 0, 0]);
         assert!(notes(&funded, pay).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod base_stacking_tests {
+    use super::{Faction, Game, Group, Kind, State, Terrain};
+
+    #[test]
+    fn ordinary_base_capacity_follows_r_1_4_2_for_cities_provinces_and_economic_centers() {
+        let mut game = Game::opening_with_seed(1);
+        for group in &mut game.available {
+            if group.kind == Kind::Base {
+                group.count = 0;
+            }
+        }
+        assert!(
+            game.available
+                .iter()
+                .filter(|g| g.kind == Kind::Base)
+                .all(|g| g.count == 0)
+        );
+
+        let mut city = game
+            .spaces
+            .iter()
+            .find(|s| s.terrain == Terrain::City)
+            .unwrap()
+            .clone();
+        let mut forest = game
+            .spaces
+            .iter()
+            .find(|s| s.terrain == Terrain::Forest)
+            .unwrap()
+            .clone();
+        let mut grassland = game
+            .spaces
+            .iter()
+            .find(|s| s.terrain == Terrain::Grassland)
+            .unwrap()
+            .clone();
+        let mut mountain = game
+            .spaces
+            .iter()
+            .find(|s| s.terrain == Terrain::Mountain)
+            .unwrap()
+            .clone();
+        let mut ec = game
+            .spaces
+            .iter()
+            .find(|s| s.terrain == Terrain::EconomicCenter)
+            .unwrap()
+            .clone();
+
+        for space in [&mut city, &mut forest, &mut grassland, &mut mountain] {
+            space.pieces = vec![
+                Group {
+                    faction: Faction::Government,
+                    kind: Kind::Base,
+                    state: State::Ordinary,
+                    count: 1,
+                },
+                Group {
+                    faction: Faction::Syndicate,
+                    kind: Kind::Casino,
+                    state: State::Open,
+                    count: 1,
+                },
+                Group {
+                    faction: Faction::Syndicate,
+                    kind: Kind::Casino,
+                    state: State::Closed,
+                    count: 1,
+                },
+            ];
+            // 1 non-Casino Base + 2 Casinos (open & closed) leaves 1 ordinary Base slot,
+            // even with 0 Bases in Available Forces.
+            assert_eq!(space.ordinary_base_capacity(), 1, "{}", space.id);
+
+            // Adding a second faction's non-Casino Base leaves 0 slots.
+            space.pieces.push(Group {
+                faction: Faction::M26,
+                kind: Kind::Base,
+                state: State::Ordinary,
+                count: 1,
+            });
+            assert_eq!(space.ordinary_base_capacity(), 0, "{}", space.id);
+
+            // A single group of quantity 2 also uses both slots.
+            space.pieces = vec![Group {
+                faction: Faction::Directorio,
+                kind: Kind::Base,
+                state: State::Ordinary,
+                count: 2,
+            }];
+            assert_eq!(space.ordinary_base_capacity(), 0, "{}", space.id);
+
+            // No Bases (even with 2 Casinos) leaves 2 ordinary Base slots.
+            space.pieces = vec![Group {
+                faction: Faction::Syndicate,
+                kind: Kind::Casino,
+                state: State::Open,
+                count: 2,
+            }];
+            assert_eq!(space.ordinary_base_capacity(), 2, "{}", space.id);
+        }
+
+        // An empty economic center has 0 ordinary Base slots (R 1.4.2).
+        ec.pieces.clear();
+        assert_eq!(ec.ordinary_base_capacity(), 0, "{}", ec.id);
     }
 }

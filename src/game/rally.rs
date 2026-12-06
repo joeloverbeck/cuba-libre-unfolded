@@ -172,13 +172,9 @@ pub(super) fn base_exchanges(
     let pieces = &space.pieces;
     let active = count(pieces, faction, Kind::Guerrilla, Some(State::Active));
     let underground = count(pieces, faction, Kind::Guerrilla, Some(State::Underground));
-    let bases: u8 = pieces
-        .iter()
-        .filter(|group| group.kind == Kind::Base)
-        .map(|g| g.count)
-        .sum();
+    let has_base_slot = space.ordinary_base_capacity() > 0;
     (0..=2).filter_map(move |n| {
-        (bases < 2 && available_bases > 0 && underground >= n && active >= 2 - n).then_some(
+        (has_base_slot && available_bases > 0 && underground >= n && active >= 2 - n).then_some(
             RallyAction::ReplaceWithBase {
                 underground: n,
                 active: 2 - n,
@@ -616,5 +612,99 @@ mod tests {
         let pieces = &sierra_maestra(&base).pieces;
         assert_eq!(count(pieces, Faction::M26, Kind::Base, None), 2);
         assert_eq!(count(pieces, Faction::M26, Kind::Guerrilla, None), 0);
+    }
+
+    #[test]
+    fn free_rally_drops_base_exchange_when_another_faction_fills_the_last_slot() {
+        let mut rally = crate::terror_chosen(Game::opening_with_seed(5));
+        for action in [
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+        ] {
+            rally.apply(action).unwrap();
+        }
+        let space = rally
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == "sierra-maestra")
+            .unwrap();
+        space.pieces.push(Group {
+            faction: Faction::M26,
+            kind: Kind::Guerrilla,
+            state: State::Active,
+            count: 2,
+        });
+        rally
+            .available
+            .iter_mut()
+            .find(|group| group.faction == Faction::M26 && group.kind == Kind::Guerrilla)
+            .unwrap()
+            .count -= 2;
+        assert!(
+            rally
+                .observe()
+                .choices
+                .iter()
+                .any(|c| c.action() == "rally:sierra-maestra:base:0" && c.supported)
+        );
+
+        // Another faction's non-Casino Base fills the 2nd ordinary Base slot (R 1.4.2).
+        rally
+            .available
+            .iter_mut()
+            .find(|group| group.faction == Faction::Directorio && group.kind == Kind::Base)
+            .unwrap()
+            .count -= 1;
+        rally
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == "sierra-maestra")
+            .unwrap()
+            .pieces
+            .push(Group {
+                faction: Faction::Directorio,
+                kind: Kind::Base,
+                state: State::Ordinary,
+                count: 1,
+            });
+        assert_eq!(
+            crate::inventory_breaches(&rally.available, &rally.spaces),
+            Vec::<String>::new()
+        );
+
+        let view = rally.observe();
+        assert!(
+            !view
+                .choices
+                .iter()
+                .any(|c| c.action().starts_with("rally:sierra-maestra:base:"))
+        );
+        assert!(
+            view.choices
+                .iter()
+                .any(|c| c.action() == "rally:sierra-maestra:place:1" && c.supported)
+        );
+        assert!(
+            view.choices
+                .iter()
+                .any(|c| c.action() == "rally:sierra-maestra:flip" && c.supported)
+        );
+
+        let snap = rally.clone();
+        let rev = view.revision;
+        assert!(
+            rally
+                .submit(
+                    Faction::M26,
+                    rev,
+                    &format!("{rev}:rally:sierra-maestra:base:0")
+                )
+                .is_err()
+        );
+        assert_eq!(rally, snap);
     }
 }
