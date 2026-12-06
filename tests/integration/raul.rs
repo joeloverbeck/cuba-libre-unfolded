@@ -4,7 +4,11 @@ use super::{
     persistence::{HAVANA_TIE_DECISIONS, act},
 };
 use cuba_libre_unfolded::{
-    Faction, HeldCash, Kind, LastingEffect, Observation, SequenceBox, State, save::Session,
+    Faction, Game, HeldCash, Kind, LastingEffect, Observation, SequenceBox, State,
+    editions::Editions,
+    faction_seats::{Player, View},
+    reports::Reports,
+    save::Session,
 };
 use std::{fs, path::Path};
 use unfolded_record_replacement::previous_path;
@@ -669,6 +673,360 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
         refuse(&mut session, &path, Faction::M26, opened.revision, "pass");
         refuse(&mut session, &path, Faction::M26, passed.revision, "pass");
     }
+}
+
+/// On the retained unshaded Fangio / Directorio Pass route, Havana sits at Passive Support
+/// with Government Cash and Directorio remains Eligible. 26July Rally must exclude Havana
+/// (contrast Directorio rallying Havana on card 21), allow Sierra Maestra `place:4`, and
+/// offer other-faction-only `Launder · Government Cash` before handing Syndicate 2nd Eligible.
+#[test]
+fn raul_unshaded_route_blocks_havana_passive_support_and_offers_other_only_launder() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("raul-unshaded-rally.json");
+    let mut session = Session::create_seeded(&path, 6_976_242_631_109_477_033).unwrap();
+    for action in HAVANA_TIE_DECISIONS {
+        act(&mut session, action);
+    }
+    let mut session = advance_to_fangio(session);
+    for action in [
+        "event:unshaded",
+        "fangio:shift:havana",
+        "directorio:pass",
+        "advance-card",
+    ] {
+        act(&mut session, action);
+    }
+
+    let opened = session.observe();
+    let havana = opened.spaces.iter().find(|s| s.id == "havana").unwrap();
+    assert_eq!(havana.support, 1, "Havana must be at Passive Support");
+    assert_eq!(opened.eligibility.eligible, [false, true, true, true]);
+    assert_eq!(opened.resources[Faction::M26.index()], 3);
+    let cash = HeldCash::on(&opened.spaces);
+    assert_eq!(
+        cash.iter()
+            .map(|h| (h.space.as_str(), h.owner, h.cash))
+            .collect::<Vec<_>>(),
+        [("havana", Faction::Government, 1)]
+    );
+
+    act(&mut session, "rally");
+    let rally = session.observe();
+    assert!(
+        rally
+            .space_reasons
+            .iter()
+            .any(|r| r.space == "havana" && r.reason == "Passive Support blocks Rally."),
+        "Havana Passive Support must block 26July Rally: {:?}",
+        rally.space_reasons
+    );
+    assert!(
+        !rally
+            .choices
+            .iter()
+            .any(|c| c.supported && c.action().starts_with("paid-rally:havana:")),
+        "no supported paid-rally choice may target Havana at Passive Support"
+    );
+    assert!(
+        rally
+            .choices
+            .iter()
+            .any(|c| c.supported && c.action() == "paid-rally:sierra-maestra:place:4")
+    );
+
+    act(&mut session, "paid-rally:sierra-maestra:place:4");
+    let paid = session.observe();
+    assert_eq!(paid.resources[Faction::M26.index()], 2);
+    let avail = paid
+        .available
+        .iter()
+        .find(|p| p.faction == Faction::M26 && p.kind == Kind::Guerrilla)
+        .unwrap()
+        .count;
+    assert_eq!(avail, 8);
+    let sierra = paid
+        .spaces
+        .iter()
+        .find(|s| s.id == "sierra-maestra")
+        .unwrap();
+    assert!(sierra.pieces.iter().any(|p| {
+        p.faction == Faction::M26
+            && p.kind == Kind::Guerrilla
+            && p.state == State::Underground
+            && p.count == 4
+    }));
+    assert_eq!(HeldCash::on(&paid.spaces), cash);
+
+    act(&mut session, "paid-rally:finish");
+    let pending = session.observe();
+    assert_eq!(pending.owner, Faction::M26);
+    assert!(
+        pending
+            .paid_rally
+            .as_ref()
+            .is_some_and(|r| r.launder_pending)
+    );
+    assert!(
+        !pending
+            .choices
+            .iter()
+            .any(|c| c.action() == "paid-rally:launder:own")
+    );
+    let other = pending
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:launder:other")
+        .unwrap();
+    assert!(!other.supported);
+    assert_eq!(other.label, "Launder · Government Cash");
+    assert!(
+        other
+            .explanation
+            .contains("Government holds 1 Cash in Havana")
+            && !other.explanation.contains("Directorio holds")
+            && other.explanation.contains("enable 26July"),
+        "{}",
+        other.explanation
+    );
+
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), pending);
+    refuse(
+        &mut session,
+        &path,
+        Faction::M26,
+        pending.revision,
+        "paid-rally:launder:other",
+    );
+
+    act(&mut session, "paid-rally:decline-launder");
+    let handoff = session.observe();
+    assert_eq!(handoff.current_card, 22);
+    assert_eq!(handoff.owner, Faction::Syndicate);
+    assert_eq!(
+        handoff.eligibility.m26_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert_eq!(handoff.eligibility.next_card, None);
+    let next = handoff.next.as_ref().unwrap();
+    assert_eq!(next.role, "2nd Eligible");
+    assert_eq!(next.options, ["Pass", "Limited Operation"]);
+    assert_eq!(HeldCash::on(&handoff.spaces), cash);
+    assert_eq!(Session::open(&path, None).unwrap().observe(), handoff);
+}
+
+/// Public proclamations and newspaper Editions on card 22 (Raúl):
+/// - Publishing and reading a card 22 proclamation, refusing a second post without mutating
+///   the save, preserving it across reopen and handoff, and separating speech from committed
+///   results and the current decision.
+/// - Agent-held 26July committing Pass or Cash-bearing paid Rally (after declining Launder)
+///   produces a factual Edition for the human distinguishing committed results from Syndicate's
+///   open decision, while human-committed actions leave no Edition due or open.
+#[test]
+fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("raul-proclamation.json");
+    let mut session = Session::create_seeded(&path, 6_976_242_631_109_477_033).unwrap();
+    for action in HAVANA_TIE_DECISIONS {
+        act(&mut session, action);
+    }
+    let mut session = advance_to_fangio(session);
+    for action in [
+        "event:unshaded",
+        "fangio:shift:havana",
+        "directorio:pass",
+        "advance-card",
+    ] {
+        act(&mut session, action);
+    }
+
+    let opened = session.observe();
+    let reports_before = session.reports();
+    let m26_speech = "26July weighs Pass versus Rally on Raúl.";
+    session
+        .publish_as_human(Faction::M26, opened.revision, 22, m26_speech)
+        .unwrap();
+    assert_eq!(session.observe(), opened);
+    assert_eq!(session.reports(), reports_before);
+    assert_eq!(session.proclamations().len(), 1);
+    assert_eq!(session.proclamations()[0].card, 22);
+    assert_eq!(session.proclamations()[0].author, Faction::M26);
+    assert_eq!(session.proclamations()[0].text, m26_speech);
+
+    // Speech stays separate from committed results and current decision in faction views.
+    let players = [Player::Human; 4];
+    let m26_view = View::of(
+        &session.observe(),
+        session.reports(),
+        session.proclamations(),
+        Faction::M26,
+        players,
+    );
+    assert!(!m26_view.proclamations.can_publish);
+    assert_eq!(m26_view.proclamations.published.len(), 1);
+    assert_eq!(m26_view.decision.faction, Some(Faction::M26));
+    assert!(m26_view.decision.yours);
+    assert!(
+        m26_view
+            .results
+            .iter()
+            .all(|r| !format!("{r:?}").contains(m26_speech))
+    );
+
+    // Second post by 26July on card 22 is refused without mutating save or state.
+    let bytes = fs::read(&path).unwrap();
+    let previous = fs::read(previous_path(&path)).unwrap();
+    let err = session
+        .publish_as_human(Faction::M26, opened.revision, 22, "Second post refused.")
+        .unwrap_err();
+    assert!(err.to_string().contains("already published"), "{err}");
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(fs::read(previous_path(&path)).unwrap(), previous);
+    assert_eq!(session.proclamations().len(), 1);
+
+    // Preserved across reopen and Pass handoff; Syndicate can publish once at handoff.
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.proclamations().len(), 1);
+    assert_eq!(session.proclamations()[0].text, m26_speech);
+    act(&mut session, "pass");
+    let passed = session.observe();
+    let syn_speech = "Syndicate inspects its 1st Eligible Raúl handoff.";
+    session
+        .publish_as_human(Faction::Syndicate, passed.revision, 22, syn_speech)
+        .unwrap();
+    assert!(
+        session
+            .publish_as_human(Faction::Syndicate, passed.revision, 22, "Duplicate.")
+            .is_err()
+    );
+    let reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.observe(), passed);
+    assert_eq!(reopened.proclamations().len(), 2);
+    assert_eq!(reopened.proclamations()[0].text, m26_speech);
+    assert_eq!(reopened.proclamations()[1].text, syn_speech);
+    let syn_view = View::of(
+        &reopened.observe(),
+        reopened.reports(),
+        reopened.proclamations(),
+        Faction::Syndicate,
+        players,
+    );
+    assert!(!syn_view.proclamations.can_publish);
+    assert_eq!(syn_view.decision.faction, Some(Faction::Syndicate));
+    assert_eq!(
+        syn_view.results.last().unwrap().summary.as_deref(),
+        Some("26July receives 1 Resource, 3 → 4.")
+    );
+    assert!(
+        syn_view
+            .results
+            .iter()
+            .all(|r| !format!("{r:?}").contains(syn_speech))
+    );
+
+    // Newspaper Editions on card 22: helper running checked Game + Reports + Editions.
+    let run_editions = |setup: &[&str], actions: &[&str], m26_is_human: bool| {
+        let mut game = Game::opening_with_seed(6_976_242_631_109_477_033);
+        let submit = |game: &mut Game, action: &str| {
+            let before = game.observe();
+            let choice = before
+                .choices
+                .iter()
+                .find(|c| c.action() == action)
+                .unwrap_or_else(|| panic!("missing offered choice {action}"));
+            let owner = choice.owner;
+            let reply = game.submit(owner, before.revision, &choice.id).unwrap();
+            (owner, reply)
+        };
+        for action in HAVANA_TIE_DECISIONS {
+            submit(&mut game, action);
+        }
+        for action in [
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:government:troops",
+            "profit:commit",
+            "end-construct",
+            "advance-card",
+        ] {
+            submit(&mut game, action);
+        }
+        for action in setup {
+            submit(&mut game, action);
+        }
+        let open_seen = game.observe();
+        let mut reports = Reports::new(&open_seen);
+        let mut editions = Editions::from(&open_seen);
+        let plays = [true, m26_is_human, true, true];
+        let mut due_editions = Vec::new();
+        for action in actions {
+            let (owner, reply) = submit(&mut game, action);
+            let seen = game.observe();
+            reports.record(&seen, reply);
+            editions.decided(&seen, owner, |told| reports.since(told), plays);
+            while editions.due() {
+                editions.open_next();
+                let (_, edition) = editions.open().unwrap();
+                due_editions.push(edition.report.clone());
+                editions.put_away();
+            }
+        }
+        assert!(editions.open().is_none());
+        (game.observe(), due_editions)
+    };
+
+    // Route 1: Pass on card 22 (agent-held produces 1 factual Edition; human produces none).
+    let pass_setup = [
+        "event:unshaded",
+        "fangio:shift:havana",
+        "directorio:pass",
+        "advance-card",
+    ];
+    let (obs_agent_pass, agent_pass_editions) = run_editions(&pass_setup, &["pass"], false);
+    assert_eq!(agent_pass_editions.len(), 1);
+    assert_eq!(agent_pass_editions[0].faction, Faction::M26);
+    assert!(agent_pass_editions[0].complete);
+    assert_eq!(agent_pass_editions[0].recorded, Some("Pass"));
+    assert_eq!(
+        agent_pass_editions[0].summary.as_deref(),
+        Some("26July receives 1 Resource, 3 → 4.")
+    );
+    assert_eq!(obs_agent_pass.owner, Faction::Syndicate);
+    assert_eq!(obs_agent_pass.next.as_ref().unwrap().role, "1st Eligible");
+    let (_, human_pass_editions) = run_editions(&pass_setup, &["pass"], true);
+    assert!(human_pass_editions.is_empty());
+
+    // Route 2: Cash-bearing paid Rally + decline Launder on card 22.
+    let rally_setup = [
+        "event:shaded",
+        "fangio:shaded:open:las-villas",
+        "fangio:shaded:cash:havana:directorio:underground",
+        "fangio:shaded:commit",
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+        "advance-card",
+    ];
+    let rally_actions = [
+        "rally",
+        "paid-rally:sierra-maestra:place:4",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+    ];
+    let (obs_agent_rally, agent_rally_editions) = run_editions(&rally_setup, &rally_actions, false);
+    assert_eq!(agent_rally_editions.len(), 1);
+    assert_eq!(agent_rally_editions[0].faction, Faction::M26);
+    assert!(agent_rally_editions[0].complete);
+    assert_eq!(agent_rally_editions[0].recorded, Some("Operation Only"));
+    assert_eq!(agent_rally_editions[0].spaces, ["Sierra Maestra"]);
+    assert_eq!(obs_agent_rally.owner, Faction::Syndicate);
+    assert_eq!(obs_agent_rally.next.as_ref().unwrap().role, "2nd Eligible");
+    let (_, human_rally_editions) = run_editions(&rally_setup, &rally_actions, true);
+    assert!(human_rally_editions.is_empty());
 }
 
 fn refuse(
