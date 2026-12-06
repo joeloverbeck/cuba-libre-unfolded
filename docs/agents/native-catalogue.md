@@ -1,5 +1,7 @@
 # Native regression catalogue
 
+One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
+
 - `native_raul_cash_rally_reopens_launder_and_hands_off` (#454, #455) advances
   from shaded Fangio with Government and Directorio Cash in Havana. It pays for
   four Sierra Maestra recruits at 3840×2160, checks both inspection-only choices
@@ -32,8 +34,6 @@
   Syndicate seat its 2nd Eligible options. It reopens that handoff and tests
   zero-flip recovery on a copy of the pre-payment save. Direct-run evidence goes to
   `local/verification/issue-453/`.
-
-One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
 - `native_raul_advance_and_pass_with_held_factions` (#452, #455) advances from
   settled unshaded Fangio with Directorio held and 26July waiting (`wait` wakes
