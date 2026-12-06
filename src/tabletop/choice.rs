@@ -1210,10 +1210,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             let space = view.spaces.iter().find(|space| space.id == step.space)?;
             Some((
                 format!("rally-none:{}", step.space),
-                step.paid_note(
-                    &space.name,
-                    crate::game::paid_rally::faction(view.current_card),
-                )?,
+                step.paid_note(&space.name, rally.faction)?,
             ))
         }));
         return text;
@@ -1762,7 +1759,7 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
         );
     }
     if let Some(rally) = &view.paid_rally {
-        let faction = crate::game::paid_rally::faction(view.current_card);
+        let faction = rally.faction;
         if rally.launder_pending {
             return format!(
                 "After paid Rally · R 2.3.6 Launder\n{} has {} left",
@@ -2008,24 +2005,18 @@ pub(super) fn panel(
             let second = view.eligibility.second.unwrap_or(view.owner);
             format!("{} · 2nd Eligible", second.name())
         }
-        _ if view
+        _ if let Some(rally) = view
             .paid_rally
             .as_ref()
-            .is_some_and(|rally| rally.launder_pending) =>
+            .filter(|rally| rally.launder_pending) =>
         {
-            format!(
-                "{} · Launder",
-                crate::game::paid_rally::faction(view.current_card).name()
-            )
+            format!("{} · Launder", rally.faction.name())
         }
         _ if view.current_card == 22 && view.finished && view.paid_rally.is_some() => {
             "Syndicate · 2nd Eligible".into()
         }
-        _ if view.paid_rally.is_some() => {
-            format!(
-                "{} · Rally",
-                crate::game::paid_rally::faction(view.current_card).name()
-            )
+        _ if let Some(rally) = &view.paid_rally => {
+            format!("{} · Rally", rally.faction.name())
         }
         _ if view.current_card == 21
             && (view.fangio_shaded.as_ref().is_some_and(|e| e.committed)

@@ -1849,22 +1849,17 @@ impl Game {
                     "26July finished Rally: Syndicate is 2nd Eligible on Raúl"
                 }
                 _ if current_card == 22
-                    && paid_rally.is_some_and(|rally| rally.launder_pending) =>
+                    && let Some(rally) = paid_rally =>
                 {
-                    "26July decides whether to Launder Cash after Rally"
+                    paid_rally::status(rally)
                 }
-                _ if current_card == 22 && paid_rally.is_some() => "26July executes Rally",
                 _ if current_card == 22 => "26July is 1st Eligible on Raúl",
                 _ if self.card_21_complete() => "Card 21 ended: Eligibility adjusted",
                 _ if current_card == 21
-                    && self
-                        .paid_rally
-                        .as_ref()
-                        .is_some_and(|rally| rally.launder_pending) =>
+                    && let Some(rally) = &self.paid_rally =>
                 {
-                    "Directorio decides whether to Launder Cash after Rally"
+                    paid_rally::status(rally)
                 }
-                _ if current_card == 21 && self.paid_rally.is_some() => "Directorio executes Rally",
                 _ if self.fangio_shaded_resolved() || self.fangio_resolved() => {
                     "Government executed Fangio: Directorio is 2nd Eligible on card 21"
                 }
@@ -1886,14 +1881,7 @@ impl Game {
                 _ if self.the_twelve_open() => "26July executes the shaded Event of The Twelve",
                 _ if current_card == 20 => "26July is 1st Eligible on card 20",
                 _ if self.card_19_complete() => "Card 19 ended: Eligibility adjusted",
-                _ if self
-                    .paid_rally
-                    .as_ref()
-                    .is_some_and(|rally| rally.launder_pending) =>
-                {
-                    "Directorio decides whether to Launder Cash after Rally"
-                }
-                _ if self.paid_rally.is_some() => "Directorio executes Rally",
+                _ if let Some(rally) = &self.paid_rally => paid_rally::status(rally),
                 _ if manifesto_ended => "Directorio is 2nd Eligible on card 19",
                 _ if manifesto.is_some() => "26July executes Sierra Maestra Manifesto",
                 _ if current_card == 19 => "26July is 1st Eligible on card 19",
@@ -2680,14 +2668,13 @@ impl Game {
             notes.push("The free Rally adds no eligibility penalty (R 5.5).".into());
         } else if let Some((space_id, rally_action)) = paid_rally::payment(action) {
             notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).".into());
-            if let RallyAction::FlipUnderground(n) = rally_action
+            if let Some(rally) = &self.paid_rally
+                && let RallyAction::FlipUnderground(n) = rally_action
                 && n > 0
             {
-                let faction_name = paid_rally::faction(self.current_card).name();
-                let carried = paid_rally::active_carried_cash(
-                    self.space_named(space_id),
-                    paid_rally::faction(self.current_card),
-                );
+                let faction = rally.faction;
+                let faction_name = faction.name();
+                let carried = paid_rally::active_carried_cash(self.space_named(space_id), faction);
                 if carried > 0 {
                     notes.push(format!(
                         "{carried} Cash moves Underground with {faction_name}'s {} and stays {faction_name}'s (R 4.5.2).",
@@ -2847,11 +2834,11 @@ impl Game {
                 .paid_rally
                 .as_ref()
                 .filter(|rally| rally.payment_open())
-                .map(|_| Faction::M26);
+                .map(|rally| rally.faction);
         }
         if self.current_card == 21 {
             if let Some(rally) = &self.paid_rally {
-                return rally.payment_open().then_some(Faction::Directorio);
+                return rally.payment_open().then_some(rally.faction);
             }
             return (self.fangio_shaded_open() || self.fangio_open()).then_some(fangio::EXECUTOR);
         }
@@ -2863,7 +2850,7 @@ impl Game {
         }
         if self.current_card == 19 {
             if let Some(rally) = &self.paid_rally {
-                return rally.payment_open().then_some(Faction::Directorio);
+                return rally.payment_open().then_some(rally.faction);
             }
             return self
                 .manifesto
@@ -3331,6 +3318,8 @@ impl Game {
     pub(crate) fn owner(&self) -> Faction {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
+        } else if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
+            rally.faction
         } else if self.raul_rally_finished() {
             Faction::Syndicate
         } else if self.current_card == 22 {
@@ -3353,8 +3342,8 @@ impl Game {
                 .expect("Syndicate or Government is 2nd Eligible")
         } else if self.current_card == 20 {
             self.eligibility().first
-        } else if self.paid_rally.is_some() {
-            Faction::Directorio
+        } else if let Some(rally) = &self.paid_rally {
+            rally.faction
         } else if self.current_card == 19 {
             if self.removal.is_some() || self.transfer.is_some() {
                 return Faction::M26;
@@ -4839,8 +4828,10 @@ impl Game {
             _ if fangio::resolves(action) => self.apply_fangio_shift(action)?,
             _ if the_twelve::resolves(action) => self.apply_twelve_removal(action)?,
             MANIFESTO_EVENT => self.manifesto = Some(Manifesto::default()),
-            paid_rally::START => self.paid_rally = Some(PaidRally::default()),
-            "rally" if self.current_card == 22 => self.paid_rally = Some(PaidRally::default()),
+            paid_rally::START => self.paid_rally = Some(PaidRally::new(Faction::Directorio)),
+            "rally" if self.current_card == 22 => {
+                self.paid_rally = Some(PaidRally::new(Faction::M26));
+            }
             paid_rally::FINISH => {
                 let open_launder = self
                     .paid_rally
@@ -5075,8 +5066,8 @@ impl Game {
             .count += n;
         Ok(())
     }
-    /// Directorio's paid Rally while it is open. Its finished record stays on card 20,
-    /// where 26July's side decisions must not mark it.
+    /// The paid Rally while its payment step is open. Card 19's finished record
+    /// stays on card 20, where 26July's side decisions must not mark it.
     fn open_paid_rally(&mut self) -> Option<&mut PaidRally> {
         self.paid_rally
             .as_mut()

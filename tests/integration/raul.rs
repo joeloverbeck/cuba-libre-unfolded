@@ -1029,6 +1029,171 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
     assert!(human_rally_editions.is_empty());
 }
 
+#[test]
+fn paid_rally_seat_interruption_notes_and_absent_rally_refusals() {
+    let dir = tempfile::tempdir().unwrap();
+    let players = [Player::Human; 4];
+
+    // 1. Fangio transfer interruption: Government authorizes while Directorio remains
+    // the Rallying faction and seat views name Directorio's open Rally.
+    let fangio_path = dir.path().join("fangio-interruption.json");
+    let mut fangio = two_casino_no_cash_shaded_handoff(&fangio_path);
+    for action in ["directorio:rally", "transfer", "ask:0:1"] {
+        act(&mut fangio, action);
+    }
+    let fangio_obs = fangio.observe();
+    assert_eq!(fangio_obs.owner, Faction::Government);
+    assert_eq!(fangio_obs.executing, Some(Faction::Directorio));
+    assert_eq!(
+        fangio_obs.paid_rally.as_ref().unwrap().faction,
+        Faction::Directorio
+    );
+    assert_eq!(
+        Session::open(&fangio_path, None).unwrap().observe(),
+        fangio_obs
+    );
+    for seat in [Faction::Government, Faction::Directorio] {
+        let view = View::of(
+            &fangio_obs,
+            fangio.reports(),
+            fangio.proclamations(),
+            seat,
+            players,
+        );
+        assert!(
+            view.decision
+                .note
+                .contains("Directorio’s Rally remains open during this decision."),
+            "{seat:?}: {}",
+            view.decision.note
+        );
+    }
+
+    // 2. Raúl transfer interruption: Government authorizes while 26July remains
+    // the Rallying faction, owns withdrawal before and after a paid space, and seat
+    // views name 26July's open Rally.
+    let raul_path = dir.path().join("raul-interruption.json");
+    let mut raul = open_cash_rally(&raul_path);
+    for action in ["transfer", "ask:0:1"] {
+        act(&mut raul, action);
+    }
+    let raul_before = raul.observe();
+    assert_eq!(raul_before.owner, Faction::Government);
+    assert_eq!(raul_before.executing, Some(Faction::M26));
+    assert_eq!(
+        raul_before.paid_rally.as_ref().unwrap().faction,
+        Faction::M26
+    );
+    assert_eq!(
+        Session::open(&raul_path, None).unwrap().observe(),
+        raul_before
+    );
+    assert!(
+        raul_before
+            .choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.owner == Faction::M26 && c.supported)
+    );
+    for seat in [Faction::Government, Faction::M26] {
+        let view = View::of(
+            &raul_before,
+            raul.reports(),
+            raul.proclamations(),
+            seat,
+            players,
+        );
+        assert!(
+            view.decision
+                .note
+                .contains("26July’s Rally remains open during this decision."),
+            "{seat:?}: {}",
+            view.decision.note
+        );
+    }
+    act(&mut raul, "back-to-choice");
+    assert!(raul.observe().paid_rally.is_none());
+
+    // Reopen on Raúl, pay one space, open a transfer request, and verify 26July's
+    // withdrawal choice (`paid-rally:withdraw`) and seat note after committed effect.
+    for action in [
+        "rally",
+        "paid-rally:sierra-maestra:place:4",
+        "transfer",
+        "ask:0:1",
+    ] {
+        act(&mut raul, action);
+    }
+    let raul_after = raul.observe();
+    assert_eq!(raul_after.owner, Faction::Government);
+    assert_eq!(raul_after.executing, Some(Faction::M26));
+    assert!(
+        raul_after
+            .choices
+            .iter()
+            .any(|c| c.action() == "paid-rally:withdraw" && c.owner == Faction::M26 && c.supported)
+    );
+    let gov_view = View::of(
+        &raul_after,
+        raul.reports(),
+        raul.proclamations(),
+        Faction::Government,
+        players,
+    );
+    assert!(
+        gov_view
+            .decision
+            .note
+            .contains("26July’s Rally remains open during this decision."),
+        "{}",
+        gov_view.decision.note
+    );
+
+    // 3. Absent Rally (card 22 before opening) and retained finished Rally (card 20):
+    // paid-rally and exchange submissions are refused cleanly without mutation.
+    let before_open_path = dir.path().join("raul-before-open.json");
+    let mut before_open = two_casino_no_cash_shaded_handoff(&before_open_path);
+    for action in ["directorio:pass", "advance-card"] {
+        act(&mut before_open, action);
+    }
+    let rev = before_open.observe().revision;
+    for action in [
+        "paid-rally:sierra-maestra:place:1",
+        "paid-rally:exchange:commit",
+        "paid-rally:exchange:cash:1:available",
+        "paid-rally:finish",
+    ] {
+        refuse(
+            &mut before_open,
+            &before_open_path,
+            Faction::M26,
+            rev,
+            action,
+        );
+    }
+
+    let card20_path = dir.path().join("card-20-absent-rally-refusals.json");
+    let mut card20 = Session::create_seeded(&card20_path, Session::KIDNAP_ROLLS_1).unwrap();
+    for action in HAVANA_TIE_DECISIONS {
+        act(&mut card20, action);
+    }
+    let card20_rev = card20.observe().revision;
+    for action in [
+        "paid-rally:camaguey-province:place:1",
+        "paid-rally:exchange:commit",
+        "paid-rally:exchange:cash:1:available",
+        "paid-rally:finish",
+    ] {
+        refuse(&mut card20, &card20_path, Faction::M26, card20_rev, action);
+        refuse(
+            &mut card20,
+            &card20_path,
+            Faction::Directorio,
+            card20_rev,
+            action,
+        );
+    }
+}
+
 fn refuse(
     session: &mut Session,
     path: &Path,

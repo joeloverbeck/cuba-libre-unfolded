@@ -1292,6 +1292,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             ));
         }
         if let Some(rally) = &view.paid_rally {
+            let faction = rally.faction;
             let done = rally
                 .resolutions
                 .iter()
@@ -1314,25 +1315,24 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 notes.push(note("none-paid", "No spaces paid."));
             }
             for step in &rally.resolutions {
-                if let Some(words) =
-                    step.paid_note(space_name(view, &step.space), Faction::Directorio)
-                {
+                if let Some(words) = step.paid_note(space_name(view, &step.space), faction) {
                     notes.push(note(&format!("rally-none:{}", step.space), words));
                 }
             }
             notes.push(note(
                 "left",
                 format!(
-                    "Directorio has {} left.",
-                    resources(view.resources[Faction::Directorio.index()])
+                    "{} has {} left.",
+                    faction.name(),
+                    resources(view.resources[faction.index()])
                 ),
             ));
             // Government's earlier Fangio Event: record of an earlier action (#359 Exception 1).
             notes.extend(choice::fangio_context_notes(view));
             return Some(Ended::new(
-                "Directorio · Rally finished",
+                format!("{} · Rally finished", faction.name()),
                 subtitle,
-                Faction::Directorio,
+                faction,
                 done,
                 notes,
             ));
@@ -1340,6 +1340,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
     }
     if view.card_19_complete() {
         let rally = view.paid_rally.as_ref()?;
+        let faction = rally.faction;
         let manifesto = view.manifesto.as_ref()?;
         let done = rally
             .resolutions
@@ -1364,16 +1365,16 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         }
         // A paid space whose Rally moved nothing (OPS-4 resume, item 7).
         for step in &rally.resolutions {
-            if let Some(words) = step.paid_note(space_name(view, &step.space), Faction::Directorio)
-            {
+            if let Some(words) = step.paid_note(space_name(view, &step.space), faction) {
                 notes.push(note(&format!("rally-none:{}", step.space), words));
             }
         }
         notes.push(note(
             "left",
             format!(
-                "Directorio has {} left.",
-                resources(view.resources[Faction::Directorio.index()])
+                "{} has {} left.",
+                faction.name(),
+                resources(view.resources[faction.index()])
             ),
         ));
         // 26July's Event before Directorio's Rally: a record of an earlier action, so a
@@ -1385,9 +1386,9 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             )
         }));
         return Some(Ended::new(
-            "Directorio · Rally finished",
+            format!("{} · Rally finished", faction.name()),
             "Card 19 complete · Eligibility adjusted (R 2.3.7)\nThe Twelve remains in preview",
-            Faction::Directorio,
+            faction,
             done,
             notes,
         ));
