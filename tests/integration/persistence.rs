@@ -947,6 +947,442 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     );
 }
 
+fn has_derive_deserialize(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        if !attr.path().is_ident("derive") {
+            return false;
+        }
+        let Ok(paths) = attr.parse_args_with(
+            syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+        ) else {
+            return false;
+        };
+        paths.iter().any(|path| {
+            path.segments
+                .last()
+                .is_some_and(|segment| segment.ident == "Deserialize")
+        })
+    })
+}
+
+fn is_cfg_test(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        if !attr.path().is_ident("cfg") {
+            return false;
+        }
+        let mut found = false;
+        let _ = attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("test") {
+                found = true;
+            }
+            Ok(())
+        });
+        found
+    })
+}
+
+fn collect_rs(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", dir.display()))
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            collect_rs(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn persisted_source_files() -> Vec<(String, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![root.join("src/game.rs"), root.join("src/save.rs")];
+    collect_rs(&root.join("src/game"), &mut files);
+    assert!(
+        files.len() > 2,
+        "expected src/game/**/*.rs files to be scanned"
+    );
+    files
+        .into_iter()
+        .map(|path| {
+            let rel = path.strip_prefix(root).unwrap().display().to_string();
+            let source = std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("reading {rel}: {error}"));
+            (rel, source)
+        })
+        .collect()
+}
+
+/// ADR 0003 requires bumping `src/save.rs::FORMAT` whenever any top-level or nested
+/// persisted type changes shape. Inspecting every `#[derive(Deserialize)]` struct and
+/// enum reachable from `Payload` across `src/game.rs`, `src/game/**/*.rs` and
+/// `src/save.rs` catches nested field, type, variant and serde-attribute changes
+/// without triggering on non-persisted view structs (#464 retrospective).
+#[test]
+fn save_format_matches_all_persisted_type_shapes() {
+    use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+    fn normalize_tokens(tokens: impl quote::ToTokens) -> String {
+        tokens
+            .to_token_stream()
+            .to_string()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn serde_summary(attrs: &[syn::Attribute]) -> String {
+        let mut parts: Vec<String> = attrs
+            .iter()
+            .filter(|attr| attr.path().is_ident("serde"))
+            .map(|attr| match &attr.meta {
+                syn::Meta::List(list) => format!("#[serde({})]", normalize_tokens(&list.tokens)),
+                other => normalize_tokens(other),
+            })
+            .collect();
+        parts.sort();
+        parts.join("")
+    }
+
+    fn collect_type_idents(ty: &syn::Type, out: &mut BTreeSet<String>) {
+        match ty {
+            syn::Type::Path(path) => {
+                if let Some(last) = path.path.segments.last() {
+                    out.insert(last.ident.to_string());
+                }
+                for seg in &path.path.segments {
+                    if let syn::PathArguments::AngleBracketed(args) = &seg.arguments {
+                        for arg in &args.args {
+                            if let syn::GenericArgument::Type(inner) = arg {
+                                collect_type_idents(inner, out);
+                            }
+                        }
+                    }
+                }
+            }
+            syn::Type::Array(arr) => collect_type_idents(&arr.elem, out),
+            syn::Type::Group(g) => collect_type_idents(&g.elem, out),
+            syn::Type::Paren(p) => collect_type_idents(&p.elem, out),
+            syn::Type::Reference(r) => collect_type_idents(&r.elem, out),
+            syn::Type::Slice(s) => collect_type_idents(&s.elem, out),
+            syn::Type::Tuple(t) => {
+                for elem in &t.elems {
+                    collect_type_idents(elem, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn format_field(
+        field: &syn::Field,
+        label: Option<&str>,
+        refs: &mut BTreeSet<String>,
+    ) -> String {
+        collect_type_idents(&field.ty, refs);
+        let serde = serde_summary(&field.attrs);
+        let ty = normalize_tokens(&field.ty);
+        let core = match label {
+            Some(name) => format!("{name}: {ty}"),
+            None => ty,
+        };
+        if serde.is_empty() {
+            core
+        } else {
+            format!("{serde} {core}")
+        }
+    }
+
+    fn format_fields(fields: &syn::Fields, refs: &mut BTreeSet<String>) -> String {
+        match fields {
+            syn::Fields::Named(named) => {
+                let mut entries: Vec<(String, String)> = named
+                    .named
+                    .iter()
+                    .map(|f| {
+                        let name = f.ident.as_ref().unwrap().to_string();
+                        let desc = format_field(f, Some(&name), refs);
+                        (name, desc)
+                    })
+                    .collect();
+                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                format!(
+                    "{{ {} }}",
+                    entries
+                        .into_iter()
+                        .map(|(_, d)| d)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+            syn::Fields::Unnamed(unnamed) => {
+                let entries: Vec<String> = unnamed
+                    .unnamed
+                    .iter()
+                    .map(|f| format_field(f, None, refs))
+                    .collect();
+                format!("({})", entries.join(", "))
+            }
+            syn::Fields::Unit => String::new(),
+        }
+    }
+
+    struct TypeEntry {
+        signature: String,
+        refs: BTreeSet<String>,
+    }
+
+    fn record_type(
+        types: &mut BTreeMap<String, TypeEntry>,
+        file: &str,
+        name: String,
+        attrs: &[syn::Attribute],
+        sep: &str,
+        body: String,
+        refs: BTreeSet<String>,
+    ) {
+        let serde = serde_summary(attrs);
+        let signature = format!(
+            "{file}::{name}{}{}{sep}{body}",
+            if serde.is_empty() { "" } else { " " },
+            serde
+        );
+        assert!(
+            types
+                .insert(name.clone(), TypeEntry { signature, refs })
+                .is_none(),
+            "duplicate Deserialize type name `{name}`"
+        );
+    }
+
+    fn scan_items(
+        items: &[syn::Item],
+        file: &str,
+        types: &mut BTreeMap<String, TypeEntry>,
+        aliases: &mut BTreeMap<String, BTreeSet<String>>,
+    ) {
+        for item in items {
+            match item {
+                syn::Item::Struct(s)
+                    if !is_cfg_test(&s.attrs) && has_derive_deserialize(&s.attrs) =>
+                {
+                    let mut refs = BTreeSet::new();
+                    let body = format_fields(&s.fields, &mut refs);
+                    record_type(types, file, s.ident.to_string(), &s.attrs, " ", body, refs);
+                }
+                syn::Item::Enum(e)
+                    if !is_cfg_test(&e.attrs) && has_derive_deserialize(&e.attrs) =>
+                {
+                    let mut refs = BTreeSet::new();
+                    let mut variants: Vec<(String, String)> = e
+                        .variants
+                        .iter()
+                        .map(|v| {
+                            let vname = v.ident.to_string();
+                            let vserde = serde_summary(&v.attrs);
+                            let vbody = format_fields(&v.fields, &mut refs);
+                            let mut desc = String::new();
+                            if !vserde.is_empty() {
+                                desc.push_str(&vserde);
+                                desc.push(' ');
+                            }
+                            desc.push_str(&vname);
+                            if !vbody.is_empty() {
+                                if vbody.starts_with('{') {
+                                    desc.push(' ');
+                                }
+                                desc.push_str(&vbody);
+                            }
+                            (vname, desc)
+                        })
+                        .collect();
+                    variants.sort_by(|a, b| a.0.cmp(&b.0));
+                    let body = variants
+                        .into_iter()
+                        .map(|(_, d)| d)
+                        .collect::<Vec<_>>()
+                        .join(" | ");
+                    record_type(
+                        types,
+                        file,
+                        e.ident.to_string(),
+                        &e.attrs,
+                        " = ",
+                        body,
+                        refs,
+                    );
+                }
+                syn::Item::Type(t) if !is_cfg_test(&t.attrs) => {
+                    let mut refs = BTreeSet::new();
+                    collect_type_idents(&t.ty, &mut refs);
+                    aliases.insert(t.ident.to_string(), refs);
+                }
+                syn::Item::Mod(m) if !is_cfg_test(&m.attrs) => {
+                    if let Some((_, nested)) = &m.content {
+                        scan_items(nested, file, types, aliases);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn persisted_schema(sources: &[(&str, &str)]) -> Vec<String> {
+        let mut types = BTreeMap::new();
+        let mut aliases = BTreeMap::new();
+        for (file, source) in sources {
+            let parsed = syn::parse_file(source)
+                .unwrap_or_else(|error| panic!("parsing {file} with syn: {error}"));
+            scan_items(&parsed.items, file, &mut types, &mut aliases);
+        }
+        let mut seen = BTreeSet::new();
+        let mut queue = VecDeque::from(["Payload".to_owned()]);
+        let mut schema = Vec::new();
+        while let Some(name) = queue.pop_front() {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            if let Some(entry) = types.get(&name) {
+                schema.push(entry.signature.clone());
+                for next in &entry.refs {
+                    queue.push_back(next.clone());
+                }
+            } else if let Some(alias_refs) = aliases.get(&name) {
+                for next in alias_refs {
+                    queue.push_back(next.clone());
+                }
+            }
+        }
+        schema.sort();
+        schema
+    }
+
+    // Negative controls: nested field addition, field type change, enum variant
+    // change, and serde-attribute change all alter the schema; an unreachable view
+    // struct does not.
+    let base = r#"
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Payload { inner: Option<Nested> }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Nested { count: u8, mode: Mode }
+        #[derive(Deserialize)]
+        enum Mode { Alpha, Beta }
+        #[derive(Deserialize)]
+        struct UnreachableView { label: String }
+    "#;
+    let base_schema = persisted_schema(&[("base.rs", base)]);
+    assert_eq!(base_schema.len(), 3, "{base_schema:#?}");
+    assert!(base_schema.iter().all(|s| !s.contains("UnreachableView")));
+    for (label, mutated) in [
+        (
+            "nested field added",
+            base.replace("count: u8", "count: u8, extra: bool"),
+        ),
+        (
+            "nested field type changed",
+            base.replace("count: u8", "count: Option<u8>"),
+        ),
+        (
+            "nested enum variant renamed",
+            base.replace("Alpha, Beta", "Alpha, Gamma"),
+        ),
+        (
+            "container serde attribute changed",
+            base.replace(
+                "enum Mode",
+                "#[serde(rename_all = \"kebab-case\")]\nenum Mode",
+            ),
+        ),
+    ] {
+        assert_ne!(
+            persisted_schema(&[("base.rs", &mutated)]),
+            base_schema,
+            "expected schema change for: {label}"
+        );
+    }
+    let view_only = base.replace("label: String", "label: String, extra: u8");
+    assert_eq!(
+        persisted_schema(&[("base.rs", &view_only)]),
+        base_schema,
+        "unreachable Deserialize view struct must not change the persisted schema"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nested-schema.json");
+    let _session = Session::create_seeded(&path, 5).unwrap();
+    let saved = record(&path);
+    assert_eq!(
+        saved["identity"]["format"], "26",
+        "Bump FORMAT in src/save.rs and update the expected persisted type shapes below together (ADR 0003)."
+    );
+
+    let files = persisted_source_files();
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(rel, src)| (rel.as_str(), src.as_str()))
+        .collect();
+    let actual = persisted_schema(&refs);
+    let expected = [
+        "src/game.rs::ActionChoice = Open | Pass | Terror",
+        "src/game.rs::CashHolder #[serde(deny_unknown_fields)] { cash: u8, faction: Faction, kind: Kind, state: State }",
+        "src/game.rs::EventOutcome #[serde(deny_unknown_fields)] = Shaded { flips: Vec < Flip > } | Unshaded(Rally)",
+        "src/game.rs::EventProgress #[serde(deny_unknown_fields)] = ChooseRallyBeneficiary | Complete(EventOutcome) | ExecuteShaded | Rally(Rally)",
+        "src/game.rs::Faction = Directorio | Government | M26 | Syndicate",
+        "src/game.rs::Flip #[serde(deny_unknown_fields)] { count: u8, faction: Faction, from: State, kind: Kind, space: String, to: State }",
+        r#"src/game.rs::Game #[serde(deny_unknown_fields)] { action: ActionChoice, #[serde(deserialize_with = "Option::deserialize")] assault: Option < assault :: Assault >, available: Vec < Group >, #[serde(deserialize_with = "Option::deserialize")] construct: Option < construct :: Construct >, current_card: u8, #[serde(deserialize_with = "Option::deserialize")] directorio_pass_from: Option < u8 >, draw_deck: Vec < u8 >, effect: bool, #[serde(deserialize_with = "Option::deserialize")] event: Option < EventProgress >, #[serde(deserialize_with = "Option::deserialize")] fangio: Option < Fangio >, #[serde(deserialize_with = "Option::deserialize")] fangio_shaded: Option < FangioShaded >, #[serde(deserialize_with = "Option::deserialize")] government_pass_from: Option < u8 >, #[serde(deserialize_with = "Option::deserialize")] kidnap: Option < Kidnap >, kidnap_open: bool, m26_action_ended: bool, #[serde(deserialize_with = "Option::deserialize")] manifesto: Option < Manifesto >, #[serde(deserialize_with = "Option::deserialize")] opening_eligibility: Option < [bool ; 4] >, #[serde(deserialize_with = "Option::deserialize")] paid_rally: Option < PaidRally >, random: u64, #[serde(deserialize_with = "Option::deserialize")] removal: Option < Removal >, resources: [u8 ; 4], revision: u64, spaces: Vec < Space >, #[serde(deserialize_with = "Option::deserialize")] syndicate_completion: Option < SyndicateCompletion >, terror_resolved: Vec < String >, #[serde(deserialize_with = "Option::deserialize")] the_twelve: Option < TheTwelve >, #[serde(deserialize_with = "Option::deserialize")] transfer: Option < Transfer > }"#,
+        "src/game.rs::Group #[serde(deny_unknown_fields)] { count: u8, faction: Faction, kind: Kind, state: State }",
+        "src/game.rs::Kidnap #[serde(deny_unknown_fields)] { die: u8, government_before: u8, m26_before: u8, proceeds: u8, random_before: u64, revision: u64 }",
+        "src/game.rs::Kind = Base | Casino | Guerrilla | Police | Troops",
+        "src/game.rs::Removal #[serde(deny_unknown_fields)] = Selecting",
+        "src/game.rs::Space #[serde(deny_unknown_fields)] { cash: Vec < CashHolder >, economy: u8, id: String, name: String, pieces: Vec < Group >, population: u8, support: i8, terrain: Terrain, terror: u8 }",
+        "src/game.rs::StandingChange #[serde(deny_unknown_fields)] { faction: Faction, margin_from: i16, margin_to: i16, score_from: i16, score_to: i16 }",
+        "src/game.rs::State = Active | Closed | Open | Ordinary | Underground",
+        "src/game.rs::SyndicateCompletion #[serde(deny_unknown_fields)] = Construct | Pass { from: u8 }",
+        "src/game.rs::Terrain = City | EconomicCenter | Forest | Grassland | Mountain",
+        "src/game.rs::Transfer #[serde(deny_unknown_fields)] = Authorizing { amount: u8, giver: Faction, recipient: Faction, waited: bool } | Selecting",
+        "src/game/assault.rs::Assault #[serde(deny_unknown_fields)] { finished: bool, paid: Vec < AssaultResolution > }",
+        "src/game/assault.rs::AssaultDetail #[serde(deny_unknown_fields)] { closed: u8, removed: Vec < Group >, space: String }",
+        "src/game/assault.rs::AssaultResolution #[serde(deny_unknown_fields)] { detail: AssaultDetail, paid: u8, returned: u8, space: String }",
+        "src/game/construct.rs::Construct #[serde(deny_unknown_fields)] { authorizations: Vec < ConstructAuthorization >, paid: Vec < ConstructResolution >, side_effect_committed: bool, special: Special }",
+        "src/game/construct.rs::ConstructAuthorization #[serde(deny_unknown_fields)] { amount: u8, asked: u8, giver: Faction }",
+        "src/game/construct.rs::ConstructPlan = Open | Place",
+        "src/game/construct.rs::ConstructResolution #[serde(deny_unknown_fields)] { paid: u8, plan: ConstructPlan, space: String }",
+        "src/game/construct.rs::Special = None | Profit(ProfitState)",
+        "src/game/construct/holder_return.rs::CashDestination = Available | Holder(CashPlacement)",
+        "src/game/construct/holder_return.rs::ReturnedCash #[serde(deny_unknown_fields)] { cash: u8, destination: CashDestination, kind: Kind, owner: Faction, space: String }",
+        "src/game/construct/profit.rs::CashPlacement #[serde(deny_unknown_fields)] { faction: Faction, holder: Option < u8 >, kind: Kind, space: String, state: State }",
+        "src/game/construct/profit.rs::CloseItem #[serde(deny_unknown_fields)] { n: u8, space: String, target: CloseTarget }",
+        r#"src/game/construct/profit.rs::CloseTarget #[serde(rename_all = "kebab-case")] = Cash { holder: u8, state: State } | Casino"#,
+        "src/game/construct/profit.rs::ProfitState = Committed(Selection) | Selecting(Selection) | Unused",
+        "src/game/construct/profit.rs::Selection = Close(Vec < CloseItem >) | Place(Vec < CashPlacement >)",
+        r#"src/game/fangio.rs::Fangio #[serde(deny_unknown_fields)] = Unshaded { #[serde(deserialize_with = "Option::deserialize")] shift: Option < FangioShift > }"#,
+        "src/game/fangio.rs::FangioShift #[serde(deny_unknown_fields)] { from: i8, has_m26: bool, space: String, standings: Vec < StandingChange >, to: i8 }",
+        "src/game/fangio_shaded.rs::FangioShaded #[serde(deny_unknown_fields)] { committed: bool, obsolete: Vec < String >, selections: Vec < ShadedEffect > }",
+        r#"src/game/fangio_shaded.rs::ShadedEffect #[serde(rename_all = "kebab-case" , deny_unknown_fields)] = OpenCasino { space: String } | PlaceCash(CashPlacement)"#,
+        "src/game/manifesto.rs::Manifesto #[serde(deny_unknown_fields)] { outcomes: Vec < ManifestoOutcome > }",
+        "src/game/manifesto.rs::ManifestoOutcome = Declined(Faction) | Placed(ManifestoPlacement)",
+        "src/game/manifesto.rs::ManifestoPlacement #[serde(deny_unknown_fields)] { faction: Faction, pieces: Vec < Group >, space: String }",
+        r#"src/game/paid_rally.rs::PaidRally #[serde(deny_unknown_fields)] { committed_side_effect: bool, faction: Faction, finished: bool, launder_pending: bool, #[serde(deserialize_with = "Option::deserialize")] pending_exchange: Option < PendingExchange >, resolutions: Vec < RallyResolution > }"#,
+        "src/game/paid_rally.rs::PendingExchange #[serde(deny_unknown_fields)] { active: u8, holders: Vec < PendingHolderCash >, space: String, underground: u8 }",
+        r#"src/game/paid_rally.rs::PendingHolderCash #[serde(deny_unknown_fields)] { cash: u8, #[serde(deserialize_with = "Option::deserialize")] destination: Option < CashDestination >, destination_obsolete: bool, holder: u8, obsolete: bool, state: State }"#,
+        "src/game/rally.rs::Rally #[serde(deny_unknown_fields)] { beneficiary: Faction, resolutions: Vec < RallyResolution > }",
+        "src/game/rally.rs::RallyAction #[serde(deny_unknown_fields)] = FlipUnderground(u8) | Place(u8) | ReplaceWithBase { active: u8, underground: u8 }",
+        "src/game/rally.rs::RallyResolution #[serde(deny_unknown_fields)] { action: RallyAction, carried_cash: u8, cash_moves: Vec < ReturnedCash >, space: String }",
+        r#"src/game/the_twelve.rs::TheTwelve #[serde(deny_unknown_fields)] { #[serde(deserialize_with = "Option::deserialize")] removal: Option < TwelveRemoval > }"#,
+        r#"src/game/the_twelve.rs::TwelveRemoval #[serde(deny_unknown_fields)] { pieces: Vec < Group >, #[serde(deserialize_with = "Option::deserialize")] space: Option < String > }"#,
+        "src/save.rs::Payload #[serde(deny_unknown_fields)] { decisions: Vec < String >, position: Game, proclamations: Vec < Proclamation >, read_proclamations: BTreeSet < usize >, seed: u64 }",
+        "src/save.rs::Proclamation #[serde(deny_unknown_fields)] { author: Faction, card: u8, text: String }",
+    ];
+    assert_eq!(
+        actual, expected,
+        "A persisted type reachable from Payload changed shape: bump src/save.rs::FORMAT (ADR 0003) and update this pinned schema list."
+    );
+}
+
 /// ADR 0003 requires saves to decode strictly with no defaults for missing fields and no
 /// omitted serialized fields on persisted (`Deserialize`) types. Inspecting the Rust AST of
 /// `src/game.rs`, `src/game/**/*.rs` and `src/save.rs` catches both top-level and nested
@@ -954,24 +1390,6 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
 /// view types (#432 retrospective).
 #[test]
 fn persisted_types_never_use_serde_default_or_skip_serializing_if() {
-    fn has_derive_deserialize(attrs: &[syn::Attribute]) -> bool {
-        attrs.iter().any(|attr| {
-            if !attr.path().is_ident("derive") {
-                return false;
-            }
-            let Ok(paths) = attr.parse_args_with(
-                syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
-            ) else {
-                return false;
-            };
-            paths.iter().any(|path| {
-                path.segments
-                    .last()
-                    .is_some_and(|segment| segment.ident == "Deserialize")
-            })
-        })
-    }
-
     fn check_serde_attrs(attrs: &[syn::Attribute], location: &str, violations: &mut Vec<String>) {
         for attr in attrs {
             if !attr.path().is_ident("serde") {
@@ -1045,21 +1463,6 @@ fn persisted_types_never_use_serde_default_or_skip_serializing_if() {
         violations
     }
 
-    fn collect_rs(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
-        let mut entries: Vec<_> = std::fs::read_dir(dir)
-            .unwrap_or_else(|error| panic!("reading {}: {error}", dir.display()))
-            .map(|entry| entry.unwrap().path())
-            .collect();
-        entries.sort();
-        for path in entries {
-            if path.is_dir() {
-                collect_rs(&path, out);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                out.push(path);
-            }
-        }
-    }
-
     // Negative controls proving the AST check rejects defaults and skipped fields on
     // Deserialize types while allowing skip_serializing_if on Serialize-only views.
     let synthetic_bad = r#"
@@ -1101,19 +1504,8 @@ fn persisted_types_never_use_serde_default_or_skip_serializing_if() {
             .all(|hit| !hit.contains("AllowedView"))
     );
 
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = vec![root.join("src/game.rs"), root.join("src/save.rs")];
-    collect_rs(&root.join("src/game"), &mut files);
-    assert!(
-        files.len() > 2,
-        "expected src/game/**/*.rs files to be scanned"
-    );
-
     let mut violations = Vec::new();
-    for path in &files {
-        let rel = path.strip_prefix(root).unwrap().display().to_string();
-        let source =
-            std::fs::read_to_string(path).unwrap_or_else(|error| panic!("reading {rel}: {error}"));
+    for (rel, source) in persisted_source_files() {
         violations.extend(scan_source(&rel, &source));
     }
     assert!(
