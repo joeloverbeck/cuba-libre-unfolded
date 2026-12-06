@@ -247,19 +247,6 @@ pub(crate) fn presence(space: &Space, faction: Faction) -> Option<String> {
     (!pieces.is_empty()).then(|| format!("{} has {}", faction.name(), pieces.join(", ")))
 }
 
-fn base_capacity(space: &Space) -> u8 {
-    if space.terrain == Terrain::EconomicCenter {
-        return 0;
-    }
-    let bases = space
-        .pieces
-        .iter()
-        .filter(|p| p.kind == Kind::Base)
-        .map(|p| p.count)
-        .sum::<u8>();
-    2u8.saturating_sub(bases)
-}
-
 impl Game {
     pub(super) fn manifesto_base_limit(
         &self,
@@ -267,7 +254,7 @@ impl Game {
         faction: Faction,
     ) -> Option<&'static str> {
         (space.terrain != Terrain::EconomicCenter
-            && base_capacity(space) == 0
+            && space.ordinary_base_capacity() == 0
             && total(&self.available, faction, Kind::Base) > 0)
             .then_some("2 non-Casino Base slots full (R 1.4.2).")
     }
@@ -283,7 +270,7 @@ impl Game {
             if qualifying_pieces(space, faction).next().is_none() {
                 continue;
             }
-            let base_capacity = base_capacity(space);
+            let base_capacity = space.ordinary_base_capacity();
             let kinds: Vec<_> = available_groups
                 .iter()
                 .filter_map(|g| {
