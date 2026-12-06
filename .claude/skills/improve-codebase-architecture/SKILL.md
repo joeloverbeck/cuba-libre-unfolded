@@ -24,6 +24,8 @@ This command is _informed_ by the project's domain model and built on a shared d
 
 Read the project's domain glossary (`GLOSSARY.md`) and any ADRs in the area you're touching first.
 
+Before ranking duplicated arithmetic, search by its inputs and operations as well as its function names. Trace matches to their consumers, including previews and player-facing explanations.
+
 When a candidate claims that player guidance is misleading, read the originating requirement and the complete entry the player receives. Compare it with the choices the rules offer that player in one reachable position. Base the recommendation on the discrepancy you observe. If you cannot reach the position, report the claim as unverified.
 
 Before using a duplication scan to estimate prevalence, pick a known duplicated pair in production code. Verify that the scan includes both sites and detects the pair. Inspect the files and regions its filters excluded. If coverage is uncertain, report the verified examples and withhold the estimate.
