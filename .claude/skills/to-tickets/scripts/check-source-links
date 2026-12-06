@@ -25,6 +25,7 @@ check_link() {
     fragment=${path#*#}
     path=${path%%#*}
   fi
+  path=${path%%\?*}
   # Decode GitHub's percent-escaped path without interpreting literal backslashes.
   if [[ $path == *%00* || ${path//%[[:xdigit:]][[:xdigit:]]/} == *%* ]]; then
     echo "invalid URL encoding in $path" >&2
