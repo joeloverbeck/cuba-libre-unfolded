@@ -606,7 +606,10 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     if line.name == "rally-launder-line" {
         return MAP_LINE
             .lines(
-                "Rally payments closed · Directorio decides Launder (R 2.3.6).",
+                &format!(
+                    "Rally payments closed · {} decides Launder (R 2.3.6).",
+                    view.owner.name()
+                ),
                 &[false; 4],
             )
             .join("\n");

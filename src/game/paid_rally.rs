@@ -1668,7 +1668,7 @@ pub(crate) const CAMAGUEY_RALLY_ACTIONS: &[&str] = &[
 ];
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     const CAMAGUEY: &str = "camaguey-province";
     const FACTION: Faction = Faction::Directorio;
@@ -1698,8 +1698,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn raul_cash_holder_choices_preview_and_commit_for_26july() {
+    pub(crate) fn raul_cash_holder_fixture() -> (Game, usize) {
         // Rule fixture: the retained Fangio route has other factions' Cash in Havana.
         // Give 26July two Cash holders here to exercise its own custody decisions.
         let actor = Faction::M26;
@@ -1742,6 +1741,13 @@ mod tests {
             },
         );
         game.apply("rally").unwrap();
+        (game, sierra)
+    }
+
+    #[test]
+    fn raul_cash_holder_choices_preview_and_commit_for_26july() {
+        let actor = Faction::M26;
+        let (game, sierra) = raul_cash_holder_fixture();
         let before = game.observe();
 
         let mut flip = game.clone();

@@ -1337,10 +1337,54 @@ fn native_raul_cash_rally_reopens_launder_and_hands_off() {
     };
     assert_eq!(havana_cash(&before)[0]["faction"], "Government");
     assert_eq!(havana_cash(&before)[1]["faction"], "Directorio");
-    assert_eq!(
-        choice_part(&before, "pill:cash-transfer-label")["text"],
-        "INSPECT"
-    );
+
+    let m26 = app.seat_agent(M26, "26july");
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let directorio = app.seat_agent(DIRECTORIO, "directorio");
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let inspect_seats = |app: &mut Native, m26: &str, pending_launder: bool| {
+        let at = app.revision();
+        let view = app.table();
+        assert_eq!(
+            choice_part(&view, "pill:cash-transfer-label")["text"],
+            "INSPECT"
+        );
+        let bytes = app.save_bytes();
+        let previous = fs::read(previous_path(&app.save)).unwrap();
+        for (seat, cash_transfer) in [
+            (m26, true),
+            (&government, true),
+            (&directorio, true),
+            (&syndicate, false),
+        ] {
+            let (_, reply) = app.ask(&["observe", seat]);
+            let view = &reply["view"];
+            assert_eq!(view["decision"]["faction"], "M26");
+            let inspected = |action| {
+                view["choices"].as_array().unwrap().iter().any(|choice| {
+                    choice["id"] == format!("{at}:{action}") && choice["supported"] == false
+                })
+            };
+            assert_eq!(inspected("cash-transfer"), cash_transfer);
+            assert_eq!(
+                inspected("paid-rally:launder:other"),
+                pending_launder && seat == m26
+            );
+            assert!(!inspected("paid-rally:launder:own"));
+            if cash_transfer {
+                app.decide(seat, "cash-transfer", "refused");
+            }
+        }
+        assert_eq!(app.save_bytes(), bytes);
+        assert_eq!(fs::read(previous_path(&app.save)).unwrap(), previous);
+    };
+    inspect_seats(&mut app, &m26, false);
+    app.decide(&m26, "remove", "applied");
+    assert!(!app.table()["observation"]["removal"].is_null());
+    inspect_seats(&mut app, &m26, false);
+    app.decide(&m26, "done-removal", "applied");
+    let at = app.revision();
+    app.activate("seat:26july:take-back", at);
 
     let at = app.revision();
     app.activate("space:sierra-maestra", at);
@@ -1393,31 +1437,20 @@ fn native_raul_cash_rally_reopens_launder_and_hands_off() {
     assert_eq!(&app.table()["observation"], pending_obs);
 
     let m26 = app.seat_agent(M26, "26july");
-    let government = app.seat_agent(GOVERNMENT, "government");
-    let directorio = app.seat_agent(DIRECTORIO, "directorio");
-    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let held = app.table();
+    let held_line = choice_part(&held, "rally-launder-line")["text"]
+        .as_str()
+        .unwrap();
+    assert!(
+        held_line
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("26July decides Launder"),
+        "{held_line}"
+    );
+    inspect_seats(&mut app, &m26, true);
     let bytes = app.save_bytes();
-    for (seat, cash_transfer, launder) in [
-        (&m26, true, true),
-        (&government, true, false),
-        (&directorio, true, false),
-        (&syndicate, false, false),
-    ] {
-        let (_, reply) = app.ask(&["observe", seat]);
-        let view = &reply["view"];
-        assert_eq!(view["decision"]["faction"], "M26");
-        let inspected = |action| {
-            view["choices"].as_array().unwrap().iter().any(|choice| {
-                choice["id"] == format!("{at}:{action}") && choice["supported"] == false
-            })
-        };
-        assert_eq!(inspected("cash-transfer"), cash_transfer);
-        assert_eq!(inspected("paid-rally:launder:other"), launder);
-        assert!(!inspected("paid-rally:launder:own"));
-        if cash_transfer {
-            app.decide(seat, "cash-transfer", "refused");
-        }
-    }
     app.decide(&m26, "paid-rally:launder:other", "refused");
     app.decide(&syndicate, "paid-rally:decline-launder", "refused");
     assert_eq!(app.save_bytes(), bytes);
