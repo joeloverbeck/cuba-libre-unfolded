@@ -96,7 +96,7 @@ REV is the work's base, such as `git merge-base HEAD origin/main` or the integra
 
 It does not compare a deleted file's items. Of the files the suite inputs hash (the `among` pathspec in `scripts/native`), it prints each deleted one under what it cannot tell, a module file moved under an unchanged declaration, from `x.rs` to `x/mod.rs`, included, and lists it with the changed paths outside the native tests, so the wider focused selectors apply to it too (#380). Write `--changed-since` first on the line, after `--test-threads=1` if that is given.
 
-It prints changed regressions it does not select (those that require `occupancy-review`), a harness change, the changed paths outside the native tests, and the [native-changing verdict](#tickets-and-deliveries). The list holds no regression that only game code reaches, as when #365's change broke `native_inline_emblems_sit_on_their_baseline_inside_their_text`: choose the wider focused selectors for those paths. With nothing to run it says so and exits 0.
+It prints changed regressions it does not select (those that require `occupancy-review`), a harness change, the changed paths outside the native tests, and the [native-changing verdict](#tickets-and-deliveries). The list holds no regression that only game code reaches, as when #365's change broke `native_inline_emblems_sit_on_their_baseline_inside_their_text`: choose the wider focused selectors for those paths. Pass bare `native_<name>` filters from the [catalogue](native-catalogue.md), or confirm exact `module::` paths with `scripts/native --list` before starting a detached run. With nothing to run it says so and exits 0.
 
 | Changed path | Wider focused native selectors |
 |---|---|
