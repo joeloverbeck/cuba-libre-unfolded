@@ -90,9 +90,9 @@ pub struct Decision {
 #[derive(Debug, Serialize)]
 pub struct State {
     pub operation: &'static str,
-    /// 26July's action on card 17.
+    /// The displayed 26July action on card 17 or Raúl.
     pub action: ActionChoice,
-    /// Whether 26July's action on card 17 is recorded.
+    /// Whether the displayed 26July action is recorded.
     pub m26_action_recorded: bool,
     pub executing: Option<Faction>,
     pub event_executor: Option<Faction>,
@@ -202,10 +202,10 @@ impl Stands {
         Self::among(&game.choices())
     }
 
-    /// Even at card 20's inspection checkpoint, the card keeps its own public allowance;
-    /// once card 21 settles (`card_21_complete`), no faction decides and proclamations close.
+    /// Proclamations are open while a faction can play on the card. They also
+    /// remain open at the inspection-only decisions on cards 20 and 22.
     pub(crate) fn permits_proclamation(self, card: u8) -> bool {
-        self == Self::Open || (card == 20 && self == Self::BuildEnds)
+        self == Self::Open || (matches!(card, 20 | 22) && self == Self::BuildEnds)
     }
 
     pub(crate) fn among(choices: &[Choice]) -> Self {
@@ -307,8 +307,14 @@ impl Decision {
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
                 "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
             ),
-            Stands::BuildEnds if seen.card_21_complete() => {
-                "Card 21 ended: Eligibility is adjusted for card 22 (Raúl). Raúl remains in preview, and this build stops here."
+            Stands::BuildEnds
+                if seen.current_card == 22 && seen.eligibility.m26_box == Some(crate::SequenceBox::OperationOnly) =>
+            {
+                "Syndicate is 2nd Eligible after 26July's Rally. Raúl remains open. Syndicate can inspect Pass or a Limited Operation in one space (R 2.3.4–5)."
+                    .to_owned()
+            }
+            Stands::BuildEnds if seen.current_card == 22 => {
+                "Syndicate is 1st Eligible after 26July's Pass. Raúl remains open. Syndicate can inspect Pass, either Event text, or an Operation with or without a Special Activity (R 2.3.3–4)."
                     .to_owned()
             }
             Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
@@ -321,6 +327,9 @@ impl Decision {
             Stands::BuildEnds => format!(
                 "The build stops here: {decider} would decide next, and this build plays none of its options. No faction can act, and nothing more will come."
             ),
+            Stands::Card if seen.card_21_complete() => {
+                "Fangio is settled. The human can advance to Raúl.".to_owned()
+            }
             Stands::Card => {
                 "The human turns the card. Until then no faction has a choice to make.".to_owned()
             }
@@ -335,6 +344,10 @@ impl Decision {
                     && seen.fangio_shaded.is_none() =>
             {
                 "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7): make one of your supported choices."
+                    .to_owned()
+            }
+            Stands::Open if yours && launder_pending && seen.current_card == 22 => {
+                "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to give Syndicate the 2nd Eligible decision on Raúl."
                     .to_owned()
             }
             Stands::Open if yours && launder_pending => {
@@ -380,7 +393,10 @@ impl Decision {
             .is_some_and(crate::PaidRally::payment_open)
             && (seen.transfer.is_some() || seen.removal.is_some())
         {
-            note.push_str(" Directorio’s Rally remains open during this decision.");
+            note.push_str(&format!(
+                " {}’s Rally remains open during this decision.",
+                crate::game::paid_rally::faction(seen.current_card).name()
+            ));
         }
         if (seen.fangio.as_ref().is_some_and(crate::FangioView::is_open)
             || seen.fangio_shaded.as_ref().is_some_and(|e| e.open))

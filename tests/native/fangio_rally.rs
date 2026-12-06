@@ -81,7 +81,11 @@ const CARD_20_HAVANA_TIE: &[&str] = &[
 ];
 
 fn setup_accepted_unshaded_fangio_handoff(path: &Path) {
-    let mut session = Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap();
+    setup_unshaded_fangio_handoff(path, Session::KIDNAP_ROLLS_1);
+}
+
+pub(super) fn setup_unshaded_fangio_handoff(path: &Path, seed: u64) {
+    let mut session = Session::create_seeded(path, seed).unwrap();
     submit_setup(&mut session, CARD_20_HAVANA_TIE);
     submit_setup(
         &mut session,
@@ -99,7 +103,7 @@ fn setup_accepted_unshaded_fangio_handoff(path: &Path) {
     );
 }
 
-fn setup_two_casino_no_cash_shaded_handoff(path: &Path) {
+pub(super) fn setup_two_casino_no_cash_shaded_handoff(path: &Path) {
     let mut session = Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap();
     submit_setup(&mut session, CARD_20_HAVANA_TIE);
     submit_setup(
@@ -398,7 +402,7 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
     );
     let (_, dr_view_reply) = shaded.ask(&["observe", &directorio]);
     let dr_view = &dr_view_reply["view"];
-    assert_eq!(dr_view["decision"]["stands"], "build-ends");
+    assert_eq!(dr_view["decision"]["stands"], "card");
     assert!(
         dr_view["decision"]["faction"].is_null(),
         "{}",
@@ -489,7 +493,11 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
 }
 
 fn setup_accepted_shaded_fangio_handoff(path: &Path) {
-    let mut session = Session::create_seeded(path, Session::KIDNAP_ROLLS_1).unwrap();
+    setup_shaded_fangio_cash_handoff(path, Session::KIDNAP_ROLLS_1);
+}
+
+pub(super) fn setup_shaded_fangio_cash_handoff(path: &Path, seed: u64) {
+    let mut session = Session::create_seeded(path, seed).unwrap();
     submit_setup(&mut session, CARD_20_HAVANA_TIE);
     submit_setup(
         &mut session,
@@ -956,7 +964,7 @@ fn native_directorio_rally_launder_inspects_reopens_and_finishes_without_launder
     let directorio = app.seat_agent(DIRECTORIO, "directorio");
     let government = app.seat_agent(GOVERNMENT, "government");
     let (_, dr_reply) = app.ask(&["observe", &directorio]);
-    assert_eq!(dr_reply["view"]["decision"]["stands"], "build-ends");
+    assert_eq!(dr_reply["view"]["decision"]["stands"], "card");
     assert!(dr_reply["view"]["decision"]["faction"].is_null());
     assert_eq!(dr_reply["view"]["proclamations"]["can_publish"], false);
     let settled_bytes = app.save_bytes();

@@ -78,7 +78,10 @@ use Faction::{Directorio, Government, M26, Syndicate};
 /// Accepted #403 card 21 opening: Construct Las Villas + Profit Cash under Government Troops.
 /// Directorio starts with 4 Resources, 10 Available Guerrillas; Government holds 1 Cash in Havana.
 fn accepted_card_21_opening(path: &Path) -> Session {
-    let mut session = havana_tie(path);
+    open_card_21_with_government_cash(havana_tie(path))
+}
+
+pub(super) fn open_card_21_with_government_cash(mut session: Session) -> Session {
     for action in [
         "event:shaded",
         SPLIT,
@@ -102,24 +105,9 @@ fn accepted_card_21_opening(path: &Path) -> Session {
 /// Established no-Cash two-Casino shaded Fangio handoff (`cash_available == 4`):
 /// card 20 closes La Habana's Casino via Profit Close and places Las Villas's closed Casino;
 /// shaded Fangio opens both Casinos so zero Cash is on the map.
-fn two_casino_no_cash_shaded_handoff(path: &Path) -> Session {
+pub(super) fn two_casino_no_cash_shaded_handoff(path: &Path) -> Session {
     let mut session = havana_tie(path);
-    for action in [
-        "event:shaded",
-        SPLIT,
-        "syndicate:construct-profit",
-        "profit",
-        "profit:side:close",
-        "profit:close:la-habana:casino:1",
-        "profit:commit",
-        "construct:las-villas:place",
-        "end-construct",
-        "advance-card",
-        "event:shaded",
-        "fangio:shaded:open:la-habana",
-        "fangio:shaded:open:las-villas",
-        "fangio:shaded:commit",
-    ] {
+    for action in NO_CASH_FANGIO {
         act(&mut session, action);
     }
     let handoff = session.observe();
@@ -129,6 +117,23 @@ fn two_casino_no_cash_shaded_handoff(path: &Path) -> Session {
     assert_eq!(handoff.resources[Directorio.index()], 4);
     session
 }
+
+pub(super) const NO_CASH_FANGIO: &[&str] = &[
+    "event:shaded",
+    SPLIT,
+    "syndicate:construct-profit",
+    "profit",
+    "profit:side:close",
+    "profit:close:la-habana:casino:1",
+    "profit:commit",
+    "construct:las-villas:place",
+    "end-construct",
+    "advance-card",
+    "event:shaded",
+    "fangio:shaded:open:la-habana",
+    "fangio:shaded:open:las-villas",
+    "fangio:shaded:commit",
+];
 
 fn expected_card_22_rally_eligibility() -> [CardEndEligibility; 4] {
     [
@@ -390,7 +395,7 @@ fn both_fangio_event_endings_offer_rally_and_apply_live_havana_and_camaguey_rule
         [false, true, false, true]
     );
     assert_eq!(unshaded_done.cash_available, 3);
-    assert!(unshaded_done.choices.is_empty());
+    super::raul::assert_only_advance(&unshaded_done);
 
     // 2. Accepted shaded Fangio (Las Villas Casino opens, DR Havana Guerrilla gets Cash).
     let shaded_path = dir.path().join("shaded.json");
@@ -614,9 +619,9 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
         settled.eligibility.next_card,
         Some(expected_card_22_rally_eligibility())
     );
-    assert!(settled.choices.is_empty());
+    super::raul::assert_only_advance(&settled);
     assert_eq!(settled.next, None);
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
+    assert_eq!(Stands::of(session.game()), Stands::Card);
     assert_eq!(
         settled.paid_rally.as_ref().map(|r| r.resolutions.clone()),
         Some(vec![
@@ -652,7 +657,7 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
             faction,
             [Player::Human; 4],
         );
-        assert_eq!(view.decision.stands, Stands::BuildEnds);
+        assert_eq!(view.decision.stands, Stands::Card);
         assert_eq!(view.decision.faction, None);
         assert!(!view.decision.yours);
         assert!(!view.proclamations.can_publish);
@@ -1785,7 +1790,7 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
     assert_eq!(settled.current_card, 21);
     assert_eq!(settled.preview_card, 22);
     assert_eq!(settled.cards.preview.title, "Raúl");
-    assert!(settled.choices.is_empty());
+    super::raul::assert_only_advance(&settled);
     assert!(
         settled
             .paid_rally
@@ -1855,7 +1860,7 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
             agent_directorio,
         );
         assert_eq!(view.decision.faction, None);
-        assert_eq!(view.decision.stands, Stands::BuildEnds);
+        assert_eq!(view.decision.stands, Stands::Card);
         assert!(!view.decision.yours);
         assert!(!view.proclamations.can_publish);
     }
@@ -1872,7 +1877,7 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
         (Directorio, settled.revision, "paid-rally:decline-launder"),
         (Government, settled.revision, "paid-rally:decline-launder"),
         (Directorio, settled.revision, "paid-rally:launder:own"),
-        (Directorio, settled.revision, "advance-card"),
+        (Government, settled.revision, "advance-card"),
     ] {
         assert!(
             reopened_pending
@@ -2108,7 +2113,7 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
     assert_eq!(settled.current_card, 21);
     assert_eq!(settled.preview_card, 22);
     assert_eq!(settled.cards.preview.title, "Raúl");
-    assert!(settled.choices.is_empty());
+    super::raul::assert_only_advance(&settled);
     assert_eq!(settled.cash_available, 2);
     assert_eq!(settled.eligibility.directorio_box, None);
     assert_eq!(settled.eligibility.eligible, [false, true, false, true]);
@@ -2223,7 +2228,7 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
             .as_ref()
             .is_some_and(|r| !r.launder_pending)
     );
-    assert!(settled_b.choices.is_empty());
+    super::raul::assert_only_advance(&settled_b);
     assert_eq!(settled_b.cash_available, 4);
     assert_eq!(settled_b.eligibility.eligible, [false, true, false, true]);
     assert_eq!(
@@ -2299,7 +2304,7 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
 ///   (no `cash-transfer`; Directorio owns `back-to-choice` before effect and `paid-rally:withdraw`
 ///   after effect), voluntary removal (single `cash-transfer` plus holder Cash destinations),
 ///   pending Launder (`executing == None`, single `cash-transfer`, no `remove`/`transfer`), and
-///   settled completion (`choices` empty, Raúl in preview).
+///   settled completion (only Advance offered, Raúl in preview).
 /// - Card 20 retains card 19's finished `paid_rally` record for opening Eligibility without
 ///   reopening paid Rally.
 #[test]
@@ -2441,10 +2446,10 @@ fn open_paid_rally_dispatch_preserves_state_precedence_and_card_boundaries() {
         ]
     );
 
-    // 6. Settled card 21 after declining Launder: no further choices, Raúl in preview.
+    // 6. Settled card 21 after declining Launder: only Advance, Raúl in preview.
     act(&mut s, "paid-rally:decline-launder");
     let settled = s.observe();
-    assert!(settled.choices.is_empty());
+    super::raul::assert_only_advance(&settled);
     assert_eq!(settled.preview_card, 22);
     assert!(settled.eligibility.next_card.is_some());
 

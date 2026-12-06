@@ -79,7 +79,12 @@ The same applies to Syndicate's Construct without a Special Activity as 2nd Elig
 
 A removed or replaced holder's Cash is played in full and is not narrowed: any executing faction returning its own piece holding Cash (Syndicate returning a Guerrilla during Construct on card 20, Government returning a Troop or Police cube during *Fangio* on card 21, or Directorio removing or exchanging Cash-holding Guerrillas for a Base during Rally on card 21) names its destination — any other Guerrilla or cube in the space of any faction, or Available (R 4.5.2), preserving stacked Cash accounting, and flipping Cash-holding Guerrillas Underground carries every Cash marker with them.
 
-**Narrowing and scope (EVID-9):** the excluded occurrence is a Cash owner choosing to move its existing Cash to another piece in the same space with no piece removed, during card 20 Construct or during card 21 (*Fangio* opening, execution, Directorio's handoff, Directorio's paid Rally, pending Base-exchange Cash destination choices, and pending R 2.3.6 Launder decision). Rechecked separately on played routes and rule fixtures across every occurrence in cards 20 and 21; none of the surviving card 21 occurrences blocks Government's unshaded or shaded *Fangio* Event, Government's mid-Event removal or Resource transfers, Directorio's handoff, Directorio's paid Rally (including Cash carry on flip, voluntary removal of Cash holders, and Cash-bearing Base exchange), or Directorio's pending Launder inspection and **Finish without laundering**:
+During 26July's paid Rally on *Raúl*, the deciding seat and Cash owners see
+**Transfer Cash** for inspection while Cash is held during payment choices,
+removal, pending Base exchange and pending Launder. Returning a holder still
+allows a destination choice, and flipping a holder Underground keeps its Cash.
+
+**Narrowing and scope (EVID-9):** the excluded occurrence is a Cash owner choosing to move its existing Cash to another piece in the same space with no piece removed, during card 20 Construct or during card 21 (*Fangio* opening, execution, Directorio's handoff, Directorio's paid Rally, pending Base-exchange Cash destination choices, and pending R 2.3.6 Launder decision), or during 26July's paid Rally on card 22. Rechecked separately on played routes and rule fixtures across every occurrence in cards 20 and 21; none of the surviving card 21 occurrences blocks Government's unshaded or shaded *Fangio* Event, Government's mid-Event removal or Resource transfers, Directorio's handoff, Directorio's paid Rally (including Cash carry on flip, voluntary removal of Cash holders, and Cash-bearing Base exchange), or Directorio's pending Launder inspection and **Finish without laundering**:
 
 - **Card 20 played routes:**
   - Profit's Cash under Syndicate's Guerrilla in Havana on the split mix: `holder_return::tests::returning_the_played_holder_names_where_its_cash_goes`, `tests/integration/cash_transfer.rs` and native `cash_transfer::native_a_returned_holder_s_cash_moves_where_syndicate_chooses`, each finishing Construct or restarting after the Cash moves.
@@ -100,6 +105,14 @@ A removed or replaced holder's Cash is played in full and is not narrowed: any e
 - **Card 21 rule fixtures (labelled separately from played routes):**
   - Stacked Cash (2 Cash on one Government Troop with a second Troop holder in Havana) removed mid-Event during shaded *Fangio*, transferring both Cash markers onto the remaining holder (2 + 1 = 3 Cash) or returning both to Cash Available (1 → 3) while marking the removed holder's pending selection obsolete even after slot shift: `fangio_shaded::tests::stacked_cash_government_holder_removal_preserves_accounting_and_invalidates_shifted_slot`.
   - Directorio Rally flip carrying stacked Cash (2 + 1 = 3 Cash) Underground while preserving ownership, and Base exchange with holder/non-holder mixes, two-holder stacked Cash exchange, Cancel, obsolete holder/destination (including slot shift), and Base/Casino/other-space refusals, each rechecking `cash-transfer` visibility on affected seats: `paid_rally::tests::flip_carries_all_cash_markers_underground_and_preserves_ownership` and `paid_rally::tests::base_exchange_distinguishes_holders_moves_cash_atomically_and_refuses_invalid`.
+
+- **Card 22 played route (#454).** `raul::raul_cash_rally_recruits_four_and_reopens_before_declining_launder`
+  and `card_advance::native_raul_cash_rally_reopens_launder_and_hands_off`
+  recheck payment, removal and pending Launder with Government and Directorio
+  Cash in Havana. They keep the same holders through the Syndicate handoff.
+- **Card 22 rule fixtures (#454).** `cash::native_raul_cash_holder_exchange_keeps_26july_controls`
+  checks inspection during the pending exchange. `cash::native_raul_own_cash_launder_is_inspection_only`
+  checks own Cash after a paid flip. These 26July holders are prepared in memory.
 
 **Decided:** the owner selected spec #343, which decides this for the build, kept it in the [2026-11-30 ruling](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343#issuecomment-7290409652) on a removed holder's Cash ([#348](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/348)), selected spec [#398](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/398) keeping standalone voluntary Cash transfer inspection-only pending an `EVID-9` recheck on card 21 (performed in [#402](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/402)), and selected spec [#432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432) requiring an `EVID-9` recheck across Directorio's card 21 Rally and Launder occurrences (performed in [#435](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/435) and [#436](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/436)).
 
@@ -124,6 +137,17 @@ The first three were specified in [#61](https://github.com/joeloverbeck/cuba-lib
 **Case:** 26July stops executing while a Transfer request it made is still unanswered.
 
 **Policy:** Going back or ending Terror withdraws a pending Transfer request. 26July may do either while the giver is still deciding.
+
+### 26July’s zero-space Rally on Raúl
+
+[#451](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/451) extends
+the zero-space and return-to-choice precedents to 26July’s ordinary paid Rally.
+**Policy.** Before the first paid space, nonzero transfer or voluntary
+removal, 26July may
+return to its action choice and withdraw a pending request. Finishing with zero
+payments records Operation Only and earns no Pass income. Earlier side effects
+stand. Paying to recruit zero still costs 1 Resource and uses that space.
+Syndicate is 2nd Eligible, with Pass or a Limited Operation under R 2.3.4–5.
 
 ### Leaving Directorio’s paid Rally on cards 19 and 21
 

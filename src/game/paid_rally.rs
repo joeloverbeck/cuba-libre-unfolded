@@ -1,4 +1,4 @@
-//! Directorio's ordinary paid Rally (R 3.1, 3.3.1, 4.5.2).
+//! Ordinary paid Rally (R 3.1, 3.3.1, 4.5.2).
 use super::construct::{CASH_MOVES, cash_destinations, cash_words, no_own_holder_left};
 use super::*;
 use crate::game::pile_facts::ordinal;
@@ -16,10 +16,18 @@ pub(crate) const EXCHANGE_CANCEL: &str = "paid-rally:exchange:cancel";
 const PAYMENT: &str = "paid-rally:";
 const HOLDERS: &str = ":holders:";
 const COST: u8 = 1;
-const FACTION: Faction = Faction::Directorio;
+
+/// The faction whose paid Rally this card plays.
+pub(crate) fn faction(card: u8) -> Faction {
+    if card == 22 {
+        Faction::M26
+    } else {
+        Faction::Directorio
+    }
+}
 
 impl RallyResolution {
-    /// A paid Rally space as Directorio's DONE item (spec #353): the space, what it
+    /// A paid Rally space as the executing faction's DONE item (spec #353): the space, what it
     /// paid and what Rally did there, such as "Camagüey Province · paid 1 Resource ·
     /// placed 1 Underground Guerrilla". A procedure that moved nothing (placing none,
     /// or flipping none) is no change, so the item states only the payment and a rule
@@ -57,29 +65,30 @@ impl RallyResolution {
 
     /// A paid space whose Rally moved nothing, or a flip that carried Cash Underground,
     /// as a rule note.
-    pub fn paid_note(&self, space_name: &str) -> Option<String> {
+    pub fn paid_note(&self, space_name: &str, faction: Faction) -> Option<String> {
         match self.action {
             RallyAction::Place(0) => Some(format!("{space_name}: Rally placed no Guerrillas.")),
             RallyAction::FlipUnderground(0) => Some(format!(
                 "{space_name}: Rally flipped no Guerrillas Underground."
             )),
             RallyAction::FlipUnderground(n) if n > 0 && self.carried_cash > 0 => Some(format!(
-                "{space_name}: {} moved Underground with Directorio's {} and stays Directorio's (R 4.5.2).",
+                "{space_name}: {} moved Underground with {name}'s {} and stays {name}'s (R 4.5.2).",
                 cash_words(self.carried_cash),
-                if n == 1 { "Guerrilla" } else { "Guerrillas" }
+                if n == 1 { "Guerrilla" } else { "Guerrillas" },
+                name = faction.name(),
             )),
             _ => None,
         }
     }
 }
 
-/// One Cash-holding Directorio Guerrilla selected to return in a pending Base exchange
+/// One Cash-holding Guerrilla selected to return in a pending Base exchange
 /// (R 3.3.1, 4.5.2), together with its chosen Cash destination once picked.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PendingHolderCash {
     pub state: State,
-    /// 1-based ordinal among holders of `(Directorio, Guerrilla, state)` in `space`.
+    /// 1-based ordinal among the acting faction's Guerrilla holders with this face.
     pub holder: u8,
     /// Cash markers held by this holder when selected.
     pub cash: u8,
@@ -93,7 +102,7 @@ pub struct PendingHolderCash {
     pub destination_obsolete: bool,
 }
 
-/// A pending paid-Rally Base exchange involving one or two Cash-holding Directorio
+/// A pending paid-Rally Base exchange involving one or two Cash-holding
 /// Guerrillas (R 3.3.1, 4.5.2). Opening it commits no payment, piece move or Cash
 /// change; choosing Cash destinations previews the whole exchange, and committing pays
 /// 1 Resource, returns both Guerrillas, places the Base and moves all affected Cash
@@ -167,7 +176,7 @@ fn state_slug(state: State) -> &'static str {
     match state {
         State::Underground => "underground",
         State::Active => "active",
-        _ => unreachable!("Directorio Guerrillas are Underground or Active"),
+        _ => unreachable!("Guerrillas are Underground or Active"),
     }
 }
 
@@ -240,45 +249,47 @@ pub(crate) fn exchange_cash(action: &str) -> Option<(usize, &str)> {
     (!slug.is_empty()).then_some((slot - 1, slug))
 }
 
-fn exclusion(space: &Space) -> Option<&'static str> {
+fn exclusion(space: &Space, faction: Faction) -> Option<&'static str> {
     if space.terrain == Terrain::EconomicCenter {
         return Some("No Rally in economic centers.");
     }
-    match space.support {
-        -2 => Some("Active Opposition blocks Rally."),
-        2 => Some("Active Support blocks Rally."),
+    match (faction, space.support) {
+        (Faction::Directorio, -2) => Some("Active Opposition blocks Rally."),
+        (Faction::M26, 1) => Some("Passive Support blocks Rally."),
+        (_, 2) => Some("Active Support blocks Rally."),
         _ => None,
     }
 }
 
-fn guerrilla_holders(space: &Space, state: State) -> Vec<usize> {
+fn guerrilla_holders(space: &Space, state: State, faction: Faction) -> Vec<usize> {
     space
         .cash
         .iter()
         .enumerate()
-        .filter(|(_, h)| h.faction == FACTION && h.kind == Kind::Guerrilla && h.state == state)
+        .filter(|(_, h)| h.faction == faction && h.kind == Kind::Guerrilla && h.state == state)
         .map(|(i, _)| i)
         .collect()
 }
 
-fn guerrilla_count(space: &Space, state: State) -> u8 {
+fn guerrilla_count(space: &Space, state: State, faction: Faction) -> u8 {
     space
         .pieces
         .iter()
-        .filter(|p| p.faction == FACTION && p.kind == Kind::Guerrilla && p.state == state)
+        .filter(|p| p.faction == faction && p.kind == Kind::Guerrilla && p.state == state)
         .map(|p| p.count)
         .sum()
 }
 
-fn free_guerrillas(space: &Space, state: State) -> u8 {
-    guerrilla_count(space, state).saturating_sub(guerrilla_holders(space, state).len() as u8)
+fn free_guerrillas(space: &Space, state: State, faction: Faction) -> u8 {
+    guerrilla_count(space, state, faction)
+        .saturating_sub(guerrilla_holders(space, state, faction).len() as u8)
 }
 
-pub(super) fn active_carried_cash(space: &Space) -> u8 {
+pub(super) fn active_carried_cash(space: &Space, faction: Faction) -> u8 {
     space
         .cash
         .iter()
-        .filter(|h| h.faction == FACTION && h.kind == Kind::Guerrilla && h.state == State::Active)
+        .filter(|h| h.faction == faction && h.kind == Kind::Guerrilla && h.state == State::Active)
         .map(|h| h.cash)
         .sum()
 }
@@ -311,6 +322,7 @@ fn holders_slug(holders: &[(State, u8)]) -> String {
 /// `space` once both exchanged Guerrillas and the returned Cash holders have left it.
 fn space_after_exchange_removals(
     space: &Space,
+    faction: Faction,
     underground: u8,
     active: u8,
     cash_indices: &[usize],
@@ -322,7 +334,7 @@ fn space_after_exchange_removals(
         after.cash.remove(idx);
     }
     for piece in &mut after.pieces {
-        if piece.faction == FACTION && piece.kind == Kind::Guerrilla {
+        if piece.faction == faction && piece.kind == Kind::Guerrilla {
             match piece.state {
                 State::Underground => piece.count -= underground,
                 State::Active => piece.count -= active,
@@ -342,6 +354,7 @@ impl Game {
         rally: &PaidRally,
         pending: &PendingExchange,
     ) -> Result<Vec<(usize, u8)>, String> {
+        let faction = faction(self.current_card);
         let space = self
             .spaces
             .iter()
@@ -350,7 +363,7 @@ impl Game {
         if rally.used(space) {
             return Err(format!("Rally was already paid in {} (R 3.1).", space.name));
         }
-        if let Some(reason) = exclusion(space) {
+        if let Some(reason) = exclusion(space, faction) {
             return Err(reason.into());
         }
         let bases: u8 = space
@@ -365,14 +378,14 @@ impl Game {
                 space.name
             ));
         }
-        if total(&self.available, FACTION, Kind::Base) == 0 {
-            return Err(
-                "No Directorio Base in Available Forces (R 1.4.1). Cancel the pending Base exchange."
-                    .into(),
-            );
+        if total(&self.available, faction, Kind::Base) == 0 {
+            return Err(format!(
+                "No {} Base in Available Forces (R 1.4.1). Cancel the pending Base exchange.",
+                faction.name()
+            ));
         }
-        let u_holders = guerrilla_holders(space, State::Underground);
-        let a_holders = guerrilla_holders(space, State::Active);
+        let u_holders = guerrilla_holders(space, State::Underground, faction);
+        let a_holders = guerrilla_holders(space, State::Active, faction);
         let mut resolved = Vec::with_capacity(pending.holders.len());
         let mut u_used = 0u8;
         let mut a_used = 0u8;
@@ -407,12 +420,13 @@ impl Game {
         }
         let needed_u_free = pending.underground.saturating_sub(u_used);
         let needed_a_free = pending.active.saturating_sub(a_used);
-        if free_guerrillas(space, State::Underground) < needed_u_free
-            || free_guerrillas(space, State::Active) < needed_a_free
+        if free_guerrillas(space, State::Underground, faction) < needed_u_free
+            || free_guerrillas(space, State::Active, faction) < needed_a_free
         {
             return Err(format!(
-                "{}: fewer than 2 qualifying Directorio Guerrillas remain for this Base exchange. Cancel the pending Base exchange (R 3.3.1).",
-                space.name
+                "{}: fewer than 2 qualifying {} Guerrillas remain for this Base exchange. Cancel the pending Base exchange (R 3.3.1).",
+                space.name,
+                faction.name()
             ));
         }
         Ok(resolved)
@@ -430,8 +444,13 @@ impl Game {
         let resolved = self.resolve_pending_holders(rally, pending)?;
         let space = self.space_named(&pending.space);
         let indices: Vec<usize> = resolved.iter().map(|(i, _)| *i).collect();
-        let mut sim =
-            space_after_exchange_removals(space, pending.underground, pending.active, &indices);
+        let mut sim = space_after_exchange_removals(
+            space,
+            faction(self.current_card),
+            pending.underground,
+            pending.active,
+            &indices,
+        );
         for (prev, (h, &(_, live_cash))) in
             pending.holders.iter().zip(&resolved).enumerate().take(slot)
         {
@@ -469,8 +488,13 @@ impl Game {
         let resolved = self.resolve_pending_holders(rally, pending)?;
         let space = self.space_named(&pending.space);
         let indices: Vec<usize> = resolved.iter().map(|(i, _)| *i).collect();
-        let mut sim =
-            space_after_exchange_removals(space, pending.underground, pending.active, &indices);
+        let mut sim = space_after_exchange_removals(
+            space,
+            faction(self.current_card),
+            pending.underground,
+            pending.active,
+            &indices,
+        );
         let mut moves = Vec::with_capacity(pending.holders.len());
         for (slot, (h, &(cash_idx, live_cash))) in pending.holders.iter().zip(&resolved).enumerate()
         {
@@ -506,6 +530,8 @@ impl Game {
         rally: &PaidRally,
         pending: &PendingExchange,
     ) -> Vec<Choice> {
+        let faction = faction(self.current_card);
+        let name = faction.name();
         let mut choices = Vec::new();
         let space = self.space_named(&pending.space);
         let plural_dest = if pending.holders.len() > 1 {
@@ -531,6 +557,7 @@ impl Game {
                 let indices: Vec<usize> = resolved.iter().map(|(i, _)| *i).collect();
                 let mut sim = space_after_exchange_removals(
                     space,
+                    faction,
                     pending.underground,
                     pending.active,
                     &indices,
@@ -578,7 +605,7 @@ impl Game {
                     let live_cash = resolved[slot].1;
                     let dests = cash_destinations(&sim);
                     let warning = if dests.len() > 1 {
-                        no_own_holder_left(&sim, FACTION)
+                        no_own_holder_left(&sim, faction)
                     } else {
                         None
                     };
@@ -634,7 +661,7 @@ impl Game {
                         ));
                     }
                 } else {
-                    let can_pay = self.resources[FACTION.index()] >= COST;
+                    let can_pay = self.resources[faction.index()] >= COST;
                     let summary: Vec<String> = pending
                         .holders
                         .iter()
@@ -655,9 +682,9 @@ impl Game {
                         })
                         .collect();
                     let payment = if can_pay {
-                        "R 3.3.1, 4.5.2. Pay 1 Resource, return both Guerrillas, place 1 Base and move all affected Cash together."
+                        "R 3.3.1, 4.5.2. Pay 1 Resource, return both Guerrillas, place 1 Base and move all affected Cash together.".into()
                     } else {
-                        "R 3.3.1. Needs 1 Directorio Resource."
+                        format!("R 3.3.1. Needs 1 {name} Resource.")
                     };
                     choices.push(
                         self.offer(
@@ -693,19 +720,18 @@ impl Game {
             "transfer",
             "Resource transfer",
             true,
-            "Directorio may give or ask for Resources. Only their giver can authorize them (R 1.5.1).",
+            format!("{name} may give or ask for Resources. Only their giver can authorize them (R 1.5.1)."),
         ));
         choices.push(self.offer(
             "remove",
             "Remove own pieces",
             true,
-            "Directorio may return its own pieces to Available Forces during Rally (R 1.4.1).",
+            format!("{name} may return its own pieces to Available Forces during Rally (R 1.4.1)."),
         ));
         choices
     }
 
-    /// Open choices for an unfinished paid Rally on cards 19 (*Sierra Maestra Manifesto*)
-    /// and 21 (*Fangio*). Callers check their own completion conditions first.
+    /// Open choices for an unfinished paid Rally. Callers handle completion for their card.
     ///
     /// Precedence: pending Launder (with voluntary Cash transfer inspection) →
     /// voluntary removal (whose `removal_menu` already appends voluntary Cash transfer once) →
@@ -736,27 +762,33 @@ impl Game {
         if let Some(pending) = &rally.pending_exchange {
             return self.pending_exchange_choices(rally, pending);
         }
-        let available = total(&self.available, FACTION, Kind::Guerrilla);
-        let available_bases = total(&self.available, FACTION, Kind::Base);
-        let balance = self.resources[FACTION.index()];
+        let faction = faction(self.current_card);
+        let name = faction.name();
+        let available = total(&self.available, faction, Kind::Guerrilla);
+        let available_bases = total(&self.available, faction, Kind::Base);
+        let balance = self.resources[faction.index()];
         let can_pay = balance >= COST;
         let payment = if can_pay {
-            "R 3.3.1. Pay 1 Resource and use this space."
+            "R 3.3.1. Pay 1 Resource and use this space.".into()
         } else {
-            "R 3.3.1. Needs 1 Directorio Resource."
+            format!("R 3.3.1. Needs 1 {name} Resource.")
         };
         let mut choices = Vec::new();
         for space in &self.spaces {
-            if rally.used(space) || exclusion(space).is_some() {
+            if rally.used(space) || exclusion(space, faction).is_some() {
                 continue;
             }
-            let bases = total(&space.pieces, FACTION, Kind::Base);
+            let bases = total(&space.pieces, faction, Kind::Base);
             let population = space.population;
             let (quantities, arithmetic) = if bases > 0 {
-                let ceiling = bases + population;
+                let ceiling = rally::recruitment_ceiling(faction, bases, population);
                 let limit = ceiling.min(available);
                 let base_name = if bases == 1 { "Base" } else { "Bases" };
-                let total = format!("{bases} {base_name} + {population} population");
+                let total = if faction == Faction::M26 {
+                    format!("2 × {bases} {base_name} + 2 × {population} population")
+                } else {
+                    format!("{bases} {base_name} + {population} population")
+                };
                 let arithmetic = if limit < ceiling {
                     format!("{total} = {ceiling}. Available: {limit}.")
                 } else {
@@ -781,11 +813,11 @@ impl Game {
                     .stopped_by_cost(!can_pay),
                 );
             }
-            let u_holders = guerrilla_holders(space, State::Underground);
-            let a_holders = guerrilla_holders(space, State::Active);
-            let u_free = free_guerrillas(space, State::Underground);
-            let a_free = free_guerrillas(space, State::Active);
-            for exchange in rally::base_exchanges(space, FACTION, available_bases) {
+            let u_holders = guerrilla_holders(space, State::Underground, faction);
+            let a_holders = guerrilla_holders(space, State::Active, faction);
+            let u_free = free_guerrillas(space, State::Underground, faction);
+            let a_free = free_guerrillas(space, State::Active, faction);
+            for exchange in rally::base_exchanges(space, faction, available_bases) {
                 let RallyAction::ReplaceWithBase {
                     underground,
                     active,
@@ -943,17 +975,17 @@ impl Game {
                 }
             }
             if bases > 0 {
-                let active = guerrilla_count(space, State::Active);
-                let carried = active_carried_cash(space);
+                let active = guerrilla_count(space, State::Active, faction);
+                let carried = active_carried_cash(space, faction);
                 let effect = match active {
                     0 => "No Guerrillas change face.".to_owned(),
                     1 if carried > 0 => format!(
-                        "Turn 1 Active Guerrilla Underground ({} moves with it and stays Directorio's, R 4.5.2).",
+                        "Turn 1 Active Guerrilla Underground ({} moves with it and stays {name}'s, R 4.5.2).",
                         cash_words(carried)
                     ),
                     1 => "Turn 1 Active Guerrilla Underground.".to_owned(),
                     _ if carried > 0 => format!(
-                        "Turn every Active Guerrilla Underground ({} moves with them and stays Directorio's, R 4.5.2).",
+                        "Turn every Active Guerrilla Underground ({} moves with them and stays {name}'s, R 4.5.2).",
                         cash_words(carried)
                     ),
                     _ => "Turn every Active Guerrilla Underground.".to_owned(),
@@ -980,13 +1012,13 @@ impl Game {
             "transfer",
             "Resource transfer",
             true,
-            "Directorio may give or ask for Resources. Only their giver can authorize them (R 1.5.1).",
+            format!("{name} may give or ask for Resources. Only their giver can authorize them (R 1.5.1)."),
         ));
         choices.push(self.offer(
             "remove",
             "Remove own pieces",
             true,
-            "Directorio may return its own pieces to Available Forces during Rally (R 1.4.1).",
+            format!("{name} may return its own pieces to Available Forces during Rally (R 1.4.1)."),
         ));
         if !rally.committed() {
             choices.push(self.offer(
@@ -997,8 +1029,16 @@ impl Game {
             ));
         }
         let launder_opportunity = self.paid_rally_launder_opportunity(rally);
-        let explanation = if launder_opportunity {
+        let explanation = if launder_opportunity && faction == Faction::M26 {
+            "Close Rally's payment step and inspect R 2.3.6 Launder options before handing play to Syndicate. Cash is held on the map after a paid Rally space."
+        } else if launder_opportunity {
             "Close Rally's payment step and inspect R 2.3.6 Launder options before Eligibility adjusts (Cash is held on the map after a paid Rally space)."
+        } else if faction == Faction::M26 {
+            if rally.resolutions.is_empty() {
+                "Finish without paying for a space. Earns no Pass income. Earlier side effects stand. Records Operation Only and gives Syndicate the 2nd Eligible decision (local policy, #451; R 2.3.4)."
+            } else {
+                "Record Operation Only. Syndicate can Pass or choose a Limited Operation as 2nd Eligible. Raúl remains open (R 2.3.4–5)."
+            }
         } else if rally.resolutions.is_empty() {
             "Finish without paying for a space. Earns no Pass income; committed side effects stand. Directorio becomes Ineligible (local policy, #285; R 2.3.7)."
         } else {
@@ -1028,42 +1068,44 @@ impl Game {
         (count, spaces)
     }
 
-    /// Whether R 2.3.6 offers a Launder opportunity at Finish Rally: Directorio paid
+    /// Whether R 2.3.6 offers a Launder opportunity at Finish Rally: the faction paid
     /// Resources for at least one Rally space (including a paid no-effect procedure)
     /// without a Special Activity, and at least one faction holds Cash on the map.
     pub(super) fn paid_rally_launder_opportunity(&self, rally: &PaidRally) -> bool {
         !rally.resolutions.is_empty() && self.cash_available() < CASH_MARKERS
     }
 
-    /// Choices offered while Directorio's R 2.3.6 Launder decision is pending after
+    /// Choices offered while the R 2.3.6 Launder decision is pending after
     /// closing Rally's payment step: **Finish without laundering** plus the applicable
     /// own-faction and/or other-faction Cash Launder inspection options.
     fn paid_rally_launder_choices(&self) -> Vec<Choice> {
-        let mut choices = Vec::new();
-        choices.push(self.offer(
-            DECLINE_LAUNDER,
-            "Finish without laundering",
-            true,
+        let faction = faction(self.current_card);
+        let name = faction.name();
+        let decline = if faction == Faction::M26 {
+            self.paid_rally_decline_note()
+        } else {
             format!(
                 "Finish Rally without laundering Cash. All Cash markers stay with their current holders (R 4.5.2), card {} ends, and Eligibility adjusts for card {} (R 2.3.7).",
                 self.current_card, self.draw_deck[0]
-            ),
-        ));
-        let (own_count, own_spaces) = self.cash_holdings_of(FACTION);
+            )
+        };
+        let mut choices =
+            vec![self.offer(DECLINE_LAUNDER, "Finish without laundering", true, decline)];
+        let (own_count, own_spaces) = self.cash_holdings_of(faction);
         if own_count > 0 {
             let places = own_spaces.join(", ");
             choices.push(self.offer(
                 LAUNDER_OWN,
-                "Launder · Directorio Cash",
+                format!("Launder · {name} Cash"),
                 false,
                 format!(
-                    "R 2.3.6, 4.5.2: Directorio holds {own_count} Cash in {places} and paid Resources for Rally without a Special Activity, so it may remove 1 of its own Cash markers to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Taking Launder is not executable in this build."
+                    "R 2.3.6, 4.5.2: {name} holds {own_count} Cash in {places} and paid Resources for Rally without a Special Activity, so it may remove 1 of its own Cash markers to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Taking Launder is not executable in this build."
                 ),
             ));
         }
         let others: Vec<(Faction, u8, Vec<&str>)> = Faction::ALL
             .into_iter()
-            .filter(|&f| f != FACTION)
+            .filter(|&f| f != faction)
             .filter_map(|f| {
                 let (count, spaces) = self.cash_holdings_of(f);
                 (count > 0).then_some((f, count, spaces))
@@ -1094,14 +1136,26 @@ impl Game {
                 label,
                 false,
                 format!(
-                    "R 2.3.6, 4.5.2: {summary}. Another faction may remove 1 of its own Cash markers to enable Directorio to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Authorizing another faction's Cash and taking Launder are not executable in this build."
+                    "R 2.3.6, 4.5.2: {summary}. Another faction may remove 1 of its own Cash markers to enable {name} to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Authorizing another faction's Cash and taking Launder are not executable in this build."
                 ),
             ));
         }
         choices
     }
 
+    pub(super) fn paid_rally_decline_note(&self) -> String {
+        if self.current_card == 22 {
+            return "Cash stays with its current holders (R 4.5.2). Syndicate can Pass or choose a Limited Operation as 2nd Eligible. Raúl remains open (R 2.3.4–5).".into();
+        }
+        format!(
+            "Cash stays with its current holders (R 4.5.2). Card {} ends after Eligibility is adjusted; {} remains in preview (R 2.3.7).",
+            self.current_card,
+            super::titles::title(self.draw_deck[0])
+        )
+    }
+
     pub(super) fn paid_rally_withdrawal(&self, rally: &PaidRally) -> Choice {
+        let faction = faction(self.current_card);
         let mut choice = if rally.committed() {
             self.offer(
                 WITHDRAW,
@@ -1112,12 +1166,12 @@ impl Game {
         } else {
             self.offer(
                 "back-to-choice",
-                "Directorio withdraws · back to action choice",
+                format!("{} withdraws · back to action choice", faction.name()),
                 true,
                 "Withdraw the request and reconsider the action while Rally has no committed effects (local policy, #284).",
             )
         };
-        choice.owner = FACTION;
+        choice.owner = faction;
         choice
     }
 
@@ -1127,6 +1181,7 @@ impl Game {
         space: &Space,
         here: &[&Choice],
     ) -> String {
+        let faction = faction(self.current_card);
         if let Some(pending) = &rally.pending_exchange {
             if pending.space != space.id {
                 return "Pending exchange open.".into();
@@ -1146,19 +1201,19 @@ impl Game {
             if self.validate_pending_commit(rally, pending).is_err() {
                 return "Cash destination obsolete.".into();
             }
-            if self.resources[FACTION.index()] < COST {
-                return "Needs 1 Directorio Resource.".into();
+            if self.resources[faction.index()] < COST {
+                return format!("Needs 1 {} Resource.", faction.name());
             }
             return "Confirm Base exchange.".into();
         }
         if rally.used(space) {
             "Rally paid here (R 3.1).".into()
-        } else if let Some(reason) = exclusion(space) {
+        } else if let Some(reason) = exclusion(space, faction) {
             reason.into()
         } else if here.is_empty() {
             "No Guerrillas in Available Forces.".into()
-        } else if self.resources[FACTION.index()] < COST {
-            "Needs 1 Directorio Resource.".into()
+        } else if self.resources[faction.index()] < COST {
+            format!("Needs 1 {} Resource.", faction.name())
         } else {
             "Rally costs 1 Resource (R 3.3.1).".into()
         }
@@ -1169,17 +1224,18 @@ impl Game {
         space: &str,
         action: RallyAction,
     ) -> Result<(), String> {
+        let faction = faction(self.current_card);
         let carried_cash = match action {
             RallyAction::FlipUnderground(n) if n > 0 => {
-                active_carried_cash(self.space_named(space))
+                active_carried_cash(self.space_named(space), faction)
             }
             RallyAction::ReplaceWithBase {
                 underground,
                 active,
             } => {
                 let target = self.space_named(space);
-                if free_guerrillas(target, State::Underground) < underground
-                    || free_guerrillas(target, State::Active) < active
+                if free_guerrillas(target, State::Underground, faction) < underground
+                    || free_guerrillas(target, State::Active, faction) < active
                 {
                     return Err(
                         "R 4.5.2: choose the Cash-holding Guerrilla(s) to return and where their Cash goes."
@@ -1198,8 +1254,8 @@ impl Game {
         };
         // The checked submission already verified cost, Available Forces,
         // qualification and that this space is unused. Charge after changing pieces.
-        self.change_rally_pieces(FACTION, &step)?;
-        self.resources[FACTION.index()] -= COST;
+        self.change_rally_pieces(faction, &step)?;
+        self.resources[faction.index()] -= COST;
         self.paid_rally
             .as_mut()
             .expect("Paid Rally is open")
@@ -1209,6 +1265,7 @@ impl Game {
     }
 
     pub(super) fn apply_paid_rally_exchange_open(&mut self, action: &str) -> Result<(), String> {
+        let faction = faction(self.current_card);
         let (space_id, underground, holder_specs) =
             exchange_open(action).ok_or("Unknown Base exchange choice.")?;
         let active = 2 - underground;
@@ -1219,7 +1276,7 @@ impl Game {
             .ok_or("Unknown Rally space.")?;
         let mut holders = Vec::with_capacity(holder_specs.len());
         for (state, k) in holder_specs {
-            let list = guerrilla_holders(space, state);
+            let list = guerrilla_holders(space, state, faction);
             let idx = usize::from(k)
                 .checked_sub(1)
                 .and_then(|i| list.get(i).copied())
@@ -1308,8 +1365,9 @@ impl Game {
     }
 
     pub(super) fn apply_paid_rally_exchange_commit(&mut self) -> Result<(), String> {
-        if self.resources[FACTION.index()] < COST {
-            return Err("R 3.3.1. Needs 1 Directorio Resource.".into());
+        let faction = faction(self.current_card);
+        if self.resources[faction.index()] < COST {
+            return Err(format!("R 3.3.1. Needs 1 {} Resource.", faction.name()));
         }
         let rally = self.paid_rally.as_ref().ok_or("Paid Rally is not open.")?;
         let pending = rally
@@ -1324,7 +1382,7 @@ impl Game {
             .map(|&(_, cash, ref destination)| ReturnedCash {
                 space: space_name.clone(),
                 cash,
-                owner: FACTION,
+                owner: faction,
                 kind: Kind::Guerrilla,
                 destination: destination.clone(),
             })
@@ -1337,9 +1395,9 @@ impl Game {
         };
         // Validate piece changes on a clone first so no partial mutation can occur.
         let mut check_game = self.clone();
-        check_game.change_rally_pieces(FACTION, &step)?;
+        check_game.change_rally_pieces(faction, &step)?;
         // Apply pieces, Cash movements, Resource payment and record atomically.
-        self.change_rally_pieces(FACTION, &step)?;
+        self.change_rally_pieces(faction, &step)?;
         let space = self
             .spaces
             .iter_mut()
@@ -1355,7 +1413,7 @@ impl Game {
                 space.give_cash(&to, cash);
             }
         }
-        self.resources[FACTION.index()] -= COST;
+        self.resources[faction.index()] -= COST;
         let rally = self.paid_rally.as_mut().expect("Paid Rally is open");
         rally.pending_exchange = None;
         rally.resolutions.push(step);
@@ -1365,6 +1423,7 @@ impl Game {
     /// Explains why an unoffered `paid-rally:exchange:` or Cash-holder Base exchange
     /// submission was refused (for `Game::submit` fallback messages).
     pub(super) fn paid_rally_exchange_refusal(&self, action: &str) -> Option<String> {
+        let faction = faction(self.current_card);
         let rally = self.paid_rally.as_ref().filter(|r| !r.finished)?;
         if let Some((slot, slug)) = exchange_cash(action) {
             let pending = rally.pending_exchange.as_ref()?;
@@ -1392,8 +1451,10 @@ impl Game {
         )) = payment(action)
         {
             let space = self.spaces.iter().find(|s| s.id == space_id)?;
-            if free_guerrillas(space, State::Underground) < underground
-                || free_guerrillas(space, State::Active) < active
+            if guerrilla_count(space, State::Underground, faction) >= underground
+                && guerrilla_count(space, State::Active, faction) >= active
+                && (free_guerrillas(space, State::Underground, faction) < underground
+                    || free_guerrillas(space, State::Active, faction) < active)
             {
                 return Some(
                     "R 4.5.2: choose the Cash-holding Guerrilla(s) to return and where their Cash goes."
@@ -1410,7 +1471,7 @@ impl Game {
     pub(in crate::game) fn on_paid_rally_holder_removed(
         &mut self,
         space_id: &str,
-        faction: Faction,
+        owner: Faction,
         kind: Kind,
         state: State,
         removed_k: u8,
@@ -1424,7 +1485,7 @@ impl Game {
         else {
             return;
         };
-        if faction == FACTION && kind == Kind::Guerrilla {
+        if owner == faction(self.current_card) && kind == Kind::Guerrilla {
             for h in &mut pending.holders {
                 if h.state == state {
                     if h.holder == removed_k {
@@ -1437,7 +1498,7 @@ impl Game {
         }
         for h in &mut pending.holders {
             if let Some(CashDestination::Holder(p)) = &h.destination
-                && p.piece() == (faction, kind, state)
+                && p.piece() == (owner, kind, state)
                 && p.holder.is_some()
             {
                 h.destination_obsolete = true;
@@ -1546,10 +1607,16 @@ impl Game {
         {
             let space = self.space_named(&pending.space);
             let indices: Vec<usize> = resolved.iter().map(|(i, _)| *i).collect();
-            let after_removal =
-                space_after_exchange_removals(space, pending.underground, pending.active, &indices);
+            let faction = faction(self.current_card);
+            let after_removal = space_after_exchange_removals(
+                space,
+                faction,
+                pending.underground,
+                pending.active,
+                &indices,
+            );
             if cash_destinations(&after_removal).len() > 1 {
-                notes.extend(no_own_holder_left(&after_removal, FACTION));
+                notes.extend(no_own_holder_left(&after_removal, faction));
             }
         }
         notes
@@ -1560,6 +1627,7 @@ impl Game {
         after: &Self,
         action: RallyAction,
     ) -> Vec<AvailableForcesChange> {
+        let faction = faction(self.current_card);
         let (kind, state, count) = match action {
             RallyAction::Place(n) if n > 0 => (Kind::Guerrilla, State::Underground, n),
             RallyAction::ReplaceWithBase { .. } => (Kind::Base, State::Ordinary, 1),
@@ -1567,13 +1635,13 @@ impl Game {
         };
         vec![AvailableForcesChange {
             piece: Group {
-                faction: FACTION,
+                faction,
                 kind,
                 state,
                 count,
             },
-            from: total(&self.available, FACTION, kind),
-            to: total(&after.available, FACTION, kind),
+            from: total(&self.available, faction, kind),
+            to: total(&after.available, faction, kind),
         }]
     }
 }
@@ -1600,9 +1668,10 @@ pub(crate) const CAMAGUEY_RALLY_ACTIONS: &[&str] = &[
 ];
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     const CAMAGUEY: &str = "camaguey-province";
+    const FACTION: Faction = Faction::Directorio;
 
     fn camaguey_rally() -> Game {
         let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
@@ -1627,6 +1696,220 @@ mod tests {
         } else {
             game.spaces[space].pieces.push(group);
         }
+    }
+
+    pub(crate) fn raul_cash_holder_fixture() -> (Game, usize) {
+        // Rule fixture: the retained Fangio route has other factions' Cash in Havana.
+        // Give 26July two Cash holders here to exercise its own custody decisions.
+        let actor = Faction::M26;
+        let mut game = Game::opening_with_seed(19);
+        game.current_card = 22;
+        game.draw_deck.drain(..5);
+        game.opening_eligibility = Some([false, true, false, true]);
+        game.resources[actor.index()] = 3;
+        let sierra = game
+            .spaces
+            .iter()
+            .position(|space| space.id == "sierra-maestra")
+            .unwrap();
+        for state in [State::Active, State::Underground] {
+            deploy(
+                &mut game,
+                sierra,
+                Group {
+                    faction: actor,
+                    kind: Kind::Guerrilla,
+                    state,
+                    count: 1,
+                },
+            );
+            game.spaces[sierra].cash.push(CashHolder {
+                faction: actor,
+                kind: Kind::Guerrilla,
+                state,
+                cash: 1,
+            });
+        }
+        deploy(
+            &mut game,
+            sierra,
+            Group {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                count: 1,
+            },
+        );
+        game.apply("rally").unwrap();
+        (game, sierra)
+    }
+
+    #[test]
+    fn raul_cash_holder_choices_preview_and_commit_for_26july() {
+        let actor = Faction::M26;
+        let (game, sierra) = raul_cash_holder_fixture();
+        let before = game.observe();
+
+        let mut flip = game.clone();
+        flip.apply("paid-rally:sierra-maestra:flip:1").unwrap();
+        assert_eq!(flip.resources[actor.index()], 2);
+        assert_eq!(flip.spaces[sierra].cash.len(), 2);
+        assert!(
+            flip.spaces[sierra]
+                .cash
+                .iter()
+                .all(|holder| holder.faction == actor
+                    && holder.state == State::Underground
+                    && holder.cash == 1)
+        );
+        flip.apply(FINISH).unwrap();
+        let after_flip = flip.observe();
+        assert!(
+            after_flip
+                .choices
+                .iter()
+                .any(|choice| choice.action() == LAUNDER_OWN
+                    && !choice.supported
+                    && choice.label == "Launder · 26July Cash")
+        );
+        assert!(
+            !after_flip
+                .choices
+                .iter()
+                .any(|choice| choice.action() == LAUNDER_OTHER)
+        );
+        assert!(flip.apply(LAUNDER_OWN).is_err());
+        assert_eq!(flip.observe(), after_flip);
+
+        let exchange = "paid-rally:sierra-maestra:base:1:holders:underground:1,active:1";
+        let mut branch = game.clone();
+        for action in [
+            exchange,
+            "paid-rally:exchange:cash:1:government:troops",
+            "paid-rally:exchange:cash:2:available",
+        ] {
+            branch.apply(action).unwrap();
+            let pending = branch.observe();
+            assert!(pending.choices.iter().any(|choice| {
+                choice.action() == crate::game::VOLUNTARY_CASH_TRANSFER && !choice.supported
+            }));
+            assert!(branch.apply(crate::game::VOLUNTARY_CASH_TRANSFER).is_err());
+            assert_eq!(branch.observe(), pending);
+        }
+        let ready = branch.observe();
+        assert_eq!(ready.spaces, before.spaces);
+        assert_eq!(ready.available, before.available);
+        assert_eq!(ready.resources, before.resources);
+        let commit = ready
+            .choices
+            .iter()
+            .find(|choice| choice.action() == EXCHANGE_COMMIT)
+            .unwrap();
+        let preview = commit.preview.as_ref().unwrap();
+        assert_eq!(preview.resources[0].to, 2);
+        assert!(
+            preview
+                .on_commit
+                .iter()
+                .any(|item| item.text.contains("Government owns it"))
+        );
+        assert!(
+            preview
+                .on_commit
+                .iter()
+                .any(|item| item.text.contains("1 Cash goes back to Available"))
+        );
+
+        let mut cancelled = branch.clone();
+        cancelled.apply(EXCHANGE_CANCEL).unwrap();
+        assert_eq!(cancelled.spaces, before.spaces);
+        assert_eq!(cancelled.available, before.available);
+        assert_eq!(cancelled.resources, before.resources);
+
+        let mut obsolete = branch.clone();
+        for action in [
+            "remove",
+            "remove:sierra-maestra:active:1:holder:1:cash:government:troops",
+            "done-removal",
+        ] {
+            obsolete.apply(action).unwrap();
+        }
+        let after_removal = obsolete.clone();
+        let reason = obsolete.apply(EXCHANGE_COMMIT).unwrap_err();
+        assert!(
+            reason.contains("selected Cash holder was removed"),
+            "{reason}"
+        );
+        assert_eq!(obsolete, after_removal);
+        assert_eq!(obsolete.resources, before.resources);
+        assert_eq!(
+            obsolete.spaces[sierra]
+                .cash
+                .iter()
+                .find(|h| h.faction == Faction::Government)
+                .unwrap()
+                .cash,
+            1
+        );
+        obsolete.apply(EXCHANGE_CANCEL).unwrap();
+        obsolete.apply("paid-rally:sierra-maestra:place:0").unwrap();
+        obsolete.apply(FINISH).unwrap();
+        let mixed = obsolete.observe();
+        for action in [LAUNDER_OWN, LAUNDER_OTHER] {
+            assert!(
+                mixed
+                    .choices
+                    .iter()
+                    .any(|choice| choice.action() == action && !choice.supported)
+            );
+        }
+
+        branch.apply(EXCHANGE_COMMIT).unwrap();
+        assert_eq!(branch.resources[actor.index()], 2);
+        assert_eq!(total(&branch.spaces[sierra].pieces, actor, Kind::Base), 2);
+        assert_eq!(
+            total(&branch.spaces[sierra].pieces, actor, Kind::Guerrilla),
+            0
+        );
+        assert_eq!(
+            branch.spaces[sierra].cash,
+            [CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1
+            }]
+        );
+        assert_eq!(branch.cash_available(), 3);
+        assert_eq!(branch.cash_violation(), None);
+        branch.apply(FINISH).unwrap();
+        let other_only = branch.observe();
+        assert!(
+            !other_only
+                .choices
+                .iter()
+                .any(|choice| choice.action() == LAUNDER_OWN)
+        );
+        assert!(
+            other_only
+                .choices
+                .iter()
+                .any(|choice| choice.action() == LAUNDER_OTHER
+                    && !choice.supported
+                    && choice.label == "Launder · Government Cash")
+        );
+
+        let mut removed_to_available = game;
+        for action in [
+            "remove",
+            "remove:sierra-maestra:active:1:holder:1:cash:available",
+            "done-removal",
+        ] {
+            removed_to_available.apply(action).unwrap();
+        }
+        assert_eq!(removed_to_available.cash_available(), 3);
+        assert_eq!(removed_to_available.resources, before.resources);
+        assert_eq!(removed_to_available.cash_violation(), None);
     }
 
     #[test]
@@ -2332,7 +2615,7 @@ mod tests {
             2
         );
         assert_eq!(
-            guerrilla_count(&two_holders.spaces[cam_idx], State::Underground),
+            guerrilla_count(&two_holders.spaces[cam_idx], State::Underground, FACTION),
             1
         );
         assert_eq!(

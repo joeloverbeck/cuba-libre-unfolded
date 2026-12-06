@@ -4,9 +4,9 @@
 use super::super::emblems::Naming;
 use super::super::lettering::Column;
 use super::*;
-use crate::{
-    CashDestination, Group, Kind, PendingExchange, RallyAction, Space, State, support_level,
-};
+#[cfg(test)]
+use crate::Group;
+use crate::{CashDestination, Kind, PendingExchange, RallyAction, Space, State, support_level};
 
 pub(super) const WIDTH: f32 = 430.;
 const EFFECT_TOP: f32 = 310.;
@@ -17,7 +17,6 @@ const CASH_PARAGRAPH_GAP: f32 = 4.;
 const BUTTON_GAP: f32 = 11.;
 const BUTTON_HEIGHT: f32 = 44.;
 const BOTTOM_MARGIN: f32 = 16.;
-const FACTION: Faction = Faction::Directorio;
 
 /// Measures wrapped Cash preview lines in Lato Regular across the payment column and
 /// returns `(laid_out_lines, effect_height)`, growing `effect_height` past the base
@@ -94,11 +93,13 @@ impl Procedure {
         }
     }
 
-    fn image(self) -> Option<&'static str> {
-        match self {
-            Self::Recruit => Some("atlas-available-directorio-guerrilla.png"),
-            Self::Exchange => Some("atlas-available-directorio-base.png"),
-            Self::Recover => None,
+    fn image(self, faction: Faction) -> Option<&'static str> {
+        match (self, faction) {
+            (Self::Recruit, Faction::M26) => Some("atlas-available-26july-guerrilla.png"),
+            (Self::Exchange, Faction::M26) => Some("atlas-available-26july-base.png"),
+            (Self::Recruit, _) => Some("atlas-available-directorio-guerrilla.png"),
+            (Self::Exchange, _) => Some("atlas-available-directorio-base.png"),
+            (Self::Recover, _) => None,
         }
     }
 }
@@ -189,21 +190,18 @@ struct RecoveryFaces {
     underground: [u8; 2],
 }
 
-fn count(pieces: &[Group], kind: Kind) -> u8 {
-    crate::game::total(pieces, FACTION, kind)
-}
-
-fn holder_cash_count(place: &Space, state: State, k: u8) -> u8 {
+fn holder_cash_count(place: &Space, owner: Faction, state: State, k: u8) -> u8 {
     place
         .cash
         .iter()
-        .filter(|h| h.faction == FACTION && h.kind == Kind::Guerrilla && h.state == state)
+        .filter(|h| h.faction == owner && h.kind == Kind::Guerrilla && h.state == state)
         .nth(usize::from(k).saturating_sub(1))
         .map_or(0, |h| h.cash)
 }
 
 fn exchange_chip_and_summary(
     place: &Space,
+    owner: Faction,
     underground: u8,
     active: u8,
     holders: Option<&[(State, u8)]>,
@@ -265,7 +263,7 @@ fn exchange_chip_and_summary(
                 "A"
             };
             let chip = format!("{}+{other_letter}", tag(*s, *k));
-            let cash = holder_cash_count(place, *s, *k);
+            let cash = holder_cash_count(place, owner, *s, *k);
             let summary = format!("{} + 1 {}.", holder_text(*s, *k, cash), face_word(other));
             let slug = format!(
                 "{}:{k}",
@@ -283,8 +281,8 @@ fn exchange_chip_and_summary(
         }
         Some([(s1, k1), (s2, k2)]) => {
             let chip = format!("{}+{}", tag(*s1, *k1), tag(*s2, *k2));
-            let c1 = holder_cash_count(place, *s1, *k1);
-            let c2 = holder_cash_count(place, *s2, *k2);
+            let c1 = holder_cash_count(place, owner, *s1, *k1);
+            let c2 = holder_cash_count(place, owner, *s2, *k2);
             let summary = format!(
                 "{} + {}.",
                 holder_text(*s1, *k1, c1),
@@ -328,15 +326,14 @@ fn pending_destination_card(
         .copied()
         .filter(|c| c.paid_rally_exchange_cash().is_some())
         .collect();
-    if dest_choices.is_empty() {
-        return None;
-    }
+    let first = dest_choices.first()?;
+    let owner = first.owner;
     let state_word = if holder.state == State::Underground {
         "Underground"
     } else {
         "Active"
     };
-    let live_cash = holder_cash_count(place, holder.state, holder.holder).max(holder.cash);
+    let live_cash = holder_cash_count(place, owner, holder.state, holder.holder).max(holder.cash);
     let title = if pending.holders.len() > 1 {
         format!(
             "{} · Cash destination {} of {}",
@@ -348,11 +345,11 @@ fn pending_destination_card(
         format!("{} · Cash destination", place.name)
     };
     let subtitle = format!("Base exchange · {state_word} Guerrilla · {live_cash} Cash (R 4.5.2)");
-    let warning = dest_choices.first().and_then(|c| {
-        c.explanation
-            .find("No Directorio Guerrilla stays")
-            .map(|i| c.explanation[i..].to_owned())
-    });
+    let warning_prefix = format!("No {} Guerrilla stays", owner.name());
+    let warning = first
+        .explanation
+        .find(&warning_prefix)
+        .map(|i| &first.explanation[i..]);
     let lead_line = if dest_choices.len() == 1 {
         format!(
             "No other Guerrilla or cube stays in {}, so its {live_cash} Cash goes back to Available (R 4.5.2).",
@@ -367,7 +364,7 @@ fn pending_destination_card(
     };
     let mut rows = vec![Row {
         choice: None,
-        owner: FACTION,
+        owner,
         mark: Mark::NotYet,
         chosen: false,
         head: format!("Choose where its {live_cash} Cash goes"),
@@ -467,7 +464,11 @@ fn pending_commit_card(
         piece: None,
         revision: view.revision,
         title: place.name.clone(),
-        subtitle: format!("Directorio Rally  ·  {}", support_level(place.support)),
+        subtitle: format!(
+            "{} Rally  ·  {}",
+            commit.owner.name(),
+            support_level(place.support)
+        ),
         rows: vec![Row {
             choice: Some(commit.id.clone()),
             owner: commit.owner,
@@ -563,6 +564,7 @@ pub(super) fn content(
         .iter()
         .find(|(_, choice)| Some(choice.action()) == selected)
         .unwrap_or(initial);
+    let faction = choice.owner;
 
     let exchange_has_holders = choices
         .iter()
@@ -577,15 +579,16 @@ pub(super) fn content(
         RallyAction::FlipUnderground(n) => Some(*n),
         _ => None,
     }) {
-        None => "Requires a Directorio Base.",
-        Some(0) => match count(&place.pieces, Kind::Guerrilla) {
+        None => format!("Requires a {} Base.", faction.name()),
+        Some(0) => match crate::game::total(&place.pieces, faction, Kind::Guerrilla) {
             0 => "No Guerrillas here.",
             1 => "Already Underground.",
             2 => "Both are already Underground.",
             _ => "All are already Underground.",
-        },
-        Some(1) => "Turn 1 Active Guerrilla Underground.",
-        Some(_) => "Turn all Active Guerrillas Underground.",
+        }
+        .into(),
+        Some(1) => "Turn 1 Active Guerrilla Underground.".into(),
+        Some(_) => "Turn all Active Guerrillas Underground.".into(),
     };
 
     let button = choice.supported.then(|| match effect {
@@ -610,6 +613,7 @@ pub(super) fn content(
                 } if exchange_has_holders => {
                     let (ctrl, ch, sum) = exchange_chip_and_summary(
                         place,
+                        opt_choice.owner,
                         *underground,
                         *active,
                         holders.as_ref().map(|(_, h)| h.as_slice()),
@@ -644,7 +648,11 @@ pub(super) fn content(
         piece: None,
         revision: view.revision,
         title: place.name.clone(),
-        subtitle: format!("Directorio Rally  ·  {}", support_level(place.support)),
+        subtitle: format!(
+            "{} Rally  ·  {}",
+            faction.name(),
+            support_level(place.support)
+        ),
         rows: vec![Row {
             choice: Some(choice.id.clone()),
             owner: choice.owner,
@@ -671,7 +679,7 @@ pub(super) fn content(
             selected: effect,
             selected_action: Some(choice.action().into()),
             arithmetic,
-            recovery: recovery.into(),
+            recovery,
             preview: payment_preview(view, place, choice),
             cash_step_note,
             refusal: (!choice.supported && !choice.site.as_ref().is_some_and(|s| s.unpayable))
@@ -689,23 +697,24 @@ pub(super) fn content(
 }
 
 fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option<Payment> {
+    let faction = choice.owner;
     let preview = choice.preview.as_ref()?;
     let payment = preview
         .resources
         .iter()
-        .find(|change| change.faction == FACTION)?;
+        .find(|change| change.faction == faction)?;
     let change = |kind| {
-        let here = count(&place.pieces, kind);
-        let available = count(&view.available, kind);
+        let here = crate::game::total(&place.pieces, faction, kind);
+        let available = crate::game::total(&view.available, faction, kind);
         let placed = preview
             .placement_available_forces
             .iter()
-            .find(|p| p.piece.kind == kind && p.piece.faction == FACTION);
+            .find(|p| p.piece.kind == kind && p.piece.faction == faction);
         let added = placed.map_or(0, |p| p.piece.count);
         let returned: u8 = preview
             .removed
             .iter()
-            .filter(|p| p.kind == kind && p.faction == FACTION)
+            .filter(|p| p.kind == kind && p.faction == faction)
             .map(|p| p.count)
             .sum();
         let available_after = placed.map_or(available + returned, |p| p.to);
@@ -721,13 +730,13 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
         place
             .pieces
             .iter()
-            .find(|p| p.faction == FACTION && p.kind == Kind::Guerrilla && p.state == state)
+            .find(|p| p.faction == faction && p.kind == Kind::Guerrilla && p.state == state)
             .map_or(0, |p| p.count)
     };
     let recovery_faces = preview
         .flips
         .iter()
-        .find(|p| p.faction == FACTION && p.to == State::Underground)
+        .find(|p| p.faction == faction && p.to == State::Underground)
         .map(|flip| {
             let active = face_count(State::Active);
             let underground = face_count(State::Underground);
@@ -739,7 +748,7 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
     let standing = preview
         .standings
         .iter()
-        .find(|change| change.faction == FACTION)
+        .find(|change| change.faction == faction)
         .map(|s| [s.score_from, s.score_to]);
     let control = match (place.control(), preview.control.first()) {
         (_, Some(change)) => format!(
@@ -747,7 +756,7 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
             control_name(change.from),
             control_name(change.to)
         ),
-        (Some(FACTION), None) if standing.is_some() => "Control retained".into(),
+        (Some(owner), None) if owner == faction && standing.is_some() => "Control retained".into(),
         (Some(owner), None) => format!("{} retains Control.", owner.name()),
         (None, None) => "The space stays Uncontrolled.".into(),
     };
@@ -799,14 +808,11 @@ pub(super) fn focusable(card: &Card, rally: &Procedures) -> Vec<(String, Action)
         if let Some(rechoose) = &pending.rechoose {
             stops.push((
                 "popover:exchange:rechoose".into(),
-                Action::Submit(FACTION, card.revision, rechoose.clone()),
+                submit_as_rally_owner(card, rechoose),
             ));
         }
         if let Some(cancel) = &pending.cancel {
-            stops.push((
-                "popover:cancel".into(),
-                Action::Submit(FACTION, card.revision, cancel.clone()),
-            ));
+            stops.push(("popover:cancel".into(), submit_as_rally_owner(card, cancel)));
         }
         if card.rows[0].button.is_some() {
             stops.push(("popover:commit".into(), payment_action(card)));
@@ -872,12 +878,17 @@ impl Procedures {
     }
 }
 
+fn submit_as_rally_owner(card: &Card, choice: &str) -> Action {
+    Action::Submit(card.rows[0].owner, card.revision, choice.to_owned())
+}
+
 fn payment_action(card: &Card) -> Action {
-    let row = &card.rows[0];
-    Action::Submit(
-        row.owner,
-        card.revision,
-        row.choice.clone().expect("A payment is a choice"),
+    submit_as_rally_owner(
+        card,
+        card.rows[0]
+            .choice
+            .as_deref()
+            .expect("A payment is a choice"),
     )
 }
 
@@ -994,8 +1005,9 @@ pub(super) fn draw(
         bold,
         scale,
     };
+    let faction = card.rows[0].owner;
     layout.solid(body, [0., 0., WIDTH, 4.], "popover-rule", PRIMARY);
-    layout.image(body, [20., 18., 30., 30.], &emblems::image(FACTION));
+    layout.image(body, [20., 18., 30., 30.], &emblems::image(faction));
     layout.text(body, [61., 11., 348., 31.], &card.title, (26., true, INK));
     layout.text(
         body,
@@ -1043,7 +1055,7 @@ pub(super) fn draw(
         (14., true, QUIET),
     );
     if let Some(preview) = &rally.preview {
-        draw_payment(&mut layout, effect, preview, rally.selected);
+        draw_payment(&mut layout, effect, preview, rally.selected, faction);
     } else if let Some(cash_note) = &rally.cash_step_note {
         layout.text(
             effect,
@@ -1073,7 +1085,7 @@ pub(super) fn draw(
         layout.text(
             effect,
             [0., 35., 390., 24.],
-            "Needs 1 Directorio Resource.",
+            format!("Needs 1 {} Resource.", faction.name()),
             (19., true, INK),
         );
     }
@@ -1085,7 +1097,12 @@ pub(super) fn draw(
         layout.control(pay, "popover:commit", payment_action(card));
         layout.centered(pay, [0., 9., 390., 25.], label, PAPER);
     } else if rally.preview.is_some() || rally.cash_step_note.is_some() {
-        layout.centered(body, button, "Directorio’s seat pays", QUIET);
+        layout.centered(
+            body,
+            button,
+            format!("{}’s seat pays", faction.name()),
+            QUIET,
+        );
     }
 }
 
@@ -1113,7 +1130,7 @@ fn draw_procedure(
     {
         layout.control(row, procedure.control(), Action::Row(choice.action.clone()));
     }
-    if let Some(image) = procedure.image() {
+    if let Some(image) = procedure.image(card.rows[0].owner) {
         layout.image(row, [28., 9., 19., 24.], image);
     }
     let color = if choice.is_some() { INK } else { QUIET };
@@ -1148,18 +1165,14 @@ fn draw_procedure(
                     layout.control(
                         cell,
                         "popover:exchange:rechoose",
-                        Action::Submit(FACTION, card.revision, rechoose.clone()),
+                        submit_as_rally_owner(card, rechoose),
                     );
                     layout.centered_sized(cell, [0., 6., 154., 22.], "Change Cash", 15., INK);
                     x += 162.;
                 }
                 if let Some(cancel) = &pending.cancel {
                     let cell = layout.solid(row, [x, 61., 104., 33.], "popover:cancel", PAPER);
-                    layout.control(
-                        cell,
-                        "popover:cancel",
-                        Action::Submit(FACTION, card.revision, cancel.clone()),
-                    );
+                    layout.control(cell, "popover:cancel", submit_as_rally_owner(card, cancel));
                     layout.centered_sized(cell, [0., 6., 104., 22.], "Cancel", 15., INK);
                 }
                 return;
@@ -1254,11 +1267,18 @@ fn draw_variants(
     }
 }
 
-fn draw_payment(layout: &mut Layout, effect: Entity, preview: &Payment, action: RallyAction) {
+fn draw_payment(
+    layout: &mut Layout,
+    effect: Entity,
+    preview: &Payment,
+    action: RallyAction,
+    faction: Faction,
+) {
     let control = match preview.standing {
         Some([from, to]) => format!(
-            "{}  ·  Directorio standing {from} → {to}",
-            preview.control.trim_end_matches('.')
+            "{}  ·  {} standing {from} → {to}",
+            preview.control.trim_end_matches('.'),
+            faction.name(),
         ),
         None => preview.control.clone(),
     };
@@ -1353,7 +1373,7 @@ fn draw_payment(layout: &mut Layout, effect: Entity, preview: &Payment, action: 
     layout.text(
         effect,
         [0., res_top, 174., 20.],
-        "Directorio Resources",
+        format!("{} Resources", faction.name()),
         (if compact { 16. } else { 17. }, false, INK),
     );
     layout.text(
@@ -1419,6 +1439,7 @@ fn payment_row(
 mod tests {
     use super::*;
     use crate::{CashHolder, Game};
+    const FACTION: Faction = Faction::Directorio;
 
     #[test]
     fn cash_holder_base_exchange_steps_through_holder_return_and_back_to_payment_preview() {

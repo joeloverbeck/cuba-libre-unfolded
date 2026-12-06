@@ -86,7 +86,7 @@ pub(crate) struct CardFace {
     hash: &'static str,
 }
 
-const CARD_FACES: [CardFace; 6] = [
+const CARD_FACES: [CardFace; 7] = [
     CardFace {
         name: "card-17.png",
         number: 17,
@@ -128,6 +128,13 @@ const CARD_FACES: [CardFace; 6] = [
         size: (573, 819),
         length: 1155209,
         hash: "47a38691445a10764f6f06f505239369ed206d450268e605510392c03ec2e941",
+    },
+    CardFace {
+        name: "card-23.png",
+        number: 23,
+        size: (572, 819),
+        length: 1139506,
+        hash: "0ca2e763be35aaad57843f720dc757e5416b2b6ba778ffbec36f1230e5255ba5",
     },
 ];
 

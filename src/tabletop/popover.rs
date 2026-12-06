@@ -2576,7 +2576,7 @@ pub(super) fn draw(
     if let Some((space, revision)) = popover.pinned.as_ref()
         && (*revision != view.revision || !offered(space))
     {
-        if ui.plays(Faction::Directorio)
+        if ui.plays(crate::game::paid_rally::faction(view.current_card))
             && pending_exchange_space == Some(space.as_str())
             && *revision + 1 == view.revision
             && offered(space)

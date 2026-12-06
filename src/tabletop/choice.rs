@@ -568,11 +568,13 @@ fn panel_options(view: &Observation) -> impl Iterator<Item = &Choice> {
 
 /// Once the giver's modal is set aside, the human requester can use an offered withdrawal.
 fn pending_withdrawal<'a>(view: &'a Observation, ui: &Interface) -> Option<&'a Choice> {
+    let m26_rally = view.current_card == 22 && view.executing == Some(Faction::M26);
     if !matches!(view.transfer, Some(Transfer::Authorizing { .. }))
-        || !matches!(
-            view.executing,
-            Some(Faction::Syndicate | Faction::Directorio)
-        )
+        || !(m26_rally
+            || matches!(
+                view.executing,
+                Some(Faction::Syndicate | Faction::Directorio)
+            ))
         || super::transfer::shown(view.transfer.as_ref(), view.owner, ui)
     {
         return None;
@@ -604,7 +606,10 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     if line.name == "rally-launder-line" {
         return MAP_LINE
             .lines(
-                "Rally payments closed · Directorio decides Launder (R 2.3.6).",
+                &format!(
+                    "Rally payments closed · {} decides Launder (R 2.3.6).",
+                    view.owner.name()
+                ),
                 &[false; 4],
             )
             .join("\n");
@@ -748,6 +753,7 @@ fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
         || view.the_twelve.is_some()
         || view.fangio_shaded.is_some()
         || view.fangio.is_some()
+        || (view.current_card == 22 && view.paid_rally.is_some())
         || view.event.as_ref().is_some_and(EventProgress::pending)
     {
         let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
@@ -1123,6 +1129,15 @@ const TWELVE_NONE: &str =
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if let Some(rally) = &view.paid_rally {
+        if view.current_card == 22 && view.finished {
+            let mut text = PanelText::uninstructed();
+            text.notes(std::iter::once((
+                "raul-rally-record".into(),
+                "26July recorded Operation Only. Syndicate can Pass or choose a Limited Operation."
+                    .into(),
+            )));
+            return text;
+        }
         let mut text = if rally.launder_pending {
             PanelText::instructed(
                 "rally-launder-line",
@@ -1195,7 +1210,10 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             let space = view.spaces.iter().find(|space| space.id == step.space)?;
             Some((
                 format!("rally-none:{}", step.space),
-                step.paid_note(&space.name)?,
+                step.paid_note(
+                    &space.name,
+                    crate::game::paid_rally::faction(view.current_card),
+                )?,
             ))
         }));
         return text;
@@ -1719,6 +1737,18 @@ fn subtitle_note(view: &Observation) -> Option<String> {
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
 fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent: bool) -> String {
+    if view.current_card == 22 && (view.paid_rally.is_none() || view.finished) {
+        return if view.action == ActionChoice::Pass {
+            format!(
+                "Raúl remains open · 26July Passed and stays Eligible\n26July has {}",
+                resources(view.resources[Faction::M26.index()])
+            )
+        } else if view.finished {
+            "Raúl remains open · 26July finished Rally".into()
+        } else {
+            format!("Raúl · {}", resources(view.resources[view.owner.index()]))
+        };
+    }
     if let Some(event) = &view.the_twelve {
         if event.removal.is_some() {
             return twelve_second_subtitle(view);
@@ -1732,21 +1762,23 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
         );
     }
     if let Some(rally) = &view.paid_rally {
+        let faction = crate::game::paid_rally::faction(view.current_card);
         if rally.launder_pending {
             return format!(
-                "After paid Rally · R 2.3.6 Launder\nDirectorio has {} left",
-                resources(view.resources[Faction::Directorio.index()])
+                "After paid Rally · R 2.3.6 Launder\n{} has {} left",
+                faction.name(),
+                resources(view.resources[faction.index()])
             );
         }
         if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
             return format!("{} decides the Resource transfer", giver.name());
         }
         if view.removal.is_some() {
-            return "Choose a Directorio piece to remove.".into();
+            return format!("Choose a {} piece to remove.", faction.name());
         }
         return format!(
             "Without a Special Activity · {} left",
-            resources(view.resources[Faction::Directorio.index()])
+            resources(view.resources[faction.index()])
         );
     }
     if let Some(manifesto) = &view.manifesto {
@@ -1981,9 +2013,20 @@ pub(super) fn panel(
             .as_ref()
             .is_some_and(|rally| rally.launder_pending) =>
         {
-            "Directorio · Launder".into()
+            format!(
+                "{} · Launder",
+                crate::game::paid_rally::faction(view.current_card).name()
+            )
         }
-        _ if view.paid_rally.is_some() => "Directorio · Rally".into(),
+        _ if view.current_card == 22 && view.finished && view.paid_rally.is_some() => {
+            "Syndicate · 2nd Eligible".into()
+        }
+        _ if view.paid_rally.is_some() => {
+            format!(
+                "{} · Rally",
+                crate::game::paid_rally::faction(view.current_card).name()
+            )
+        }
         _ if view.current_card == 21
             && (view.fangio_shaded.as_ref().is_some_and(|e| e.committed)
                 || view
@@ -1998,6 +2041,7 @@ pub(super) fn panel(
             "Government · Voluntary removal".into()
         }
         _ if view.current_card == 21 => "Government · Fangio".into(),
+        _ if view.current_card == 22 => format!("{} · 1st Eligible", view.owner.name()),
         _ if view.current_card == 20 => "26July · The Twelve".into(),
         _ if view.manifesto.is_some() => match &view.next {
             Some(next) => format!("{} · {}", next.faction.name(), next.role),
@@ -2085,6 +2129,7 @@ pub(super) fn panel(
     for (name, top, words) in fig::SECTIONS.into_iter().filter(|_| {
         !event_pending
             && !card_18
+            && !(view.current_card == 22 && view.paid_rally.is_some())
             && view.manifesto.is_none()
             && view.the_twelve.is_none()
             && view.fangio_shaded.is_none()
@@ -2177,6 +2222,9 @@ pub(super) fn panel(
                 "INSPECT"
             };
             (choice.label.as_str(), (!choice.supported).then_some(pill))
+        } else if view.current_card == 22 {
+            let label = if act == "pass" { "Pass" } else { &choice.label };
+            (label, (!choice.supported).then_some("INSPECT"))
         } else if view.current_card == 21 {
             let status = if act == crate::game::fangio_shaded::COMMIT {
                 if view
@@ -2289,7 +2337,7 @@ pub(super) fn panel(
                 5,
             );
         }
-        let wide_pill = act == "terror:kidnap" && view.current_card != 20;
+        let wide_pill = act == "terror:kidnap" && !matches!(view.current_card, 20 | 22);
         let pill_width = if wide_pill {
             fig::PILL_WIDE
         } else {
@@ -2386,7 +2434,7 @@ pub(super) fn panel(
     }
     if let Some(strip) = super::seat_cards::strip(view, ui) {
         let hint = panel_options(view).next().map(|_| {
-            if matches!(view.current_card, 20 | 21)
+            if matches!(view.current_card, 20..=22)
                 && strip.1 == crate::faction_seats::SeatState::BuildEnds
             {
                 "Hover or focus an option for its briefing.".to_owned()
@@ -2629,7 +2677,7 @@ fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String, Action)> 
         )];
     }
     match view.action {
-        _ if view.current_card == 18
+        _ if matches!(view.current_card, 18 | 22)
             || view.action == ActionChoice::Open
             || view.eligibility.directorio_handoff()
             || view.event.as_ref().is_some_and(EventProgress::pending) =>
@@ -3154,7 +3202,7 @@ pub(super) fn draw(
     };
     let view = game.observe();
     let directorio = view.eligibility.directorio_handoff();
-    let choosing = view.current_card == 18
+    let choosing = matches!(view.current_card, 18 | 22)
         || view.action == ActionChoice::Open
         || directorio
         || view.event.as_ref().is_some_and(EventProgress::pending);

@@ -450,7 +450,7 @@ fn native_fangio_shaded_edits_commits_and_hands_off_to_directorio() {
 ///    Cash): verifies held view (`stands: open`, `yours: true`), wrong-seat / inspection-
 ///    only refusals, commits Pass through the faction seat, verifies Pass Edition opens
 ///    and dismisses to the settled ended panel with shaded Fangio context, verifies
-///    settled `build-ends` view & repeat/stale refusals, and reopens cleanly.
+///    settled `card` view and repeat or stale refusals, and reopens cleanly.
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; Directorio Pass settling card 21 from both Fangio Events at 4K"]
 fn native_directorio_passes_on_fangio_and_settles_card_21() {
@@ -502,7 +502,7 @@ fn native_directorio_passes_on_fangio_and_settles_card_21() {
         settled_obs["eligibility"]["eligible"],
         json!([false, true, true, true])
     );
-    assert_eq!(settled_obs["choices"], json!([]));
+    super::card_advance::assert_card_advance_is_the_only_choice(&settled_obs);
 
     // Ended panel displays Directorio's Pass, 4 Eligibility adjustments, Raúl subtitle,
     // and Government's earlier unshaded Fangio shift as context.
@@ -691,7 +691,7 @@ fn native_directorio_passes_on_fangio_and_settles_card_21() {
     assert_eq!(seat_factions[2]["state"], "at-table", "{seat_factions:?}");
     let (_, dr_after) = shaded.ask(&["observe", &directorio]);
     let dr_view = &dr_after["view"];
-    assert_eq!(dr_view["decision"]["stands"], "build-ends");
+    assert_eq!(dr_view["decision"]["stands"], "card");
     assert!(
         dr_view["decision"]["faction"].is_null(),
         "{}",

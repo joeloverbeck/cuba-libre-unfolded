@@ -1,5 +1,5 @@
 //! Which Operations, Special Activities and Events this build plays. Ordinary coverage
-//! comes from the offered menus across cards 17–21. The free Rally and the Manifesto
+//! comes from the offered menus across cards 17–22. The free Rally and the Manifesto
 //! Event use their own declarations of the factions that can execute them.
 use super::*;
 use std::sync::LazyLock;
@@ -45,6 +45,7 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
         (Faction::Government, 20, game.twelve_government_choices()),
         (Faction::Government, 21, game.fangio_choices()),
         (Faction::Directorio, 21, game.fangio_directorio_choices()),
+        (Faction::M26, 22, game.raul_choices()),
     ]
 });
 
@@ -146,7 +147,10 @@ mod tests {
         assert_eq!(
             Played::of(Faction::M26, "Rally"),
             Played {
-                on_cards: vec![],
+                on_cards: vec![PlayedOn {
+                    card: 22,
+                    optional_activity: None,
+                }],
                 free_rally: Some(17),
             }
         );

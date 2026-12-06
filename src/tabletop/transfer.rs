@@ -1095,7 +1095,7 @@ fn activity(view: &Observation) -> &'static str {
     // Syndicate executes only Construct on cards 18 and 20 (the game's `executing`).
     match (view.current_card, &view.event) {
         (18 | 20, _) if executor(view) == Faction::Syndicate => "Construct",
-        (21, _) if view.paid_rally.is_some() => "Rally",
+        (21 | 22, _) if view.paid_rally.is_some() => "Rally",
         (21, _) => "Fangio",
         (20, _) => "The Twelve",
         (19, _) if view.paid_rally.is_some() => "Rally",

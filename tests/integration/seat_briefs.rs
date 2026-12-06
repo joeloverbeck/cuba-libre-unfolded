@@ -380,6 +380,7 @@ const FREE: &str = "on card 17, if Directorio executes the unshaded Event and se
 /// Directorio plays ordinary paid Rally on cards 19 and 21 in addition to card 17's
 /// conditional Event grant.
 const DIRECTORIO_RALLY: &str = "on cards 19 and 21 as a paid Operation; and on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+const M26_RALLY: &str = "on card 22 as a paid Operation; and on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 
 /// A name and its section, with where this build plays it.
 type Operation = (&'static str, &'static str, &'static str);
@@ -406,7 +407,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
     (
         M26,
         [
-            ("Rally", "R 3.3.1", FREE),
+            ("Rally", "R 3.3.1", M26_RALLY),
             ("March", "R 3.3.2", NOT),
             ("Attack", "R 3.3.3", NOT),
             ("Terror", "R 3.3.4", "on card 17"),
@@ -659,6 +660,18 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
         explore::choose(&mut game, action);
     }
     // Card 20: The Twelve shaded -> Syndicate handoff (plain Construct + Construct with Profit).
+    let mut no_cash = game.clone();
+    for action in crate::fangio_rally::NO_CASH_FANGIO
+        .iter()
+        .copied()
+        .chain(["directorio:pass", "advance-card"])
+    {
+        explore::choose(&mut no_cash, action);
+    }
+    route.push(("card 22 Raúl 26July opening", no_cash.clone()));
+    explore::choose(&mut no_cash, "rally");
+    route.push(("card 22 open 26July paid Rally", no_cash));
+
     for action in ["event:shaded", crate::persistence::SPLIT] {
         explore::choose(&mut game, action);
     }
@@ -713,12 +726,27 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
     assert_eq!(shaded.observe().owner, Directorio);
     route.push(("card 21 shaded Fangio handoff", shaded.clone()));
     explore::choose(&mut shaded, "directorio:rally");
-    route.push(("card 21 shaded open paid Rally", shaded));
+    route.push(("card 21 shaded open paid Rally", shaded.clone()));
+
+    // Card 22 Raúl with Government and Directorio Cash on the map: 26July opening and paid Rally.
+    for action in [
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+        "advance-card",
+    ] {
+        explore::choose(&mut shaded, action);
+    }
+    assert_eq!(shaded.observe().current_card, 22);
+    assert_eq!(shaded.observe().owner, M26);
+    route.push(("card 22 Raúl Cash-bearing 26July opening", shaded.clone()));
+    explore::choose(&mut shaded, "rally");
+    route.push(("card 22 Raúl Cash-bearing open paid Rally", shaded));
 
     route
 }
 
-/// A brief's marks are what the rules authority offers in play across cards 17–21. An
+/// A brief's marks are what the rules authority offers in play across cards 17–22. An
 /// Operation or Special Activity names every card on which a reached position offers a
 /// supported choice taking it (plus optional Profit on card 20 Construct), and keeps card
 /// 17's conditional free Rally grant distinct from ordinary paid Operations. Negative
@@ -856,7 +884,7 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
     assert!(with_base.contains(&M26.index()));
     assert!(!with_base.contains(&Directorio.index()));
 
-    // What every brief says of transfers and of removing one's own pieces across cards 17–21.
+    // What every brief says of transfers and of removing one's own pieces across cards 17–22.
     let places: BTreeSet<_> = [
         (M26, 17),
         (Directorio, 17),
@@ -865,6 +893,7 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
         (Directorio, 19),
         (Syndicate, 20),
         (Directorio, 21),
+        (M26, 22),
     ]
     .map(|(faction, card)| (faction.index(), card))
     .into();
@@ -973,11 +1002,11 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
             serde_json::to_value(Brief::of(&seen, Directorio)).unwrap(),
             "{label}"
         );
-        // 26July's Rally remains solely card 17's conditional free grant at the same position.
+        // 26July's ordinary paid Rally on Raúl and its conditional free grant are distinct.
         let (_, m26_brief) = join_and_rejoin_brief(game, M26);
         assert_eq!(
             brief_action(&m26_brief, "operations", "Rally")["played"],
-            FREE,
+            M26_RALLY,
             "{label}: 26July Rally must stay distinct from Directorio's paid Operation"
         );
     }
@@ -1036,6 +1065,30 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
         "inspection-only Assault on card 21 must not mark Assault played on card 21"
     );
 
+    // 3b. Card 22 Raúl with Cash on the map: 26July ordinary Rally is live and its brief
+    // purpose must not claim a stale no-Cash restriction (#455).
+    let card_22_cash = &routes["card 22 Raúl Cash-bearing 26July opening"];
+    let seen_22 = card_22_cash.observe();
+    assert_eq!(seen_22.current_card, 22);
+    assert_eq!(seen_22.owner, M26);
+    assert!(seen_22.cash_available < 4, "Cash must be on the map");
+    let (m26_view, m26_brief) = join_and_rejoin_brief(card_22_cash, M26);
+    assert!(
+        m26_view["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"].as_str().unwrap().ends_with(":rally") && c["supported"] == true),
+        "card 22 Cash-bearing Raúl opening must offer supported 26July rally"
+    );
+    let m26_rally = brief_action(&m26_brief, "operations", "Rally");
+    assert_eq!(m26_rally["played"], M26_RALLY);
+    assert!(
+        !m26_rally["purpose"].as_str().unwrap().contains("no Cash"),
+        "26July Rally brief purpose must not retain stale no-Cash restriction: {}",
+        m26_rally["purpose"]
+    );
+
     // 4. Build-wide support stays identical across positions, distinct from the present decision.
     for faction in Faction::ALL {
         let opening_brief = brief(&opening(), faction);
@@ -1082,7 +1135,7 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
             ("dealings", "R 1.4.1"),
             (
                 "dealings",
-                "26July executes Terror or the Event's free Rally",
+                "26July executes Terror, the Event's free Rally, or paid Rally on card 22",
             ),
             ("dealings", "Directorio executes the Event"),
             ("dealings", "the Government executes Assault"),

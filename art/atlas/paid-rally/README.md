@@ -8,6 +8,10 @@ The procedure and quantity occupy different levels. The selected procedure has a
 
 Immediately above Pay, **If you pay** shows the movement of the affected pieces between **Here** and **Available**, the faction’s Resources, and the effect on Control or standing. A paid choice that moves no pieces explains what the payment accomplishes. The button names the cost and selected effect. The 430 × 539 layout puts Pay in the same place in each of the three illustrated states.
 
+On Raúl, the same layout uses 26July's Atlas emblem and Available Forces
+images. The recruitment calculation shows twice the local Bases plus twice
+the population before applying the Available Forces limit.
+
 | Camagüey Province | What to look for |
 |---|---|
 | [Recruit two](recruit.png) | One Directorio Base plus population 1 allows up to two. Placing two Underground Guerrillas takes the local count from 2 to 4 and Available Guerrillas from 11 to 9. Directorio pays 1 of its 5 Resources and retains Control. |
