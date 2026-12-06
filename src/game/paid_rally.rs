@@ -1046,11 +1046,12 @@ impl Game {
             ));
         }
         let launder_opportunity = self.paid_rally_launder_opportunity(rally);
-        let explanation = if launder_opportunity && self.current_card == 22 {
+        let raul_handoff = self.ends_in_raul_handoff();
+        let explanation = if launder_opportunity && raul_handoff {
             "Close Rally's payment step and inspect R 2.3.6 Launder options before handing play to Syndicate. Cash is held on the map after a paid Rally space.".into()
         } else if launder_opportunity {
             "Close Rally's payment step and inspect R 2.3.6 Launder options before Eligibility adjusts (Cash is held on the map after a paid Rally space).".into()
-        } else if self.current_card == 22 {
+        } else if raul_handoff {
             if rally.resolutions.is_empty() {
                 "Finish without paying for a space. Earns no Pass income. Earlier side effects stand. Records Operation Only and gives Syndicate the 2nd Eligible decision (local policy, #451; R 2.3.4).".into()
             } else {
@@ -1100,7 +1101,7 @@ impl Game {
     fn paid_rally_launder_choices(&self, rally: &PaidRally) -> Vec<Choice> {
         let faction = rally.faction;
         let name = faction.name();
-        let decline = if self.current_card == 22 {
+        let decline = if self.ends_in_raul_handoff() {
             self.paid_rally_decline_note()
         } else {
             format!(
@@ -1162,8 +1163,12 @@ impl Game {
         choices
     }
 
+    fn ends_in_raul_handoff(&self) -> bool {
+        self.current_card == 22
+    }
+
     pub(super) fn paid_rally_decline_note(&self) -> String {
-        if self.current_card == 22 {
+        if self.ends_in_raul_handoff() {
             return "Cash stays with its current holders (R 4.5.2). Syndicate can Pass or choose a Limited Operation as 2nd Eligible. Raúl remains open (R 2.3.4–5).".into();
         }
         format!(
@@ -1645,6 +1650,11 @@ impl Game {
             }
         }
         notes
+    }
+
+    #[cfg(all(test, feature = "tabletop"))]
+    pub(crate) fn paid_rally_for_test(&mut self, faction: Faction) {
+        self.paid_rally = Some(PaidRally::new(faction));
     }
 
     pub(super) fn paid_rally_placement(

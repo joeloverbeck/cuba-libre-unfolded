@@ -1243,6 +1243,60 @@ fn note(slug: &str, words: impl Into<String>) -> (String, String) {
     (format!("ended-note:{slug}"), words.into())
 }
 
+fn paid_rally_ended(
+    view: &Observation,
+    rally: &crate::PaidRally,
+    card: u8,
+    next_card: [crate::CardEndEligibility; 4],
+    subtitle: impl Into<String>,
+    extra_notes: impl IntoIterator<Item = (String, String)>,
+) -> Ended {
+    let faction = rally.faction;
+    let done = rally
+        .resolutions
+        .iter()
+        .flat_map(|step| {
+            let mut items = vec![(
+                format!("rally-record:{}", step.space),
+                step.paid_done(space_name(view, &step.space)).text,
+            )];
+            for (idx, cash_item) in step.paid_cash_done().into_iter().enumerate() {
+                items.push((
+                    format!("rally-cash:{}:{}", step.space, idx + 1),
+                    cash_item.text,
+                ));
+            }
+            items
+        })
+        .chain(super::eligibility::done(card, next_card));
+    let mut notes = vec![];
+    if rally.resolutions.is_empty() {
+        notes.push(note("none-paid", "No spaces paid."));
+    }
+    // A paid space whose Rally moved nothing (OPS-4 resume, item 7).
+    for step in &rally.resolutions {
+        if let Some(words) = step.paid_note(space_name(view, &step.space), faction) {
+            notes.push(note(&format!("rally-none:{}", step.space), words));
+        }
+    }
+    notes.push(note(
+        "left",
+        format!(
+            "{} has {} left.",
+            faction.name(),
+            resources(view.resources[faction.index()])
+        ),
+    ));
+    notes.extend(extra_notes);
+    Ended::new(
+        format!("{} · Rally finished", faction.name()),
+        subtitle,
+        faction,
+        done,
+        notes,
+    )
+}
+
 /// The ended panel: what the action committed under DONE, in the rules authority's
 /// words (spec #353, #365), in the order it happened: each paid space or step, the
 /// Resources the recording moved, the box recorded, then Eligibility for the next card
@@ -1292,105 +1346,35 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             ));
         }
         if let Some(rally) = &view.paid_rally {
-            let faction = rally.faction;
-            let done = rally
-                .resolutions
-                .iter()
-                .flat_map(|step| {
-                    let mut items = vec![(
-                        format!("rally-record:{}", step.space),
-                        step.paid_done(space_name(view, &step.space)).text,
-                    )];
-                    for (idx, cash_item) in step.paid_cash_done().into_iter().enumerate() {
-                        items.push((
-                            format!("rally-cash:{}:{}", step.space, idx + 1),
-                            cash_item.text,
-                        ));
-                    }
-                    items
-                })
-                .chain(super::eligibility::done(card, e.next_card?));
-            let mut notes = vec![];
-            if rally.resolutions.is_empty() {
-                notes.push(note("none-paid", "No spaces paid."));
-            }
-            for step in &rally.resolutions {
-                if let Some(words) = step.paid_note(space_name(view, &step.space), faction) {
-                    notes.push(note(&format!("rally-none:{}", step.space), words));
-                }
-            }
-            notes.push(note(
-                "left",
-                format!(
-                    "{} has {} left.",
-                    faction.name(),
-                    resources(view.resources[faction.index()])
-                ),
-            ));
             // Government's earlier Fangio Event: record of an earlier action (#359 Exception 1).
-            notes.extend(choice::fangio_context_notes(view));
-            return Some(Ended::new(
-                format!("{} · Rally finished", faction.name()),
+            return Some(paid_rally_ended(
+                view,
+                rally,
+                card,
+                e.next_card?,
                 subtitle,
-                faction,
-                done,
-                notes,
+                choice::fangio_context_notes(view),
             ));
         }
     }
     if view.card_19_complete() {
         let rally = view.paid_rally.as_ref()?;
-        let faction = rally.faction;
         let manifesto = view.manifesto.as_ref()?;
-        let done = rally
-            .resolutions
-            .iter()
-            .flat_map(|step| {
-                let mut items = vec![(
-                    format!("rally-record:{}", step.space),
-                    step.paid_done(space_name(view, &step.space)).text,
-                )];
-                for (idx, cash_item) in step.paid_cash_done().into_iter().enumerate() {
-                    items.push((
-                        format!("rally-cash:{}:{}", step.space, idx + 1),
-                        cash_item.text,
-                    ));
-                }
-                items
-            })
-            .chain(super::eligibility::done(card, e.next_card?));
-        let mut notes = vec![];
-        if rally.resolutions.is_empty() {
-            notes.push(note("none-paid", "No spaces paid."));
-        }
-        // A paid space whose Rally moved nothing (OPS-4 resume, item 7).
-        for step in &rally.resolutions {
-            if let Some(words) = step.paid_note(space_name(view, &step.space), faction) {
-                notes.push(note(&format!("rally-none:{}", step.space), words));
-            }
-        }
-        notes.push(note(
-            "left",
-            format!(
-                "{} has {} left.",
-                faction.name(),
-                resources(view.resources[faction.index()])
-            ),
-        ));
         // 26July's Event before Directorio's Rally: a record of an earlier action, so a
         // rule note (#359's Exception 1), as the decision panel draws it.
-        notes.extend(manifesto.outcomes().iter().map(|outcome| {
+        let manifesto_notes = manifesto.outcomes().iter().map(|outcome| {
             (
                 format!("manifesto-record:{}", outcome.faction().slug()),
                 choice::manifesto_record_words(view, outcome),
             )
-        }));
-        return Some(Ended::new(
-            format!("{} · Rally finished", faction.name()),
+        });
+        return Some(paid_rally_ended(
+            view,
+            rally,
+            card,
+            e.next_card?,
             "Card 19 complete · Eligibility adjusted (R 2.3.7)\nThe Twelve remains in preview",
-            faction,
-            done,
-            notes,
+            manifesto_notes,
         ));
     }
     if view.syndicate_ended_card() {

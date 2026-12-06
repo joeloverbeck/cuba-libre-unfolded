@@ -568,9 +568,12 @@ fn panel_options(view: &Observation) -> impl Iterator<Item = &Choice> {
 
 /// Once the giver's modal is set aside, the human requester can use an offered withdrawal.
 fn pending_withdrawal<'a>(view: &'a Observation, ui: &Interface) -> Option<&'a Choice> {
-    let m26_rally = view.current_card == 22 && view.executing == Some(Faction::M26);
+    let paid_rally = view
+        .paid_rally
+        .as_ref()
+        .is_some_and(|rally| rally.payment_open() && view.executing == Some(rally.faction));
     if !matches!(view.transfer, Some(Transfer::Authorizing { .. }))
-        || !(m26_rally
+        || !(paid_rally
             || matches!(
                 view.executing,
                 Some(Faction::Syndicate | Faction::Directorio)
@@ -5671,5 +5674,34 @@ mod tests {
             "must not tell player to choose Cash destination when slot-1 destination is obsolete: {:?}",
             line.words
         );
+    }
+
+    #[test]
+    fn pending_withdrawal_follows_paid_rally_faction_regardless_of_card() {
+        let ui = Interface::default();
+
+        // 1. Carried `Faction::M26` paid Rally on card 19 with a set-aside transfer
+        // request still surfaces 26July's withdrawal choice without consulting card 22.
+        let mut card19 = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::CAMAGUEY_RALLY_ACTIONS {
+            card19.apply(action).unwrap();
+        }
+        assert_eq!(card19.current_card(), 19);
+        card19.paid_rally_for_test(Faction::M26);
+        card19.apply("transfer").unwrap();
+        card19.apply("ask:0:1").unwrap();
+        card19.apply("wait").unwrap();
+        let obs19 = card19.observe();
+        let choice = pending_withdrawal(&obs19, &ui).expect("26July withdrawal offered on card 19");
+        assert_eq!(choice.owner, Faction::M26);
+        assert_eq!(choice.action(), "back-to-choice");
+
+        // 2. Absent paid Rally (card 17 Terror with set-aside transfer request):
+        // `pending_withdrawal` stays `None` for non-Rally 26July execution.
+        let mut terror = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in ["terror", "transfer", "ask:0:1", "wait"] {
+            terror.apply(action).unwrap();
+        }
+        assert!(pending_withdrawal(&terror.observe(), &ui).is_none());
     }
 }
