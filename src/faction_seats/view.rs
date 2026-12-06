@@ -387,15 +387,15 @@ impl Decision {
                 placement.name()
             ));
         }
-        if seen
+        if let Some(rally) = seen
             .paid_rally
             .as_ref()
-            .is_some_and(crate::PaidRally::payment_open)
+            .filter(|rally| rally.payment_open())
             && (seen.transfer.is_some() || seen.removal.is_some())
         {
             note.push_str(&format!(
                 " {}’s Rally remains open during this decision.",
-                crate::game::paid_rally::faction(seen.current_card).name()
+                rally.faction.name()
             ));
         }
         if (seen.fangio.as_ref().is_some_and(crate::FangioView::is_open)

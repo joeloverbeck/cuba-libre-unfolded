@@ -855,7 +855,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "25", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "26", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -898,7 +898,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "25",
+        saved["identity"]["format"], "26",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     assert_eq!(
@@ -1370,16 +1370,22 @@ fn paid_rally_cash_fields_serialize_explicitly_and_refuse_missing_fields() {
     ] {
         act(&mut session, action);
     }
-    // 1. Open Rally with `pending_exchange: null`: omitting `pending_exchange` must fail.
+    // 1. Open Rally with `faction: "Directorio"` and `pending_exchange: null`:
+    // both fields serialize explicitly, omitting either fails shape decode, and a
+    // format "25" save is refused without touching the save or its `.previous`.
     let open_saved = record(&path);
+    assert_eq!(
+        open_saved["payload"]["position"]["paid_rally"]["faction"],
+        serde_json::json!("Directorio")
+    );
     assert!(open_saved["payload"]["position"]["paid_rally"]["pending_exchange"].is_null());
-    {
+    for field in ["faction", "pending_exchange"] {
         let mut altered = open_saved.clone();
         assert!(
             altered["payload"]["position"]["paid_rally"]
                 .as_object_mut()
                 .unwrap()
-                .remove("pending_exchange")
+                .remove(field)
                 .is_some()
         );
         let bytes = reseal(&altered);
@@ -1387,9 +1393,21 @@ fn paid_rally_cash_fields_serialize_explicitly_and_refuse_missing_fields() {
         let refusal = format!("{:#}", Session::open(&path, None).err().unwrap());
         assert_another_build(&refusal);
         assert!(
-            refusal.contains("missing field `pending_exchange`"),
+            refusal.contains(&format!("missing field `{field}`")),
             "{refusal}"
         );
+        std::fs::write(&path, reseal(&open_saved)).unwrap();
+    }
+    {
+        let mut prior = open_saved.clone();
+        prior["identity"]["format"] = serde_json::json!("25");
+        let bytes = reseal(&prior);
+        std::fs::write(&path, &bytes).unwrap();
+        let previous_bytes = std::fs::read(previous_path(&path)).unwrap();
+        let refusal = format!("{:#}", Session::open(&path, None).err().unwrap());
+        assert_another_build(&refusal);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(std::fs::read(previous_path(&path)).unwrap(), previous_bytes);
         std::fs::write(&path, reseal(&open_saved)).unwrap();
     }
 

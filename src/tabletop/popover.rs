@@ -2568,16 +2568,17 @@ pub(super) fn draw(
         popover.piece = None;
     }
     let offered = |space: &str| targeting.state(space).is_some_and(SpaceState::choosable);
-    let pending_exchange_space = view
-        .paid_rally
-        .as_ref()
-        .and_then(|r| r.pending_exchange.as_ref())
-        .map(|p| p.space.as_str());
+    let pending_exchange = view.paid_rally.as_ref().and_then(|r| {
+        r.pending_exchange
+            .as_ref()
+            .map(|p| (r.faction, p.space.as_str()))
+    });
     if let Some((space, revision)) = popover.pinned.as_ref()
         && (*revision != view.revision || !offered(space))
     {
-        if ui.plays(crate::game::paid_rally::faction(view.current_card))
-            && pending_exchange_space == Some(space.as_str())
+        if let Some((faction, pending_space)) = pending_exchange
+            && ui.plays(faction)
+            && pending_space == space.as_str()
             && *revision + 1 == view.revision
             && offered(space)
         {
