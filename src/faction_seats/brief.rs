@@ -328,7 +328,7 @@ fn operations(faction: Faction) -> [Operation; 4] {
             (
                 "Rally",
                 "R 3.3.1",
-                "In Cities and Provinces at Neutral or Opposition, pay 1 Resource per selected space. 26July places 1 Available Guerrilla or replaces 2 with a Base. With a Base there, it can flip all its Guerrillas Underground or recruit up to twice its local Bases plus twice the population, limited by Available Guerrillas. Ordinary Rally on card 22 is playable when no Cash is on the map.",
+                "In Cities and Provinces at Neutral or Opposition, pay 1 Resource per selected space. 26July places 1 Available Guerrilla or replaces 2 with a Base. With a Base there, it can flip all its Guerrillas Underground or recruit up to twice its local Bases plus twice the population, limited by Available Guerrillas.",
             ),
             MARCH,
             ATTACK,

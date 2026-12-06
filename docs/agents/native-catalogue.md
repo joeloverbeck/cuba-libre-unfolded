@@ -1,11 +1,19 @@
 # Native regression catalogue
 
-- `native_raul_cash_rally_reopens_launder_and_hands_off` (#454) advances from
-  shaded Fangio with Government and Directorio Cash in Havana. It pays for
+- `native_raul_cash_rally_reopens_launder_and_hands_off` (#454, #455) advances
+  from shaded Fangio with Government and Directorio Cash in Havana. It pays for
   four Sierra Maestra recruits at 3840×2160, checks both inspection-only choices
-  at the table and faction seats, and reopens during Launder. Declining by
-  keyboard preserves both holders and gives the returning Syndicate seat its
-  2nd Eligible decision. Direct-run evidence goes to `local/verification/issue-454/`.
+  at the table and faction seats, verifies mixed human/agent seats, agent
+  disconnect (`leave`) and reconnect (`join`) while pending Launder, and reopens
+  during Launder. It then takes back a held agent `decline-launder` choice via
+  keyboard `seat-strip:take-back` without double-firing, declines by keyboard to
+  preserve both holders and give the Syndicate seat its 2nd Eligible decision,
+  exercises Syndicate disconnect (`leave`), reconnect (`join`), single-controller
+  refusal, and keyboard human takeover (`seat:syndicate:take-back`) at that
+  handoff, reopens at that handoff without double payment, and verifies that an
+  agent-held 26July Cash-bearing paid Rally opens a factual newspaper Edition on
+  Raúl. Direct-run evidence goes to `local/verification/issue-454/` and
+  `local/verification/issue-455/`.
 
 - `native_raul_cash_holder_exchange_keeps_26july_controls` (#454) uses a rule
   fixture with two 26July Cash holders in Sierra Maestra. At 3840×2160 it checks
@@ -27,7 +35,23 @@
 
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
-- `native_raul_advance_and_pass_with_held_factions` (#452) advances from settled Fangio with Directorio held, compares carried position and both piles, checks Radio Rebelde's face admission and refusal, reopens on either side of Advance, and plays 26July's Pass into the held Syndicate seat's 1st Eligible inspection. Evidence goes to `local/verification/issue-452/` when run directly.
+- `native_raul_advance_and_pass_with_held_factions` (#452, #455) advances from
+  settled unshaded Fangio with Directorio held and 26July waiting (`wait` wakes
+  with `decision` on card 22), compares carried Havana Passive Support,
+  Government Cash, Eligibility (`[false, true, true, true]`), card 23 preview
+  (`Radio Rebelde`), and both piles, checks Radio Rebelde's face admission and
+  refusal, reopens on either side of Advance, exercises 26July disconnect
+  (`leave`), reconnect (`join`) and keyboard takeover (`seat-strip:take-back`)
+  of a held Pass without double-firing, plays 26July's Pass by keyboard into
+  Syndicate's 1st Eligible inspection, publishes and reads a card 22 public
+  proclamation (refusing a second post), exercises Syndicate disconnect
+  (`leave`), reconnect (`join`), single-controller refusal, and keyboard human
+  takeover (`seat:syndicate:take-back`) at that handoff, reopens after Pass
+  without repeating the 3→4 income, checks the unshaded Havana Passive Support
+  Rally exclusion hover tag at 4K, and verifies that an agent-held 26July Pass
+  opens a factual newspaper Edition for the human. Evidence goes to
+  `local/verification/issue-452/` and `local/verification/issue-455/` when run
+  directly.
 
 - `native_fangio_opens_from_card_20_construct_with_raul_preview` (#399) advances from card 20's completed Construct with Profit (carrying Cash and a card 20 public Proclamation forward) at 3840×2160, exercises valid and missing/tampered `card-22.png` (*Raúl*) admission before opening or creating a save, checks piles (22 played, 30 deck), printed order and Government's 1st Eligible explanation, compares both card tags (verifying *Raúl*'s inactive lasting-effect alternatives clear `hint`) and faction-seat views, inspects both Event briefings, refuses repeated advances, and reopens and reconnects without a repeated advance. Evidence goes to `local/verification/issue-399/` when run directly.
 - `native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio` (#400) plays unshaded *Fangio* from card 20's completed Construct with Profit at 3840×2160: opens `event:unshaded`, reopens mid-Event, verifies City-only targeting (Provinces and ECs excluded) and single-line `reason_bounds` fit on space tags, inspects Havana's popover by pointer and Santiago's clamped one-level remainder popover by keyboard (`Tab`/`Enter`), confirms Havana's shift by keyboard, checks Sequence of Play, Directorio's 2nd Eligible handoff panel, Pass and Operation briefings, held faction seat view and `join` brief, Edition and Proclamation, refuses wrong-seat/repeated/stale submissions without mutating the save, reopens and reconnects at handoff, and verifies a held Government seat committing Camagüey City's shift opens an Edition for the human. Evidence goes to `local/verification/issue-400/` when run directly.

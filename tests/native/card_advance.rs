@@ -1299,7 +1299,7 @@ fn native_raul_paid_rally_without_cash_reopens_and_hands_off() {
 fn native_raul_cash_rally_reopens_launder_and_hands_off() {
     use super::{
         construct::choose_row,
-        faction_seats::{DIRECTORIO, GOVERNMENT, M26, SYNDICATE},
+        faction_seats::{DIRECTORIO, GOVERNMENT, M26, SYNDICATE, seat},
         map_keys::{press, tab_to},
     };
 
@@ -1323,6 +1323,8 @@ fn native_raul_cash_rally_reopens_launder_and_hands_off() {
     commit_advance(&mut app, at);
     let landed = app.settle();
     card_piles::assert_piles(&landed, 23, 29, 22, 23);
+    let mut agent_rally_app = available_forces::unlaunched("raul-cash-rally-edition-", "issue-455");
+    fs::write(&agent_rally_app.save, app.save_bytes()).unwrap();
     choose_row(&mut app, "rally");
     let before = app.table();
     assert_eq!(before["observation"]["resources"][1], 3);
@@ -1351,13 +1353,13 @@ fn native_raul_cash_rally_reopens_launder_and_hands_off() {
         );
         let bytes = app.save_bytes();
         let previous = fs::read(previous_path(&app.save)).unwrap();
-        for (seat, cash_transfer) in [
+        for (seat_id, cash_transfer) in [
             (m26, true),
             (&government, true),
             (&directorio, true),
             (&syndicate, false),
         ] {
-            let (_, reply) = app.ask(&["observe", seat]);
+            let (_, reply) = app.ask(&["observe", seat_id]);
             let view = &reply["view"];
             assert_eq!(view["decision"]["faction"], "M26");
             let inspected = |action| {
@@ -1368,11 +1370,11 @@ fn native_raul_cash_rally_reopens_launder_and_hands_off() {
             assert_eq!(inspected("cash-transfer"), cash_transfer);
             assert_eq!(
                 inspected("paid-rally:launder:other"),
-                pending_launder && seat == m26
+                pending_launder && seat_id == m26
             );
             assert!(!inspected("paid-rally:launder:own"));
             if cash_transfer {
-                app.decide(seat, "cash-transfer", "refused");
+                app.decide(seat_id, "cash-transfer", "refused");
             }
         }
         assert_eq!(app.save_bytes(), bytes);
@@ -1455,10 +1457,102 @@ fn native_raul_cash_rally_reopens_launder_and_hands_off() {
     app.decide(&syndicate, "paid-rally:decline-launder", "refused");
     assert_eq!(app.save_bytes(), bytes);
 
+    // Mixed human/agent seats while pending Launder is open: 26July thinking, Syndicate
+    // at-table, Government and Directorio human.
+    app.key(GOVERNMENT);
+    app.key(DIRECTORIO);
+    let mixed = app.settle_for_agents();
+    assert_eq!(seat(&mixed, "M26")["state"], "thinking");
+    assert_eq!(seat(&mixed, "Syndicate")["state"], "at-table");
+    assert_eq!(seat(&mixed, "Government")["state"], "human");
+    assert_eq!(seat(&mixed, "Directorio")["state"], "human");
+    assert!(
+        mixed["table"]["seat_cards"]["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["part"] == "seat-strip-title"),
+        "expected seat-strip-title while agent holds 26July: {}",
+        mixed["table"]["seat_cards"]["parts"]
+    );
+    app.offers_nothing();
+
+    // Agent disconnect (`leave`) & reconnect (`join`) while pending Launder recovers exact
+    // custody, choices, and accurate Rally seat brief.
+    let (code, left) = app.ask(&["leave", &m26]);
+    assert_eq!((code, &left["status"]), (0, &json!("left")), "{left}");
+    let after_leave = app.settle_for_agents();
+    assert_eq!(seat(&after_leave, "M26")["state"], "awaiting");
+    let (code, rejoined) = app.ask(&["join", "26july"]);
+    assert_eq!(
+        (code, &rejoined["status"]),
+        (0, &json!("joined")),
+        "{rejoined}"
+    );
+    let m26_view = &rejoined["view"];
+    assert_eq!(m26_view["revision"], at);
+    assert_eq!(m26_view["decision"]["faction"], "M26");
+    assert_eq!(m26_view["decision"]["yours"], true);
+    assert_eq!(m26_view["state"]["cash"].as_array().unwrap().len(), 2);
+    let m26_choices: Vec<&str> = m26_view["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert!(
+        m26_choices.contains(&format!("{at}:paid-rally:decline-launder").as_str())
+            && m26_choices.contains(&format!("{at}:paid-rally:launder:other").as_str())
+            && m26_choices.contains(&format!("{at}:cash-transfer").as_str())
+            && !m26_choices
+                .iter()
+                .any(|c| c.ends_with(":paid-rally:launder:own")),
+        "{m26_choices:?}"
+    );
+    let m26_rally_purpose = rejoined["brief"]["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|op| op["name"] == "Rally")
+        .unwrap()["purpose"]
+        .as_str()
+        .unwrap();
+    assert!(
+        !m26_rally_purpose.contains("no Cash"),
+        "{m26_rally_purpose}"
+    );
+
+    // Same-build reopen while pending Launder is open.
     app.quit();
     app.launch_size("3840x2160");
     assert_eq!(&app.settle()["observation"], pending_obs);
+    let m26_reopened = app.seat_agent(M26, "26july");
     let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let _ = app.settle_for_agents();
+
+    // Human takeover via keyboard `seat-strip:take-back` while an agent's decline-launder
+    // choice is held behind a pinned briefing cancels the held choice without double-firing.
+    app.activate("option:paid-rally:launder:other", at);
+    app.decide(&m26_reopened, "paid-rally:decline-launder", "held");
+    let _ = app.settled_table();
+    app.capture("raul-launder-held-before-takeover");
+    tab_to(&mut app, "seat-strip:take-back");
+    press(&mut app, "Enter", "seat-strip:take-back");
+    let after_takeback = app.settled_table();
+    assert_eq!(seat(&after_takeback, "M26")["state"], "human");
+    assert_eq!(after_takeback["observation"]["revision"], at);
+    let (_, closed) = app.ask(&["observe", &m26_reopened]);
+    assert_eq!(closed["status"], "closed");
+    assert!(
+        closed["reason"]
+            .as_str()
+            .unwrap()
+            .contains("was not applied"),
+        "{closed}"
+    );
+    app.key("Escape");
+
+    // Human confirms Finish without laundering via keyboard -> fires once with no Edition.
     tab_to(&mut app, "option:paid-rally:decline-launder");
     let preview = press(&mut app, "Enter", "option:paid-rally:decline-launder");
     let text = tag_text(&preview["table"]["briefing"]);
@@ -1468,12 +1562,12 @@ fn native_raul_cash_rally_reopens_launder_and_hands_off() {
     tab_to(&mut app, &decline);
     press(&mut app, "Enter", &decline);
     let handoff = app.settle_for_agents();
-    assert_eq!(handoff["observation"]["current_card"], 22);
-    assert_eq!(
-        handoff["observation"]["eligibility"]["m26_box"],
-        "OperationOnly"
-    );
-    assert!(handoff["observation"]["eligibility"]["next_card"].is_null());
+    let handoff_obs = handoff["observation"].clone();
+    assert_eq!(handoff_obs["revision"], at + 1);
+    assert!(handoff["table"]["newspaper"]["open"].is_null());
+    assert_eq!(handoff_obs["current_card"], 22);
+    assert_eq!(handoff_obs["eligibility"]["m26_box"], "OperationOnly");
+    assert!(handoff_obs["eligibility"]["next_card"].is_null());
     assert_eq!(havana_cash(&handoff), havana_cash(&before));
     app.capture("raul-cash-rally-syndicate-handoff");
 
@@ -1487,18 +1581,76 @@ fn native_raul_cash_rally_reopens_launder_and_hands_off() {
             .contains("2nd Eligible")
     );
     assert_eq!(
-        handoff["observation"]["next"]["options"],
+        handoff_obs["next"]["options"],
         json!(["Pass", "Limited Operation"])
     );
     let report = view["results"].as_array().unwrap().last().unwrap();
     assert_eq!(report["recorded"], "Operation Only");
     assert_eq!(report["spaces"], json!(["Sierra Maestra"]));
+    assert_syndicate_handoff_reconnect_and_take_back(
+        &mut app,
+        &syndicate,
+        "2nd Eligible",
+        &view["choices"],
+        &handoff_obs,
+    );
+
+    // Same-build reopen after declining Launder preserves Cash, single payment, and handoff.
     app.quit();
+    app.launch_size("3840x2160");
+    let reopened_handoff = app.settle();
+    assert_eq!(reopened_handoff["observation"], handoff_obs);
+    assert_eq!(havana_cash(&reopened_handoff), havana_cash(&before));
+    app.quit();
+
+    // Agent-held 26July commits Cash-bearing paid Rally + decline Launder -> factual Edition
+    // opens for the human over Syndicate's 2nd Eligible decision.
+    agent_rally_app.launch_size("3840x2160");
+    let _ = agent_rally_app.settle();
+    let agent_m26 = agent_rally_app.seat_agent(M26, "26july");
+    for action in [
+        "rally",
+        "paid-rally:sierra-maestra:place:4",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+    ] {
+        agent_rally_app.decide(&agent_m26, action, "applied");
+    }
+    let edition = agent_rally_app.settle_for_agents();
+    let open_edition = &edition["table"]["newspaper"]["open"];
+    assert!(
+        !open_edition.is_null(),
+        "Edition must open for human after agent-held 26July completes paid Rally"
+    );
+    let ed_report = &open_edition["report"];
+    assert_eq!(ed_report["faction"], "M26");
+    assert_eq!(ed_report["complete"], true);
+    assert_eq!(ed_report["recorded"], "Operation Only");
+    assert_eq!(ed_report["spaces"], json!(["Sierra Maestra"]));
+    assert_eq!(edition["observation"]["owner"], "Syndicate");
+    assert_eq!(edition["observation"]["next"]["role"], "2nd Eligible");
+    agent_rally_app.capture("raul-cash-rally-edition");
+    let ed_rev = edition["observation"]["revision"].as_u64().unwrap();
+    let dismissed = agent_rally_app.activate("edition", ed_rev);
+    assert!(dismissed["table"]["newspaper"]["open"].is_null());
+    assert_eq!(
+        choice_part(&dismissed, "choice-heading")["text"],
+        "Syndicate · 2nd Eligible"
+    );
+    agent_rally_app.quit();
 }
 
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; advance from settled Fangio and Pass on Raúl at 4K"]
 fn native_raul_advance_and_pass_with_held_factions() {
+    use super::{
+        construct::choose_row,
+        construct_transfers::published,
+        faction_seats::{DIRECTORIO, M26, SYNDICATE, seat},
+        map_keys::{press, tab_to},
+        space_reason::hover,
+    };
+
     let mut app = available_forces::unlaunched("raul-advance-", "issue-452");
     // Replay the retained #437 unshaded route to its checked Directorio Pass.
     super::fangio_rally::setup_unshaded_fangio_handoff(&app.save, 6_976_242_631_109_477_033);
@@ -1507,19 +1659,37 @@ fn native_raul_advance_and_pass_with_held_factions() {
         submit_setup(&mut session, &["directorio:pass"]);
     }
 
+    let havana = |obs: &Value| {
+        obs["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == "havana")
+            .unwrap()
+            .clone()
+    };
+
     app.launch_size("3840x2160");
     let settled = app.settle();
     card_piles::assert_piles(&settled, 22, 30, 21, 22);
     let before = settled["observation"].clone();
+    assert_eq!(havana(&before)["support"], 1);
+    assert_eq!(havana(&before)["cash"].as_array().unwrap().len(), 1);
+    assert_eq!(havana(&before)["cash"][0]["faction"], "Government");
     assert_card_advance_is_the_only_choice(&before);
     let bytes = app.save_bytes();
     let previous = fs::read(previous_path(&app.save)).unwrap();
     assert_missing_or_changed_face_is_recoverable(&app, &bytes, &previous, "card-23.png");
     app.quit();
 
+    // Seat Directorio (refuses advance-card) and 26July waiting across human Advance ->
+    // verify 26July wakes with status == "decision" on open Raúl.
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], before);
-    let directorio = app.seat_agent("F3", "directorio");
+    let directorio = app.seat_agent(DIRECTORIO, "directorio");
+    let m26_before = app.seat_agent(M26, "26july");
+    let mut m26_wait = app.player("m26-wait", &["wait", &m26_before]);
+    app.until_waiting("M26");
     app.decide(&directorio, "advance-card", "refused");
     assert_eq!(app.save_bytes(), bytes);
     let revision = before["revision"].as_u64().unwrap();
@@ -1527,12 +1697,33 @@ fn native_raul_advance_and_pass_with_held_factions() {
         choice_part(&app.table(), "advance-card-label")["text"],
         "Advance to Raúl"
     );
+    app.capture("fangio-settled-before-raul-advance");
     commit_advance(&mut app, revision);
     let landed = app.settle();
+    let (code, awake) = app.answered(&mut m26_wait);
+    assert_eq!((code, &awake["status"]), (0, &json!("decision")), "{awake}");
+    assert_eq!(awake["view"]["revision"], revision + 1);
+    assert_eq!(awake["view"]["decision"]["faction"], "M26");
+    assert_eq!(awake["view"]["decision"]["yours"], true);
+    assert_eq!(awake["view"]["state"]["current_card"]["number"], 22);
+    assert_eq!(awake["view"]["state"]["preview_card"]["number"], 23);
+
     card_piles::assert_piles(&landed, 23, 29, 22, 23);
     let opened = landed["observation"].clone();
     assert_eq!(opened["revision"], revision + 1);
     assert_eq!(opened["owner"], "M26");
+    assert_eq!(havana(&opened)["support"], 1);
+    assert_eq!(havana(&opened)["cash"].as_array().unwrap().len(), 1);
+    assert_eq!(havana(&opened)["cash"][0]["faction"], "Government");
+    assert_eq!(
+        opened["eligibility"]["eligible"],
+        json!([false, true, true, true])
+    );
+    assert_eq!(opened["cards"]["preview"]["title"], "Radio Rebelde");
+    assert_eq!(
+        opened["cards"]["preview"]["order"],
+        json!(["M26", "Syndicate", "Directorio", "Government"])
+    );
     for action in ["terror", "terror:kidnap"] {
         assert_eq!(
             choice_part(&landed, &format!("pill:{action}-label"))["text"],
@@ -1552,11 +1743,67 @@ fn native_raul_advance_and_pass_with_held_factions() {
     card_piles::assert_piles_drawn(&app, "raul-open-with-radio-rebelde-preview", &landed);
     app.quit();
 
+    // Reopen on open Raúl; exercise 26July disconnect (`leave`), reconnect (`join`), and
+    // keyboard takeover (`seat-strip:take-back`) cancelling a held Pass without double-firing.
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], opened);
-    let syndicate = app.seat_agent("F4", "syndicate");
-    app.decide(&syndicate, "pass", "refused");
     let opened_at = opened["revision"].as_u64().unwrap();
+    let m26 = app.seat_agent(M26, "26july");
+    let seated_open = app.settle_for_agents();
+    assert_eq!(seat(&seated_open, "M26")["state"], "thinking");
+    app.offers_nothing();
+    let (code, left) = app.ask(&["leave", &m26]);
+    assert_eq!((code, &left["status"]), (0, &json!("left")), "{left}");
+    let after_leave = app.settle_for_agents();
+    assert_eq!(seat(&after_leave, "M26")["state"], "awaiting");
+    let (code, rejoined) = app.ask(&["join", "26july"]);
+    assert_eq!(
+        (code, &rejoined["status"]),
+        (0, &json!("joined")),
+        "{rejoined}"
+    );
+    assert_eq!(rejoined["view"]["revision"], opened_at);
+    assert_eq!(rejoined["view"]["decision"]["faction"], "M26");
+    assert_eq!(rejoined["view"]["decision"]["yours"], true);
+    let m26_rally_purpose = rejoined["brief"]["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|op| op["name"] == "Rally")
+        .unwrap()["purpose"]
+        .as_str()
+        .unwrap();
+    assert!(
+        !m26_rally_purpose.contains("no Cash"),
+        "{m26_rally_purpose}"
+    );
+    let m26_again = rejoined["player"].as_str().unwrap().to_owned();
+    app.activate("option:event:unshaded", opened_at);
+    app.decide(&m26_again, "pass", "held");
+    let _ = app.settled_table();
+    tab_to(&mut app, "seat-strip:take-back");
+    press(&mut app, "Enter", "seat-strip:take-back");
+    let after_takeback = app.settled_table();
+    assert_eq!(seat(&after_takeback, "M26")["state"], "human");
+    assert_eq!(after_takeback["observation"]["revision"], opened_at);
+    let (_, closed) = app.ask(&["observe", &m26_again]);
+    assert_eq!(closed["status"], "closed");
+    assert!(
+        closed["reason"]
+            .as_str()
+            .unwrap()
+            .contains("was not applied"),
+        "{closed}"
+    );
+    app.key("Escape");
+
+    // Preserve open unshaded Raúl checkpoint for unshaded Havana Passive Support hover and
+    // agent-held 26July Pass -> newspaper Edition check.
+    let mut agent_pass_app = available_forces::unlaunched("raul-pass-edition-", "issue-455");
+    fs::write(&agent_pass_app.save, app.save_bytes()).unwrap();
+
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    app.decide(&syndicate, "pass", "refused");
     for (action, text) in [("event:unshaded", "unshaded"), ("event:shaded", "shaded")] {
         app.activate(&format!("option:{action}"), opened_at);
         assert_eq!(
@@ -1583,6 +1830,7 @@ fn native_raul_advance_and_pass_with_held_factions() {
     assert_eq!(pressed["status"], "pressed");
     let passed = app.settle();
     let after = passed["observation"].clone();
+    assert!(passed["table"]["newspaper"]["open"].is_null());
     assert_eq!(
         passed["table"]["notice"],
         "26July passed: 3 → 4 Resources and stays Eligible. Syndicate is 1st Eligible. Saved."
@@ -1616,11 +1864,33 @@ fn native_raul_advance_and_pass_with_held_factions() {
             .unwrap()
             .contains("1st Eligible")
     );
+
+    // Publish and read a public proclamation on card 22 alongside Syndicate's 1st Eligible handoff.
+    let after_at = after["revision"].as_u64().unwrap();
+    let proc_text = "Syndicate inspects its 1st Eligible choice on Raúl.";
+    let speech = published(&mut app, &syndicate, after_at, 22, proc_text);
+    assert_eq!(speech["view"]["proclamations"]["can_publish"], false);
+    let open_proc = app.settle_for_agents();
+    assert_eq!(open_proc["table"]["proclamations"]["open"], 1);
+    assert_eq!(
+        open_proc["table"]["proclamations"]["documents"][0]["text"],
+        proc_text
+    );
+    app.capture("raul-pass-proclamation");
+    app.activate("proclamation:return", after_at);
     let passed_bytes = app.save_bytes();
+    let (dup_code, dup_ans) = app.ask(&[
+        "publish",
+        &syndicate,
+        &after_at.to_string(),
+        "22",
+        "Duplicate post on Raúl.",
+    ]);
+    assert_ne!(dup_code, 0, "second card 22 proclamation must be refused");
+    assert_eq!(dup_ans["status"], "refused");
     app.decide(&syndicate, "event:shaded", "refused");
     assert_eq!(app.save_bytes(), passed_bytes);
     app.capture("raul-syndicate-first-eligible");
-    let after_at = after["revision"].as_u64().unwrap();
     for (action, title) in [
         ("event:shaded", "Event · shaded"),
         ("syndicate:construct", "Construct · Operation"),
@@ -1629,7 +1899,201 @@ fn native_raul_advance_and_pass_with_held_factions() {
         assert_eq!(choice_part(&inspected, "briefing-title")["text"], title);
     }
     assert_eq!(app.save_bytes(), passed_bytes);
+    assert_syndicate_handoff_reconnect_and_take_back(
+        &mut app,
+        &syndicate,
+        "1st Eligible",
+        &syndicate_view["choices"],
+        &after,
+    );
+
+    // Same-build reopen after Pass preserves single 3 -> 4 income, proclamation, and handoff.
     app.quit();
+    app.launch_size("3840x2160");
+    let reopened_pass = app.settle();
+    assert_eq!(reopened_pass["observation"], after);
+    assert_eq!(reopened_pass["observation"]["resources"][1], 4);
+    assert_eq!(
+        reopened_pass["table"]["proclamations"]["documents"],
+        json!([{"number": 1, "card": 22, "author": "Syndicate", "text": proc_text, "read": true}])
+    );
+    app.quit();
+
+    // Unshaded Havana Passive Support hover tag + agent-held 26July Pass -> factual Edition.
+    agent_pass_app.launch_size("3840x2160");
+    let _ = agent_pass_app.settle();
+    choose_row(&mut agent_pass_app, "rally");
+    hover(
+        &mut agent_pass_app,
+        "havana",
+        "not-involved",
+        Some("Passive Support blocks Rally."),
+        "raul-unshaded-havana-support-exclusion",
+    );
+    choose_row(&mut agent_pass_app, "back-to-choice");
+    let agent_m26 = agent_pass_app.seat_agent(M26, "26july");
+    agent_pass_app.decide(&agent_m26, "pass", "applied");
+    let edition = agent_pass_app.settle_for_agents();
+    let open_edition = &edition["table"]["newspaper"]["open"];
+    assert!(
+        !open_edition.is_null(),
+        "Edition must open for human after agent-held 26July commits Pass"
+    );
+    let ed_report = &open_edition["report"];
+    assert_eq!(ed_report["faction"], "M26");
+    assert_eq!(ed_report["complete"], true);
+    assert_eq!(ed_report["recorded"], "Pass");
+    assert_eq!(ed_report["summary"], "26July receives 1 Resource, 3 → 4.");
+    assert_eq!(edition["observation"]["owner"], "Syndicate");
+    assert_eq!(edition["observation"]["next"]["role"], "1st Eligible");
+    agent_pass_app.capture("raul-pass-edition");
+    let ed_rev = edition["observation"]["revision"].as_u64().unwrap();
+    let dismissed = agent_pass_app.activate("edition", ed_rev);
+    assert!(dismissed["table"]["newspaper"]["open"].is_null());
+    assert_eq!(
+        choice_part(&dismissed, "choice-heading")["text"],
+        "Syndicate · 1st Eligible"
+    );
+    agent_pass_app.quit();
+}
+
+/// Exercises User Story 25 at Syndicate's Raúl handoff (`BuildEnds`): Syndicate disconnects
+/// (`leave`) and reconnects (`join`) with exact handoff revision, owner, and choices under a
+/// single controller, then the human returns control to human via keyboard
+/// `seat:syndicate:take-back` (`seat-strip:take-back` is omitted at `BuildEnds`) so Syndicate's
+/// seat state updates to `"human"` and the former agent session is closed and cannot act.
+fn assert_syndicate_handoff_reconnect_and_take_back(
+    app: &mut Native,
+    syndicate: &str,
+    expected_role: &str,
+    expected_choices: &Value,
+    expected_obs: &Value,
+) {
+    use super::{
+        faction_seats::seat,
+        map_keys::{press, tab_to},
+    };
+
+    let handoff_rev = expected_obs["revision"].as_u64().unwrap();
+    let saved_bytes = app.save_bytes();
+
+    let before = app.table();
+    assert_eq!(seat(&before, "Syndicate")["state"], "build-ends");
+    let controls = before["table"]["controls"].as_array().unwrap();
+    assert!(
+        controls
+            .iter()
+            .any(|c| c["name"] == "seat:syndicate:take-back"),
+        "expected seat:syndicate:take-back at BuildEnds"
+    );
+    assert!(
+        !controls.iter().any(|c| c["name"] == "seat-strip:take-back"),
+        "seat-strip:take-back must not appear at BuildEnds"
+    );
+
+    let (code, left) = app.ask(&["leave", syndicate]);
+    assert_eq!((code, &left["status"]), (0, &json!("left")), "{left}");
+    let (old_code, old_obs) = app.ask(&["observe", syndicate]);
+    assert_eq!(
+        (old_code, &old_obs["status"]),
+        (1, &json!("refused")),
+        "left session must not observe: {old_obs}"
+    );
+    let (code, rejoined) = app.ask(&["join", "syndicate"]);
+    assert_eq!(
+        (code, &rejoined["status"]),
+        (0, &json!("joined")),
+        "{rejoined}"
+    );
+    let syndicate_again = rejoined["player"].as_str().unwrap().to_owned();
+    assert_ne!(syndicate_again, syndicate);
+    let rejoined_view = &rejoined["view"];
+    assert_eq!(rejoined_view["revision"], handoff_rev);
+    assert_eq!(rejoined_view["decision"]["faction"], "Syndicate");
+    assert_eq!(rejoined_view["decision"]["stands"], "build-ends");
+    assert!(
+        rejoined_view["decision"]["note"]
+            .as_str()
+            .unwrap()
+            .contains(expected_role),
+        "{}",
+        rejoined_view["decision"]["note"]
+    );
+    assert_eq!(rejoined_view["factions"][3]["played_by"], "agent");
+    assert_eq!(&rejoined_view["choices"], expected_choices);
+    assert!(
+        !rejoined_view["choices"].as_array().unwrap().is_empty(),
+        "expected Syndicate inspection choices at handoff"
+    );
+
+    let (dup_code, dup_join) = app.ask(&["join", "syndicate"]);
+    assert_eq!(
+        (dup_code, &dup_join["status"]),
+        (1, &json!("refused")),
+        "second Syndicate join must be refused: {dup_join}"
+    );
+    assert!(
+        dup_join["error"]
+            .as_str()
+            .unwrap()
+            .contains("already plays Syndicate"),
+        "{dup_join}"
+    );
+
+    let after_rejoin = app.settle_for_agents();
+    assert_eq!(seat(&after_rejoin, "Syndicate")["state"], "build-ends");
+    tab_to(app, "seat:syndicate:take-back");
+    let after_takeback = press(app, "Enter", "seat:syndicate:take-back");
+    assert_eq!(seat(&after_takeback, "Syndicate")["state"], "human");
+    assert_eq!(&after_takeback["observation"], expected_obs);
+
+    let rev_str = handoff_rev.to_string();
+    let (obs_code, closed_obs) = app.ask(&["observe", &syndicate_again]);
+    assert_eq!(
+        (obs_code, &closed_obs["status"]),
+        (0, &json!("closed")),
+        "taken-back session must be closed: {closed_obs}"
+    );
+    assert!(
+        closed_obs["reason"]
+            .as_str()
+            .unwrap()
+            .contains("The human plays Syndicate now"),
+        "{closed_obs}"
+    );
+    let choice_id = expected_choices[0]["id"].as_str().unwrap();
+    let (choose_code, closed_choose) = app.ask(&["choose", &syndicate_again, &rev_str, choice_id]);
+    assert_eq!(
+        (choose_code, &closed_choose["status"]),
+        (0, &json!("closed")),
+        "taken-back session must not choose: {closed_choose}"
+    );
+    let (pub_code, closed_pub) = app.ask(&[
+        "publish",
+        &syndicate_again,
+        &rev_str,
+        "22",
+        "Closed Syndicate session must not publish.",
+    ]);
+    assert_eq!(
+        (pub_code, &closed_pub["status"]),
+        (0, &json!("closed")),
+        "taken-back session must not publish: {closed_pub}"
+    );
+    let (rejoin_code, rejoin_refused) = app.ask(&["join", "syndicate"]);
+    assert_eq!(
+        (rejoin_code, &rejoin_refused["status"]),
+        (1, &json!("refused")),
+        "join must be refused once human took back Syndicate: {rejoin_refused}"
+    );
+    assert!(
+        rejoin_refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("The human plays Syndicate"),
+        "{rejoin_refused}"
+    );
+    assert_eq!(app.save_bytes(), saved_bytes);
 }
 
 /// Steps the seat's clock until the advance is `seconds` old, to the nearest step,

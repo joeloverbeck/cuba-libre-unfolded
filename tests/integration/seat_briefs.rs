@@ -726,7 +726,22 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
     assert_eq!(shaded.observe().owner, Directorio);
     route.push(("card 21 shaded Fangio handoff", shaded.clone()));
     explore::choose(&mut shaded, "directorio:rally");
-    route.push(("card 21 shaded open paid Rally", shaded));
+    route.push(("card 21 shaded open paid Rally", shaded.clone()));
+
+    // Card 22 Raúl with Government and Directorio Cash on the map: 26July opening and paid Rally.
+    for action in [
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+        "advance-card",
+    ] {
+        explore::choose(&mut shaded, action);
+    }
+    assert_eq!(shaded.observe().current_card, 22);
+    assert_eq!(shaded.observe().owner, M26);
+    route.push(("card 22 Raúl Cash-bearing 26July opening", shaded.clone()));
+    explore::choose(&mut shaded, "rally");
+    route.push(("card 22 Raúl Cash-bearing open paid Rally", shaded));
 
     route
 }
@@ -1048,6 +1063,30 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
         brief_action(&govt_brief, "operations", "Assault")["played"],
         "on card 18",
         "inspection-only Assault on card 21 must not mark Assault played on card 21"
+    );
+
+    // 3b. Card 22 Raúl with Cash on the map: 26July ordinary Rally is live and its brief
+    // purpose must not claim a stale no-Cash restriction (#455).
+    let card_22_cash = &routes["card 22 Raúl Cash-bearing 26July opening"];
+    let seen_22 = card_22_cash.observe();
+    assert_eq!(seen_22.current_card, 22);
+    assert_eq!(seen_22.owner, M26);
+    assert!(seen_22.cash_available < 4, "Cash must be on the map");
+    let (m26_view, m26_brief) = join_and_rejoin_brief(card_22_cash, M26);
+    assert!(
+        m26_view["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"].as_str().unwrap().ends_with(":rally") && c["supported"] == true),
+        "card 22 Cash-bearing Raúl opening must offer supported 26July rally"
+    );
+    let m26_rally = brief_action(&m26_brief, "operations", "Rally");
+    assert_eq!(m26_rally["played"], M26_RALLY);
+    assert!(
+        !m26_rally["purpose"].as_str().unwrap().contains("no Cash"),
+        "26July Rally brief purpose must not retain stale no-Cash restriction: {}",
+        m26_rally["purpose"]
     );
 
     // 4. Build-wide support stays identical across positions, distinct from the present decision.
