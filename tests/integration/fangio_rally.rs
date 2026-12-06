@@ -78,7 +78,10 @@ use Faction::{Directorio, Government, M26, Syndicate};
 /// Accepted #403 card 21 opening: Construct Las Villas + Profit Cash under Government Troops.
 /// Directorio starts with 4 Resources, 10 Available Guerrillas; Government holds 1 Cash in Havana.
 fn accepted_card_21_opening(path: &Path) -> Session {
-    let mut session = havana_tie(path);
+    open_card_21_with_government_cash(havana_tie(path))
+}
+
+pub(super) fn open_card_21_with_government_cash(mut session: Session) -> Session {
     for action in [
         "event:shaded",
         SPLIT,

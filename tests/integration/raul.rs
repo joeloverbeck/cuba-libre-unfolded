@@ -1,9 +1,11 @@
 use super::{
     fangio_pass::advance_to_fangio,
-    fangio_rally::two_casino_no_cash_shaded_handoff,
+    fangio_rally::{open_card_21_with_government_cash, two_casino_no_cash_shaded_handoff},
     persistence::{HAVANA_TIE_DECISIONS, act},
 };
-use cuba_libre_unfolded::{Faction, LastingEffect, Observation, SequenceBox, save::Session};
+use cuba_libre_unfolded::{
+    Faction, HeldCash, Kind, LastingEffect, Observation, SequenceBox, State, save::Session,
+};
 use std::{fs, path::Path};
 use unfolded_record_replacement::previous_path;
 
@@ -19,6 +21,221 @@ fn open_no_cash_rally(path: &Path) -> Session {
         act(&mut session, action);
     }
     session
+}
+
+fn open_cash_rally(path: &Path) -> Session {
+    // The retained #437 shaded Fangio run's seed leaves 26July three Resources.
+    let mut session = Session::create_seeded(path, 6_976_242_631_109_477_033).unwrap();
+    for action in HAVANA_TIE_DECISIONS {
+        act(&mut session, action);
+    }
+    let mut session = open_card_21_with_government_cash(session);
+    for action in [
+        "event:shaded",
+        "fangio:shaded:open:las-villas",
+        "fangio:shaded:cash:havana:directorio:underground",
+        "fangio:shaded:commit",
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:2",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+        "advance-card",
+        "rally",
+    ] {
+        act(&mut session, action);
+    }
+    session
+}
+
+#[test]
+fn raul_cash_rally_recruits_four_and_reopens_before_declining_launder() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("raul-cash-rally.json");
+    let mut session = open_cash_rally(&path);
+    let open = session.observe();
+    let sierra = open
+        .spaces
+        .iter()
+        .position(|space| space.id == "sierra-maestra")
+        .unwrap();
+    let sierra_before = &open.spaces[sierra];
+    assert_eq!((sierra_before.support, sierra_before.population), (-2, 1));
+    assert_eq!(open.resources[Faction::M26.index()], 3);
+    let cash = HeldCash::on(&open.spaces);
+    assert_eq!(
+        cash.iter()
+            .map(|holder| (holder.space.as_str(), holder.owner, holder.cash))
+            .collect::<Vec<_>>(),
+        [
+            ("havana", Faction::Government, 1),
+            ("havana", Faction::Directorio, 1),
+        ]
+    );
+    let available = |view: &Observation| {
+        view.available
+            .iter()
+            .find(|piece| piece.faction == Faction::M26 && piece.kind == Kind::Guerrilla)
+            .unwrap()
+            .count
+    };
+    assert_eq!(available(&open), 12);
+    assert!(
+        !sierra_before
+            .pieces
+            .iter()
+            .any(|piece| piece.faction == Faction::M26 && piece.kind == Kind::Guerrilla)
+    );
+
+    // The standalone Cash transfer is inspectable both in Rally and in removal mode.
+    for action in ["remove", "done-removal"] {
+        let view = session.observe();
+        assert!(
+            view.choices
+                .iter()
+                .any(|c| c.action() == "cash-transfer" && !c.supported)
+        );
+        refuse(
+            &mut session,
+            &path,
+            Faction::M26,
+            view.revision,
+            "cash-transfer",
+        );
+        act(&mut session, action);
+    }
+
+    act(&mut session, "paid-rally:sierra-maestra:place:4");
+    let paid = session.observe();
+    assert_eq!(paid.resources[Faction::M26.index()], 2);
+    assert_eq!(available(&paid), 8);
+    let sierra_after = &paid.spaces[sierra];
+    assert!(
+        sierra_after
+            .pieces
+            .iter()
+            .any(|piece| piece.faction == Faction::M26
+                && piece.kind == Kind::Guerrilla
+                && piece.state == State::Underground
+                && piece.count == 4)
+    );
+    assert!(
+        sierra_after
+            .pieces
+            .iter()
+            .any(|piece| piece.faction == Faction::M26
+                && piece.kind == Kind::Base
+                && piece.count == 1)
+    );
+    assert_eq!(sierra_after.support, sierra_before.support);
+    assert_eq!(sierra_after.control(), sierra_before.control());
+    assert_eq!(HeldCash::on(&paid.spaces), cash);
+
+    act(&mut session, "paid-rally:finish");
+    let pending = session.observe();
+    assert_eq!(pending.owner, Faction::M26);
+    assert_eq!(
+        pending.operation,
+        "26July decides whether to Launder Cash after Rally"
+    );
+    assert!(pending.eligibility.next_card.is_none());
+    assert!(
+        !pending
+            .choices
+            .iter()
+            .any(|choice| choice.action() == "paid-rally:launder:own")
+    );
+    let other = pending
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "paid-rally:launder:other")
+        .unwrap();
+    assert!(!other.supported);
+    for words in [
+        "Government holds 1 Cash in Havana",
+        "Directorio holds 1 Cash in Havana",
+        "enable 26July",
+    ] {
+        assert!(other.explanation.contains(words), "{}", other.explanation);
+    }
+    let decline = pending
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "paid-rally:decline-launder")
+        .unwrap();
+    assert!(decline.explanation.contains("Raúl remains open"));
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), pending);
+    for action in ["paid-rally:launder:other", "cash-transfer"] {
+        assert!(
+            pending
+                .choices
+                .iter()
+                .any(|choice| choice.action() == action && !choice.supported)
+        );
+        refuse(&mut session, &path, Faction::M26, pending.revision, action);
+    }
+    act(&mut session, "paid-rally:decline-launder");
+    let handoff = session.observe();
+    assert_eq!(handoff.current_card, 22);
+    assert_eq!(handoff.owner, Faction::Syndicate);
+    assert_eq!(
+        handoff.eligibility.m26_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert_eq!(handoff.eligibility.next_card, None);
+    let next = handoff.next.as_ref().unwrap();
+    assert_eq!(next.role, "2nd Eligible");
+    assert_eq!(next.options, ["Pass", "Limited Operation"]);
+    assert_eq!(HeldCash::on(&handoff.spaces), cash);
+    assert_eq!(
+        session.reports().last().unwrap().recorded,
+        Some("Operation Only")
+    );
+    assert_eq!(Session::open(&path, None).unwrap().observe(), handoff);
+}
+
+#[test]
+fn raul_launder_requires_a_payment_but_the_payment_can_move_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    for paid in [false, true] {
+        let path = dir.path().join(if paid {
+            "no-effect.json"
+        } else {
+            "no-payment.json"
+        });
+        let mut session = open_cash_rally(&path);
+        let before = session.observe();
+        if paid {
+            act(&mut session, "paid-rally:sierra-maestra:place:0");
+        }
+        act(&mut session, "paid-rally:finish");
+        let after = session.observe();
+        assert_eq!(after.spaces, before.spaces);
+        assert_eq!(
+            after.resources[Faction::M26.index()],
+            if paid { 2 } else { 3 }
+        );
+        assert_eq!(
+            after
+                .choices
+                .iter()
+                .any(|c| c.action() == "paid-rally:decline-launder" && c.supported),
+            paid
+        );
+        if paid {
+            assert_eq!(after.owner, Faction::M26);
+            assert_eq!(after.paid_rally.as_ref().unwrap().resolutions.len(), 1);
+            act(&mut session, "paid-rally:decline-launder");
+        }
+        let handoff = session.observe();
+        assert_eq!(handoff.owner, Faction::Syndicate);
+        assert_eq!(handoff.current_card, 22);
+        assert_eq!(
+            handoff.eligibility.m26_box,
+            Some(SequenceBox::OperationOnly)
+        );
+        assert_eq!(handoff.spaces, before.spaces);
+    }
 }
 
 #[test]

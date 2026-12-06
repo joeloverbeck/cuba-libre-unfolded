@@ -1,5 +1,20 @@
 # Native regression catalogue
 
+- `native_raul_cash_rally_reopens_launder_and_hands_off` (#454) advances from
+  shaded Fangio with Government and Directorio Cash in Havana. It pays for
+  four Sierra Maestra recruits at 3840×2160, checks both inspection-only choices
+  at the table and faction seats, and reopens during Launder. Declining by
+  keyboard preserves both holders and gives the returning Syndicate seat its
+  2nd Eligible decision. Direct-run evidence goes to `local/verification/issue-454/`.
+
+- `native_raul_cash_holder_exchange_keeps_26july_controls` (#454) uses a rule
+  fixture with two 26July Cash holders in Sierra Maestra. At 3840×2160 it checks
+  the owner and amounts in the popovers, inspection-only Cash transfer, Change
+  Cash, keyboard Cancel, and the committed payment and Cash destinations.
+- `native_raul_own_cash_launder_is_inspection_only` (#454) uses the same rule
+  fixture after a paid flip. It confirms the table and deciding seat offer
+  26July Cash for inspection and that the table refuses commitment.
+
 - `native_raul_paid_rally_without_cash_reopens_and_hands_off` (#453) starts
   from the two-Casino shaded Fangio route and Advances at 3840×2160. It checks
   unaffordable, excluded and paid spaces, both pending-request withdrawals,

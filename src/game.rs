@@ -1848,6 +1848,11 @@ impl Game {
                 _ if self.raul_rally_finished() => {
                     "26July finished Rally: Syndicate is 2nd Eligible on Raúl"
                 }
+                _ if current_card == 22
+                    && paid_rally.is_some_and(|rally| rally.launder_pending) =>
+                {
+                    "26July decides whether to Launder Cash after Rally"
+                }
                 _ if current_card == 22 && paid_rally.is_some() => "26July executes Rally",
                 _ if current_card == 22 => "26July is 1st Eligible on Raúl",
                 _ if self.card_21_complete() => "Card 21 ended: Eligibility adjusted",
@@ -2699,15 +2704,11 @@ impl Game {
                 .is_some_and(|rally| rally.launder_pending)
         {
             notes.push(
-                "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision before Eligibility adjusts."
+                "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision."
                     .into(),
             );
         } else if action == paid_rally::DECLINE_LAUNDER {
-            notes.push(format!(
-                "Cash stays with its current holders (R 4.5.2). Card {} ends after Eligibility is adjusted; {} remains in preview (R 2.3.7).",
-                self.current_card,
-                titles::title(self.draw_deck[0])
-            ));
+            notes.push(self.paid_rally_decline_note());
         } else if action.starts_with("terror:") {
             notes.push(format!("R 3.3.4: pay 1 Resource, {TERROR_EFFECTS}."));
         } else if let Some(syndicate) = self.syndicate_notes(after, action) {

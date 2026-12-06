@@ -346,6 +346,10 @@ impl Decision {
                 "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7): make one of your supported choices."
                     .to_owned()
             }
+            Stands::Open if yours && launder_pending && seen.current_card == 22 => {
+                "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to give Syndicate the 2nd Eligible decision on Raúl."
+                    .to_owned()
+            }
             Stands::Open if yours && launder_pending => {
                 "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to end the card and adjust Eligibility."
                     .to_owned()

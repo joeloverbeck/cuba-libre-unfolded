@@ -387,11 +387,7 @@ impl Game {
                 notes.extend(self.paid_rally_exchange_notes());
             }
             paid_rally::DECLINE_LAUNDER => {
-                notes.push(format!(
-                    "Cash stays with its current holders (R 4.5.2). Card {} ends after Eligibility is adjusted; {} remains in preview (R 2.3.7).",
-                    self.current_card,
-                    titles::title(self.draw_deck[0])
-                ));
+                notes.push(self.paid_rally_decline_note());
             }
             // The decline that ends the Manifesto lists its box and 26July's
             // Eligibility; what its explanation says besides them stays a note.

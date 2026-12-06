@@ -237,16 +237,23 @@ Once card 21 settles, proclamations close for *Fangio*. Select **Advance to Raú
 
 **Pass** gives 26July 1 Resource up to 49 and preserves its Eligibility for the next card. Syndicate then becomes 1st Eligible. It can inspect Pass, either Event text, and its Operation and Special Activity options. The build stops at this open decision on *Raúl*. Both lasting effects are inactive. Restarting resumes the saved decision.
 
-With no Cash on the map, select **Rally** to play without a Special Activity.
+Select **Rally** to play without a Special Activity.
 Choose a Neutral or Opposition City or Province on the map. Its popover shows
 the 1-Resource payment and the effects before you commit. With a 26July Base
 there, recruitment can use up to twice the number of Bases plus twice the
 population, limited by Available Guerrillas. The popover also shows the
 applicable Base exchanges and the option to turn Guerrillas Underground.
 Resource transfers and own-piece removal update the available procedures.
+Turning a Guerrilla Underground carries its Cash with it. When a removal or
+Base exchange returns a Cash holder, choose a surviving Guerrilla or cube
+in the same space or return the Cash to Available. The exchange preview shows
+the payment, pieces and resulting Cash ownership together before you commit.
 
-**Finish Rally** records Operation Only even if you paid in zero spaces.
-It earns no Pass income. A space paid for zero recruits still costs 1 Resource.
+**Finish Rally** with zero paid spaces earns no Pass income. A space paid for
+zero recruits still costs 1 Resource. After a payment, if any faction holds Cash,
+**Finish Rally** opens Launder for inspection. **Finish without laundering**
+leaves the Cash with its current holders. With zero payments or no Cash held,
+**Finish Rally** goes directly to the handoff. Each finish records Operation Only.
 Syndicate then becomes 2nd Eligible and can inspect Pass or a Limited Operation
 in one space. *Raúl* remains open, with the card's Eligibility adjustment
 pending. Restarting can also resume Rally before you finish it.

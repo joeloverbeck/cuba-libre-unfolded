@@ -30,18 +30,12 @@ impl Game {
             "26July gains 1 Resource up to 49 and stays Eligible for the next card. Syndicate becomes 1st Eligible (R 1.8, 2.3.3).",
         )];
         choices.extend(self.raul_event_choices());
-        let cash_on_map = self.spaces.iter().any(|space| !space.cash.is_empty());
         choices.extend(self.m26_first_operations_and_activities(|action, label| {
             if matches!(action, M26FirstAction::Rally) {
                 return M26FirstRow {
                     label: label.to_owned(),
-                    supported: !cash_on_map,
-                    explanation: if cash_on_map {
-                        "Rally with Cash on the map is available for inspection in this build."
-                    } else {
-                        "Pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal forces (R 3.3.1)."
-                    }
-                    .into(),
+                    supported: true,
+                    explanation: "Pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal forces (R 3.3.1).".into(),
                     remedies: vec![],
                 };
             }

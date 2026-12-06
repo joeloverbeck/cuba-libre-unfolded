@@ -4,7 +4,7 @@
 //! prepared position is first shown as a reopened one is, with every wad at rest. The
 //! arrival and departure are the presentation of a committed change, given to the
 //! table here as `submit` gives it.
-use super::the_twelve::prepared;
+use super::the_twelve::{act, prepared};
 use super::*;
 use crate::game::cash::fixture::hold;
 use crate::{Faction, Game, Kind, State};
@@ -92,6 +92,217 @@ fn capture(seat: &mut shared::Seat<Table>, app: &mut App, root: &Path, name: &st
     let path = root.join(format!("{name}.png"));
     ask(seat, app, json!({"op":"capture","path":path}));
     path
+}
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; 26July Cash holder rule fixture at 4K"]
+fn native_raul_cash_holder_exchange_keeps_26july_controls() {
+    use crate::faction_seats::{Player, View};
+    use crate::game::paid_rally::tests::raul_cash_holder_fixture;
+
+    let root = evidence("raul-cash-holder-exchange-");
+    let (fixture, _) = raul_cash_holder_fixture();
+    let (mut app, mut seat, saved) = prepared(&root, |game| *game = fixture);
+    let open = settled(&mut seat, &mut app);
+    let click = |reply: &Value, component: &str| json!({"op":"activate", "revision":reply["observation"]["revision"], "component":component});
+    let begin = |seat: &mut shared::Seat<Table>, app: &mut App, before: &Value| {
+        let opened = act(seat, app, click(before, "space:sierra-maestra"));
+        let exchange = act(seat, app, click(&opened, "popover:row:exchange"));
+        assert!(
+            exchange["table"]["popover"]["card"]["rally"]["options"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|option| option["summary"] == "Underground (1 Cash) + Active (1 Cash).")
+        );
+        let pending = act(seat, app, click(&exchange, "popover:commit"));
+        assert_eq!(
+            pending["table"]["popover"]["kind"], "holder-return",
+            "{pending}"
+        );
+        assert!(
+            pending["table"]["popover"]["card"]["rows"][0]["lines"]
+                .to_string()
+                .contains("No 26July Guerrilla stays")
+        );
+        pending
+    };
+    let choose_destinations = |seat: &mut shared::Seat<Table>, app: &mut App, pending: &Value| {
+        let first = act(
+            seat,
+            app,
+            click(
+                pending,
+                "popover:row:paid-rally:exchange:cash:1:government:troops",
+            ),
+        );
+        let second = act(seat, app, click(&first, "popover:commit"));
+        let to_available = act(
+            seat,
+            app,
+            click(&second, "popover:row:paid-rally:exchange:cash:2:available"),
+        );
+        let ready = act(seat, app, click(&to_available, "popover:commit"));
+        let card = &ready["table"]["popover"]["card"];
+        assert!(
+            card["subtitle"]
+                .as_str()
+                .unwrap()
+                .starts_with("26July Rally")
+        );
+        let preview = &card["rally"]["preview"];
+        assert_eq!(preview["resources"], json!([3, 2]));
+        assert!(
+            preview["cash_lines"]
+                .to_string()
+                .contains("Government owns it")
+        );
+        assert!(
+            preview["cash_lines"]
+                .to_string()
+                .contains("Cash Available 2 → 3")
+        );
+        ready
+    };
+
+    let pending = begin(&mut seat, &mut app, &open);
+    assert!(
+        pending["table"]["choice_parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|part| part["part"] == "pill:cash-transfer-label" && part["text"] == "INSPECT")
+    );
+    let view = app
+        .world()
+        .resource::<Play>()
+        .session
+        .as_ref()
+        .unwrap()
+        .observe();
+    let m26 = View::of(&view, vec![], &[], Faction::M26, [Player::Human; 4]);
+    assert!(
+        m26.choices
+            .iter()
+            .any(|offer| offer.id.ends_with(":cash-transfer") && !offer.supported)
+    );
+    let pinned = act(&mut seat, &mut app, click(&pending, "option:cash-transfer"));
+    let refused = act(&mut seat, &mut app, click(&pinned, "choice-commit"));
+    assert_eq!(refused["observation"], pending["observation"]);
+    assert_eq!(refused["table"]["slip"]["kind"], "refusal");
+
+    // The pinned map popover may be reopened after inspecting a panel option.
+    let pending = if refused["table"]["popover"]["kind"] == "holder-return" {
+        refused
+    } else {
+        act(&mut seat, &mut app, click(&refused, "space:sierra-maestra"))
+    };
+    let ready = choose_destinations(&mut seat, &mut app, &pending);
+    capture(&mut seat, &mut app, &root, "raul-cash-exchange-payment");
+    let again = act(
+        &mut seat,
+        &mut app,
+        click(&ready, "popover:exchange:rechoose"),
+    );
+    assert_eq!(again["table"]["popover"]["kind"], "holder-return");
+    let mut ready = choose_destinations(&mut seat, &mut app, &again);
+    let revision = ready["observation"]["revision"].as_u64().unwrap();
+    for _ in 0..40 {
+        if ready["table"]["choice"]["focus"] == "popover:cancel" {
+            break;
+        }
+        ready = act(
+            &mut seat,
+            &mut app,
+            json!({"op":"key", "revision":revision, "key":"Tab"}),
+        );
+    }
+    assert_eq!(ready["table"]["choice"]["focus"], "popover:cancel");
+    let cancelled = act(
+        &mut seat,
+        &mut app,
+        json!({"op":"key", "revision":revision, "key":"Enter", "focused":"popover:cancel"}),
+    );
+    assert!(cancelled["observation"]["paid_rally"]["pending_exchange"].is_null());
+    for field in ["spaces", "available", "resources"] {
+        assert_eq!(cancelled["observation"][field], open["observation"][field]);
+    }
+
+    let pending = begin(&mut seat, &mut app, &cancelled);
+    let ready = choose_destinations(&mut seat, &mut app, &pending);
+    let committed = act(&mut seat, &mut app, click(&ready, "popover:commit"));
+    assert_eq!(committed["observation"]["resources"][1], 2);
+    assert_eq!(committed["observation"]["cash_available"], 3);
+    let sierra = committed["observation"]["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|space| space["id"] == "sierra-maestra")
+        .unwrap();
+    assert_eq!(sierra["cash"][0]["faction"], "Government");
+    assert_eq!(sierra["cash"][0]["cash"], 1);
+    assert_eq!(fs::read(root.join("played.json")).unwrap(), saved);
+}
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; 26July Cash holder rule fixture at 4K"]
+fn native_raul_own_cash_launder_is_inspection_only() {
+    use crate::faction_seats::{Player, View};
+    use crate::game::paid_rally::{LAUNDER_OWN, tests::raul_cash_holder_fixture};
+
+    let root = evidence("raul-own-cash-launder-");
+    let (fixture, _) = raul_cash_holder_fixture();
+    let (mut app, mut seat, saved) = prepared(&root, |game| {
+        *game = fixture;
+        game.apply("paid-rally:sierra-maestra:flip:1").unwrap();
+        game.apply("paid-rally:finish").unwrap();
+    });
+    let open = settled(&mut seat, &mut app);
+    let revision = open["observation"]["revision"].as_u64().unwrap();
+    let choices = open["table"]["choice_parts"].as_array().unwrap();
+    assert!(choices.iter().any(
+        |part| part["part"] == "pill:paid-rally:launder:own-label" && part["text"] == "INSPECT"
+    ));
+    assert!(
+        !choices
+            .iter()
+            .any(|part| part["part"] == "option:paid-rally:launder:other-label")
+    );
+
+    let view = app
+        .world()
+        .resource::<Play>()
+        .session
+        .as_ref()
+        .unwrap()
+        .observe();
+    let m26 = View::of(&view, vec![], &[], Faction::M26, [Player::Human; 4]);
+    let offer = m26
+        .choices
+        .iter()
+        .find(|offer| offer.id == format!("{revision}:{LAUNDER_OWN}"))
+        .unwrap();
+    assert!(!offer.supported);
+    assert!(
+        offer
+            .explanation
+            .contains("26July holds 2 Cash in Sierra Maestra")
+    );
+    let pin = act(
+        &mut seat,
+        &mut app,
+        json!({"op":"activate", "revision":revision, "component":format!("option:{LAUNDER_OWN}")}),
+    );
+    assert_eq!(pin["table"]["briefing"]["title"], "Launder · 26July Cash");
+    capture(&mut seat, &mut app, &root, "raul-own-cash-launder");
+    let refusal = act(
+        &mut seat,
+        &mut app,
+        json!({"op":"activate", "revision":revision, "component":"choice-commit"}),
+    );
+    assert_eq!(refusal["table"]["slip"]["kind"], "refusal");
+    assert_eq!(refusal["observation"], open["observation"]);
+    assert_eq!(fs::read(root.join("played.json")).unwrap(), saved);
 }
 
 /// The holders split from their groups and carry their wads at rest, stacked one brick
