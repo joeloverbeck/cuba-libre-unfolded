@@ -1148,6 +1148,33 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
     }
 }
 
+/// Build-scope availability lives in `Action::played` (which is derived from live menus and
+/// reconciled above), never as stale restrictions inside `purpose`, and `ranking` stays free
+/// of hardcoded played-card spans (#455 retrospective).
+#[test]
+fn action_purposes_stay_free_of_build_scope_caveats_and_ranking_stays_card_agnostic() {
+    for faction in Faction::ALL {
+        let b = brief(&opening(), faction);
+        assert!(
+            b.ranking.contains("This build plays no Propaganda Round")
+                && !b.ranking.contains("cards 17 and 18"),
+            "{faction:?} ranking must not hardcode an outdated card span: {}",
+            b.ranking
+        );
+        for action in b.operations.iter().chain(&b.special_activities) {
+            let lower = action.purpose.to_ascii_lowercase();
+            for forbidden in ["playable", "this build"] {
+                assert!(
+                    !lower.contains(forbidden),
+                    "{faction:?} {} purpose must not embed build-scope caveat {forbidden:?}: {}",
+                    action.name,
+                    action.purpose
+                );
+            }
+        }
+    }
+}
+
 /// Each Operation and Special Activity the authority's own menus list is in the brief, by
 /// the section the menu cites, and the brief lists no other. Directorio's menu names none.
 #[test]
