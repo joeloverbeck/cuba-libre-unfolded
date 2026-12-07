@@ -480,10 +480,12 @@ impl Game {
     }
 
     pub(super) fn limited_construct_choice(&self) -> Choice {
-        self.offer(
-            LIMITED, "Limited Operation · Construct", true,
-            "Choose one Government- or Syndicate-controlled City or Province and pay 5 Resources to open or place a Casino. No Special Activity (R 2.3.4–5, 3.3.5).",
-        )
+        let explanation = if self.current_card == 22 {
+            "Choose one Government- or Syndicate-controlled City or Province and pay 5 Resources to open or place a Casino. No Special Activity (R 2.3.4–5, 3.3.5). Finishing ends card 22 and makes Syndicate Ineligible for card 23, Radio Rebelde (R 2.3.7)."
+        } else {
+            "Choose one Government- or Syndicate-controlled City or Province and pay 5 Resources to open or place a Casino. No Special Activity (R 2.3.4–5, 3.3.5)."
+        };
+        self.offer(LIMITED, "Limited Operation · Construct", true, explanation)
     }
 
     pub(super) fn plain_construct_choice(&self) -> Choice {
