@@ -401,6 +401,24 @@ mod tests {
             decide(&mut raul_place, action);
             out.push((format!("raul-construct-place:{action}"), raul_place.clone()));
         }
+        let mut raul_manage = fangio_unshaded.clone();
+        for action in [
+            "syndicate:limited-operation",
+            "remove",
+            "close-casino:havana:open-casino:1",
+            "done-removal",
+            "construct:las-villas:place",
+            "remove",
+            "remove:las-villas:closed-casino:1",
+            "done-removal",
+            "end-construct",
+        ] {
+            decide(&mut raul_manage, action);
+            out.push((
+                format!("raul-construct-manage:{action}"),
+                raul_manage.clone(),
+            ));
+        }
         decide(&mut fangio_unshaded, "syndicate:pass");
         out.push((
             "raul-handoff:syndicate:pass".to_owned(),

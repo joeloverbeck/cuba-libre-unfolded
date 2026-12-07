@@ -428,6 +428,8 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
             "R 4.1, 4.5.1"
         } else if option == crate::game::VOLUNTARY_CASH_TRANSFER {
             "R 1.5.1, 4.5.2"
+        } else if option == "back-to-choice" {
+            "R 2.3.5 · local policy"
         } else if option == "end-construct" && !view.construct_paid.is_empty() && !choice.supported
         {
             "R 2.3.6, 3.3.5"

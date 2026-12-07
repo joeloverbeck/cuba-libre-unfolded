@@ -382,6 +382,16 @@ impl Game {
         })
     }
 
+    /// Citation for the inherited card 18 Back and partial-funding local policies,
+    /// extended to Raúl (card 22) in spec #477.
+    pub(super) fn limited_policy(&self) -> &'static str {
+        if self.current_card == 22 {
+            "local policy, #215, #477"
+        } else {
+            "local policy, #215"
+        }
+    }
+
     pub(super) fn construct_authorization_refusal(&self, amount: u8) -> Option<String> {
         if !self.construct_payment_owed() || amount == 0 {
             return None;
@@ -389,15 +399,18 @@ impl Game {
         if self.construct_funding_shortfall().is_some() {
             return None;
         }
+        let policy = self.limited_policy();
         let needed = CONSTRUCT_COST.saturating_sub(self.construct_balance());
         if amount < needed {
             return Some(format!(
-                "Syndicate needs {} more for its required Limited Construct payment. Authorize at least {needed} to fund it, or decline (local policy, #215).",
+                "Syndicate needs {} more for its required Limited Construct payment. Authorize at least {needed} to fund it, or decline ({policy}).",
                 resources(needed)
             ));
         }
         (!self.can_afford_construct_payment(self.construct_balance() + amount)).then(|| {
-            "Syndicate needs a legal space for its required Limited Construct payment (local policy, #215).".into()
+            format!(
+                "Syndicate needs a legal space for its required Limited Construct payment ({policy})."
+            )
         })
     }
 
@@ -411,9 +424,10 @@ impl Game {
         let reply = funding
             .project(self.resources, terms, asked, amount)
             .reply?;
+        let policy = self.limited_policy();
         Some(match reply {
             ConstructFundingReply::Held { shortfall, .. } => format!(
-                "Hold {} conditionally. {} still needed before any of these Resources move (local policy, #215).",
+                "Hold {} conditionally. {} still needed before any of these Resources move ({policy}).",
                 resources(amount),
                 resources(shortfall)
             ),
@@ -422,7 +436,7 @@ impl Game {
                 resources(amount)
             ),
             ConstructFundingReply::Settled(settlement) => format!(
-                "Move {} now, including all conditional authorizations. Syndicate chooses where to pay (local policy, #215).",
+                "Move {} now, including all conditional authorizations. Syndicate chooses where to pay ({policy}).",
                 resources(settlement.total())
             ),
         })
@@ -549,7 +563,11 @@ impl Game {
         }
         if action == BACK && self.construct_committed() {
             return Some(if self.construct_payment_owed() {
-                "A Construct effect has committed. Finish Construct after paying in one space (local policy, #215)."
+                if self.current_card == 22 {
+                    "A Construct effect has committed. Finish Construct after paying in one space (local policy, #215, #477)."
+                } else {
+                    "A Construct effect has committed. Finish Construct after paying in one space (local policy, #215)."
+                }
             } else {
                 "A Construct effect has committed. Finish Construct to record the Operation."
             });
@@ -710,11 +728,12 @@ impl Game {
         } else {
             ""
         };
+        let policy = self.limited_policy();
         let mut choice = self.offer(
             BACK,
             "Back to the action choice",
             true,
-            format!("Leave before committing any effect.{withdrawal}{funding} Syndicate may choose Pass or Limited Construct (local policy, #215)."),
+            format!("Leave before committing any effect.{withdrawal}{funding} Syndicate may choose Pass or Limited Construct ({policy})."),
         );
         choice.owner = SYNDICATE;
         choice
