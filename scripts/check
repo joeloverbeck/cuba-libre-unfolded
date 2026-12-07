@@ -160,9 +160,9 @@ elif ((rc > 1)); then
   exit 1
 fi
 echo "Markdown links: no URL in parentheses outside a [text](URL) link"
-# Unambiguous Glossary `_Avoid_` literals (#432 and #467 retrospectives; GLOSSARY.md).
+# Unambiguous Glossary `_Avoid_` literals (#432, #467 and #477 retrospectives; GLOSSARY.md).
 rc=0
-git grep --untracked -I -n -i -P '\b(?:faction brief|player brief|place Terror|pending transfer(?! requests?\b))\b' -- src tests docs art ':(exclude)docs/principles/' || rc=$?
+git grep --untracked -I -n -i -P '\b(?:faction brief|player brief|place Terror|pending transfer(?! requests?\b)|full Operation|house rule|savegame|save state|legacy save|older save|owner'\''s screen|owner'\''s monitor|design pixels|discard pile|draw pile|two-part Event|plain Operation|partial Operation|cheap Operation|hidden Guerrilla|revealed Guerrilla|newspaper report|news page|private dispatch)\b' -- src tests docs art ':(exclude)docs/principles/' || rc=$?
 if ((rc == 0)); then
   echo "glossary terms: replace the avoided term(s) above with GLOSSARY.md's preferred term" >&2
   exit 1
@@ -170,7 +170,16 @@ elif ((rc > 1)); then
   echo "glossary-term search failed: git grep exited $rc" >&2
   exit 1
 fi
-echo "glossary terms: no avoided 'faction brief', 'player brief', 'place Terror' or bare 'pending transfer' in src/, tests/, docs/ or art/"
+rc=0
+git grep --untracked -I -n -i -P '\blocal ruling\b' -- src tests docs art ':(exclude)docs/principles/' ':(exclude)docs/foundation/' || rc=$?
+if ((rc == 0)); then
+  echo "glossary terms: replace 'local ruling' above with 'local policy' (GLOSSARY.md)" >&2
+  exit 1
+elif ((rc > 1)); then
+  echo "glossary-term search failed: git grep exited $rc" >&2
+  exit 1
+fi
+echo "glossary terms: no checked avoided glossary terms in src/, tests/, docs/ or art/"
 # The Claude Code hook that refuses a bare Cargo build (#388), before any build.
 .claude/hooks/heavy-cargo-cases.sh
 # A step that grows slower shows in the timings (#187), also when a later one fails.
@@ -192,7 +201,40 @@ timed "clippy with tabletop" cargo clippy --locked --all-targets --features tabl
 # read-only occupancy fixture; no other check builds that feature (#367's retrospective).
 timed "clippy with occupancy-review" cargo clippy --locked --all-targets --features occupancy-review -- -D warnings
 timed "test build" cargo test --locked --features tabletop --no-run
-timed "tests" cargo test --locked --features tabletop
+run_tests_with_summary() (
+  local log summary
+  log=$(mktemp)
+  trap 'rm -f -- "$log"' EXIT
+  cargo test --locked --features tabletop 2>&1 | tee "$log"
+  summary=$(awk '
+    /^[[:space:]]*Running / {
+      if ($0 ~ /unittests src\/lib\.rs/) suite = "lib"
+      else if ($0 ~ /unittests src\/bin\/cuba-tools\.rs/) suite = "cuba-tools"
+      else if ($0 ~ /unittests src\/bin\/cuba-player\.rs/) suite = "cuba-player"
+      else if ($0 ~ /unittests src\/bin\/cuba-libre\.rs/) suite = "cuba-libre"
+      else if ($0 ~ /tests\/integration\/main\.rs/) suite = "integration"
+      else if ($0 ~ /tests\/native\.rs/) suite = "native"
+      else suite = "other"
+      next
+    }
+    /^[[:space:]]*Doc-tests / { suite = "doc-tests"; next }
+    /^test result: / && suite != "" {
+      p = 0; ig = 0
+      if (match($0, /[0-9]+ passed/)) p = substr($0, RSTART, RLENGTH - 7) + 0
+      if (match($0, /[0-9]+ ignored/)) ig = substr($0, RSTART, RLENGTH - 8) + 0
+      if (p > 0 || ig > 0) {
+        entry = (ig > 0) ? sprintf("%s=%d+%di", suite, p, ig) : sprintf("%s=%d", suite, p)
+        out = (out == "") ? entry : out ", " entry
+      }
+      suite = ""
+    }
+    END { if (out != "") print out }
+  ' "$log")
+  if [[ -n $summary ]]; then
+    echo "test counts: $summary"
+  fi
+)
+timed "tests" run_tests_with_summary
 # The execution record's ended panels against their saved FigCraft design (#366). With
 # `tabletop` the test build above already built `cuba-tools`. CI has no FigCraft, so it
 # says the check did not run rather than pass it.

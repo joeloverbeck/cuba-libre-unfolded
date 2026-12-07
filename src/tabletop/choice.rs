@@ -5770,4 +5770,86 @@ mod tests {
         }
         assert!(pending_withdrawal(&terror.observe(), &ui).is_none());
     }
+
+    #[test]
+    fn disabled_commit_labels_distinguish_unpaid_end_construct_from_inspection_only() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS {
+            game.apply(action).unwrap();
+        }
+        for action in [
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+            "profit:commit",
+            "end-construct",
+            "advance-card",
+            "event:shaded",
+            "fangio:shaded:open:las-villas",
+            "fangio:shaded:cash:havana:directorio:underground",
+            "fangio:shaded:commit",
+            "directorio:pass",
+            "advance-card",
+            "rally",
+            "paid-rally:finish",
+        ] {
+            game.apply(action).unwrap();
+        }
+
+        // 1. Syndicate 2nd Eligible inspection-only options use "Inspection only".
+        let handoff = game.observe();
+        for action in [
+            "syndicate:rally",
+            "syndicate:march",
+            "syndicate:terror",
+            "cash-transfer",
+        ] {
+            let mut ui = Interface::default();
+            ui.choice.pinned = Some(action.to_owned());
+            let button = commit(&handoff, &ui);
+            assert!(!button.enabled, "{action} should stay disabled");
+            assert_eq!(button.label, "Inspection only", "{action}");
+        }
+
+        // 2. Unpaid Limited Construct `end-construct` says "Pay for one space first".
+        game.apply("syndicate:limited-operation").unwrap();
+        let unpaid = game.observe();
+        let mut ui = Interface::default();
+        ui.choice.pinned = Some("end-construct".to_owned());
+        let unpaid_button = commit(&unpaid, &ui);
+        assert!(!unpaid_button.enabled);
+        assert_eq!(unpaid_button.label, "Pay for one space first");
+
+        // 3. Once a space is paid, an unsupported `end-construct` falls through to
+        // "Inspection only" rather than claiming no space was paid.
+        game.apply("construct:havana:place").unwrap();
+        let mut paid_blocked = game.observe();
+        paid_blocked
+            .choices
+            .iter_mut()
+            .find(|c| c.action() == "end-construct")
+            .unwrap()
+            .supported = false;
+        let blocked_button = commit(&paid_blocked, &ui);
+        assert!(!blocked_button.enabled);
+        assert_eq!(blocked_button.label, "Inspection only");
+
+        // 4. Pending Construct Launder inspection options use "Inspection only".
+        game.apply("end-construct").unwrap();
+        let launder = game.observe();
+        for action in [
+            "construct:launder:own",
+            "construct:launder:other",
+            "cash-transfer",
+        ] {
+            let mut ui = Interface::default();
+            ui.choice.pinned = Some(action.to_owned());
+            let button = commit(&launder, &ui);
+            assert!(!button.enabled, "{action} should stay disabled");
+            assert_eq!(button.label, "Inspection only", "{action}");
+        }
+    }
 }
