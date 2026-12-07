@@ -236,6 +236,7 @@ struct Moment {
     assault_paid: Vec<AssaultResolution>,
     construct_paid: Vec<ConstructResolution>,
     construct_funding: Option<ConstructFunding>,
+    construct_launder_pending: bool,
     construct_reply: Option<ConstructFundingReply>,
     /// This action's committed Profit (R 4.5.1–4.5.2).
     profit: Option<CommittedProfit>,
@@ -285,6 +286,7 @@ impl Moment {
             assault_paid: seen.assault_paid.clone(),
             construct_paid: seen.construct_paid.clone(),
             construct_funding: seen.construct_funding.clone(),
+            construct_launder_pending: seen.construct_launder_pending,
             construct_reply,
             profit: seen
                 .profit
@@ -347,6 +349,7 @@ impl Moment {
             }
             Faction::Syndicate
                 if self.executing == Some(faction)
+                    || self.construct_launder_pending
                     || matches!(
                         self.eligibility.syndicate_box,
                         Some(
@@ -670,6 +673,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
     let left_terror = before.action == ActionChoice::Terror && after.action == ActionChoice::Open;
     let left_construct = before.executing == Some(Faction::Syndicate)
         && after.executing.is_none()
+        && !after.construct_launder_pending
         && after.actor == Some(Faction::Syndicate);
     let left_rally = before.paid_rally.is_some() && after.paid_rally.is_none();
     if left_terror || left_construct || left_rally {

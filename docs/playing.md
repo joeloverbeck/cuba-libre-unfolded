@@ -272,7 +272,11 @@ With no Cash held on the map,
 **Finish Construct** records Limited Operation and settles *Raúl* once after
 either *Fangio* history so Government and Directorio are Eligible and 26July and
 Syndicate are Ineligible for card 23. When Cash is held on the map after payment
-on *Raúl*, **Finish Construct** is refused without settling. In every outcome
+on *Raúl*, **Finish Construct** closes Construct's payment step and opens the
+pending R 2.3.6 Launder decision so Syndicate can inspect applicable own- or
+other-faction Cash Launder options (and **Transfer Cash** for inspection) and
+explicitly choose **Finish without laundering**, leaving every Cash marker with
+its current holder before adjusting Eligibility for card 23. In every outcome
 *Raúl* stays current and *Radio Rebelde* remains in preview. Restarting resumes
 the saved Rally, handoff, pending funding, paid Construct or settled position.
 

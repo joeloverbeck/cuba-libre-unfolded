@@ -407,6 +407,41 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     }
     visit_cash_transfer(&mut observe);
     visit_rally_cash_exchange(&mut observe);
+    visit_raul_construct_launder(&mut observe);
+}
+
+/// Played card 22 Cash-bearing Limited Construct pending Launder (#481): visits
+/// `construct:decline-launder`, `construct:launder:own`, `construct:launder:other`,
+/// and `observation.construct_launder_pending`.
+fn visit_raul_construct_launder(observe: &mut impl FnMut(&Game)) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = super::persistence::havana_tie(&dir.path().join("raul-launder.json"));
+    for action in [
+        "event:shaded",
+        super::persistence::SPLIT,
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:syndicate:underground",
+        "profit:commit",
+        "end-construct",
+        "advance-card",
+        "event:shaded",
+        "fangio:shaded:open:las-villas",
+        "fangio:shaded:cash:havana:directorio:underground",
+        "fangio:shaded:commit",
+        "directorio:pass",
+        "advance-card",
+        "rally",
+        "paid-rally:finish",
+        "syndicate:limited-operation",
+        "construct:havana:place",
+        "end-construct",
+        "construct:decline-launder",
+    ] {
+        super::persistence::act(&mut session, action);
+        observe(session.game());
+    }
 }
 
 /// Played Base exchange with a Directorio Cash holder (#435): visits the

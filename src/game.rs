@@ -34,6 +34,11 @@ pub use construct::{
     ProfitSide, ProfitView, Selection,
 };
 pub use construct::{CashDestination, ReturnedCash};
+#[cfg(feature = "tabletop")]
+pub(crate) use construct::{
+    DECLINE_LAUNDER as CONSTRUCT_DECLINE_LAUNDER, LAUNDER_OTHER as CONSTRUCT_LAUNDER_OTHER,
+    LAUNDER_OWN as CONSTRUCT_LAUNDER_OWN,
+};
 pub(crate) use construct::{VOLUNTARY_CASH_TRANSFER, returned_cash};
 pub use fangio::{Fangio, FangioCity, FangioShift, FangioView};
 pub use fangio_shaded::{FangioShaded, FangioShadedRow, FangioShadedView, ShadedEffect};
@@ -1093,6 +1098,9 @@ pub struct Observation {
     pub construct_box: Option<SequenceBox>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub construct_funding: Option<ConstructFunding>,
+    /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub construct_launder_pending: bool,
     pub special_activity: Option<String>,
     pub owed_terror: Option<String>,
     pub transfer: Option<Transfer>,
@@ -1969,6 +1977,9 @@ impl Game {
                     "26July Passed: Syndicate is 1st Eligible on Raúl"
                 }
                 _ if self.card_22_complete() => "Card 22 ended: Eligibility adjusted",
+                _ if current_card == 22 && self.construct_launder_pending() => {
+                    "Syndicate decides whether to Launder Cash after Construct"
+                }
                 _ if current_card == 22 && self.construct_is_open() => {
                     "Syndicate executes Limited Construct"
                 }
@@ -2065,6 +2076,7 @@ impl Game {
             },
             construct_box: self.construct_is_open().then(|| self.construct_box()),
             construct_funding: self.construct_funding(),
+            construct_launder_pending: self.construct_launder_pending(),
             special_activity: if self.profit_committed() {
                 Some("Profit".into())
             } else {
@@ -2648,7 +2660,10 @@ impl Game {
         } else if matches!(action, "government:pass" | "end-assault") {
             preview.records = after.eligibility().government_box;
             preview.next = after.next();
-        } else if matches!(action, "syndicate:pass" | construct::FINISH) {
+        } else if matches!(
+            action,
+            "syndicate:pass" | construct::FINISH | construct::DECLINE_LAUNDER
+        ) {
             let eligibility = after.eligibility();
             preview.records = eligibility.syndicate_box;
             preview.next_card = eligibility.next_card;
@@ -2760,6 +2775,9 @@ impl Game {
             "syndicate:pass" => vec![
                 "Syndicate stays Eligible. Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.3, 2.3.7).".into(),
             ],
+            construct::FINISH if after.construct_launder_pending() => vec![
+                "Closes Construct's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision before Eligibility adjusts.".into(),
+            ],
             construct::FINISH => {
                 let mut notes = vec![];
                 if self.construct_paid().is_empty() {
@@ -2768,6 +2786,7 @@ impl Game {
                 notes.push(ends);
                 notes
             }
+            construct::DECLINE_LAUNDER => vec![self.construct_decline_note()],
             _ if action == construct::PROFIT_COMMIT => self.profit_notes(after),
             _ if Self::is_construct_action(action) => {
                 self.construct_payment_notes(action).unwrap_or_default()
@@ -3014,7 +3033,7 @@ impl Game {
     pub(crate) fn executing(&self) -> Option<Faction> {
         if self.current_card == 22 {
             if self.construct_is_open() {
-                return Some(Faction::Syndicate);
+                return (!self.construct_launder_pending()).then_some(Faction::Syndicate);
             }
             return self
                 .paid_rally
