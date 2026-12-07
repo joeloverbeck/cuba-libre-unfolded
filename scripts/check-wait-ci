@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Drive the real watcher with fixture GitHub replies and simulated time.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+WAIT_CI_FIXTURE_HEAD=$(git rev-parse HEAD)
+export WAIT_CI_FIXTURE_HEAD
+export WAIT_CI_FIXTURE_POLLS=$scratch/polls
+export WAIT_CI_FIXTURE_OUTPUT=$scratch/output
+export WAIT_CI_FIXTURE_FIRST_OUTPUT=$scratch/first-output
+cat > "$scratch/clock" <<'CLOCK'
+# Unsetting SECONDS turns it into an ordinary variable for the simulated clock.
+unset BASH_ENV SECONDS
+SECONDS=0
+export WAIT_CI_FIXTURE_ELAPSED=0
+sleep() {
+  if [[ -s $WAIT_CI_FIXTURE_OUTPUT && ! -s $WAIT_CI_FIXTURE_FIRST_OUTPUT ]]; then
+    printf '%s\n' "$SECONDS" > "$WAIT_CI_FIXTURE_FIRST_OUTPUT"
+  fi
+  SECONDS=$((SECONDS + $1))
+  export WAIT_CI_FIXTURE_ELAPSED=$SECONDS
+}
+CLOCK
+
+cat > "$scratch/gh" <<'GITHUB'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$1 $2" in
+  'pr view') printf '%s\n' "$WAIT_CI_FIXTURE_HEAD" ;;
+  'api '"repos/{owner}/{repo}/commits/$WAIT_CI_FIXTURE_HEAD/check-runs?check_name=Rust%20checks")
+    printf '%s\n' "$WAIT_CI_FIXTURE_ELAPSED" >> "$WAIT_CI_FIXTURE_POLLS"
+    case "$WAIT_CI_FIXTURE_CASE" in
+      late)
+        if ((WAIT_CI_FIXTURE_ELAPSED >= 1100)); then
+          printf 'completed\tsuccess\thttps://example.invalid/check\t20\n'
+        elif ((WAIT_CI_FIXTURE_ELAPSED >= 1080)); then
+          printf 'in_progress\tnone\thttps://example.invalid/check\t0\n'
+        fi
+        ;;
+      failed) printf 'completed\tfailure\thttps://example.invalid/check\t17\n' ;;
+      pending) printf 'in_progress\tnone\thttps://example.invalid/check\t0\n' ;;
+      missing) ;;
+      *) exit 2 ;;
+    esac
+    ;;
+  *) printf 'unexpected GitHub arguments: %s\n' "$*" >&2; exit 2 ;;
+esac
+GITHUB
+chmod +x "$scratch/gh"
+
+expect_watcher() {
+  local scenario=$1 expected_status=$2 last_poll=$3 notice_at=$4 result=$5
+  local status=0 notices=0 output
+  if [[ -n $notice_at ]]; then notices=1; fi
+  : > "$WAIT_CI_FIXTURE_POLLS"
+  : > "$WAIT_CI_FIXTURE_FIRST_OUTPUT"
+  BASH_ENV="$scratch/clock" PATH="$scratch:$PATH" WAIT_CI_FIXTURE_CASE="$scenario" \
+    scripts/wait-ci 491 > "$WAIT_CI_FIXTURE_OUTPUT" 2>&1 || status=$?
+  output=$(<"$WAIT_CI_FIXTURE_OUTPUT")
+  if [[ $status != "$expected_status" || $output != *"$result"* ||
+    $(tail -n 1 "$WAIT_CI_FIXTURE_POLLS") != "$last_poll" ||
+    $(<"$WAIT_CI_FIXTURE_FIRST_OUTPUT") != "$notice_at" ||
+    $(grep -cF 'still waiting for Rust checks' <<< "$output") != "$notices" ]]; then
+    printf 'wait-ci fixture (%s): expected exit %s, final poll %ss, notice time %s and %s\n' \
+      "$scenario" "$expected_status" "$last_poll" "${notice_at:-none}" "$result" >&2
+    printf 'actual exit %s, final poll %ss, notice time %s\n%s\n' \
+      "$status" "$(tail -n 1 "$WAIT_CI_FIXTURE_POLLS")" \
+      "$(<"$WAIT_CI_FIXTURE_FIRST_OUTPUT")" "$output" >&2
+    return 1
+  fi
+}
+
+expect_watcher late 0 1100 300 'success after 20 s'
+expect_watcher failed 1 0 '' 'failure after 17 s'
+expect_watcher missing 1 2990 300 "no Rust checks appeared for $WAIT_CI_FIXTURE_HEAD within 50 minutes"
+expect_watcher pending 1 2990 '' "Rust checks on $WAIT_CI_FIXTURE_HEAD did not finish in 50 minutes"
+echo 'CI watcher: late registration, completed failure and both deadline outcomes'
