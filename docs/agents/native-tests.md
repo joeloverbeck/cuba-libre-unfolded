@@ -50,7 +50,7 @@ A complete warm two-worker run above 20 minutes on the owner's RTX 2080 Ti trigg
 
 ## Before Vulkan
 
-Run affected integration selectors when changing a report article, choice family, seat brief, or faction-view field. Use `scripts/heavy cargo test --locked --test integration <selector>` with one selector per command. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
+Run affected integration selectors when changing a report article, choice family, seat brief, or faction-view field. Use `scripts/heavy cargo test --locked --test integration -- <selector>...` to run the affected selectors in one scope. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
 
 | Change | Selectors |
 |---|---|
