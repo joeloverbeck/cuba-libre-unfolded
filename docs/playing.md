@@ -254,9 +254,31 @@ zero recruits still costs 1 Resource. After a payment, if any faction holds Cash
 **Finish Rally** opens Launder for inspection. **Finish without laundering**
 leaves the Cash with its current holders. With zero payments or no Cash held,
 **Finish Rally** goes directly to the handoff. Each finish records Operation Only.
-Syndicate then becomes 2nd Eligible and can inspect Pass or a Limited Operation
-in one space. *Raúl* remains open, with the card's Eligibility adjustment
-pending. Restarting can also resume Rally before you finish it.
+Syndicate then becomes 2nd Eligible and can **Pass** (+1 Resource up to 49,
+keeping Eligibility), choose **Limited Operation · Construct**, or inspect its
+other Limited Operations in one space. If Directorio Passed on *Fangio*,
+Syndicate's Pass skips Ineligible Government and hands Directorio the open 2nd
+Eligible decision (Pass and Limited Operation for inspection, Eligibility
+adjustment pending). If Directorio rallied on *Fangio*, Syndicate's Pass settles
+*Raúl* once so only 26July is Ineligible for the next card. With **Limited
+Operation · Construct**, Syndicate chooses one Government- or
+Syndicate-controlled City or Province on the map (by pointer or keyboard) to
+open a closed Casino or place a closed one for 5 Resources; funding, **Back to
+the action choice**, outgoing transfers and **Manage own pieces** follow the
+same Limited Construct policies as card 18 ([leaving Limited
+Construct](local-rule-policies.md#leaving-limited-construct-on-card-18) ·
+[partial funding](local-rule-policies.md#partial-funding-for-limited-construct)).
+With no Cash held on the map,
+**Finish Construct** records Limited Operation and settles *Raúl* once after
+either *Fangio* history so Government and Directorio are Eligible and 26July and
+Syndicate are Ineligible for card 23. When Cash is held on the map after payment
+on *Raúl*, **Finish Construct** closes Construct's payment step and opens the
+pending R 2.3.6 Launder decision so Syndicate can inspect applicable own- or
+other-faction Cash Launder options (and **Transfer Cash** for inspection) and
+explicitly choose **Finish without laundering**, leaving every Cash marker with
+its current holder before adjusting Eligibility for card 23. In every outcome
+*Raúl* stays current and *Radio Rebelde* remains in preview. Restarting resumes
+the saved Rally, handoff, pending funding, paid Construct or settled position.
 
 ## Handing a faction to an agent
 

@@ -441,7 +441,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
             (
                 "Construct",
                 "R 3.3.5",
-                "on card 18, and on card 20 (with or without Profit)",
+                "on card 18, on card 20 (with or without Profit), and on card 22",
             ),
         ],
         [
@@ -741,7 +741,15 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
     assert_eq!(shaded.observe().owner, M26);
     route.push(("card 22 Raúl Cash-bearing 26July opening", shaded.clone()));
     explore::choose(&mut shaded, "rally");
-    route.push(("card 22 Raúl Cash-bearing open paid Rally", shaded));
+    route.push(("card 22 Raúl Cash-bearing open paid Rally", shaded.clone()));
+    explore::choose(&mut shaded, "paid-rally:finish");
+    assert_eq!(shaded.observe().owner, Syndicate);
+    route.push((
+        "card 22 Raúl Syndicate 2nd Eligible handoff",
+        shaded.clone(),
+    ));
+    explore::choose(&mut shaded, "syndicate:limited-operation");
+    route.push(("card 22 Raúl open Limited Construct", shaded));
 
     route
 }
@@ -894,6 +902,7 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
         (Syndicate, 20),
         (Directorio, 21),
         (M26, 22),
+        (Syndicate, 22),
     ]
     .map(|(faction, card)| (faction.index(), card))
     .into();
@@ -1031,7 +1040,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     let construct = brief_action(&syn_brief, "operations", "Construct");
     assert_eq!(
         construct["played"],
-        "on card 18, and on card 20 (with or without Profit)"
+        "on card 18, on card 20 (with or without Profit), and on card 22"
     );
     assert!(
         construct["purpose"]

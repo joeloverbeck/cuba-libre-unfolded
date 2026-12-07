@@ -33,6 +33,9 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
     let game = Game::opening();
     let mut card_18_syndicate = game.syndicate_choices();
     card_18_syndicate.push(game.limited_construct_choice());
+    let mut card_22 = Game::opening();
+    card_22.current_card = 22;
+    card_22.opening_eligibility = Some([false, true, true, true]);
     vec![
         (Faction::M26, 17, game.opening_choices()),
         (Faction::Directorio, 17, game.directorio_choices()),
@@ -45,7 +48,8 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
         (Faction::Government, 20, game.twelve_government_choices()),
         (Faction::Government, 21, game.fangio_choices()),
         (Faction::Directorio, 21, game.fangio_directorio_choices()),
-        (Faction::M26, 22, game.raul_choices()),
+        (Faction::M26, 22, card_22.raul_choices()),
+        (Faction::Syndicate, 22, card_22.syndicate_options(false)),
     ]
 });
 
@@ -165,6 +169,10 @@ mod tests {
                     PlayedOn {
                         card: 20,
                         optional_activity: Some("Profit"),
+                    },
+                    PlayedOn {
+                        card: 22,
+                        optional_activity: None,
                     },
                 ],
                 free_rally: None,

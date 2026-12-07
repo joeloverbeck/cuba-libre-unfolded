@@ -491,7 +491,7 @@ fn fangio_shaded_open(view: &Observation) -> bool {
 const PROFIT_FOOTER: &str = "Chosen here; commit Profit in the panel.";
 const FANGIO_SHADED_FOOTER: &str = "Chosen here; commit Fangio in the panel.";
 
-/// Whether Syndicate executes Construct, on card 18 or card 20: the one Operation this
+/// Whether Syndicate executes Construct, on card 18, 20 or 22: the one Operation this
 /// build plays for it.
 fn construct(view: &Observation) -> bool {
     view.executing == Some(Faction::Syndicate)
@@ -578,8 +578,20 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
         };
         lines.extend(steady.map(note));
     }
+    let limited_construct =
+        choice.action().starts_with("construct:") && view.eligibility.construct_limited();
+    let mut construct_capped = false;
     for u in &preview.unavailable {
+        if limited_construct && u.choice.starts_with("construct:") {
+            construct_capped = true;
+            continue;
+        }
         lines.push(note(format!("Then unavailable: {}.", u.label)));
+    }
+    if construct_capped {
+        lines.push(note(
+            "Limited Operation: no further space can be paid (R 2.3.5).",
+        ));
     }
     let terror = choice.action().starts_with("terror:");
     for words in &preview.notes {
@@ -612,7 +624,11 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         return None;
     }
     let place = view.spaces.iter().find(|s| s.id == space)?;
-    if view.paid_rally.is_some() {
+    if view
+        .paid_rally
+        .as_ref()
+        .is_some_and(|rally| rally.payment_open())
+    {
         return paid_rally::content(view, place, &here, selected);
     }
     if twelve_open(view) {

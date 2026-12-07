@@ -26,6 +26,9 @@ pub const CONSTRUCT_COST: u8 = 5;
 pub(super) const CONSTRUCT_PLAIN: &str = "syndicate:construct";
 pub(super) const LIMITED: &str = "syndicate:limited-operation";
 pub(super) const FINISH: &str = "end-construct";
+pub(crate) const DECLINE_LAUNDER: &str = "construct:decline-launder";
+pub(crate) const LAUNDER_OWN: &str = "construct:launder:own";
+pub(crate) const LAUNDER_OTHER: &str = "construct:launder:other";
 pub(super) const EMPTY_FINISH_POLICY: &str =
     "Finishing with zero paid spaces earns no Pass income (local policy, #215).";
 const BACK: &str = "back-to-choice";
@@ -33,12 +36,23 @@ const SYNDICATE: Faction = Faction::Syndicate;
 const CASINO_LIMIT: u8 = 2;
 
 /// Construct is a Limited Operation when it follows the 1st Eligible's Operation Only
-/// (R 2.3.4–5): in this build, card 18 after Government's Assault.
+/// (R 2.3.4–5): in this build, card 18 after Government's Assault and card 22 after
+/// 26July's Rally.
 pub(crate) fn construct_name(limited: bool) -> &'static str {
     if limited {
         "Limited Construct"
     } else {
         "Construct"
+    }
+}
+
+/// Citation for the inherited card 18 Back and partial-funding local policies,
+/// extended to Raúl (card 22) in spec #477.
+pub(super) fn limited_policy_for_card(current_card: u8) -> &'static str {
+    if current_card == 22 {
+        "local policy, #215, #477"
+    } else {
+        "local policy, #215"
     }
 }
 
@@ -49,6 +63,7 @@ pub(super) struct Construct {
     pub(super) side_effect_committed: bool,
     authorizations: Vec<ConstructAuthorization>,
     special: Special,
+    launder_pending: bool,
 }
 
 /// The Special Activity this Construct may take: none, or Profit in its lifecycle when
@@ -379,6 +394,12 @@ impl Game {
         })
     }
 
+    /// Citation for the inherited card 18 Back and partial-funding local policies,
+    /// extended to Raúl (card 22) in spec #477.
+    pub(super) fn limited_policy(&self) -> &'static str {
+        limited_policy_for_card(self.current_card)
+    }
+
     pub(super) fn construct_authorization_refusal(&self, amount: u8) -> Option<String> {
         if !self.construct_payment_owed() || amount == 0 {
             return None;
@@ -386,15 +407,18 @@ impl Game {
         if self.construct_funding_shortfall().is_some() {
             return None;
         }
+        let policy = self.limited_policy();
         let needed = CONSTRUCT_COST.saturating_sub(self.construct_balance());
         if amount < needed {
             return Some(format!(
-                "Syndicate needs {} more for its required Limited Construct payment. Authorize at least {needed} to fund it, or decline (local policy, #215).",
+                "Syndicate needs {} more for its required Limited Construct payment. Authorize at least {needed} to fund it, or decline ({policy}).",
                 resources(needed)
             ));
         }
         (!self.can_afford_construct_payment(self.construct_balance() + amount)).then(|| {
-            "Syndicate needs a legal space for its required Limited Construct payment (local policy, #215).".into()
+            format!(
+                "Syndicate needs a legal space for its required Limited Construct payment ({policy})."
+            )
         })
     }
 
@@ -408,9 +432,10 @@ impl Game {
         let reply = funding
             .project(self.resources, terms, asked, amount)
             .reply?;
+        let policy = self.limited_policy();
         Some(match reply {
             ConstructFundingReply::Held { shortfall, .. } => format!(
-                "Hold {} conditionally. {} still needed before any of these Resources move (local policy, #215).",
+                "Hold {} conditionally. {} still needed before any of these Resources move ({policy}).",
                 resources(amount),
                 resources(shortfall)
             ),
@@ -419,7 +444,7 @@ impl Game {
                 resources(amount)
             ),
             ConstructFundingReply::Settled(settlement) => format!(
-                "Move {} now, including all conditional authorizations. Syndicate chooses where to pay (local policy, #215).",
+                "Move {} now, including all conditional authorizations. Syndicate chooses where to pay ({policy}).",
                 resources(settlement.total())
             ),
         })
@@ -455,10 +480,12 @@ impl Game {
     }
 
     pub(super) fn limited_construct_choice(&self) -> Choice {
-        self.offer(
-            LIMITED, "Limited Operation · Construct", true,
-            "Choose one Government- or Syndicate-controlled City or Province and pay 5 Resources to open or place a Casino. No Special Activity (R 2.3.4–5, 3.3.5).",
-        )
+        let explanation = if self.current_card == 22 {
+            "Choose one Government- or Syndicate-controlled City or Province and pay 5 Resources to open or place a Casino. No Special Activity (R 2.3.4–5, 3.3.5). Finishing ends card 22 and makes Syndicate Ineligible for card 23, Radio Rebelde (R 2.3.7)."
+        } else {
+            "Choose one Government- or Syndicate-controlled City or Province and pay 5 Resources to open or place a Casino. No Special Activity (R 2.3.4–5, 3.3.5)."
+        };
+        self.offer(LIMITED, "Limited Operation · Construct", true, explanation)
     }
 
     pub(super) fn plain_construct_choice(&self) -> Choice {
@@ -477,17 +504,101 @@ impl Game {
         )
     }
 
-    /// Card 18's 1st Eligible Construct, after Government's Pass, is Operation Only.
+    /// Card 18's 1st Eligible Construct, after Government's Pass, is Operation Only;
+    /// after Government's Assault it is a Limited Operation (R 2.3.4–5).
     /// Card 20's 2nd Eligible Construct after 26July's Event takes the Operation +
     /// Special Activity box, with or without Profit (local policy; R 2.3.4 names none).
+    /// Card 22's 2nd Eligible Construct after 26July's Rally is a Limited Operation (R 2.3.4–5).
     pub(super) fn construct_box(&self) -> SequenceBox {
         if self.current_card == 20 {
             SequenceBox::OperationWithSpecialActivity
-        } else if self.government_pass_from.is_some() {
+        } else if self.current_card == 18 && self.government_pass_from.is_some() {
             SequenceBox::OperationOnly
         } else {
             SequenceBox::LimitedOperation
         }
+    }
+
+    /// Whether R 2.3.6 offers a Launder opportunity at Finish Construct: on Raúl (card 22),
+    /// Syndicate paid Resources for Limited Construct (no Special Activity) and at least
+    /// one faction holds Cash on the map.
+    pub(super) fn construct_launder_opportunity(&self) -> bool {
+        self.current_card == 22
+            && !self.construct_paid().is_empty()
+            && self.cash_available() < CASH_MARKERS
+    }
+
+    /// Whether R 2.3.6 Launder is currently pending after closing Construct's payment step.
+    pub(super) fn construct_launder_pending(&self) -> bool {
+        self.construct_is_open() && self.construct.as_ref().is_some_and(|op| op.launder_pending)
+    }
+
+    /// Pieces holding Cash on the map, in map and holder order, naming the first holder
+    /// of a `(faction, kind, state)` in a space plainly and any later one by its ordinal
+    /// (GLOSSARY.md, "Cash holder"), e.g.
+    /// `"Government Troop in Havana (1 Cash) and 2nd Government Troop in Havana (1 Cash)"`.
+    fn cash_holders_summary(&self) -> String {
+        let mut holders = Vec::new();
+        for space in &self.spaces {
+            for (idx, held) in space.cash.iter().enumerate() {
+                let rank = space.cash[..=idx]
+                    .iter()
+                    .filter(|other| other.piece() == held.piece())
+                    .count() as u8;
+                let nth = if rank > 1 {
+                    format!("{} ", pile_facts::ordinal(rank))
+                } else {
+                    String::new()
+                };
+                let faction = held.faction.name();
+                let piece = match held.kind {
+                    Kind::Troops => format!("{faction} Troop"),
+                    Kind::Police => format!("{faction} Police cube"),
+                    Kind::Guerrilla => match held.state {
+                        State::Underground => format!("Underground {faction} Guerrilla"),
+                        State::Active => format!("Active {faction} Guerrilla"),
+                        _ => format!("{faction} Guerrilla"),
+                    },
+                    _ => format!("{faction} piece"),
+                };
+                holders.push(format!(
+                    "{nth}{piece} in {} ({})",
+                    space.name,
+                    cash_words(held.cash)
+                ));
+            }
+        }
+        results::either_and(&holders)
+    }
+
+    /// Rule note for **Finish without laundering** after a paid Limited Construct on Raúl.
+    pub(super) fn construct_decline_note(&self) -> String {
+        let holders = self.cash_holders_summary();
+        format!(
+            "Cash stays with its current holders: {holders} (R 4.5.2). Card {} ends after Eligibility is adjusted; {} remains in preview (R 2.3.7).",
+            self.current_card,
+            titles::title(self.draw_deck[0])
+        )
+    }
+
+    /// Choices offered while R 2.3.6 Launder is pending after closing Construct's
+    /// payment step on Raúl: **Finish without laundering** plus applicable own-faction
+    /// and/or other-faction Cash Launder inspection options.
+    fn construct_launder_choices(&self) -> Vec<Choice> {
+        let holders = self.cash_holders_summary();
+        let decline = format!(
+            "Finish Limited Construct without laundering Cash. Cash stays with its current holders: {holders} (R 4.5.2). Card {} ends and Eligibility adjusts for card {} (R 2.3.7).",
+            self.current_card, self.draw_deck[0]
+        );
+        let mut choices =
+            vec![self.offer(DECLINE_LAUNDER, "Finish without laundering", true, decline)];
+        choices.extend(self.launder_inspection_choices(
+            SYNDICATE,
+            "Limited Construct",
+            LAUNDER_OWN,
+            LAUNDER_OTHER,
+        ));
+        choices
     }
 
     fn construct_space_requirement(&self, space: &Space) -> Result<(), ConstructSpaceRefusal> {
@@ -530,24 +641,51 @@ impl Game {
         Ok(())
     }
 
-    pub(super) fn construct_refusal(&self, action: &str) -> Option<&'static str> {
+    pub(super) fn construct_refusal(&self, action: &str) -> Option<String> {
         if !self.construct_is_open() {
+            return None;
+        }
+        if self.construct_launder_pending() {
+            if action == BACK {
+                return Some(
+                    "A Construct effect has committed. Finish without laundering to record the Operation."
+                        .into(),
+                );
+            }
+            if payment(action).is_some() {
+                return Some(
+                    "Limited Construct pays in just one space, and payments are closed while Launder is pending (R 2.3.5–6)."
+                        .into(),
+                );
+            }
+            if action == FINISH {
+                return Some(
+                    "Construct payments are already closed. Inspect Launder or choose Finish without laundering (R 2.3.6)."
+                        .into(),
+                );
+            }
             return None;
         }
         if action == BACK && self.construct_committed() {
             return Some(if self.construct_payment_owed() {
-                "A Construct effect has committed. Finish Construct after paying in one space (local policy, #215)."
+                format!(
+                    "A Construct effect has committed. Finish Construct after paying in one space ({}).",
+                    self.limited_policy()
+                )
             } else {
-                "A Construct effect has committed. Finish Construct to record the Operation."
+                "A Construct effect has committed. Finish Construct to record the Operation.".into()
             });
         }
         let (space, plan) = payment(action)?;
         if self.removal.is_some() {
-            return Some("Choose Done to leave piece management before paying for Construct.");
+            return Some(
+                "Choose Done to leave piece management before paying for Construct.".into(),
+            );
         }
         let spot = self.spaces.iter().find(|s| s.id == space)?;
         self.construct_payment_requirement(spot, plan, self.construct_balance())
             .err()
+            .map(str::to_owned)
     }
 
     pub(super) fn construct_reason(&self, space: &Space, here: &[&Choice]) -> String {
@@ -573,6 +711,11 @@ impl Game {
     }
 
     pub(super) fn construct_choices(&self) -> Vec<Choice> {
+        if self.construct_launder_pending() {
+            let mut choices = self.construct_launder_choices();
+            choices.extend(self.voluntary_cash_transfer_choice());
+            return choices;
+        }
         if self.removal.is_some() {
             return self.construct_management_choices();
         }
@@ -631,6 +774,7 @@ impl Game {
         let limited = self.construct_box() == SequenceBox::LimitedOperation;
         let next = self.current_card + 1;
         let record = self.construct_box().record_words();
+        let launder_opportunity = self.construct_launder_opportunity();
         let explanation = match (limited, paid.last()) {
             (false, None) if self.profit_committed() => format!(
                 "Profit needs Construct in at least one space: pay for a space on the map first (R 4.1). {OWED_POLICY}"
@@ -650,6 +794,13 @@ impl Game {
                 let unit = if count == 1 { "space" } else { "spaces" };
                 format!(
                     "Record {record} after paying in {count} {unit}. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7)."
+                )
+            }
+            (true, Some(result)) if launder_opportunity => {
+                let space = self.spaces.iter().find(|s| s.id == result.space).unwrap();
+                format!(
+                    "{}. Close Construct's payment step and inspect R 2.3.6 Launder options before Eligibility adjusts (Cash is held on the map after a paid Construct space).",
+                    result.summary(&space.name)
                 )
             }
             (true, Some(result)) => {
@@ -695,18 +846,22 @@ impl Game {
         } else {
             ""
         };
+        let policy = self.limited_policy();
         let mut choice = self.offer(
             BACK,
             "Back to the action choice",
             true,
-            format!("Leave before committing any effect.{withdrawal}{funding} Syndicate may choose Pass or Limited Construct (local policy, #215)."),
+            format!("Leave before committing any effect.{withdrawal}{funding} Syndicate may choose Pass or Limited Construct ({policy})."),
         );
         choice.owner = SYNDICATE;
         choice
     }
 
     pub(super) fn is_construct_action(action: &str) -> bool {
-        action == FINISH || payment(action).is_some() || action == profit::COMMIT
+        action == FINISH
+            || action == DECLINE_LAUNDER
+            || payment(action).is_some()
+            || action == profit::COMMIT
     }
 
     pub(super) fn construct_payment_notes(&self, action: &str) -> Option<Vec<String>> {
@@ -738,6 +893,21 @@ impl Game {
         next_revision: u64,
     ) -> Result<Option<ConstructFundingReply>, String> {
         match action {
+            DECLINE_LAUNDER => {
+                let construct = self
+                    .construct
+                    .as_mut()
+                    .filter(|op| op.launder_pending)
+                    .ok_or("Construct Launder is not pending.")?;
+                construct.launder_pending = false;
+                self.syndicate_completion = Some(SyndicateCompletion::Construct);
+                self.transfer = None;
+            }
+            _ if self.construct_launder_pending() => {
+                return Err(self.construct_refusal(action).unwrap_or_else(|| {
+                    "Construct payments are closed while Launder is pending (R 2.3.6).".into()
+                }));
+            }
             _ if self.removal.is_some() => self.apply_construct_management(action)?,
             CONSTRUCT_PLAIN | LIMITED | CONSTRUCT_PROFIT => {
                 self.construct = Some(Construct {
@@ -749,6 +919,7 @@ impl Game {
                     } else {
                         Special::None
                     },
+                    launder_pending: false,
                 });
             }
             _ if Self::is_profit_action(action) => self.apply_profit(action)?,
@@ -763,7 +934,14 @@ impl Game {
                         "Profit needs Construct in at least one space (R 4.1). {OWED_POLICY}"
                     ));
                 }
-                self.syndicate_completion = Some(SyndicateCompletion::Construct);
+                if self.construct_launder_opportunity() {
+                    self.construct
+                        .as_mut()
+                        .expect("Construct is open")
+                        .launder_pending = true;
+                } else {
+                    self.syndicate_completion = Some(SyndicateCompletion::Construct);
+                }
                 self.transfer = None;
             }
             _ if self.transfer.is_some() || action == "transfer" => {
@@ -1097,6 +1275,100 @@ mod tests {
                 ResultItem::new("Camagüey City · paid 5 Resources · placed 1 closed Casino"),
                 ResultItem::new("Havana · paid 5 Resources · placed 1 closed Casino"),
             ]
+        );
+    }
+
+    #[test]
+    fn cash_holders_summary_and_decline_note_disambiguate_same_class_holders() {
+        let mut game = Game::opening_with_seed(1);
+        game.current_card = 22;
+        game.draw_deck[0] = 23;
+        let havana = game.spaces.iter().position(|s| s.id == "havana").unwrap();
+        let santiago = game.spaces.iter().position(|s| s.id == "santiago").unwrap();
+
+        // Two distinct Havana Government Troops each holding 1 Cash.
+        game.spaces[havana].cash = vec![
+            CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            },
+            CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            },
+        ];
+        assert_eq!(
+            game.cash_holders_summary(),
+            "Government Troop in Havana (1 Cash) and 2nd Government Troop in Havana (1 Cash)"
+        );
+        assert_eq!(
+            game.construct_decline_note(),
+            "Cash stays with its current holders: Government Troop in Havana (1 Cash) and 2nd Government Troop in Havana (1 Cash) (R 4.5.2). Card 22 ends after Eligibility is adjusted; Radio Rebelde remains in preview (R 2.3.7)."
+        );
+
+        // Mixed stacked Cash on same-class holders, plus different-class holders in Havana
+        // and a same-class holder in another space (ordinals reset per space and class).
+        game.spaces[havana].cash = vec![
+            CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 2,
+            },
+            CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Police,
+                state: State::Ordinary,
+                cash: 1,
+            },
+            CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            },
+        ];
+        game.spaces[santiago].cash = vec![CashHolder {
+            faction: Faction::Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            cash: 1,
+        }];
+        assert_eq!(
+            game.cash_holders_summary(),
+            "Government Troop in Havana (2 Cash), Government Police cube in Havana (1 Cash), 2nd Government Troop in Havana (1 Cash) and Government Troop in Santiago de Cuba (1 Cash)"
+        );
+
+        // Different Guerrilla faces are distinct classes; same-face Guerrillas in one space
+        // disambiguate by ordinal.
+        game.spaces[santiago].cash.clear();
+        game.spaces[havana].cash = vec![
+            CashHolder {
+                faction: Faction::Directorio,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 2,
+            },
+            CashHolder {
+                faction: Faction::Directorio,
+                kind: Kind::Guerrilla,
+                state: State::Active,
+                cash: 1,
+            },
+            CashHolder {
+                faction: Faction::Directorio,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 1,
+            },
+        ];
+        assert_eq!(
+            game.cash_holders_summary(),
+            "Underground Directorio Guerrilla in Havana (2 Cash), Active Directorio Guerrilla in Havana (1 Cash) and 2nd Underground Directorio Guerrilla in Havana (1 Cash)"
         );
     }
 }

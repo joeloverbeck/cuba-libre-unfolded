@@ -201,7 +201,10 @@ impl Game {
                 .unwrap_or_default(),
             // A Pass keeps its faction Eligible (R 2.3.3), for the next card, named as
             // every other Eligibility item names it (OPS-4 resume, item 8).
-            "syndicate:pass" if self.current_card == 20 => {
+            "syndicate:pass"
+                if self.current_card == 20
+                    || (self.current_card == 22 && preview.next_card.is_none()) =>
+            {
                 vec![next_card_item(Faction::Syndicate, true, next)]
             }
             "syndicate:pass"
@@ -228,10 +231,11 @@ impl Game {
             "end-assault" | fangio_shaded::COMMIT => {
                 vec![next_card_item(Faction::Government, false, next)]
             }
+            construct::FINISH if preview.records.is_none() => vec![],
             construct::FINISH if card_end.is_empty() => {
                 item(format!("Syndicate becomes Ineligible for card {next}"))
             }
-            construct::FINISH => card_end,
+            construct::FINISH | construct::DECLINE_LAUNDER => card_end,
             _ => vec![],
         }
     }
@@ -341,12 +345,23 @@ impl Game {
             "syndicate:pass" if self.current_card == 20 => notes.push(format!(
                 "Pass gains 1 Resource, up to {RESOURCE_CAP}. Government becomes 2nd Eligible (R 1.8, 2.3.3)."
             )),
-            "syndicate:pass" => notes.push(format!(
-                "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
-                self.current_card
-            )),
+            "syndicate:pass" if self.current_card == 22 && preview.next_card.is_none() => {
+                notes.extend(self.pass_cap_note(Faction::Syndicate));
+                notes.push(format!(
+                    "Pass gains 1 Resource, up to {RESOURCE_CAP}. Directorio becomes 2nd Eligible (R 1.8, 2.3.3)."
+                ));
+            }
+            "syndicate:pass" => {
+                if self.current_card == 22 {
+                    notes.extend(self.pass_cap_note(Faction::Syndicate));
+                }
+                notes.push(format!(
+                    "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
+                    self.current_card
+                ));
+            }
             "directorio:pass" => {
-                notes.extend(self.directorio_pass_cap_note());
+                notes.extend(self.pass_cap_note(Faction::Directorio));
                 notes.push(format!(
                     "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
                     self.current_card
@@ -374,6 +389,9 @@ impl Game {
                 if self.construct_paid().is_empty() {
                     notes.push(construct::EMPTY_FINISH_POLICY.into());
                 }
+            }
+            construct::DECLINE_LAUNDER => {
+                notes.push(self.construct_decline_note());
             }
             paid_rally::FINISH
                 if self
@@ -598,7 +616,7 @@ impl Game {
 }
 
 /// "A", "A and B", "A, B and C".
-fn either_and(parts: &[String]) -> String {
+pub(super) fn either_and(parts: &[String]) -> String {
     match parts {
         [] => String::new(),
         [one] => one.clone(),

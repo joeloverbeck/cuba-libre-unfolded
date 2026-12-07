@@ -396,12 +396,16 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
     })
 }
 
-/// A Construct step's briefing, on card 18 or card 20: what it does, and for Finish the
+/// A Construct step's briefing, on card 18, 20 or 22: what it does, and for Finish the
 /// Eligibility for the next card.
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
     let mut entries = vec![];
-    if option == "end-construct" && !choice.on_commit().is_empty() {
+    if matches!(
+        option,
+        "end-construct" | crate::game::CONSTRUCT_DECLINE_LAUNDER
+    ) && !choice.on_commit().is_empty()
+    {
         // Finish repeats what Construct has done, as the panel lists it.
         let done: Vec<String> = super::choice::construct_done(view)
             .map(|(_, item)| item)
@@ -426,6 +430,22 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
         title: choice.label.clone(),
         rule: if option == "profit" || option.starts_with("profit:") {
             "R 4.1, 4.5.1"
+        } else if option == crate::game::VOLUNTARY_CASH_TRANSFER {
+            "R 1.5.1, 4.5.2"
+        } else if option == crate::game::CONSTRUCT_DECLINE_LAUNDER {
+            "R 2.3.6, 2.3.7, 4.5.2"
+        } else if matches!(
+            option,
+            crate::game::CONSTRUCT_LAUNDER_OWN | crate::game::CONSTRUCT_LAUNDER_OTHER
+        ) {
+            "R 2.3.6, 3.3.5, 4.5.2"
+        } else if option == "back-to-choice" {
+            "R 2.3.5 · local policy"
+        } else if option == "end-construct"
+            && !view.construct_paid.is_empty()
+            && choice.on_commit().is_empty()
+        {
+            "R 2.3.6, 3.3.5"
         } else if view.eligibility.construct_limited() {
             "R 2.3.5, 3.3.5"
         } else {
@@ -454,7 +474,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
-    if view.executing == Some(Faction::Syndicate) {
+    if view.executing == Some(Faction::Syndicate) || view.construct_launder_pending {
         return construct_content(view, option);
     }
     if view.current_card == 22 {
@@ -472,7 +492,17 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             option: option.into(),
             title: choice.label.clone(),
             rule: match option {
-                "pass" | "syndicate:pass" => "R 1.8, 2.3.3",
+                "syndicate:pass"
+                    if choice
+                        .preview
+                        .as_ref()
+                        .is_some_and(|p| p.next_card.is_some()) =>
+                {
+                    "R 1.8, 2.3.3, 2.3.7"
+                }
+                "pass" | "syndicate:pass" | "directorio:pass" => "R 1.8, 2.3.3",
+                "syndicate:limited-operation" => "R 2.3.4–5, 3.3.5",
+                "directorio:limited-operation" => "R 2.3.4–5",
                 "event:unshaded" | "event:shaded" => "R 2.3.4, 5.2",
                 "rally" => "R 3.1, 3.3.1",
                 "paid-rally:finish"

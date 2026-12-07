@@ -358,9 +358,13 @@ mod tests {
             "paid-rally:camaguey-province:place:2",
             "paid-rally:matanzas:place:1",
             "paid-rally:finish",
+            "advance-card",
+            "rally",
+            "paid-rally:finish",
+            "syndicate:pass",
         ] {
             decide(&mut fangio_rally, action);
-            out.push((action.to_owned(), fangio_rally.clone()));
+            out.push((format!("raul-settle:{action}"), fangio_rally.clone()));
         }
         for action in [
             "event:unshaded",
@@ -372,10 +376,54 @@ mod tests {
             "done-removal",
             "fangio:shift:havana",
             "directorio:pass",
+            "advance-card",
+            "rally",
+            "paid-rally:finish",
         ] {
             decide(&mut fangio_unshaded, action);
-            out.push((action.to_owned(), fangio_unshaded.clone()));
+            out.push((format!("raul-handoff:{action}"), fangio_unshaded.clone()));
         }
+        let mut raul_open = fangio_unshaded.clone();
+        for action in [
+            "syndicate:limited-operation",
+            "construct:santiago:open",
+            "end-construct",
+        ] {
+            decide(&mut raul_open, action);
+            out.push((format!("raul-construct-open:{action}"), raul_open.clone()));
+        }
+        let mut raul_place = fangio_unshaded.clone();
+        for action in [
+            "syndicate:limited-operation",
+            "construct:las-villas:place",
+            "end-construct",
+        ] {
+            decide(&mut raul_place, action);
+            out.push((format!("raul-construct-place:{action}"), raul_place.clone()));
+        }
+        let mut raul_manage = fangio_unshaded.clone();
+        for action in [
+            "syndicate:limited-operation",
+            "remove",
+            "close-casino:havana:open-casino:1",
+            "done-removal",
+            "construct:las-villas:place",
+            "remove",
+            "remove:las-villas:closed-casino:1",
+            "done-removal",
+            "end-construct",
+        ] {
+            decide(&mut raul_manage, action);
+            out.push((
+                format!("raul-construct-manage:{action}"),
+                raul_manage.clone(),
+            ));
+        }
+        decide(&mut fangio_unshaded, "syndicate:pass");
+        out.push((
+            "raul-handoff:syndicate:pass".to_owned(),
+            fangio_unshaded.clone(),
+        ));
         let mut fangio_holder = crate::game::the_twelve::fixture::holder_route(
             "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
         );
@@ -400,6 +448,24 @@ mod tests {
         ] {
             decide(&mut fangio_holder, action);
             out.push((format!("fangio-holder:{action}"), fangio_holder.clone()));
+        }
+        // Cash-bearing Limited Construct on Raúl: open pending Launder via end-construct
+        // and settle via construct:decline-launder (checking ON COMMIT & PanelExtents).
+        let mut raul_cash_construct = fangio_holder;
+        for action in [
+            "advance-card",
+            "rally",
+            "paid-rally:finish",
+            "syndicate:limited-operation",
+            "construct:havana:place",
+            "end-construct",
+            "construct:decline-launder",
+        ] {
+            decide(&mut raul_cash_construct, action);
+            out.push((
+                format!("raul-cash-construct:{action}"),
+                raul_cash_construct.clone(),
+            ));
         }
         // 26July gives Government 4 of the Kidnap's 5 back, so Government can pay.
         let mut assault = crate::terror_chosen(Game::opening_with_seed(2));

@@ -1951,7 +1951,18 @@ mod reader {
                     .position(|(_, a)| a.starts_with("the-twelve:remove"))
             })
             .flatten();
-        let syndicate_handoff = twelve_resolved.or_else(|| {
+        // Card 22: Syndicate is 2nd Eligible once 26July finishes Rally (Operation Only).
+        let raul_syndicate = (card == 22 && before.finished)
+            .then(|| {
+                played.decisions[..from].iter().rposition(|(_, a)| {
+                    matches!(
+                        a.as_str(),
+                        "paid-rally:finish" | "paid-rally:decline-launder"
+                    )
+                })
+            })
+            .flatten();
+        let syndicate_handoff = raul_syndicate.or(twelve_resolved).or_else(|| {
             played.decisions[..from]
                 .iter()
                 .position(|(_, a)| matches!(a.as_str(), "government:pass" | "end-assault"))
@@ -1983,7 +1994,7 @@ mod reader {
             Faction::Government
         } else if fangio_directorio {
             Faction::Directorio
-        } else if twelve_resolved.is_some() {
+        } else if raul_syndicate.is_some() || twelve_resolved.is_some() {
             Faction::Syndicate
         } else if twelve {
             Faction::M26
@@ -2059,7 +2070,10 @@ mod reader {
                 Faction::Government => made("government:assault").then_some("Assault"),
                 Faction::Syndicate if made("syndicate:pass") => Some("Pass"),
                 Faction::Syndicate
-                    if seen.executing == Some(Faction::Syndicate) || made("end-construct") =>
+                    if seen.executing == Some(Faction::Syndicate)
+                        || seen.construct_launder_pending
+                        || made("end-construct")
+                        || made("construct:decline-launder") =>
                 {
                     Some(if card == 20 || made("government:pass") {
                         "Construct"
@@ -2104,9 +2118,12 @@ mod reader {
                 | "end-assault"
                 | "syndicate:pass"
                 | "directorio:pass"
-                | "end-construct"
-                | "paid-rally:finish"
-        ) || (executor == Faction::Directorio && ended(after))
+                | "construct:decline-launder"
+                | "paid-rally:decline-launder"
+        ) || (last == "end-construct" && !after.construct_launder_pending)
+            || (last == "paid-rally:finish"
+                && after.paid_rally.as_ref().is_none_or(|r| !r.launder_pending))
+            || (executor == Faction::Directorio && ended(after))
             || manifesto_complete
             || (twelve && last.starts_with("the-twelve:remove"))
             || (fangio && (last == "fangio:shaded:commit" || last.starts_with("fangio:shift:")));
@@ -2116,12 +2133,14 @@ mod reader {
             "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
             "end-terror" if kidnapped => Some("Operation with Special Activity"),
             "end-terror" | "end-assault" => Some("Operation Only"),
-            "paid-rally:finish" if card == 22 => Some("Operation Only"),
+            "paid-rally:finish" if card == 22 && complete => Some("Operation Only"),
+            "paid-rally:decline-launder" if card == 22 => Some("Operation Only"),
             // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
             // with a Special Activity if desired.
+            "end-construct" if !complete => None,
             "end-construct" if card == 20 => Some("Operation + Special Activity (local policy)"),
             "end-construct" if all().any(|a| a == "government:pass") => Some("Operation Only"),
-            "end-construct" => Some("Limited Operation"),
+            "end-construct" | "construct:decline-launder" => Some("Limited Operation"),
             _ if manifesto_complete => Some("Event"),
             _ if twelve && complete => Some("Event"),
             _ if fangio && complete => Some("Event"),
@@ -2139,15 +2158,16 @@ mod reader {
             _ => return Err(format!("unexpected card {card}")),
         };
         same("card title", &report.card_title, &title)?;
-        let role = if fangio || card == 22 {
+        let role = if fangio || (card == 22 && executor == Faction::M26) {
             "1st Eligible"
-        } else if !manifesto
-            && !twelve
-            && (executor == Faction::Directorio
-                || syndicate_handoff.is_some_and(|index| {
-                    played.decisions[index].1 == "end-assault"
-                        || played.decisions[index].1.starts_with("the-twelve:remove")
-                }))
+        } else if (card == 22 && executor == Faction::Syndicate)
+            || (!manifesto
+                && !twelve
+                && (executor == Faction::Directorio
+                    || syndicate_handoff.is_some_and(|index| {
+                        played.decisions[index].1 == "end-assault"
+                            || played.decisions[index].1.starts_with("the-twelve:remove")
+                    })))
         {
             "2nd Eligible"
         } else {
@@ -3058,19 +3078,20 @@ mod reader {
         if recorded == Some("Event") {
             eligibility.push(format!("{} recorded the Event.", executor.name()));
         } else if let Some(recorded) = recorded
-            && (executor != Faction::Syndicate || before.current_card == 20)
+            && (executor != Faction::Syndicate || matches!(before.current_card, 20 | 22))
         {
-            eligibility.push(
-                if recorded == "Operation + Special Activity (local policy)" {
-                    // Card 20's box is local policy; the glossary names it.
-                    format!(
-                        "{} is in the Operation + Special Activity box (local policy).",
-                        executor.name()
-                    )
-                } else {
-                    format!("{} is in the {recorded} box.", executor.name())
-                },
-            );
+            eligibility.push(if recorded == "Limited Operation" {
+                // R 2.3.4–5: Limited Operation has no box on the Sequence of Play track.
+                format!("{} recorded Limited Operation.", executor.name())
+            } else if recorded == "Operation + Special Activity (local policy)" {
+                // Card 20's box is local policy; the glossary names it.
+                format!(
+                    "{} is in the Operation + Special Activity box (local policy).",
+                    executor.name()
+                )
+            } else {
+                format!("{} is in the {recorded} box.", executor.name())
+            });
         }
         let mut say = |line: &str| eligibility.push(line.to_owned());
         match (complete, executor, recorded) {
@@ -3137,13 +3158,28 @@ mod reader {
                     say("The Event keeps 26July Ineligible through card 18.");
                 }
             }
-            // R 2.3.3: Syndicate's Pass hands the 2nd Eligible role to Government.
+            // R 2.3.3: Syndicate's Pass hands the 2nd Eligible role to Government on card 20,
+            // or Directorio (if Eligible) on card 22; otherwise settles card 22.
             (_, Faction::Syndicate, Some("Pass")) if before.current_card == 20 => {
                 say("Next: Government, 2nd Eligible.");
+            }
+            (_, Faction::Syndicate, Some("Pass")) if before.current_card == 22 => {
+                if after.eligibility.next_card.is_some() {
+                    say(
+                        "Card 23: Government, Directorio and Syndicate Eligible, 26July Ineligible.",
+                    );
+                } else {
+                    say("Next: Directorio, 2nd Eligible.");
+                }
             }
             (_, Faction::Syndicate, _) if before.current_card == 20 => {
                 say(
                     "Card 21: Government and Directorio Eligible, 26July and Syndicate Ineligible.",
+                );
+            }
+            (_, Faction::Syndicate, Some("Limited Operation")) if before.current_card == 22 => {
+                say(
+                    "Card 23: Government and Directorio Eligible, 26July and Syndicate Ineligible.",
                 );
             }
             (_, Faction::Syndicate, Some("Limited Operation")) => {

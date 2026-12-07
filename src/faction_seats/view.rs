@@ -131,6 +131,9 @@ pub struct State {
     pub transfer_terms: Vec<TransferTerms>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub construct_funding: Option<crate::ConstructFunding>,
+    /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub construct_launder_pending: bool,
     /// Indexed by a faction's number.
     pub resources: [u8; 4],
     pub standings: Vec<Standing>,
@@ -203,9 +206,10 @@ impl Stands {
     }
 
     /// Proclamations are open while a faction can play on the card. They also
-    /// remain open at the inspection-only decisions on cards 20 and 22.
-    pub(crate) fn permits_proclamation(self, card: u8) -> bool {
-        self == Self::Open || (matches!(card, 20 | 22) && self == Self::BuildEnds)
+    /// remain open at the inspection-only decisions on open cards 20 and 22.
+    pub(crate) fn permits_proclamation(self, card: u8, card_complete: bool) -> bool {
+        !card_complete
+            && (self == Self::Open || (matches!(card, 20 | 22) && self == Self::BuildEnds))
     }
 
     pub(crate) fn among(choices: &[Choice]) -> Self {
@@ -249,7 +253,9 @@ impl View {
         let proclamations = PublicProclamations {
             note: "Public faction speech (R 1.5.1). Agreements are nonbinding.",
             limit: Proclamation::LIMIT,
-            can_publish: decision.stands.permits_proclamation(seen.current_card)
+            can_publish: decision
+                .stands
+                .permits_proclamation(seen.current_card, seen.card_complete())
                 && !Proclamation::spent(published, seen.current_card, faction),
             published: published.to_vec(),
         };
@@ -285,10 +291,11 @@ impl Decision {
             &seen.transfer,
             Some(Transfer::Authorizing { waited: true, .. })
         );
-        let launder_pending = seen
+        let rally_launder_pending = seen
             .paid_rally
             .as_ref()
             .is_some_and(|rally| rally.launder_pending);
+        let construct_launder_pending = seen.construct_launder_pending;
         let fangio_handoff = seen.current_card == 21
             && seen.paid_rally.is_none()
             && (seen
@@ -299,6 +306,10 @@ impl Decision {
                     .fangio_shaded
                     .as_ref()
                     .is_some_and(|event| event.committed));
+        let raul_second_handoff = seen.current_card == 22
+            && seen.executing.is_none()
+            && !construct_launder_pending
+            && seen.eligibility.m26_box == Some(crate::SequenceBox::OperationOnly);
         let mut note = match stands {
             Stands::BuildEnds if seen.the_twelve.is_some() && seen.owner == faction => {
                 "You are 2nd Eligible after Syndicate's Pass. Inspect the action options. This build stops at your decision."
@@ -307,11 +318,25 @@ impl Decision {
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
                 "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
             ),
-            Stands::BuildEnds
-                if seen.current_card == 22 && seen.eligibility.m26_box == Some(crate::SequenceBox::OperationOnly) =>
-            {
-                "Syndicate is 2nd Eligible after 26July's Rally. Raúl remains open. Syndicate can inspect Pass or a Limited Operation in one space (R 2.3.4–5)."
+            Stands::BuildEnds if seen.card_22_complete() => {
+                "Raúl is settled. Eligibility is adjusted for Radio Rebelde, which remains in preview (R 2.3.7). This build stops here."
                     .to_owned()
+            }
+            Stands::BuildEnds
+                if seen.current_card == 22
+                    && seen.eligibility.syndicate_box == Some(crate::SequenceBox::Pass)
+                    && seen.owner == faction =>
+            {
+                "You are 2nd Eligible on Raúl after 26July's Rally and Syndicate's Pass. Inspect Pass or Limited Operation (R 2.3.3–5). This build stops at your decision."
+                    .to_owned()
+            }
+            Stands::BuildEnds
+                if seen.current_card == 22
+                    && seen.eligibility.syndicate_box == Some(crate::SequenceBox::Pass) =>
+            {
+                format!(
+                    "{decider} is 2nd Eligible on Raúl after 26July's Rally and Syndicate's Pass. Raúl remains open. This build stops at that faction's decision."
+                )
             }
             Stands::BuildEnds if seen.current_card == 22 => {
                 "Syndicate is 1st Eligible after 26July's Pass. Raúl remains open. Syndicate can inspect Pass, either Event text, or an Operation with or without a Special Activity (R 2.3.3–4)."
@@ -346,11 +371,15 @@ impl Decision {
                 "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7): make one of your supported choices."
                     .to_owned()
             }
-            Stands::Open if yours && launder_pending && seen.current_card == 22 => {
+            Stands::Open if yours && construct_launder_pending => {
+                "Construct's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to end the card and adjust Eligibility."
+                    .to_owned()
+            }
+            Stands::Open if yours && rally_launder_pending && seen.current_card == 22 => {
                 "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to give Syndicate the 2nd Eligible decision on Raúl."
                     .to_owned()
             }
-            Stands::Open if yours && launder_pending => {
+            Stands::Open if yours && rally_launder_pending => {
                 "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to end the card and adjust Eligibility."
                     .to_owned()
             }
@@ -358,16 +387,28 @@ impl Decision {
                 "You are 2nd Eligible on card 21 after Government's Event (R 2.3.4): make one of your supported choices."
                     .to_owned()
             }
+            Stands::Open if yours && raul_second_handoff => {
+                "You are 2nd Eligible on Raúl after 26July's Rally (R 2.3.4–5): make one of your supported choices."
+                    .to_owned()
+            }
             Stands::Open if yours => "You decide: make one of your supported choices.".to_owned(),
             Stands::Open if choices.iter().any(|choice| choice.supported) => format!(
                 "{decider} decides. Your choices below stay offered meanwhile, and nothing waits for them."
             ),
-            Stands::Open if launder_pending => format!(
+            Stands::Open if construct_launder_pending => format!(
+                "{decider} closed Construct's payment step and decides whether to Launder Cash (R 2.3.6) or finish without laundering."
+            ),
+            Stands::Open if rally_launder_pending => format!(
                 "{decider} closed Rally's payment step and decides whether to Launder Cash (R 2.3.6) or finish without laundering."
             ),
             Stands::Open if fangio_handoff => format!(
                 "{decider} is 2nd Eligible on card 21 after Government's Event (R 2.3.4) and decides."
             ),
+            Stands::Open if raul_second_handoff => {
+                format!(
+                    "{decider} is 2nd Eligible on Raúl after 26July's Rally (R 2.3.4–5) and decides."
+                )
+            }
             Stands::Open
                 if seen.current_card == 21
                     && seen.fangio.is_none()
@@ -412,7 +453,7 @@ impl Decision {
             ));
         }
         Self {
-            faction: (!seen.card_21_complete()).then_some(seen.owner),
+            faction: (!seen.card_21_complete() && !seen.card_22_complete()).then_some(seen.owner),
             stands,
             yours,
             note,
@@ -446,6 +487,7 @@ impl State {
             transfer: seen.transfer.clone(),
             transfer_terms: seen.transfer_terms.clone(),
             construct_funding: seen.construct_funding.clone(),
+            construct_launder_pending: seen.construct_launder_pending,
             resources: seen.resources,
             standings: seen.standings.clone(),
             spaces: seen.spaces.iter().map(Space::of).collect(),

@@ -34,7 +34,7 @@ use unfolded_record_replacement::{
 /// About 4 MiB, far above a full game; a save at the limit is refused plainly.
 const LIMIT: u64 = 4 * 1024 * 1024;
 /// The save's shape. It changes whenever what a save holds changes shape.
-const FORMAT: &str = "26";
+const FORMAT: &str = "27";
 /// Marks a refusal from exact-replay admission.
 const REPLAY: &str = "cuba-replay:";
 
@@ -493,7 +493,7 @@ impl Session {
                 "Stale proclamation view. Use the current revision and card.".into(),
             ));
         }
-        if !Stands::of(game).permits_proclamation(card) {
+        if !Stands::of(game).permits_proclamation(card, game.observe().card_complete()) {
             return Err(Submit::Refused(
                 "The current card is closed to proclamations.".into(),
             ));

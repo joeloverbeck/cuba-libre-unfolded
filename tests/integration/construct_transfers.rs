@@ -159,7 +159,12 @@ fn construct_uses_the_amount_the_giver_authorizes() {
         assert!(terms.giver == SYNDICATE || terms.recipient == SYNDICATE);
     }
     refuse(&mut game, Faction::Government, "give:1:1");
-    assert!(refuse(&mut game, SYNDICATE, "give:1:1").contains("Pay first"));
+    let card18_pay_first = refuse(&mut game, SYNDICATE, "give:1:1");
+    assert!(
+        card18_pay_first.contains("Pay first")
+            && card18_pay_first.contains("(local policy, #215)."),
+        "{card18_pay_first}"
+    );
     assert!(!game.observe().effected);
     choose(&mut game, "ask:1:2");
     let pending = game.observe();

@@ -2,6 +2,55 @@
 
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
+- `native_raul_limited_construct_pays_reopens_and_settles_at_4k` (#479, #481, #482)
+  exercises Syndicate's 2nd Eligible Limited Construct on Raúl at 3840×2160. On
+  the Cash-free unshaded Fangio / Directorio Pass route with a closed Casino in
+  Government-controlled Las Villas, it pins Limited Operation · Construct to
+  verify its card 23 (Radio Rebelde) Ineligibility briefing, opens Limited
+  Construct, verifies Back to the action choice before payment, reopens and
+  opens Las Villas by keyboard to inspect both legal plans (Open and Place) and
+  the summarized one-space Limited Operation note, commits Open by pointer (5
+  Resources and Casino change together), captures the paid consequence, reopens
+  the same-build save after payment without repaying, checks proclamation
+  composer availability, refuses a second payment and post-payment Back,
+  rejoins (`leave` + `join`) and finishes through the held Syndicate seat to
+  emit the Limited Operation Edition, verifies settled Raúl (`[true, false,
+  true, false]` card 23 Eligibility, `Unexecuted` Event status, `at-table`/
+  `awaiting` seat states, closed proclamation composer and refused publish,
+  `leave` + `join` and keyboard `seat:syndicate:take-back`), and reopens
+  settled identically. On the Cash-bearing route (arrival after 26July Finish
+  without laundering with both Syndicate own-faction Cash and Directorio
+  other-faction Cash in Havana), it opens pending R 2.3.6 Launder via Finish
+  Construct, inspects own- and other-faction Launder and `cash-transfer`
+  briefings, reopens pending Launder, verifies open proclamation composer,
+  held-seat refusals, Cash-owner visibility, Syndicate `leave` + `join`, and
+  keyboard `seat:syndicate:take-back`, commits Finish without laundering by
+  keyboard showing retained Cash holders and card 23 Eligibility, verifies
+  closed proclamation composer and refused publish on settled Raúl, and reopens
+  the settled result identically. Direct-run evidence goes to
+  `local/verification/issue-479/` and `local/verification/issue-481/`.
+
+- `native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k` (#478, #482)
+  exercises Syndicate's 2nd Eligible Pass on Raúl after 26July finishes Rally in
+  both Fangio histories at 3840×2160. On the unshaded Fangio / Directorio Pass
+  route (after paid Sierra Maestra Rally and Finish without laundering, with
+  Government Cash in Havana), it inspects Syndicate's Pass briefing, refuses
+  wrong-seat and stale submissions, commits Pass as agent-held Syndicate to open
+  a factual Edition, verifies Directorio's open 2nd Eligible handoff (skipping
+  Ineligible Government) with both Operation Only and Pass occupied on the
+  Sequence of Play track and both hover tags updated, checks open proclamation
+  composer, refuses Directorio's inspection-only and stale-revision choices,
+  publishes a Directorio proclamation, exercises Directorio `leave` + `join`
+  and keyboard `seat:directorio:take-back`, and reopens identically. On the
+  shaded Fangio / Directorio Rally route (after zero-space 26July Rally), it
+  pins and confirms Pass by keyboard to settle Raúl once (only 26July
+  Ineligible for Radio Rebelde, no card-18 Pact note, no advance-card),
+  verifies the settled ended panel, dual-box track, closed proclamation
+  composer, faction-seat view (`can_publish: false`), refused publish, repeat
+  Pass and advance-card, Syndicate `leave` + `join` and keyboard
+  `seat:syndicate:take-back`, and reopens identically. Direct-run evidence goes
+  to `local/verification/issue-478/`.
+
 - `native_raul_cash_rally_reopens_launder_and_hands_off` (#454, #455) advances
   from shaded Fangio with Government and Directorio Cash in Havana. It pays for
   four Sierra Maestra recruits at 3840×2160, checks both inspection-only choices
@@ -88,6 +137,9 @@ The [seat reference](seat.md) has the seat's requests, its component ids, what t
 - `native_public_proclamations_preserve_the_givers_decision` (#229) runs four real faction clients. It checks the same 400-character Syndicate proclamation in every view, Directorio's eventual decision, refused writes and retries, and the allowance after seat takeover and card advance. At the card 18 Havana request, it checks the pending choice, balances, closed Casino and factual reports around 26July's publication and a same-build restart. It then authorizes two Resources and pays separately to open the Casino. Evidence goes to `local/verification/issue-229/` when run directly.
 
 - `native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_recovery` (#221) authorizes one Resource in the modal, reads its held status in the action report, requests more through the real Syndicate client, and saves while Directorio decides. It checks the pending condition fits the tab and that Directorio's client settles both authorizations after restart. It also checks refusal, stale and repeat replies, Havana's payment, a second restart, committed transfers in the report, and exact pre-Finish recovery. Evidence goes to `local/verification/issue-221/` when run directly.
+- `native_raul_limited_construct_funding_withdrawal_and_management_at_4k` (#480) plays an underfunded Cash-free *Raúl* (card 22) history at 3840×2160 (Syndicate at 3 Resources, shortfall 2). Evidence goes to `local/verification/issue-480/` when run directly.
+  - Route 1 checks the blocked Las Villas hover reason, the transfer modal's Construct header and funding shortfall, 26July's held seat publishing a proclamation with no balance change and conditionally authorizing 1, Directorio setting a second request aside with Wait, same-build reopen during funding, wrong-seat refusal, human Syndicate Back withdrawal releasing the conditional authorization, and stale giver reply refusal.
+  - Route 2 reopens Limited Construct, settles combined conditional authorizations from 26July and Directorio's held seats, checks Back is refused, exercises outgoing transfers and Casino management before and after paying Las Villas by keyboard (confirming post-payment management keeps the paid space and never reopens the one-space allowance), reopens after payment, and finishes Cash-free Limited Construct to settle card 22 Eligibility (`[true, false, true, false]`) with same-build reopen.
 
 - `native_syndicate_withdraws_its_pending_limited_construct_request` uses the native withdrawal row by pointer and keyboard, with a human and then a faction-client giver. It checks release of a held authorization, retention of earlier transfers and refusal of the stale giver reply. Evidence goes to `local/verification/issue-215/` when run directly.
 - `native_construct_inspects_pass_pact_and_unavailable_plan` checks the Government Pass and Pact tags and matches Havana's displayed plan refusal to the faction client and checked choice. Evidence goes to `local/verification/issue-215/` when run directly.

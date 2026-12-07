@@ -55,11 +55,15 @@ The same applies to Syndicate's Construct without a Special Activity as 2nd Elig
 
 **Policy:** Before the first committed effect, Syndicate may choose **Back to the action choice** and reconsider. A nonzero Resource transfer commits the attempt and stands. A request, a decline or an answer of zero leaves Syndicate free to go back if it has already committed no effect. Going back withdraws any pending request. Before payment, a side decision that commits the attempt or changes the committed position must leave at least one legal plan and 5 Resources to pay for it. This applies to outgoing transfers and Casino management. After payment, the ordinary transfer limits apply. [Spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215)
 
+Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) extends the same local policy to Syndicate's 2nd Eligible Limited Construct on card 22 (*Raúl*); [#479](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/479) and [#480](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/480) apply it there (including Back withdrawal, decline and zero replies, outgoing transfer limits, and Casino management before and after payment).
+
 ### Partial funding for Limited Construct
 
 **Rules:** R 1.5.1 gives the giver control of the actual amount. R 1.8 caps the recipient at 49 Resources, and R 2.3.5 and 3.3.5 require one paid space in Limited Construct.
 
 **Policy:** While an uncommitted Limited Construct needs Resources for its first legal payment, an insufficient authorization holds its amount conditionally. It uses the giver's uncommitted balance and reserves that much room under Syndicate's cap. As soon as the actual authorizations can fund a legal plan, every held amount and the final reply move together. Syndicate then chooses where to pay and keeps any excess. Leaving Limited Construct releases every unspent authorization. [Spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215)
+
+Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) extends the same partial-funding local policy to Syndicate's 2nd Eligible Limited Construct on card 22 (*Raúl*); [#480](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/480) applies it there.
 
 ### Next Propaganda assumes equal piles
 
@@ -83,8 +87,32 @@ During 26July's paid Rally on *Raúl*, the deciding seat and Cash owners see
 **Transfer Cash** for inspection while Cash is held during payment choices,
 removal, pending Base exchange and pending Launder. Returning a holder still
 allows a destination choice, and flipping a holder Underground keeps its Cash.
+The same applies at Syndicate's and Directorio's 2nd Eligible handoffs on *Raúl*
+and during Syndicate's Limited Construct (payment choices, piece management and
+pending R 2.3.6 Launder): returning a Cash-holding Syndicate Guerrilla during
+piece management names its R 4.5.2 destination in full, while standalone
+voluntary Cash transfer stays inspection-only.
 
-**Narrowing and scope (EVID-9):** the excluded occurrence is a Cash owner choosing to move its existing Cash to another piece in the same space with no piece removed, during card 20 Construct or during card 21 (*Fangio* opening, execution, Directorio's handoff, Directorio's paid Rally, pending Base-exchange Cash destination choices, and pending R 2.3.6 Launder decision), or during 26July's paid Rally on card 22. Rechecked separately on played routes and rule fixtures across every occurrence in cards 20 and 21; none of the surviving card 21 occurrences blocks Government's unshaded or shaded *Fangio* Event, Government's mid-Event removal or Resource transfers, Directorio's handoff, Directorio's paid Rally (including Cash carry on flip, voluntary removal of Cash holders, and Cash-bearing Base exchange), or Directorio's pending Launder inspection and **Finish without laundering**:
+**Narrowing and scope (EVID-9):** the excluded occurrence is a Cash owner choosing
+to move its existing Cash to another piece in the same space with no piece removed,
+during card 20 Construct, card 21 (*Fangio* opening, execution, Directorio's
+handoff, Directorio's paid Rally, pending Base-exchange Cash destination choices,
+and pending R 2.3.6 Launder decision), or card 22 (*Raúl*: 26July's paid Rally and
+Launder, Syndicate's and Directorio's 2nd Eligible handoffs, and Syndicate's
+Limited Construct, piece management and pending R 2.3.6 Launder decision).
+Rechecked separately on the played routes and rule fixtures listed below — for
+card 20 Construct, for card 21 (*Fangio* opening, execution, Directorio's handoff,
+Directorio's paid Rally, pending Base exchange, and pending Launder), and for the
+examined card 22 (*Raúl*) occurrences (26July's paid Rally, Syndicate's and
+Directorio's 2nd Eligible handoffs, and Syndicate's Limited Construct payment,
+piece management, R 4.5.2 Cash-holder return, and pending R 2.3.6 Launder). None
+of those examined card 21 or card 22 occurrences blocks Government's unshaded or
+shaded *Fangio* Event, Government's mid-Event removal or Resource transfers,
+Directorio's handoff, Directorio's or 26July's paid Rally (including Cash carry on
+flip, voluntary removal of Cash holders, and Cash-bearing Base exchange), or
+Syndicate's Limited Construct on *Raúl* (including R 4.5.2 Cash-holder return
+during piece management, pending Launder inspection and **Finish without
+laundering**):
 
 - **Card 20 played routes:**
   - Profit's Cash under Syndicate's Guerrilla in Havana on the split mix: `holder_return::tests::returning_the_played_holder_names_where_its_cash_goes`, `tests/integration/cash_transfer.rs` and native `cash_transfer::native_a_returned_holder_s_cash_moves_where_syndicate_chooses`, each finishing Construct or restarting after the Cash moves.
@@ -110,11 +138,45 @@ allows a destination choice, and flipping a holder Underground keeps its Cash.
   and `card_advance::native_raul_cash_rally_reopens_launder_and_hands_off`
   recheck payment, removal and pending Launder with Government and Directorio
   Cash in Havana. They keep the same holders through the Syndicate handoff.
+- **Card 22 Syndicate Limited Construct and handoffs played routes (rechecked for #477 / #481).**
+  `raul::raul_limited_construct_cash_launder_after_26july_decline_and_zero_space_rally`,
+  `raul::raul_evid9_voluntary_cash_transfer_and_holder_return_recheck` and native
+  `card_advance::native_raul_limited_construct_pays_reopens_and_settles_at_4k`
+  recheck inspection-only `cash-transfer` visibility and non-mutating refusal for
+  the deciding seat and every Cash-owning seat across Syndicate's 2nd Eligible
+  handoff, Directorio's 2nd Eligible handoff after Syndicate Passes, open Limited
+  Construct, piece management, and pending Construct Launder — covering arrival
+  after 26July's **Finish without laundering** and after zero-space Rally, with
+  Syndicate own-faction Cash (carried from card 20 Profit), Government Cash, and
+  Directorio Cash (placed by shaded *Fangio*). Returning a Cash-holding Syndicate
+  Guerrilla during card 22 Construct piece management moves its Cash in full under
+  R 4.5.2 (to another faction's piece or to Cash Available, letting Construct
+  finish directly as Cash-free when no Cash remains on the map). Because standalone
+  voluntary Cash transfer does not affect Construct's 5-Resource payment, Control,
+  Casino open/place, funding/withdrawal, or **Finish without laundering** (and
+  actual R 2.3.6 laundering is out of scope for #477), the restriction does not
+  invalidate the player task.
 - **Card 22 rule fixtures (#454).** `cash::native_raul_cash_holder_exchange_keeps_26july_controls`
   checks inspection during the pending exchange. `cash::native_raul_own_cash_launder_is_inspection_only`
   checks own Cash after a paid flip. These 26July holders are prepared in memory.
+- **Not examined on card 22:** 26July's 1st Eligible opening on *Raúl*,
+  Syndicate's 1st Eligible decision after 26July Passes, and Construct's
+  funding/transfer modal (conditional funding and Resource transfer offers during
+  Limited Construct); those occurrences remain unproven under `EVID-9`.
 
-**Decided:** the owner selected spec #343, which decides this for the build, kept it in the [2026-11-30 ruling](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343#issuecomment-7290409652) on a removed holder's Cash ([#348](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/348)), selected spec [#398](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/398) keeping standalone voluntary Cash transfer inspection-only pending an `EVID-9` recheck on card 21 (performed in [#402](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/402)), and selected spec [#432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432) requiring an `EVID-9` recheck across Directorio's card 21 Rally and Launder occurrences (performed in [#435](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/435) and [#436](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/436)).
+**Decided:** the owner selected spec #343, which decides this for the build, kept it
+in the [2026-11-30 ruling](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343#issuecomment-7290409652)
+on a removed holder's Cash ([#348](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/348)),
+selected spec [#398](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/398)
+keeping standalone voluntary Cash transfer inspection-only pending an `EVID-9`
+recheck on card 21 (performed in [#402](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/402)),
+selected spec [#432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432)
+requiring an `EVID-9` recheck across Directorio's card 21 Rally and Launder
+occurrences (performed in [#435](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/435)
+and [#436](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/436)), and
+selected spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477)
+requiring an `EVID-9` recheck across Syndicate's card 22 Limited Construct and
+Launder occurrences (performed in [#481](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/481)).
 
 ## Specified in a ticket, without a separate owner ruling
 

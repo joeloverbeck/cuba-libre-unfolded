@@ -1807,6 +1807,21 @@ fn notice(
             });
             format!("26July passed: {gained}{eligibility}.{next} Saved.")
         }
+        "syndicate:pass" => {
+            let seat = Faction::Syndicate.index();
+            let balance = format!(
+                "{} → {} Resources",
+                previous.resources[seat], after.resources[seat]
+            );
+            let outcome = if after.card_complete() {
+                format!(" Card {} ended; Eligibility adjusted.", after.current_card)
+            } else if let Some(n) = &after.next {
+                format!(" {} is {}.", n.faction.name(), n.role)
+            } else {
+                String::new()
+            };
+            format!("Syndicate passed: {balance} and stays Eligible.{outcome} Saved.")
+        }
         "terror" => match after.executing {
             Some(executing) => {
                 let open = after
@@ -1863,6 +1878,12 @@ fn notice(
         ),
         "government:assault" => "Assault chosen. Choose a space on the map. Saved.".into(),
         "end-assault" => "Operation Only recorded. Syndicate is 2nd Eligible. Saved.".into(),
+        "end-construct" if after.construct_launder_pending => {
+            "Construct payments closed. Inspect Launder (R 2.3.6) or finish without laundering. Saved.".into()
+        }
+        crate::game::CONSTRUCT_DECLINE_LAUNDER => {
+            "Finished Construct without laundering. Cash stays with its holders; Eligibility adjusted. Saved.".into()
+        }
         _ if crate::Game::assault_payment_space(action).is_some() => {
             let result = after.assault_paid.last().expect("Assault payment has a record");
             format!("Assault resolved in {}. Saved.", result.space_name())

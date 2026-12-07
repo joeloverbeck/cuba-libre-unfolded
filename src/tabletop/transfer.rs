@@ -248,12 +248,15 @@ pub(super) fn content(view: &Observation, state: &State) -> Shown {
         }) => {
             let terms = view.transfer_terms.first().cloned();
             let offered = offered(format!("authorize:{amount}"));
-            let refusal = terms.as_ref().and_then(|t| t.refusal(amount)).or_else(|| {
-                offered
-                    .as_ref()
-                    .filter(|choice| !choice.supported)
-                    .map(|choice| choice.explanation.clone())
-            });
+            let refusal = terms
+                .as_ref()
+                .and_then(|t| t.refusal(amount, view.current_card))
+                .or_else(|| {
+                    offered
+                        .as_ref()
+                        .filter(|choice| !choice.supported)
+                        .map(|choice| choice.explanation.clone())
+                });
             let commit = offered.filter(|choice| choice.supported);
             Shown {
                 giver: Some(*giver),
@@ -281,7 +284,9 @@ pub(super) fn content(view: &Observation, state: &State) -> Shown {
                 .iter()
                 .find(|t| Some(t.giver) == giver && Some(t.recipient) == recipient)
                 .cloned();
-            let refusal = terms.as_ref().and_then(|t| t.refusal(amount));
+            let refusal = terms
+                .as_ref()
+                .and_then(|t| t.refusal(amount, view.current_card));
             let (label, action) = match (state.counterpart, state.direction) {
                 (None, _) => ("Choose a counterpart".to_owned(), None),
                 (Some(_), None) => ("Choose Give to or Ask from".to_owned(), None),
@@ -1092,9 +1097,9 @@ fn executor(view: &Observation) -> Faction {
 /// The Operation, Special Activity or Event whose execution opens the transfer
 /// (R 1.5.1), as the header and the executing account name it.
 fn activity(view: &Observation) -> &'static str {
-    // Syndicate executes only Construct on cards 18 and 20 (the game's `executing`).
+    // Syndicate executes only Construct on cards 18, 20 and 22 (the game's `executing`).
     match (view.current_card, &view.event) {
-        (18 | 20, _) if executor(view) == Faction::Syndicate => "Construct",
+        (18 | 20 | 22, _) if executor(view) == Faction::Syndicate => "Construct",
         (21 | 22, _) if view.paid_rally.is_some() => "Rally",
         (21, _) => "Fangio",
         (20, _) => "The Twelve",
@@ -2576,11 +2581,11 @@ mod tests {
         };
         // Prepared position: 26July holds 0, Syndicate 15 (#8's scenario).
         let give = terms(Faction::M26, Faction::Syndicate);
-        assert!(give.refusal(2).is_some());
+        assert!(give.refusal(2, view.current_card).is_some());
         assert_eq!(balances(&give, 2), (-2, 17));
         let ask = terms(Faction::Syndicate, Faction::M26);
         assert_eq!(balances(&ask, 5), (10, 5));
-        assert!(ask.refusal(20).is_some());
+        assert!(ask.refusal(20, view.current_card).is_some());
         assert_eq!(balances(&ask, 20), (-5, 20));
     }
 

@@ -727,6 +727,9 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
     {
         let text = if recorded == crate::SequenceBox::Event.name() {
             format!("{} recorded the Event.", faction.name())
+        } else if recorded == crate::SequenceBox::LimitedOperation.name() {
+            // R 2.3.4–5: Limited Operation has no box on the Sequence of Play track.
+            format!("{} recorded Limited Operation.", faction.name())
         } else if recorded == super::CARD_20_BOX {
             // Card 20's 2nd Eligible Operation: the rules name no box (local policy).
             format!(

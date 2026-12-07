@@ -1120,3 +1120,379 @@ pub(super) fn launch_recovered(app: &mut Native, destination: &str) -> PathBuf {
     fs::write(app.save.with_extension("launch.jsonl"), output.stdout).unwrap();
     source
 }
+
+/// Plays a checked Cash-free history through cards 17–22 leaving Syndicate at 3 Resources
+/// (shortfall 2) at its 2nd Eligible decision on Raúl after 26July's paid Rally, with
+/// closed Casinos in Las Villas and Camagüey City and open Casinos in Havana, La Habana
+/// and Pinar del Río.
+fn setup_underfunded_no_cash_raul_handoff(save: &Path) {
+    use cuba_libre_unfolded::save::Session;
+
+    let mut session = Session::create_seeded(save, 6_976_242_631_109_477_033).unwrap();
+    submit_setup(
+        &mut session,
+        &[
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:pass",
+            "syndicate:pass",
+            "advance-card",
+            "m26:event",
+            "manifesto:decline",
+            "manifesto:place:camaguey-province:guerrilla-base",
+            "manifesto:place:havana:guerrilla-guerrilla",
+            "manifesto:decline",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:2",
+            "paid-rally:finish",
+            "advance-card",
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "syndicate:construct",
+            "construct:las-villas:place",
+            "construct:camaguey-city:place",
+            "transfer",
+            "give:1:3",
+            "end-construct",
+            "advance-card",
+            "event:unshaded",
+            "fangio:shift:havana",
+            "directorio:pass",
+            "advance-card",
+            "rally",
+            "paid-rally:sierra-maestra:place:2",
+            "paid-rally:finish",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; exercises underfunded Raúl Limited Construct funding, withdrawal, management and settlement at 4K"]
+fn native_raul_limited_construct_funding_withdrawal_and_management_at_4k() {
+    use faction_seats::{DIRECTORIO, M26, SYNDICATE};
+
+    let mut app = super::available_forces::unlaunched("raul-construct-funding-", "issue-480");
+    setup_underfunded_no_cash_raul_handoff(&app.save);
+
+    app.launch_size("3840x2160");
+    let handoff = app.settle()["observation"].clone();
+    assert_eq!(handoff["current_card"], 22);
+    assert_eq!(handoff["preview_card"], 23);
+    assert_eq!(handoff["cash_available"], 4);
+    assert_eq!(handoff["owner"], "Syndicate");
+    let start_resources: Vec<u64> = handoff["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap())
+        .collect();
+    assert_eq!(start_resources[3], 3);
+    let (gov_start, m26_start, dr_start) =
+        (start_resources[0], start_resources[1], start_resources[2]);
+
+    // --- Route 1: Conditional funding, proclamation, Wait, reopen, and Back withdrawal ---
+    choose_row(&mut app, "syndicate:limited-operation");
+    let opened = app.table();
+    assert_eq!(opened["observation"]["construct_funding"]["shortfall"], 2);
+    assert!(
+        opened["table"]["choice_parts"]
+            .to_string()
+            .contains("0 conditionally authorized · 2 still needed")
+    );
+    super::space_reason::hover(
+        &mut app,
+        "las-villas",
+        "blocked",
+        Some("A Resource transfer opens it"),
+        "raul-construct-las-villas-blocked",
+    );
+
+    choose_row(&mut app, "transfer");
+    let revision = app.revision();
+    app.activate("transfer:tab:26july", revision);
+    app.activate("transfer:direction:ask", revision);
+    app.type_amount("2");
+    let draft = app.table();
+    assert!(
+        transfer_part(&draft, "construct-funding")
+            .contains("0 conditionally authorized · 2 still needed")
+    );
+    assert!(
+        draft["table"]["transfer"]["parts"]
+            .to_string()
+            .contains("Construct"),
+        "transfer header must name Construct on Raúl: {}",
+        draft["table"]["transfer"]["parts"]
+    );
+    app.choose("ask:1:2");
+
+    // 26July's own seat publishes a proclamation (no balance change), then authorizes 1 (held).
+    let m26 = app.seat_agent(M26, "26july");
+    let (code, m26_seen) = app.ask(&["observe", &m26]);
+    assert_eq!(code, 0, "{m26_seen}");
+    assert_eq!(m26_seen["view"]["decision"]["faction"], "M26");
+    assert_eq!(m26_seen["view"]["decision"]["yours"], true);
+    assert_eq!(
+        m26_seen["view"]["state"]["construct_funding"]["shortfall"],
+        2
+    );
+    let m26_rev = m26_seen["view"]["revision"].as_u64().unwrap();
+    let _ = published(
+        &mut app,
+        &m26,
+        m26_rev,
+        22,
+        "26July offers Syndicate two Resources on Raúl.",
+    );
+    assert_eq!(
+        app.settle_for_agents()["observation"]["resources"],
+        handoff["resources"]
+    );
+    // Dismiss the proclamation sheet so the giver's choice can land cleanly.
+    app.key("Escape");
+
+    client_applies(&mut app, &m26, "authorize:1");
+    let held = app.table();
+    assert_eq!(held["observation"]["resources"], handoff["resources"]);
+    assert_eq!(held["observation"]["owner"], "Syndicate");
+    assert_eq!(held["observation"]["construct_funding"]["shortfall"], 1);
+    assert_eq!(
+        held["table"]["notice"],
+        "26July conditionally authorized 1 Resource for Syndicate. Syndicate still needs 1 Resource. Saved."
+    );
+    assert!(
+        held["table"]["choice_parts"]
+            .to_string()
+            .contains("1 conditionally authorized · 1 still needed")
+    );
+    // Dismiss agent edition before capturing held-funding panel at 4K.
+    if !held["table"]["newspaper"]["open"].is_null() {
+        app.key("Escape");
+    }
+    app.capture("raul-construct-held-funding-4k");
+
+    // Ask Directorio for 2, Directorio sets it aside with Wait, then reopen mid-funding.
+    choose_row(&mut app, "transfer");
+    app.choose("ask:2:2");
+    app.choose("wait");
+    let waited = app.table();
+    assert_eq!(waited["observation"]["owner"], "Directorio");
+    assert_eq!(
+        transfer_part(&waited, "pending-construct-funding"),
+        "1 held · +1 moves all"
+    );
+    assert_eq!(
+        transfer_part(&waited, "pending-construct-giver"),
+        "Directorio decides · 2 requested"
+    );
+    app.capture("raul-construct-pending-wait-4k");
+    let waited_obs = waited["observation"].clone();
+    let waited_bytes = app.save_bytes();
+    app.quit();
+
+    // Same-build reopen during pending conditional funding preserves state and proclamation.
+    app.launch_size("3840x2160");
+    assert_eq!(app.save_bytes(), waited_bytes);
+    let reopened = app.settle();
+    assert_eq!(reopened["observation"], waited_obs);
+    let waited_rev = reopened["observation"]["revision"].as_u64().unwrap();
+    let directorio = app.seat_agent(DIRECTORIO, "directorio");
+    let (code, dr_seen) = app.ask(&["observe", &directorio]);
+    assert_eq!(code, 0, "{dr_seen}");
+    assert_eq!(dr_seen["view"]["decision"]["faction"], "Directorio");
+    assert_eq!(dr_seen["view"]["decision"]["yours"], true);
+    assert_eq!(
+        dr_seen["view"]["proclamations"]["published"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Wrong-seat refusal: Directorio cannot submit Syndicate's Back withdrawal.
+    app.decide(&directorio, "back-to-choice", "refused");
+    assert_eq!(app.save_bytes(), waited_bytes);
+
+    // Human Syndicate withdraws the pending request and releases 26July's conditional hold.
+    app.choose("back-to-choice");
+    let withdrawn = app.table();
+    assert_eq!(withdrawn["observation"]["owner"], "Syndicate");
+    assert_eq!(withdrawn["observation"]["executing"], Value::Null);
+    assert_eq!(withdrawn["observation"]["construct_funding"], Value::Null);
+    assert_eq!(withdrawn["observation"]["resources"], handoff["resources"]);
+    let withdrawn_bytes = app.save_bytes();
+
+    // Stale Directorio reply is refused without mutating the save.
+    let (code, stale) = app.ask(&[
+        "choose",
+        &directorio,
+        &waited_rev.to_string(),
+        &format!("{waited_rev}:authorize:2"),
+    ]);
+    assert_eq!(code, 1, "{stale}");
+    assert!(
+        stale["error"].as_str().unwrap().contains("Stale"),
+        "{stale}"
+    );
+    assert_eq!(app.save_bytes(), withdrawn_bytes);
+
+    // --- Route 2: Successful multi-giver funding, management, transfers, reopen & settlement ---
+    let m26 = app.seat_agent(M26, "26july");
+    choose_row(&mut app, "syndicate:limited-operation");
+    choose_row(&mut app, "transfer");
+    app.choose("ask:1:2");
+    client_applies(&mut app, &m26, "authorize:1");
+    if !app.table()["table"]["newspaper"]["open"].is_null() {
+        app.key("Escape");
+    }
+
+    choose_row(&mut app, "transfer");
+    app.choose("ask:2:2");
+    client_applies(&mut app, &directorio, "authorize:3");
+    let settled_funding = app.table();
+    assert_eq!(
+        settled_funding["observation"]["resources"],
+        json!([gov_start, m26_start - 1, dr_start - 3, 7])
+    );
+    assert_eq!(
+        settled_funding["table"]["notice"],
+        "Directorio authorized 3 Resources. Syndicate received 4 Resources from the combined authorizations. Saved."
+    );
+    assert_eq!(
+        settled_funding["observation"]["construct_funding"],
+        Value::Null
+    );
+    assert_eq!(settled_funding["observation"]["effected"], true);
+    if !settled_funding["table"]["newspaper"]["open"].is_null() {
+        app.key("Escape");
+    }
+    assert!(
+        !app.table()["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"].as_str().unwrap().ends_with(":back-to-choice")),
+        "Back must not be offered once conditional authorizations have settled"
+    );
+    let funded_bytes = app.save_bytes();
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let back_refused = app.decide(&syndicate, "back-to-choice", "refused");
+    assert!(
+        back_refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("(local policy, #215, #477)."),
+        "{back_refused}"
+    );
+    assert_eq!(app.save_bytes(), funded_bytes);
+    assert_eq!(app.table()["observation"], settled_funding["observation"]);
+    app.key(SYNDICATE);
+
+    // Outgoing transfer BEFORE payment (Syndicate 7 -> 6; leaving 5 is legal, 4 is refused).
+    choose_row(&mut app, "transfer");
+    let before_give = app.table();
+    let give_rev = app.revision();
+    app.activate("transfer:tab:26july", give_rev);
+    app.activate("transfer:direction:give", give_rev);
+    app.type_amount("3");
+    let over_limit = app.table();
+    let over_refusal = over_limit["table"]["transfer"]["state"]["refusal"]
+        .as_str()
+        .unwrap();
+    assert!(
+        over_refusal.contains("Pay first") && over_refusal.contains("(local policy, #215, #477)."),
+        "{}",
+        over_limit["table"]["transfer"]["state"]
+    );
+    assert_eq!(over_limit["observation"], before_give["observation"]);
+    app.choose("give:1:1");
+    assert_eq!(app.table()["observation"]["resources"][3], 6);
+
+    // Casino management BEFORE payment: close Pinar del Río's open Casino in place (pointer).
+    choose_row(&mut app, "remove");
+    let rev = app.revision();
+    app.activate("piece:pinar-del-rio Syndicate Casino Open", rev);
+    app.activate("popover:casino-close", rev);
+    choose_row(&mut app, "done-removal");
+
+    // Pay 5 in Las Villas (open closed Casino) by keyboard -> Syndicate 6 -> 1.
+    app.press_by_keyboard("space:las-villas");
+    app.press_by_keyboard("popover:commit");
+    let paid = app.table()["observation"].clone();
+    assert_eq!(paid["resources"][3], 1);
+    assert_eq!(paid["construct_paid"][0]["space"], "las-villas");
+    assert_eq!(paid["construct_paid"][0]["plan"], "Open");
+    let paid_bytes = app.save_bytes();
+    app.quit();
+
+    // Same-build reopen AFTER payment preserves authority, balances, paid space and choices.
+    app.launch_size("3840x2160");
+    assert_eq!(app.save_bytes(), paid_bytes);
+    assert_eq!(app.settle()["observation"], paid);
+
+    // Casino management AFTER payment: return Las Villas's opened Casino to Available Forces
+    // (keyboard); must keep Las Villas marked paid and never reopen the paid-space allowance.
+    choose_row(&mut app, "remove");
+    let rev = app.revision();
+    app.press_by_keyboard("own-piece:las-villas:open-casino");
+    assert!(
+        app.table()["table"]["popover"]["card"]["rows"][0]["lines"]
+            .to_string()
+            .contains("stays a paid space")
+    );
+    app.activate("popover:casino-return", rev);
+    choose_row(&mut app, "done-removal");
+    let after_mgmt = app.table();
+    assert!(
+        after_mgmt["table"]["choice_parts"]
+            .to_string()
+            .contains("One space paid. Finish to record the Limited Operation.")
+    );
+    assert!(
+        after_mgmt["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| !c["id"].as_str().unwrap().contains(":construct:"))
+    );
+
+    // Outgoing transfer AFTER payment: ordinary transfer limits apply (Syndicate 1 -> 0).
+    choose_row(&mut app, "transfer");
+    app.choose("give:0:1");
+    assert_eq!(
+        app.table()["observation"]["resources"],
+        json!([gov_start + 1, m26_start, dr_start - 3, 0])
+    );
+
+    // Finish Cash-free Construct and settle Raúl once.
+    choose_row(&mut app, "end-construct");
+    let finished = app.table();
+    let settled_obs = finished["observation"].clone();
+    assert_eq!(settled_obs["current_card"], 22);
+    assert_eq!(settled_obs["preview_card"], 23);
+    assert_eq!(settled_obs["resources"][3], 0);
+    assert_eq!(
+        settled_obs["eligibility"]["syndicate_box"],
+        "LimitedOperation"
+    );
+    assert_eq!(
+        settled_obs["eligibility"]["eligible"],
+        json!([true, false, true, false])
+    );
+    assert_eq!(settled_obs["choices"], json!([]));
+    app.capture("raul-construct-funded-settled-4k");
+    let terminal_bytes = app.save_bytes();
+    app.quit();
+
+    // Same-build reopen after settlement.
+    app.launch_size("3840x2160");
+    assert_eq!(app.save_bytes(), terminal_bytes);
+    assert_eq!(app.settle()["observation"], settled_obs);
+    app.quit();
+}

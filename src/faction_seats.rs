@@ -322,6 +322,7 @@ impl<R> Host<R> {
         match self.seats.holder(&faction) {
             Holder::Human => return SeatState::Human,
             _ if !game.card_21_complete()
+                && !game.card_22_complete()
                 && game.owner() == faction
                 && Stands::of(game) == Stands::BuildEnds =>
             {
