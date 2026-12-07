@@ -376,7 +376,7 @@ impl Game {
     pub(super) fn twelve_government_choices(&self) -> Vec<Choice> {
         const INSPECT: &str = "This build offers inspection only.";
         let balance = self.resources[Faction::Government.index()];
-        let after_pass = Self::government_pass_balance(balance);
+        let after_pass = Self::pass_balance(Faction::Government, balance);
         [
             (
                 "government:pass",
