@@ -108,16 +108,9 @@ pub(crate) fn has_m26_piece(space: &Space) -> bool {
         .any(|piece| piece.faction == Faction::M26 && piece.count > 0)
 }
 
-/// How many levels unshaded *Fangio* shifts `space` toward Active Opposition before
-/// clamping at Active Opposition (`-2`).
-pub(crate) fn shift_steps(space: &Space) -> i8 {
-    if has_m26_piece(space) { 2 } else { 1 }
-}
-
-/// The resulting support/opposition level after applying unshaded *Fangio* to `space`
-/// (R 1.6.1, bounded by Active Opposition `-2`).
-pub(crate) fn shifted_support(space: &Space) -> i8 {
-    (space.support - shift_steps(space)).max(-2)
+/// How many levels unshaded *Fangio* requests based on 26July's presence.
+fn shift_steps(has_m26: bool) -> i8 {
+    if has_m26 { 2 } else { 1 }
 }
 
 /// The City id an unshaded *Fangio* shift choice names, or `None` for another action.
@@ -151,8 +144,8 @@ impl Game {
             .filter(|space| space.terrain == Terrain::City)
             .map(|space| {
                 let has_m26 = has_m26_piece(space);
-                let steps = shift_steps(space);
-                let resulting_support = shifted_support(space);
+                let steps = shift_steps(has_m26);
+                let resulting_support = space.support_shifted_toward_active_opposition(steps);
                 let before = space.opinion_contribution();
                 let after = space.opinion_contribution_at(resulting_support);
                 let total_support_delta = after.support - before.support;
@@ -301,7 +294,7 @@ impl Game {
         let space = target.id.clone();
         let from = target.support;
         let has_m26 = has_m26_piece(target);
-        let to = shifted_support(target);
+        let to = target.support_shifted_toward_active_opposition(shift_steps(has_m26));
         target.support = to;
         let standings = before_standings
             .into_iter()
@@ -332,7 +325,7 @@ impl Game {
         match space.terrain {
             Terrain::City => {
                 let has_m26 = has_m26_piece(space);
-                let to = shifted_support(space);
+                let to = space.support_shifted_toward_active_opposition(shift_steps(has_m26));
                 if to == space.support {
                     "Active Opposition · no shift".into()
                 } else if has_m26 && space.support - to == 1 {
@@ -358,7 +351,7 @@ impl Game {
         let space = self.space_named(space_id);
         let has_m26 = has_m26_piece(space);
         let from = space.support;
-        let to = shifted_support(space);
+        let to = space.support_shifted_toward_active_opposition(shift_steps(has_m26));
         let mut notes = vec![];
         if from == to {
             notes.push(

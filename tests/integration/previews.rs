@@ -82,7 +82,15 @@ fn funded() -> Game {
 #[test]
 fn santiago_terror_previews_its_cost_flip_shift_and_standing_7_to_8() {
     let game = funded();
-    let p = preview(&game, "terror:santiago");
+    let terror = choice(&game, "terror:santiago");
+    assert!(
+        terror
+            .explanation
+            .contains("(Neutral → Passive Opposition)"),
+        "{}",
+        terror.explanation
+    );
+    let p = terror.preview.expect("Santiago Terror preview");
     let resources: Vec<_> = p
         .resources
         .iter()
@@ -127,7 +135,15 @@ fn santiago_terror_previews_its_cost_flip_shift_and_standing_7_to_8() {
 
 #[test]
 fn oriente_terror_previews_a_shift_to_active_opposition_and_standing_plus_2() {
-    let p = preview(&funded(), "terror:oriente");
+    let terror = choice(&funded(), "terror:oriente");
+    assert!(
+        terror
+            .explanation
+            .contains("(Passive Opposition → Active Opposition)"),
+        "{}",
+        terror.explanation
+    );
+    let p = terror.preview.expect("Oriente Terror preview");
     assert_eq!(standing(&p, Faction::M26), Some([7, 9, -8, -6]));
     let shifts: Vec<_> = p
         .support
