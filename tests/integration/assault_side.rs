@@ -1,4 +1,4 @@
-//! #132. R 1.5.1 and 1.8 give the pending transfer to the giver and cap
+//! #132. R 1.5.1 and 1.8 give the pending Transfer request to the giver and cap
 //! its amount. R 1.4.1 allows Government to return its own pieces.
 use cuba_libre_unfolded::{Faction, Game, Kind, Observation, State, Transfer};
 
