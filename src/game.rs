@@ -4206,7 +4206,6 @@ impl Game {
         choices
     }
 
-    /// The Government balance after Pass income (R 1.8, 2.3.3).
     fn government_inspection(&self, id: &str, label: &str, rule: impl std::fmt::Display) -> Choice {
         self.offer(
             id,
