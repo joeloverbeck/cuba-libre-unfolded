@@ -2,6 +2,8 @@
 
 The architectural review is rendered as a single self-contained HTML file in the OS temp directory. Tailwind and Mermaid both come from CDNs. Mermaid handles graph-shaped diagrams reliably; hand-built divs and inline SVG handle the more editorial visuals (mass diagrams, cross-sections). Mix the two: don't lean on Mermaid for everything, it'll start to look generic.
 
+For Cuba Libre source citations, link to the full reviewed commit on GitHub. From the checkout root, run `.claude/skills/to-tickets/scripts/check-source-links "$report"` with `report` set to the finished HTML path. Compare the printed excerpts with the claims they support. Check the report’s internal navigation and diagrams separately.
+
 ## Scaffold
 
 ```html
