@@ -34,7 +34,7 @@ Run typechecking and single test files regularly. As soon as a shared signature 
 
 ## Candidate verification
 
-Put the issue reference in the commit that starts candidate verification. For issue 486, the command is `git commit -m 'Share the post-payment Launder decision' -m 'For #486.'`.
+Put the [current issue reference](../../../docs/agents/issue-tracker.md#closing-issues) in the commit that starts candidate verification.
 
 Run the [affected integration selectors before Vulkan](../../../docs/agents/native-tests.md#before-vulkan). Use the [single-selector procedure for the first native probe](../../../docs/agents/native-tests.md#evidence-for-exact-review). For a playable extension, use the probe to ground the existing route inventory before committing the first candidate for broader checks.
 
