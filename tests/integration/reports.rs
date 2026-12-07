@@ -1951,7 +1951,18 @@ mod reader {
                     .position(|(_, a)| a.starts_with("the-twelve:remove"))
             })
             .flatten();
-        let syndicate_handoff = twelve_resolved.or_else(|| {
+        // Card 22: Syndicate is 2nd Eligible once 26July finishes Rally (Operation Only).
+        let raul_syndicate = (card == 22 && before.finished)
+            .then(|| {
+                played.decisions[..from].iter().rposition(|(_, a)| {
+                    matches!(
+                        a.as_str(),
+                        "paid-rally:finish" | "paid-rally:decline-launder"
+                    )
+                })
+            })
+            .flatten();
+        let syndicate_handoff = raul_syndicate.or(twelve_resolved).or_else(|| {
             played.decisions[..from]
                 .iter()
                 .position(|(_, a)| matches!(a.as_str(), "government:pass" | "end-assault"))
@@ -1983,7 +1994,7 @@ mod reader {
             Faction::Government
         } else if fangio_directorio {
             Faction::Directorio
-        } else if twelve_resolved.is_some() {
+        } else if raul_syndicate.is_some() || twelve_resolved.is_some() {
             Faction::Syndicate
         } else if twelve {
             Faction::M26
@@ -2105,8 +2116,10 @@ mod reader {
                 | "syndicate:pass"
                 | "directorio:pass"
                 | "end-construct"
-                | "paid-rally:finish"
-        ) || (executor == Faction::Directorio && ended(after))
+                | "paid-rally:decline-launder"
+        ) || (last == "paid-rally:finish"
+            && after.paid_rally.as_ref().is_none_or(|r| !r.launder_pending))
+            || (executor == Faction::Directorio && ended(after))
             || manifesto_complete
             || (twelve && last.starts_with("the-twelve:remove"))
             || (fangio && (last == "fangio:shaded:commit" || last.starts_with("fangio:shift:")));
@@ -2116,7 +2129,8 @@ mod reader {
             "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
             "end-terror" if kidnapped => Some("Operation with Special Activity"),
             "end-terror" | "end-assault" => Some("Operation Only"),
-            "paid-rally:finish" if card == 22 => Some("Operation Only"),
+            "paid-rally:finish" if card == 22 && complete => Some("Operation Only"),
+            "paid-rally:decline-launder" if card == 22 => Some("Operation Only"),
             // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
             // with a Special Activity if desired.
             "end-construct" if card == 20 => Some("Operation + Special Activity (local policy)"),
@@ -2139,15 +2153,16 @@ mod reader {
             _ => return Err(format!("unexpected card {card}")),
         };
         same("card title", &report.card_title, &title)?;
-        let role = if fangio || card == 22 {
+        let role = if fangio || (card == 22 && executor == Faction::M26) {
             "1st Eligible"
-        } else if !manifesto
-            && !twelve
-            && (executor == Faction::Directorio
-                || syndicate_handoff.is_some_and(|index| {
-                    played.decisions[index].1 == "end-assault"
-                        || played.decisions[index].1.starts_with("the-twelve:remove")
-                }))
+        } else if (card == 22 && executor == Faction::Syndicate)
+            || (!manifesto
+                && !twelve
+                && (executor == Faction::Directorio
+                    || syndicate_handoff.is_some_and(|index| {
+                        played.decisions[index].1 == "end-assault"
+                            || played.decisions[index].1.starts_with("the-twelve:remove")
+                    })))
         {
             "2nd Eligible"
         } else {

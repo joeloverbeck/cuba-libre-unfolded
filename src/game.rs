@@ -1148,19 +1148,26 @@ impl Observation {
         self.current_card == 21 && self.eligibility.next_card.is_some()
     }
 
-    /// Whether card 18, 19, 20 or 21 has ended: its Eligibility is adjusted and the next
+    /// Card 22 ends when the last Eligible faction Passes (or after Syndicate's Construct),
+    /// with Radio Rebelde still in preview.
+    pub(crate) fn card_22_complete(&self) -> bool {
+        self.current_card == 22 && self.eligibility.next_card.is_some()
+    }
+
+    /// Whether card 18, 19, 20, 21 or 22 has ended: its Eligibility is adjusted and the next
     /// card is in preview.
     pub(crate) fn card_complete(&self) -> bool {
         self.card_18_complete()
             || self.card_19_complete()
             || self.card_20_complete()
             || self.card_21_complete()
+            || self.card_22_complete()
     }
 
-    /// Whether Syndicate's action ended the card: card 18 or 20.
+    /// Whether Syndicate's action ended the card: card 18, 20 or 22.
     #[cfg(feature = "tabletop")]
     pub(crate) fn syndicate_ended_card(&self) -> bool {
-        self.card_18_complete() || self.card_20_complete()
+        self.card_18_complete() || self.card_20_complete() || self.card_22_complete()
     }
 }
 /// The rules authority's reason for one space's state in the open decision (#170).
@@ -1918,7 +1925,14 @@ impl Game {
             deck,
             passed: Faction::ALL.map(|f| {
                 if current_card == 22 {
-                    return f == Faction::M26 && self.action == ActionChoice::Pass;
+                    return match f {
+                        Faction::M26 => self.action == ActionChoice::Pass,
+                        Faction::Syndicate => matches!(
+                            self.syndicate_completion,
+                            Some(SyndicateCompletion::Pass { .. })
+                        ),
+                        _ => false,
+                    };
                 }
                 if current_card == 21 {
                     return f == Faction::Directorio && self.directorio_pass_from.is_some();
@@ -1962,6 +1976,15 @@ impl Game {
             operation: match self.action {
                 _ if current_card == 22 && self.action == ActionChoice::Pass => {
                     "26July Passed: Syndicate is 1st Eligible on Raúl"
+                }
+                _ if self.card_22_complete() => "Card 22 ended: Eligibility adjusted",
+                _ if current_card == 22
+                    && matches!(
+                        self.syndicate_completion,
+                        Some(SyndicateCompletion::Pass { .. })
+                    ) =>
+                {
+                    "Syndicate Passed: Directorio is 2nd Eligible on Raúl"
                 }
                 _ if self.raul_rally_finished() => {
                     "26July finished Rally: Syndicate is 2nd Eligible on Raúl"
@@ -2213,6 +2236,16 @@ impl Game {
     /// Balance changes from Passes recorded on the current card, in play order.
     fn recorded_resources(&self) -> Vec<ResourceChange> {
         let change = |faction, from, to| ResourceChange { faction, from, to };
+        if self.current_card == 22 {
+            return match self.syndicate_completion {
+                Some(SyndicateCompletion::Pass { from }) => vec![change(
+                    Faction::Syndicate,
+                    from,
+                    Self::syndicate_pass_balance(from),
+                )],
+                _ => vec![],
+            };
+        }
         if self.current_card == 21 {
             return match self.directorio_pass_from {
                 Some(from) => vec![change(
@@ -2277,6 +2310,7 @@ impl Game {
     fn operation_only_handoff(&self) -> Option<Next> {
         if (self.current_card == 18 && self.syndicate_responded())
             || (self.current_card == 17 && self.event.is_some())
+            || (self.current_card == 22 && (self.construct_is_open() || self.card_22_complete()))
         {
             return None;
         }
@@ -2694,15 +2728,15 @@ impl Game {
         preview.on_commit = self.on_commit(after, &preview, action);
         preview
     }
-    /// The notes of Syndicate's Pass and Construct on card 18 or card 20.
+    /// The notes of Syndicate's Pass and Construct on card 18, 20 or 22.
     fn syndicate_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
-        if !matches!(self.current_card, 18 | 20) {
+        if !matches!(self.current_card, 18 | 20 | 22) {
             return None;
         }
         let card = self.current_card;
-        let ends = if card == 20 {
+        let ends = if matches!(card, 20 | 22) {
             format!(
-                "Card 20 ends after Eligibility is adjusted. {} stays in preview (R 2.3.7).",
+                "Card {card} ends after Eligibility is adjusted. {} stays in preview (R 2.3.7).",
                 titles::title(self.draw_deck[0])
             )
         } else {
@@ -2712,6 +2746,21 @@ impl Game {
             "syndicate:pass" if card == 20 => vec![
                 "Syndicate stays Eligible. Government becomes 2nd Eligible, and this build stops at its decision (R 2.3.3).".into(),
             ],
+            "syndicate:pass" if card == 22 && after.eligibility().next_card.is_none() => {
+                let mut notes = vec![
+                    "Syndicate stays Eligible. Directorio becomes 2nd Eligible, and this build stops at its decision (R 2.3.3).".into(),
+                ];
+                notes.extend(self.syndicate_pass_cap_note());
+                notes
+            }
+            "syndicate:pass" if card == 22 => {
+                let mut notes = vec![format!(
+                    "Syndicate stays Eligible. Card 22 ends after Eligibility is adjusted. {} stays in preview (R 2.3.3, 2.3.7).",
+                    titles::title(self.draw_deck[0])
+                )];
+                notes.extend(self.syndicate_pass_cap_note());
+                notes
+            }
             "syndicate:pass" => vec![
                 "Syndicate stays Eligible. Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.3, 2.3.7).".into(),
             ],
@@ -3115,6 +3164,47 @@ impl Game {
         self.card_21_adjustment().is_some()
     }
 
+    /// Card 22 ends after 26July's Rally when Syndicate Passes as the last Eligible
+    /// faction (Directorio rallied on Fangio, R 2.3.3, 2.3.7).
+    fn card_22_adjustment(&self) -> Option<[CardEndEligibility; 4]> {
+        if self.current_card != 22 {
+            return None;
+        }
+        if !matches!(
+            self.syndicate_completion,
+            Some(SyndicateCompletion::Pass { .. })
+        ) || self.raul_after_syndicate_pass_has_second()
+        {
+            return None;
+        }
+        Some(Faction::ALL.map(|faction| {
+            let (eligible, reason) = match faction {
+                Faction::M26 => (false, EligibilityReason::ExecutedRally),
+                Faction::Syndicate => (true, EligibilityReason::Passed),
+                Faction::Government | Faction::Directorio => {
+                    (true, EligibilityReason::NoOperationOrEvent)
+                }
+            };
+            CardEndEligibility {
+                faction,
+                eligible,
+                reason,
+            }
+        }))
+    }
+
+    pub(crate) fn card_22_complete(&self) -> bool {
+        self.card_22_adjustment().is_some()
+    }
+
+    pub(super) fn syndicate_pass_cap_note(&self) -> Option<String> {
+        (self.resources[Faction::Syndicate.index()] == RESOURCE_CAP).then(|| {
+            format!(
+                "Syndicate is already at the {RESOURCE_CAP}-Resource cap, so its balance stays at {RESOURCE_CAP} (R 1.8)."
+            )
+        })
+    }
+
     fn directorio_pass_balance(balance: u8) -> u8 {
         balance.saturating_add(1).min(RESOURCE_CAP)
     }
@@ -3145,13 +3235,22 @@ impl Game {
             let mut in_order = CARD_21_ORDER
                 .into_iter()
                 .filter(|f| eligible[f.index()] && !(passed && *f == Faction::M26));
+            let first = in_order
+                .next()
+                .expect("Raúl opens with an Eligible faction");
+            let mut second = in_order.next();
+            if matches!(
+                self.syndicate_completion,
+                Some(SyndicateCompletion::Pass { .. })
+            ) {
+                second = in_order.next();
+            }
+            let next_card = self.card_22_adjustment();
             return Eligibility {
                 order: CARD_21_ORDER,
-                eligible,
-                first: in_order
-                    .next()
-                    .expect("Raúl opens with an Eligible faction"),
-                second: in_order.next(),
+                eligible: next_card.map_or(eligible, |results| results.map(|r| r.eligible)),
+                first,
+                second,
                 m26_box: if passed {
                     Some(SequenceBox::Pass)
                 } else {
@@ -3160,9 +3259,9 @@ impl Game {
                 },
                 m26_next_card: passed.then_some(true),
                 government_box: None,
-                syndicate_box: None,
+                syndicate_box: self.syndicate_box(),
                 directorio_box: None,
-                next_card: None,
+                next_card,
                 event_restriction: None,
                 event_started: false,
             };
@@ -3455,7 +3554,11 @@ impl Game {
         } else if let Some(handoff) = self.operation_only_handoff() {
             handoff.faction
         } else if self.current_card == 22 {
-            self.eligibility().first
+            if self.card_22_complete() {
+                Faction::Syndicate
+            } else {
+                self.eligibility().first
+            }
         } else if self.fangio_resolved() {
             self.eligibility()
                 .second
@@ -4234,6 +4337,12 @@ impl Game {
         let after_pass = Self::syndicate_pass_balance(balance);
         let then = if self.current_card == 20 {
             "Government becomes 2nd Eligible (R 1.8, 2.3.3)."
+        } else if self.current_card == 22 {
+            if self.raul_after_syndicate_pass_has_second() {
+                "Directorio becomes 2nd Eligible (R 1.8, 2.3.3)."
+            } else {
+                "Finish card 22 and adjust Eligibility for card 23 (R 1.8, 2.3.3, 2.3.7)."
+            }
         } else {
             "Finish card 18 and adjust Eligibility for card 19 (R 1.8, 2.3.3, 2.3.7)."
         };
@@ -4288,7 +4397,7 @@ impl Game {
                 format!("{rule}{restriction} This build offers inspection only."),
             )
         };
-        let mut choices = if raul {
+        let mut choices = if raul && first_eligible {
             vec![offer(
                 "pass",
                 "Pass",
@@ -4335,6 +4444,7 @@ impl Game {
             },
         ]);
         if limited {
+            choices.extend(self.voluntary_cash_transfer_choice());
             return choices;
         }
         choices.extend([
@@ -4933,11 +5043,12 @@ impl Game {
                 }
                 self.draw_deck.remove(0);
                 self.current_card = next;
-                if matches!(next, 20 | 21) {
+                if matches!(next, 20..=22) {
                     // Card 19's Eligibility was the last reader of card 18's Syndicate
-                    // record; turning to card 20 clears it, and turning to card 21
-                    // clears card 19/20's transient Rally, Construct and Profit state
-                    // so none leaks onto Fangio.
+                    // and Government Pass records; turning to card 20+ clears them, and
+                    // turning to card 21/22 clears transient Rally, Construct and Profit
+                    // state so none leaks onto later cards.
+                    self.government_pass_from = None;
                     self.syndicate_completion = None;
                     self.construct = None;
                 }

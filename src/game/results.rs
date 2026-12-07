@@ -201,7 +201,10 @@ impl Game {
                 .unwrap_or_default(),
             // A Pass keeps its faction Eligible (R 2.3.3), for the next card, named as
             // every other Eligibility item names it (OPS-4 resume, item 8).
-            "syndicate:pass" if self.current_card == 20 => {
+            "syndicate:pass"
+                if self.current_card == 20
+                    || (self.current_card == 22 && preview.next_card.is_none()) =>
+            {
                 vec![next_card_item(Faction::Syndicate, true, next)]
             }
             "syndicate:pass"
@@ -341,10 +344,21 @@ impl Game {
             "syndicate:pass" if self.current_card == 20 => notes.push(format!(
                 "Pass gains 1 Resource, up to {RESOURCE_CAP}. Government becomes 2nd Eligible (R 1.8, 2.3.3)."
             )),
-            "syndicate:pass" => notes.push(format!(
-                "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
-                self.current_card
-            )),
+            "syndicate:pass" if self.current_card == 22 && preview.next_card.is_none() => {
+                notes.extend(self.syndicate_pass_cap_note());
+                notes.push(format!(
+                    "Pass gains 1 Resource, up to {RESOURCE_CAP}. Directorio becomes 2nd Eligible (R 1.8, 2.3.3)."
+                ));
+            }
+            "syndicate:pass" => {
+                if self.current_card == 22 {
+                    notes.extend(self.syndicate_pass_cap_note());
+                }
+                notes.push(format!(
+                    "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
+                    self.current_card
+                ));
+            }
             "directorio:pass" => {
                 notes.extend(self.directorio_pass_cap_note());
                 notes.push(format!(

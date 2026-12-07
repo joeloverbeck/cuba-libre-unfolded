@@ -472,7 +472,16 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             option: option.into(),
             title: choice.label.clone(),
             rule: match option {
-                "pass" | "syndicate:pass" => "R 1.8, 2.3.3",
+                "syndicate:pass"
+                    if choice
+                        .preview
+                        .as_ref()
+                        .is_some_and(|p| p.next_card.is_some()) =>
+                {
+                    "R 1.8, 2.3.3, 2.3.7"
+                }
+                "pass" | "syndicate:pass" | "directorio:pass" => "R 1.8, 2.3.3",
+                "directorio:limited-operation" => "R 2.3.4–5",
                 "event:unshaded" | "event:shaded" => "R 2.3.4, 5.2",
                 "rally" => "R 3.1, 3.3.1",
                 "paid-rally:finish"

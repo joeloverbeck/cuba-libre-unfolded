@@ -349,6 +349,18 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     let mut card_21_pass = card_21.clone();
     explore::choose(&mut card_21_pass, "directorio:pass");
     observe(&card_21_pass);
+    // Card 22 (Raúl) after Directorio Passed on Fangio: 26July Rally -> Syndicate Pass ->
+    // Directorio 2nd Eligible inspection handoff (with Cash held on the map).
+    let mut card_22_handoff = card_21_pass;
+    for action in [
+        "advance-card",
+        "rally",
+        "paid-rally:finish",
+        "syndicate:pass",
+    ] {
+        explore::choose(&mut card_22_handoff, action);
+        observe(&card_22_handoff);
+    }
     // Walk paid Rally into pending Launder (own-faction Cash) and Finish without laundering.
     for action in [
         "directorio:rally",
@@ -358,6 +370,18 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     ] {
         explore::choose(&mut card_21, action);
         observe(&card_21);
+    }
+    // Card 22 (Raúl) after Directorio rallied on Fangio: 26July Rally -> Syndicate Pass ->
+    // single settlement (empty choices, Radio Rebelde in preview).
+    let mut card_22_settled = card_21;
+    for action in [
+        "advance-card",
+        "rally",
+        "paid-rally:finish",
+        "syndicate:pass",
+    ] {
+        explore::choose(&mut card_22_settled, action);
+        observe(&card_22_settled);
     }
     // Also visit other-faction Launder (`paid-rally:launder:other`) on card 21.
     let mut card_21_other_cash = construct;

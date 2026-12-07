@@ -180,12 +180,25 @@ pub(super) struct Track {
     pub occupied: Option<Slot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub occupant: Option<Faction>,
+    /// All occupied Pass or Operation boxes on the track, in play order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub boxes: Vec<(Faction, Slot)>,
     /// The Ineligible box's contents.
     pub ineligible: Vec<Faction>,
 }
 
-fn recorded(view: &Observation) -> Option<(Faction, Slot)> {
+fn recorded_slots(view: &Observation) -> Vec<(Faction, Slot)> {
     let eligibility = &view.eligibility;
+    if view.current_card == 22 {
+        let mut slots = Vec::new();
+        if let Some(slot) = eligibility.m26_box.and_then(Slot::of) {
+            slots.push((Faction::M26, slot));
+        }
+        if let Some(slot) = eligibility.syndicate_box.and_then(Slot::of) {
+            slots.push((Faction::Syndicate, slot));
+        }
+        return slots;
+    }
     eligibility
         .government_box
         .and_then(Slot::of)
@@ -216,13 +229,18 @@ fn recorded(view: &Observation) -> Option<(Faction, Slot)> {
                 .and_then(Slot::of)
                 .map(|slot| (Faction::Directorio, slot))
         })
+        .into_iter()
+        .collect()
 }
 
 pub(super) fn track(view: &Observation) -> Track {
     let e = &view.eligibility;
     let adjusted = e.next_card.is_some();
-    let (occupant, occupied) =
-        recorded(view).map_or((None, None), |(faction, slot)| (Some(faction), Some(slot)));
+    let boxes = recorded_slots(view);
+    let (occupant, occupied) = boxes
+        .last()
+        .copied()
+        .map_or((None, None), |(faction, slot)| (Some(faction), Some(slot)));
     let order = if adjusted {
         view.cards.preview.order
     } else {
@@ -230,23 +248,27 @@ pub(super) fn track(view: &Observation) -> Track {
     };
     let rows = order
         .iter()
-        .map(|&faction| Row {
-            faction,
-            eligible: e.eligible[faction.index()],
-            role: if adjusted
-                || (Some(faction) == occupant && e.government_box.is_some())
-                || (faction == Faction::Government && e.government_box == Some(SequenceBox::Event))
-                || (faction == Faction::M26 && e.m26_box == Some(SequenceBox::Event))
-            {
-                None
-            } else if faction == e.first {
-                Some("1st")
-            } else if Some(faction) == e.second {
-                Some("2nd")
-            } else {
-                None
-            },
-            acted: !adjusted && Some(faction) == occupant,
+        .map(|&faction| {
+            let acted = !adjusted && boxes.iter().any(|(f, _)| *f == faction);
+            Row {
+                faction,
+                eligible: e.eligible[faction.index()],
+                role: if adjusted
+                    || (acted && (e.government_box.is_some() || view.current_card == 22))
+                    || (faction == Faction::Government
+                        && e.government_box == Some(SequenceBox::Event))
+                    || (faction == Faction::M26 && e.m26_box == Some(SequenceBox::Event))
+                {
+                    None
+                } else if faction == e.first {
+                    Some("1st")
+                } else if Some(faction) == e.second {
+                    Some("2nd")
+                } else {
+                    None
+                },
+                acted,
+            }
         })
         .collect();
     Track {
@@ -254,6 +276,7 @@ pub(super) fn track(view: &Observation) -> Track {
         adjusted,
         occupied,
         occupant,
+        boxes,
         ineligible: order
             .iter()
             .copied()
@@ -316,8 +339,9 @@ pub(super) const AFTER_THE_CARD: &str =
 /// next faction (R 2.3.3, 2.3.4); an empty one states the rule for that box.
 pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
     let e = &view.eligibility;
-    let occupant = recorded(view)
-        .and_then(|(faction, recorded_slot)| (recorded_slot == slot).then_some(faction));
+    let occupant = recorded_slots(view)
+        .into_iter()
+        .find_map(|(faction, recorded_slot)| (recorded_slot == slot).then_some(faction));
     let occupied = occupant.is_some();
     let (title, rule) = match slot {
         Slot::Pass => ("Pass", "R 2.3.3"),
@@ -392,7 +416,7 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
             )
         }
         (Slot::OperationOnly, true) if view.current_card == 22 => format!(
-            "26July finished Rally and recorded Operation Only. Syndicate is 2nd Eligible and may Pass or take a Limited Operation (R 2.3.4–5).{next}"
+            "26July finished Rally and recorded Operation Only (R 2.3.4).{next}"
         ),
         (Slot::OperationOnly, true) if occupant == Some(Faction::Government) => format!(
             "Government finished Assault and recorded Operation Only.{next}"
@@ -421,6 +445,10 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
             "Eligibility for card 21 was adjusted after card 20 (R 2.3.7)."
         } else if view.card_21_complete() {
             "Eligibility for card 22 was adjusted after card 21 (R 2.3.7)."
+        } else if view.card_22_complete() {
+            "Eligibility adjusted for card 23 (R 2.3.7)."
+        } else if view.current_card == 22 {
+            "Card 22 Eligibility set after card 21 (R 2.3.7)."
         } else if view.current_card == 21 {
             "Card 21 Eligibility set after card 20 (R 2.3.7)."
         } else if view.current_card == 20 {
@@ -471,18 +499,20 @@ struct Rows {
     shift: f32,
 }
 fn rows(track: &Track) -> Rows {
-    let acted = track.rows.iter().position(|row| row.acted);
-    let shift = if acted.is_some() { 0. } else { fig::OPEN_SHIFT };
-    let mut tops = fig::ROW_TOPS;
-    for top in tops.iter_mut().skip(1) {
-        *top += fig::OPEN_SHIFT;
-    }
+    let any_acted = track.rows.iter().any(|row| row.acted);
+    let shift = if any_acted { 0. } else { fig::OPEN_SHIFT };
+    let gap = fig::ROW_TOPS[2] - fig::ROW_TOPS[1] - fig::ROW_H;
+    let mut tops = [0.; 4];
     let mut heights = [fig::ROW_H; 4];
-    if let Some(index) = acted {
-        heights[index] = fig::ACTED_ROW_H;
-        for top in tops.iter_mut().skip(index + 1) {
-            *top -= fig::OPEN_SHIFT;
-        }
+    let mut y = fig::ROW_TOPS[0];
+    for (index, row) in track.rows.iter().enumerate() {
+        tops[index] = y;
+        heights[index] = if row.acted {
+            fig::ACTED_ROW_H
+        } else {
+            fig::ROW_H
+        };
+        y += heights[index] + gap;
     }
     Rows {
         tops,
@@ -743,6 +773,8 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         art,
         &if let Some((card, _)) = rally_history {
             format!("CARD {card} · RECORDED ACTIONS")
+        } else if track.boxes.len() > 1 {
+            format!("CARD {} · RECORDED ACTIONS", view.current_card)
         } else if track.adjusted {
             format!("CARD {} · RECORDED ACTION", view.current_card)
         } else if view.current_card == 20 && track.occupant == Some(Faction::Syndicate) {
@@ -782,8 +814,12 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
     for slot in Slot::ALL.into_iter().filter(|_| rally_history.is_none()) {
         let top = fig::BOX_TOPS[slot.index()] + shift;
         let area = rect(fig::BOX_X, top, fig::BOX_W, fig::BOX_H);
-        let occupied = track.occupied == Some(slot);
-        if let Some(faction) = track.occupant.filter(|_| occupied) {
+        let slot_occupant = track
+            .boxes
+            .iter()
+            .find_map(|&(faction, recorded_slot)| (recorded_slot == slot).then_some(faction));
+        let occupied = slot_occupant.is_some();
+        if let Some(faction) = slot_occupant {
             let plate = picture(commands, art, key::OCCUPIED, area, s, o, 3);
             part(commands, plate, "eligibility-box-occupied".into());
             let [ex, ey, size] = fig::BOX_EMBLEM;
@@ -1610,6 +1646,152 @@ mod tests {
         assert_eq!(
             tag.note,
             "Eligibility for card 22 was adjusted after card 21 (R 2.3.7)."
+        );
+    }
+
+    #[test]
+    fn card_22_syndicate_pass_shows_both_boxes_for_directorio_handoff_and_settlement() {
+        let base_to_fangio = || {
+            let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+            for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
+                .iter()
+                .copied()
+                .chain([
+                    "event:shaded",
+                    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                    "syndicate:construct",
+                    "construct:las-villas:place",
+                    "end-construct",
+                    "advance-card",
+                ])
+            {
+                game.apply(action).unwrap();
+            }
+            game
+        };
+
+        // History A: Directorio Passed on Fangio -> Syndicate Pass hands off to Directorio,
+        // keeping both Operation Only (26July) and Pass (Syndicate) occupied on open Raúl.
+        let mut handoff = base_to_fangio();
+        for action in [
+            "event:unshaded",
+            "fangio:shift:havana",
+            "directorio:pass",
+            "advance-card",
+            "rally",
+            "paid-rally:finish",
+        ] {
+            handoff.apply(action).unwrap();
+        }
+        let before_pass = track(&handoff.observe());
+        assert!(!before_pass.adjusted);
+        assert_eq!(before_pass.boxes, [(Faction::M26, Slot::OperationOnly)]);
+        assert_eq!(
+            before_pass
+                .rows
+                .iter()
+                .map(|r| (r.faction, r.role, r.acted))
+                .collect::<Vec<_>>(),
+            [
+                (Faction::M26, None, true),
+                (Faction::Syndicate, Some("2nd"), false),
+                (Faction::Government, None, false),
+                (Faction::Directorio, None, false),
+            ]
+        );
+        handoff.apply("syndicate:pass").unwrap();
+        let dir_view = handoff.observe();
+        let dir_track = track(&dir_view);
+        assert!(!dir_track.adjusted);
+        assert_eq!(
+            dir_track.boxes,
+            [
+                (Faction::M26, Slot::OperationOnly),
+                (Faction::Syndicate, Slot::Pass),
+            ]
+        );
+        assert_eq!(
+            dir_track
+                .rows
+                .iter()
+                .map(|r| (r.faction, r.eligible, r.role, r.acted))
+                .collect::<Vec<_>>(),
+            [
+                (Faction::M26, true, None, true),
+                (Faction::Syndicate, true, None, true),
+                (Faction::Government, false, None, false),
+                (Faction::Directorio, true, Some("2nd"), false),
+            ]
+        );
+        let op_tag = content(&dir_view, Slot::OperationOnly);
+        assert!(op_tag.occupied);
+        assert!(
+            op_tag.body.contains("Directorio, 2nd Eligible"),
+            "{}",
+            op_tag.body
+        );
+        assert!(
+            !op_tag.body.contains("Syndicate is 2nd Eligible"),
+            "{}",
+            op_tag.body
+        );
+        let pass_tag = content(&dir_view, Slot::Pass);
+        assert!(pass_tag.occupied);
+        assert!(
+            pass_tag.body.contains("Syndicate Passed as 2nd Eligible")
+                && pass_tag.body.contains("Directorio, 2nd Eligible"),
+            "{}",
+            pass_tag.body
+        );
+        assert_eq!(
+            pass_tag.note,
+            "Card 22 Eligibility set after card 21 (R 2.3.7)."
+        );
+
+        // History B: Directorio rallied on Fangio -> Syndicate Pass settles Raúl once,
+        // leaving only 26July Ineligible for Radio Rebelde.
+        let mut settle = base_to_fangio();
+        for action in [
+            "event:unshaded",
+            "fangio:shift:havana",
+            "directorio:rally",
+            "paid-rally:finish",
+            "advance-card",
+            "rally",
+            "paid-rally:finish",
+            "syndicate:pass",
+        ] {
+            settle.apply(action).unwrap();
+        }
+        let settled_view = settle.observe();
+        let settled_track = track(&settled_view);
+        assert!(settled_track.adjusted);
+        assert_eq!(settled_track.ineligible, [Faction::M26]);
+        assert_eq!(
+            settled_track.boxes,
+            [
+                (Faction::M26, Slot::OperationOnly),
+                (Faction::Syndicate, Slot::Pass),
+            ]
+        );
+        assert_eq!(
+            settled_track
+                .rows
+                .iter()
+                .map(|r| (r.faction, r.eligible, r.role, r.acted))
+                .collect::<Vec<_>>(),
+            [
+                (Faction::M26, false, None, false),
+                (Faction::Syndicate, true, None, false),
+                (Faction::Directorio, true, None, false),
+                (Faction::Government, true, None, false),
+            ]
+        );
+        let settled_pass_tag = content(&settled_view, Slot::Pass);
+        assert!(settled_pass_tag.occupied);
+        assert_eq!(
+            settled_pass_tag.note,
+            "Eligibility adjusted for card 23 (R 2.3.7)."
         );
     }
 }

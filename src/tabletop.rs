@@ -1807,6 +1807,21 @@ fn notice(
             });
             format!("26July passed: {gained}{eligibility}.{next} Saved.")
         }
+        "syndicate:pass" => {
+            let seat = Faction::Syndicate.index();
+            let balance = format!(
+                "{} → {} Resources",
+                previous.resources[seat], after.resources[seat]
+            );
+            let outcome = if after.card_complete() {
+                format!(" Card {} ended; Eligibility adjusted.", after.current_card)
+            } else if let Some(n) = &after.next {
+                format!(" {} is {}.", n.faction.name(), n.role)
+            } else {
+                String::new()
+            };
+            format!("Syndicate passed: {balance} and stays Eligible.{outcome} Saved.")
+        }
         "terror" => match after.executing {
             Some(executing) => {
                 let open = after
