@@ -160,7 +160,7 @@ elif ((rc > 1)); then
   exit 1
 fi
 echo "Markdown links: no URL in parentheses outside a [text](URL) link"
-# Unambiguous Glossary `_Avoid_` literals (#432 retrospective; GLOSSARY.md).
+# Unambiguous Glossary `_Avoid_` literals (#432 and #467 retrospectives; GLOSSARY.md).
 rc=0
 git grep --untracked -I -n -i -E '\b(faction brief|player brief|place Terror)\b' -- src tests docs art ':(exclude)docs/principles/' || rc=$?
 if ((rc == 0)); then
@@ -170,7 +170,16 @@ elif ((rc > 1)); then
   echo "glossary-term search failed: git grep exited $rc" >&2
   exit 1
 fi
-echo "glossary terms: no avoided 'faction brief', 'player brief' or 'place Terror' in src/, tests/, docs/ or art/"
+rc=0
+git grep --untracked -I -n -i -E -e '\bpending transfer\b' --and --not -e '\bpending transfer requests?\b' -- src tests docs art ':(exclude)docs/principles/' || rc=$?
+if ((rc == 0)); then
+  echo "glossary terms: replace bare 'pending transfer' above with 'pending Transfer request' (GLOSSARY.md)" >&2
+  exit 1
+elif ((rc > 1)); then
+  echo "glossary-term search failed: git grep exited $rc" >&2
+  exit 1
+fi
+echo "glossary terms: no avoided 'faction brief', 'player brief', 'place Terror' or bare 'pending transfer' in src/, tests/, docs/ or art/"
 # The Claude Code hook that refuses a bare Cargo build (#388), before any build.
 .claude/hooks/heavy-cargo-cases.sh
 # A step that grows slower shows in the timings (#187), also when a later one fails.

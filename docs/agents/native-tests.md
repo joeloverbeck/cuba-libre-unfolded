@@ -50,7 +50,7 @@ A complete warm two-worker run above 20 minutes on the owner's RTX 2080 Ti trigg
 
 ## Before Vulkan
 
-Run affected integration selectors when changing a report article, choice family, seat brief, or faction-view field. Use `scripts/heavy cargo test --locked --test integration -- <selector>...` to run the affected selectors in one scope. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
+Run affected integration selectors when changing a report article, choice family, seat brief, or faction-view field. Use `scripts/heavy cargo test --locked --test integration -- -q <selector>...` to run the affected selectors in one scope with compact passing output. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
 
 | Change | Selectors |
 |---|---|
@@ -90,7 +90,7 @@ revised probe also exercised the requester's withdrawal after the giver set
 a transfer request aside and reached the exhausted map before finishing.
 [#453](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/453)
 
-Run every new or changed native regression alone before the broader focused selectors. Let the runner choose them: `scripts/heavy scripts/native --changed-since REV` lists them in both test binaries, the library tests under the seat module included, and runs them one at a time; `--changed-since REV --list` only prints the list.
+Run every new or changed native regression alone before the broader focused selectors. Let the runner choose them: `scripts/detached --setenv="CUBA_TEST_CARDS=$CUBA_TEST_CARDS" scripts/native --changed-since REV` lists them in both test binaries, the library tests under the seat module included, runs them one at a time, and keeps the verdict log under `local/verification/` for exact review; `scripts/heavy scripts/native --changed-since REV --list` only prints the list.
 
 REV is the work's base, such as `git merge-base HEAD origin/main` or the integration branch the ticket started from. A regression is listed when it is new, its own code changed, or its code names a changed or removed item of the native test sources, an import included, directly or through other test items. Names are matched without type or trait resolution, so a same-named item elsewhere can add regressions to the list. The runner also prints what it cannot tell: a changed or removed trait-impl item such as `Drop::drop`, which the compiler calls where no code names it, a changed glob import, a changed or removed module declaration, and a changed item no regression names.
 
