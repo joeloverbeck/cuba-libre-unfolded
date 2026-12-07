@@ -1264,13 +1264,14 @@ fn raul_operation_only_handoff_preview_settlement_and_pass_routes() {
     assert_eq!(handoff.eligibility.next_card, None);
     assert_eq!(handoff.next.as_ref(), Some(expected_next));
     assert!(!handoff.choices.is_empty());
-    assert!(
-        handoff
-            .choices
-            .iter()
-            .all(|choice| choice.owner == Faction::Syndicate
-                && (choice.supported == (choice.action() == "syndicate:pass")))
-    );
+    assert!(handoff.choices.iter().all(|choice| {
+        choice.owner == Faction::Syndicate
+            && (choice.supported
+                == matches!(
+                    choice.action(),
+                    "syndicate:pass" | "syndicate:limited-operation"
+                ))
+    }));
     assert_eq!(
         Session::open(&no_cash_path, None).unwrap().observe(),
         handoff
@@ -1317,13 +1318,14 @@ fn raul_operation_only_handoff_preview_settlement_and_pass_routes() {
     );
     assert_eq!(cash_handoff.eligibility.next_card, None);
     assert_eq!(cash_handoff.next.as_ref(), Some(expected_next));
-    assert!(
-        cash_handoff
-            .choices
-            .iter()
-            .all(|choice| choice.owner == Faction::Syndicate
-                && (choice.supported == (choice.action() == "syndicate:pass")))
-    );
+    assert!(cash_handoff.choices.iter().all(|choice| {
+        choice.owner == Faction::Syndicate
+            && (choice.supported
+                == matches!(
+                    choice.action(),
+                    "syndicate:pass" | "syndicate:limited-operation"
+                ))
+    }));
     assert!(
         cash_handoff
             .choices
@@ -1957,4 +1959,437 @@ fn raul_event_status_and_settled_seat_states_track_every_decision() {
         settled_host.state(Faction::Syndicate, session_b.game(), now),
         SeatState::AtTable
     );
+}
+
+/// Plays to Syndicate's 2nd Eligible decision on Raúl with no Cash held on the map
+/// (`cash_available == 4`) and a closed Casino in Government-controlled Las Villas,
+/// so both `construct:las-villas:open` and `construct:las-villas:place` are legal.
+fn played_no_cash_raul_with_closed_las_villas(
+    path: &Path,
+    directorio_passed_fangio: bool,
+    m26_paid_rally: bool,
+) -> Session {
+    let mut session = Session::create_seeded(path, 6_976_242_631_109_477_033).unwrap();
+    for action in HAVANA_TIE_DECISIONS {
+        act(&mut session, action);
+    }
+    for action in [
+        "event:shaded",
+        "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        "syndicate:construct",
+        "construct:las-villas:place",
+        "end-construct",
+        "advance-card",
+        "event:unshaded",
+        "fangio:shift:havana",
+    ] {
+        act(&mut session, action);
+    }
+    if directorio_passed_fangio {
+        act(&mut session, "directorio:pass");
+    } else {
+        act(&mut session, "directorio:rally");
+        act(&mut session, "paid-rally:finish");
+    }
+    act(&mut session, "advance-card");
+    act(&mut session, "rally");
+    if m26_paid_rally {
+        act(&mut session, "paid-rally:sierra-maestra:place:2");
+    }
+    act(&mut session, "paid-rally:finish");
+    session
+}
+
+#[test]
+fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories() {
+    use cuba_libre_unfolded::faction_seats::Stands;
+
+    let dir = tempfile::tempdir().unwrap();
+    let now = Instant::now();
+    let players = [Player::Human; 4];
+
+    for (label, directorio_passed, m26_paid, plan_action) in [
+        (
+            "dr-passed-m26-paid-open",
+            true,
+            true,
+            "construct:las-villas:open",
+        ),
+        (
+            "dr-rallied-m26-zero-place",
+            false,
+            false,
+            "construct:las-villas:place",
+        ),
+    ] {
+        let path = dir.path().join(format!("{label}.json"));
+        let mut session =
+            played_no_cash_raul_with_closed_las_villas(&path, directorio_passed, m26_paid);
+        let handoff = session.observe();
+        assert_eq!(handoff.current_card, 22, "{label}");
+        assert_eq!(handoff.preview_card, 23, "{label}");
+        assert_eq!(handoff.cash_available, 4, "{label}");
+        assert_eq!(handoff.owner, Faction::Syndicate, "{label}");
+        assert_eq!(
+            handoff.eligibility.eligible,
+            [false, true, directorio_passed, true],
+            "{label}"
+        );
+        let syn_before = handoff.resources[Faction::Syndicate.index()];
+        let open_casinos_before = handoff
+            .standings
+            .iter()
+            .find(|s| s.faction == Faction::Syndicate)
+            .unwrap()
+            .score;
+        let available_casinos_before = handoff
+            .available
+            .iter()
+            .find(|p| p.kind == Kind::Casino)
+            .unwrap()
+            .count;
+        assert!(syn_before >= 5, "{label}: {syn_before}");
+
+        // Open Limited Construct, verify Back before committed effect returns cleanly.
+        act(&mut session, "syndicate:limited-operation");
+        let opened = session.observe();
+        assert_eq!(opened.owner, Faction::Syndicate, "{label}");
+        assert_eq!(opened.executing, Some(Faction::Syndicate), "{label}");
+        assert_eq!(opened.operation, "Syndicate executes Limited Construct");
+        assert!(opened.next.is_none());
+        assert!(opened.construct_paid.is_empty());
+        assert_eq!(opened.construct_box, Some(SequenceBox::LimitedOperation));
+        assert!(
+            opened
+                .choices
+                .iter()
+                .any(|c| c.action() == "construct:las-villas:open" && c.supported),
+            "{label}: Las Villas open must be offered"
+        );
+        assert!(
+            opened
+                .choices
+                .iter()
+                .any(|c| c.action() == "construct:las-villas:place" && c.supported),
+            "{label}: Las Villas place must be offered"
+        );
+        // Refusals while unpaid: wrong seat, stale revision, Finish before paying, EC, non-qualifying space.
+        for (faction, rev, action) in [
+            (Faction::M26, opened.revision, plan_action),
+            (Faction::Syndicate, opened.revision - 1, plan_action),
+            (Faction::Syndicate, opened.revision, "end-construct"),
+            (
+                Faction::Syndicate,
+                opened.revision,
+                "construct:ec-pinar-la-habana:place",
+            ),
+            (
+                Faction::Syndicate,
+                opened.revision,
+                "construct:sierra-maestra:place",
+            ),
+        ] {
+            refuse(&mut session, &path, faction, rev, action);
+        }
+
+        // Back returns to Syndicate's 2nd Eligible decision without mutation.
+        act(&mut session, "back-to-choice");
+        let returned = session.observe();
+        assert_eq!(returned.owner, Faction::Syndicate);
+        assert_eq!(returned.executing, None);
+        assert_eq!(returned.next, handoff.next);
+
+        // Reopen Limited Construct and inspect the chosen plan's preview.
+        act(&mut session, "syndicate:limited-operation");
+        let opened = session.observe();
+        let chosen = opened
+            .choices
+            .iter()
+            .find(|c| c.action() == plan_action)
+            .expect("plan offered");
+        let preview = chosen.preview.as_ref().expect("plan preview");
+        assert_eq!(preview.resources.len(), 1);
+        assert_eq!(preview.resources[0].faction, Faction::Syndicate);
+        assert_eq!(
+            (preview.resources[0].from, preview.resources[0].to),
+            (syn_before, syn_before - 5)
+        );
+        if plan_action.ends_with(":open") {
+            assert_eq!(preview.flips.len(), 1);
+            assert!(
+                preview
+                    .standings
+                    .iter()
+                    .any(|s| s.faction == Faction::Syndicate
+                        && s.score_to == open_casinos_before + 1)
+            );
+        } else {
+            assert!(preview.flips.is_empty());
+        }
+
+        // Check faction view while executing: no stale handoff phrasing, Syndicate decides.
+        let syn_exec_view = View::of(
+            &opened,
+            session.reports(),
+            session.proclamations(),
+            Faction::Syndicate,
+            players,
+        );
+        assert_eq!(syn_exec_view.decision.stands, Stands::Open);
+        assert_eq!(syn_exec_view.decision.faction, Some(Faction::Syndicate));
+        assert!(syn_exec_view.decision.yours);
+        assert!(
+            !syn_exec_view.decision.note.contains("2nd Eligible"),
+            "{}",
+            syn_exec_view.decision.note
+        );
+
+        // Commit the 5 Resources and Casino change together.
+        act(&mut session, plan_action);
+        let paid = session.observe();
+        assert_eq!(paid.resources[Faction::Syndicate.index()], syn_before - 5);
+        assert_eq!(paid.construct_paid.len(), 1);
+        assert_eq!(paid.construct_paid[0].space, "las-villas");
+        assert_eq!(paid.construct_paid[0].paid, 5);
+        let lv = paid.spaces.iter().find(|s| s.id == "las-villas").unwrap();
+        let available_after = paid
+            .available
+            .iter()
+            .find(|p| p.kind == Kind::Casino)
+            .unwrap()
+            .count;
+        let open_casinos_after = paid
+            .standings
+            .iter()
+            .find(|s| s.faction == Faction::Syndicate)
+            .unwrap()
+            .score;
+        if plan_action.ends_with(":open") {
+            assert_eq!(available_after, available_casinos_before);
+            assert_eq!(open_casinos_after, open_casinos_before + 1);
+            assert!(
+                lv.pieces
+                    .iter()
+                    .any(|p| p.kind == Kind::Casino && p.state == State::Open && p.count == 1)
+            );
+        } else {
+            assert_eq!(available_after, available_casinos_before - 1);
+            assert_eq!(open_casinos_after, open_casinos_before);
+            assert!(
+                lv.pieces
+                    .iter()
+                    .any(|p| p.kind == Kind::Casino && p.state == State::Closed && p.count == 2)
+            );
+        }
+
+        // Second payment and Back are refused without mutation.
+        for action in ["construct:havana:place", "back-to-choice"] {
+            refuse(
+                &mut session,
+                &path,
+                Faction::Syndicate,
+                paid.revision,
+                action,
+            );
+        }
+
+        // Same-build reopen after payment preserves paid space and allows Finish without another payment.
+        let mut session = Session::open(&path, None).unwrap();
+        assert_eq!(session.observe(), paid);
+
+        let finish = paid
+            .choices
+            .iter()
+            .find(|c| c.action() == "end-construct")
+            .expect("end-construct offered");
+        assert!(finish.supported, "{label}: {}", finish.explanation);
+        let finish_preview = finish.preview.as_ref().expect("finish preview");
+        assert_eq!(finish_preview.records, Some(SequenceBox::LimitedOperation));
+        assert!(finish_preview.next.is_none());
+        let preview_next = finish_preview.next_card.expect("card 22 settles on Finish");
+        assert_eq!(preview_next.map(|r| r.eligible), [true, false, true, false]);
+
+        // Commit Finish through a held Syndicate faction seat and check Edition & Host::state.
+        let mut host: Host<usize> = Host::new();
+        host.hand_over(Faction::Syndicate);
+        let joined = host.receive(
+            r#"{"op":"join","faction":"syndicate"}"#,
+            1,
+            &mut SessionTable(&mut session),
+            now,
+        );
+        assert_eq!(joined[0].1["status"], "joined", "{joined:?}");
+        assert_eq!(
+            host.state(Faction::Syndicate, session.game(), now),
+            SeatState::Thinking
+        );
+        let mut editions = Editions::from(&paid);
+        let mut agent_reports = Reports::new(&paid);
+        let player = joined[0].1["player"].as_str().expect("player token");
+        let submit_msg = format!(
+            r#"{{"op":"choose","player":"{player}","revision":{},"id":"{}:end-construct"}}"#,
+            paid.revision, paid.revision
+        );
+        let submitted = host.receive(&submit_msg, 1, &mut SessionTable(&mut session), now);
+        assert_eq!(submitted[0].1["status"], "applied", "{submitted:?}");
+
+        let settled = session.observe();
+        agent_reports.record(&settled, None);
+        let after_reports = session.reports();
+        editions.decided(
+            &settled,
+            Faction::Syndicate,
+            |told| agent_reports.since(told),
+            [true, true, true, false],
+        );
+
+        assert_eq!(settled.current_card, 22, "{label}");
+        assert_eq!(settled.preview_card, 23, "{label}");
+        assert_eq!(
+            settled.resources[Faction::Syndicate.index()],
+            syn_before - 5,
+            "{label}: Finish does not charge again"
+        );
+        assert!(settled.choices.is_empty(), "{label}");
+        assert!(settled.next.is_none(), "{label}");
+        assert_eq!(
+            settled.eligibility.m26_box,
+            Some(SequenceBox::OperationOnly)
+        );
+        assert_eq!(
+            settled.eligibility.syndicate_box,
+            Some(SequenceBox::LimitedOperation)
+        );
+        assert_eq!(settled.eligibility.eligible, [true, false, true, false]);
+        assert_eq!(
+            settled.eligibility.next_card.unwrap().map(|r| r.eligible),
+            [true, false, true, false]
+        );
+        assert_eq!(settled.cards.current.status, EventStatus::Unexecuted);
+        assert_eq!(
+            host.state(Faction::Syndicate, session.game(), now),
+            SeatState::AtTable
+        );
+        host.hand_over(Faction::M26);
+        assert_eq!(
+            host.state(Faction::M26, session.game(), now),
+            SeatState::Awaiting
+        );
+
+        let settled_view = View::of(
+            &settled,
+            after_reports.clone(),
+            session.proclamations(),
+            Faction::Syndicate,
+            players,
+        );
+        assert_eq!(settled_view.decision.stands, Stands::BuildEnds);
+        assert_eq!(settled_view.decision.faction, None);
+        assert!(!settled_view.proclamations.can_publish);
+
+        let last_report = after_reports.last().expect("Construct report");
+        assert_eq!(last_report.faction, Faction::Syndicate);
+        assert_eq!(last_report.construct, "Limited Construct");
+        assert_eq!(last_report.recorded, Some("Limited Operation"));
+        assert_eq!(last_report.spaces, ["Las Villas"]);
+        assert!(last_report.complete);
+        assert!(editions.due(), "{label}: expected Syndicate Edition");
+        editions.open_next();
+        let (_, edition) = editions
+            .open()
+            .expect("Edition published for agent-held Syndicate Limited Construct");
+        assert_eq!(edition.report.faction, Faction::Syndicate);
+        assert_eq!(edition.report.recorded, Some("Limited Operation"));
+        assert!(edition.report.complete);
+
+        // Exact same-build reopen after settlement.
+        assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
+    }
+
+    // Preserve Raúl's 1st Eligible inspection boundary after 26July Passes.
+    let pass_path = dir.path().join("raul-first-eligible-boundary.json");
+    let mut pass_session = Session::create_seeded(&pass_path, 6_976_242_631_109_477_033).unwrap();
+    for action in HAVANA_TIE_DECISIONS {
+        act(&mut pass_session, action);
+    }
+    for action in [
+        "event:shaded",
+        "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        "syndicate:construct",
+        "construct:las-villas:place",
+        "end-construct",
+        "advance-card",
+        "event:unshaded",
+        "fangio:shift:havana",
+        "directorio:pass",
+        "advance-card",
+        "pass",
+    ] {
+        act(&mut pass_session, action);
+    }
+    let first_el = pass_session.observe();
+    assert_eq!(first_el.owner, Faction::Syndicate);
+    assert!(first_el.choices.iter().all(|c| !c.supported));
+    assert!(
+        !first_el
+            .choices
+            .iter()
+            .any(|c| c.action() == "syndicate:limited-operation")
+    );
+    assert!(
+        first_el
+            .choices
+            .iter()
+            .any(|c| c.action() == "syndicate:construct" && !c.supported)
+    );
+}
+
+#[test]
+fn raul_limited_construct_refuses_cash_bearing_finish_without_settling() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("raul-cash-construct-guard.json");
+    let mut session = open_cash_rally(&path);
+    for action in [
+        "paid-rally:sierra-maestra:place:4",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+        "syndicate:limited-operation",
+        "construct:havana:place",
+    ] {
+        act(&mut session, action);
+    }
+    let paid = session.observe();
+    assert_eq!(paid.current_card, 22);
+    assert!(paid.cash_available < 4, "Cash must be held on the map");
+    assert_eq!(paid.construct_paid.len(), 1);
+    assert_eq!(paid.construct_paid[0].space, "havana");
+    let finish = paid
+        .choices
+        .iter()
+        .find(|c| c.action() == "end-construct")
+        .expect("end-construct offered for refusal");
+    assert!(!finish.supported);
+    assert!(
+        finish
+            .explanation
+            .contains("Cash-bearing Launder on Raúl Construct is not supported"),
+        "{}",
+        finish.explanation
+    );
+    assert!(finish.preview.is_none());
+
+    // Refused without mutating state or save, and card 22 remains unsettled.
+    let err = refuse(
+        &mut session,
+        &path,
+        Faction::Syndicate,
+        paid.revision,
+        "end-construct",
+    );
+    assert!(err.contains("Cash-bearing Launder on Raúl Construct is not supported"));
+    let still_open = session.observe();
+    assert_eq!(still_open, paid);
+    assert!(still_open.eligibility.next_card.is_none());
+    assert_eq!(still_open.eligibility.syndicate_box, None);
+    assert_eq!(Session::open(&path, None).unwrap().observe(), paid);
 }

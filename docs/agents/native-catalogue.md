@@ -2,6 +2,22 @@
 
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
+- `native_raul_limited_construct_pays_reopens_and_settles_at_4k` (#479)
+  exercises Syndicate's 2nd Eligible Limited Construct on Raúl at 3840×2160. On
+  the Cash-free unshaded Fangio / Directorio Pass route with a closed Casino in
+  Government-controlled Las Villas, it opens Limited Construct, verifies Back to
+  the action choice before payment, reopens and opens Las Villas by keyboard to
+  inspect both legal plans (Open and Place), commits Open by pointer (5
+  Resources and Casino change together), captures the paid consequence, reopens
+  the same-build save after payment without repaying, refuses a second payment
+  and post-payment Back, finishes through a held Syndicate seat to emit the
+  Limited Operation Edition, verifies settled Raúl (`[true, false, true, false]`
+  card 23 Eligibility, `Unexecuted` Event status, `at-table`/`awaiting` seat
+  states, `can_publish: false`), and reopens settled identically. On the
+  Cash-bearing shaded Fangio route, it verifies Finish Construct is refused
+  without mutating or settling card 22. Direct-run evidence goes to
+  `local/verification/issue-479/`.
+
 - `native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k` (#478)
   exercises Syndicate's 2nd Eligible Pass on Raúl after 26July finishes Rally in
   both Fangio histories at 3840×2160. On the unshaded Fangio / Directorio Pass

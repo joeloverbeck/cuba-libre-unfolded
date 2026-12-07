@@ -3073,7 +3073,7 @@ mod reader {
         if recorded == Some("Event") {
             eligibility.push(format!("{} recorded the Event.", executor.name()));
         } else if let Some(recorded) = recorded
-            && (executor != Faction::Syndicate || before.current_card == 20)
+            && (executor != Faction::Syndicate || matches!(before.current_card, 20 | 22))
         {
             eligibility.push(
                 if recorded == "Operation + Special Activity (local policy)" {
@@ -3152,13 +3152,28 @@ mod reader {
                     say("The Event keeps 26July Ineligible through card 18.");
                 }
             }
-            // R 2.3.3: Syndicate's Pass hands the 2nd Eligible role to Government.
+            // R 2.3.3: Syndicate's Pass hands the 2nd Eligible role to Government on card 20,
+            // or Directorio (if Eligible) on card 22; otherwise settles card 22.
             (_, Faction::Syndicate, Some("Pass")) if before.current_card == 20 => {
                 say("Next: Government, 2nd Eligible.");
+            }
+            (_, Faction::Syndicate, Some("Pass")) if before.current_card == 22 => {
+                if after.eligibility.next_card.is_some() {
+                    say(
+                        "Card 23: Government, Directorio and Syndicate Eligible, 26July Ineligible.",
+                    );
+                } else {
+                    say("Next: Directorio, 2nd Eligible.");
+                }
             }
             (_, Faction::Syndicate, _) if before.current_card == 20 => {
                 say(
                     "Card 21: Government and Directorio Eligible, 26July and Syndicate Ineligible.",
+                );
+            }
+            (_, Faction::Syndicate, Some("Limited Operation")) if before.current_card == 22 => {
+                say(
+                    "Card 23: Government and Directorio Eligible, 26July and Syndicate Ineligible.",
                 );
             }
             (_, Faction::Syndicate, Some("Limited Operation")) => {

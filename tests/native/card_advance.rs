@@ -2443,6 +2443,262 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
     settle_app.quit();
 }
 
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; play Syndicate Limited Construct on Raúl at 4K"]
+fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
+    use super::{
+        construct::choose_row,
+        faction_seats::{SYNDICATE, seat},
+    };
+
+    // Route 1: Played Cash-free unshaded Fangio (Directorio Passed) with a closed Casino
+    // in Government-controlled Las Villas -> 26July paid Rally -> Syndicate 2nd Eligible
+    // Limited Construct by keyboard and pointer, reopen after payment, and settle.
+    let mut app = available_forces::unlaunched("raul-limited-construct-", "issue-479");
+    {
+        let mut session = Session::create_seeded(&app.save, 6_976_242_631_109_477_033).unwrap();
+        submit_setup(
+            &mut session,
+            &[
+                "terror",
+                "kidnap",
+                "kidnap:roll",
+                "terror:santiago",
+                "end-terror",
+                "event:shaded",
+                "resolve-shaded",
+                "advance-card",
+                "government:pass",
+                "syndicate:pass",
+                "advance-card",
+                "m26:event",
+                "manifesto:decline",
+                "manifesto:place:camaguey-province:guerrilla-base",
+                "manifesto:place:havana:guerrilla-guerrilla",
+                "manifesto:decline",
+                "directorio:rally",
+                "paid-rally:camaguey-province:place:2",
+                "paid-rally:finish",
+                "advance-card",
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                "syndicate:construct",
+                "construct:las-villas:place",
+                "end-construct",
+                "advance-card",
+                "event:unshaded",
+                "fangio:shift:havana",
+                "directorio:pass",
+                "advance-card",
+                "rally",
+                "paid-rally:sierra-maestra:place:2",
+                "paid-rally:finish",
+            ],
+        );
+    }
+
+    app.launch_size("3840x2160");
+    let handoff = app.settle();
+    let handoff_obs = handoff["observation"].clone();
+    let syn_before = handoff_obs["resources"][3].as_u64().unwrap();
+    assert_eq!(handoff_obs["current_card"], 22);
+    assert_eq!(handoff_obs["preview_card"], 23);
+    assert_eq!(handoff_obs["cash_available"], 4);
+    assert_eq!(handoff_obs["owner"], "Syndicate");
+
+    // Open Limited Construct, check heading/subtitle, and verify Back before committed effect.
+    choose_row(&mut app, "syndicate:limited-operation");
+    let open = app.table();
+    assert_eq!(
+        choice_part(&open, "choice-heading")["text"],
+        "Syndicate · Limited Construct"
+    );
+    assert_eq!(
+        choice_part(&open, "choice-subtitle")["text"],
+        format!("{syn_before} Resources · 5 Resources for one space")
+    );
+    choose_row(&mut app, "back-to-choice");
+    let back = app.table();
+    assert_eq!(
+        choice_part(&back, "choice-heading")["text"],
+        "Syndicate · 2nd Eligible"
+    );
+
+    // Reopen Limited Construct and open Las Villas by keyboard to inspect both legal plans.
+    choose_row(&mut app, "syndicate:limited-operation");
+    let before_pay_bytes = app.save_bytes();
+    let kb_popover = app.press_by_keyboard("space:las-villas");
+    let rows = kb_popover["table"]["popover"]["card"]["rows"]
+        .as_array()
+        .unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[0]["button"], "Pay 5 · Open 1 closed Casino");
+    assert_eq!(rows[1]["head"], "Place 1 closed Casino");
+    let open_rev = app.revision();
+    let place_row = app.activate("popover:row:construct:las-villas:place", open_rev);
+    assert_eq!(
+        place_row["table"]["popover"]["card"]["rows"][1]["button"],
+        "Pay 5 · Place 1 closed Casino"
+    );
+    assert_eq!(app.save_bytes(), before_pay_bytes);
+    app.capture("raul-construct-las-villas-popover-4k");
+    app.key("Escape");
+
+    // Open Las Villas by pointer and commit Open 1 closed Casino.
+    let ptr_popover = app.activate("space:las-villas", open_rev);
+    assert_eq!(
+        ptr_popover["table"]["popover"]["card"]["rows"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let paid = app.activate("popover:commit", open_rev);
+    let paid_obs = paid["observation"].clone();
+    assert_eq!(paid_obs["resources"][3], syn_before - 5);
+    assert_eq!(paid_obs["construct_paid"].as_array().unwrap().len(), 1);
+    assert_eq!(paid_obs["construct_paid"][0]["space"], "las-villas");
+    assert_eq!(
+        choice_part(&paid, "construct-map-line")["text"],
+        "One space paid. Finish to record the Limited Operation."
+    );
+    app.capture("raul-construct-paid-4k");
+
+    // Reopen same-build save after payment and confirm paid space & Finish without repaying.
+    app.quit();
+    app.launch_size("3840x2160");
+    let reopened_paid = app.settle();
+    assert_eq!(reopened_paid["observation"], paid_obs);
+
+    // Pin Finish Construct to verify ON COMMIT list, then commit via held Syndicate seat.
+    let paid_rev = paid_obs["revision"].as_u64().unwrap();
+    let finish_pin = app.activate("option:end-construct", paid_rev);
+    let finish_briefing = tag_text(&finish_pin["table"]["briefing"]);
+    assert!(
+        finish_briefing.contains("Las Villas · paid 5 Resources · opened 1 closed Casino"),
+        "{finish_briefing}"
+    );
+    assert!(
+        finish_briefing.contains("Records Limited Operation"),
+        "{finish_briefing}"
+    );
+    assert!(
+        finish_briefing.contains("Syndicate · Ineligible for card 23 · executed Construct"),
+        "{finish_briefing}"
+    );
+    app.key("Escape");
+
+    let paid_bytes = app.save_bytes();
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let _ = app.settle_for_agents();
+    app.decide(&syndicate, "construct:havana:place", "refused");
+    app.decide(&syndicate, "back-to-choice", "refused");
+    assert_eq!(app.save_bytes(), paid_bytes);
+
+    app.decide(&syndicate, "end-construct", "applied");
+    let edition = app.settle_for_agents();
+    let open_ed = &edition["table"]["newspaper"]["open"];
+    assert!(
+        !open_ed.is_null(),
+        "Edition must open after held Syndicate Finish"
+    );
+    assert_eq!(open_ed["report"]["faction"], "Syndicate");
+    assert_eq!(open_ed["report"]["recorded"], "Limited Operation");
+    assert_eq!(open_ed["report"]["continues"], true);
+    assert_eq!(open_ed["report"]["complete"], true);
+
+    let settled = app.key("Escape");
+    let settled_obs = settled["observation"].clone();
+    assert_eq!(settled_obs["current_card"], 22);
+    assert_eq!(settled_obs["preview_card"], 23);
+    assert_eq!(settled_obs["resources"][3], syn_before - 5);
+    assert_eq!(settled_obs["eligibility"]["m26_box"], "OperationOnly");
+    assert_eq!(
+        settled_obs["eligibility"]["syndicate_box"],
+        "LimitedOperation"
+    );
+    assert_eq!(
+        settled_obs["eligibility"]["eligible"],
+        json!([true, false, true, false])
+    );
+    assert_eq!(settled_obs["cards"]["current"]["status"], "Unexecuted");
+    assert!(settled_obs["choices"].as_array().unwrap().is_empty());
+    let ended_parts = settled["table"]["choice_parts"].as_array().unwrap();
+    assert!(
+        ended_parts
+            .iter()
+            .any(|p| p["part"] == "execution-heading"
+                && p["text"] == "Syndicate · Limited Construct"),
+        "{ended_parts:?}"
+    );
+    assert!(
+        ended_parts.iter().any(|p| p["part"] == "execution-subtitle"
+            && p["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("Card 22 complete") && t.contains("Radio Rebelde"))),
+        "{ended_parts:?}"
+    );
+    assert_eq!(seat(&settled, "Syndicate")["state"], "at-table");
+    app.capture("raul-settled-construct-4k");
+
+    let (_, syn_reply) = app.ask(&["observe", &syndicate]);
+    assert_eq!(syn_reply["view"]["decision"]["stands"], "build-ends");
+    assert!(syn_reply["view"]["decision"]["faction"].is_null());
+    assert_eq!(syn_reply["view"]["proclamations"]["can_publish"], false);
+    let (code, _) = app.ask(&["leave", &syndicate]);
+    assert_eq!(code, 0);
+    let after_leave = app.settle_for_agents();
+    assert_eq!(seat(&after_leave, "Syndicate")["state"], "awaiting");
+
+    // Reopen settled Raúl and confirm exact restoration.
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], settled_obs);
+    app.quit();
+
+    // Route 2: Cash-bearing Raúl route refuses Finish Construct without settling.
+    let mut cash_app = available_forces::unlaunched("raul-construct-cash-guard-", "issue-479");
+    super::fangio_rally::setup_shaded_fangio_cash_handoff(
+        &cash_app.save,
+        6_976_242_631_109_477_033,
+    );
+    {
+        let mut session = Session::open(&cash_app.save, None).unwrap();
+        submit_setup(
+            &mut session,
+            &[
+                "directorio:rally",
+                "paid-rally:camaguey-province:place:2",
+                "paid-rally:finish",
+                "paid-rally:decline-launder",
+                "advance-card",
+                "rally",
+                "paid-rally:sierra-maestra:place:4",
+                "paid-rally:finish",
+                "paid-rally:decline-launder",
+                "syndicate:limited-operation",
+                "construct:havana:place",
+            ],
+        );
+    }
+    cash_app.launch_size("3840x2160");
+    let cash_paid = cash_app.settle();
+    assert_eq!(
+        choice_part(&cash_paid, "construct-map-line")["text"],
+        "One space paid. Cash-bearing Launder on Raúl is not supported in this build."
+    );
+    let cash_bytes = cash_app.save_bytes();
+    let syn_cash = cash_app.seat_agent(SYNDICATE, "syndicate");
+    let _ = cash_app.settle_for_agents();
+    cash_app.decide(&syn_cash, "end-construct", "refused");
+    assert_eq!(cash_app.save_bytes(), cash_bytes);
+    assert!(
+        cash_app.table()["observation"]["eligibility"]["next_card"].is_null(),
+        "Cash-bearing Construct must not settle through Cash-free Finish"
+    );
+    cash_app.quit();
+}
+
 /// Steps the seat's clock until the advance is `seconds` old, to the nearest step,
 /// and returns what the table shows then. The table is still unsettled.
 fn advance_to(app: &mut Native, seconds: f64) -> Value {

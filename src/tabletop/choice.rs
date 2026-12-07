@@ -1131,7 +1131,9 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
-    if let Some(rally) = &view.paid_rally {
+    if let Some(rally) = &view.paid_rally
+        && view.executing != Some(Faction::Syndicate)
+    {
         if view.current_card == 22 && view.finished {
             let mut text = PanelText::uninstructed();
             let words = if view.eligibility.syndicate_box == Some(crate::SequenceBox::Pass) {
@@ -1440,6 +1442,12 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     |record| format!("Finish to record {}.", record.record_words()),
                 )
             }
+        } else if view
+            .choices
+            .iter()
+            .any(|c| c.action() == "end-construct" && !c.supported)
+        {
+            "One space paid. Cash-bearing Launder on Raúl is not supported in this build.".into()
         } else {
             "One space paid. Finish to record the Limited Operation.".into()
         },
@@ -1743,6 +1751,28 @@ fn subtitle_note(view: &Observation) -> Option<String> {
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
 fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent: bool) -> String {
+    if view.current_card == 22 && view.executing == Some(Faction::Syndicate) {
+        let balance = resources(view.resources[view.owner.index()]);
+        if let Some(Transfer::Authorizing {
+            giver, recipient, ..
+        }) = view.transfer
+        {
+            return format!(
+                "{} decides the Resource transfer\n{} has {}",
+                giver.name(),
+                recipient.name(),
+                resources(view.resources[recipient.index()])
+            );
+        }
+        if view.removal.is_some() {
+            return "Select a Syndicate piece on the map.\nChoose Done to return to Construct."
+                .into();
+        }
+        return format!(
+            "{balance} · {} for one space",
+            resources(crate::CONSTRUCT_COST)
+        );
+    }
     if view.current_card == 22 && (view.paid_rally.is_none() || view.finished) {
         return if view.action == ActionChoice::Pass {
             format!(
@@ -2007,7 +2037,7 @@ pub(super) fn panel(
     part(commands, emblem, "choice-heading-emblem");
     let [x, y, w] = fig::HEADING;
     let title = match &view.event {
-        // Syndicate's Construct on card 18 or card 20.
+        // Syndicate's Construct on card 18, 20 or 22.
         _ if view.removal.is_some() && view.executing == Some(Faction::Syndicate) => {
             "Syndicate · Manage own pieces".into()
         }
@@ -2234,7 +2264,12 @@ pub(super) fn panel(
             (choice.label.as_str(), (!choice.supported).then_some(pill))
         } else if view.current_card == 22 {
             let label = if act == "pass" { "Pass" } else { &choice.label };
-            (label, (!choice.supported).then_some("INSPECT"))
+            let pill = if act == "end-construct" && view.construct_paid.is_empty() {
+                "PAY FIRST"
+            } else {
+                "INSPECT"
+            };
+            (label, (!choice.supported).then_some(pill))
         } else if view.current_card == 21 {
             let status = if act == crate::game::fangio_shaded::COMMIT {
                 if view
