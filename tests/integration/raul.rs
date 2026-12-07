@@ -2496,7 +2496,7 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
         "end-construct",
     );
 
-    // Local ruling citation for Back on Raúl.
+    // Local policy citation for Back on Raúl.
     let back = opened
         .choices
         .iter()
@@ -2518,7 +2518,7 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
         .find(|c| c.action() == "ask:1:2")
         .expect("ask:1:2 offered");
     assert!(
-        ask_m26.explanation.contains("local policy, #215, #477")
+        ask_m26.explanation.contains("(local policy, #215, #477).")
             && ask_m26.explanation.contains("2 still needed"),
         "{}",
         ask_m26.explanation
@@ -2531,7 +2531,7 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
         "give:1:1",
     );
     assert!(
-        err.contains("Pay first") && err.contains("local policy, #215"),
+        err.contains("Pay first") && err.contains("(local policy, #215, #477)."),
         "{err}"
     );
     act(&mut session, "back");
@@ -2894,7 +2894,10 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
         pre_transfer.revision,
         "give:1:3",
     );
-    assert!(over_err.contains("Pay first"), "{over_err}");
+    assert!(
+        over_err.contains("Pay first") && over_err.contains("(local policy, #215, #477)."),
+        "{over_err}"
+    );
     act(&mut session, "give:1:1");
     assert_eq!(session.observe().resources[Faction::Syndicate.index()], 6);
 

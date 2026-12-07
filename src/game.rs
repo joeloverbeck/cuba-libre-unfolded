@@ -955,7 +955,7 @@ pub struct TransferTerms {
 impl TransferTerms {
     /// Why the giver cannot authorize `amount`, or `None` when the amount is allowed.
     /// The rules authority refuses with the same words.
-    pub fn refusal(&self, amount: u8) -> Option<String> {
+    pub fn refusal(&self, amount: u8, current_card: u8) -> Option<String> {
         if amount <= self.limit {
             return None;
         }
@@ -987,8 +987,9 @@ impl TransferTerms {
             ),
             Bound::ConstructPayment => {
                 return Some(format!(
-                    "{amount} is more than {}. Limited Construct needs a legal space and 5 Resources. Pay first to give more (local policy, #215).",
-                    self.limit
+                    "{amount} is more than {}. Limited Construct needs a legal space and 5 Resources. Pay first to give more ({}).",
+                    self.limit,
+                    construct::limited_policy_for_card(current_card),
                 ));
             }
             Bound::ProfitConstruct => {
@@ -4525,9 +4526,9 @@ impl Game {
                                 true,
                                 match &funding {
                                     Some(funding) => format!(
-                                        "{explanation} {}. {} ({}.)",
+                                        "{explanation} {}. {} ({}).",
                                         funding.summary(),
-                                        ConstructFunding::CONDITION,
+                                        ConstructFunding::CONDITION.trim_end_matches('.'),
                                         self.limited_policy()
                                     ),
                                     None => explanation,
@@ -4948,7 +4949,6 @@ impl Game {
                             Some(reason)
                         } else if seen.parse::<u64>() == Ok(revision) {
                             self.construct_refusal(action)
-                                .map(str::to_owned)
                                 .or_else(|| self.paid_rally_exchange_refusal(action))
                         } else {
                             None
@@ -5448,7 +5448,7 @@ impl Game {
             }
             _ => return None,
         };
-        direction.refusal(amount.parse().ok()?)
+        direction.refusal(amount.parse().ok()?, self.current_card)
     }
     fn resolve_terror(space: &mut Space) {
         let underground = space

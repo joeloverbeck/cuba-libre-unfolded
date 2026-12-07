@@ -263,18 +263,12 @@ adjustment pending). If Directorio rallied on *Fangio*, Syndicate's Pass settles
 *Raúl* once so only 26July is Ineligible for the next card. With **Limited
 Operation · Construct**, Syndicate chooses one Government- or
 Syndicate-controlled City or Province on the map (by pointer or keyboard) to
-open a closed Casino or place a closed one for 5 Resources, or uses **Back to
-the action choice** before committing any effect ([local policy](local-rule-policies.md#leaving-limited-construct-on-card-18)).
-While underfunded, Syndicate may ask other factions for Resources; insufficient
-authorizations are held conditionally with the remaining shortfall shown, and
-once authorizations can fund a legal payment they move together under balance
-and 49-Resource cap limits ([local policy](local-rule-policies.md#partial-funding-for-limited-construct)).
-Leaving before a committed effect withdraws any pending request and releases
-unused conditional authorizations; a decline, zero reply or public proclamation
-alone leaves **Back** available. Outgoing transfers and **Manage own pieces**
-before payment must leave an affordable legal plan; management after payment
-never reopens the one-space allowance, and ordinary transfer limits apply once
-paid. With no Cash held on the map,
+open a closed Casino or place a closed one for 5 Resources; funding, **Back to
+the action choice**, outgoing transfers and **Manage own pieces** follow the
+same Limited Construct policies as card 18 ([leaving Limited
+Construct](local-rule-policies.md#leaving-limited-construct-on-card-18) ·
+[partial funding](local-rule-policies.md#partial-funding-for-limited-construct)).
+With no Cash held on the map,
 **Finish Construct** records Limited Operation and settles *Raúl* once after
 either *Fangio* history so Government and Directorio are Eligible and 26July and
 Syndicate are Ineligible for card 23. When Cash is held on the map after payment

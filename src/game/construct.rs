@@ -45,6 +45,16 @@ pub(crate) fn construct_name(limited: bool) -> &'static str {
     }
 }
 
+/// Citation for the inherited card 18 Back and partial-funding local policies,
+/// extended to Raúl (card 22) in spec #477.
+pub(super) fn limited_policy_for_card(current_card: u8) -> &'static str {
+    if current_card == 22 {
+        "local policy, #215, #477"
+    } else {
+        "local policy, #215"
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Construct {
@@ -385,11 +395,7 @@ impl Game {
     /// Citation for the inherited card 18 Back and partial-funding local policies,
     /// extended to Raúl (card 22) in spec #477.
     pub(super) fn limited_policy(&self) -> &'static str {
-        if self.current_card == 22 {
-            "local policy, #215, #477"
-        } else {
-            "local policy, #215"
-        }
+        limited_policy_for_card(self.current_card)
     }
 
     pub(super) fn construct_authorization_refusal(&self, amount: u8) -> Option<String> {
@@ -557,28 +563,30 @@ impl Game {
         Ok(())
     }
 
-    pub(super) fn construct_refusal(&self, action: &str) -> Option<&'static str> {
+    pub(super) fn construct_refusal(&self, action: &str) -> Option<String> {
         if !self.construct_is_open() {
             return None;
         }
         if action == BACK && self.construct_committed() {
             return Some(if self.construct_payment_owed() {
-                if self.current_card == 22 {
-                    "A Construct effect has committed. Finish Construct after paying in one space (local policy, #215, #477)."
-                } else {
-                    "A Construct effect has committed. Finish Construct after paying in one space (local policy, #215)."
-                }
+                format!(
+                    "A Construct effect has committed. Finish Construct after paying in one space ({}).",
+                    self.limited_policy()
+                )
             } else {
-                "A Construct effect has committed. Finish Construct to record the Operation."
+                "A Construct effect has committed. Finish Construct to record the Operation.".into()
             });
         }
         let (space, plan) = payment(action)?;
         if self.removal.is_some() {
-            return Some("Choose Done to leave piece management before paying for Construct.");
+            return Some(
+                "Choose Done to leave piece management before paying for Construct.".into(),
+            );
         }
         let spot = self.spaces.iter().find(|s| s.id == space)?;
         self.construct_payment_requirement(spot, plan, self.construct_balance())
             .err()
+            .map(str::to_owned)
     }
 
     pub(super) fn construct_reason(&self, space: &Space, here: &[&Choice]) -> String {

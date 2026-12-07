@@ -1175,7 +1175,7 @@ fn setup_underfunded_no_cash_raul_handoff(save: &Path) {
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; exercises underfunded Raúl Limited Construct funding, withdrawal, management and settlement at 4K"]
 fn native_raul_limited_construct_funding_withdrawal_and_management_at_4k() {
-    use faction_seats::{DIRECTORIO, M26};
+    use faction_seats::{DIRECTORIO, M26, SYNDICATE};
 
     let mut app = super::available_forces::unlaunched("raul-construct-funding-", "issue-480");
     setup_underfunded_no_cash_raul_handoff(&app.save);
@@ -1380,6 +1380,19 @@ fn native_raul_limited_construct_funding_withdrawal_and_management_at_4k() {
             .any(|c| c["id"].as_str().unwrap().ends_with(":back-to-choice")),
         "Back must not be offered once conditional authorizations have settled"
     );
+    let funded_bytes = app.save_bytes();
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let back_refused = app.decide(&syndicate, "back-to-choice", "refused");
+    assert!(
+        back_refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("(local policy, #215, #477)."),
+        "{back_refused}"
+    );
+    assert_eq!(app.save_bytes(), funded_bytes);
+    assert_eq!(app.table()["observation"], settled_funding["observation"]);
+    app.key(SYNDICATE);
 
     // Outgoing transfer BEFORE payment (Syndicate 7 -> 6; leaving 5 is legal, 4 is refused).
     choose_row(&mut app, "transfer");
@@ -1389,11 +1402,11 @@ fn native_raul_limited_construct_funding_withdrawal_and_management_at_4k() {
     app.activate("transfer:direction:give", give_rev);
     app.type_amount("3");
     let over_limit = app.table();
+    let over_refusal = over_limit["table"]["transfer"]["state"]["refusal"]
+        .as_str()
+        .unwrap();
     assert!(
-        over_limit["table"]["transfer"]["state"]["refusal"]
-            .as_str()
-            .unwrap()
-            .contains("Pay first"),
+        over_refusal.contains("Pay first") && over_refusal.contains("(local policy, #215, #477)."),
         "{}",
         over_limit["table"]["transfer"]["state"]
     );

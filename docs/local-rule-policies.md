@@ -55,7 +55,7 @@ The same applies to Syndicate's Construct without a Special Activity as 2nd Elig
 
 **Policy:** Before the first committed effect, Syndicate may choose **Back to the action choice** and reconsider. A nonzero Resource transfer commits the attempt and stands. A request, a decline or an answer of zero leaves Syndicate free to go back if it has already committed no effect. Going back withdraws any pending request. Before payment, a side decision that commits the attempt or changes the committed position must leave at least one legal plan and 5 Resources to pay for it. This applies to outgoing transfers and Casino management. After payment, the ordinary transfer limits apply. [Spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215)
 
-Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) extends the same policy as a local ruling to Syndicate's 2nd Eligible Limited Construct on card 22 (*Raúl*); [#479](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/479) and [#480](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/480) apply it there (including Back withdrawal, decline and zero replies, outgoing transfer limits, and Casino management before and after payment).
+Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) extends the same local policy to Syndicate's 2nd Eligible Limited Construct on card 22 (*Raúl*); [#479](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/479) and [#480](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/480) apply it there (including Back withdrawal, decline and zero replies, outgoing transfer limits, and Casino management before and after payment).
 
 ### Partial funding for Limited Construct
 
@@ -63,7 +63,7 @@ Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) exte
 
 **Policy:** While an uncommitted Limited Construct needs Resources for its first legal payment, an insufficient authorization holds its amount conditionally. It uses the giver's uncommitted balance and reserves that much room under Syndicate's cap. As soon as the actual authorizations can fund a legal plan, every held amount and the final reply move together. Syndicate then chooses where to pay and keeps any excess. Leaving Limited Construct releases every unspent authorization. [Spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215)
 
-Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) extends the same partial-funding policy as a local ruling to Syndicate's 2nd Eligible Limited Construct on card 22 (*Raúl*); [#480](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/480) applies it there.
+Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) extends the same partial-funding local policy to Syndicate's 2nd Eligible Limited Construct on card 22 (*Raúl*); [#480](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/480) applies it there.
 
 ### Next Propaganda assumes equal piles
 
