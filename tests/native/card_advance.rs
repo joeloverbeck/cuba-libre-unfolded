@@ -2606,6 +2606,26 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
     assert_eq!(open_ed["report"]["recorded"], "Limited Operation");
     assert_eq!(open_ed["report"]["continues"], true);
     assert_eq!(open_ed["report"]["complete"], true);
+    let eligibility_lines = open_ed["report"]["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["title"] == "Eligibility")
+        .expect("Eligibility note in Edition")["lines"]
+        .as_array()
+        .unwrap();
+    assert!(
+        eligibility_lines
+            .iter()
+            .any(|l| l == "Syndicate recorded Limited Operation."),
+        "{eligibility_lines:?}"
+    );
+    assert!(
+        eligibility_lines
+            .iter()
+            .all(|l| !l.as_str().unwrap_or("").contains("Limited Operation box")),
+        "{eligibility_lines:?}"
+    );
 
     let settled = app.key("Escape");
     let settled_obs = settled["observation"].clone();
@@ -2687,7 +2707,33 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
         choice_part(&cash_paid, "construct-map-line")["text"],
         "One space paid. Cash-bearing Launder on Raúl is not supported in this build."
     );
+    assert_eq!(
+        choice_part(&cash_paid, "pill:end-construct-label")["text"],
+        "INSPECT"
+    );
     let cash_bytes = cash_app.save_bytes();
+    let cash_rev = cash_paid["observation"]["revision"].as_u64().unwrap();
+    let pinned_cash_finish = cash_app.activate("option:end-construct", cash_rev);
+    assert_eq!(
+        choice_part(&pinned_cash_finish, "choice-commit-label")["text"],
+        "Inspection only"
+    );
+    assert!(
+        pinned_cash_finish["table"]["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "choice-commit" && c["choice"] == false),
+        "{:?}",
+        pinned_cash_finish["table"]["controls"]
+    );
+    cash_app.activate("choice-commit", cash_rev);
+    assert_eq!(cash_app.save_bytes(), cash_bytes);
+    assert!(
+        cash_app.table()["observation"]["eligibility"]["next_card"].is_null(),
+        "Human pinning Cash-bearing Finish must not settle"
+    );
+    cash_app.key("Escape");
     let syn_cash = cash_app.seat_agent(SYNDICATE, "syndicate");
     let _ = cash_app.settle_for_agents();
     cash_app.decide(&syn_cash, "end-construct", "refused");

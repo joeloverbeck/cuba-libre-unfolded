@@ -3075,17 +3075,18 @@ mod reader {
         } else if let Some(recorded) = recorded
             && (executor != Faction::Syndicate || matches!(before.current_card, 20 | 22))
         {
-            eligibility.push(
-                if recorded == "Operation + Special Activity (local policy)" {
-                    // Card 20's box is local policy; the glossary names it.
-                    format!(
-                        "{} is in the Operation + Special Activity box (local policy).",
-                        executor.name()
-                    )
-                } else {
-                    format!("{} is in the {recorded} box.", executor.name())
-                },
-            );
+            eligibility.push(if recorded == "Limited Operation" {
+                // R 2.3.4–5: Limited Operation has no box on the Sequence of Play track.
+                format!("{} recorded Limited Operation.", executor.name())
+            } else if recorded == "Operation + Special Activity (local policy)" {
+                // Card 20's box is local policy; the glossary names it.
+                format!(
+                    "{} is in the Operation + Special Activity box (local policy).",
+                    executor.name()
+                )
+            } else {
+                format!("{} is in the {recorded} box.", executor.name())
+            });
         }
         let mut say = |line: &str| eligibility.push(line.to_owned());
         match (complete, executor, recorded) {

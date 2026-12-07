@@ -1961,13 +1961,12 @@ fn raul_event_status_and_settled_seat_states_track_every_decision() {
     );
 }
 
-/// Plays to Syndicate's 2nd Eligible decision on Raúl with no Cash held on the map
-/// (`cash_available == 4`) and a closed Casino in Government-controlled Las Villas,
-/// so both `construct:las-villas:open` and `construct:las-villas:place` are legal.
-fn played_no_cash_raul_with_closed_las_villas(
+/// Plays to open Raúl (card 22) with no Cash held on the map (`cash_available == 4`)
+/// and a closed Casino in Government-controlled Las Villas, so both
+/// `construct:las-villas:open` and `construct:las-villas:place` are legal once Syndicate acts.
+fn played_no_cash_raul_open_with_closed_las_villas(
     path: &Path,
     directorio_passed_fangio: bool,
-    m26_paid_rally: bool,
 ) -> Session {
     let mut session = Session::create_seeded(path, 6_976_242_631_109_477_033).unwrap();
     for action in HAVANA_TIE_DECISIONS {
@@ -1992,6 +1991,19 @@ fn played_no_cash_raul_with_closed_las_villas(
         act(&mut session, "paid-rally:finish");
     }
     act(&mut session, "advance-card");
+    session
+}
+
+/// Plays to Syndicate's 2nd Eligible decision on Raúl with no Cash held on the map
+/// (`cash_available == 4`) and a closed Casino in Government-controlled Las Villas,
+/// so both `construct:las-villas:open` and `construct:las-villas:place` are legal.
+fn played_no_cash_raul_with_closed_las_villas(
+    path: &Path,
+    directorio_passed_fangio: bool,
+    m26_paid_rally: bool,
+) -> Session {
+    let mut session =
+        played_no_cash_raul_open_with_closed_las_villas(path, directorio_passed_fangio);
     act(&mut session, "rally");
     if m26_paid_rally {
         act(&mut session, "paid-rally:sierra-maestra:place:2");
@@ -2293,6 +2305,15 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
         assert_eq!(last_report.recorded, Some("Limited Operation"));
         assert_eq!(last_report.spaces, ["Las Villas"]);
         assert!(last_report.complete);
+        assert!(
+            last_report.notes.iter().any(|n| n.title == "Eligibility"
+                && n.lines
+                    .iter()
+                    .any(|l| l == "Syndicate recorded Limited Operation.")
+                && n.lines.iter().all(|l| !l.contains("Limited Operation box"))),
+            "{label}: {:?}",
+            last_report.notes
+        );
         assert!(editions.due(), "{label}: expected Syndicate Edition");
         editions.open_next();
         let (_, edition) = editions
@@ -2301,6 +2322,15 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
         assert_eq!(edition.report.faction, Faction::Syndicate);
         assert_eq!(edition.report.recorded, Some("Limited Operation"));
         assert!(edition.report.complete);
+        assert!(
+            edition.report.notes.iter().any(|n| n.title == "Eligibility"
+                && n.lines
+                    .iter()
+                    .any(|l| l == "Syndicate recorded Limited Operation.")
+                && n.lines.iter().all(|l| !l.contains("Limited Operation box"))),
+            "{label}: {:?}",
+            edition.report.notes
+        );
 
         // Exact same-build reopen after settlement.
         assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
@@ -2308,25 +2338,8 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
 
     // Preserve Raúl's 1st Eligible inspection boundary after 26July Passes.
     let pass_path = dir.path().join("raul-first-eligible-boundary.json");
-    let mut pass_session = Session::create_seeded(&pass_path, 6_976_242_631_109_477_033).unwrap();
-    for action in HAVANA_TIE_DECISIONS {
-        act(&mut pass_session, action);
-    }
-    for action in [
-        "event:shaded",
-        "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-        "syndicate:construct",
-        "construct:las-villas:place",
-        "end-construct",
-        "advance-card",
-        "event:unshaded",
-        "fangio:shift:havana",
-        "directorio:pass",
-        "advance-card",
-        "pass",
-    ] {
-        act(&mut pass_session, action);
-    }
+    let mut pass_session = played_no_cash_raul_open_with_closed_las_villas(&pass_path, true);
+    act(&mut pass_session, "pass");
     let first_el = pass_session.observe();
     assert_eq!(first_el.owner, Faction::Syndicate);
     assert!(first_el.choices.iter().all(|c| !c.supported));

@@ -395,7 +395,7 @@ mod tests {
 
     /// Prepared rule fixtures for Raúl Limited Construct: Control requirement,
     /// opening a closed Casino that flips Control and updates standing, stacking
-    /// and supply limits, insufficient funds, Back before/after payment, zero/second
+    /// and Available Forces limits, insufficient funds, Back before/after payment, zero/second
     /// payment refusals, and Cash-bearing finish refusal.
     #[test]
     fn syndicate_limited_construct_rule_fixtures_enforce_all_limits() {
@@ -561,7 +561,7 @@ mod tests {
             assert_eq!(control_flip.observe(), after_flip);
         }
 
-        // 4. Stacking (2 non-Casino Bases + 2 Casinos under R 1.4.2) and exhausted supply:
+        // 4. Stacking (2 non-Casino Bases + 2 Casinos under R 1.4.2) and exhausted Available Forces:
         // placement is refused while opening a closed Casino stays legal.
         let mut stacked = setup(false);
         let havana = stacked
@@ -579,13 +579,13 @@ mod tests {
             count: 2,
             ..govt_bases.clone()
         });
-        let supply = stacked
+        let available_casinos = stacked
             .available
             .iter_mut()
             .find(|p| p.kind == Kind::Casino)
             .unwrap();
-        let spare = supply.count;
-        supply.count = 0;
+        let spare = available_casinos.count;
+        available_casinos.count = 0;
         for space in stacked
             .spaces
             .iter_mut()

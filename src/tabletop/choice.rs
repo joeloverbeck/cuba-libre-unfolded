@@ -414,7 +414,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             }
         }
         Some(c) => {
-            let label = if c.action() == "end-construct" {
+            let label = if c.action() == "end-construct" && view.construct_paid.is_empty() {
                 "Pay for one space first".into()
             } else if c.action() == "profit:commit" {
                 match view.profit.as_ref().and_then(|profit| profit.side) {
@@ -1748,30 +1748,39 @@ fn subtitle_note(view: &Observation) -> Option<String> {
         })
 }
 
+/// Subtitle for Syndicate's Construct execution on cards 18 and 22.
+fn syndicate_construct_subtitle(view: &Observation) -> String {
+    if let Some(Transfer::Authorizing {
+        giver, recipient, ..
+    }) = view.transfer
+    {
+        return format!(
+            "{} decides the Resource transfer\n{} has {}",
+            giver.name(),
+            recipient.name(),
+            resources(view.resources[recipient.index()])
+        );
+    }
+    if view.removal.is_some() {
+        return "Select a Syndicate piece on the map.\nChoose Done to return to Construct.".into();
+    }
+    let balance = resources(view.resources[view.owner.index()]);
+    let per_space = if !view.eligibility.construct_limited() {
+        "per space"
+    } else {
+        "for one space"
+    };
+    format!(
+        "{balance} · {} {per_space}",
+        resources(crate::CONSTRUCT_COST)
+    )
+}
+
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
 fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent: bool) -> String {
     if view.current_card == 22 && view.executing == Some(Faction::Syndicate) {
-        let balance = resources(view.resources[view.owner.index()]);
-        if let Some(Transfer::Authorizing {
-            giver, recipient, ..
-        }) = view.transfer
-        {
-            return format!(
-                "{} decides the Resource transfer\n{} has {}",
-                giver.name(),
-                recipient.name(),
-                resources(view.resources[recipient.index()])
-            );
-        }
-        if view.removal.is_some() {
-            return "Select a Syndicate piece on the map.\nChoose Done to return to Construct."
-                .into();
-        }
-        return format!(
-            "{balance} · {} for one space",
-            resources(crate::CONSTRUCT_COST)
-        );
+        return syndicate_construct_subtitle(view);
     }
     if view.current_card == 22 && (view.paid_rally.is_none() || view.finished) {
         return if view.action == ActionChoice::Pass {
@@ -1913,6 +1922,9 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
             // Government's recorded action is the subtitle note.
             return format!("{} on card 18 · {balance}", next.role);
         }
+        if view.executing == Some(Faction::Syndicate) {
+            return syndicate_construct_subtitle(view);
+        }
         if let Some(Transfer::Authorizing {
             giver, recipient, ..
         }) = view.transfer
@@ -1924,26 +1936,11 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
                 resources(view.resources[recipient.index()])
             );
         }
-        if view.removal.is_some() && view.executing == Some(Faction::Syndicate) {
-            return "Select a Syndicate piece on the map.\nChoose Done to return to Construct."
-                .into();
-        }
         if view.removal.is_some() && agent {
             return "Removal mode is on until Done.".into();
         }
         if view.removal.is_some() {
             return "Select a marked piece on the map.\nChoose Done to return to Assault.".into();
-        }
-        if view.executing == Some(Faction::Syndicate) {
-            let per_space = if !view.eligibility.construct_limited() {
-                "per space"
-            } else {
-                "for one space"
-            };
-            return format!(
-                "{balance} · {} {per_space}",
-                resources(crate::CONSTRUCT_COST)
-            );
         }
         if executor == Faction::Government && view.executing.is_some() {
             // The cost lines: the balance and what each space costs (R 6.3.1).
