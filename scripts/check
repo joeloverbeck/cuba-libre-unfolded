@@ -193,6 +193,7 @@ timed() {
 }
 # Builds are bounded by `.cargo/config.toml`, which every Cargo command here reads.
 timed fmt cargo fmt --all --check
+timed "CI watcher" scripts/check-wait-ci
 # Clippy compiles every target without `tabletop`. The tests run with it alone: it adds
 # the table's tests and changes none of the others (#187).
 timed "clippy without tabletop" cargo clippy --locked --all-targets -- -D warnings

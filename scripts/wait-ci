@@ -29,9 +29,10 @@ for ((try = 0; ; try++)); do
   fi
   sleep 5
 done
-# The check appears within seconds of the push; CI itself may run for up to 45 minutes.
+# Bound registration and execution together, even when GitHub is slow to report a job.
 deadline=$((SECONDS + 3000))
 registered=false
+notice_sent=false
 unanswered=0
 while ((SECONDS < deadline)); do
   run=$(gh api "repos/{owner}/{repo}/commits/$head/check-runs?check_name=Rust%20checks" \
@@ -56,11 +57,15 @@ while ((SECONDS < deadline)); do
     [[ $conclusion == success ]]
     exit
   fi
-  if ! "$registered" && ((SECONDS > 300)); then
-    echo "wait-ci: no Rust checks appeared for $head within 5 minutes" >&2
-    exit 1
+  if ! "$registered" && ! "$notice_sent" && ((SECONDS >= 300)); then
+    echo "wait-ci: still waiting for Rust checks on $head after 5 minutes" >&2
+    notice_sent=true
   fi
   sleep 10
 done
-echo "wait-ci: Rust checks on $head did not finish in 50 minutes" >&2
+if "$registered"; then
+  echo "wait-ci: Rust checks on $head did not finish in 50 minutes" >&2
+else
+  echo "wait-ci: no Rust checks appeared for $head within 50 minutes" >&2
+fi
 exit 1
