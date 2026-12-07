@@ -123,7 +123,7 @@ Check a detached run from a new shell using the evidence directory printed at la
 
 ```bash
 run=/path/to/native-shards.XXXXXX
-sed -n '1,3p; /^native regressions: shard /p' "$run/run.log"
+sed -n '1,4p; /^native regressions: shard /p' "$run/run.log"
 if [[ -f $run/exit ]]; then
   printf 'Exit %s\n' "$(<"$run/exit")"
 else

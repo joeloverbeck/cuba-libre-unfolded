@@ -12,7 +12,7 @@ if git rev-parse --verify -q MERGE_HEAD >/dev/null; then
   exit 0
 fi
 
-if grep -Eq "^(For|Part of) #${issue}([.]|[[:blank:]]|$)" -- "$1"; then
+if grep -Eq "^(For|Part of) #${issue}[.]?([[:blank:]]|$)" -- "$1"; then
   exit 0
 fi
 
