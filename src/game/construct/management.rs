@@ -101,7 +101,8 @@ impl Game {
             return Some(format!("{OWED_POLICY} {remedy}"));
         }
         Some(format!(
-            "Unpaid Limited Construct must retain an affordable legal space (local policy). {remedy}"
+            "Unpaid Limited Construct must retain an affordable legal space ({}). {remedy}",
+            self.limited_policy()
         ))
     }
 

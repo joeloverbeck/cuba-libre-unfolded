@@ -4,8 +4,8 @@ use super::{
     persistence::{HAVANA_TIE_DECISIONS, act},
 };
 use cuba_libre_unfolded::{
-    EventStatus, Faction, Game, HeldCash, Kind, LastingEffect, Observation, Role, SequenceBox,
-    State,
+    ConstructFundingReply, EventStatus, Faction, Game, HeldCash, Kind, LastingEffect, Observation,
+    Role, SequenceBox, State, Transfer,
     editions::Editions,
     faction_seats::{Host, Player, SeatState, View},
     reports::Reports,
@@ -2405,4 +2405,681 @@ fn raul_limited_construct_refuses_cash_bearing_finish_without_settling() {
     assert!(still_open.eligibility.next_card.is_none());
     assert_eq!(still_open.eligibility.syndicate_box, None);
     assert_eq!(Session::open(&path, None).unwrap().observe(), paid);
+}
+
+/// Plays a real checked history through cards 17–22 with no Cash on the map
+/// (`cash_available == 4`), where Syndicate spends and transfers on card 20 so it
+/// enters Raúl's 2nd Eligible Limited Construct underfunded (3 Resources, shortfall 2)
+/// with a closed Casino in Las Villas and open Casinos in Havana, La Habana and Pinar del Río.
+fn played_underfunded_no_cash_raul(path: &Path, directorio_passed_fangio: bool) -> Session {
+    let mut session = Session::create_seeded(path, 6_976_242_631_109_477_033).unwrap();
+    for action in HAVANA_TIE_DECISIONS {
+        act(&mut session, action);
+    }
+    for action in [
+        "event:shaded",
+        "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        "syndicate:construct",
+        "construct:las-villas:place",
+        "construct:camaguey-city:place",
+        "transfer",
+        "give:1:3",
+        "end-construct",
+        "advance-card",
+        "event:unshaded",
+        "fangio:shift:havana",
+    ] {
+        act(&mut session, action);
+    }
+    if directorio_passed_fangio {
+        act(&mut session, "directorio:pass");
+    } else {
+        act(&mut session, "directorio:rally");
+        act(&mut session, "paid-rally:finish");
+    }
+    for action in [
+        "advance-card",
+        "rally",
+        "paid-rally:sierra-maestra:place:2",
+        "paid-rally:finish",
+    ] {
+        act(&mut session, action);
+    }
+    session
+}
+
+#[test]
+fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("raul-underfunded-withdraw.json");
+    let mut session = played_underfunded_no_cash_raul(&path, true);
+    let handoff = session.observe();
+    assert_eq!(handoff.current_card, 22);
+    assert_eq!(handoff.cash_available, 4);
+    assert_eq!(handoff.owner, Faction::Syndicate);
+    assert_eq!(handoff.resources[Faction::Syndicate.index()], 3);
+
+    act(&mut session, "syndicate:limited-operation");
+    let opened = session.observe();
+    assert_eq!(opened.owner, Faction::Syndicate);
+    assert_eq!(opened.executing, Some(Faction::Syndicate));
+    assert!(!opened.effected);
+    let funding = opened
+        .construct_funding
+        .as_ref()
+        .expect("underfunded shortfall");
+    assert_eq!(funding.shortfall, 2);
+    assert!(funding.authorizations.is_empty());
+
+    // Payment choices are offered unsupported with the transfer remedy; Finish is refused.
+    for action in ["construct:las-villas:open", "construct:las-villas:place"] {
+        let choice = opened
+            .choices
+            .iter()
+            .find(|c| c.action() == action)
+            .unwrap_or_else(|| panic!("expected {action}"));
+        assert!(!choice.supported);
+        assert_eq!(choice.remedies, ["Request a Resource transfer"]);
+        refuse(
+            &mut session,
+            &path,
+            Faction::Syndicate,
+            opened.revision,
+            action,
+        );
+    }
+    refuse(
+        &mut session,
+        &path,
+        Faction::Syndicate,
+        opened.revision,
+        "end-construct",
+    );
+
+    // Local ruling citation for Back on Raúl.
+    let back = opened
+        .choices
+        .iter()
+        .find(|c| c.action() == "back-to-choice")
+        .expect("Back offered before committed effect");
+    assert!(back.supported);
+    assert!(
+        back.explanation.contains("local policy, #215, #477"),
+        "{}",
+        back.explanation
+    );
+
+    // Outgoing transfer while underfunded is refused without mutation.
+    act(&mut session, "transfer");
+    let selecting = session.observe();
+    let ask_m26 = selecting
+        .choices
+        .iter()
+        .find(|c| c.action() == "ask:1:2")
+        .expect("ask:1:2 offered");
+    assert!(
+        ask_m26.explanation.contains("local policy, #215, #477")
+            && ask_m26.explanation.contains("2 still needed"),
+        "{}",
+        ask_m26.explanation
+    );
+    let err = refuse(
+        &mut session,
+        &path,
+        Faction::Syndicate,
+        selecting.revision,
+        "give:1:1",
+    );
+    assert!(
+        err.contains("Pay first") && err.contains("local policy, #215"),
+        "{err}"
+    );
+    act(&mut session, "back");
+
+    // Casino management before funding is refused because no affordable legal plan exists.
+    act(&mut session, "remove");
+    let mgmt = session.observe();
+    for action in [
+        "close-casino:pinar-del-rio:open-casino:1",
+        "remove:pinar-del-rio:open-casino:1",
+    ] {
+        let err = refuse(
+            &mut session,
+            &path,
+            Faction::Syndicate,
+            mgmt.revision,
+            action,
+        );
+        assert!(
+            err.contains("Fund and pay for Construct first")
+                && err.contains("local policy, #215, #477"),
+            "{err}"
+        );
+    }
+    act(&mut session, "done-removal");
+
+    // Request 2 from 26July: decline or zero reply alone leaves Back available.
+    act(&mut session, "transfer");
+    act(&mut session, "ask:1:2");
+    let asked = session.observe();
+    assert_eq!(asked.owner, Faction::M26);
+    assert_eq!(asked.executing, Some(Faction::Syndicate));
+    assert_eq!(asked.resources, opened.resources);
+    assert_eq!(
+        asked.transfer,
+        Some(Transfer::Authorizing {
+            giver: Faction::M26,
+            recipient: Faction::Syndicate,
+            amount: 2,
+            waited: false,
+        })
+    );
+
+    for no_move in ["decline", "authorize:0"] {
+        let branch_path = dir.path().join(format!("branch-{no_move}.json"));
+        fs::copy(&path, &branch_path).unwrap();
+        let mut branch = Session::open(&branch_path, None).unwrap();
+        act(&mut branch, no_move);
+        let after = branch.observe();
+        assert_eq!(after.owner, Faction::Syndicate);
+        assert_eq!(after.resources, asked.resources);
+        assert!(!after.effected);
+        assert!(
+            after
+                .choices
+                .iter()
+                .any(|c| c.action() == "back-to-choice" && c.supported)
+        );
+        act(&mut branch, "back-to-choice");
+        let back_view = branch.observe();
+        assert_eq!(back_view.owner, Faction::Syndicate);
+        assert_eq!(back_view.executing, None);
+        assert_eq!(back_view.resources, asked.resources);
+        assert!(back_view.construct_funding.is_none());
+    }
+
+    // Public proclamation alone changes no balance; giver still controls the amount.
+    let now = Instant::now();
+    let mut host: Host<usize> = Host::new();
+    host.hand_over(Faction::M26);
+    let m26_join = host.receive(
+        r#"{"op":"join","faction":"26july"}"#,
+        1,
+        &mut SessionTable(&mut session),
+        now,
+    );
+    assert_eq!(m26_join[0].1["status"], "joined", "{m26_join:?}");
+    let m26_player = m26_join[0].1["player"].as_str().unwrap().to_owned();
+    let publish_msg = format!(
+        r#"{{"op":"publish","player":"{m26_player}","revision":{},"card":22,"text":"26July promises Syndicate two Resources on Raúl."}}"#,
+        asked.revision
+    );
+    let published = host.receive(&publish_msg, 1, &mut SessionTable(&mut session), now);
+    assert_eq!(published[0].1["status"], "published", "{published:?}");
+    assert_eq!(session.observe().resources, asked.resources);
+    assert_eq!(session.observe().owner, Faction::M26);
+    assert_eq!(session.observe().construct_funding, asked.construct_funding);
+    assert!(
+        session
+            .proclamations()
+            .iter()
+            .any(|p| p.card == 22 && p.author == Faction::M26)
+    );
+
+    // Wrong-seat and stale replies refused without mutation.
+    refuse(
+        &mut session,
+        &path,
+        Faction::Syndicate,
+        asked.revision,
+        "authorize:2",
+    );
+    refuse(
+        &mut session,
+        &path,
+        Faction::M26,
+        asked.revision - 1,
+        "authorize:2",
+    );
+
+    // 26July authorizes only 1 (held conditionally: shortfall 1, balances unchanged).
+    let auth1 = asked
+        .choices
+        .iter()
+        .find(|c| c.action() == "authorize:1")
+        .expect("authorize:1 offered");
+    assert!(
+        auth1.explanation.contains("Hold 1 Resource conditionally")
+            && auth1.explanation.contains("local policy, #215, #477"),
+        "{}",
+        auth1.explanation
+    );
+    let choose1 = format!(
+        r#"{{"op":"choose","player":"{m26_player}","revision":{},"id":"{}:authorize:1"}}"#,
+        asked.revision, asked.revision
+    );
+    let reply1 = host.receive(&choose1, 1, &mut SessionTable(&mut session), now);
+    assert_eq!(reply1[0].1["status"], "applied", "{reply1:?}");
+
+    let held = session.observe();
+    assert_eq!(held.owner, Faction::Syndicate);
+    assert_eq!(held.resources, asked.resources);
+    assert!(!held.effected);
+    let held_funding = held.construct_funding.as_ref().expect("still underfunded");
+    assert_eq!(held_funding.shortfall, 1);
+    assert_eq!(held_funding.authorizations.len(), 1);
+    assert_eq!(held_funding.authorizations[0].giver, Faction::M26);
+    assert_eq!(held_funding.authorizations[0].amount, 1);
+    let report = session.reports().pop().expect("held funding report");
+    assert!(
+        report
+            .summary
+            .as_deref()
+            .is_some_and(|s| s.contains("1 conditionally authorized · 1 still needed")),
+        "{:?}",
+        report.summary
+    );
+
+    // Ask Directorio for 2, Directorio sets it aside (Wait), and reopen mid-funding.
+    act(&mut session, "transfer");
+    let m26_limit_with_hold = session
+        .observe()
+        .transfer_terms
+        .iter()
+        .find(|t| t.giver == Faction::M26 && t.recipient == Faction::Syndicate)
+        .unwrap()
+        .limit;
+    assert_eq!(
+        m26_limit_with_hold,
+        held.resources[Faction::M26.index()] - 1,
+        "26July's uncommitted balance excludes its 1 conditionally authorized Resource"
+    );
+    act(&mut session, "ask:2:2");
+    act(&mut session, "wait");
+    let waited = session.observe();
+    assert_eq!(waited.owner, Faction::Directorio);
+    assert_eq!(waited.executing, Some(Faction::Syndicate));
+    assert_eq!(waited.construct_funding, held.construct_funding);
+    assert_eq!(
+        waited.transfer,
+        Some(Transfer::Authorizing {
+            giver: Faction::Directorio,
+            recipient: Faction::Syndicate,
+            amount: 2,
+            waited: true,
+        })
+    );
+
+    // Same-build reopen during funding preserves authority, balances, proclamation and choices.
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), waited);
+    assert_eq!(session.proclamations().len(), 1);
+
+    // Wrong-seat refusals while waiting: Directorio cannot withdraw, Syndicate cannot authorize.
+    refuse(
+        &mut session,
+        &path,
+        Faction::Directorio,
+        waited.revision,
+        "back-to-choice",
+    );
+    refuse(
+        &mut session,
+        &path,
+        Faction::Syndicate,
+        waited.revision,
+        "authorize:2",
+    );
+
+    // Syndicate withdraws with Back: pending request withdrawn, conditional authorization released.
+    let withdraw_id = format!("{}:back-to-choice", waited.revision);
+    session
+        .submit(Faction::Syndicate, waited.revision, &withdraw_id)
+        .unwrap();
+    let withdrawn = session.observe();
+    assert_eq!(withdrawn.owner, Faction::Syndicate);
+    assert_eq!(withdrawn.executing, None);
+    assert_eq!(withdrawn.transfer, None);
+    assert_eq!(withdrawn.construct_funding, None);
+    assert_eq!(withdrawn.resources, handoff.resources);
+    assert_eq!(withdrawn.next, handoff.next);
+
+    // Stale giver reply after withdrawal is refused without mutation.
+    let stale_err = refuse(
+        &mut session,
+        &path,
+        Faction::Directorio,
+        waited.revision,
+        "authorize:2",
+    );
+    assert!(stale_err.contains("Stale"), "{stale_err}");
+    assert_eq!(Session::open(&path, None).unwrap().observe(), withdrawn);
+}
+
+#[test]
+fn raul_limited_construct_partial_funding_management_transfers_and_settlement() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = Instant::now();
+
+    // Route A: Directorio Passed on Fangio; multi-giver conditional funding through held seats,
+    // pre-payment outgoing transfer & Casino management, payment, reopen, post-payment
+    // management & outgoing transfer, and Cash-free settlement.
+    let path_a = dir.path().join("raul-funded-a.json");
+    let mut session = played_underfunded_no_cash_raul(&path_a, true);
+    let start = session.observe();
+    let m26_start = start.resources[Faction::M26.index()];
+    let dr_start = start.resources[Faction::Directorio.index()];
+    let gov_start = start.resources[Faction::Government.index()];
+    assert_eq!(start.resources[Faction::Syndicate.index()], 3);
+    let casinos_avail_start = start
+        .available
+        .iter()
+        .find(|p| p.kind == Kind::Casino)
+        .unwrap()
+        .count;
+
+    act(&mut session, "syndicate:limited-operation");
+    act(&mut session, "transfer");
+    act(&mut session, "ask:1:2");
+
+    let mut host: Host<usize> = Host::new();
+    host.hand_over(Faction::M26);
+    host.hand_over(Faction::Directorio);
+    let m26_join = host.receive(
+        r#"{"op":"join","faction":"26july"}"#,
+        1,
+        &mut SessionTable(&mut session),
+        now,
+    );
+    let dr_join = host.receive(
+        r#"{"op":"join","faction":"directorio"}"#,
+        2,
+        &mut SessionTable(&mut session),
+        now,
+    );
+    let m26_player = m26_join[0].1["player"].as_str().unwrap().to_owned();
+    let dr_player = dr_join[0].1["player"].as_str().unwrap().to_owned();
+
+    // 26July seat authorizes 1 (held conditionally).
+    let ask_m26_rev = session.observe().revision;
+    let m26_reply = host.receive(
+        &format!(
+            r#"{{"op":"choose","player":"{m26_player}","revision":{ask_m26_rev},"id":"{ask_m26_rev}:authorize:1"}}"#
+        ),
+        1,
+        &mut SessionTable(&mut session),
+        now,
+    );
+    assert_eq!(m26_reply[0].1["status"], "applied", "{m26_reply:?}");
+    assert_eq!(session.observe().resources, start.resources);
+
+    // Syndicate asks Directorio for 2; Directorio's seat chooses to authorize 3 (giver controls amount).
+    act(&mut session, "transfer");
+    act(&mut session, "ask:2:2");
+    let ask_dr = session.observe();
+    assert_eq!(ask_dr.owner, Faction::Directorio);
+    let auth3 = ask_dr
+        .choices
+        .iter()
+        .find(|c| c.action() == "authorize:3")
+        .expect("Directorio authorize:3 offered");
+    assert!(
+        auth3
+            .explanation
+            .contains("Move 4 Resources now, including all conditional authorizations")
+            && auth3.explanation.contains("local policy, #215, #477"),
+        "{}",
+        auth3.explanation
+    );
+    // Check Directorio's seat view exposes the funding shortfall and condition.
+    let dr_obs = host.receive(
+        &format!(r#"{{"op":"observe","player":"{dr_player}"}}"#),
+        2,
+        &mut SessionTable(&mut session),
+        now,
+    );
+    assert_eq!(dr_obs[0].1["view"]["decision"]["yours"], true);
+    assert_eq!(
+        dr_obs[0].1["view"]["state"]["construct_funding"]["shortfall"],
+        1
+    );
+
+    let dr_reply = host.receive(
+        &format!(
+            r#"{{"op":"choose","player":"{dr_player}","revision":{},"id":"{}:authorize:3"}}"#,
+            ask_dr.revision, ask_dr.revision
+        ),
+        2,
+        &mut SessionTable(&mut session),
+        now,
+    );
+    assert_eq!(dr_reply[0].1["status"], "applied", "{dr_reply:?}");
+
+    // Atomic settlement: 26July -1, Directorio -3, Syndicate 3 -> 7; attempt is now committed.
+    let funded = session.observe();
+    assert_eq!(funded.owner, Faction::Syndicate);
+    assert_eq!(funded.resources[Faction::M26.index()], m26_start - 1);
+    assert_eq!(funded.resources[Faction::Directorio.index()], dr_start - 3);
+    assert_eq!(funded.resources[Faction::Syndicate.index()], 7);
+    assert!(funded.construct_funding.is_none());
+    assert!(funded.effected);
+
+    // Stale Directorio reply and Back are refused without mutation.
+    let stale_dr = host.receive(
+        &format!(
+            r#"{{"op":"choose","player":"{dr_player}","revision":{},"id":"{}:authorize:3"}}"#,
+            ask_dr.revision, ask_dr.revision
+        ),
+        2,
+        &mut SessionTable(&mut session),
+        now,
+    );
+    assert_eq!(stale_dr[0].1["status"], "refused");
+    let back_err = refuse(
+        &mut session,
+        &path_a,
+        Faction::Syndicate,
+        funded.revision,
+        "back-to-choice",
+    );
+    assert!(back_err.contains("local policy, #215, #477"), "{back_err}");
+
+    // Outgoing transfer BEFORE payment: Syndicate has 7 -> can give at most 2 (must leave 5).
+    act(&mut session, "transfer");
+    let pre_transfer = session.observe();
+    let over_err = refuse(
+        &mut session,
+        &path_a,
+        Faction::Syndicate,
+        pre_transfer.revision,
+        "give:1:3",
+    );
+    assert!(over_err.contains("Pay first"), "{over_err}");
+    act(&mut session, "give:1:1");
+    assert_eq!(session.observe().resources[Faction::Syndicate.index()], 6);
+
+    // Casino management BEFORE payment: closing Pinar del Río leaves other affordable legal spaces.
+    let open_casinos_before_close = session
+        .observe()
+        .standings
+        .iter()
+        .find(|s| s.faction == Faction::Syndicate)
+        .unwrap()
+        .score;
+    act(&mut session, "remove");
+    act(&mut session, "close-casino:pinar-del-rio:open-casino:1");
+    act(&mut session, "done-removal");
+    let after_pre_mgmt = session.observe();
+    assert_eq!(
+        after_pre_mgmt
+            .standings
+            .iter()
+            .find(|s| s.faction == Faction::Syndicate)
+            .unwrap()
+            .score,
+        open_casinos_before_close - 1
+    );
+    assert_eq!(
+        after_pre_mgmt
+            .spaces
+            .iter()
+            .find(|s| s.id == "pinar-del-rio")
+            .unwrap()
+            .control(),
+        None
+    );
+
+    // Pay for Las Villas (open closed Casino): Syndicate 6 -> 1, open Casinos +1.
+    act(&mut session, "construct:las-villas:open");
+    let paid = session.observe();
+    assert_eq!(paid.resources[Faction::Syndicate.index()], 1);
+    assert_eq!(paid.construct_paid.len(), 1);
+    assert_eq!(paid.construct_paid[0].space, "las-villas");
+    assert_eq!(paid.construct_paid[0].paid, 5);
+    assert_eq!(
+        paid.standings
+            .iter()
+            .find(|s| s.faction == Faction::Syndicate)
+            .unwrap()
+            .score,
+        open_casinos_before_close
+    );
+
+    // Same-build reopen AFTER payment preserves authority, balances, paid space and choices.
+    let mut session = Session::open(&path_a, None).unwrap();
+    assert_eq!(session.observe(), paid);
+
+    // Casino management AFTER payment: return Las Villas's opened Casino to Available Forces;
+    // must NOT reopen the paid-space allowance!
+    act(&mut session, "remove");
+    act(&mut session, "remove:las-villas:open-casino:1");
+    act(&mut session, "done-removal");
+    let after_post_mgmt = session.observe();
+    assert_eq!(
+        after_post_mgmt
+            .available
+            .iter()
+            .find(|p| p.kind == Kind::Casino)
+            .unwrap()
+            .count,
+        casinos_avail_start + 1
+    );
+    assert_eq!(after_post_mgmt.construct_paid.len(), 1);
+    assert!(
+        after_post_mgmt
+            .choices
+            .iter()
+            .all(|c| !c.action().starts_with("construct:")),
+        "management after payment cannot reopen the paid-space allowance"
+    );
+    for second_pay in ["construct:las-villas:place", "construct:havana:place"] {
+        let err = refuse(
+            &mut session,
+            &path_a,
+            Faction::Syndicate,
+            after_post_mgmt.revision,
+            second_pay,
+        );
+        assert!(
+            err.contains("Limited Construct pays in just one space"),
+            "{err}"
+        );
+    }
+
+    // Outgoing transfer AFTER payment: ordinary transfer limits apply (no 5-Resource reserve).
+    act(&mut session, "transfer");
+    act(&mut session, "give:0:1");
+    assert_eq!(session.observe().resources[Faction::Syndicate.index()], 0);
+    assert_eq!(
+        session.observe().resources[Faction::Government.index()],
+        gov_start + 1
+    );
+
+    // Finish Cash-free Construct -> settles Raúl once with Government & Directorio Eligible.
+    act(&mut session, "end-construct");
+    let settled = session.observe();
+    assert_eq!(settled.current_card, 22);
+    assert_eq!(settled.preview_card, 23);
+    assert!(settled.choices.is_empty());
+    assert_eq!(
+        settled.eligibility.syndicate_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert_eq!(settled.eligibility.eligible, [true, false, true, false]);
+    let report = session.reports().pop().expect("Construct report");
+    assert_eq!(report.faction, Faction::Syndicate);
+    assert_eq!(report.recorded, Some("Limited Operation"));
+    let titles: Vec<&str> = report.articles.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "26July gives Syndicate 1 Resource",
+            "Directorio gives Syndicate 3 Resources",
+            "Syndicate gives 26July 1 Resource",
+            "Casino management in Pinar del Río",
+            "Construct in Las Villas",
+            "Casino management in Las Villas",
+            "Syndicate gives Government 1 Resource",
+        ]
+    );
+    assert_eq!(Session::open(&path_a, None).unwrap().observe(), settled);
+
+    // Route B: Directorio rallied on Fangio; verify funded Cash-free Construct settles identically.
+    let path_b = dir.path().join("raul-funded-b.json");
+    let mut session_b = played_underfunded_no_cash_raul(&path_b, false);
+    assert_eq!(
+        session_b.observe().eligibility.eligible,
+        [false, true, false, true]
+    );
+    let mut reports_b = Reports::new(&session_b.observe());
+    for action in [
+        "syndicate:limited-operation",
+        "transfer",
+        "ask:1:2",
+        "authorize:1",
+        "transfer",
+        "ask:0:1",
+        "authorize:1",
+    ] {
+        let view = session_b.observe();
+        let reply = session_b
+            .submit(
+                view.owner,
+                view.revision,
+                &format!("{}:{action}", view.revision),
+            )
+            .unwrap();
+        if action == "authorize:1" && view.owner == Faction::M26 {
+            assert!(matches!(
+                reply,
+                Some(ConstructFundingReply::Held { shortfall: 1, .. })
+            ));
+        }
+        if action == "authorize:1" && view.owner == Faction::Government {
+            assert!(matches!(reply, Some(ConstructFundingReply::Settled(_))));
+        }
+        reports_b.record(&session_b.observe(), reply);
+    }
+    assert_eq!(session_b.observe().resources[Faction::Syndicate.index()], 5);
+    act(&mut session_b, "construct:las-villas:place");
+    act(&mut session_b, "end-construct");
+    let settled_b = session_b.observe();
+    assert_eq!(settled_b.current_card, 22);
+    assert_eq!(settled_b.preview_card, 23);
+    assert_eq!(settled_b.resources[Faction::Syndicate.index()], 0);
+    assert_eq!(
+        settled_b.eligibility.syndicate_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert_eq!(settled_b.eligibility.eligible, [true, false, true, false]);
+    let lv_b = settled_b
+        .spaces
+        .iter()
+        .find(|s| s.id == "las-villas")
+        .unwrap();
+    assert!(
+        lv_b.pieces
+            .iter()
+            .any(|p| p.kind == Kind::Casino && p.state == State::Closed && p.count == 2)
+    );
 }

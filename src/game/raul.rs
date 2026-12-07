@@ -644,4 +644,186 @@ mod tests {
         );
         assert_eq!(settled.eligibility.eligible, [true, false, true, false]);
     }
+
+    /// Prepared unit rule fixtures (distinct from played routes) for card 22 Limited
+    /// Construct boundary cases:
+    /// 1. 49-Resource cap with a held conditional authorization reserving cap room (R 1.8).
+    /// 2. Before-payment Casino management that would remove the last legal space is
+    ///    refused until paid, while management after payment succeeds without reopening
+    ///    the one-space allowance (R 1.4.1, 1.4.5, 2.3.5, local policy #215/#477).
+    #[test]
+    fn syndicate_limited_construct_funding_cap_and_last_legal_space_fixtures() {
+        // 1. Cap boundary with conditional authorization on card 22.
+        let mut cap = at_raul();
+        for action in ["rally", "paid-rally:finish", "syndicate:limited-operation"] {
+            cap.apply(action).unwrap();
+        }
+        cap.resources = [49, 4, 5, 3];
+        for action in ["transfer", "ask:1:2", "authorize:1", "transfer", "ask:0:45"] {
+            cap.apply(action).unwrap();
+        }
+        let pending = cap.observe();
+        assert_eq!(pending.current_card, 22);
+        assert_eq!(pending.owner, Faction::Government);
+        assert_eq!(pending.resources, [49, 4, 5, 3]);
+        assert_eq!(pending.construct_funding.as_ref().unwrap().shortfall, 1);
+        assert_eq!(pending.transfer_terms[0].limit, 45);
+        let refused = cap
+            .submit(
+                Faction::Government,
+                pending.revision,
+                &format!("{}:authorize:46", pending.revision),
+            )
+            .unwrap_err();
+        assert!(
+            refused.contains("1 Resource conditionally authorized toward that cap"),
+            "{refused}"
+        );
+        assert_eq!(cap.observe(), pending);
+        let combined = pending
+            .choices
+            .iter()
+            .find(|c| c.action() == "authorize:45")
+            .unwrap();
+        assert!(
+            combined.explanation.contains("local policy, #215, #477"),
+            "{}",
+            combined.explanation
+        );
+        cap.apply("authorize:45").unwrap();
+        let settled_funding = cap.observe();
+        assert_eq!(settled_funding.resources, [4, 3, 5, 49]);
+        assert!(settled_funding.construct_funding.is_none());
+        assert!(settled_funding.effected);
+        let err = cap
+            .submit(
+                Faction::Syndicate,
+                settled_funding.revision,
+                &format!("{}:back-to-choice", settled_funding.revision),
+            )
+            .unwrap_err();
+        assert!(err.contains("local policy, #215, #477"), "{err}");
+
+        // 2. Last legal space blocks pre-payment management; post-payment management
+        //    succeeds and cannot reopen the paid-space allowance.
+        let mut last_space = at_raul();
+        for action in ["rally", "paid-rally:finish", "syndicate:limited-operation"] {
+            last_space.apply(action).unwrap();
+        }
+        last_space.resources[Faction::Syndicate.index()] = 6;
+        // Concentrate all Government pieces into Havana and fill Havana & La Habana with
+        // 2 open Casinos each, leaving Pinar del Río's sole open Casino as the only
+        // remaining legal Construct space.
+        let mut government = vec![];
+        for space in &mut last_space.spaces {
+            space.pieces.retain(|group| {
+                if group.faction == Faction::Government {
+                    government.push(group.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        let havana = last_space
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "havana")
+            .unwrap();
+        for kind in [Kind::Troops, Kind::Police] {
+            let count = crate::total(&government, Faction::Government, kind);
+            havana.pieces.push(Group {
+                faction: Faction::Government,
+                kind,
+                state: State::Ordinary,
+                count,
+            });
+        }
+        for id in ["havana", "la-habana"] {
+            let space = last_space.spaces.iter_mut().find(|s| s.id == id).unwrap();
+            if let Some(casino) = space.pieces.iter_mut().find(|p| p.kind == Kind::Casino) {
+                let added = 2u8.saturating_sub(casino.count);
+                casino.state = State::Open;
+                casino.count = 2;
+                last_space
+                    .available
+                    .iter_mut()
+                    .find(|p| p.kind == Kind::Casino)
+                    .unwrap()
+                    .count -= added;
+            }
+        }
+        let legal: Vec<_> = last_space
+            .choices()
+            .into_iter()
+            .filter(|c| c.supported && c.space().is_some())
+            .map(|c| c.action().to_owned())
+            .collect();
+        assert_eq!(legal, ["construct:pinar-del-rio:place"]);
+
+        last_space.apply("remove").unwrap();
+        let before_mgmt = last_space.clone();
+        for action in [
+            "close-casino:pinar-del-rio:open-casino:1",
+            "remove:pinar-del-rio:open-casino:1",
+        ] {
+            let id = format!("{}:{action}", last_space.revision);
+            let err = last_space
+                .submit(Faction::Syndicate, last_space.revision, &id)
+                .unwrap_err();
+            assert!(
+                err.contains("Choose Done and pay for a legal space first")
+                    && err.contains("local policy, #215, #477"),
+                "{err}"
+            );
+            assert_eq!(last_space, before_mgmt);
+        }
+        last_space.apply("done-removal").unwrap();
+        last_space.apply("construct:pinar-del-rio:place").unwrap();
+        assert_eq!(
+            last_space.observe().resources[Faction::Syndicate.index()],
+            1
+        );
+
+        // After payment, closing and returning Casinos in Pinar del Río are both allowed,
+        // yet Limited Construct never reopens a second paid space.
+        last_space.apply("remove").unwrap();
+        last_space
+            .apply("close-casino:pinar-del-rio:open-casino:1")
+            .unwrap();
+        last_space
+            .apply("remove:pinar-del-rio:closed-casino:1")
+            .unwrap();
+        last_space.apply("done-removal").unwrap();
+        let after_mgmt = last_space.observe();
+        assert_eq!(after_mgmt.construct_paid.len(), 1);
+        assert_eq!(after_mgmt.construct_paid[0].space, "pinar-del-rio");
+        assert!(
+            after_mgmt
+                .choices
+                .iter()
+                .all(|c| !c.action().starts_with("construct:")),
+            "post-payment management must not reopen Construct space choices"
+        );
+        let err = last_space
+            .submit(
+                Faction::Syndicate,
+                after_mgmt.revision,
+                &format!("{}:construct:pinar-del-rio:open", after_mgmt.revision),
+            )
+            .unwrap_err();
+        assert!(
+            err.contains("Limited Construct pays in just one space"),
+            "{err}"
+        );
+        last_space.apply("end-construct").unwrap();
+        let finished = last_space.observe();
+        assert_eq!(finished.current_card, 22);
+        assert_eq!(finished.preview_card, 23);
+        assert_eq!(
+            finished.eligibility.syndicate_box,
+            Some(SequenceBox::LimitedOperation)
+        );
+        assert_eq!(finished.eligibility.eligible, [true, false, true, false]);
+    }
 }
