@@ -44,6 +44,12 @@ if [[ ${1:-} == --run && $# == 6 && $5 =~ ^[12]$ && $6 =~ ^(true|false)$ ]]; the
   # The conditions a timing comparison must match or disclose (docs/agents/native-tests.md).
   printf 'load at launch: %s\n' "$(cut -d ' ' -f 1-3 /proc/loadavg)"
   printf 'evidence filesystem: %s\n' "$(df --output=fstype -- "$run" | tail -n 1)"
+  avail_line=unrecorded
+  if avail_kib=$(df -B1024 --output=avail -- "$run" 2>/dev/null | tail -n 1 | tr -d '[:space:]') &&
+    [[ $avail_kib =~ ^[0-9]+$ ]]; then
+    avail_line="$((avail_kib / 1048576)) GiB"
+  fi
+  printf 'evidence available: %s\n' "$avail_line"
   printf 'renderer settings: WGPU_BACKEND=%s VK_DRIVER_FILES=%s CUBA_NATIVE_SOFTWARE_VULKAN=%s\n' \
     "${WGPU_BACKEND:-default}" "${VK_DRIVER_FILES:-default}" "${CUBA_NATIVE_SOFTWARE_VULKAN:-0}"
   gpu=unavailable
@@ -141,6 +147,23 @@ fi
 if [[ $fstype == tmpfs ]]; then
   printf 'native shards: evidence parent %s is on tmpfs; choose a directory under local/verification\n' \
     "$root" >&2
+  exit 2
+fi
+min_free_gib=${CUBA_NATIVE_MIN_FREE_GIB:-10}
+if [[ ! $min_free_gib =~ ^[0-9]+$ ]]; then
+  printf 'native shards: CUBA_NATIVE_MIN_FREE_GIB must be a non-negative integer GiB value, got %s\n' \
+    "$min_free_gib" >&2
+  exit 2
+fi
+if ! avail_kib=$(df -B1024 --output=avail -- "$root" | tail -n 1 | tr -d '[:space:]') ||
+  [[ ! $avail_kib =~ ^[0-9]+$ ]]; then
+  printf 'native shards: cannot read free space of evidence parent %s\n' "$root" >&2
+  exit 2
+fi
+avail_gib=$((avail_kib / 1048576))
+if ((avail_gib < min_free_gib)); then
+  printf 'native shards: evidence parent %s has only %s GiB free (need at least %s GiB; prune old runs under local/verification/native-shards or local/verification/native, or override with CUBA_NATIVE_MIN_FREE_GIB)\n' \
+    "$root" "$avail_gib" "$min_free_gib" >&2
   exit 2
 fi
 run=$(mktemp -d -- "$(realpath -- "$root")/native-shards.XXXXXX")

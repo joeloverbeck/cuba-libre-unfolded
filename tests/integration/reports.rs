@@ -22,12 +22,13 @@ use crate::{
     longest::{self, CARD_18, HANDOFF},
 };
 use cuba_libre_unfolded::{
-    ActionChoice, Choice, CloseTarget, EventOutcome, Faction, Game, Kind, Observation, Space,
-    State, Terrain, Transfer, TransferChoice,
+    ActionChoice, Choice, CloseTarget, EventOutcome, EventStatus, Faction, Game, Kind, Observation,
+    Space, State, Terrain, Transfer, TransferChoice,
+    faction_seats::{Host, Player, SeatState, View},
     reports::{Action, Article, FromTo, Report, Reports},
     save::Session,
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Instant};
 
 /// A match played decision by decision. Its revisions are its decisions' count.
 #[derive(Clone)]
@@ -965,6 +966,114 @@ fn every_report_of_random_matches_says_what_was_committed() {
         assert!(
             all.get(kind).is_some_and(|count| *count >= least),
             "{all:?}"
+        );
+    }
+}
+
+/// Cross-card settlement invariant (#477 retrospective): whenever a card settles
+/// (`eligibility.next_card.is_some()`), its Event is never still `EventStatus::Open`, and
+/// when no choice (such as `advance-card`) remains offered, no handed-over seat reports
+/// `SeatState::BuildEnds` and `View::of(...).decision.faction` is `None`.
+#[test]
+fn settled_cards_never_leave_event_open_or_build_ends_seat_state() {
+    let now = Instant::now();
+    let check_game = |label: &str, game: &Game, cards_seen: &mut std::collections::BTreeSet<u8>| {
+        let obs = game.observe();
+        if obs.eligibility.next_card.is_none() {
+            return;
+        }
+        cards_seen.insert(obs.current_card);
+        assert!(
+            !matches!(obs.cards.current.status, EventStatus::Open { .. }),
+            "{label}: settled card {} still reports EventStatus::Open ({:?})",
+            obs.current_card,
+            obs.cards.current.status
+        );
+        if obs.choices.is_empty() {
+            for faction in Faction::ALL {
+                let mut host: Host<usize> = Host::new();
+                host.hand_over(faction);
+                let seat_state = host.state(faction, game, now);
+                assert_ne!(
+                    seat_state,
+                    SeatState::BuildEnds,
+                    "{label}: settled card {} left {faction:?} in SeatState::BuildEnds",
+                    obs.current_card
+                );
+                let view = View::of(&obs, vec![], &[], faction, [Player::Human; 4]);
+                assert_eq!(
+                    view.decision.faction, None,
+                    "{label}: settled card {} left decision.faction for {faction:?}",
+                    obs.current_card
+                );
+            }
+        }
+    };
+
+    let mut cards_seen = std::collections::BTreeSet::new();
+    // Deterministic played chain reaching settled states across cards 18, 19, 20, 21 and 22.
+    let mut played = Match::opening(6_976_242_631_109_477_033);
+    for action in super::persistence::HAVANA_TIE_DECISIONS {
+        played.play(&[action]);
+        check_game(
+            &format!("havana-tie:{action}"),
+            &played.now,
+            &mut cards_seen,
+        );
+    }
+    for action in [
+        "event:shaded",
+        "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        "syndicate:construct",
+        "construct:las-villas:place",
+        "end-construct",
+        "advance-card",
+        "event:unshaded",
+        "fangio:shift:havana",
+        "directorio:rally",
+        "paid-rally:finish",
+        "advance-card",
+        "rally",
+        "paid-rally:sierra-maestra:place:2",
+        "paid-rally:finish",
+    ] {
+        played.play(&[action]);
+        check_game(&format!("card20-22:{action}"), &played.now, &mut cards_seen);
+    }
+    let mut settled_pass = Match::at(played.now.clone());
+    settled_pass.play(&["syndicate:pass"]);
+    check_game("card22:syndicate:pass", &settled_pass.now, &mut cards_seen);
+
+    let mut settled_construct = Match::at(played.now);
+    for action in [
+        "syndicate:limited-operation",
+        "construct:las-villas:open",
+        "end-construct",
+    ] {
+        settled_construct.play(&[action]);
+        check_game(
+            &format!("card22-construct:{action}"),
+            &settled_construct.now,
+            &mut cards_seen,
+        );
+    }
+
+    // Random match sweep across seeds 0..100.
+    let seeds: Vec<u64> = (0..100).collect();
+    let random_cards: Vec<std::collections::BTreeSet<u8>> = parallel(&seeds, |_, &seed| {
+        let mut seen = std::collections::BTreeSet::new();
+        walk(seed, 50, |played, _| {
+            check_game(&format!("seed-{seed}"), &played.now, &mut seen);
+        });
+        seen
+    });
+    for set in random_cards {
+        cards_seen.extend(set);
+    }
+    for card in [18u8, 19, 20, 21, 22] {
+        assert!(
+            cards_seen.contains(&card),
+            "expected settled states on card {card}; saw {cards_seen:?}"
         );
     }
 }
