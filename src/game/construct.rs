@@ -531,12 +531,23 @@ impl Game {
         self.construct_is_open() && self.construct.as_ref().is_some_and(|op| op.launder_pending)
     }
 
-    /// Pieces holding Cash on the map, in map and holder order, e.g.
-    /// `"Government Troop in Havana (1 Cash) and Underground Directorio Guerrilla in Havana (1 Cash)"`.
+    /// Pieces holding Cash on the map, in map and holder order, naming the first holder
+    /// of a `(faction, kind, state)` in a space plainly and any later one by its ordinal
+    /// (GLOSSARY.md, "Cash holder"), e.g.
+    /// `"Government Troop in Havana (1 Cash) and 2nd Government Troop in Havana (1 Cash)"`.
     fn cash_holders_summary(&self) -> String {
         let mut holders = Vec::new();
         for space in &self.spaces {
-            for held in &space.cash {
+            for (idx, held) in space.cash.iter().enumerate() {
+                let rank = space.cash[..=idx]
+                    .iter()
+                    .filter(|other| other.piece() == held.piece())
+                    .count() as u8;
+                let nth = if rank > 1 {
+                    format!("{} ", pile_facts::ordinal(rank))
+                } else {
+                    String::new()
+                };
                 let faction = held.faction.name();
                 let piece = match held.kind {
                     Kind::Troops => format!("{faction} Troop"),
@@ -549,7 +560,7 @@ impl Game {
                     _ => format!("{faction} piece"),
                 };
                 holders.push(format!(
-                    "{piece} in {} ({})",
+                    "{nth}{piece} in {} ({})",
                     space.name,
                     cash_words(held.cash)
                 ));
@@ -579,51 +590,12 @@ impl Game {
         );
         let mut choices =
             vec![self.offer(DECLINE_LAUNDER, "Finish without laundering", true, decline)];
-        let (own_count, own_spaces) = self.cash_holdings_of(SYNDICATE);
-        if own_count > 0 {
-            let places = own_spaces.join(", ");
-            choices.push(self.offer(
-                LAUNDER_OWN,
-                "Launder · Syndicate Cash",
-                false,
-                format!(
-                    "R 2.3.6, 4.5.2: Syndicate holds {own_count} Cash in {places} and paid Resources for Limited Construct without a Special Activity, so it may remove 1 of its own Cash markers to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Taking Launder is not executable in this build."
-                ),
-            ));
-        }
-        let others: Vec<(Faction, u8, Vec<&str>)> = Faction::ALL
-            .into_iter()
-            .filter(|&f| f != SYNDICATE)
-            .filter_map(|f| {
-                let (count, spaces) = self.cash_holdings_of(f);
-                (count > 0).then_some((f, count, spaces))
-            })
-            .collect();
-        if !others.is_empty() {
-            let label = match others.as_slice() {
-                [(faction, ..)] => format!("Launder · {} Cash", faction.name()),
-                _ => "Launder · other factions' Cash".into(),
-            };
-            let holdings: Vec<String> = others
-                .iter()
-                .map(|(faction, count, spaces)| {
-                    format!(
-                        "{} holds {count} Cash in {}",
-                        faction.name(),
-                        spaces.join(", ")
-                    )
-                })
-                .collect();
-            let summary = results::either_and(&holdings);
-            choices.push(self.offer(
-                LAUNDER_OTHER,
-                label,
-                false,
-                format!(
-                    "R 2.3.6, 4.5.2: {summary}. Another faction may remove 1 of its own Cash markers to enable Syndicate to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Authorizing another faction's Cash and taking Launder are not executable in this build."
-                ),
-            ));
-        }
+        choices.extend(self.launder_inspection_choices(
+            SYNDICATE,
+            "Limited Construct",
+            LAUNDER_OWN,
+            LAUNDER_OTHER,
+        ));
         choices
     }
 
@@ -1301,6 +1273,100 @@ mod tests {
                 ResultItem::new("Camagüey City · paid 5 Resources · placed 1 closed Casino"),
                 ResultItem::new("Havana · paid 5 Resources · placed 1 closed Casino"),
             ]
+        );
+    }
+
+    #[test]
+    fn cash_holders_summary_and_decline_note_disambiguate_same_class_holders() {
+        let mut game = Game::opening_with_seed(1);
+        game.current_card = 22;
+        game.draw_deck[0] = 23;
+        let havana = game.spaces.iter().position(|s| s.id == "havana").unwrap();
+        let santiago = game.spaces.iter().position(|s| s.id == "santiago").unwrap();
+
+        // Two distinct Havana Government Troops each holding 1 Cash.
+        game.spaces[havana].cash = vec![
+            CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            },
+            CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            },
+        ];
+        assert_eq!(
+            game.cash_holders_summary(),
+            "Government Troop in Havana (1 Cash) and 2nd Government Troop in Havana (1 Cash)"
+        );
+        assert_eq!(
+            game.construct_decline_note(),
+            "Cash stays with its current holders: Government Troop in Havana (1 Cash) and 2nd Government Troop in Havana (1 Cash) (R 4.5.2). Card 22 ends after Eligibility is adjusted; Radio Rebelde remains in preview (R 2.3.7)."
+        );
+
+        // Mixed stacked Cash on same-class holders, plus different-class holders in Havana
+        // and a same-class holder in another space (ordinals reset per space and class).
+        game.spaces[havana].cash = vec![
+            CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 2,
+            },
+            CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Police,
+                state: State::Ordinary,
+                cash: 1,
+            },
+            CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            },
+        ];
+        game.spaces[santiago].cash = vec![CashHolder {
+            faction: Faction::Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            cash: 1,
+        }];
+        assert_eq!(
+            game.cash_holders_summary(),
+            "Government Troop in Havana (2 Cash), Government Police cube in Havana (1 Cash), 2nd Government Troop in Havana (1 Cash) and Government Troop in Santiago de Cuba (1 Cash)"
+        );
+
+        // Different Guerrilla faces are distinct classes; same-face Guerrillas in one space
+        // disambiguate by ordinal.
+        game.spaces[santiago].cash.clear();
+        game.spaces[havana].cash = vec![
+            CashHolder {
+                faction: Faction::Directorio,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 2,
+            },
+            CashHolder {
+                faction: Faction::Directorio,
+                kind: Kind::Guerrilla,
+                state: State::Active,
+                cash: 1,
+            },
+            CashHolder {
+                faction: Faction::Directorio,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 1,
+            },
+        ];
+        assert_eq!(
+            game.cash_holders_summary(),
+            "Underground Directorio Guerrilla in Havana (2 Cash), Active Directorio Guerrilla in Havana (1 Cash) and 2nd Underground Directorio Guerrilla in Havana (1 Cash)"
         );
     }
 }

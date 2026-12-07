@@ -599,6 +599,18 @@ fn fangio_unshaded_open(view: &Observation) -> bool {
 const FANGIO_UNSHADED_READING: &str = "Cities are on the map; click one to preview.";
 const FANGIO_SHADED_READING: &str = "Casino spaces are on the map; click one to inspect.";
 
+fn launder_reading_line(operation: &str, owner: Faction) -> String {
+    MAP_LINE
+        .lines(
+            &format!(
+                "{operation} payments closed · {} decides Launder (R 2.3.6).",
+                owner.name()
+            ),
+            &[false; 4],
+        )
+        .join("\n")
+}
+
 fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> String {
     if !agent {
         return line.words.clone();
@@ -606,27 +618,10 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     if line.words == super::execution::MAP_LINE {
         return super::execution::MAP_LINE_READING.to_owned();
     }
-    if line.name == "rally-launder-line" {
-        return MAP_LINE
-            .lines(
-                &format!(
-                    "Rally payments closed · {} decides Launder (R 2.3.6).",
-                    view.owner.name()
-                ),
-                &[false; 4],
-            )
-            .join("\n");
-    }
-    if line.name == "construct-launder-line" {
-        return MAP_LINE
-            .lines(
-                &format!(
-                    "Construct payments closed · {} decides Launder (R 2.3.6).",
-                    view.owner.name()
-                ),
-                &[false; 4],
-            )
-            .join("\n");
+    match line.name.as_str() {
+        "rally-launder-line" => return launder_reading_line("Rally", view.owner),
+        "construct-launder-line" => return launder_reading_line("Construct", view.owner),
+        _ => {}
     }
     if line.name == "fangio-map-line" {
         let reading = if view.fangio_shaded.is_some() {

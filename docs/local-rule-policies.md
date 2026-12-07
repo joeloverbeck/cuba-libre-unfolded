@@ -100,14 +100,19 @@ handoff, Directorio's paid Rally, pending Base-exchange Cash destination choices
 and pending R 2.3.6 Launder decision), or card 22 (*Raúl*: 26July's paid Rally and
 Launder, Syndicate's and Directorio's 2nd Eligible handoffs, and Syndicate's
 Limited Construct, piece management and pending R 2.3.6 Launder decision).
-Rechecked separately on played routes and rule fixtures across every occurrence in
-cards 20, 21 and 22; none of the surviving card 21 or card 22 occurrences blocks
-Government's unshaded or shaded *Fangio* Event, Government's mid-Event removal or
-Resource transfers, Directorio's handoff, Directorio's or 26July's paid Rally
-(including Cash carry on flip, voluntary removal of Cash holders, and Cash-bearing
-Base exchange), or Syndicate's Limited Construct on *Raúl* (including R 4.5.2
-Cash-holder return during piece management, pending Launder inspection and **Finish
-without laundering**):
+Rechecked separately on the played routes and rule fixtures listed below — for
+card 20 Construct, for card 21 (*Fangio* opening, execution, Directorio's handoff,
+Directorio's paid Rally, pending Base exchange, and pending Launder), and for the
+examined card 22 (*Raúl*) occurrences (26July's paid Rally, Syndicate's and
+Directorio's 2nd Eligible handoffs, and Syndicate's Limited Construct payment,
+piece management, R 4.5.2 Cash-holder return, and pending R 2.3.6 Launder). None
+of those examined card 21 or card 22 occurrences blocks Government's unshaded or
+shaded *Fangio* Event, Government's mid-Event removal or Resource transfers,
+Directorio's handoff, Directorio's or 26July's paid Rally (including Cash carry on
+flip, voluntary removal of Cash holders, and Cash-bearing Base exchange), or
+Syndicate's Limited Construct on *Raúl* (including R 4.5.2 Cash-holder return
+during piece management, pending Launder inspection and **Finish without
+laundering**):
 
 - **Card 20 played routes:**
   - Profit's Cash under Syndicate's Guerrilla in Havana on the split mix: `holder_return::tests::returning_the_played_holder_names_where_its_cash_goes`, `tests/integration/cash_transfer.rs` and native `cash_transfer::native_a_returned_holder_s_cash_moves_where_syndicate_chooses`, each finishing Construct or restarting after the Cash moves.
@@ -154,6 +159,10 @@ without laundering**):
 - **Card 22 rule fixtures (#454).** `cash::native_raul_cash_holder_exchange_keeps_26july_controls`
   checks inspection during the pending exchange. `cash::native_raul_own_cash_launder_is_inspection_only`
   checks own Cash after a paid flip. These 26July holders are prepared in memory.
+- **Not examined on card 22:** 26July's 1st Eligible opening on *Raúl*,
+  Syndicate's 1st Eligible decision after 26July Passes, and Construct's
+  funding/transfer modal (conditional funding and Resource transfer offers during
+  Limited Construct); those occurrences remain unproven under `EVID-9`.
 
 **Decided:** the owner selected spec #343, which decides this for the build, kept it
 in the [2026-11-30 ruling](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343#issuecomment-7290409652)

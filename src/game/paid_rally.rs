@@ -1082,38 +1082,26 @@ impl Game {
         (count, spaces)
     }
 
-    /// Whether R 2.3.6 offers a Launder opportunity at Finish Rally: the faction paid
-    /// Resources for at least one Rally space (including a paid no-effect procedure)
-    /// without a Special Activity, and at least one faction holds Cash on the map.
-    pub(super) fn paid_rally_launder_opportunity(&self, rally: &PaidRally) -> bool {
-        !rally.resolutions.is_empty() && self.cash_available() < CASH_MARKERS
-    }
-
-    /// Choices offered while the R 2.3.6 Launder decision is pending after
-    /// closing Rally's payment step: **Finish without laundering** plus the applicable
-    /// own-faction and/or other-faction Cash Launder inspection options.
-    fn paid_rally_launder_choices(&self, rally: &PaidRally) -> Vec<Choice> {
-        let faction = rally.faction;
+    /// Builds the inspection-only R 2.3.6 own-faction and/or other-faction Cash Launder
+    /// choices for `faction` after paying Resources for `operation` without a Special Activity.
+    pub(super) fn launder_inspection_choices(
+        &self,
+        faction: Faction,
+        operation: &str,
+        own_action: &str,
+        other_action: &str,
+    ) -> Vec<Choice> {
         let name = faction.name();
-        let decline = if self.ends_in_raul_handoff() {
-            self.paid_rally_decline_note()
-        } else {
-            format!(
-                "Finish Rally without laundering Cash. All Cash markers stay with their current holders (R 4.5.2), card {} ends, and Eligibility adjusts for card {} (R 2.3.7).",
-                self.current_card, self.draw_deck[0]
-            )
-        };
-        let mut choices =
-            vec![self.offer(DECLINE_LAUNDER, "Finish without laundering", true, decline)];
+        let mut choices = Vec::new();
         let (own_count, own_spaces) = self.cash_holdings_of(faction);
         if own_count > 0 {
             let places = own_spaces.join(", ");
             choices.push(self.offer(
-                LAUNDER_OWN,
+                own_action,
                 format!("Launder · {name} Cash"),
                 false,
                 format!(
-                    "R 2.3.6, 4.5.2: {name} holds {own_count} Cash in {places} and paid Resources for Rally without a Special Activity, so it may remove 1 of its own Cash markers to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Taking Launder is not executable in this build."
+                    "R 2.3.6, 4.5.2: {name} holds {own_count} Cash in {places} and paid Resources for {operation} without a Special Activity, so it may remove 1 of its own Cash markers to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Taking Launder is not executable in this build."
                 ),
             ));
         }
@@ -1140,13 +1128,9 @@ impl Game {
                     )
                 })
                 .collect();
-            let summary = match holdings.as_slice() {
-                [one] => one.clone(),
-                [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-                [] => String::new(),
-            };
+            let summary = results::either_and(&holdings);
             choices.push(self.offer(
-                LAUNDER_OTHER,
+                other_action,
                 label,
                 false,
                 format!(
@@ -1154,6 +1138,36 @@ impl Game {
                 ),
             ));
         }
+        choices
+    }
+
+    /// Whether R 2.3.6 offers a Launder opportunity at Finish Rally: the faction paid
+    /// Resources for at least one Rally space (including a paid no-effect procedure)
+    /// without a Special Activity, and at least one faction holds Cash on the map.
+    pub(super) fn paid_rally_launder_opportunity(&self, rally: &PaidRally) -> bool {
+        !rally.resolutions.is_empty() && self.cash_available() < CASH_MARKERS
+    }
+
+    /// Choices offered while the R 2.3.6 Launder decision is pending after
+    /// closing Rally's payment step: **Finish without laundering** plus the applicable
+    /// own-faction and/or other-faction Cash Launder inspection options.
+    fn paid_rally_launder_choices(&self, rally: &PaidRally) -> Vec<Choice> {
+        let decline = if self.ends_in_raul_handoff() {
+            self.paid_rally_decline_note()
+        } else {
+            format!(
+                "Finish Rally without laundering Cash. All Cash markers stay with their current holders (R 4.5.2), card {} ends, and Eligibility adjusts for card {} (R 2.3.7).",
+                self.current_card, self.draw_deck[0]
+            )
+        };
+        let mut choices =
+            vec![self.offer(DECLINE_LAUNDER, "Finish without laundering", true, decline)];
+        choices.extend(self.launder_inspection_choices(
+            rally.faction,
+            "Rally",
+            LAUNDER_OWN,
+            LAUNDER_OTHER,
+        ));
         choices
     }
 
