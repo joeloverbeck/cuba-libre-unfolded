@@ -754,9 +754,7 @@ impl Game {
             "callers handle finished Rally before open choices"
         );
         if rally.launder_pending {
-            let mut choices = self.paid_rally_launder_choices(rally);
-            choices.extend(self.voluntary_cash_transfer_choice());
-            return choices;
+            return self.paid_rally_launder_choices(rally);
         }
         if self.removal.is_some() {
             return self.removal_menu();
@@ -1062,90 +1060,11 @@ impl Game {
         choices
     }
 
-    /// Cash markers currently owned by `faction` on the map, and the distinct space
-    /// names where those markers sit (in map order).
-    pub(super) fn cash_holdings_of(&self, faction: Faction) -> (u8, Vec<&str>) {
-        let mut count = 0u8;
-        let mut spaces = Vec::new();
-        for space in &self.spaces {
-            let here: u8 = space
-                .cash
-                .iter()
-                .filter(|held| held.faction == faction)
-                .map(|held| held.cash)
-                .sum();
-            if here > 0 {
-                count += here;
-                spaces.push(space.name.as_str());
-            }
-        }
-        (count, spaces)
-    }
-
-    /// Builds the inspection-only R 2.3.6 own-faction and/or other-faction Cash Launder
-    /// choices for `faction` after paying Resources for `operation` without a Special Activity.
-    pub(super) fn launder_inspection_choices(
-        &self,
-        faction: Faction,
-        operation: &str,
-        own_action: &str,
-        other_action: &str,
-    ) -> Vec<Choice> {
-        let name = faction.name();
-        let mut choices = Vec::new();
-        let (own_count, own_spaces) = self.cash_holdings_of(faction);
-        if own_count > 0 {
-            let places = own_spaces.join(", ");
-            choices.push(self.offer(
-                own_action,
-                format!("Launder · {name} Cash"),
-                false,
-                format!(
-                    "R 2.3.6, 4.5.2: {name} holds {own_count} Cash in {places} and paid Resources for {operation} without a Special Activity, so it may remove 1 of its own Cash markers to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Taking Launder is not executable in this build."
-                ),
-            ));
-        }
-        let others: Vec<(Faction, u8, Vec<&str>)> = Faction::ALL
-            .into_iter()
-            .filter(|&f| f != faction)
-            .filter_map(|f| {
-                let (count, spaces) = self.cash_holdings_of(f);
-                (count > 0).then_some((f, count, spaces))
-            })
-            .collect();
-        if !others.is_empty() {
-            let label = match others.as_slice() {
-                [(faction, ..)] => format!("Launder · {} Cash", faction.name()),
-                _ => "Launder · other factions' Cash".into(),
-            };
-            let holdings: Vec<String> = others
-                .iter()
-                .map(|(faction, count, spaces)| {
-                    format!(
-                        "{} holds {count} Cash in {}",
-                        faction.name(),
-                        spaces.join(", ")
-                    )
-                })
-                .collect();
-            let summary = results::either_and(&holdings);
-            choices.push(self.offer(
-                other_action,
-                label,
-                false,
-                format!(
-                    "R 2.3.6, 4.5.2: {summary}. Another faction may remove 1 of its own Cash markers to enable {name} to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Authorizing another faction's Cash and taking Launder are not executable in this build."
-                ),
-            ));
-        }
-        choices
-    }
-
     /// Whether R 2.3.6 offers a Launder opportunity at Finish Rally: the faction paid
     /// Resources for at least one Rally space (including a paid no-effect procedure)
     /// without a Special Activity, and at least one faction holds Cash on the map.
     pub(super) fn paid_rally_launder_opportunity(&self, rally: &PaidRally) -> bool {
-        !rally.resolutions.is_empty() && self.cash_available() < CASH_MARKERS
+        self.launder_opportunity(!rally.resolutions.is_empty())
     }
 
     /// Choices offered while the R 2.3.6 Launder decision is pending after
@@ -1160,15 +1079,16 @@ impl Game {
                 self.current_card, self.draw_deck[0]
             )
         };
-        let mut choices =
-            vec![self.offer(DECLINE_LAUNDER, "Finish without laundering", true, decline)];
-        choices.extend(self.launder_inspection_choices(
+        self.launder_choices(
             rally.faction,
             "Rally",
-            LAUNDER_OWN,
-            LAUNDER_OTHER,
-        ));
-        choices
+            launder::LaunderActions {
+                decline: DECLINE_LAUNDER,
+                own: LAUNDER_OWN,
+                other: LAUNDER_OTHER,
+            },
+            decline,
+        )
     }
 
     fn ends_in_raul_handoff(&self) -> bool {

@@ -523,9 +523,7 @@ impl Game {
     /// Syndicate paid Resources for Limited Construct (no Special Activity) and at least
     /// one faction holds Cash on the map.
     pub(super) fn construct_launder_opportunity(&self) -> bool {
-        self.current_card == 22
-            && !self.construct_paid().is_empty()
-            && self.cash_available() < CASH_MARKERS
+        self.current_card == 22 && self.launder_opportunity(!self.construct_paid().is_empty())
     }
 
     /// Whether R 2.3.6 Launder is currently pending after closing Construct's payment step.
@@ -590,15 +588,16 @@ impl Game {
             "Finish Limited Construct without laundering Cash. Cash stays with its current holders: {holders} (R 4.5.2). Card {} ends and Eligibility adjusts for card {} (R 2.3.7).",
             self.current_card, self.draw_deck[0]
         );
-        let mut choices =
-            vec![self.offer(DECLINE_LAUNDER, "Finish without laundering", true, decline)];
-        choices.extend(self.launder_inspection_choices(
+        self.launder_choices(
             SYNDICATE,
             "Limited Construct",
-            LAUNDER_OWN,
-            LAUNDER_OTHER,
-        ));
-        choices
+            launder::LaunderActions {
+                decline: DECLINE_LAUNDER,
+                own: LAUNDER_OWN,
+                other: LAUNDER_OTHER,
+            },
+            decline,
+        )
     }
 
     fn construct_space_requirement(&self, space: &Space) -> Result<(), ConstructSpaceRefusal> {
@@ -712,9 +711,7 @@ impl Game {
 
     pub(super) fn construct_choices(&self) -> Vec<Choice> {
         if self.construct_launder_pending() {
-            let mut choices = self.construct_launder_choices();
-            choices.extend(self.voluntary_cash_transfer_choice());
-            return choices;
+            return self.construct_launder_choices();
         }
         if self.removal.is_some() {
             return self.construct_management_choices();

@@ -9,6 +9,7 @@ mod construct;
 mod counts;
 pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
+mod launder;
 pub(crate) mod manifesto;
 pub(crate) mod paid_rally;
 mod pile_facts;
