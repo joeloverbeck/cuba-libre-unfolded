@@ -34,6 +34,8 @@ Run typechecking and single test files regularly. As soon as a shared signature 
 
 ## Candidate verification
 
+Put the issue reference in the candidate commit before launching checks. For issue 486, the command is `git commit -m 'Share the post-payment Launder decision' -m 'For #486.'`.
+
 Run the [affected integration selectors before Vulkan](../../../docs/agents/native-tests.md#before-vulkan). Use the [single-selector procedure for the first native probe](../../../docs/agents/native-tests.md#evidence-for-exact-review). For a playable extension, use the probe to ground the existing route inventory before committing the first candidate for broader checks.
 
 For a native rules ticket with unchanged launcher, harness and assets, commit the local candidate after the affected integration selectors and any early probe pass. Gather native evidence for review on that commit. For other native tickets, the usual order is to commit after the focused development probes pass. Keep dirty runs available for diagnosis.
@@ -44,7 +46,7 @@ Run [`scripts/detached scripts/check`](../../../docs/agents/parallel-work.md#det
 
 Before exact review, record the candidate revision, selectors, elapsed time, result, played-vs-fixture provenance, and covered routes and reopens in the ticket handoff. Link the executed evidence and give the reviewers the revision and handoff together. Mark a [qualifying small follow-up](../implement-spec/SKILL.md#small-follow-up) in the handoff for single-reviewer treatment.
 
-Before exact review of a standalone native delivery, read [Tickets and deliveries](../../../docs/agents/native-tests.md#tickets-and-deliveries) for when the complete native suite may start alongside review.
+Before exact review of a standalone native delivery, read [Tickets and deliveries](../../../docs/agents/native-tests.md#tickets-and-deliveries) for when the complete native suite may start alongside review. With `CUBA_TEST_CARDS` set, start the two-worker delivery suite on the RTX 2080 Ti with `scripts/native-shards --test-threads=2 --check-live-base`. Use `--test-threads=1` when the [shard guide](../../../docs/agents/parallel-work.md#detached-native-shards) calls for one worker. As soon as the printed evidence directory's `run.log` has its header, confirm `check live base: true`.
 
 Refresh the existing handoff's opening when requesting review, starting a follow-up pass, and closing out. Record the current candidate or delivery revision, the current safe return point, the revision the checks ran on, the native fingerprint when applicable, and the follow-up pass status. At closeout, reread the opening and confirm its return point matches the delivered state. Keep earlier review and run records under their own revisions.
 

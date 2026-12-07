@@ -79,6 +79,8 @@ With `run` set to that directory, read `run.log` for the result and GitHub link.
 
 ## Closing issues
 
+With `git config core.hooksPath .githooks` enabled, the commit-message hook checks the issue reference on `issue-<number>` branches before the candidate can be committed. Include `For #N` or `Part of #N` on its own line with the branch's number. Git merge commits can keep Git's generated message.
+
 Reference issues from commits and PRs with `For #N` or `Part of #N`. Merging never closes an issue: the owner turned off **Auto-close issues with merged linked pull requests** (Settings → General → Issues) on 2026-11-16, and the API does not expose that setting. After the merge, close an issue as **Close** above describes, and only when every one of its acceptance criteria is met and no owner acceptance is still outstanding, such as a requested playtest. Then prune its native captures ([parallel-work.md](parallel-work.md#builds), "Disk"). Publication authority never stands in for gameplay or visual acceptance; an issue awaiting it stays open. When the owner asks, a ticket whose criteria are met and reviewed on an integration branch closes before that branch's pull request merges, and its closing comment says that `main` gets the code with that pull request ([#197](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/197#issuecomment-7182142721), 2026-11-26).
 
 ## Authority

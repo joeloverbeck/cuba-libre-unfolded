@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+branch=$(git branch --show-current)
+if [[ ! $branch =~ ^issue-([1-9][0-9]*)$ ]]; then
+  exit 0
+fi
+issue=${BASH_REMATCH[1]}
+
+# Allow Git's generated message when bringing the live base into the ticket.
+if git rev-parse --verify -q MERGE_HEAD >/dev/null; then
+  exit 0
+fi
+
+if grep -Eq "^(For|Part of) #${issue}([.]|[[:blank:]]|$)" -- "$1"; then
+  exit 0
+fi
+
+printf 'Add "For #%s." or "Part of #%s." to the commit message for %s.\n' \
+  "$issue" "$issue" "$branch" >&2
+exit 1

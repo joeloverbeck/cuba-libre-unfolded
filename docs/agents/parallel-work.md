@@ -107,13 +107,15 @@ git_common=$(git rev-parse --path-format=absolute --git-common-dir) &&
 scripts/native-shards
 ```
 
-On the owner's RTX 2080 Ti with Vulkan, a delivery's complete gate selects two app workers (#317), except a harness change delivered on its own, which runs with one ([Tickets and deliveries](native-tests.md#tickets-and-deliveries)). Use one worker for serial diagnosis and fallback, and on any other host. Both modes run the shards in sequence and the library harness serially in shard 1.
+For standalone delivery to `main` on the owner's RTX 2080 Ti with Vulkan, launch the complete gate with live-base checks and two app workers (#317).
 
 ```bash
-scripts/native-shards --test-threads=2
+scripts/native-shards --test-threads=2 --check-live-base
 ```
 
-For a standalone delivery to `main`, add `--check-live-base` to the launch command. Inside the heavy lock for admission and each shard, the service checks the pinned revision and suite inputs around [the live base check](issue-tracker.md#final-base-check). A changed checkout, missing live base or failed lookup ends the sequence at that checkpoint and keeps any earlier shard records. Compare the native suite inputs after updating the candidate to decide whether prior evidence still applies.
+Use `--test-threads=1` for a standalone harness change ([Tickets and deliveries](native-tests.md#tickets-and-deliveries)) or on any other host. Use one worker for serial diagnosis and fallback. Both worker settings run the shards in sequence and the library harness serially in shard 1.
+
+As soon as the printed evidence directory's `run.log` has its header, confirm `check live base: true` for a standalone delivery. If it reads `false`, stop that service and relaunch with `--check-live-base`. Inside the heavy lock for admission and each shard, the service checks the pinned revision and suite inputs around [the live base check](issue-tracker.md#final-base-check). A changed checkout, missing live base or failed lookup ends the sequence at that checkpoint and keeps any earlier shard records. Compare the native suite inputs after updating the candidate to decide whether prior evidence still applies.
 
 The launcher prints the service name and evidence directory. Before any shard starts, the service uses the app's read-only asset admission on the selected cards and Atlas assets. An admission refusal names the failed input in the top-level `run.log` and ends the run. The service runs one `scripts/heavy` scope per shard and stops at the first failure or changed revision or suite inputs. Each shard gets a `run.log` when it starts and an `exit` when it finishes or is interrupted. The top-level `run.log` gives the pinned revision, fingerprint and requested worker count. Once the runner creates its timing directory, the shard log points to it. The runner's summary records the app and library worker settings.
 
