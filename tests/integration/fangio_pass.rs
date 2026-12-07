@@ -35,7 +35,7 @@ use cuba_libre_unfolded::{
 use std::path::Path;
 use std::time::Instant;
 
-struct SessionTable<'a>(&'a mut Session);
+pub(super) struct SessionTable<'a>(pub(super) &'a mut Session);
 
 impl Table for SessionTable<'_> {
     fn game(&self) -> &Game {

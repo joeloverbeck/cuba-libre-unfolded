@@ -1,6 +1,6 @@
 use super::{
     ActionChoice, CARD_21_ORDER, Choice, EventStatement, EventText, Faction, Game, M26FirstAction,
-    M26FirstRow, RESOURCE_CAP, SyndicateCompletion,
+    M26FirstRow, RESOURCE_CAP,
 };
 
 impl Game {
@@ -11,10 +11,7 @@ impl Game {
         if self.card_22_complete() {
             return vec![];
         }
-        if matches!(
-            self.syndicate_completion,
-            Some(SyndicateCompletion::Pass { .. })
-        ) {
+        if self.syndicate_passed() {
             return self.raul_directorio_choices();
         }
         if let Some(rally) = &self.paid_rally {

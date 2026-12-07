@@ -526,9 +526,21 @@ impl Game {
         let eligibility = self.eligibility();
         let second = eligibility.second;
         if self.current_card() == 22 {
-            return EventStatus::Open {
-                faction: eligibility.first,
-                role: Role::First,
+            return if self.card_22_complete() {
+                EventStatus::Unexecuted
+            } else if self.paid_rally.is_some()
+                || eligibility.m26_box == Some(SequenceBox::OperationOnly)
+            {
+                // 26July's Rally on Raúl is an Operation Only in this build.
+                EventStatus::Closed {
+                    executed: Faction::M26,
+                    second,
+                }
+            } else {
+                EventStatus::Open {
+                    faction: eligibility.first,
+                    role: Role::First,
+                }
             };
         }
         if self.current_card() == 21 {

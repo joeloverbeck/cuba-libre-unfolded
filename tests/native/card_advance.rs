@@ -2215,6 +2215,10 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
     assert_eq!(dir_obs["eligibility"]["second"], "Directorio");
     assert!(dir_obs["eligibility"]["next_card"].is_null());
     assert_eq!(
+        dir_obs["cards"]["current"]["status"],
+        json!({"Closed": {"executed": "M26", "second": "Directorio"}})
+    );
+    assert_eq!(
         choice_part(&dir_table, "choice-heading")["text"],
         "Directorio · 2nd Eligible"
     );
@@ -2277,7 +2281,12 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
     assert_eq!(dir_view["decision"]["stands"], "build-ends");
     assert_eq!(dir_view["decision"]["faction"], "Directorio");
     assert_eq!(dir_view["proclamations"]["can_publish"], true);
+    assert_eq!(
+        dir_view["state"]["current_card"]["status"],
+        json!({"Closed": {"executed": "M26", "second": "Directorio"}})
+    );
     assert_eq!(seat(&dir_table, "Directorio")["state"], "build-ends");
+    assert_eq!(seat(&dir_table, "Syndicate")["state"], "at-table");
     handoff_app.decide(&directorio, "directorio:pass", "refused");
     handoff_app.decide(&directorio, "directorio:limited-operation", "refused");
     handoff_app.decide(&syndicate, "syndicate:pass", "refused");
@@ -2405,17 +2414,25 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
     settle_app.capture("raul-settled-pass-4k");
 
     // Agent view at settled Raúl reports BuildEnds, null faction, can_publish == false,
-    // and refuses repeat Pass or advance-card without mutating save.
+    // Unexecuted EventStatus, held/unclaimed Syndicate seat states (at-table / awaiting,
+    // never build-ends), and refuses repeat Pass or advance-card without mutating save.
+    assert_eq!(settled_obs["cards"]["current"]["status"], "Unexecuted");
     let settled_bytes = settle_app.save_bytes();
     let syn_settled = settle_app.seat_agent(SYNDICATE, "syndicate");
-    let _ = settle_app.settle_for_agents();
+    let syn_held_table = settle_app.settle_for_agents();
+    assert_eq!(seat(&syn_held_table, "Syndicate")["state"], "at-table");
     let (_, syn_reply) = settle_app.ask(&["observe", &syn_settled]);
     let syn_view = &syn_reply["view"];
     assert_eq!(syn_view["decision"]["stands"], "build-ends");
     assert!(syn_view["decision"]["faction"].is_null());
     assert_eq!(syn_view["proclamations"]["can_publish"], false);
+    assert_eq!(syn_view["state"]["current_card"]["status"], "Unexecuted");
     settle_app.decide(&syn_settled, "syndicate:pass", "refused");
     settle_app.decide(&syn_settled, "advance-card", "refused");
+    let (code, left) = settle_app.ask(&["leave", &syn_settled]);
+    assert_eq!((code, &left["status"]), (0, &json!("left")), "{left}");
+    let syn_left_table = settle_app.settle_for_agents();
+    assert_eq!(seat(&syn_left_table, "Syndicate")["state"], "awaiting");
     assert_eq!(settle_app.save_bytes(), settled_bytes);
 
     // Same-build reopen restores exact settled state and single Pass income.

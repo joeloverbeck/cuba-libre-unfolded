@@ -1,16 +1,17 @@
 use super::{
-    fangio_pass::advance_to_fangio,
+    fangio_pass::{SessionTable, advance_to_fangio},
     fangio_rally::{open_card_21_with_government_cash, two_casino_no_cash_shaded_handoff},
     persistence::{HAVANA_TIE_DECISIONS, act},
 };
 use cuba_libre_unfolded::{
-    Faction, Game, HeldCash, Kind, LastingEffect, Observation, SequenceBox, State,
+    EventStatus, Faction, Game, HeldCash, Kind, LastingEffect, Observation, Role, SequenceBox,
+    State,
     editions::Editions,
-    faction_seats::{Player, View},
+    faction_seats::{Host, Player, SeatState, View},
     reports::Reports,
     save::Session,
 };
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Instant};
 use unfolded_record_replacement::previous_path;
 
 pub(super) fn assert_only_advance(view: &Observation) {
@@ -1772,4 +1773,188 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
         assert_eq!(reopened.observe(), after);
         assert_eq!(reopened.reports(), reports);
     }
+}
+
+#[test]
+fn raul_event_status_and_settled_seat_states_track_every_decision() {
+    let dir = tempfile::tempdir().unwrap();
+    let players = [Player::Human; 4];
+    let assert_event_status = |session: &Session, expected: EventStatus, expected_words: &str| {
+        let obs = session.observe();
+        assert_eq!(obs.cards.current.status, expected);
+        assert_eq!(obs.cards.current.words.status, expected_words);
+        for seat in Faction::ALL {
+            let view = View::of(
+                &obs,
+                session.reports(),
+                session.proclamations(),
+                seat,
+                players,
+            );
+            assert_eq!(
+                view.state.current_card.facts.status, expected,
+                "faction view for {seat:?} must agree on current EventStatus"
+            );
+            assert_eq!(view.state.current_card.facts.words.status, expected_words);
+        }
+    };
+
+    // History A: Directorio Passed on Fangio -> Raúl opens with 26July, Syndicate, Directorio Eligible.
+    let path_a = dir.path().join("raul-event-status-pass-fangio.json");
+    let mut session_a = two_casino_no_cash_shaded_handoff(&path_a);
+    act(&mut session_a, "directorio:pass");
+    act(&mut session_a, "advance-card");
+
+    // 1. Opening Raúl: Event open to 26July as 1st Eligible.
+    assert_event_status(
+        &session_a,
+        EventStatus::Open {
+            faction: Faction::M26,
+            role: Role::First,
+        },
+        "Event open to 26July as 1st Eligible",
+    );
+
+    // 2. Branch: 26July Passes -> Event open to Syndicate as 1st Eligible; open build-ends seat state is BuildEnds.
+    let path_m26_pass = dir.path().join("raul-m26-pass.json");
+    let mut m26_pass = two_casino_no_cash_shaded_handoff(&path_m26_pass);
+    for action in ["directorio:pass", "advance-card", "pass"] {
+        act(&mut m26_pass, action);
+    }
+    assert_event_status(
+        &m26_pass,
+        EventStatus::Open {
+            faction: Faction::Syndicate,
+            role: Role::First,
+        },
+        "Event open to Syndicate as 1st Eligible",
+    );
+    let now = Instant::now();
+    let mut pass_host: Host<usize> = Host::new();
+    pass_host.hand_over(Faction::Syndicate);
+    assert_eq!(
+        pass_host.state(Faction::Syndicate, m26_pass.game(), now),
+        SeatState::BuildEnds
+    );
+    let joined = pass_host.receive(
+        r#"{"op":"join","faction":"syndicate"}"#,
+        1,
+        &mut SessionTable(&mut m26_pass),
+        now,
+    );
+    assert_eq!(joined[0].1["status"], "joined", "{joined:?}");
+    assert_eq!(
+        pass_host.state(Faction::Syndicate, m26_pass.game(), now),
+        SeatState::BuildEnds
+    );
+
+    // 3. 26July opens paid Rally -> Event closed (Operation Only), Syndicate 2nd Eligible.
+    act(&mut session_a, "rally");
+    let closed_syn = EventStatus::Closed {
+        executed: Faction::M26,
+        second: Some(Faction::Syndicate),
+    };
+    let closed_syn_words = "Event not open this card: after 26July's Operation Only, Syndicate may take only a Limited Operation";
+    assert_event_status(&session_a, closed_syn, closed_syn_words);
+
+    // 4. 26July withdraws Rally via Back -> Event reopens to 26July as 1st Eligible.
+    act(&mut session_a, "back-to-choice");
+    assert_event_status(
+        &session_a,
+        EventStatus::Open {
+            faction: Faction::M26,
+            role: Role::First,
+        },
+        "Event open to 26July as 1st Eligible",
+    );
+
+    // 5. 26July opens and finishes Rally -> Event stays Closed for Syndicate 2nd Eligible.
+    act(&mut session_a, "rally");
+    act(&mut session_a, "paid-rally:finish");
+    assert_event_status(&session_a, closed_syn, closed_syn_words);
+
+    // 6. Syndicate Passes -> Directorio 2nd Eligible: Event Closed naming Directorio;
+    // Directorio seat is BuildEnds while Syndicate seat is Awaiting (unclaimed) / AtTable (held).
+    act(&mut session_a, "syndicate:pass");
+    assert_event_status(
+        &session_a,
+        EventStatus::Closed {
+            executed: Faction::M26,
+            second: Some(Faction::Directorio),
+        },
+        "Event not open this card: after 26July's Operation Only, Directorio may take only a Limited Operation",
+    );
+    let mut dir_host: Host<usize> = Host::new();
+    dir_host.hand_over(Faction::Directorio);
+    dir_host.hand_over(Faction::Syndicate);
+    assert_eq!(
+        dir_host.state(Faction::Directorio, session_a.game(), now),
+        SeatState::BuildEnds
+    );
+    assert_eq!(
+        dir_host.state(Faction::Syndicate, session_a.game(), now),
+        SeatState::Awaiting
+    );
+    let dir_join = dir_host.receive(
+        r#"{"op":"join","faction":"directorio"}"#,
+        1,
+        &mut SessionTable(&mut session_a),
+        now,
+    );
+    assert_eq!(dir_join[0].1["status"], "joined", "{dir_join:?}");
+    let syn_join = dir_host.receive(
+        r#"{"op":"join","faction":"syndicate"}"#,
+        2,
+        &mut SessionTable(&mut session_a),
+        now,
+    );
+    assert_eq!(syn_join[0].1["status"], "joined", "{syn_join:?}");
+    assert_eq!(
+        dir_host.state(Faction::Directorio, session_a.game(), now),
+        SeatState::BuildEnds
+    );
+    assert_eq!(
+        dir_host.state(Faction::Syndicate, session_a.game(), now),
+        SeatState::AtTable
+    );
+
+    // History B: Directorio rallied on Fangio -> Syndicate Pass settles Raúl once.
+    // EventStatus is Unexecuted, and Syndicate's seat is Awaiting (unclaimed) / AtTable (held) / Human.
+    let path_b = dir.path().join("raul-event-status-settled.json");
+    let mut session_b = open_cash_rally(&path_b);
+    // Open paid Rally with Cash and pending Launder: Event is Closed for Syndicate 2nd Eligible.
+    assert_event_status(&session_b, closed_syn, closed_syn_words);
+    act(&mut session_b, "paid-rally:sierra-maestra:place:4");
+    act(&mut session_b, "paid-rally:finish");
+    assert_event_status(&session_b, closed_syn, closed_syn_words);
+    act(&mut session_b, "paid-rally:decline-launder");
+    assert_event_status(&session_b, closed_syn, closed_syn_words);
+    act(&mut session_b, "syndicate:pass");
+    assert_event_status(
+        &session_b,
+        EventStatus::Unexecuted,
+        "The card ended without executing its Event",
+    );
+
+    let mut settled_host: Host<usize> = Host::new();
+    assert_eq!(
+        settled_host.state(Faction::Syndicate, session_b.game(), now),
+        SeatState::Human
+    );
+    settled_host.hand_over(Faction::Syndicate);
+    assert_eq!(
+        settled_host.state(Faction::Syndicate, session_b.game(), now),
+        SeatState::Awaiting
+    );
+    let settled_join = settled_host.receive(
+        r#"{"op":"join","faction":"syndicate"}"#,
+        1,
+        &mut SessionTable(&mut session_b),
+        now,
+    );
+    assert_eq!(settled_join[0].1["status"], "joined", "{settled_join:?}");
+    assert_eq!(
+        settled_host.state(Faction::Syndicate, session_b.game(), now),
+        SeatState::AtTable
+    );
 }
