@@ -38,7 +38,7 @@ Then spawn a sub-agent with a fresh context window to walk the codebase. Don't f
 - Where do tightly-coupled modules leak across their seams?
 - Which parts of the codebase are untested, or hard to test through their current interface?
 
-Apply the **deletion test** to anything you suspect is shallow: would deleting it concentrate complexity, or just move it? A "yes, concentrates" is the signal you want.
+Apply the [deletion test](../codebase-design/SKILL.md#principles) to the module under discussion. In the report, name the module you are imagining removing and answer “Which rule would which callers have to implement again?”
 
 ### 2. Present candidates as an HTML report
 
