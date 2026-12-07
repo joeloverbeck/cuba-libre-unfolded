@@ -420,6 +420,11 @@ impl Space {
         2u8.saturating_sub(bases)
     }
 
+    /// The opinion level after a shift of `steps` levels toward Active Opposition (R 1.6.1).
+    fn support_shifted_toward_active_opposition(&self, steps: i8) -> i8 {
+        self.support.saturating_sub(steps).max(-2)
+    }
+
     /// This space's R 1.6.3 population-weighted contribution to Total Support and
     /// Total Opposition at its current opinion level.
     pub fn opinion_contribution(&self) -> OpinionContribution {
@@ -4817,7 +4822,7 @@ impl Game {
                 None => format!(
                     "R 3.3.4. {cost} Then {TERROR_EFFECTS} ({} → {}).",
                     support_level(space.support),
-                    support_level((space.support - 1).max(-2))
+                    support_level(space.support_shifted_toward_active_opposition(1))
                 ),
             },
         );
@@ -5521,7 +5526,7 @@ impl Game {
             count: 1,
         });
         space.terror += 1;
-        space.support = (space.support - 1).max(-2);
+        space.support = space.support_shifted_toward_active_opposition(1);
     }
     fn execute_shaded_event(&mut self) {
         let mut flips = Vec::new();
