@@ -541,6 +541,15 @@ impl SequenceBox {
             .then(|| vec![pass_option.into(), "Limited Operation".into()])
     }
 }
+/// Eligibility from the printed order before the card's adjustment.
+struct SyndicateResponseOrder {
+    order: [Faction; 4],
+    opening: [bool; 4],
+    first: Faction,
+    second: Option<Faction>,
+    pass_successor: Option<Faction>,
+}
+
 /// The current card's Eligibility record (R 2.3).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Eligibility {
@@ -1087,7 +1096,7 @@ pub struct Observation {
     /// The next faction to act, its role, and its options after a recorded action
     /// (R 2.3.3–2.3.4).
     pub next: Option<Next>,
-    pub operation: &'static str,
+    pub operation: String,
     /// What Government paid in each space it Assaulted on this card and what was
     /// removed or closed there, in the order paid (#169). Empty outside an Assault.
     pub assault_paid: Vec<AssaultResolution>,
@@ -1886,6 +1895,22 @@ impl Game {
         } else {
             self.kidnap.clone()
         };
+        let syndicate_handoff_status = if matches!(current_card, 20 | 22) && self.syndicate_passed()
+        {
+            eligibility.second.map(|faction| {
+                let card = if current_card == 22 {
+                    "Raúl"
+                } else {
+                    "card 20"
+                };
+                format!(
+                    "Syndicate Passed: {} is 2nd Eligible on {card}",
+                    faction.name()
+                )
+            })
+        } else {
+            None
+        };
         Observation {
             revision: self.revision,
             owner: self.owner(),
@@ -1977,14 +2002,12 @@ impl Game {
                     "26July Passed: Syndicate is 1st Eligible on Raúl"
                 }
                 _ if self.card_22_complete() => "Card 22 ended: Eligibility adjusted",
+                _ if let Some(status) = syndicate_handoff_status.as_deref() => status,
                 _ if current_card == 22 && self.construct_launder_pending() => {
                     "Syndicate decides whether to Launder Cash after Construct"
                 }
                 _ if current_card == 22 && self.construct_is_open() => {
                     "Syndicate executes Limited Construct"
-                }
-                _ if current_card == 22 && self.syndicate_passed() => {
-                    "Syndicate Passed: Directorio is 2nd Eligible on Raúl"
                 }
                 _ if self.raul_rally_finished() => {
                     "26July finished Rally: Syndicate is 2nd Eligible on Raúl"
@@ -2012,9 +2035,6 @@ impl Game {
                 _ if self.card_20_complete() => "Card 20 ended: Eligibility adjusted",
                 _ if current_card == 20 && self.construct_is_open() => {
                     "Syndicate executes Construct"
-                }
-                _ if self.the_twelve_resolved() && self.syndicate_completion.is_some() => {
-                    "Syndicate Passed: Government is 2nd Eligible on card 20"
                 }
                 _ if self.the_twelve_resolved() => {
                     "26July executed The Twelve: Syndicate is 2nd Eligible on card 20"
@@ -2063,7 +2083,8 @@ impl Game {
                     "Terror ended: Operation Only recorded"
                 }
                 ActionChoice::Terror => "executing Terror",
-            },
+            }
+            .into(),
             assault_paid: if after_card_18 {
                 vec![]
             } else {
@@ -2754,22 +2775,20 @@ impl Game {
             "Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.7).".into()
         };
         Some(match action {
-            "syndicate:pass" if card == 20 => vec![
-                "Syndicate stays Eligible. Government becomes 2nd Eligible, and this build stops at its decision (R 2.3.3).".into(),
-            ],
-            "syndicate:pass" if card == 22 && after.eligibility().next_card.is_none() => {
-                let mut notes = vec![
-                    "Syndicate stays Eligible. Directorio becomes 2nd Eligible, and this build stops at its decision (R 2.3.3).".into(),
-                ];
-                notes.extend(self.pass_cap_note(Faction::Syndicate));
-                notes
-            }
-            "syndicate:pass" if card == 22 => {
-                let mut notes = vec![format!(
-                    "Syndicate stays Eligible. Card 22 ends after Eligibility is adjusted. {} stays in preview (R 2.3.3, 2.3.7).",
-                    titles::title(self.draw_deck[0])
-                )];
-                notes.extend(self.pass_cap_note(Faction::Syndicate));
+            "syndicate:pass" if matches!(card, 20 | 22) => {
+                let mut notes = vec![match self.syndicate_pass_successor() {
+                    Some(faction) => format!(
+                        "Syndicate stays Eligible. {} becomes 2nd Eligible, and this build stops at its decision (R 2.3.3).",
+                        faction.name()
+                    ),
+                    None => format!(
+                        "Syndicate stays Eligible. Card {card} ends after Eligibility is adjusted. {} stays in preview (R 2.3.3, 2.3.7).",
+                        titles::title(self.draw_deck[0])
+                    ),
+                }];
+                if card == 22 {
+                    notes.extend(self.pass_cap_note(Faction::Syndicate));
+                }
                 notes
             }
             "syndicate:pass" => vec![
@@ -3196,7 +3215,7 @@ impl Game {
         }
         let syndicate = match self.syndicate_completion? {
             SyndicateCompletion::Construct => (false, EligibilityReason::ExecutedConstruct),
-            SyndicateCompletion::Pass { .. } if !self.raul_after_syndicate_pass_has_second() => {
+            SyndicateCompletion::Pass { .. } if self.syndicate_pass_successor().is_none() => {
                 (true, EligibilityReason::Passed)
             }
             SyndicateCompletion::Pass { .. } => return None,
@@ -3243,35 +3262,78 @@ impl Game {
             })
     }
 
+    /// The two cards where Syndicate can Pass as 2nd Eligible. A prospective
+    /// Pass uses the same order as a recorded one. Settlement can ask this
+    /// without going through the Eligibility observation (R 2.3.3).
+    fn syndicate_response_order(&self) -> Option<SyndicateResponseOrder> {
+        let opening = match self.current_card {
+            20 => self.card_19_adjustment()?.map(|r| r.eligible),
+            22 => self.opening_eligibility?,
+            _ => return None,
+        };
+        let order = cards::printed_order(self.current_card);
+        let first_passed = self.current_card == 22 && self.action == ActionChoice::Pass;
+        let mut in_order = order
+            .into_iter()
+            .filter(|f| opening[f.index()] && !(first_passed && *f == Faction::M26));
+        let first = in_order
+            .next()
+            .expect("the card opens with an Eligible faction");
+        let second = in_order.next();
+        let pass_successor = if second == Some(Faction::Syndicate) {
+            in_order.next()
+        } else {
+            None
+        };
+        Some(SyndicateResponseOrder {
+            order,
+            opening,
+            first,
+            second,
+            pass_successor,
+        })
+    }
+
+    fn syndicate_pass_successor(&self) -> Option<Faction> {
+        self.syndicate_response_order()?.pass_successor
+    }
+
     pub(crate) fn eligibility(&self) -> Eligibility {
-        if self.current_card == 22 {
-            let eligible = self
-                .opening_eligibility
-                .expect("Raúl opens with the completed card 21 Eligibility adjustment");
-            let passed = self.action == ActionChoice::Pass;
-            let mut in_order = CARD_21_ORDER
-                .into_iter()
-                .filter(|f| eligible[f.index()] && !(passed && *f == Faction::M26));
-            let first = in_order
-                .next()
-                .expect("Raúl opens with an Eligible faction");
-            let mut second = in_order.next();
-            if self.syndicate_passed() {
-                second = in_order.next();
-            }
-            let next_card = self.card_22_adjustment();
+        if matches!(self.current_card, 20 | 22) {
+            let roles = self
+                .syndicate_response_order()
+                .expect("the card opens with the preceding card's Eligibility adjustment");
+            let (m26_box, m26_next_card, next_card) = if self.current_card == 22 {
+                let passed = self.action == ActionChoice::Pass;
+                (
+                    if passed {
+                        Some(SequenceBox::Pass)
+                    } else {
+                        self.raul_rally_finished()
+                            .then_some(SequenceBox::OperationOnly)
+                    },
+                    passed.then_some(true),
+                    self.card_22_adjustment(),
+                )
+            } else {
+                let resolved = self.the_twelve_resolved();
+                (
+                    resolved.then_some(SequenceBox::Event),
+                    resolved.then_some(false),
+                    self.card_20_adjustment(),
+                )
+            };
             return Eligibility {
-                order: CARD_21_ORDER,
-                eligible: next_card.map_or(eligible, |results| results.map(|r| r.eligible)),
-                first,
-                second,
-                m26_box: if passed {
-                    Some(SequenceBox::Pass)
+                order: roles.order,
+                eligible: next_card.map_or(roles.opening, |results| results.map(|r| r.eligible)),
+                first: roles.first,
+                second: if self.syndicate_passed() {
+                    roles.pass_successor
                 } else {
-                    self.raul_rally_finished()
-                        .then_some(SequenceBox::OperationOnly)
+                    roles.second
                 },
-                m26_next_card: passed.then_some(true),
+                m26_box,
+                m26_next_card,
                 government_box: None,
                 syndicate_box: self.syndicate_box(),
                 directorio_box: None,
@@ -3301,38 +3363,6 @@ impl Game {
                 government_box: resolved.then_some(SequenceBox::Event),
                 syndicate_box: None,
                 directorio_box: self.directorio_pass_from.map(|_| SequenceBox::Pass),
-                next_card,
-                event_restriction: None,
-                event_started: false,
-            };
-        }
-        if self.current_card == 20 {
-            let eligible = self
-                .card_19_adjustment()
-                .expect("card 19 ended")
-                .map(|result| result.eligible);
-            let mut in_order = CARD_20_ORDER.into_iter().filter(|f| eligible[f.index()]);
-            // The Event is recorded once executed. Executing it makes 26July
-            // Ineligible at the card's adjustment (R 2.3.7), which waits for the 2nd
-            // Eligible's decision.
-            let resolved = self.the_twelve_resolved();
-            let first = in_order.next().expect("26July remains Eligible");
-            let mut second = in_order.next();
-            // A Pass hands the 2nd Eligible role to the next Eligible faction (R 2.3.3).
-            if self.syndicate_passed() {
-                second = in_order.next();
-            }
-            let next_card = self.card_20_adjustment();
-            return Eligibility {
-                order: CARD_20_ORDER,
-                eligible: next_card.map_or(eligible, |results| results.map(|r| r.eligible)),
-                first,
-                second,
-                m26_box: resolved.then_some(SequenceBox::Event),
-                m26_next_card: resolved.then_some(false),
-                government_box: None,
-                syndicate_box: self.syndicate_box(),
-                directorio_box: None,
                 next_card,
                 event_restriction: None,
                 event_started: false,
@@ -4346,16 +4376,13 @@ impl Game {
     fn syndicate_pass_choice(&self) -> Choice {
         let balance = self.resources[Faction::Syndicate.index()];
         let after_pass = Self::syndicate_pass_balance(balance);
-        let then = if self.current_card == 20 {
-            "Government becomes 2nd Eligible (R 1.8, 2.3.3)."
-        } else if self.current_card == 22 {
-            if self.raul_after_syndicate_pass_has_second() {
-                "Directorio becomes 2nd Eligible (R 1.8, 2.3.3)."
-            } else {
-                "Finish card 22 and adjust Eligibility for card 23 (R 1.8, 2.3.3, 2.3.7)."
-            }
+        let then = if let Some(faction) = self.syndicate_pass_successor() {
+            format!("{} becomes 2nd Eligible (R 1.8, 2.3.3).", faction.name())
         } else {
-            "Finish card 18 and adjust Eligibility for card 19 (R 1.8, 2.3.3, 2.3.7)."
+            format!(
+                "Finish card {} and adjust Eligibility for card {} (R 1.8, 2.3.3, 2.3.7).",
+                self.current_card, self.draw_deck[0]
+            )
         };
         self.offer(
             "syndicate:pass",
