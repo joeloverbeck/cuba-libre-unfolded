@@ -1267,7 +1267,8 @@ fn raul_operation_only_handoff_preview_settlement_and_pass_routes() {
         handoff
             .choices
             .iter()
-            .all(|choice| !choice.supported && choice.owner == Faction::Syndicate)
+            .all(|choice| choice.owner == Faction::Syndicate
+                && (choice.supported == (choice.action() == "syndicate:pass")))
     );
     assert_eq!(
         Session::open(&no_cash_path, None).unwrap().observe(),
@@ -1319,7 +1320,14 @@ fn raul_operation_only_handoff_preview_settlement_and_pass_routes() {
         cash_handoff
             .choices
             .iter()
-            .all(|choice| !choice.supported && choice.owner == Faction::Syndicate)
+            .all(|choice| choice.owner == Faction::Syndicate
+                && (choice.supported == (choice.action() == "syndicate:pass")))
+    );
+    assert!(
+        cash_handoff
+            .choices
+            .iter()
+            .any(|choice| choice.action() == "cash-transfer" && !choice.supported)
     );
     assert_eq!(
         Session::open(&cash_path, None).unwrap().observe(),
@@ -1373,4 +1381,395 @@ fn raul_operation_only_handoff_preview_settlement_and_pass_routes() {
     assert!(passed.choices.iter().any(|choice| {
         choice.action() == "syndicate:rally" && choice.label == "Rally · Operation"
     }));
+}
+
+#[test]
+fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio() {
+    use cuba_libre_unfolded::faction_seats::Stands;
+    let dir = tempfile::tempdir().unwrap();
+
+    // Test zero-space Rally (no Cash), paid Rally (no Cash), and Cash-bearing paid Rally
+    // after declining Launder, all from played Fangio histories where Directorio Passed.
+    for route in ["zero-space", "paid-no-cash", "paid-cash-decline-launder"] {
+        let path = dir.path().join(format!("raul-dir-handoff-{route}.json"));
+        let mut session = match route {
+            "zero-space" => {
+                let mut s = open_no_cash_rally(&path);
+                act(&mut s, "paid-rally:finish");
+                s
+            }
+            "paid-no-cash" => {
+                let mut s = open_no_cash_rally(&path);
+                for action in [
+                    "transfer",
+                    "ask:0:3",
+                    "authorize:3",
+                    "paid-rally:sierra-maestra:place:4",
+                    "paid-rally:finish",
+                ] {
+                    act(&mut s, action);
+                }
+                s
+            }
+            "paid-cash-decline-launder" => {
+                let mut s = Session::create_seeded(&path, 6_976_242_631_109_477_033).unwrap();
+                for action in HAVANA_TIE_DECISIONS {
+                    act(&mut s, action);
+                }
+                let mut s = advance_to_fangio(s);
+                for action in [
+                    "event:unshaded",
+                    "fangio:shift:havana",
+                    "directorio:pass",
+                    "advance-card",
+                    "rally",
+                    "paid-rally:sierra-maestra:place:4",
+                    "paid-rally:finish",
+                    "paid-rally:decline-launder",
+                ] {
+                    act(&mut s, action);
+                }
+                s
+            }
+            _ => unreachable!(),
+        };
+
+        let before = session.observe();
+        let has_cash = route == "paid-cash-decline-launder";
+        let syn_before = before.resources[Faction::Syndicate.index()];
+        assert_eq!(before.current_card, 22);
+        assert_eq!(before.preview_card, 23);
+        assert_eq!(before.owner, Faction::Syndicate);
+        assert_eq!(before.eligibility.eligible, [false, true, true, true]);
+        assert_eq!(before.eligibility.m26_box, Some(SequenceBox::OperationOnly));
+        assert_eq!(before.eligibility.syndicate_box, None);
+        assert_eq!(before.eligibility.next_card, None);
+
+        let pass = before
+            .choices
+            .iter()
+            .find(|c| c.action() == "syndicate:pass")
+            .expect("syndicate:pass offered");
+        assert!(pass.supported);
+        assert_eq!(pass.owner, Faction::Syndicate);
+        let preview = pass.preview.as_ref().expect("syndicate:pass preview");
+        assert_eq!(preview.records, Some(SequenceBox::Pass));
+        assert!(preview.next_card.is_none());
+        assert_eq!(preview.resources.len(), 1);
+        assert_eq!(preview.resources[0].faction, Faction::Syndicate);
+        assert_eq!(
+            (preview.resources[0].from, preview.resources[0].to),
+            (syn_before, syn_before + 1)
+        );
+        let next_preview = preview
+            .next
+            .as_ref()
+            .expect("Directorio handoff in preview");
+        assert_eq!(next_preview.faction, Faction::Directorio);
+        assert_eq!(next_preview.role, "2nd Eligible");
+        assert_eq!(next_preview.options, ["Pass", "Limited Operation"]);
+        assert!(
+            preview
+                .on_commit
+                .iter()
+                .any(|i| i.text == "Syndicate stays Eligible for card 23"),
+            "{:?}",
+            preview.on_commit
+        );
+
+        let players = [Player::Human; 4];
+        let syn_view = View::of(
+            &before,
+            session.reports(),
+            session.proclamations(),
+            Faction::Syndicate,
+            players,
+        );
+        assert_eq!(syn_view.decision.stands, Stands::Open);
+        assert_eq!(syn_view.decision.faction, Some(Faction::Syndicate));
+        assert!(syn_view.decision.yours);
+        assert!(syn_view.proclamations.can_publish);
+        assert_eq!(
+            syn_view
+                .choices
+                .iter()
+                .any(|c| c.id.ends_with(":cash-transfer")),
+            has_cash
+        );
+
+        // Wrong-seat, stale and unsupported submissions preserve position and save.
+        for (faction, rev, action) in [
+            (Faction::M26, before.revision, "syndicate:pass"),
+            (Faction::Government, before.revision, "syndicate:pass"),
+            (Faction::Directorio, before.revision, "syndicate:pass"),
+            (Faction::Syndicate, before.revision - 1, "syndicate:pass"),
+            (Faction::Syndicate, before.revision, "syndicate:construct"),
+            (Faction::Syndicate, before.revision, "syndicate:rally"),
+        ] {
+            refuse(&mut session, &path, faction, rev, action);
+        }
+        if has_cash {
+            refuse(
+                &mut session,
+                &path,
+                Faction::Syndicate,
+                before.revision,
+                "cash-transfer",
+            );
+        }
+
+        // Commit Pass as Syndicate.
+        act(&mut session, "syndicate:pass");
+        let after = session.observe();
+        assert_eq!(after.current_card, 22);
+        assert_eq!(after.preview_card, 23);
+        assert_eq!(after.resources[Faction::Syndicate.index()], syn_before + 1);
+        assert!(after.passed[Faction::Syndicate.index()]);
+        assert_eq!(after.recorded_resources.len(), 1);
+        assert_eq!(after.recorded_resources[0].faction, Faction::Syndicate);
+        assert_eq!(
+            (
+                after.recorded_resources[0].from,
+                after.recorded_resources[0].to
+            ),
+            (syn_before, syn_before + 1)
+        );
+        assert_eq!(after.owner, Faction::Directorio);
+        assert_eq!(after.eligibility.first, Faction::M26);
+        assert_eq!(after.eligibility.second, Some(Faction::Directorio));
+        assert_eq!(after.eligibility.m26_box, Some(SequenceBox::OperationOnly));
+        assert_eq!(after.eligibility.syndicate_box, Some(SequenceBox::Pass));
+        assert_eq!(after.eligibility.next_card, None);
+        assert_eq!(after.eligibility.eligible, [false, true, true, true]);
+        assert_eq!(after.next.as_ref(), Some(next_preview));
+
+        assert!(
+            after
+                .choices
+                .iter()
+                .all(|c| !c.supported && c.owner == Faction::Directorio)
+        );
+        assert!(
+            after
+                .choices
+                .iter()
+                .any(|c| c.action() == "directorio:pass")
+        );
+        assert!(
+            after
+                .choices
+                .iter()
+                .any(|c| c.action() == "directorio:limited-operation")
+        );
+        assert_eq!(
+            after.choices.iter().any(|c| c.action() == "cash-transfer"),
+            has_cash
+        );
+
+        let report = session.reports().last().unwrap().clone();
+        assert_eq!(report.faction, Faction::Syndicate);
+        assert_eq!(report.card, 22);
+        assert_eq!(report.role, "2nd Eligible");
+        assert_eq!(report.recorded, Some("Pass"));
+        assert!(report.complete);
+        assert!(
+            report
+                .notes
+                .iter()
+                .flat_map(|n| &n.lines)
+                .any(|l| l == "Next: Directorio, 2nd Eligible."),
+            "{:?}",
+            report.notes
+        );
+
+        let dir_view = View::of(
+            &after,
+            session.reports(),
+            session.proclamations(),
+            Faction::Directorio,
+            players,
+        );
+        assert_eq!(dir_view.decision.stands, Stands::BuildEnds);
+        assert_eq!(dir_view.decision.faction, Some(Faction::Directorio));
+        assert!(!dir_view.decision.yours);
+        assert!(dir_view.proclamations.can_publish);
+        assert!(
+            dir_view.decision.note.contains("2nd Eligible"),
+            "{}",
+            dir_view.decision.note
+        );
+        if has_cash {
+            let gov_view = View::of(
+                &after,
+                session.reports(),
+                session.proclamations(),
+                Faction::Government,
+                players,
+            );
+            assert!(
+                gov_view
+                    .choices
+                    .iter()
+                    .any(|c| c.id.ends_with(":cash-transfer") && !c.supported)
+            );
+        }
+
+        // Refuse inspection-only Directorio choices, stale and wrong-seat submissions.
+        for (faction, rev, action) in [
+            (Faction::Directorio, after.revision, "directorio:pass"),
+            (
+                Faction::Directorio,
+                after.revision,
+                "directorio:limited-operation",
+            ),
+            (Faction::Syndicate, before.revision, "syndicate:pass"),
+            (Faction::Syndicate, after.revision, "syndicate:pass"),
+            (Faction::Government, after.revision, "directorio:pass"),
+            (Faction::M26, after.revision, "advance-card"),
+        ] {
+            refuse(&mut session, &path, faction, rev, action);
+        }
+
+        // Same-build reopen restores exact state and reports.
+        let reopened = Session::open(&path, None).unwrap();
+        assert_eq!(reopened.observe(), after);
+        assert_eq!(reopened.reports(), session.reports());
+    }
+}
+
+#[test]
+fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
+    use cuba_libre_unfolded::faction_seats::Stands;
+    let dir = tempfile::tempdir().unwrap();
+
+    // Both zero-space Rally and paid Cash-bearing Rally (after declining Launder) when
+    // Directorio rallied on Fangio (so Syndicate is the last Eligible faction on Raúl).
+    for paid in [false, true] {
+        let path = dir.path().join(if paid {
+            "raul-settle-paid.json"
+        } else {
+            "raul-settle-zero.json"
+        });
+        let mut session = open_cash_rally(&path);
+        if paid {
+            act(&mut session, "paid-rally:sierra-maestra:place:4");
+            act(&mut session, "paid-rally:finish");
+            act(&mut session, "paid-rally:decline-launder");
+        } else {
+            act(&mut session, "paid-rally:finish");
+        }
+
+        let before = session.observe();
+        let syn_before = before.resources[Faction::Syndicate.index()];
+        assert_eq!(before.current_card, 22);
+        assert_eq!(before.preview_card, 23);
+        assert_eq!(before.owner, Faction::Syndicate);
+        assert_eq!(before.eligibility.eligible, [false, true, false, true]);
+
+        let pass = before
+            .choices
+            .iter()
+            .find(|c| c.action() == "syndicate:pass")
+            .expect("syndicate:pass offered");
+        assert!(pass.supported);
+        let preview = pass.preview.as_ref().expect("syndicate:pass preview");
+        assert_eq!(preview.records, Some(SequenceBox::Pass));
+        assert!(preview.next.is_none());
+        let next_card = preview
+            .next_card
+            .expect("Pass preview settles card 22 when Directorio rallied on Fangio");
+        assert_eq!(next_card.map(|r| r.eligible), [true, false, true, true]);
+        assert!(
+            preview
+                .on_commit
+                .iter()
+                .any(|i| i.text == "26July · Ineligible for card 23 · executed Rally"),
+            "{:?}",
+            preview.on_commit
+        );
+        assert!(
+            preview
+                .on_commit
+                .iter()
+                .any(|i| i.text == "Syndicate · Eligible for card 23 · Passed"),
+            "{:?}",
+            preview.on_commit
+        );
+
+        // Agent-held Syndicate Pass generates a factual Edition for the human.
+        let mut agent_reports = Reports::new(&before);
+        let mut agent_editions = Editions::from(&before);
+        act(&mut session, "syndicate:pass");
+        let after = session.observe();
+        let reports = session.reports();
+        agent_reports.record(&after, None);
+        agent_editions.decided(
+            &after,
+            Faction::Syndicate,
+            |told| agent_reports.since(told),
+            [true, true, true, false],
+        );
+        assert!(agent_editions.due());
+        agent_editions.open_next();
+        let (_, edition) = agent_editions
+            .open()
+            .expect("Edition published for agent-held Syndicate Pass");
+        assert_eq!(edition.report.faction, Faction::Syndicate);
+        assert_eq!(edition.report.recorded, Some("Pass"));
+        assert!(edition.report.complete);
+
+        assert_eq!(after.current_card, 22);
+        assert_eq!(after.preview_card, 23);
+        assert_eq!(after.resources[Faction::Syndicate.index()], syn_before + 1);
+        assert!(after.passed[Faction::Syndicate.index()]);
+        assert_eq!(after.eligibility.m26_box, Some(SequenceBox::OperationOnly));
+        assert_eq!(after.eligibility.syndicate_box, Some(SequenceBox::Pass));
+        assert_eq!(after.eligibility.next_card, Some(next_card));
+        assert_eq!(after.eligibility.eligible, [true, false, true, true]);
+        assert!(after.next.is_none());
+        assert!(after.choices.is_empty());
+
+        let report = reports.last().unwrap();
+        assert_eq!(report.faction, Faction::Syndicate);
+        assert_eq!(report.card, 22);
+        assert_eq!(report.role, "2nd Eligible");
+        assert_eq!(report.recorded, Some("Pass"));
+        assert!(report.complete);
+        assert!(
+            report.notes.iter().flat_map(|n| &n.lines).any(|l| l
+                == "Card 23: Government, Directorio and Syndicate Eligible, 26July Ineligible."),
+            "{:?}",
+            report.notes
+        );
+
+        let players = [Player::Human; 4];
+        for faction in Faction::ALL {
+            let view = View::of(
+                &after,
+                reports.clone(),
+                session.proclamations(),
+                faction,
+                players,
+            );
+            assert_eq!(view.decision.stands, Stands::BuildEnds);
+            assert_eq!(view.decision.faction, None);
+            assert!(!view.decision.yours);
+            assert!(!view.proclamations.can_publish);
+        }
+
+        // Refuse repeat Pass, advance-card, and any other submission without mutation.
+        for (faction, rev, action) in [
+            (Faction::Syndicate, before.revision, "syndicate:pass"),
+            (Faction::Syndicate, after.revision, "syndicate:pass"),
+            (Faction::Directorio, after.revision, "directorio:pass"),
+            (Faction::M26, after.revision, "advance-card"),
+        ] {
+            refuse(&mut session, &path, faction, rev, action);
+        }
+
+        // Same-build reopen restores exact settled state and reports.
+        let reopened = Session::open(&path, None).unwrap();
+        assert_eq!(reopened.observe(), after);
+        assert_eq!(reopened.reports(), reports);
+    }
 }

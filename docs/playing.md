@@ -254,9 +254,14 @@ zero recruits still costs 1 Resource. After a payment, if any faction holds Cash
 **Finish Rally** opens Launder for inspection. **Finish without laundering**
 leaves the Cash with its current holders. With zero payments or no Cash held,
 **Finish Rally** goes directly to the handoff. Each finish records Operation Only.
-Syndicate then becomes 2nd Eligible and can inspect Pass or a Limited Operation
-in one space. *Raúl* remains open, with the card's Eligibility adjustment
-pending. Restarting can also resume Rally before you finish it.
+Syndicate then becomes 2nd Eligible and can **Pass** (+1 Resource up to 49,
+keeping Eligibility) or inspect a Limited Operation in one space. If Directorio
+Passed on *Fangio*, Syndicate's Pass skips Ineligible Government and hands
+Directorio the open 2nd Eligible decision (Pass and Limited Operation for
+inspection, Eligibility adjustment pending). If Directorio rallied on *Fangio*,
+Syndicate's Pass settles *Raúl* once so only 26July is Ineligible for the next
+card. In both histories *Raúl* stays current and *Radio Rebelde* remains in
+preview. Restarting resumes the saved Rally, handoff or settled position.
 
 ## Handing a faction to an agent
 

@@ -1385,10 +1385,10 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 resources(view.resources[Faction::Syndicate.index()])
             ),
         );
-        let subtitle = if view.current_card == 20 {
+        let subtitle = if matches!(view.current_card, 20 | 22) {
             format!(
-                "Card 20 complete · Eligibility adjusted (R 2.3.7)\n{} remains the preview",
-                view.cards.preview.title
+                "Card {} complete · Eligibility adjusted (R 2.3.7)\n{} remains the preview",
+                view.current_card, view.cards.preview.title
             )
         } else {
             "Card 18 complete · Eligibility adjusted (R 2.3.7)\nCard 19 remains the preview".into()
@@ -1448,12 +1448,31 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                     .map(|record| ("box-record".to_owned(), record.recorded().text)),
             )
             .chain(super::eligibility::done(card, e.next_card?));
+        let mut notes = vec![];
+        if view.current_card == 18 {
+            notes.push(note("pact", "Pact Capability inactive."));
+        } else if view.current_card == 22 {
+            if view
+                .recorded_resources
+                .iter()
+                .any(|r| r.faction == Faction::Syndicate && r.from == r.to)
+            {
+                notes.push(note(
+                    "resource-cap",
+                    "Syndicate is at the 49-Resource cap, so Pass adds 0 Resources (R 1.8).",
+                ));
+            }
+            notes.push(note(
+                "raul-rally-record",
+                "26July executed Rally and recorded Operation Only (R 2.3.4).",
+            ));
+        }
         return Some(Ended::new(
             "Syndicate · passed",
             subtitle,
             Faction::Syndicate,
             done,
-            vec![note("pact", "Pact Capability inactive.")],
+            notes,
         ));
     }
     if view.current_card == 17

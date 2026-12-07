@@ -2,6 +2,23 @@
 
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
+- `native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k` (#478)
+  exercises Syndicate's 2nd Eligible Pass on Raúl after 26July finishes Rally in
+  both Fangio histories at 3840×2160. On the unshaded Fangio / Directorio Pass
+  route (after paid Sierra Maestra Rally and Finish without laundering, with
+  Government Cash in Havana), it inspects Syndicate's Pass briefing, refuses
+  wrong-seat and stale submissions, commits Pass as agent-held Syndicate to open
+  a factual Edition, verifies Directorio's open 2nd Eligible handoff (skipping
+  Ineligible Government) with both Operation Only and Pass occupied on the
+  Sequence of Play track and both hover tags updated, refuses Directorio's
+  inspection-only choices, and reopens identically. On the shaded Fangio /
+  Directorio Rally route (after zero-space 26July Rally), it pins and confirms
+  Pass by keyboard to settle Raúl once (only 26July Ineligible for Radio
+  Rebelde, no card-18 Pact note, no advance-card), verifies the settled ended
+  panel, dual-box track and faction-seat view (`can_publish: false`), refuses
+  repeat Pass and advance-card, and reopens identically. Direct-run evidence
+  goes to `local/verification/issue-478/`.
+
 - `native_raul_cash_rally_reopens_launder_and_hands_off` (#454, #455) advances
   from shaded Fangio with Government and Directorio Cash in Havana. It pays for
   four Sierra Maestra recruits at 3840×2160, checks both inspection-only choices

@@ -1134,11 +1134,12 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if let Some(rally) = &view.paid_rally {
         if view.current_card == 22 && view.finished {
             let mut text = PanelText::uninstructed();
-            text.notes(std::iter::once((
-                "raul-rally-record".into(),
+            let words = if view.eligibility.syndicate_box == Some(crate::SequenceBox::Pass) {
+                "26July recorded Operation Only. Syndicate Passed; Directorio is 2nd Eligible (R 2.3.3–5)."
+            } else {
                 "26July recorded Operation Only. Syndicate can Pass or choose a Limited Operation."
-                    .into(),
-            )));
+            };
+            text.notes(std::iter::once(("raul-rally-record".into(), words.into())));
             return text;
         }
         let mut text = if rally.launder_pending {
@@ -1690,17 +1691,22 @@ fn twelve_second_subtitle(view: &Observation) -> String {
     format!("26July executed the shaded Event on card 20\nSyndicate has {syndicate}")
 }
 
-/// Syndicate's Pass on card 20, while Government decides after it.
+/// Syndicate's Pass on card 20 or 22, while the next 2nd Eligible faction decides after it.
 fn syndicate_passed(view: &Observation) -> Option<&crate::ResourceChange> {
-    view.the_twelve
-        .as_ref()
-        .filter(|event| event.removal.is_some() && view.executing != Some(Faction::Syndicate))
-        .filter(|_| !matches!(view.transfer, Some(Transfer::Authorizing { .. })))
-        .and_then(|_| {
+    let open_after_pass = (view.current_card == 22
+        && view.finished
+        && !view.card_complete()
+        && view.eligibility.syndicate_box == Some(crate::SequenceBox::Pass))
+        || view.the_twelve.as_ref().is_some_and(|event| {
+            event.removal.is_some() && view.executing != Some(Faction::Syndicate)
+        });
+    (open_after_pass && !matches!(view.transfer, Some(Transfer::Authorizing { .. }))).then(
+        || {
             view.recorded_resources
                 .iter()
                 .find(|change| change.faction == Faction::Syndicate)
-        })
+        },
+    )?
 }
 
 /// The subtitle's rule note: a previous faction's recorded action, shown while the
@@ -1743,8 +1749,17 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
                 "Raúl remains open · 26July Passed and stays Eligible\n26July has {}",
                 resources(view.resources[Faction::M26.index()])
             )
+        } else if view.finished && view.eligibility.syndicate_box == Some(crate::SequenceBox::Pass)
+        {
+            format!(
+                "Raúl remains open · Directorio has {}",
+                resources(view.resources[Faction::Directorio.index()])
+            )
         } else if view.finished {
-            "Raúl remains open · 26July finished Rally".into()
+            format!(
+                "Raúl remains open · 26July finished Rally\nSyndicate has {}",
+                resources(view.resources[Faction::Syndicate.index()])
+            )
         } else {
             format!("Raúl · {}", resources(view.resources[view.owner.index()]))
         };
@@ -2016,7 +2031,8 @@ pub(super) fn panel(
             format!("{} · Launder", rally.faction.name())
         }
         _ if view.current_card == 22 && view.finished && view.paid_rally.is_some() => {
-            "Syndicate · 2nd Eligible".into()
+            let second = view.eligibility.second.unwrap_or(view.owner);
+            format!("{} · 2nd Eligible", second.name())
         }
         _ if let Some(rally) = &view.paid_rally => {
             format!("{} · Rally", rally.faction.name())

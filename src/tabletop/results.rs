@@ -358,9 +358,13 @@ mod tests {
             "paid-rally:camaguey-province:place:2",
             "paid-rally:matanzas:place:1",
             "paid-rally:finish",
+            "advance-card",
+            "rally",
+            "paid-rally:finish",
+            "syndicate:pass",
         ] {
             decide(&mut fangio_rally, action);
-            out.push((action.to_owned(), fangio_rally.clone()));
+            out.push((format!("raul-settle:{action}"), fangio_rally.clone()));
         }
         for action in [
             "event:unshaded",
@@ -372,9 +376,13 @@ mod tests {
             "done-removal",
             "fangio:shift:havana",
             "directorio:pass",
+            "advance-card",
+            "rally",
+            "paid-rally:finish",
+            "syndicate:pass",
         ] {
             decide(&mut fangio_unshaded, action);
-            out.push((action.to_owned(), fangio_unshaded.clone()));
+            out.push((format!("raul-handoff:{action}"), fangio_unshaded.clone()));
         }
         let mut fangio_holder = crate::game::the_twelve::fixture::holder_route(
             "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
