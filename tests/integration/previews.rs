@@ -717,7 +717,7 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
     assert_eq!(committed_without.next.as_ref(), Some(next_without));
     assert!(committed_without.choices.is_empty());
 
-    // With Kidnap: Operation with Special Activity opens card 17's Event to Directorio.
+    // With Kidnap: Operation + Special Activity opens card 17's Event to Directorio.
     let mut with_kidnap = crate::terror_chosen(Game::opening_with_seed(5));
     for action in ["kidnap", "kidnap:roll", "terror:santiago"] {
         choose(&mut with_kidnap, action);

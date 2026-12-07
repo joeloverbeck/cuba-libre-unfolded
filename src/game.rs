@@ -526,10 +526,14 @@ impl SequenceBox {
         }
     }
     /// The 2nd Eligible faction's allowed responses after a 1st Eligible
-    /// Operation Only (R 2.3.3–2.3.5). Scoped to Operation Only rather than
-    /// generalizing every Sequence of Play box.
-    pub(crate) fn operation_only_second_eligible_options(self) -> Option<Vec<String>> {
-        matches!(self, Self::OperationOnly).then(|| vec!["Pass".into(), "Limited Operation".into()])
+    /// Operation Only (R 2.3.3–2.3.5), using `pass_option` for the Pass entry.
+    /// Scoped to Operation Only rather than generalizing every Sequence of Play box.
+    pub(crate) fn operation_only_second_eligible_options(
+        self,
+        pass_option: &str,
+    ) -> Option<Vec<String>> {
+        matches!(self, Self::OperationOnly)
+            .then(|| vec![pass_option.into(), "Limited Operation".into()])
     }
 }
 /// The current card's Eligibility record (R 2.3).
@@ -599,10 +603,10 @@ impl Eligibility {
     /// Only (R 2.3.2–2.3.5). Callers must check whether that handoff is still due,
     /// because the recorded box stays on the track after the second faction starts
     /// or completes its response.
-    pub(crate) fn operation_only_handoff(&self) -> Option<Next> {
+    pub(crate) fn operation_only_handoff(&self, pass_option: &str) -> Option<Next> {
         let options = self
             .recorded_box(self.first)?
-            .operation_only_second_eligible_options()?;
+            .operation_only_second_eligible_options(pass_option)?;
         Some(Next {
             faction: self.second?,
             role: "2nd Eligible".into(),
@@ -2260,6 +2264,10 @@ impl Game {
             vec![]
         }
     }
+    /// Whether Syndicate has already started or finished its response on the current card.
+    fn syndicate_responded(&self) -> bool {
+        self.syndicate_completion.is_some() || self.construct_is_open()
+    }
     /// The active 2nd Eligible handoff when the 1st Eligible faction has recorded
     /// Operation Only and a second faction's decision is still due (R 2.3.2–2.3.5).
     ///
@@ -2267,20 +2275,17 @@ impl Game {
     /// response, because the 1st Eligible faction's recorded box remains on the
     /// Sequence of Play track.
     fn operation_only_handoff(&self) -> Option<Next> {
-        if self.current_card == 18
-            && (self.syndicate_completion.is_some() || self.construct_is_open())
+        if (self.current_card == 18 && self.syndicate_responded())
+            || (self.current_card == 17 && self.event.is_some())
         {
             return None;
         }
-        if self.current_card == 17 && self.event.is_some() {
-            return None;
-        }
-        let mut handoff = self.eligibility().operation_only_handoff()?;
-        if self.current_card == 17 {
-            // Card 17 keeps its existing Pass income wording (#467).
-            handoff.options[0] = "Pass (+1 if executed later)".into();
-        }
-        Some(handoff)
+        let pass_option = if self.current_card == 17 {
+            "Pass (+1 if executed later)"
+        } else {
+            "Pass"
+        };
+        self.eligibility().operation_only_handoff(pass_option)
     }
     /// The next faction's role and options after the acting faction records a
     /// decision (R 2.3.3–2.3.4).
@@ -2290,7 +2295,7 @@ impl Game {
         }
         if self.current_card == 22 {
             return (self.action == ActionChoice::Pass).then(|| Next {
-                faction: self.eligibility().first,
+                faction: Faction::Syndicate,
                 role: "1st Eligible".into(),
                 options: Self::first_eligible_options(),
             });
@@ -2351,7 +2356,7 @@ impl Game {
                     ],
                 });
         }
-        if self.syndicate_completion.is_some() || self.construct_is_open() {
+        if self.syndicate_responded() {
             return None;
         }
         if self.government_pass_from.is_some() {
@@ -3481,7 +3486,7 @@ impl Game {
                     manifesto.pending().unwrap_or(Faction::Directorio)
                 })
         } else if self.current_card == 18 {
-            if self.construct_is_open() || self.syndicate_completion.is_some() {
+            if self.syndicate_responded() {
                 Faction::Syndicate
             } else {
                 self.eligibility().first
@@ -6336,7 +6341,7 @@ mod operation_only_handoff_tests {
                     continue;
                 }
                 let handoff = base(first, Some(second), Some(SequenceBox::OperationOnly))
-                    .operation_only_handoff()
+                    .operation_only_handoff("Pass")
                     .expect("Operation Only with a 2nd Eligible produces a handoff");
                 assert_eq!(handoff.faction, second);
                 assert_eq!(handoff.role, "2nd Eligible");
@@ -6344,10 +6349,23 @@ mod operation_only_handoff_tests {
             }
         }
 
+        // Card-specific Pass wording flows through without positional mutation.
+        let card_17 = base(
+            Faction::M26,
+            Some(Faction::Directorio),
+            Some(SequenceBox::OperationOnly),
+        )
+        .operation_only_handoff("Pass (+1 if executed later)")
+        .expect("card 17 Operation Only produces a handoff");
+        assert_eq!(
+            card_17.options,
+            ["Pass (+1 if executed later)", "Limited Operation"]
+        );
+
         // Absent 2nd Eligible yields no handoff even when Operation Only is recorded.
         assert_eq!(
             base(Faction::Government, None, Some(SequenceBox::OperationOnly))
-                .operation_only_handoff(),
+                .operation_only_handoff("Pass"),
             None
         );
 
@@ -6360,7 +6378,7 @@ mod operation_only_handoff_tests {
             Some(SequenceBox::Event),
         ] {
             assert_eq!(
-                base(Faction::M26, Some(Faction::Directorio), other).operation_only_handoff(),
+                base(Faction::M26, Some(Faction::Directorio), other).operation_only_handoff("Pass"),
                 None,
                 "box {other:?}"
             );

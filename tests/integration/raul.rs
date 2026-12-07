@@ -1217,7 +1217,7 @@ fn refuse(
 fn raul_operation_only_handoff_preview_settlement_and_pass_routes() {
     let dir = tempfile::tempdir().unwrap();
 
-    // 1. No-Cash Rally: pending Transfer gives decision to giver without handoff;
+    // 1. No-Cash Rally: pending Transfer request gives decision to giver without handoff;
     // Finish preview and committed handoff agree on Operation Only, Syndicate 2nd Eligible,
     // and inspection-only choices; reopen reproduces it.
     let no_cash_path = dir.path().join("raul-no-cash-handoff.json");
