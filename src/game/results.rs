@@ -342,23 +342,20 @@ impl Game {
         // A note a held seat reads in the preview too.
         let mut told_to_seats: Option<String> = None;
         match choice.action() {
-            "syndicate:pass" if self.current_card == 20 => notes.push(format!(
-                "Pass gains 1 Resource, up to {RESOURCE_CAP}. Government becomes 2nd Eligible (R 1.8, 2.3.3)."
-            )),
-            "syndicate:pass" if self.current_card == 22 && preview.next_card.is_none() => {
-                notes.extend(self.pass_cap_note(Faction::Syndicate));
-                notes.push(format!(
-                    "Pass gains 1 Resource, up to {RESOURCE_CAP}. Directorio becomes 2nd Eligible (R 1.8, 2.3.3)."
-                ));
-            }
             "syndicate:pass" => {
                 if self.current_card == 22 {
                     notes.extend(self.pass_cap_note(Faction::Syndicate));
                 }
-                notes.push(format!(
-                    "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
-                    self.current_card
-                ));
+                notes.push(match self.syndicate_pass_successor() {
+                    Some(faction) => format!(
+                        "Pass gains 1 Resource, up to {RESOURCE_CAP}. {} becomes 2nd Eligible (R 1.8, 2.3.3).",
+                        faction.name()
+                    ),
+                    None => format!(
+                        "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
+                        self.current_card
+                    ),
+                });
             }
             "directorio:pass" => {
                 notes.extend(self.pass_cap_note(Faction::Directorio));

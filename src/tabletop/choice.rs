@@ -1144,11 +1144,19 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         if view.current_card == 22 && view.finished {
             let mut text = PanelText::uninstructed();
             let words = if view.eligibility.syndicate_box == Some(crate::SequenceBox::Pass) {
-                "26July recorded Operation Only. Syndicate Passed; Directorio is 2nd Eligible (R 2.3.3–5)."
+                if let Some(faction) = view.eligibility.second {
+                    format!(
+                        "26July recorded Operation Only. Syndicate Passed; {} is 2nd Eligible (R 2.3.3–5).",
+                        faction.name()
+                    )
+                } else {
+                    "26July recorded Operation Only. Syndicate Passed and Eligibility was adjusted (R 2.3.3, 2.3.7).".into()
+                }
             } else {
                 "26July recorded Operation Only. Syndicate can Pass or choose a Limited Operation."
+                    .into()
             };
-            text.notes(std::iter::once(("raul-rally-record".into(), words.into())));
+            text.notes(std::iter::once(("raul-rally-record".into(), words)));
             return text;
         }
         let mut text = if rally.launder_pending {

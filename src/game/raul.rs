@@ -1,6 +1,6 @@
 use super::{
-    ActionChoice, CARD_21_ORDER, Choice, EventStatement, EventText, Faction, Game, M26FirstAction,
-    M26FirstRow, RESOURCE_CAP,
+    ActionChoice, Choice, EventStatement, EventText, Faction, Game, M26FirstAction, M26FirstRow,
+    RESOURCE_CAP,
 };
 
 impl Game {
@@ -72,18 +72,6 @@ impl Game {
 
     pub(super) fn raul_rally_finished(&self) -> bool {
         self.current_card == 22 && self.paid_rally.as_ref().is_some_and(|rally| rally.finished)
-    }
-
-    /// Whether another Eligible faction follows Syndicate on Raúl if Syndicate
-    /// Passes as 2nd Eligible after 26July's Rally (R 2.3.2–2.3.3).
-    pub(super) fn raul_after_syndicate_pass_has_second(&self) -> bool {
-        let Some(opening) = self.opening_eligibility else {
-            return false;
-        };
-        let mut in_order = CARD_21_ORDER
-            .into_iter()
-            .filter(|f| opening[f.index()] && *f != Faction::M26 && *f != Faction::Syndicate);
-        in_order.next().is_some()
     }
 
     /// Directorio's inspection-only 2nd Eligible options on Raúl after 26July's

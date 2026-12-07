@@ -89,7 +89,7 @@ pub struct Decision {
 /// The position, as the rules make it public.
 #[derive(Debug, Serialize)]
 pub struct State {
-    pub operation: &'static str,
+    pub operation: String,
     /// The displayed 26July action on card 17 or Raúl.
     pub action: ActionChoice,
     /// Whether the displayed 26July action is recorded.
@@ -464,7 +464,7 @@ impl Decision {
 impl State {
     fn of(seen: &Observation) -> Self {
         Self {
-            operation: seen.operation,
+            operation: seen.operation.clone(),
             action: seen.action,
             m26_action_recorded: seen.finished,
             executing: seen.executing,

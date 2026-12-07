@@ -433,6 +433,10 @@ struct Printed {
     lasting: PrintedLasting,
 }
 
+pub(super) fn printed_order(number: u8) -> [Faction; 4] {
+    printed(number).order
+}
+
 fn printed(number: u8) -> Printed {
     match number {
         17 => Printed {
