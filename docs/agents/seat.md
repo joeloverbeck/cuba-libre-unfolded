@@ -91,8 +91,8 @@ When the goal names an effect, give the visible choices that produce it. For exa
 ## Requests and replies
 
 - Use the actual observed revision and the exact component and choice names.
-- Panel choices require activating component `option:<action>` to pin the briefing before activating choice `<revision>:<action>`.
-- Space-popover plans require activating `space:<space>`, then component `popover:row:<action>`, then component `popover:commit`.
+- Decision-panel options require activating component `option:<action>` to pin the briefing before activating choice `<revision>:<action>` (execution-panel steps use `step:<action>`, and unpinned direct choices such as `kidnap:roll` activate by choice ID directly).
+- Multi-plan space popovers (such as Construct, Manifesto or paid Rally) open via `space:<space>`, select a row or quantity (`popover:row:<action>`, `popover:quantity:<n>`, `popover:group:…`), and confirm via component `popover:commit` (single-plan popovers can confirm directly via `popover:commit`).
 - `cuba-tools seat` uses the shared JSON-line transport. It exits nonzero for refused, missed or skipped replies, for malformed or missing ones, and has a 180-second response deadline.
 - A refusal stops the later mutations on its connection (they are `skipped`): reconnect and observe before deciding again.
 - `{"op":"advance","steps":216}` steps the table's clock 216 steps of 1/60 s with no input, settled or not. After a test changes the table in process, such as a resize, `advance` before `settle`: `settle` on a settled table returns before it sees the change.

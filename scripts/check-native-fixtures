@@ -490,6 +490,19 @@ BASH
     printf 'native shards (invalid min-free): expected a refusal before launch, got exit %s\n' "$actual" >&2
     return 1
   fi
+  # A numeric CUBA_NATIVE_MIN_FREE_GIB override allows launching when free space meets it.
+  actual=0
+  PATH="$fixture/bin:$PATH" CUBA_TEST_CARDS="$fixture" CUBA_NATIVE_EVIDENCE="$fixture/override-floor" \
+    CUBA_SHARD_FIXTURE_AVAIL_KIB=5242880 CUBA_NATIVE_MIN_FREE_GIB=4 \
+    CUBA_SHARD_FIXTURE_MODE=serial CUBA_SHARD_FIXTURE_THREADS=1 \
+    "$fixture/scripts/native-shards" > "$fixture/launch" 2>&1 || actual=$?
+  run=$(sed -n 's/^Evidence //p' "$fixture/launch")
+  if [[ $actual != 0 || -z $run || ! -f $run/run.log ]] ||
+    ! grep -Fxq 'evidence available: 5 GiB' "$run/run.log"; then
+    cat "$fixture/launch" >&2
+    printf 'native shards (override min-free): expected exit 0 and 5 GiB record, got %s\n' "$actual" >&2
+    return 1
+  fi
 
   for case_name in serial parallel failed changed changed-inputs incomplete wrong-workers interrupted interrupted-admission invalid-cards \
     delivery stale-at-admission stale-after-wait stale-between-shards unavailable-base changed-while-queued; do

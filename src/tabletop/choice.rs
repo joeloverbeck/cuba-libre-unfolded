@@ -5773,7 +5773,7 @@ mod tests {
 
     #[test]
     fn disabled_commit_labels_distinguish_unpaid_end_construct_from_inspection_only() {
-        let mut game = Game::opening_with_seed(6_976_242_631_109_477_033);
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
         for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS {
             game.apply(action).unwrap();
         }

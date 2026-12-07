@@ -17,6 +17,13 @@ check_checkout() {
   fi
 }
 
+free_gib() {
+  local kib
+  kib=$(df -B1024 --output=avail -- "$1" 2>/dev/null | tail -n 1 | tr -d '[:space:]') || return 1
+  [[ $kib =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$((kib / 1048576))"
+}
+
 if [[ ${1:-} == --after-lock && $# -gt 3 ]]; then
   check_checkout "$2" "$3"
   scripts/check-pr-base
@@ -45,9 +52,8 @@ if [[ ${1:-} == --run && $# == 6 && $5 =~ ^[12]$ && $6 =~ ^(true|false)$ ]]; the
   printf 'load at launch: %s\n' "$(cut -d ' ' -f 1-3 /proc/loadavg)"
   printf 'evidence filesystem: %s\n' "$(df --output=fstype -- "$run" | tail -n 1)"
   avail_line=unrecorded
-  if avail_kib=$(df -B1024 --output=avail -- "$run" 2>/dev/null | tail -n 1 | tr -d '[:space:]') &&
-    [[ $avail_kib =~ ^[0-9]+$ ]]; then
-    avail_line="$((avail_kib / 1048576)) GiB"
+  if avail_gib=$(free_gib "$run"); then
+    avail_line="$avail_gib GiB"
   fi
   printf 'evidence available: %s\n' "$avail_line"
   printf 'renderer settings: WGPU_BACKEND=%s VK_DRIVER_FILES=%s CUBA_NATIVE_SOFTWARE_VULKAN=%s\n' \
@@ -155,12 +161,10 @@ if [[ ! $min_free_gib =~ ^[0-9]+$ ]]; then
     "$min_free_gib" >&2
   exit 2
 fi
-if ! avail_kib=$(df -B1024 --output=avail -- "$root" | tail -n 1 | tr -d '[:space:]') ||
-  [[ ! $avail_kib =~ ^[0-9]+$ ]]; then
+if ! avail_gib=$(free_gib "$root"); then
   printf 'native shards: cannot read free space of evidence parent %s\n' "$root" >&2
   exit 2
 fi
-avail_gib=$((avail_kib / 1048576))
 if ((avail_gib < min_free_gib)); then
   printf 'native shards: evidence parent %s has only %s GiB free (need at least %s GiB; prune old runs under local/verification/native-shards or local/verification/native, or override with CUBA_NATIVE_MIN_FREE_GIB)\n' \
     "$root" "$avail_gib" "$min_free_gib" >&2

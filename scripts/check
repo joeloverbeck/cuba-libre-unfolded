@@ -211,7 +211,7 @@ run_tests_with_summary() (
       if ($0 ~ /unittests src\/lib\.rs/) suite = "lib"
       else if ($0 ~ /unittests src\/bin\/cuba-tools\.rs/) suite = "cuba-tools"
       else if ($0 ~ /unittests src\/bin\/cuba-player\.rs/) suite = "cuba-player"
-      else if ($0 ~ /unittests src\/main\.rs/) suite = "cuba-libre"
+      else if ($0 ~ /unittests src\/bin\/cuba-libre\.rs/) suite = "cuba-libre"
       else if ($0 ~ /tests\/integration\/main\.rs/) suite = "integration"
       else if ($0 ~ /tests\/native\.rs/) suite = "native"
       else suite = "other"
