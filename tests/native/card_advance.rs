@@ -2274,8 +2274,17 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
         "{op_tag}"
     );
 
-    // Directorio's inspection-only choices are refused without mutating save; seat stays BuildEnds.
+    // Directorio's inspection-only choices, stale Directorio revision, and wrong-seat submissions
+    // are refused without mutating save; proclamation composer stays open at the open handoff.
     let dir_bytes = handoff_app.save_bytes();
+    assert!(
+        dir_table["table"]["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "proclamation:write"),
+        "proclamation:write must stay open at Directorio's open handoff"
+    );
     let (_, dir_reply) = handoff_app.ask(&["observe", &directorio]);
     let dir_view = &dir_reply["view"];
     assert_eq!(dir_view["decision"]["stands"], "build-ends");
@@ -2289,8 +2298,86 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
     assert_eq!(seat(&dir_table, "Syndicate")["state"], "at-table");
     handoff_app.decide(&directorio, "directorio:pass", "refused");
     handoff_app.decide(&directorio, "directorio:limited-operation", "refused");
+    let before_rev_str = before_rev.to_string();
+    let (_, stale_dir) = handoff_app.ask(&[
+        "choose",
+        &directorio,
+        &before_rev_str,
+        &format!("{before_rev_str}:directorio:pass"),
+    ]);
+    assert_eq!(stale_dir["status"], "refused", "{stale_dir}");
     handoff_app.decide(&syndicate, "syndicate:pass", "refused");
     assert_eq!(handoff_app.save_bytes(), dir_bytes);
+
+    // Directorio publishes a public proclamation at its open handoff (no game-state change),
+    // then leaves, rejoins recovering the handoff, and is taken back by the human via keyboard.
+    let dir_rev_str = dir_obs["revision"].as_u64().unwrap().to_string();
+    let (pub_code, dir_pub) = handoff_app.ask(&[
+        "publish",
+        &directorio,
+        &dir_rev_str,
+        "22",
+        "Directorio holds its 2nd Eligible turn on Raúl.",
+    ]);
+    assert_eq!(
+        (pub_code, &dir_pub["status"]),
+        (0, &json!("published")),
+        "{dir_pub}"
+    );
+    assert_eq!(dir_pub["view"]["proclamations"]["can_publish"], false);
+    let after_pub = handoff_app.settle_for_agents();
+    assert_eq!(after_pub["observation"], dir_obs);
+    let _ = handoff_app.key("Escape"); // dismiss Directorio's proclamation sheet
+    let after_pub_bytes = handoff_app.save_bytes();
+
+    let (code, dir_left) = handoff_app.ask(&["leave", &directorio]);
+    assert_eq!(
+        (code, &dir_left["status"]),
+        (0, &json!("left")),
+        "{dir_left}"
+    );
+    let (code, dir_rejoined) = handoff_app.ask(&["join", "directorio"]);
+    assert_eq!(
+        (code, &dir_rejoined["status"]),
+        (0, &json!("joined")),
+        "{dir_rejoined}"
+    );
+    let directorio_again = dir_rejoined["player"].as_str().unwrap().to_owned();
+    assert_ne!(directorio_again, directorio);
+    assert_eq!(dir_rejoined["view"]["revision"], dir_obs["revision"]);
+    assert_eq!(dir_rejoined["view"]["decision"]["faction"], "Directorio");
+    assert_eq!(dir_rejoined["view"]["decision"]["stands"], "build-ends");
+    assert_eq!(dir_rejoined["view"]["proclamations"]["can_publish"], false);
+    let (dup_code, dup_dir) = handoff_app.ask(&["join", "directorio"]);
+    assert_eq!(
+        (dup_code, &dup_dir["status"]),
+        (1, &json!("refused")),
+        "{dup_dir}"
+    );
+    let after_dir_rejoin = handoff_app.settle_for_agents();
+    assert_eq!(seat(&after_dir_rejoin, "Directorio")["state"], "build-ends");
+
+    tab_to(&mut handoff_app, "seat:directorio:take-back");
+    let after_dir_takeback = press(&mut handoff_app, "Enter", "seat:directorio:take-back");
+    assert_eq!(seat(&after_dir_takeback, "Directorio")["state"], "human");
+    assert_eq!(after_dir_takeback["observation"], dir_obs);
+    let (_, closed_dir_obs) = handoff_app.ask(&["observe", &directorio_again]);
+    assert_eq!(closed_dir_obs["status"], "closed", "{closed_dir_obs}");
+    let (_, closed_dir_pub) = handoff_app.ask(&[
+        "publish",
+        &directorio_again,
+        &dir_rev_str,
+        "22",
+        "Closed Directorio session must not publish.",
+    ]);
+    assert_eq!(closed_dir_pub["status"], "closed", "{closed_dir_pub}");
+    let (refused_code, refused_rejoin) = handoff_app.ask(&["join", "directorio"]);
+    assert_eq!(
+        (refused_code, &refused_rejoin["status"]),
+        (1, &json!("refused")),
+        "{refused_rejoin}"
+    );
+    assert_eq!(handoff_app.save_bytes(), after_pub_bytes);
 
     // Reopen same-build save and confirm Directorio handoff & income restore identically.
     handoff_app.quit();
@@ -2415,24 +2502,64 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
 
     // Agent view at settled Raúl reports BuildEnds, null faction, can_publish == false,
     // Unexecuted EventStatus, held/unclaimed Syndicate seat states (at-table / awaiting,
-    // never build-ends), and refuses repeat Pass or advance-card without mutating save.
+    // never build-ends), proclamation composer closed, and refuses publish/repeat Pass/
+    // advance-card; leave + rejoin and keyboard human take-back preserve settled state.
     assert_eq!(settled_obs["cards"]["current"]["status"], "Unexecuted");
     let settled_bytes = settle_app.save_bytes();
     let syn_settled = settle_app.seat_agent(SYNDICATE, "syndicate");
     let syn_held_table = settle_app.settle_for_agents();
     assert_eq!(seat(&syn_held_table, "Syndicate")["state"], "at-table");
+    assert!(
+        syn_held_table["table"]["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["name"] != "proclamation:write"),
+        "proclamation:write must close once Raúl settles"
+    );
     let (_, syn_reply) = settle_app.ask(&["observe", &syn_settled]);
     let syn_view = &syn_reply["view"];
     assert_eq!(syn_view["decision"]["stands"], "build-ends");
     assert!(syn_view["decision"]["faction"].is_null());
     assert_eq!(syn_view["proclamations"]["can_publish"], false);
     assert_eq!(syn_view["state"]["current_card"]["status"], "Unexecuted");
+    let settled_rev_str = settled_obs["revision"].as_u64().unwrap().to_string();
+    let (pub_code, refused_pub) = settle_app.ask(&[
+        "publish",
+        &syn_settled,
+        &settled_rev_str,
+        "22",
+        "Settled Raúl must refuse proclamation.",
+    ]);
+    assert_eq!(
+        (pub_code, &refused_pub["status"]),
+        (1, &json!("refused")),
+        "{refused_pub}"
+    );
     settle_app.decide(&syn_settled, "syndicate:pass", "refused");
     settle_app.decide(&syn_settled, "advance-card", "refused");
     let (code, left) = settle_app.ask(&["leave", &syn_settled]);
     assert_eq!((code, &left["status"]), (0, &json!("left")), "{left}");
     let syn_left_table = settle_app.settle_for_agents();
     assert_eq!(seat(&syn_left_table, "Syndicate")["state"], "awaiting");
+    let (code, syn_rejoined) = settle_app.ask(&["join", "syndicate"]);
+    assert_eq!(
+        (code, &syn_rejoined["status"]),
+        (0, &json!("joined")),
+        "{syn_rejoined}"
+    );
+    let syn_settled_again = syn_rejoined["player"].as_str().unwrap().to_owned();
+    assert_ne!(syn_settled_again, syn_settled);
+    assert_eq!(syn_rejoined["view"]["decision"]["stands"], "build-ends");
+    assert!(syn_rejoined["view"]["decision"]["faction"].is_null());
+    assert_eq!(syn_rejoined["view"]["proclamations"]["can_publish"], false);
+    let syn_rejoined_table = settle_app.settle_for_agents();
+    assert_eq!(seat(&syn_rejoined_table, "Syndicate")["state"], "at-table");
+    tab_to(&mut settle_app, "seat:syndicate:take-back");
+    let syn_taken_back = press(&mut settle_app, "Enter", "seat:syndicate:take-back");
+    assert_eq!(seat(&syn_taken_back, "Syndicate")["state"], "human");
+    let (_, closed_syn) = settle_app.ask(&["observe", &syn_settled_again]);
+    assert_eq!(closed_syn["status"], "closed", "{closed_syn}");
     assert_eq!(settle_app.save_bytes(), settled_bytes);
 
     // Same-build reopen restores exact settled state and single Pass income.
@@ -2506,6 +2633,18 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
     assert_eq!(handoff_obs["cash_available"], 4);
     assert_eq!(handoff_obs["owner"], "Syndicate");
 
+    // Pin Limited Operation · Construct before opening to verify its card 23 (Radio Rebelde)
+    // Ineligibility briefing at 4K.
+    let handoff_rev = handoff_obs["revision"].as_u64().unwrap();
+    let limited_pin = app.activate("option:syndicate:limited-operation", handoff_rev);
+    let limited_briefing = tag_text(&limited_pin["table"]["briefing"]);
+    assert!(
+        limited_briefing.contains("Ineligible for card 23, Radio Rebelde (R 2.3.7)"),
+        "{limited_briefing}"
+    );
+    app.capture("raul-limited-construct-briefing-4k");
+    app.key("Escape");
+
     // Open Limited Construct, check heading/subtitle, and verify Back before committed effect.
     choose_row(&mut app, "syndicate:limited-operation");
     let open = app.table();
@@ -2539,6 +2678,22 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
     assert_eq!(
         place_row["table"]["popover"]["card"]["rows"][1]["button"],
         "Pay 5 · Place 1 closed Casino"
+    );
+    let place_lines: Vec<&str> = place_row["table"]["popover"]["card"]["rows"][1]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l[1].as_str())
+        .collect();
+    assert!(
+        place_lines.contains(&"Limited Operation: no further space can be paid (R 2.3.5)."),
+        "{place_lines:?}"
+    );
+    assert!(
+        place_lines
+            .iter()
+            .all(|l| !l.starts_with("Then unavailable: Place 1 closed Casino")),
+        "Limited Construct popover must summarize one-space limit instead of repeating Place lines: {place_lines:?}"
     );
     assert_eq!(app.save_bytes(), before_pay_bytes);
     app.capture("raul-construct-las-villas-popover-4k");
@@ -2590,10 +2745,39 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
 
     let paid_bytes = app.save_bytes();
     let syndicate = app.seat_agent(SYNDICATE, "syndicate");
-    let _ = app.settle_for_agents();
+    let held_paid = app.settle_for_agents();
+    assert!(
+        held_paid["table"]["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "proclamation:write"),
+        "proclamation:write must stay open during paid Limited Construct"
+    );
     app.decide(&syndicate, "construct:havana:place", "refused");
     app.decide(&syndicate, "back-to-choice", "refused");
     assert_eq!(app.save_bytes(), paid_bytes);
+
+    // Leave and rejoin while paid Limited Construct is open, then commit Finish via rejoined seat.
+    let (code, syn_left) = app.ask(&["leave", &syndicate]);
+    assert_eq!(
+        (code, &syn_left["status"]),
+        (0, &json!("left")),
+        "{syn_left}"
+    );
+    let (code, syn_rejoined) = app.ask(&["join", "syndicate"]);
+    assert_eq!(
+        (code, &syn_rejoined["status"]),
+        (0, &json!("joined")),
+        "{syn_rejoined}"
+    );
+    let syndicate = syn_rejoined["player"].as_str().unwrap().to_owned();
+    assert_eq!(
+        syn_rejoined["view"]["state"]["construct_paid"][0]["space"],
+        "las-villas"
+    );
+    assert_eq!(syn_rejoined["view"]["proclamations"]["can_publish"], true);
+    let _ = app.settle_for_agents();
 
     app.decide(&syndicate, "end-construct", "applied");
     let edition = app.settle_for_agents();
@@ -2659,16 +2843,54 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
         "{ended_parts:?}"
     );
     assert_eq!(seat(&settled, "Syndicate")["state"], "at-table");
+    assert!(
+        settled["table"]["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["name"] != "proclamation:write"),
+        "proclamation:write must close once Limited Construct settles Raúl"
+    );
     app.capture("raul-settled-construct-4k");
 
+    let settled_bytes = app.save_bytes();
     let (_, syn_reply) = app.ask(&["observe", &syndicate]);
     assert_eq!(syn_reply["view"]["decision"]["stands"], "build-ends");
     assert!(syn_reply["view"]["decision"]["faction"].is_null());
     assert_eq!(syn_reply["view"]["proclamations"]["can_publish"], false);
+    let settled_rev_str = settled_obs["revision"].as_u64().unwrap().to_string();
+    let (pub_code, refused_pub) = app.ask(&[
+        "publish",
+        &syndicate,
+        &settled_rev_str,
+        "22",
+        "Settled Construct must refuse proclamation.",
+    ]);
+    assert_eq!(
+        (pub_code, &refused_pub["status"]),
+        (1, &json!("refused")),
+        "{refused_pub}"
+    );
     let (code, _) = app.ask(&["leave", &syndicate]);
     assert_eq!(code, 0);
     let after_leave = app.settle_for_agents();
     assert_eq!(seat(&after_leave, "Syndicate")["state"], "awaiting");
+    let (code, syn_rejoined) = app.ask(&["join", "syndicate"]);
+    assert_eq!(
+        (code, &syn_rejoined["status"]),
+        (0, &json!("joined")),
+        "{syn_rejoined}"
+    );
+    let syn_settled_again = syn_rejoined["player"].as_str().unwrap().to_owned();
+    assert_eq!(syn_rejoined["view"]["proclamations"]["can_publish"], false);
+    let after_rejoin = app.settle_for_agents();
+    assert_eq!(seat(&after_rejoin, "Syndicate")["state"], "at-table");
+    super::map_keys::tab_to(&mut app, "seat:syndicate:take-back");
+    let taken_back = super::map_keys::press(&mut app, "Enter", "seat:syndicate:take-back");
+    assert_eq!(seat(&taken_back, "Syndicate")["state"], "human");
+    let (_, closed_syn) = app.ask(&["observe", &syn_settled_again]);
+    assert_eq!(closed_syn["status"], "closed", "{closed_syn}");
+    assert_eq!(app.save_bytes(), settled_bytes);
 
     // Reopen settled Raúl and confirm exact restoration.
     app.quit();
@@ -2850,6 +3072,14 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
     let syn_cash = cash_app.seat_agent(SYNDICATE, "syndicate");
     let dr_cash = cash_app.seat_agent(super::faction_seats::DIRECTORIO, "directorio");
     let held_pending = cash_app.settle_for_agents();
+    assert!(
+        held_pending["table"]["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "proclamation:write"),
+        "proclamation:write must stay open during pending Construct Launder"
+    );
     let held_line = choice_part(&held_pending, "construct-launder-line")["text"]
         .as_str()
         .unwrap()
@@ -2884,9 +3114,35 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
     cash_app.decide(&dr_cash, "construct:decline-launder", "refused");
     assert_eq!(cash_app.save_bytes(), pre_refusal_bytes);
 
-    // Take back Syndicate to human and commit Finish without laundering via keyboard.
-    cash_app.key(SYNDICATE);
+    // Leave + rejoin Syndicate at pending Launder, then take back via keyboard seat control.
+    let (code, left_cash) = cash_app.ask(&["leave", &syn_cash]);
+    assert_eq!(
+        (code, &left_cash["status"]),
+        (0, &json!("left")),
+        "{left_cash}"
+    );
+    let (code, rejoined_cash) = cash_app.ask(&["join", "syndicate"]);
+    assert_eq!(
+        (code, &rejoined_cash["status"]),
+        (0, &json!("joined")),
+        "{rejoined_cash}"
+    );
+    let syn_cash_again = rejoined_cash["player"].as_str().unwrap().to_owned();
+    assert_ne!(syn_cash_again, syn_cash);
+    assert_eq!(
+        rejoined_cash["view"]["state"]["construct_launder_pending"],
+        true
+    );
+    assert_eq!(rejoined_cash["view"]["proclamations"]["can_publish"], true);
     let _ = cash_app.settle_for_agents();
+    super::map_keys::tab_to(&mut cash_app, "seat:syndicate:take-back");
+    let after_tb = super::map_keys::press(&mut cash_app, "Enter", "seat:syndicate:take-back");
+    assert_eq!(seat(&after_tb, "Syndicate")["state"], "human");
+    let (_, closed_cash_syn) = cash_app.ask(&["observe", &syn_cash_again]);
+    assert_eq!(closed_cash_syn["status"], "closed", "{closed_cash_syn}");
+    assert_eq!(cash_app.save_bytes(), pre_refusal_bytes);
+
+    // Commit Finish without laundering via keyboard.
     super::map_keys::tab_to(&mut cash_app, "option:construct:decline-launder");
     let decline_pin =
         super::map_keys::press(&mut cash_app, "Enter", "option:construct:decline-launder");
@@ -2928,6 +3184,36 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
         cash_havana_before
     );
     assert_eq!(cash_settled["table"]["wads"].as_array().unwrap().len(), 2);
+    // Directorio is still agent-held (mixed seats), so verify proclamation composer closed
+    // and Directorio publish refused on settled Cash-bearing Raúl without save mutation.
+    assert!(
+        cash_settled["table"]["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["name"] != "proclamation:write"),
+        "proclamation:write must close once Cash-bearing Construct settles Raúl"
+    );
+    let cash_settled_bytes = cash_app.save_bytes();
+    let (_, dr_settled_reply) = cash_app.ask(&["observe", &dr_cash]);
+    assert_eq!(
+        dr_settled_reply["view"]["proclamations"]["can_publish"],
+        false
+    );
+    let cash_settled_rev = cash_settled_obs["revision"].as_u64().unwrap().to_string();
+    let (pub_code, dr_refused_pub) = cash_app.ask(&[
+        "publish",
+        &dr_cash,
+        &cash_settled_rev,
+        "22",
+        "Settled Cash-bearing Raúl must refuse proclamation.",
+    ]);
+    assert_eq!(
+        (pub_code, &dr_refused_pub["status"]),
+        (1, &json!("refused")),
+        "{dr_refused_pub}"
+    );
+    assert_eq!(cash_app.save_bytes(), cash_settled_bytes);
     cash_app.capture("raul-construct-cash-settled-4k");
 
     // Reopen settled Cash-bearing result on the same build.

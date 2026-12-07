@@ -2,28 +2,35 @@
 
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
-- `native_raul_limited_construct_pays_reopens_and_settles_at_4k` (#479, #481)
+- `native_raul_limited_construct_pays_reopens_and_settles_at_4k` (#479, #481, #482)
   exercises Syndicate's 2nd Eligible Limited Construct on Raúl at 3840×2160. On
   the Cash-free unshaded Fangio / Directorio Pass route with a closed Casino in
-  Government-controlled Las Villas, it opens Limited Construct, verifies Back to
-  the action choice before payment, reopens and opens Las Villas by keyboard to
-  inspect both legal plans (Open and Place), commits Open by pointer (5
+  Government-controlled Las Villas, it pins Limited Operation · Construct to
+  verify its card 23 (Radio Rebelde) Ineligibility briefing, opens Limited
+  Construct, verifies Back to the action choice before payment, reopens and
+  opens Las Villas by keyboard to inspect both legal plans (Open and Place) and
+  the summarized one-space Limited Operation note, commits Open by pointer (5
   Resources and Casino change together), captures the paid consequence, reopens
-  the same-build save after payment without repaying, refuses a second payment
-  and post-payment Back, finishes through a held Syndicate seat to emit the
-  Limited Operation Edition, verifies settled Raúl (`[true, false, true, false]`
-  card 23 Eligibility, `Unexecuted` Event status, `at-table`/`awaiting` seat
-  states, `can_publish: false`), and reopens settled identically. On the
-  Cash-bearing route (arrival after 26July Finish without laundering with both
-  Syndicate own-faction Cash and Directorio other-faction Cash in Havana), it
-  opens pending R 2.3.6 Launder via Finish Construct, inspects own- and
-  other-faction Launder and `cash-transfer` briefings, reopens pending Launder,
-  verifies held-seat refusals and Cash-owner visibility, commits Finish without
-  laundering by keyboard showing retained Cash holders and card 23 Eligibility,
-  and reopens the settled result identically. Direct-run evidence goes to
+  the same-build save after payment without repaying, checks proclamation
+  composer availability, refuses a second payment and post-payment Back,
+  rejoins (`leave` + `join`) and finishes through the held Syndicate seat to
+  emit the Limited Operation Edition, verifies settled Raúl (`[true, false,
+  true, false]` card 23 Eligibility, `Unexecuted` Event status, `at-table`/
+  `awaiting` seat states, closed proclamation composer and refused publish,
+  `leave` + `join` and keyboard `seat:syndicate:take-back`), and reopens
+  settled identically. On the Cash-bearing route (arrival after 26July Finish
+  without laundering with both Syndicate own-faction Cash and Directorio
+  other-faction Cash in Havana), it opens pending R 2.3.6 Launder via Finish
+  Construct, inspects own- and other-faction Launder and `cash-transfer`
+  briefings, reopens pending Launder, verifies open proclamation composer,
+  held-seat refusals, Cash-owner visibility, Syndicate `leave` + `join`, and
+  keyboard `seat:syndicate:take-back`, commits Finish without laundering by
+  keyboard showing retained Cash holders and card 23 Eligibility, verifies
+  closed proclamation composer and refused publish on settled Raúl, and reopens
+  the settled result identically. Direct-run evidence goes to
   `local/verification/issue-479/` and `local/verification/issue-481/`.
 
-- `native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k` (#478)
+- `native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k` (#478, #482)
   exercises Syndicate's 2nd Eligible Pass on Raúl after 26July finishes Rally in
   both Fangio histories at 3840×2160. On the unshaded Fangio / Directorio Pass
   route (after paid Sierra Maestra Rally and Finish without laundering, with
@@ -31,14 +38,18 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   wrong-seat and stale submissions, commits Pass as agent-held Syndicate to open
   a factual Edition, verifies Directorio's open 2nd Eligible handoff (skipping
   Ineligible Government) with both Operation Only and Pass occupied on the
-  Sequence of Play track and both hover tags updated, refuses Directorio's
-  inspection-only choices, and reopens identically. On the shaded Fangio /
-  Directorio Rally route (after zero-space 26July Rally), it pins and confirms
-  Pass by keyboard to settle Raúl once (only 26July Ineligible for Radio
-  Rebelde, no card-18 Pact note, no advance-card), verifies the settled ended
-  panel, dual-box track and faction-seat view (`can_publish: false`), refuses
-  repeat Pass and advance-card, and reopens identically. Direct-run evidence
-  goes to `local/verification/issue-478/`.
+  Sequence of Play track and both hover tags updated, checks open proclamation
+  composer, refuses Directorio's inspection-only and stale-revision choices,
+  publishes a Directorio proclamation, exercises Directorio `leave` + `join`
+  and keyboard `seat:directorio:take-back`, and reopens identically. On the
+  shaded Fangio / Directorio Rally route (after zero-space 26July Rally), it
+  pins and confirms Pass by keyboard to settle Raúl once (only 26July
+  Ineligible for Radio Rebelde, no card-18 Pact note, no advance-card),
+  verifies the settled ended panel, dual-box track, closed proclamation
+  composer, faction-seat view (`can_publish: false`), refused publish, repeat
+  Pass and advance-card, Syndicate `leave` + `join` and keyboard
+  `seat:syndicate:take-back`, and reopens identically. Direct-run evidence goes
+  to `local/verification/issue-478/`.
 
 - `native_raul_cash_rally_reopens_launder_and_hands_off` (#454, #455) advances
   from shaded Fangio with Government and Directorio Cash in Havana. It pays for

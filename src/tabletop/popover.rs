@@ -578,8 +578,20 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
         };
         lines.extend(steady.map(note));
     }
+    let limited_construct =
+        choice.action().starts_with("construct:") && view.eligibility.construct_limited();
+    let mut construct_capped = false;
     for u in &preview.unavailable {
+        if limited_construct && u.choice.starts_with("construct:") {
+            construct_capped = true;
+            continue;
+        }
         lines.push(note(format!("Then unavailable: {}.", u.label)));
+    }
+    if construct_capped {
+        lines.push(note(
+            "Limited Operation: no further space can be paid (R 2.3.5).",
+        ));
     }
     let terror = choice.action().starts_with("terror:");
     for words in &preview.notes {

@@ -2802,17 +2802,22 @@ impl Game {
         })
     }
 
-    /// How a preview names a choice it would leave unavailable. An Assault plan's
-    /// label names only whom it targets, so its space is added.
+    /// How a preview names a choice it would leave unavailable. Assault and
+    /// Construct plan labels omit the space name, so it is added here.
     fn unavailable_label(&self, choice: &Choice) -> String {
+        let action = choice.action();
         let space = choice
             .site
             .as_ref()
-            .filter(|_| Self::assault_payment_space(choice.action()).is_some())
             .and_then(|site| self.spaces.iter().find(|s| s.id == site.space));
         match space {
-            Some(space) => format!("Assault in {} · {}", space.name, choice.label),
-            None => choice.label.clone(),
+            Some(space) if Self::assault_payment_space(action).is_some() => {
+                format!("Assault in {} · {}", space.name, choice.label)
+            }
+            Some(space) if Self::is_construct_action(action) => {
+                format!("{} in {}", choice.label, space.name)
+            }
+            _ => choice.label.clone(),
         }
     }
     /// The facts a preview states besides its computed changes, with rule references.

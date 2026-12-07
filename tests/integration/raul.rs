@@ -1521,9 +1521,45 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
             );
         }
 
-        // Commit Pass as Syndicate.
+        // Commit Pass as Syndicate; verify factual Edition for agent-held Syndicate and
+        // zero Editions when human plays Syndicate.
+        let mut agent_reports = Reports::new(&before);
+        let mut agent_editions = Editions::from(&before);
+        let mut human_editions = Editions::from(&before);
         act(&mut session, "syndicate:pass");
         let after = session.observe();
+        agent_reports.record(&after, None);
+        agent_editions.decided(
+            &after,
+            Faction::Syndicate,
+            |told| agent_reports.since(told),
+            [true, true, true, false],
+        );
+        assert!(agent_editions.due());
+        agent_editions.open_next();
+        let (_, edition) = agent_editions
+            .open()
+            .expect("Edition published for agent-held Syndicate Pass -> Directorio");
+        assert_eq!(edition.report.faction, Faction::Syndicate);
+        assert_eq!(edition.report.recorded, Some("Pass"));
+        assert!(edition.report.complete);
+        assert!(
+            edition
+                .report
+                .notes
+                .iter()
+                .flat_map(|n| &n.lines)
+                .any(|l| l == "Next: Directorio, 2nd Eligible."),
+            "{:?}",
+            edition.report.notes
+        );
+        human_editions.decided(
+            &after,
+            Faction::Syndicate,
+            |told| agent_reports.since(told),
+            [true, true, true, true],
+        );
+        assert!(!human_editions.due());
         assert_eq!(after.current_card, 22);
         assert_eq!(after.preview_card, 23);
         assert_eq!(after.resources[Faction::Syndicate.index()], syn_before + 1);
@@ -1617,12 +1653,18 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
             );
         }
 
-        // Refuse inspection-only Directorio choices, stale and wrong-seat submissions.
+        // Refuse inspection-only Directorio choices, stale Directorio/Syndicate and wrong-seat submissions.
         for (faction, rev, action) in [
             (Faction::Directorio, after.revision, "directorio:pass"),
             (
                 Faction::Directorio,
                 after.revision,
+                "directorio:limited-operation",
+            ),
+            (Faction::Directorio, before.revision, "directorio:pass"),
+            (
+                Faction::Directorio,
+                before.revision,
                 "directorio:limited-operation",
             ),
             (Faction::Syndicate, before.revision, "syndicate:pass"),
@@ -1699,9 +1741,11 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
             preview.on_commit
         );
 
-        // Agent-held Syndicate Pass generates a factual Edition for the human.
+        // Agent-held Syndicate Pass generates a factual Edition for the human;
+        // human-played Syndicate Pass generates none.
         let mut agent_reports = Reports::new(&before);
         let mut agent_editions = Editions::from(&before);
+        let mut human_editions = Editions::from(&before);
         act(&mut session, "syndicate:pass");
         let after = session.observe();
         let reports = session.reports();
@@ -1720,6 +1764,13 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
         assert_eq!(edition.report.faction, Faction::Syndicate);
         assert_eq!(edition.report.recorded, Some("Pass"));
         assert!(edition.report.complete);
+        human_editions.decided(
+            &after,
+            Faction::Syndicate,
+            |told| agent_reports.since(told),
+            [true, true, true, true],
+        );
+        assert!(!human_editions.due());
 
         assert_eq!(after.current_card, 22);
         assert_eq!(after.preview_card, 23);
@@ -3667,5 +3718,383 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
         lv_b.pieces
             .iter()
             .any(|p| p.kind == Kind::Casino && p.state == State::Closed && p.count == 2)
+    );
+}
+
+#[test]
+fn raul_wake_rejoin_takeover_proclamations_briefs_and_unavailable_labels() {
+    use cuba_libre_unfolded::faction_seats::Stands;
+    use serde_json::{Value, json};
+    use std::time::Instant;
+
+    let dir = tempfile::tempdir().unwrap();
+    let now = Instant::now();
+
+    let ask = |host: &mut Host<usize>, session: &mut Session, id: usize, msg: Value| -> Value {
+        let replies = host.receive(&msg.to_string(), id, &mut SessionTable(session), now);
+        assert_eq!(replies.len(), 1, "expected 1 reply for {msg}: {replies:?}");
+        replies.into_iter().next().unwrap().1
+    };
+
+    // Helper: verify leave + rejoin (preserving role/state/revision) and human take_back
+    // (closing old session for observe/choose/publish and refusing fresh join) without save mutation.
+    let check_rejoin_and_take_back =
+        |session: &mut Session,
+         path: &Path,
+         faction: Faction,
+         expected_state: SeatState,
+         expected_stands: &str,
+         expected_faction: Option<&str>,
+         expected_can_publish: bool| {
+            let slug = faction.slug();
+            let saved_before = std::fs::read(path).unwrap();
+            let rev = session.observe().revision;
+            let mut host: Host<usize> = Host::new();
+            host.hand_over(faction);
+            let joined = ask(
+                &mut host,
+                session,
+                1,
+                json!({"op": "join", "faction": slug}),
+            );
+            assert_eq!(joined["status"], "joined", "{joined}");
+            let p1 = joined["player"].as_str().unwrap().to_owned();
+            assert_eq!(host.state(faction, session.game(), now), expected_state);
+
+            // Leave and rejoin under a new player id.
+            let left = ask(&mut host, session, 2, json!({"op": "leave", "player": p1}));
+            assert_eq!(left["status"], "left", "{left}");
+            let old_obs = ask(
+                &mut host,
+                session,
+                3,
+                json!({"op": "observe", "player": p1}),
+            );
+            assert_eq!(old_obs["status"], "refused", "{old_obs}");
+
+            let rejoined = ask(
+                &mut host,
+                session,
+                4,
+                json!({"op": "join", "faction": slug}),
+            );
+            assert_eq!(rejoined["status"], "joined", "{rejoined}");
+            let p2 = rejoined["player"].as_str().unwrap().to_owned();
+            assert_ne!(p2, p1);
+            assert_eq!(rejoined["view"]["revision"], rev);
+            assert_eq!(rejoined["view"]["decision"]["stands"], expected_stands);
+            assert_eq!(
+                rejoined["view"]["decision"]["faction"].as_str(),
+                expected_faction
+            );
+            assert_eq!(
+                rejoined["view"]["proclamations"]["can_publish"],
+                expected_can_publish
+            );
+            assert_eq!(host.state(faction, session.game(), now), expected_state);
+
+            // Duplicate join is refused.
+            let dup = ask(
+                &mut host,
+                session,
+                5,
+                json!({"op": "join", "faction": slug}),
+            );
+            assert_eq!(dup["status"], "refused", "{dup}");
+
+            // Human takeover ends p2 and returns seat to Human without mutating save.
+            let _ = host.take_back(faction);
+            assert_eq!(host.state(faction, session.game(), now), SeatState::Human);
+            for closed_req in [
+                json!({"op": "observe", "player": p2}),
+                json!({"op": "choose", "player": p2, "revision": rev, "id": format!("{rev}:syndicate:pass")}),
+                json!({"op": "publish", "player": p2, "revision": rev, "card": 22, "text": "Closed session speech."}),
+            ] {
+                let reply = ask(&mut host, session, 6, closed_req);
+                assert_eq!(reply["status"], "closed", "{reply}");
+            }
+            let rejoin_refused = ask(
+                &mut host,
+                session,
+                7,
+                json!({"op": "join", "faction": slug}),
+            );
+            assert_eq!(rejoin_refused["status"], "refused", "{rejoin_refused}");
+            assert_eq!(std::fs::read(path).unwrap(), saved_before);
+        };
+
+    // 1. Syndicate waits while 26July executes Rally, then wakes when 26July finishes Rally.
+    let path_pass = dir.path().join("raul-wake-pass.json");
+    let mut session_pass = played_no_cash_raul_open_with_closed_las_villas(&path_pass, true);
+    act(&mut session_pass, "rally");
+    let mut wake_host: Host<usize> = Host::new();
+    wake_host.hand_over(Faction::Syndicate);
+    let syn_join = ask(
+        &mut wake_host,
+        &mut session_pass,
+        10,
+        json!({"op": "join", "faction": "syndicate"}),
+    );
+    assert_eq!(syn_join["status"], "joined", "{syn_join}");
+    // Seat brief names Construct on card 22 alongside cards 18 and 20.
+    let brief_text = syn_join["brief"].to_string();
+    assert!(
+        brief_text.contains("on card 18, on card 20 (with or without Profit), and on card 22"),
+        "{brief_text}"
+    );
+    let syn_player = syn_join["player"].as_str().unwrap().to_owned();
+    let wait_replies = wake_host.receive(
+        &json!({"op": "wait", "player": syn_player}).to_string(),
+        11,
+        &mut SessionTable(&mut session_pass),
+        now,
+    );
+    assert!(
+        wait_replies.is_empty(),
+        "Syndicate wait must hold while 26July executes Rally: {wait_replies:?}"
+    );
+    assert!(wake_host.waits(Faction::Syndicate));
+
+    // 26July finishes Rally -> Syndicate wakes with card 22 Pass & Limited Construct choices.
+    act(&mut session_pass, "paid-rally:finish");
+    let woke = wake_host.poll(&mut SessionTable(&mut session_pass), now);
+    assert_eq!(woke.len(), 1, "expected Syndicate wait to wake: {woke:?}");
+    assert_eq!(woke[0].0, 11);
+    assert_eq!(woke[0].1["status"], "decision", "{}", woke[0].1);
+    assert_eq!(woke[0].1["view"]["decision"]["faction"], "Syndicate");
+    assert_eq!(woke[0].1["view"]["decision"]["yours"], true);
+    assert_eq!(woke[0].1["view"]["decision"]["stands"], "open");
+    assert_eq!(woke[0].1["view"]["proclamations"]["can_publish"], true);
+
+    // Limited Operation · Construct choice on card 22 states card 23 (Radio Rebelde) Ineligibility.
+    let handoff_obs = session_pass.observe();
+    let limited_choice = handoff_obs
+        .choices
+        .iter()
+        .find(|c| c.action() == "syndicate:limited-operation")
+        .expect("syndicate:limited-operation offered");
+    assert!(
+        limited_choice
+            .explanation
+            .contains("Ineligible for card 23, Radio Rebelde (R 2.3.7)"),
+        "{}",
+        limited_choice.explanation
+    );
+
+    // Rejoin & human takeover at Syndicate 2nd Eligible open decision.
+    check_rejoin_and_take_back(
+        &mut session_pass,
+        &path_pass,
+        Faction::Syndicate,
+        SeatState::Thinking,
+        "open",
+        Some("Syndicate"),
+        true,
+    );
+
+    // Syndicate Passes -> Directorio open 2nd Eligible handoff:
+    // proclamations open, Directorio publishes without mutating game state, rejoin & take_back work.
+    act(&mut session_pass, "syndicate:pass");
+    let dir_obs_before = session_pass.observe();
+    {
+        let mut dir_host: Host<usize> = Host::new();
+        dir_host.hand_over(Faction::Directorio);
+        let dir_joined = ask(
+            &mut dir_host,
+            &mut session_pass,
+            20,
+            json!({"op": "join", "faction": "directorio"}),
+        );
+        assert_eq!(dir_joined["status"], "joined");
+        assert_eq!(dir_joined["view"]["proclamations"]["can_publish"], true);
+        let dir_player = dir_joined["player"].as_str().unwrap().to_owned();
+        let pub_reply = ask(
+            &mut dir_host,
+            &mut session_pass,
+            21,
+            json!({
+                "op": "publish",
+                "player": dir_player,
+                "revision": dir_obs_before.revision,
+                "card": 22,
+                "text": "Directorio notes Syndicate's Pass on Raúl."
+            }),
+        );
+        assert_eq!(pub_reply["status"], "published", "{pub_reply}");
+        assert_eq!(pub_reply["view"]["proclamations"]["can_publish"], false);
+        assert_eq!(session_pass.observe(), dir_obs_before);
+    }
+    check_rejoin_and_take_back(
+        &mut session_pass,
+        &path_pass,
+        Faction::Directorio,
+        SeatState::BuildEnds,
+        "build-ends",
+        Some("Directorio"),
+        false, // Directorio already spent its card 22 proclamation above
+    );
+    // Syndicate has not yet published on card 22, so its proclamation remains open at Directorio's handoff.
+    check_rejoin_and_take_back(
+        &mut session_pass,
+        &path_pass,
+        Faction::Syndicate,
+        SeatState::AtTable,
+        "build-ends",
+        Some("Directorio"),
+        true,
+    );
+
+    // 2. Settled Raúl after Pass: proclamations closed & publish refused; rejoin & take_back work.
+    let path_settled_pass = dir.path().join("raul-settled-pass-seat.json");
+    let mut session_settled_pass = open_cash_rally(&path_settled_pass);
+    act(&mut session_settled_pass, "paid-rally:finish");
+    act(&mut session_settled_pass, "syndicate:pass");
+    {
+        let saved = std::fs::read(&path_settled_pass).unwrap();
+        let rev = session_settled_pass.observe().revision;
+        let mut host: Host<usize> = Host::new();
+        host.hand_over(Faction::Syndicate);
+        let j = ask(
+            &mut host,
+            &mut session_settled_pass,
+            30,
+            json!({"op": "join", "faction": "syndicate"}),
+        );
+        let syn_id = j["player"].as_str().unwrap().to_owned();
+        let refused_pub = ask(
+            &mut host,
+            &mut session_settled_pass,
+            31,
+            json!({
+                "op": "publish",
+                "player": syn_id,
+                "revision": rev,
+                "card": 22,
+                "text": "Settled card must refuse proclamation."
+            }),
+        );
+        assert_eq!(refused_pub["status"], "refused", "{refused_pub}");
+        assert_eq!(std::fs::read(&path_settled_pass).unwrap(), saved);
+    }
+    check_rejoin_and_take_back(
+        &mut session_settled_pass,
+        &path_settled_pass,
+        Faction::Syndicate,
+        SeatState::AtTable,
+        "build-ends",
+        None,
+        false,
+    );
+
+    // 3. Open Limited Construct (unpaid & paid), disambiguated Preview::unavailable labels,
+    //    pending Construct Launder, and settled Cash-bearing Construct.
+    let path_cash = dir.path().join("raul-construct-boundaries.json");
+    let mut session_cash = played_syndicate_cash_raul_handoff(&path_cash, true, true);
+    act(&mut session_cash, "syndicate:limited-operation");
+
+    // Preview::unavailable for Construct choices disambiguates each space name.
+    let open_construct = session_cash.observe();
+    let havana_place = open_construct
+        .choices
+        .iter()
+        .find(|c| c.action() == "construct:havana:place")
+        .expect("construct:havana:place offered");
+    let unavailable_construct_labels: Vec<&str> = havana_place
+        .preview
+        .as_ref()
+        .unwrap()
+        .unavailable
+        .iter()
+        .filter(|u| u.choice.starts_with("construct:"))
+        .map(|u| u.label.as_str())
+        .collect();
+    assert!(
+        !unavailable_construct_labels.is_empty(),
+        "paying Havana must mark other spaces unavailable under Limited Construct"
+    );
+    assert!(
+        unavailable_construct_labels
+            .iter()
+            .all(|label| label.contains(" in ")),
+        "each Construct unavailable label must include its space name: {unavailable_construct_labels:?}"
+    );
+
+    // Unpaid open Limited Construct: rejoin & take_back, proclamations open.
+    check_rejoin_and_take_back(
+        &mut session_cash,
+        &path_cash,
+        Faction::Syndicate,
+        SeatState::Thinking,
+        "open",
+        Some("Syndicate"),
+        true,
+    );
+
+    // Paid open Limited Construct: rejoin & take_back, proclamations open.
+    act(&mut session_cash, "construct:havana:place");
+    check_rejoin_and_take_back(
+        &mut session_cash,
+        &path_cash,
+        Faction::Syndicate,
+        SeatState::Thinking,
+        "open",
+        Some("Syndicate"),
+        true,
+    );
+
+    // Pending Construct Launder: rejoin & take_back, proclamations open.
+    act(&mut session_cash, "end-construct");
+    assert!(session_cash.observe().construct_launder_pending);
+    check_rejoin_and_take_back(
+        &mut session_cash,
+        &path_cash,
+        Faction::Syndicate,
+        SeatState::Thinking,
+        "open",
+        Some("Syndicate"),
+        true,
+    );
+
+    // Settled Construct: proclamations closed & publish refused without mutation; rejoin & take_back work.
+    act(&mut session_cash, "construct:decline-launder");
+    let settled_cash = session_cash.observe();
+    assert!(settled_cash.eligibility.next_card.is_some());
+    assert!(settled_cash.choices.is_empty());
+    assert_eq!(Stands::of(session_cash.game()), Stands::BuildEnds);
+    {
+        let saved = std::fs::read(&path_cash).unwrap();
+        let rev = session_cash.observe().revision;
+        let mut host: Host<usize> = Host::new();
+        host.hand_over(Faction::Syndicate);
+        let j = ask(
+            &mut host,
+            &mut session_cash,
+            40,
+            json!({"op": "join", "faction": "syndicate"}),
+        );
+        let syn_id = j["player"].as_str().unwrap().to_owned();
+        let refused_pub = ask(
+            &mut host,
+            &mut session_cash,
+            41,
+            json!({
+                "op": "publish",
+                "player": syn_id,
+                "revision": rev,
+                "card": 22,
+                "text": "Settled Construct must refuse proclamation."
+            }),
+        );
+        assert_eq!(refused_pub["status"], "refused", "{refused_pub}");
+        assert_eq!(std::fs::read(&path_cash).unwrap(), saved);
+    }
+    check_rejoin_and_take_back(
+        &mut session_cash,
+        &path_cash,
+        Faction::Syndicate,
+        SeatState::AtTable,
+        "build-ends",
+        None,
+        false,
     );
 }
