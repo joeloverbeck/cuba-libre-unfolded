@@ -396,7 +396,7 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
     })
 }
 
-/// A Construct step's briefing, on card 18 or card 20: what it does, and for Finish the
+/// A Construct step's briefing, on card 18, 20 or 22: what it does, and for Finish the
 /// Eligibility for the next card.
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
@@ -426,6 +426,11 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
         title: choice.label.clone(),
         rule: if option == "profit" || option.starts_with("profit:") {
             "R 4.1, 4.5.1"
+        } else if option == crate::game::VOLUNTARY_CASH_TRANSFER {
+            "R 1.5.1, 4.5.2"
+        } else if option == "end-construct" && !view.construct_paid.is_empty() && !choice.supported
+        {
+            "R 2.3.6, 3.3.5"
         } else if view.eligibility.construct_limited() {
             "R 2.3.5, 3.3.5"
         } else {
@@ -481,6 +486,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                     "R 1.8, 2.3.3, 2.3.7"
                 }
                 "pass" | "syndicate:pass" | "directorio:pass" => "R 1.8, 2.3.3",
+                "syndicate:limited-operation" => "R 2.3.4–5, 3.3.5",
                 "directorio:limited-operation" => "R 2.3.4–5",
                 "event:unshaded" | "event:shaded" => "R 2.3.4, 5.2",
                 "rally" => "R 3.1, 3.3.1",

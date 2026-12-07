@@ -61,7 +61,7 @@ pub struct Report {
     /// The Sequence of Play box the action is recorded in, once it is.
     pub recorded: Option<&'static str>,
     /// Construct's name on this card, from the rules state: "Limited Construct" after
-    /// Government's Operation Only on card 18, otherwise "Construct" (R 2.3.4–5).
+    /// a 1st Eligible Operation Only on card 18 or 22, otherwise "Construct" (R 2.3.4–5).
     #[serde(skip)]
     pub construct: &'static str,
     /// The revision it starts after, where the previous report ended.

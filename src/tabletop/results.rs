@@ -379,11 +379,33 @@ mod tests {
             "advance-card",
             "rally",
             "paid-rally:finish",
-            "syndicate:pass",
         ] {
             decide(&mut fangio_unshaded, action);
             out.push((format!("raul-handoff:{action}"), fangio_unshaded.clone()));
         }
+        let mut raul_open = fangio_unshaded.clone();
+        for action in [
+            "syndicate:limited-operation",
+            "construct:santiago:open",
+            "end-construct",
+        ] {
+            decide(&mut raul_open, action);
+            out.push((format!("raul-construct-open:{action}"), raul_open.clone()));
+        }
+        let mut raul_place = fangio_unshaded.clone();
+        for action in [
+            "syndicate:limited-operation",
+            "construct:las-villas:place",
+            "end-construct",
+        ] {
+            decide(&mut raul_place, action);
+            out.push((format!("raul-construct-place:{action}"), raul_place.clone()));
+        }
+        decide(&mut fangio_unshaded, "syndicate:pass");
+        out.push((
+            "raul-handoff:syndicate:pass".to_owned(),
+            fangio_unshaded.clone(),
+        ));
         let mut fangio_holder = crate::game::the_twelve::fixture::holder_route(
             "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
         );

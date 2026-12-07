@@ -255,13 +255,22 @@ zero recruits still costs 1 Resource. After a payment, if any faction holds Cash
 leaves the Cash with its current holders. With zero payments or no Cash held,
 **Finish Rally** goes directly to the handoff. Each finish records Operation Only.
 Syndicate then becomes 2nd Eligible and can **Pass** (+1 Resource up to 49,
-keeping Eligibility) or inspect a Limited Operation in one space. If Directorio
-Passed on *Fangio*, Syndicate's Pass skips Ineligible Government and hands
-Directorio the open 2nd Eligible decision (Pass and Limited Operation for
-inspection, Eligibility adjustment pending). If Directorio rallied on *Fangio*,
-Syndicate's Pass settles *Raúl* once so only 26July is Ineligible for the next
-card. In both histories *Raúl* stays current and *Radio Rebelde* remains in
-preview. Restarting resumes the saved Rally, handoff or settled position.
+keeping Eligibility), choose **Limited Operation · Construct**, or inspect its
+other Limited Operations in one space. If Directorio Passed on *Fangio*,
+Syndicate's Pass skips Ineligible Government and hands Directorio the open 2nd
+Eligible decision (Pass and Limited Operation for inspection, Eligibility
+adjustment pending). If Directorio rallied on *Fangio*, Syndicate's Pass settles
+*Raúl* once so only 26July is Ineligible for the next card. With **Limited
+Operation · Construct**, Syndicate chooses one Government- or
+Syndicate-controlled City or Province on the map (by pointer or keyboard) to
+open a closed Casino or place a closed one for 5 Resources, or uses **Back to
+the action choice** before committing any effect. With no Cash held on the map,
+**Finish Construct** records Limited Operation and settles *Raúl* once after
+either *Fangio* history so Government and Directorio are Eligible and 26July and
+Syndicate are Ineligible for card 23. When Cash is held on the map after payment
+on *Raúl*, **Finish Construct** is refused without settling. In every outcome
+*Raúl* stays current and *Radio Rebelde* remains in preview. Restarting resumes
+the saved Rally, handoff, paid Construct or settled position.
 
 ## Handing a faction to an agent
 

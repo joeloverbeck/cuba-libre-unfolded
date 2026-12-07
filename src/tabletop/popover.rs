@@ -491,7 +491,7 @@ fn fangio_shaded_open(view: &Observation) -> bool {
 const PROFIT_FOOTER: &str = "Chosen here; commit Profit in the panel.";
 const FANGIO_SHADED_FOOTER: &str = "Chosen here; commit Fangio in the panel.";
 
-/// Whether Syndicate executes Construct, on card 18 or card 20: the one Operation this
+/// Whether Syndicate executes Construct, on card 18, 20 or 22: the one Operation this
 /// build plays for it.
 fn construct(view: &Observation) -> bool {
     view.executing == Some(Faction::Syndicate)
@@ -612,7 +612,11 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         return None;
     }
     let place = view.spaces.iter().find(|s| s.id == space)?;
-    if view.paid_rally.is_some() {
+    if view
+        .paid_rally
+        .as_ref()
+        .is_some_and(|rally| rally.payment_open())
+    {
         return paid_rally::content(view, place, &here, selected);
     }
     if twelve_open(view) {

@@ -32,8 +32,11 @@ const BACK: &str = "back-to-choice";
 const SYNDICATE: Faction = Faction::Syndicate;
 const CASINO_LIMIT: u8 = 2;
 
+const RAUL_CONSTRUCT_CASH_UNSUPPORTED: &str = "Cash is held on the map after paid Construct on Raúl, which opens R 2.3.6 Launder before settling. Cash-bearing Launder on Raúl Construct is not supported in this build.";
+
 /// Construct is a Limited Operation when it follows the 1st Eligible's Operation Only
-/// (R 2.3.4–5): in this build, card 18 after Government's Assault.
+/// (R 2.3.4–5): in this build, card 18 after Government's Assault and card 22 after
+/// 26July's Rally.
 pub(crate) fn construct_name(limited: bool) -> &'static str {
     if limited {
         "Limited Construct"
@@ -477,17 +480,27 @@ impl Game {
         )
     }
 
-    /// Card 18's 1st Eligible Construct, after Government's Pass, is Operation Only.
+    /// Card 18's 1st Eligible Construct, after Government's Pass, is Operation Only;
+    /// after Government's Assault it is a Limited Operation (R 2.3.4–5).
     /// Card 20's 2nd Eligible Construct after 26July's Event takes the Operation +
     /// Special Activity box, with or without Profit (local policy; R 2.3.4 names none).
+    /// Card 22's 2nd Eligible Construct after 26July's Rally is a Limited Operation (R 2.3.4–5).
     pub(super) fn construct_box(&self) -> SequenceBox {
         if self.current_card == 20 {
             SequenceBox::OperationWithSpecialActivity
-        } else if self.government_pass_from.is_some() {
+        } else if self.current_card == 18 && self.government_pass_from.is_some() {
             SequenceBox::OperationOnly
         } else {
             SequenceBox::LimitedOperation
         }
+    }
+
+    /// Paid Construct on Raúl with Cash held on the map opens R 2.3.6 Launder before
+    /// settling; keep those routes from settling through the Cash-free Finish.
+    pub(super) fn raul_construct_cash_blocked(&self) -> bool {
+        self.current_card == 22
+            && !self.construct_paid().is_empty()
+            && self.cash_available() < CASH_MARKERS
     }
 
     fn construct_space_requirement(&self, space: &Space) -> Result<(), ConstructSpaceRefusal> {
@@ -631,6 +644,7 @@ impl Game {
         let limited = self.construct_box() == SequenceBox::LimitedOperation;
         let next = self.current_card + 1;
         let record = self.construct_box().record_words();
+        let cash_blocked = self.raul_construct_cash_blocked();
         let explanation = match (limited, paid.last()) {
             (false, None) if self.profit_committed() => format!(
                 "Profit needs Construct in at least one space: pay for a space on the map first (R 4.1). {OWED_POLICY}"
@@ -652,6 +666,7 @@ impl Game {
                     "Record {record} after paying in {count} {unit}. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7)."
                 )
             }
+            (true, Some(_)) if cash_blocked => RAUL_CONSTRUCT_CASH_UNSUPPORTED.into(),
             (true, Some(result)) => {
                 let space = self.spaces.iter().find(|s| s.id == result.space).unwrap();
                 format!(
@@ -667,7 +682,7 @@ impl Game {
         choices.push(self.offer(
             FINISH,
             "Finish Construct",
-            (!limited || !paid.is_empty()) && !self.profit_owes_space(),
+            (!limited || !paid.is_empty()) && !self.profit_owes_space() && !cash_blocked,
             explanation,
         ));
         choices.push(self.offer(
@@ -762,6 +777,9 @@ impl Game {
                     return Err(format!(
                         "Profit needs Construct in at least one space (R 4.1). {OWED_POLICY}"
                     ));
+                }
+                if self.raul_construct_cash_blocked() {
+                    return Err(RAUL_CONSTRUCT_CASH_UNSUPPORTED.into());
                 }
                 self.syndicate_completion = Some(SyndicateCompletion::Construct);
                 self.transfer = None;

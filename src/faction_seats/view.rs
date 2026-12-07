@@ -302,6 +302,9 @@ impl Decision {
                     .fangio_shaded
                     .as_ref()
                     .is_some_and(|event| event.committed));
+        let raul_second_handoff = seen.current_card == 22
+            && seen.executing.is_none()
+            && seen.eligibility.m26_box == Some(crate::SequenceBox::OperationOnly);
         let mut note = match stands {
             Stands::BuildEnds if seen.the_twelve.is_some() && seen.owner == faction => {
                 "You are 2nd Eligible after Syndicate's Pass. Inspect the action options. This build stops at your decision."
@@ -375,11 +378,7 @@ impl Decision {
                 "You are 2nd Eligible on card 21 after Government's Event (R 2.3.4): make one of your supported choices."
                     .to_owned()
             }
-            Stands::Open
-                if yours
-                    && seen.current_card == 22
-                    && seen.eligibility.m26_box == Some(crate::SequenceBox::OperationOnly) =>
-            {
+            Stands::Open if yours && raul_second_handoff => {
                 "You are 2nd Eligible on Raúl after 26July's Rally (R 2.3.4–5): make one of your supported choices."
                     .to_owned()
             }
@@ -393,10 +392,7 @@ impl Decision {
             Stands::Open if fangio_handoff => format!(
                 "{decider} is 2nd Eligible on card 21 after Government's Event (R 2.3.4) and decides."
             ),
-            Stands::Open
-                if seen.current_card == 22
-                    && seen.eligibility.m26_box == Some(crate::SequenceBox::OperationOnly) =>
-            {
+            Stands::Open if raul_second_handoff => {
                 format!(
                     "{decider} is 2nd Eligible on Raúl after 26July's Rally (R 2.3.4–5) and decides."
                 )

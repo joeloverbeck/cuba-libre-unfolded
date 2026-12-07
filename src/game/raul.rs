@@ -14,6 +14,9 @@ impl Game {
         if self.syndicate_passed() {
             return self.raul_directorio_choices();
         }
+        if self.construct_is_open() {
+            return self.construct_choices();
+        }
         if let Some(rally) = &self.paid_rally {
             return if rally.finished {
                 self.syndicate_options(false)
@@ -388,5 +391,257 @@ mod tests {
             );
             assert_eq!(game.observe(), after);
         }
+    }
+
+    /// Prepared rule fixtures for Raúl Limited Construct: Control requirement,
+    /// opening a closed Casino that flips Control and updates standing, stacking
+    /// and supply limits, insufficient funds, Back before/after payment, zero/second
+    /// payment refusals, and Cash-bearing finish refusal.
+    #[test]
+    fn syndicate_limited_construct_rule_fixtures_enforce_all_limits() {
+        let setup = |directorio_passed_fangio: bool| {
+            let mut game = at_raul();
+            game.opening_eligibility = Some([false, true, directorio_passed_fangio, true]);
+            game.apply("rally").unwrap();
+            game.apply("paid-rally:finish").unwrap();
+            game
+        };
+
+        // 1. Back before committed effect returns cleanly; Finish before payment is refused.
+        let mut game = setup(true);
+        let at_handoff = game.observe();
+        game.apply("syndicate:limited-operation").unwrap();
+        let opened = game.observe();
+        assert_eq!(opened.owner, Faction::Syndicate);
+        assert_eq!(opened.executing, Some(Faction::Syndicate));
+        assert_eq!(opened.operation, "Syndicate executes Limited Construct");
+        assert!(opened.next.is_none());
+        assert!(opened.eligibility.construct_limited());
+        let finish_unpaid = opened
+            .choices
+            .iter()
+            .find(|c| c.action() == "end-construct")
+            .unwrap();
+        assert!(!finish_unpaid.supported);
+        assert!(finish_unpaid.explanation.contains("Pay for one space"));
+        assert!(
+            game.submit(Faction::Syndicate, opened.revision, &finish_unpaid.id)
+                .is_err()
+        );
+        assert_eq!(game.observe(), opened);
+
+        // Economic Center and non-qualifying Control spaces are refused without mutation.
+        for (action, expected) in [
+            ("construct:ec-pinar-la-habana:place", "Cities or Provinces"),
+            (
+                "construct:sierra-maestra:place",
+                "Government or Syndicate Control",
+            ),
+            (
+                "construct:matanzas:place",
+                "Government or Syndicate Control",
+            ),
+        ] {
+            let err = game
+                .submit(
+                    Faction::Syndicate,
+                    opened.revision,
+                    &format!("{}:{action}", opened.revision),
+                )
+                .unwrap_err();
+            assert!(err.contains(expected), "{action}: {err}");
+            assert_eq!(game.observe(), opened);
+        }
+
+        // Back before any committed effect returns cleanly to the 2nd Eligible handoff.
+        game.apply("back-to-choice").unwrap();
+        let returned = game.observe();
+        assert_eq!(returned.owner, Faction::Syndicate);
+        assert_eq!(returned.executing, None);
+        assert_eq!(returned.next, at_handoff.next);
+        assert!(
+            returned
+                .choices
+                .iter()
+                .any(|c| c.action() == "syndicate:limited-operation" && c.supported)
+        );
+
+        // 2. Insufficient funds (< 5 Resources) refuses payment without mutation.
+        let mut poor = setup(true);
+        poor.resources[Faction::Syndicate.index()] = 4;
+        poor.apply("syndicate:limited-operation").unwrap();
+        let poor_view = poor.observe();
+        let havana_place = poor_view
+            .choices
+            .iter()
+            .find(|c| c.action() == "construct:havana:place")
+            .unwrap();
+        assert!(!havana_place.supported);
+        assert!(havana_place.explanation.contains("5 Resources"));
+        assert!(
+            poor.submit(Faction::Syndicate, poor_view.revision, &havana_place.id)
+                .is_err()
+        );
+        assert_eq!(poor.observe(), poor_view);
+
+        // 3. Opening a closed Casino that changes Control (Government 3 Troops vs
+        // Syndicate 2 Guerrillas + 1 closed Casino -> 3 vs 3 Uncontrolled) and standing.
+        let mut control_flip = setup(true);
+        let lv = control_flip
+            .spaces
+            .iter()
+            .position(|s| s.id == "las-villas")
+            .unwrap();
+        control_flip
+            .available
+            .iter_mut()
+            .find(|p| p.faction == Faction::Syndicate && p.kind == Kind::Guerrilla)
+            .unwrap()
+            .count -= 2;
+        control_flip
+            .available
+            .iter_mut()
+            .find(|p| p.kind == Kind::Casino)
+            .unwrap()
+            .count -= 1;
+        control_flip.spaces[lv].pieces.push(Group {
+            faction: Faction::Syndicate,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            count: 2,
+        });
+        control_flip.spaces[lv].pieces.push(Group {
+            faction: Faction::Syndicate,
+            kind: Kind::Casino,
+            state: State::Closed,
+            count: 1,
+        });
+        assert_eq!(control_flip.spaces[lv].control(), Some(Faction::Government));
+        control_flip.apply("syndicate:limited-operation").unwrap();
+        let flip_open = control_flip.observe();
+        let open_choice = flip_open
+            .choices
+            .iter()
+            .find(|c| c.action() == "construct:las-villas:open")
+            .expect("Las Villas open offered");
+        assert!(open_choice.supported);
+        let preview = open_choice.preview.as_ref().unwrap();
+        assert_eq!(preview.resources.len(), 1);
+        assert_eq!(preview.resources[0].from - preview.resources[0].to, 5);
+        assert_eq!(preview.control.len(), 1);
+        assert_eq!(preview.control[0].space, "las-villas");
+        assert_eq!(preview.control[0].from, Some(Faction::Government));
+        assert_eq!(preview.control[0].to, None);
+        assert!(
+            preview
+                .standings
+                .iter()
+                .any(|s| s.faction == Faction::Syndicate && s.score_to == s.score_from + 1),
+            "{:?}",
+            preview.standings
+        );
+        control_flip.apply("construct:las-villas:open").unwrap();
+        let after_flip = control_flip.observe();
+        assert_eq!(after_flip.spaces[lv].control(), None);
+        assert_eq!(after_flip.construct_paid.len(), 1);
+        assert_eq!(after_flip.construct_paid[0].space, "las-villas");
+        // Back and a second payment are both refused after payment.
+        for (action, expected) in [
+            ("back-to-choice", "A Construct effect has committed"),
+            ("construct:havana:place", "just one space"),
+        ] {
+            let err = control_flip
+                .submit(
+                    Faction::Syndicate,
+                    after_flip.revision,
+                    &format!("{}:{action}", after_flip.revision),
+                )
+                .unwrap_err();
+            assert!(err.contains(expected), "{action}: {err}");
+            assert_eq!(control_flip.observe(), after_flip);
+        }
+
+        // 4. Stacking (2 non-Casino Bases + 2 Casinos under R 1.4.2) and exhausted supply:
+        // placement is refused while opening a closed Casino stays legal.
+        let mut stacked = setup(false);
+        let havana = stacked
+            .spaces
+            .iter()
+            .position(|s| s.id == "havana")
+            .unwrap();
+        let govt_bases = stacked
+            .available
+            .iter_mut()
+            .find(|p| p.faction == Faction::Government && p.kind == Kind::Base)
+            .unwrap();
+        govt_bases.count -= 2;
+        stacked.spaces[havana].pieces.push(Group {
+            count: 2,
+            ..govt_bases.clone()
+        });
+        let supply = stacked
+            .available
+            .iter_mut()
+            .find(|p| p.kind == Kind::Casino)
+            .unwrap();
+        let spare = supply.count;
+        supply.count = 0;
+        for space in stacked
+            .spaces
+            .iter_mut()
+            .filter(|s| s.terrain != crate::Terrain::EconomicCenter)
+            .take(usize::from(spare))
+        {
+            if let Some(group) = space
+                .pieces
+                .iter_mut()
+                .find(|p| p.kind == Kind::Casino && p.state == State::Closed)
+            {
+                group.count += 1;
+            } else {
+                space.pieces.push(Group {
+                    faction: Faction::Syndicate,
+                    kind: Kind::Casino,
+                    state: State::Closed,
+                    count: 1,
+                });
+            }
+        }
+        stacked.apply("syndicate:limited-operation").unwrap();
+        let stacked_view = stacked.observe();
+        // Havana has 1 open + 1 closed = 2 Casinos (plus 2 Government Bases): open legal, place refused.
+        assert!(
+            stacked_view
+                .choices
+                .iter()
+                .any(|c| c.action() == "construct:havana:open" && c.supported)
+        );
+        let err = stacked
+            .submit(
+                Faction::Syndicate,
+                stacked_view.revision,
+                &format!("{}:construct:havana:place", stacked_view.revision),
+            )
+            .unwrap_err();
+        assert!(err.contains("already has two Casinos"), "{err}");
+        let err = stacked
+            .submit(
+                Faction::Syndicate,
+                stacked_view.revision,
+                &format!("{}:construct:las-villas:place", stacked_view.revision),
+            )
+            .unwrap_err();
+        assert!(err.contains("No Casino in Available Forces"), "{err}");
+        assert_eq!(stacked.observe(), stacked_view);
+        stacked.apply("construct:havana:open").unwrap();
+        stacked.apply("end-construct").unwrap();
+        let settled = stacked.observe();
+        assert_eq!(settled.current_card, 22);
+        assert_eq!(settled.preview_card, 23);
+        assert_eq!(
+            settled.eligibility.syndicate_box,
+            Some(SequenceBox::LimitedOperation)
+        );
+        assert_eq!(settled.eligibility.eligible, [true, false, true, false]);
     }
 }
