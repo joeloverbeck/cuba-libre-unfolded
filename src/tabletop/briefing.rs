@@ -401,7 +401,11 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
     let mut entries = vec![];
-    if option == "end-construct" && !choice.on_commit().is_empty() {
+    if matches!(
+        option,
+        "end-construct" | crate::game::CONSTRUCT_DECLINE_LAUNDER
+    ) && !choice.on_commit().is_empty()
+    {
         // Finish repeats what Construct has done, as the panel lists it.
         let done: Vec<String> = super::choice::construct_done(view)
             .map(|(_, item)| item)
@@ -428,9 +432,18 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
             "R 4.1, 4.5.1"
         } else if option == crate::game::VOLUNTARY_CASH_TRANSFER {
             "R 1.5.1, 4.5.2"
+        } else if option == crate::game::CONSTRUCT_DECLINE_LAUNDER {
+            "R 2.3.6, 2.3.7, 4.5.2"
+        } else if matches!(
+            option,
+            crate::game::CONSTRUCT_LAUNDER_OWN | crate::game::CONSTRUCT_LAUNDER_OTHER
+        ) {
+            "R 2.3.6, 3.3.5, 4.5.2"
         } else if option == "back-to-choice" {
             "R 2.3.5 · local policy"
-        } else if option == "end-construct" && !view.construct_paid.is_empty() && !choice.supported
+        } else if option == "end-construct"
+            && !view.construct_paid.is_empty()
+            && choice.on_commit().is_empty()
         {
             "R 2.3.6, 3.3.5"
         } else if view.eligibility.construct_limited() {
@@ -461,7 +474,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
-    if view.executing == Some(Faction::Syndicate) {
+    if view.executing == Some(Faction::Syndicate) || view.construct_launder_pending {
         return construct_content(view, option);
     }
     if view.current_card == 22 {

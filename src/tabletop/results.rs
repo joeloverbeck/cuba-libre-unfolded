@@ -449,6 +449,24 @@ mod tests {
             decide(&mut fangio_holder, action);
             out.push((format!("fangio-holder:{action}"), fangio_holder.clone()));
         }
+        // Cash-bearing Limited Construct on Raúl: open pending Launder via end-construct
+        // and settle via construct:decline-launder (checking ON COMMIT & PanelExtents).
+        let mut raul_cash_construct = fangio_holder;
+        for action in [
+            "advance-card",
+            "rally",
+            "paid-rally:finish",
+            "syndicate:limited-operation",
+            "construct:havana:place",
+            "end-construct",
+            "construct:decline-launder",
+        ] {
+            decide(&mut raul_cash_construct, action);
+            out.push((
+                format!("raul-cash-construct:{action}"),
+                raul_cash_construct.clone(),
+            ));
+        }
         // 26July gives Government 4 of the Kidnap's 5 back, so Government can pay.
         let mut assault = crate::terror_chosen(Game::opening_with_seed(2));
         for action in [

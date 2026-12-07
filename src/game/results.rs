@@ -231,10 +231,11 @@ impl Game {
             "end-assault" | fangio_shaded::COMMIT => {
                 vec![next_card_item(Faction::Government, false, next)]
             }
+            construct::FINISH if preview.records.is_none() => vec![],
             construct::FINISH if card_end.is_empty() => {
                 item(format!("Syndicate becomes Ineligible for card {next}"))
             }
-            construct::FINISH => card_end,
+            construct::FINISH | construct::DECLINE_LAUNDER => card_end,
             _ => vec![],
         }
     }
@@ -388,6 +389,9 @@ impl Game {
                 if self.construct_paid().is_empty() {
                     notes.push(construct::EMPTY_FINISH_POLICY.into());
                 }
+            }
+            construct::DECLINE_LAUNDER => {
+                notes.push(self.construct_decline_note());
             }
             paid_rally::FINISH
                 if self
@@ -612,7 +616,7 @@ impl Game {
 }
 
 /// "A", "A and B", "A, B and C".
-fn either_and(parts: &[String]) -> String {
+pub(super) fn either_and(parts: &[String]) -> String {
     match parts {
         [] => String::new(),
         [one] => one.clone(),

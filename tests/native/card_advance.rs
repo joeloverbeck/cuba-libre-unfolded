@@ -2676,17 +2676,52 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
     assert_eq!(app.settle()["observation"], settled_obs);
     app.quit();
 
-    // Route 2: Cash-bearing Raúl route refuses Finish Construct without settling.
-    let mut cash_app = available_forces::unlaunched("raul-construct-cash-guard-", "issue-479");
-    super::fangio_rally::setup_shaded_fangio_cash_handoff(
-        &cash_app.save,
-        6_976_242_631_109_477_033,
-    );
+    // Route 2: Cash-bearing Raúl route (arrival after 26July Finish without laundering with
+    // both Syndicate own-faction Cash and Directorio other-faction Cash in Havana) opens
+    // pending R 2.3.6 Launder, inspects own/other Launder and cash-transfer briefings,
+    // reopens pending Launder, refuses invalid/wrong-seat submissions, and commits
+    // Finish without laundering while preserving Cash custody, Casino, payment and card 23
+    // Eligibility across same-build reopen.
+    let mut cash_app = available_forces::unlaunched("raul-construct-cash-launder-", "issue-481");
     {
-        let mut session = Session::open(&cash_app.save, None).unwrap();
+        let mut session =
+            Session::create_seeded(&cash_app.save, 6_976_242_631_109_477_033).unwrap();
         submit_setup(
             &mut session,
             &[
+                "terror",
+                "kidnap",
+                "kidnap:roll",
+                "terror:santiago",
+                "end-terror",
+                "event:shaded",
+                "resolve-shaded",
+                "advance-card",
+                "government:pass",
+                "syndicate:pass",
+                "advance-card",
+                "m26:event",
+                "manifesto:decline",
+                "manifesto:place:camaguey-province:guerrilla-base",
+                "manifesto:place:havana:guerrilla-guerrilla",
+                "manifesto:decline",
+                "directorio:rally",
+                "paid-rally:camaguey-province:place:2",
+                "paid-rally:finish",
+                "advance-card",
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+                "syndicate:construct-profit",
+                "construct:las-villas:place",
+                "profit",
+                "profit:place:havana:syndicate:underground",
+                "profit:commit",
+                "end-construct",
+                "advance-card",
+                "event:shaded",
+                "fangio:shaded:open:las-villas",
+                "fangio:shaded:cash:havana:directorio:underground",
+                "fangio:shaded:commit",
                 "directorio:rally",
                 "paid-rally:camaguey-province:place:2",
                 "paid-rally:finish",
@@ -2703,45 +2738,202 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
     }
     cash_app.launch_size("3840x2160");
     let cash_paid = cash_app.settle();
+    let cash_paid_obs = cash_paid["observation"].clone();
+    let cash_syn_after_pay = cash_paid_obs["resources"][3].as_u64().unwrap();
+    let cash_havana_before = cash_paid_obs["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "havana")
+        .unwrap()["cash"]
+        .clone();
+    assert_eq!(cash_havana_before.as_array().unwrap().len(), 2);
     assert_eq!(
         choice_part(&cash_paid, "construct-map-line")["text"],
-        "One space paid. Cash-bearing Launder on Raúl is not supported in this build."
+        "One space paid. Finish to inspect Launder (R 2.3.6)."
+    );
+
+    // Finish Construct opens pending Launder before settlement.
+    choose_row(&mut cash_app, "end-construct");
+    let pending = cash_app.table();
+    let pending_obs = pending["observation"].clone();
+    let pending_rev = pending_obs["revision"].as_u64().unwrap();
+    assert_eq!(pending_obs["construct_launder_pending"], true);
+    assert!(pending_obs["executing"].is_null());
+    assert!(pending_obs["eligibility"]["syndicate_box"].is_null());
+    assert!(pending_obs["eligibility"]["next_card"].is_null());
+    assert!(pending["table"]["map_targets"].is_null());
+    assert_eq!(pending_obs["construct_paid"].as_array().unwrap().len(), 1);
+    assert_eq!(pending_obs["construct_paid"][0]["space"], "havana");
+    assert_eq!(
+        choice_part(&pending, "choice-heading")["text"],
+        "Syndicate · Launder"
     );
     assert_eq!(
-        choice_part(&cash_paid, "pill:end-construct-label")["text"],
-        "INSPECT"
+        choice_part(&pending, "construct-launder-line")["text"],
+        "Construct payments closed · inspect Launder (R 2.3.6) or finish without it."
     );
-    let cash_bytes = cash_app.save_bytes();
-    let cash_rev = cash_paid["observation"]["revision"].as_u64().unwrap();
-    let pinned_cash_finish = cash_app.activate("option:end-construct", cash_rev);
     assert_eq!(
-        choice_part(&pinned_cash_finish, "choice-commit-label")["text"],
-        "Inspection only"
+        choice_part(&pending, "construct-record:havana")["text"],
+        "Havana · paid 5 Resources · placed 1 closed Casino"
     );
+    assert_eq!(
+        choice_part(&pending, "option:construct:decline-launder-label")["text"],
+        "Finish without laundering"
+    );
+    for inspect in [
+        "construct:launder:own",
+        "construct:launder:other",
+        "cash-transfer",
+    ] {
+        assert_eq!(
+            choice_part(&pending, &format!("pill:{inspect}-label"))["text"],
+            "INSPECT"
+        );
+    }
+
+    // Inspect own-faction Launder by pointer and refuse disabled commit without mutation.
+    let pending_bytes = cash_app.save_bytes();
+    cash_app.activate("option:construct:launder:own", pending_rev);
+    let own_tag = cash_app.table();
+    let own_text = tag_text(&own_tag["table"]["briefing"]);
     assert!(
-        pinned_cash_finish["table"]["controls"]
+        own_text.contains("2.3.6")
+            && own_text.contains("Syndicate holds 1 Cash in Havana")
+            && own_text.contains("except Construct")
+            && own_text.contains("3.3.5"),
+        "{own_text}"
+    );
+    cash_app.capture("raul-construct-launder-own-briefing-4k");
+    cash_app.activate("choice-commit", pending_rev);
+    assert_eq!(cash_app.table()["table"]["slip"]["kind"], "refusal");
+    assert_eq!(cash_app.save_bytes(), pending_bytes);
+
+    // Inspect other-faction Launder by keyboard and capture 4K briefing.
+    super::map_keys::tab_to(&mut cash_app, "option:construct:launder:other");
+    super::map_keys::press(&mut cash_app, "Enter", "option:construct:launder:other");
+    let other_tag = cash_app.table();
+    let other_text = tag_text(&other_tag["table"]["briefing"]);
+    assert!(
+        other_text.contains("Directorio holds 1 Cash in Havana")
+            && other_text.contains("enable Syndicate")
+            && other_text.contains("3.3.5"),
+        "{other_text}"
+    );
+    cash_app.capture("raul-construct-launder-other-briefing-4k");
+
+    // Inspect standalone voluntary Cash transfer and refuse disabled commit.
+    super::map_keys::tab_to(&mut cash_app, "option:cash-transfer");
+    let transfer_tag = super::map_keys::press(&mut cash_app, "Enter", "option:cash-transfer");
+    let transfer_text = tag_text(&transfer_tag["table"]["briefing"]);
+    assert!(
+        transfer_text.contains("R 4.5.2") && transfer_text.contains("inspection only"),
+        "{transfer_text}"
+    );
+    cash_app.activate("choice-commit", pending_rev);
+    assert_eq!(cash_app.table()["table"]["slip"]["kind"], "refusal");
+    assert_eq!(cash_app.save_bytes(), pending_bytes);
+    cash_app.key("Escape");
+
+    // Same-build reopen at pending Launder restores exact observation and panel.
+    cash_app.quit();
+    cash_app.launch_size("3840x2160");
+    let reopened_pending = cash_app.settle();
+    assert_eq!(reopened_pending["observation"], pending_obs);
+    assert_eq!(
+        choice_part(&reopened_pending, "choice-heading")["text"],
+        "Syndicate · Launder"
+    );
+
+    // Held-seat refusals (unsupported, second space, Back, duplicate Finish, wrong seat)
+    // and Cash-owning seat visibility (`cash-transfer`).
+    let syn_cash = cash_app.seat_agent(SYNDICATE, "syndicate");
+    let dr_cash = cash_app.seat_agent(super::faction_seats::DIRECTORIO, "directorio");
+    let held_pending = cash_app.settle_for_agents();
+    let held_line = choice_part(&held_pending, "construct-launder-line")["text"]
+        .as_str()
+        .unwrap()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        held_line.contains("Syndicate decides Launder"),
+        "{held_line}"
+    );
+    let (_, dr_reply) = cash_app.ask(&["observe", &dr_cash]);
+    assert_eq!(
+        dr_reply["view"]["choices"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|c| c["name"] == "choice-commit" && c["choice"] == false),
-        "{:?}",
-        pinned_cash_finish["table"]["controls"]
+            .map(|c| c["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [format!("{pending_rev}:cash-transfer")]
     );
-    cash_app.activate("choice-commit", cash_rev);
-    assert_eq!(cash_app.save_bytes(), cash_bytes);
-    assert!(
-        cash_app.table()["observation"]["eligibility"]["next_card"].is_null(),
-        "Human pinning Cash-bearing Finish must not settle"
-    );
-    cash_app.key("Escape");
-    let syn_cash = cash_app.seat_agent(SYNDICATE, "syndicate");
+    let pre_refusal_bytes = cash_app.save_bytes();
+    for bad in [
+        "construct:launder:own",
+        "construct:launder:other",
+        "cash-transfer",
+        "construct:las-villas:place",
+        "back-to-choice",
+        "end-construct",
+    ] {
+        cash_app.decide(&syn_cash, bad, "refused");
+    }
+    cash_app.decide(&dr_cash, "construct:decline-launder", "refused");
+    assert_eq!(cash_app.save_bytes(), pre_refusal_bytes);
+
+    // Take back Syndicate to human and commit Finish without laundering via keyboard.
+    cash_app.key(SYNDICATE);
     let _ = cash_app.settle_for_agents();
-    cash_app.decide(&syn_cash, "end-construct", "refused");
-    assert_eq!(cash_app.save_bytes(), cash_bytes);
+    super::map_keys::tab_to(&mut cash_app, "option:construct:decline-launder");
+    let decline_pin =
+        super::map_keys::press(&mut cash_app, "Enter", "option:construct:decline-launder");
+    let decline_text = tag_text(&decline_pin["table"]["briefing"]);
     assert!(
-        cash_app.table()["observation"]["eligibility"]["next_card"].is_null(),
-        "Cash-bearing Construct must not settle through Cash-free Finish"
+        decline_text.contains("Havana · paid 5 Resources · placed 1 closed Casino")
+            && decline_text.contains("Records Limited Operation")
+            && decline_text.contains("Underground Syndicate Guerrilla in Havana (1 Cash)")
+            && decline_text.contains("Underground Directorio Guerrilla in Havana (1 Cash)")
+            && decline_text.contains("R 4.5.2")
+            && decline_text.contains("R 2.3.7"),
+        "{decline_text}"
     );
+    cash_app.capture("raul-construct-decline-launder-briefing-4k");
+    let decline_choice = format!("{pending_rev}:construct:decline-launder");
+    super::map_keys::tab_to(&mut cash_app, &decline_choice);
+    let cash_settled = super::map_keys::press(&mut cash_app, "Enter", &decline_choice);
+    let cash_settled_obs = cash_settled["observation"].clone();
+    assert_eq!(cash_settled_obs["current_card"], 22);
+    assert_eq!(cash_settled_obs["preview_card"], 23);
+    assert_eq!(cash_settled_obs["resources"][3], cash_syn_after_pay);
+    assert_eq!(cash_settled_obs["cash_available"], 2);
+    assert!(cash_settled_obs["choices"].as_array().unwrap().is_empty());
+    assert_eq!(
+        cash_settled_obs["eligibility"]["syndicate_box"],
+        "LimitedOperation"
+    );
+    assert_eq!(
+        cash_settled_obs["eligibility"]["eligible"],
+        json!([true, false, true, false])
+    );
+    assert_eq!(
+        cash_settled_obs["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == "havana")
+            .unwrap()["cash"],
+        cash_havana_before
+    );
+    assert_eq!(cash_settled["table"]["wads"].as_array().unwrap().len(), 2);
+    cash_app.capture("raul-construct-cash-settled-4k");
+
+    // Reopen settled Cash-bearing result on the same build.
+    cash_app.quit();
+    cash_app.launch_size("3840x2160");
+    assert_eq!(cash_app.settle()["observation"], cash_settled_obs);
     cash_app.quit();
 }
 

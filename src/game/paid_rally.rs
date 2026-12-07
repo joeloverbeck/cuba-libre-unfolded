@@ -1064,7 +1064,7 @@ impl Game {
 
     /// Cash markers currently owned by `faction` on the map, and the distinct space
     /// names where those markers sit (in map order).
-    fn cash_holdings_of(&self, faction: Faction) -> (u8, Vec<&str>) {
+    pub(super) fn cash_holdings_of(&self, faction: Faction) -> (u8, Vec<&str>) {
         let mut count = 0u8;
         let mut spaces = Vec::new();
         for space in &self.spaces {

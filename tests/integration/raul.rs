@@ -2357,54 +2357,637 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
     );
 }
 
+/// Plays cards 17–22 to Syndicate's 2nd Eligible handoff on Raúl with Syndicate holding
+/// 1 Cash on its Underground Guerrilla in Havana (from card 20 Profit), and optionally
+/// Directorio also holding 1 Cash in Havana (from shaded Fangio).
+fn played_syndicate_cash_raul_handoff(
+    path: &Path,
+    with_directorio_cash: bool,
+    m26_paid_rally: bool,
+) -> Session {
+    let mut session = Session::create_seeded(path, 6_976_242_631_109_477_033).unwrap();
+    for action in HAVANA_TIE_DECISIONS {
+        act(&mut session, action);
+    }
+    for action in [
+        "event:shaded",
+        "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:syndicate:underground",
+        "profit:commit",
+        "end-construct",
+        "advance-card",
+    ] {
+        act(&mut session, action);
+    }
+    if with_directorio_cash {
+        for action in [
+            "event:shaded",
+            "fangio:shaded:open:las-villas",
+            "fangio:shaded:cash:havana:directorio:underground",
+            "fangio:shaded:commit",
+            "directorio:pass",
+        ] {
+            act(&mut session, action);
+        }
+    } else {
+        for action in ["event:unshaded", "fangio:shift:havana", "directorio:pass"] {
+            act(&mut session, action);
+        }
+    }
+    act(&mut session, "advance-card");
+    act(&mut session, "rally");
+    if m26_paid_rally {
+        for action in [
+            "paid-rally:sierra-maestra:place:4",
+            "paid-rally:finish",
+            "paid-rally:decline-launder",
+        ] {
+            act(&mut session, action);
+        }
+    } else {
+        act(&mut session, "paid-rally:finish");
+    }
+    session
+}
+
 #[test]
-fn raul_limited_construct_refuses_cash_bearing_finish_without_settling() {
+fn raul_limited_construct_cash_launder_after_26july_decline_and_zero_space_rally() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("raul-cash-construct-guard.json");
-    let mut session = open_cash_rally(&path);
+    let players = [Player::Human; 4];
+
+    // Route 1: Arrival after 26July paid Rally + Finish without laundering (Government +
+    // Directorio Cash in Havana, cash_available == 2).
+    let path1 = dir.path().join("raul-cash-construct-route1.json");
+    let mut session = open_cash_rally(&path1);
     for action in [
         "paid-rally:sierra-maestra:place:4",
         "paid-rally:finish",
         "paid-rally:decline-launder",
-        "syndicate:limited-operation",
-        "construct:havana:place",
     ] {
         act(&mut session, action);
     }
+    let handoff = session.observe();
+    let syn_before = handoff.resources[Faction::Syndicate.index()];
+    let cash_before = HeldCash::on(&handoff.spaces);
+    assert_eq!(handoff.cash_available, 2);
+    assert_eq!(cash_before.len(), 2);
+
+    let mut reports = Reports::new(&handoff);
+    let mut editions = Editions::from(&handoff);
+    let plays = [true, true, true, false]; // Syndicate agent-held for Edition check
+    let step =
+        |session: &mut Session, reports: &mut Reports, editions: &mut Editions, action: &str| {
+            let view = session.observe();
+            let reply = session
+                .submit(
+                    view.owner,
+                    view.revision,
+                    &format!("{}:{action}", view.revision),
+                )
+                .unwrap();
+            let after = session.observe();
+            reports.record(&after, reply);
+            editions.decided(&after, view.owner, |told| reports.since(told), plays);
+        };
+
+    step(
+        &mut session,
+        &mut reports,
+        &mut editions,
+        "syndicate:limited-operation",
+    );
+    step(
+        &mut session,
+        &mut reports,
+        &mut editions,
+        "construct:havana:place",
+    );
     let paid = session.observe();
-    assert_eq!(paid.current_card, 22);
-    assert!(paid.cash_available < 4, "Cash must be held on the map");
+    assert_eq!(paid.resources[Faction::Syndicate.index()], syn_before - 5);
     assert_eq!(paid.construct_paid.len(), 1);
     assert_eq!(paid.construct_paid[0].space, "havana");
+    assert!(!paid.construct_launder_pending);
     let finish = paid
         .choices
         .iter()
         .find(|c| c.action() == "end-construct")
-        .expect("end-construct offered for refusal");
-    assert!(!finish.supported);
+        .expect("end-construct offered");
+    assert!(finish.supported);
+    let finish_preview = finish.preview.as_ref().expect("end-construct preview");
+    assert_eq!(finish_preview.records, None);
+    assert_eq!(finish_preview.next_card, None);
+    assert!(finish_preview.on_commit.is_empty());
     assert!(
-        finish
-            .explanation
-            .contains("Cash-bearing Launder on Raúl Construct is not supported"),
+        finish.explanation.contains("R 2.3.6 Launder"),
         "{}",
         finish.explanation
     );
-    assert!(finish.preview.is_none());
 
-    // Refused without mutating state or save, and card 22 remains unsettled.
-    let err = refuse(
-        &mut session,
-        &path,
-        Faction::Syndicate,
-        paid.revision,
-        "end-construct",
+    // Finish opens pending Launder before settlement; payment stays recorded, Eligibility pending.
+    step(&mut session, &mut reports, &mut editions, "end-construct");
+    let pending = session.observe();
+    assert_eq!(pending.current_card, 22);
+    assert_eq!(pending.preview_card, 23);
+    assert_eq!(pending.owner, Faction::Syndicate);
+    assert_eq!(pending.executing, None);
+    assert!(pending.construct_launder_pending);
+    assert_eq!(pending.construct_paid, paid.construct_paid);
+    assert_eq!(pending.resources, paid.resources);
+    assert_eq!(pending.eligibility.syndicate_box, None);
+    assert_eq!(pending.eligibility.next_card, None);
+    assert!(pending.space_reasons.is_empty());
+    assert_eq!(
+        pending.cards.current.status,
+        EventStatus::Closed {
+            executed: Faction::M26,
+            second: Some(Faction::Syndicate),
+        }
     );
-    assert!(err.contains("Cash-bearing Launder on Raúl Construct is not supported"));
-    let still_open = session.observe();
-    assert_eq!(still_open, paid);
-    assert!(still_open.eligibility.next_card.is_none());
-    assert_eq!(still_open.eligibility.syndicate_box, None);
-    assert_eq!(Session::open(&path, None).unwrap().observe(), paid);
+    assert!(
+        !editions.due(),
+        "No Edition while Construct Launder is pending"
+    );
+    let mid_report = reports
+        .since(0)
+        .pop()
+        .expect("in-progress Construct report");
+    assert_eq!(mid_report.faction, Faction::Syndicate);
+    assert_eq!(mid_report.construct, "Limited Construct");
+    assert!(!mid_report.complete);
+    assert_eq!(mid_report.recorded, None);
+    assert_eq!(mid_report.spaces, ["Havana"]);
+
+    let actions: Vec<&str> = pending.choices.iter().map(|c| c.action()).collect();
+    assert_eq!(
+        actions,
+        [
+            "construct:decline-launder",
+            "construct:launder:other",
+            "cash-transfer",
+        ]
+    );
+    let decline = &pending.choices[0];
+    assert!(decline.supported);
+    let decline_preview = decline.preview.as_ref().expect("decline preview");
+    assert_eq!(decline_preview.records, Some(SequenceBox::LimitedOperation));
+    assert!(decline_preview.next_card.is_some());
+    assert!(
+        decline
+            .explanation
+            .contains("Government Troop in Havana (1 Cash)")
+            && decline
+                .explanation
+                .contains("Underground Directorio Guerrilla in Havana (1 Cash)"),
+        "{}",
+        decline.explanation
+    );
+    assert!(
+        decline
+            .rule_notes
+            .iter()
+            .any(|n| n.contains("Government Troop in Havana (1 Cash)")
+                && n.contains("Underground Directorio Guerrilla in Havana (1 Cash)")
+                && n.contains("R 4.5.2")
+                && n.contains("R 2.3.7")),
+        "{:?}",
+        decline.rule_notes
+    );
+    let other = &pending.choices[1];
+    assert!(!other.supported);
+    assert_eq!(other.label, "Launder · other factions' Cash");
+    assert!(
+        other
+            .explanation
+            .contains("Government holds 1 Cash in Havana")
+            && other
+                .explanation
+                .contains("Directorio holds 1 Cash in Havana")
+            && other.explanation.contains("R 2.3.6")
+            && other.explanation.contains("R 3.3.5"),
+        "{}",
+        other.explanation
+    );
+
+    // Faction-seat views: deciding Syndicate, Cash owners Government & Directorio, non-holder 26July.
+    for seat in Faction::ALL {
+        let view = View::of(
+            &pending,
+            session.reports(),
+            session.proclamations(),
+            seat,
+            players,
+        );
+        assert!(view.state.construct_launder_pending);
+        assert_eq!(view.state.cash, cash_before);
+        match seat {
+            Faction::Syndicate => {
+                assert!(view.decision.yours);
+                assert!(
+                    view.decision
+                        .note
+                        .contains("Construct's payment step is closed")
+                        && view.decision.note.contains("R 2.3.6"),
+                    "{}",
+                    view.decision.note
+                );
+                assert_eq!(view.choices.len(), 3);
+            }
+            Faction::Government | Faction::Directorio => {
+                assert!(!view.decision.yours);
+                assert!(
+                    view.decision
+                        .note
+                        .contains("closed Construct's payment step")
+                        && view.decision.note.contains("R 2.3.6"),
+                    "{}",
+                    view.decision.note
+                );
+                assert_eq!(view.choices.len(), 1);
+                assert_eq!(
+                    view.choices[0].id,
+                    format!("{}:cash-transfer", pending.revision)
+                );
+                assert!(!view.choices[0].supported);
+            }
+            Faction::M26 => {
+                assert!(!view.decision.yours);
+                assert!(view.choices.is_empty());
+            }
+        }
+    }
+
+    // Reopen pending Launder on the same build without duplicating payment or settling.
+    let mut session = Session::open(&path1, None).unwrap();
+    assert_eq!(session.observe(), pending);
+
+    // Refuse unsupported, second-space, Back, duplicate Finish, wrong-seat, and stale submissions.
+    for bad in [
+        "construct:launder:other",
+        "construct:launder:own",
+        "cash-transfer",
+        "construct:las-villas:place",
+        "back-to-choice",
+        "end-construct",
+        "transfer",
+        "remove",
+    ] {
+        refuse(
+            &mut session,
+            &path1,
+            Faction::Syndicate,
+            pending.revision,
+            bad,
+        );
+    }
+    for wrong in [Faction::Government, Faction::M26, Faction::Directorio] {
+        refuse(
+            &mut session,
+            &path1,
+            wrong,
+            pending.revision,
+            "construct:decline-launder",
+        );
+    }
+    refuse(
+        &mut session,
+        &path1,
+        Faction::Syndicate,
+        pending.revision - 1,
+        "construct:decline-launder",
+    );
+
+    // Commit Finish without laundering -> preserves Cash, Casino & payment; settles Eligibility once.
+    step(
+        &mut session,
+        &mut reports,
+        &mut editions,
+        "construct:decline-launder",
+    );
+    let settled = session.observe();
+    assert_eq!(settled.current_card, 22);
+    assert_eq!(settled.preview_card, 23);
+    assert!(!settled.construct_launder_pending);
+    assert_eq!(settled.executing, None);
+    assert!(settled.choices.is_empty());
+    assert_eq!(
+        settled.resources[Faction::Syndicate.index()],
+        syn_before - 5
+    );
+    assert_eq!(settled.cash_available, 2);
+    assert_eq!(HeldCash::on(&settled.spaces), cash_before);
+    assert_eq!(
+        settled.eligibility.m26_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert_eq!(
+        settled.eligibility.syndicate_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert_eq!(settled.eligibility.eligible, [true, false, true, false]);
+    assert_eq!(settled.cards.current.status, EventStatus::Unexecuted);
+    assert!(
+        editions.due(),
+        "Expected Edition after held Syndicate declines Launder"
+    );
+    editions.open_next();
+    let (_, edition) = editions.open().unwrap();
+    assert_eq!(edition.report.faction, Faction::Syndicate);
+    assert_eq!(edition.report.recorded, Some("Limited Operation"));
+    assert_eq!(edition.report.spaces, ["Havana"]);
+    assert!(edition.report.complete);
+    assert!(
+        edition.report.notes.iter().any(|n| n.title == "Eligibility"
+            && n.lines
+                .iter()
+                .any(|l| l == "Syndicate recorded Limited Operation.")),
+        "{:?}",
+        edition.report.notes
+    );
+
+    // Reopen settled result and confirm post-settlement refusals mutate nothing.
+    let mut reopened_settled = Session::open(&path1, None).unwrap();
+    assert_eq!(reopened_settled.observe(), settled);
+    refuse(
+        &mut reopened_settled,
+        &path1,
+        Faction::Syndicate,
+        settled.revision,
+        "construct:decline-launder",
+    );
+    refuse(
+        &mut reopened_settled,
+        &path1,
+        Faction::Syndicate,
+        pending.revision,
+        "construct:decline-launder",
+    );
+
+    // Route 2: Arrival after 26July zero-space Rally with BOTH Syndicate own-faction Cash
+    // (card 20 Profit) and Directorio other-faction Cash (shaded Fangio).
+    let path2 = dir.path().join("raul-cash-construct-route2.json");
+    let mut session2 = played_syndicate_cash_raul_handoff(&path2, true, false);
+    let handoff2 = session2.observe();
+    let cash2_before = HeldCash::on(&handoff2.spaces);
+    assert_eq!(handoff2.cash_available, 2);
+    assert_eq!(
+        cash2_before
+            .iter()
+            .map(|h| (h.space.as_str(), h.owner, h.cash))
+            .collect::<Vec<_>>(),
+        [
+            ("havana", Faction::Syndicate, 1),
+            ("havana", Faction::Directorio, 1),
+        ]
+    );
+    let syn2_before = handoff2.resources[Faction::Syndicate.index()];
+    for action in [
+        "syndicate:limited-operation",
+        "construct:havana:place",
+        "end-construct",
+    ] {
+        act(&mut session2, action);
+    }
+    let pending2 = session2.observe();
+    assert!(pending2.construct_launder_pending);
+    let actions2: Vec<&str> = pending2.choices.iter().map(|c| c.action()).collect();
+    assert_eq!(
+        actions2,
+        [
+            "construct:decline-launder",
+            "construct:launder:own",
+            "construct:launder:other",
+            "cash-transfer",
+        ]
+    );
+    assert_eq!(pending2.choices[1].label, "Launder · Syndicate Cash");
+    assert!(!pending2.choices[1].supported);
+    assert!(
+        pending2.choices[1]
+            .explanation
+            .contains("Syndicate holds 1 Cash in Havana")
+            && pending2.choices[1].explanation.contains("except Construct"),
+        "{}",
+        pending2.choices[1].explanation
+    );
+    assert_eq!(pending2.choices[2].label, "Launder · Directorio Cash");
+    assert!(!pending2.choices[2].supported);
+    assert!(
+        pending2.choices[2]
+            .explanation
+            .contains("Directorio holds 1 Cash in Havana"),
+        "{}",
+        pending2.choices[2].explanation
+    );
+    assert!(
+        pending2.choices[0]
+            .explanation
+            .contains("Underground Syndicate Guerrilla in Havana (1 Cash)")
+            && pending2.choices[0]
+                .explanation
+                .contains("Underground Directorio Guerrilla in Havana (1 Cash)"),
+        "{}",
+        pending2.choices[0].explanation
+    );
+
+    // Reopen pending Launder, refuse own & other Launder, then Finish without laundering.
+    let mut session2 = Session::open(&path2, None).unwrap();
+    assert_eq!(session2.observe(), pending2);
+    for bad in [
+        "construct:launder:own",
+        "construct:launder:other",
+        "cash-transfer",
+    ] {
+        refuse(
+            &mut session2,
+            &path2,
+            Faction::Syndicate,
+            pending2.revision,
+            bad,
+        );
+    }
+    act(&mut session2, "construct:decline-launder");
+    let settled2 = session2.observe();
+    assert!(!settled2.construct_launder_pending);
+    assert_eq!(
+        settled2.resources[Faction::Syndicate.index()],
+        syn2_before - 5
+    );
+    assert_eq!(HeldCash::on(&settled2.spaces), cash2_before);
+    assert_eq!(settled2.eligibility.eligible, [true, false, true, false]);
+    assert_eq!(
+        settled2.eligibility.syndicate_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert_eq!(Session::open(&path2, None).unwrap().observe(), settled2);
+}
+
+#[test]
+fn raul_evid9_voluntary_cash_transfer_and_holder_return_recheck() {
+    let dir = tempfile::tempdir().unwrap();
+    let players = [Player::Human; 4];
+
+    // Played route: Syndicate holds sole Cash in Havana (card 20 Profit) + unshaded Fangio +
+    // Directorio Pass + 26July paid Rally + Finish without laundering.
+    let base_path = dir.path().join("raul-evid9-base.json");
+    let mut base = played_syndicate_cash_raul_handoff(&base_path, false, true);
+    let handoff = base.observe();
+    assert_eq!(handoff.cash_available, 3);
+    assert_eq!(
+        HeldCash::on(&handoff.spaces)
+            .iter()
+            .map(|h| (h.space.as_str(), h.owner, h.cash))
+            .collect::<Vec<_>>(),
+        [("havana", Faction::Syndicate, 1)]
+    );
+
+    let assert_cash_transfer_visibility =
+        |session: &mut Session, path: &Path, owners: &[Faction]| {
+            let obs = session.observe();
+            let offer = obs
+                .choices
+                .iter()
+                .find(|c| c.action() == "cash-transfer")
+                .expect("cash-transfer offered while Cash is held");
+            assert!(!offer.supported);
+            assert!(
+                offer.explanation.contains("R 4.5.2") && offer.explanation.contains("R 1.5.1"),
+                "{}",
+                offer.explanation
+            );
+            for seat in Faction::ALL {
+                let view = View::of(
+                    &obs,
+                    session.reports(),
+                    session.proclamations(),
+                    seat,
+                    players,
+                );
+                let visible = view
+                    .choices
+                    .iter()
+                    .any(|c| c.id == offer.id && !c.supported);
+                let expected = seat == obs.owner || owners.contains(&seat);
+                assert_eq!(
+                    visible, expected,
+                    "cash-transfer visibility mismatch for {seat:?} at owner {:?}",
+                    obs.owner
+                );
+                refuse(session, path, seat, obs.revision, "cash-transfer");
+            }
+        };
+
+    // 1. Syndicate 2nd Eligible handoff.
+    assert_cash_transfer_visibility(&mut base, &base_path, &[Faction::Syndicate]);
+
+    // 2. Directorio 2nd Eligible handoff after Syndicate Passes (branch).
+    let pass_path = dir.path().join("raul-evid9-directorio-handoff.json");
+    fs::copy(&base_path, &pass_path).unwrap();
+    let mut pass_branch = Session::open(&pass_path, None).unwrap();
+    act(&mut pass_branch, "syndicate:pass");
+    assert_eq!(pass_branch.observe().owner, Faction::Directorio);
+    assert_cash_transfer_visibility(&mut pass_branch, &pass_path, &[Faction::Syndicate]);
+
+    // 3. Open Limited Construct and piece management.
+    act(&mut base, "syndicate:limited-operation");
+    assert_cash_transfer_visibility(&mut base, &base_path, &[Faction::Syndicate]);
+    act(&mut base, "remove");
+    assert_cash_transfer_visibility(&mut base, &base_path, &[Faction::Syndicate]);
+
+    // Branch A: Keep Syndicate's sole Cash holder -> pending Launder offers ONLY launder:own.
+    let own_path = dir.path().join("raul-evid9-own-only.json");
+    fs::copy(&base_path, &own_path).unwrap();
+    let mut own = Session::open(&own_path, None).unwrap();
+    for action in ["done-removal", "construct:havana:place", "end-construct"] {
+        act(&mut own, action);
+    }
+    let own_pending = own.observe();
+    assert!(own_pending.construct_launder_pending);
+    let own_actions: Vec<&str> = own_pending.choices.iter().map(|c| c.action()).collect();
+    assert_eq!(
+        own_actions,
+        [
+            "construct:decline-launder",
+            "construct:launder:own",
+            "cash-transfer"
+        ]
+    );
+    assert_cash_transfer_visibility(&mut own, &own_path, &[Faction::Syndicate]);
+    act(&mut own, "construct:decline-launder");
+    let own_settled = own.observe();
+    assert_eq!(own_settled.eligibility.eligible, [true, false, true, false]);
+    assert_eq!(HeldCash::on(&own_settled.spaces).len(), 1);
+    assert_eq!(
+        HeldCash::on(&own_settled.spaces)[0].owner,
+        Faction::Syndicate
+    );
+
+    // Branch B: R 4.5.2 holder return during card 22 Construct management transfers Cash to
+    // Government Troop -> pending Launder offers ONLY launder:other (Government Cash), and
+    // Government now sees cash-transfer as Cash owner.
+    let transfer_path = dir.path().join("raul-evid9-holder-to-gov.json");
+    fs::copy(&base_path, &transfer_path).unwrap();
+    let mut transferred = Session::open(&transfer_path, None).unwrap();
+    for action in [
+        "remove:havana:underground:1:holder:1:cash:government:troops",
+        "done-removal",
+        "construct:havana:place",
+        "end-construct",
+    ] {
+        act(&mut transferred, action);
+    }
+    let gov_pending = transferred.observe();
+    assert!(gov_pending.construct_launder_pending);
+    let gov_actions: Vec<&str> = gov_pending.choices.iter().map(|c| c.action()).collect();
+    assert_eq!(
+        gov_actions,
+        [
+            "construct:decline-launder",
+            "construct:launder:other",
+            "cash-transfer"
+        ]
+    );
+    assert_eq!(gov_pending.choices[1].label, "Launder · Government Cash");
+    assert_cash_transfer_visibility(&mut transferred, &transfer_path, &[Faction::Government]);
+    act(&mut transferred, "construct:decline-launder");
+    let gov_settled = transferred.observe();
+    assert_eq!(gov_settled.eligibility.eligible, [true, false, true, false]);
+    assert_eq!(
+        HeldCash::on(&gov_settled.spaces)
+            .iter()
+            .map(|h| (h.space.as_str(), h.owner, h.kind, h.cash))
+            .collect::<Vec<_>>(),
+        [("havana", Faction::Government, Kind::Troops, 1)]
+    );
+
+    // Branch C: R 4.5.2 holder return sends Cash to Cash Available (`cash_available == 4`) ->
+    // Finish Construct settles directly as Cash-free with no pending Launder.
+    let avail_path = dir.path().join("raul-evid9-holder-to-available.json");
+    fs::copy(&base_path, &avail_path).unwrap();
+    let mut avail = Session::open(&avail_path, None).unwrap();
+    for action in [
+        "remove:havana:underground:1:holder:1:cash:available",
+        "done-removal",
+        "construct:havana:place",
+        "end-construct",
+    ] {
+        act(&mut avail, action);
+    }
+    let avail_settled = avail.observe();
+    assert!(!avail_settled.construct_launder_pending);
+    assert_eq!(avail_settled.cash_available, 4);
+    assert!(HeldCash::on(&avail_settled.spaces).is_empty());
+    assert!(avail_settled.choices.is_empty());
+    assert_eq!(
+        avail_settled.eligibility.syndicate_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert_eq!(
+        avail_settled.eligibility.eligible,
+        [true, false, true, false]
+    );
 }
 
 /// Plays a real checked history through cards 17–22 with no Cash on the map

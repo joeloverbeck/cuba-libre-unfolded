@@ -2070,7 +2070,10 @@ mod reader {
                 Faction::Government => made("government:assault").then_some("Assault"),
                 Faction::Syndicate if made("syndicate:pass") => Some("Pass"),
                 Faction::Syndicate
-                    if seen.executing == Some(Faction::Syndicate) || made("end-construct") =>
+                    if seen.executing == Some(Faction::Syndicate)
+                        || seen.construct_launder_pending
+                        || made("end-construct")
+                        || made("construct:decline-launder") =>
                 {
                     Some(if card == 20 || made("government:pass") {
                         "Construct"
@@ -2115,10 +2118,11 @@ mod reader {
                 | "end-assault"
                 | "syndicate:pass"
                 | "directorio:pass"
-                | "end-construct"
+                | "construct:decline-launder"
                 | "paid-rally:decline-launder"
-        ) || (last == "paid-rally:finish"
-            && after.paid_rally.as_ref().is_none_or(|r| !r.launder_pending))
+        ) || (last == "end-construct" && !after.construct_launder_pending)
+            || (last == "paid-rally:finish"
+                && after.paid_rally.as_ref().is_none_or(|r| !r.launder_pending))
             || (executor == Faction::Directorio && ended(after))
             || manifesto_complete
             || (twelve && last.starts_with("the-twelve:remove"))
@@ -2133,9 +2137,10 @@ mod reader {
             "paid-rally:decline-launder" if card == 22 => Some("Operation Only"),
             // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
             // with a Special Activity if desired.
+            "end-construct" if !complete => None,
             "end-construct" if card == 20 => Some("Operation + Special Activity (local policy)"),
             "end-construct" if all().any(|a| a == "government:pass") => Some("Operation Only"),
-            "end-construct" => Some("Limited Operation"),
+            "end-construct" | "construct:decline-launder" => Some("Limited Operation"),
             _ if manifesto_complete => Some("Event"),
             _ if twelve && complete => Some("Event"),
             _ if fangio && complete => Some("Event"),

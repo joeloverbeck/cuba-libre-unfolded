@@ -1878,6 +1878,12 @@ fn notice(
         ),
         "government:assault" => "Assault chosen. Choose a space on the map. Saved.".into(),
         "end-assault" => "Operation Only recorded. Syndicate is 2nd Eligible. Saved.".into(),
+        "end-construct" if after.construct_launder_pending => {
+            "Construct payments closed. Inspect Launder (R 2.3.6) or finish without laundering. Saved.".into()
+        }
+        crate::game::CONSTRUCT_DECLINE_LAUNDER => {
+            "Finished Construct without laundering. Cash stays with its holders; Eligibility adjusted. Saved.".into()
+        }
         _ if crate::Game::assault_payment_space(action).is_some() => {
             let result = after.assault_paid.last().expect("Assault payment has a record");
             format!("Assault resolved in {}. Saved.", result.space_name())
