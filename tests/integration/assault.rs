@@ -1535,3 +1535,150 @@ fn operation_only_can_manage_casinos_after_spending_its_last_resource() {
         ]
     );
 }
+
+#[test]
+fn pact_operation_only_handoff_preview_suppression_and_pass_routes() {
+    // 1. Government finishes Assault -> preview and committed observation agree on
+    // Operation Only, Syndicate as 2nd Eligible, and Pass or Limited Operation.
+    let mut game = assault_after(4, &SHADED);
+    choose(&mut game, "assault:havana:syndicate");
+    let before_end = game.observe();
+    let end_preview = before_end
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "end-assault")
+        .unwrap()
+        .preview
+        .as_ref()
+        .unwrap();
+    assert_eq!(end_preview.records, Some(SequenceBox::OperationOnly));
+    let expected_next = end_preview.next.as_ref().unwrap();
+    assert_eq!(
+        (expected_next.faction, expected_next.role.as_str()),
+        (Faction::Syndicate, "2nd Eligible")
+    );
+    assert_eq!(expected_next.options, ["Pass", "Limited Operation"]);
+
+    choose(&mut game, "end-assault");
+    let handoff = game.observe();
+    assert_eq!(handoff.owner, Faction::Syndicate);
+    assert_eq!(handoff.eligibility.first, Faction::Government);
+    assert_eq!(handoff.eligibility.second, Some(Faction::Syndicate));
+    assert_eq!(
+        handoff.eligibility.government_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert_eq!(handoff.next.as_ref(), Some(expected_next));
+    assert_eq!(
+        handoff
+            .choices
+            .iter()
+            .map(|c| (c.action(), c.owner, c.supported))
+            .collect::<Vec<_>>(),
+        [
+            ("syndicate:pass", Faction::Syndicate, true),
+            ("syndicate:limited-operation", Faction::Syndicate, true),
+        ]
+    );
+
+    // Starting Limited Construct suppresses another handoff even though Government's
+    // Operation Only box remains recorded; backing out restores it; finishing stays suppressed.
+    let mut construct_branch = game.clone();
+    choose(&mut construct_branch, "syndicate:limited-operation");
+    let open = construct_branch.observe();
+    assert_eq!(open.owner, Faction::Syndicate);
+    assert_eq!(
+        open.eligibility.government_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert!(open.next.is_none());
+    assert!(
+        !open
+            .choices
+            .iter()
+            .any(|c| matches!(c.action(), "syndicate:pass" | "syndicate:limited-operation"))
+    );
+
+    let mut backed_out = construct_branch.clone();
+    choose(&mut backed_out, "back-to-choice");
+    let restored = backed_out.observe();
+    assert_eq!(restored.owner, Faction::Syndicate);
+    assert_eq!(restored.next.as_ref(), Some(expected_next));
+    assert_eq!(
+        restored
+            .choices
+            .iter()
+            .map(|c| c.action())
+            .collect::<Vec<_>>(),
+        ["syndicate:pass", "syndicate:limited-operation"]
+    );
+
+    choose(&mut construct_branch, "construct:havana:open");
+    choose(&mut construct_branch, "end-construct");
+    let finished = construct_branch.observe();
+    assert_eq!(finished.owner, Faction::Syndicate);
+    assert_eq!(
+        finished.eligibility.government_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert!(finished.next.is_none());
+    assert_eq!(
+        finished
+            .choices
+            .iter()
+            .map(|c| c.action())
+            .collect::<Vec<_>>(),
+        ["advance-card"]
+    );
+
+    // Syndicate Pass also suppresses another handoff while preserving Government's box.
+    let mut pass_branch = game.clone();
+    choose(&mut pass_branch, "syndicate:pass");
+    let passed = pass_branch.observe();
+    assert_eq!(passed.owner, Faction::Syndicate);
+    assert_eq!(
+        passed.eligibility.government_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert!(passed.next.is_none());
+    assert_eq!(
+        passed
+            .choices
+            .iter()
+            .map(|c| c.action())
+            .collect::<Vec<_>>(),
+        ["advance-card"]
+    );
+
+    // 2. Government Passes on Pact -> Syndicate becomes 1st Eligible with ordinary Construct.
+    let mut gov_pass = card_18_after(0, &SHADED);
+    let opening = gov_pass.observe();
+    let pass_preview = opening
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "government:pass")
+        .unwrap()
+        .preview
+        .as_ref()
+        .unwrap();
+    assert_eq!(pass_preview.records, Some(SequenceBox::Pass));
+    let pass_next = pass_preview.next.as_ref().unwrap();
+    assert_eq!(
+        (pass_next.faction, pass_next.role.as_str()),
+        (Faction::Syndicate, "1st Eligible")
+    );
+    choose(&mut gov_pass, "government:pass");
+    let after_pass = gov_pass.observe();
+    assert_eq!(after_pass.owner, Faction::Syndicate);
+    assert_eq!(after_pass.eligibility.first, Faction::Syndicate);
+    assert_eq!(after_pass.next.as_ref(), Some(pass_next));
+    assert!(after_pass.choices.iter().any(|c| {
+        c.action() == "syndicate:construct" && c.supported && c.owner == Faction::Syndicate
+    }));
+    assert!(
+        !after_pass
+            .choices
+            .iter()
+            .any(|c| c.action() == "syndicate:limited-operation")
+    );
+}

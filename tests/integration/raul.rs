@@ -1212,3 +1212,165 @@ fn refuse(
     assert_eq!(fs::read(previous_path(path)).unwrap(), previous);
     refused.to_string()
 }
+
+#[test]
+fn raul_operation_only_handoff_preview_settlement_and_pass_routes() {
+    let dir = tempfile::tempdir().unwrap();
+
+    // 1. No-Cash Rally: pending Transfer gives decision to giver without handoff;
+    // Finish preview and committed handoff agree on Operation Only, Syndicate 2nd Eligible,
+    // and inspection-only choices; reopen reproduces it.
+    let no_cash_path = dir.path().join("raul-no-cash-handoff.json");
+    let mut no_cash = open_no_cash_rally(&no_cash_path);
+    for action in ["transfer", "ask:0:3"] {
+        act(&mut no_cash, action);
+    }
+    let asking = no_cash.observe();
+    assert_eq!(asking.owner, Faction::Government);
+    assert_eq!(asking.eligibility.m26_box, None);
+    assert!(asking.next.is_none());
+    act(&mut no_cash, "authorize:3");
+    act(&mut no_cash, "paid-rally:sierra-maestra:place:4");
+    let open = no_cash.observe();
+    assert_eq!(open.owner, Faction::M26);
+    assert_eq!(open.eligibility.m26_box, None);
+    assert!(open.next.is_none());
+    let finish_preview = open
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "paid-rally:finish")
+        .unwrap()
+        .preview
+        .as_ref()
+        .unwrap();
+    assert_eq!(finish_preview.records, Some(SequenceBox::OperationOnly));
+    let expected_next = finish_preview.next.as_ref().unwrap();
+    assert_eq!(
+        (expected_next.faction, expected_next.role.as_str()),
+        (Faction::Syndicate, "2nd Eligible")
+    );
+    assert_eq!(expected_next.options, ["Pass", "Limited Operation"]);
+    act(&mut no_cash, "paid-rally:finish");
+    let handoff = no_cash.observe();
+    assert_eq!(handoff.current_card, 22);
+    assert_eq!(handoff.owner, Faction::Syndicate);
+    assert_eq!(handoff.eligibility.first, Faction::M26);
+    assert_eq!(handoff.eligibility.second, Some(Faction::Syndicate));
+    assert_eq!(
+        handoff.eligibility.m26_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert_eq!(handoff.eligibility.next_card, None);
+    assert_eq!(handoff.next.as_ref(), Some(expected_next));
+    assert!(!handoff.choices.is_empty());
+    assert!(
+        handoff
+            .choices
+            .iter()
+            .all(|choice| !choice.supported && choice.owner == Faction::Syndicate)
+    );
+    assert_eq!(
+        Session::open(&no_cash_path, None).unwrap().observe(),
+        handoff
+    );
+
+    // 2. Cash-bearing Rally: Finish opens Launder with 26July keeping decision and no handoff;
+    // Finish without laundering preview and commit agree on the same Syndicate 2nd Eligible handoff.
+    let cash_path = dir.path().join("raul-cash-handoff.json");
+    let mut cash = open_cash_rally(&cash_path);
+    act(&mut cash, "paid-rally:sierra-maestra:place:4");
+    let before_finish = cash.observe();
+    let launder_preview = before_finish
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "paid-rally:finish")
+        .unwrap()
+        .preview
+        .as_ref()
+        .unwrap();
+    assert_eq!(launder_preview.records, None);
+    assert!(launder_preview.next.is_none());
+    act(&mut cash, "paid-rally:finish");
+    let pending = cash.observe();
+    assert_eq!(pending.owner, Faction::M26);
+    assert_eq!(pending.eligibility.m26_box, None);
+    assert!(pending.next.is_none());
+    let decline_preview = pending
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "paid-rally:decline-launder")
+        .unwrap()
+        .preview
+        .as_ref()
+        .unwrap();
+    assert_eq!(decline_preview.records, Some(SequenceBox::OperationOnly));
+    assert_eq!(decline_preview.next.as_ref(), Some(expected_next));
+    act(&mut cash, "paid-rally:decline-launder");
+    let cash_handoff = cash.observe();
+    assert_eq!(cash_handoff.current_card, 22);
+    assert_eq!(cash_handoff.owner, Faction::Syndicate);
+    assert_eq!(
+        cash_handoff.eligibility.m26_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert_eq!(cash_handoff.eligibility.next_card, None);
+    assert_eq!(cash_handoff.next.as_ref(), Some(expected_next));
+    assert!(
+        cash_handoff
+            .choices
+            .iter()
+            .all(|choice| !choice.supported && choice.owner == Faction::Syndicate)
+    );
+    assert_eq!(
+        Session::open(&cash_path, None).unwrap().observe(),
+        cash_handoff
+    );
+
+    // 3. 26July Passes on Raúl -> Syndicate becomes 1st Eligible with its first-eligible inspection menu.
+    let pass_path = dir.path().join("raul-pass-handoff.json");
+    let mut pass_session = two_casino_no_cash_shaded_handoff(&pass_path);
+    for action in ["directorio:pass", "advance-card"] {
+        act(&mut pass_session, action);
+    }
+    let opening = pass_session.observe();
+    let pass_preview = opening
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "pass")
+        .unwrap()
+        .preview
+        .as_ref()
+        .unwrap();
+    assert_eq!(pass_preview.records, Some(SequenceBox::Pass));
+    let pass_next = pass_preview.next.as_ref().unwrap();
+    assert_eq!(
+        (pass_next.faction, pass_next.role.as_str()),
+        (Faction::Syndicate, "1st Eligible")
+    );
+    act(&mut pass_session, "pass");
+    let passed = pass_session.observe();
+    assert_eq!(passed.owner, Faction::Syndicate);
+    assert_eq!(passed.eligibility.first, Faction::Syndicate);
+    assert_eq!(passed.next.as_ref(), Some(pass_next));
+    assert!(
+        passed
+            .choices
+            .iter()
+            .all(|choice| !choice.supported && choice.owner == Faction::Syndicate)
+    );
+    assert!(
+        passed
+            .choices
+            .iter()
+            .any(|choice| choice.action() == "event:unshaded")
+    );
+    assert!(
+        passed
+            .choices
+            .iter()
+            .any(|choice| choice.action() == "event:shaded")
+    );
+    assert!(passed.choices.iter().any(|choice| {
+        choice.action() == "syndicate:rally" && choice.label == "Rally · Operation"
+    }));
+}

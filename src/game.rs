@@ -525,6 +525,12 @@ impl SequenceBox {
             Self::Event | Self::OperationOnly | Self::OperationWithSpecialActivity => "R 2.3.4",
         }
     }
+    /// The 2nd Eligible faction's allowed responses after a 1st Eligible
+    /// Operation Only (R 2.3.3–2.3.5). Scoped to Operation Only rather than
+    /// generalizing every Sequence of Play box.
+    pub(crate) fn operation_only_second_eligible_options(self) -> Option<Vec<String>> {
+        matches!(self, Self::OperationOnly).then(|| vec!["Pass".into(), "Limited Operation".into()])
+    }
 }
 /// The current card's Eligibility record (R 2.3).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -577,6 +583,31 @@ impl Eligibility {
     /// The card 17 continuation opens only after 26July records Terror with Kidnap.
     pub(crate) fn directorio_handoff(&self) -> bool {
         self.m26_box == Some(SequenceBox::OperationWithSpecialActivity) && !self.event_started
+    }
+
+    /// The Sequence of Play box recorded for `faction` on the current card.
+    pub(crate) fn recorded_box(&self, faction: Faction) -> Option<SequenceBox> {
+        match faction {
+            Faction::Government => self.government_box,
+            Faction::M26 => self.m26_box,
+            Faction::Directorio => self.directorio_box,
+            Faction::Syndicate => self.syndicate_box,
+        }
+    }
+
+    /// The 2nd Eligible handoff after the 1st Eligible faction records Operation
+    /// Only (R 2.3.2–2.3.5). Callers must check whether that handoff is still due,
+    /// because the recorded box stays on the track after the second faction starts
+    /// or completes its response.
+    pub(crate) fn operation_only_handoff(&self) -> Option<Next> {
+        let options = self
+            .recorded_box(self.first)?
+            .operation_only_second_eligible_options()?;
+        Some(Next {
+            faction: self.second?,
+            role: "2nd Eligible".into(),
+            options,
+        })
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -2229,19 +2260,37 @@ impl Game {
             vec![]
         }
     }
+    /// The active 2nd Eligible handoff when the 1st Eligible faction has recorded
+    /// Operation Only and a second faction's decision is still due (R 2.3.2–2.3.5).
+    ///
+    /// Suppresses the handoff once the second faction has started or completed its
+    /// response, because the 1st Eligible faction's recorded box remains on the
+    /// Sequence of Play track.
+    fn operation_only_handoff(&self) -> Option<Next> {
+        if self.current_card == 18
+            && (self.syndicate_completion.is_some() || self.construct_is_open())
+        {
+            return None;
+        }
+        if self.current_card == 17 && self.event.is_some() {
+            return None;
+        }
+        let mut handoff = self.eligibility().operation_only_handoff()?;
+        if self.current_card == 17 {
+            // Card 17 keeps its existing Pass income wording (#467).
+            handoff.options[0] = "Pass (+1 if executed later)".into();
+        }
+        Some(handoff)
+    }
     /// The next faction's role and options after the acting faction records a
     /// decision (R 2.3.3–2.3.4).
     fn next(&self) -> Option<Next> {
-        if self.raul_rally_finished() {
-            return Some(Next {
-                faction: Faction::Syndicate,
-                role: "2nd Eligible".into(),
-                options: vec!["Pass".into(), "Limited Operation".into()],
-            });
+        if let Some(handoff) = self.operation_only_handoff() {
+            return Some(handoff);
         }
         if self.current_card == 22 {
             return (self.action == ActionChoice::Pass).then(|| Next {
-                faction: Faction::Syndicate,
+                faction: self.eligibility().first,
                 role: "1st Eligible".into(),
                 options: Self::first_eligible_options(),
             });
@@ -2313,7 +2362,7 @@ impl Game {
             });
         }
         if self.current_card == 18 {
-            return self.assault_next();
+            return None;
         }
         if self.event.is_some() {
             return None;
@@ -2576,9 +2625,10 @@ impl Game {
             preview.next_card = eligibility.next_card;
             preview.next = after.next();
         } else if matches!(action, paid_rally::FINISH | paid_rally::DECLINE_LAUNDER) {
-            preview.next_card = after.eligibility().next_card;
+            let eligibility = after.eligibility();
+            preview.next_card = eligibility.next_card;
             if after.raul_rally_finished() {
-                preview.records = Some(SequenceBox::OperationOnly);
+                preview.records = eligibility.recorded_box(eligibility.first);
                 preview.next = after.next();
             }
         } else if after.m26_action_ended && !action.starts_with("remove:") {
@@ -3397,8 +3447,8 @@ impl Game {
             giver
         } else if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
             rally.faction
-        } else if self.raul_rally_finished() {
-            Faction::Syndicate
+        } else if let Some(handoff) = self.operation_only_handoff() {
+            handoff.faction
         } else if self.current_card == 22 {
             self.eligibility().first
         } else if self.fangio_resolved() {
@@ -3430,10 +3480,12 @@ impl Game {
                 .map_or(manifesto::EXECUTOR, |manifesto| {
                     manifesto.pending().unwrap_or(Faction::Directorio)
                 })
-        } else if self.assault_finished() {
-            Faction::Syndicate
         } else if self.current_card == 18 {
-            self.eligibility().first
+            if self.construct_is_open() || self.syndicate_completion.is_some() {
+                Faction::Syndicate
+            } else {
+                self.eligibility().first
+            }
         } else if let Some(EventProgress::Rally(rally)) = &self.event {
             rally.beneficiary
         } else if self.m26_action_ended {
@@ -6244,5 +6296,74 @@ mod opinion_contribution_tests {
         assert_eq!(standings[Faction::Government.index()].margin, -2);
         assert_eq!(standings[Faction::M26.index()].score, 7);
         assert_eq!(standings[Faction::M26.index()].margin, -8);
+    }
+}
+
+#[cfg(test)]
+mod operation_only_handoff_tests {
+    use super::{CARD_17_ORDER, Eligibility, Faction, SequenceBox};
+
+    #[test]
+    fn operation_only_handoff_derives_recipient_from_eligibility_and_options_from_box() {
+        let base = |first, second, recorded: Option<SequenceBox>| {
+            let mut eligibility = Eligibility {
+                order: CARD_17_ORDER,
+                eligible: [true; 4],
+                first,
+                second,
+                m26_box: None,
+                government_box: None,
+                syndicate_box: None,
+                directorio_box: None,
+                m26_next_card: None,
+                next_card: None,
+                event_restriction: None,
+                event_started: false,
+            };
+            match first {
+                Faction::Government => eligibility.government_box = recorded,
+                Faction::M26 => eligibility.m26_box = recorded,
+                Faction::Directorio => eligibility.directorio_box = recorded,
+                Faction::Syndicate => eligibility.syndicate_box = recorded,
+            }
+            eligibility
+        };
+
+        // Works for every distinct 1st/2nd Eligible faction pair without hardcoding Syndicate.
+        for first in Faction::ALL {
+            for second in Faction::ALL {
+                if second == first {
+                    continue;
+                }
+                let handoff = base(first, Some(second), Some(SequenceBox::OperationOnly))
+                    .operation_only_handoff()
+                    .expect("Operation Only with a 2nd Eligible produces a handoff");
+                assert_eq!(handoff.faction, second);
+                assert_eq!(handoff.role, "2nd Eligible");
+                assert_eq!(handoff.options, ["Pass", "Limited Operation"]);
+            }
+        }
+
+        // Absent 2nd Eligible yields no handoff even when Operation Only is recorded.
+        assert_eq!(
+            base(Faction::Government, None, Some(SequenceBox::OperationOnly))
+                .operation_only_handoff(),
+            None
+        );
+
+        // Non-Operation Only boxes never produce an Operation Only handoff.
+        for other in [
+            None,
+            Some(SequenceBox::Pass),
+            Some(SequenceBox::OperationWithSpecialActivity),
+            Some(SequenceBox::LimitedOperation),
+            Some(SequenceBox::Event),
+        ] {
+            assert_eq!(
+                base(Faction::M26, Some(Faction::Directorio), other).operation_only_handoff(),
+                None,
+                "box {other:?}"
+            );
+        }
     }
 }

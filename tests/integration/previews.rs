@@ -689,3 +689,64 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
         wrong.join("\n")
     );
 }
+
+#[test]
+fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
+    // Without Kidnap: Operation Only, Directorio is 2nd Eligible with Pass wording preserved
+    // and no supported Event choices.
+    let mut without = funded();
+    choose(&mut without, "terror:oriente");
+    let preview_without = preview(&without, "end-terror");
+    assert_eq!(preview_without.records, Some(SequenceBox::OperationOnly));
+    let next_without = preview_without.next.as_ref().unwrap();
+    assert_eq!(
+        (next_without.faction, next_without.role.as_str()),
+        (Faction::Directorio, "2nd Eligible")
+    );
+    assert_eq!(
+        next_without.options,
+        ["Pass (+1 if executed later)", "Limited Operation"]
+    );
+    choose(&mut without, "end-terror");
+    let committed_without = without.observe();
+    assert_eq!(committed_without.owner, Faction::Directorio);
+    assert_eq!(
+        committed_without.eligibility.m26_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert_eq!(committed_without.next.as_ref(), Some(next_without));
+    assert!(committed_without.choices.is_empty());
+
+    // With Kidnap: Operation with Special Activity opens card 17's Event to Directorio.
+    let mut with_kidnap = crate::terror_chosen(Game::opening_with_seed(5));
+    for action in ["kidnap", "kidnap:roll", "terror:santiago"] {
+        choose(&mut with_kidnap, action);
+    }
+    let preview_with = preview(&with_kidnap, "end-terror");
+    assert_eq!(
+        preview_with.records,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    let next_with = preview_with.next.as_ref().unwrap();
+    assert_eq!(
+        (next_with.faction, next_with.role.as_str()),
+        (Faction::Directorio, "2nd Eligible")
+    );
+    assert_eq!(
+        next_with.options,
+        ["Pass (+1 if executed later)", "Limited Operation", "Event"]
+    );
+    choose(&mut with_kidnap, "end-terror");
+    let committed_with = with_kidnap.observe();
+    assert_eq!(committed_with.owner, Faction::Directorio);
+    assert_eq!(
+        committed_with.eligibility.m26_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    assert_eq!(committed_with.next.as_ref(), Some(next_with));
+    for action in ["event:unshaded", "event:shaded"] {
+        assert!(committed_with.choices.iter().any(|choice| {
+            choice.action() == action && choice.supported && choice.owner == Faction::Directorio
+        }));
+    }
+}

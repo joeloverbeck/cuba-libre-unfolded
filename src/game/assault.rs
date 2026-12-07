@@ -679,14 +679,6 @@ impl Game {
         ]
     }
 
-    pub(super) fn assault_next(&self) -> Option<Next> {
-        self.assault_finished().then(|| Next {
-            faction: Faction::Syndicate,
-            role: "2nd Eligible".into(),
-            options: vec!["Pass".into(), "Limited Operation".into()],
-        })
-    }
-
     pub(crate) fn assault_payment_space(action: &str) -> Option<&str> {
         payment_action(action)
     }
