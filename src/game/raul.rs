@@ -1,6 +1,6 @@
 use super::{
     ActionChoice, Choice, EventStatement, EventText, Faction, Game, M26FirstAction, M26FirstRow,
-    RESOURCE_CAP,
+    RESOURCE_CAP, resources,
 };
 
 impl Game {
@@ -25,12 +25,15 @@ impl Game {
             };
         }
 
-        let resources = self.resources[Faction::M26.index()];
-        let after = resources.saturating_add(1).min(RESOURCE_CAP);
-        let label = if resources == after {
-            format!("Pass · Resource cap ({resources} → {after})")
+        let balance = self.resources[Faction::M26.index()];
+        let after_pass = Self::pass_balance(Faction::M26, balance);
+        let label = if balance == after_pass {
+            format!("Pass · Resource cap ({balance} → {after_pass})")
         } else {
-            format!("Pass · +1 Resource ({resources} → {after})")
+            format!(
+                "Pass · +{} ({balance} → {after_pass})",
+                resources(after_pass - balance)
+            )
         };
         let mut choices = vec![self.offer(
             "pass",
@@ -79,7 +82,7 @@ impl Game {
     fn raul_directorio_choices(&self) -> Vec<Choice> {
         const INSPECT: &str = "This build offers inspection only.";
         let balance = self.resources[Faction::Directorio.index()];
-        let after_pass = Self::directorio_pass_balance(balance);
+        let after_pass = Self::pass_balance(Faction::Directorio, balance);
         let mut choices = vec![
             self.offer(
                 "directorio:pass",

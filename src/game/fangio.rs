@@ -399,7 +399,7 @@ impl Game {
     pub(super) fn fangio_directorio_choices(&self) -> Vec<Choice> {
         const INSPECT: &str = "This build offers inspection only.";
         let balance = self.resources[Faction::Directorio.index()];
-        let after_pass = Self::directorio_pass_balance(balance);
+        let after_pass = Self::pass_balance(Faction::Directorio, balance);
         let inspect = |id: &str, label: &str, rule: &str| {
             self.offer(id, label, false, format!("{rule} {INSPECT}"))
         };

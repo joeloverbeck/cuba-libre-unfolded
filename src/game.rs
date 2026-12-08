@@ -2263,34 +2263,26 @@ impl Game {
     }
     /// Balance changes from Passes recorded on the current card, in play order.
     fn recorded_resources(&self) -> Vec<ResourceChange> {
-        let change = |faction, from, to| ResourceChange { faction, from, to };
+        let change = |faction, from| ResourceChange {
+            faction,
+            from,
+            to: Self::pass_balance(faction, from),
+        };
         if self.current_card == 22 {
             return match self.syndicate_completion {
-                Some(SyndicateCompletion::Pass { from }) => vec![change(
-                    Faction::Syndicate,
-                    from,
-                    Self::syndicate_pass_balance(from),
-                )],
+                Some(SyndicateCompletion::Pass { from }) => vec![change(Faction::Syndicate, from)],
                 _ => vec![],
             };
         }
         if self.current_card == 21 {
             return match self.directorio_pass_from {
-                Some(from) => vec![change(
-                    Faction::Directorio,
-                    from,
-                    Self::directorio_pass_balance(from),
-                )],
+                Some(from) => vec![change(Faction::Directorio, from)],
                 None => vec![],
             };
         }
         if self.current_card == 20 {
             return match self.syndicate_completion {
-                Some(SyndicateCompletion::Pass { from }) => vec![change(
-                    Faction::Syndicate,
-                    from,
-                    Self::syndicate_pass_balance(from),
-                )],
+                Some(SyndicateCompletion::Pass { from }) => vec![change(Faction::Syndicate, from)],
                 _ => vec![],
             };
         }
@@ -2300,27 +2292,19 @@ impl Game {
         if self.current_card == 18 {
             let mut changes = vec![];
             if let Some(from) = self.government_pass_from {
-                changes.push(change(
-                    Faction::Government,
-                    from,
-                    Self::government_pass_balance(from),
-                ));
+                changes.push(change(Faction::Government, from));
             }
             if let Some(SyndicateCompletion::Pass { from }) = self.syndicate_completion {
-                changes.push(change(
-                    Faction::Syndicate,
-                    from,
-                    Self::syndicate_pass_balance(from),
-                ));
+                changes.push(change(Faction::Syndicate, from));
             }
             return changes;
         }
         if self.action == ActionChoice::Pass {
-            vec![change(
-                Faction::M26,
-                PREPARED_RESOURCES[Faction::M26.index()],
-                self.resources[Faction::M26.index()],
-            )]
+            vec![ResourceChange {
+                faction: Faction::M26,
+                from: PREPARED_RESOURCES[Faction::M26.index()],
+                to: self.resources[Faction::M26.index()],
+            }]
         } else {
             vec![]
         }
@@ -3255,8 +3239,14 @@ impl Game {
         })
     }
 
-    fn directorio_pass_balance(balance: u8) -> u8 {
-        balance.saturating_add(1).min(RESOURCE_CAP)
+    /// The balance after Pass income and the Resource cap (R 2.3.3, 1.8).
+    fn pass_balance(faction: Faction, balance: u8) -> u8 {
+        let income = if faction == Faction::Government {
+            GOVERNMENT_PASS_INCOME
+        } else {
+            1
+        };
+        balance.saturating_add(income).min(RESOURCE_CAP)
     }
 
     /// The Sequence of Play box Syndicate's completed action takes on card 18, 20 or 22.
@@ -3747,7 +3737,8 @@ impl Game {
     fn opening_choices(&self) -> Vec<Choice> {
         const ABSENT: &str =
             "Listed so the option set is complete; not in this task, so it cannot be chosen here.";
-        let resources = self.resources[Faction::M26.index()];
+        let balance = self.resources[Faction::M26.index()];
+        let after_pass = Self::pass_balance(Faction::M26, balance);
         let absent_row = |label: &str, rule: &str| M26FirstRow {
             label: format!("{label} · not in this task"),
             supported: false,
@@ -3757,12 +3748,9 @@ impl Game {
         let mut choices = vec![
             self.offer(
                 "pass",
-                format!(
-                    "Pass · +1 Resource ({resources} → {})",
-                    resources.saturating_add(1).min(RESOURCE_CAP)
-                ),
+                format!("Pass · +{} ({balance} → {after_pass})", resources(after_pass - balance)),
                 true,
-                "R 2.3.3: 26July gains 1 Resource and stays Eligible; Directorio becomes 1st Eligible. The task ends without executing Directorio.",
+                "26July gains 1 Resource up to the cap of 49 and stays Eligible (R 1.8, 2.3.3). Directorio becomes 1st Eligible. The task ends without executing Directorio.",
             ),
             self.offer(
                 "event:unshaded",
@@ -3824,16 +3812,14 @@ impl Game {
     fn manifesto_choices(&self) -> Vec<Choice> {
         const ABSENT: &str =
             "Listed so the option set is complete; not in this task, so it cannot be chosen here.";
-        let resources = self.resources[Faction::M26.index()];
+        let balance = self.resources[Faction::M26.index()];
+        let after_pass = Self::pass_balance(Faction::M26, balance);
         let mut choices = vec![
             self.offer(
                 "pass",
-                format!(
-                    "Pass · +1 Resource ({resources} → {})",
-                    resources.saturating_add(1).min(RESOURCE_CAP)
-                ),
+                format!("Pass · +{} ({balance} → {after_pass})", resources(after_pass - balance)),
                 false,
-                "R 2.3.3: 26July would gain 1 Resource and remain Eligible. Pass is outside this continuation.",
+                "26July would gain 1 Resource up to the cap of 49 and remain Eligible (R 1.8, 2.3.3). Pass is outside this continuation.",
             ),
             self.offer(MANIFESTO_EVENT, "Event", true, cards::MANIFESTO),
         ];
@@ -4220,13 +4206,6 @@ impl Game {
         choices
     }
 
-    /// The Government balance after Pass income (R 1.8, 2.3.3).
-    fn government_pass_balance(balance: u8) -> u8 {
-        balance
-            .saturating_add(GOVERNMENT_PASS_INCOME)
-            .min(RESOURCE_CAP)
-    }
-
     fn government_inspection(&self, id: &str, label: &str, rule: impl std::fmt::Display) -> Choice {
         self.offer(
             id,
@@ -4324,7 +4303,7 @@ impl Game {
     /// The options of the 1st Eligible Government on card 21, Fangio (R 2.3.3–4, 5.2).
     pub(super) fn fangio_choices(&self) -> Vec<Choice> {
         let balance = self.resources[Faction::Government.index()];
-        let after_pass = Self::government_pass_balance(balance);
+        let after_pass = Self::pass_balance(Faction::Government, balance);
         let mut choices = vec![
             self.government_inspection(
                 "government:pass",
@@ -4358,7 +4337,7 @@ impl Game {
     /// The options of the 1st Eligible Government on card 18 (R 2.3.3–4).
     fn government_choices(&self) -> Vec<Choice> {
         let balance = self.resources[Faction::Government.index()];
-        let after_pass = Self::government_pass_balance(balance);
+        let after_pass = Self::pass_balance(Faction::Government, balance);
         let mut choices = vec![
             self.offer(
                 "government:pass",
@@ -4381,7 +4360,7 @@ impl Game {
 
     fn syndicate_pass_choice(&self) -> Choice {
         let balance = self.resources[Faction::Syndicate.index()];
-        let after_pass = Self::syndicate_pass_balance(balance);
+        let after_pass = Self::pass_balance(Faction::Syndicate, balance);
         let then = if let Some(faction) = self.syndicate_pass_successor() {
             format!("{} becomes 2nd Eligible (R 1.8, 2.3.3).", faction.name())
         } else {
@@ -4398,10 +4377,6 @@ impl Game {
                 "Syndicate gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. {then}"
             ),
         )
-    }
-
-    fn syndicate_pass_balance(balance: u8) -> u8 {
-        balance.saturating_add(1).min(RESOURCE_CAP)
     }
 
     /// Syndicate's 1st Eligible options after Government's Pass (R 2.3.3–4).
@@ -5043,9 +5018,8 @@ impl Game {
         match action {
             // R 2.3.3. Only offered at the action choice.
             "pass" => {
-                self.resources[Faction::M26.index()] = self.resources[Faction::M26.index()]
-                    .saturating_add(1)
-                    .min(RESOURCE_CAP);
+                let balance = &mut self.resources[Faction::M26.index()];
+                *balance = Self::pass_balance(Faction::M26, *balance);
                 self.action = ActionChoice::Pass;
                 self.m26_action_ended = true;
                 // Its Resource is the first effect.
@@ -5054,17 +5028,17 @@ impl Game {
             "government:pass" => {
                 let balance = &mut self.resources[Faction::Government.index()];
                 self.government_pass_from = Some(*balance);
-                *balance = Self::government_pass_balance(*balance);
+                *balance = Self::pass_balance(Faction::Government, *balance);
             }
             "syndicate:pass" => {
                 let balance = &mut self.resources[Faction::Syndicate.index()];
                 self.syndicate_completion = Some(SyndicateCompletion::Pass { from: *balance });
-                *balance = Self::syndicate_pass_balance(*balance);
+                *balance = Self::pass_balance(Faction::Syndicate, *balance);
             }
             "directorio:pass" => {
                 let balance = &mut self.resources[Faction::Directorio.index()];
                 self.directorio_pass_from = Some(*balance);
-                *balance = Self::directorio_pass_balance(*balance);
+                *balance = Self::pass_balance(Faction::Directorio, *balance);
             }
             ADVANCE_CARD => {
                 let next = self.current_card + 1;
@@ -5567,6 +5541,35 @@ impl Game {
 mod pass_tests {
     use super::{Faction, Game, SequenceBox};
     use crate::reports::Reports;
+
+    #[test]
+    fn opening_and_manifesto_pass_offers_show_zero_gain_at_the_resource_cap() {
+        let opening = Game::opening_with_seed(2);
+        let mut manifesto = crate::terror_chosen(opening.clone());
+        for action in [
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:pass",
+            "syndicate:pass",
+            "advance-card",
+        ] {
+            manifesto.apply(action).unwrap();
+        }
+
+        // The prepared match cannot earn 49 Resources at either of these offers.
+        for (mut game, supported) in [(opening, true), (manifesto, false)] {
+            game.resources[Faction::M26.index()] = 49;
+            let view = game.observe();
+            let pass = view.choices.iter().find(|c| c.action() == "pass").unwrap();
+            assert_eq!(pass.supported, supported, "card {}", view.current_card);
+            assert_eq!(pass.label, "Pass · +0 Resources (49 → 49)");
+        }
+    }
 
     #[test]
     fn government_pass_applies_income_only_up_to_the_resource_cap() {
