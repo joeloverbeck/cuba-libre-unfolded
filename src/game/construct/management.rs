@@ -1,4 +1,4 @@
-//! Voluntary management of Syndicate pieces during Construct (R 1.4.1, 1.4.5).
+//! Voluntary management of Syndicate pieces during Construct and card 17 Events (R 1.4.1, 1.4.5).
 
 use super::*;
 
@@ -13,10 +13,6 @@ impl Game {
             true,
             "Choose a Syndicate group on the map. Close open Casinos in place or return pieces to Available Forces (R 1.4.1, 1.4.5).",
         )
-    }
-
-    pub(in crate::game) fn construct_manage_choice(&self) -> Choice {
-        self.syndicate_manage_choice()
     }
 
     /// Syndicate piece management options: closing open Casinos in place (R 1.4.5)

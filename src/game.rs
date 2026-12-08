@@ -2794,7 +2794,13 @@ impl Game {
                 preview.next = after.next();
             }
         } else if self.current_card == 17 && matches!(action, "event:shaded" | "resolve-shaded") {
-            preview.next_card = after.eligibility().next_card;
+            let e = after.eligibility();
+            if action == "resolve-shaded"
+                && let Some(executor) = after.event_executor
+            {
+                preview.records = e.recorded_box(executor);
+            }
+            preview.next_card = e.next_card;
             preview.next = after.next();
         } else if after.m26_action_ended
             && !action.starts_with("remove:")
@@ -3662,11 +3668,15 @@ impl Game {
                 event_started: false,
             };
         }
+        let first_non_pass = self.card_17_first_non_pass().map(|a| a.faction);
         let box_of = |faction: Faction| match self.card_17_action_of(faction) {
             Some(Card17ActionKind::Pass { .. }) => Some(SequenceBox::Pass),
             Some(Card17ActionKind::OperationOnly) => Some(SequenceBox::OperationOnly),
             Some(Card17ActionKind::OperationWithSpecialActivity) => {
                 Some(SequenceBox::OperationWithSpecialActivity)
+            }
+            Some(Card17ActionKind::Event(_)) if first_non_pass == Some(faction) => {
+                Some(SequenceBox::Event)
             }
             Some(Card17ActionKind::Event(_)) | None => None,
         };
@@ -4114,6 +4124,10 @@ impl Game {
                 "{} becomes {role} (R 1.8, 2.3.3).",
                 successor.name()
             ),
+            None if self.event.is_some() => {
+                "Card 17 ends and Eligibility is adjusted for Pact of Caracas (R 1.8, 2.3.3, 2.3.7)."
+                    .into()
+            }
             None => "Card 17 ends without an Event and Eligibility is adjusted for Pact of Caracas (R 1.8, 2.3.3, 2.3.7).".into(),
         };
         self.offer(
@@ -5327,8 +5341,6 @@ impl Game {
                     (Kind::Troops, _) => ("Troop", "Troops"),
                     (Kind::Police, _) => ("Police cube", "Police cubes"),
                     (Kind::Base, _) => ("Base", "Bases"),
-                    (Kind::Casino, State::Open) => ("Open Casino", "Open Casinos"),
-                    (Kind::Casino, State::Closed) => ("Closed Casino", "Closed Casinos"),
                     (_, State::Active) => ("Active Guerrilla", "Active Guerrillas"),
                     _ => ("Underground Guerrilla", "Underground Guerrillas"),
                 };
@@ -5365,7 +5377,7 @@ impl Game {
                         );
                         continue;
                     }
-                    let explanation = if self.current_card >= 18 {
+                    let explanation = if self.current_card >= 18 || self.event.is_some() {
                         format!(
                             "R 1.4.1: return {n} {pieces} in {} to Available Forces.",
                             s.name

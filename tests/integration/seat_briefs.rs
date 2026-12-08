@@ -1142,11 +1142,14 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
             ("dealings", "bind nobody"),
             ("dealings", "R 1.5.1"),
             ("dealings", "remove its own pieces"),
-            ("dealings", "While the Syndicate executes Construct"),
+            (
+                "dealings",
+                "While the Syndicate executes Construct or an Event",
+            ),
             ("dealings", "R 1.4.1"),
             (
                 "dealings",
-                "26July executes Terror, the Event's free Rally, or paid Rally on card 22",
+                "26July executes Terror, an Event, the Event's free Rally, or paid Rally on card 22",
             ),
             ("dealings", "Directorio executes the Event"),
             ("dealings", "the Government executes Assault"),

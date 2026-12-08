@@ -327,7 +327,7 @@ pub(super) fn content(view: &Observation, state: &State) -> Shown {
 }
 
 /// The limits strip: the three bounds, the binding one in bold.
-fn limits(terms: &TransferTerms, executor: Option<Faction>) -> [(&'static str, String, bool); 3] {
+fn limits(terms: &TransferTerms, view: &Observation) -> [(&'static str, String, bool); 3] {
     let (g, r) = (terms.giver.name(), terms.recipient.name());
     let binding = |bound| terms.bound == bound;
     [
@@ -370,7 +370,9 @@ fn limits(terms: &TransferTerms, executor: Option<Faction>) -> [(&'static str, S
                 )
             } else if terms.recipient == Faction::Syndicate && terms.reserved > 0 {
                 format!("{} already authorized", terms.reserved)
-            } else if executor == Some(Faction::Syndicate) {
+            } else if matches!(view.current_card, 18 | 20 | 22)
+                && view.executing == Some(Faction::Syndicate)
+            {
                 if terms.reserved > 0 {
                     format!("{} kept for Limited Construct", resources(terms.reserved))
                 } else {
@@ -1990,7 +1992,7 @@ fn amount(
         .id();
     part(commands, strip, "limits");
     let entries: Vec<(&str, String, bool)> = match terms {
-        Some(t) => limits(t, view.executing)
+        Some(t) => limits(t, view)
             .into_iter()
             .filter(|(icon, ..)| {
                 view.current_card == 17
@@ -2599,7 +2601,7 @@ mod tests {
             .find(|t| t.giver == Faction::Syndicate)
             .unwrap();
         assert_eq!(
-            limits(ask, view.executing).map(|(_, t, b)| (t, b)),
+            limits(ask, &view).map(|(_, t, b)| (t, b)),
             [
                 ("Limit 15: Syndicate's balance".into(), true),
                 ("26July holds at most 49".into(), false),
@@ -2617,12 +2619,32 @@ mod tests {
             .find(|t| t.recipient == Faction::Directorio)
             .unwrap();
         assert_eq!(
-            limits(give, view.executing).map(|(_, t, b)| (t, b)),
+            limits(give, &view).map(|(_, t, b)| (t, b)),
             [
                 ("26July's balance: 3".into(), false),
                 ("Directorio has room for 44".into(), false),
                 ("Limit 2: 1 reserved for owed Terror".into(), true),
             ]
+        );
+        let mut syn_event = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "event:shaded",
+            "transfer",
+        ] {
+            syn_event.apply(action).unwrap();
+        }
+        let syn_view = syn_event.observe();
+        let syn_give = syn_view
+            .transfer_terms
+            .iter()
+            .find(|t| t.giver == Faction::Syndicate && t.recipient == Faction::M26)
+            .unwrap();
+        assert_eq!(
+            limits(syn_give, &syn_view)[2].1,
+            "No Terror owed: nothing reserved"
         );
     }
 
