@@ -2,7 +2,7 @@
 //! (PR #499, #502): a two-part panel over the sea west of the island.
 //!
 //! - **Upper roster:** printed faction order, starting Eligibility and live role ribbons
-//!   (`1st`, `2nd`). At settlement it names the upcoming card and spells out `Eligible`
+//!   (`1st`, `2nd`). At settlement it names the preview card and spells out `Eligible`
 //!   or `Ineligible` for each faction.
 //! - **Lower chronological record:** starts with empty row space (a brief empty-state
 //!   message before the first completed action) and appends one row per completed faction
@@ -20,11 +20,11 @@
 //! `victory.sha256` and `status.sha256`; the inspected-row plate comes from
 //! `card-action-record.sha256`.
 //!
-//! The observation's Eligibility and committed action fields are the only source of
-//! state: the presentation derives nothing, and hovering or focusing changes nothing in
-//! the match.
-use super::emblems::Naming;
-use super::lettering::{Column, Face};
+//! The rules observation owns authoritative Eligibility, faction order, and committed
+//! card actions (hovering or focusing never mutates match state); this module formats
+//! row labels, Pass income notes, and next-faction rule disclosures from that
+//! observation.
+use super::lettering::{self, Face};
 use super::palette::{FRAME_RULE, INK, PAPER, QUIET};
 use super::*;
 use crate::{Card17ActionKind, CardEndEligibility, EventText, Observation, SequenceBox, resources};
@@ -172,13 +172,38 @@ impl serde::Serialize for ActionRef {
     }
 }
 
+/// Active decision role ribbon shown in the upper roster while the card is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub(super) enum Role {
+    #[serde(rename = "1st")]
+    First,
+    #[serde(rename = "2nd")]
+    Second,
+}
+
+impl Role {
+    fn slug(self) -> &'static str {
+        match self {
+            Self::First => "1st",
+            Self::Second => "2nd",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::First => key::FIRST,
+            Self::Second => key::SECOND,
+        }
+    }
+}
+
 /// One faction's row in the upper roster, as drawn.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub(super) struct Row {
     pub faction: Faction,
     pub eligible: bool,
-    /// `"1st"` or `"2nd"` Eligible while this faction holds that active decision role.
-    pub role: Option<&'static str>,
+    /// `1st` or `2nd` Eligible while this faction holds that active decision role.
+    pub role: Option<Role>,
     /// Whether this faction has already completed an action on the current card.
     pub acted: bool,
 }
@@ -204,14 +229,12 @@ pub(super) struct ActionRow {
     pub heading: String,
     /// Factual consequence and rule explanation shown on hover or focus.
     pub detail: String,
-    /// Underlying Sequence of Play box recorded by the rules authority.
-    pub sequence_box: SequenceBox,
 }
 
-/// What the Sequence of Play panel shows, read from the observation alone.
+/// What the Sequence of Play panel shows, formatted from the observation alone.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub(super) struct Track {
-    /// The factions in printed card order (or upcoming card order once adjusted).
+    /// The factions in printed card order (or preview card order once adjusted).
     pub rows: Vec<Row>,
     /// The cylinders now govern the preview card under R 2.3.7.
     pub adjusted: bool,
@@ -237,10 +260,45 @@ pub(super) struct Shown {
 pub(super) const AFTER_THE_CARD: &str =
     "Nobody becomes Ineligible during this card: Eligibility is adjusted after it (R 2.3.7).";
 
+fn pass_income(faction: Faction) -> u8 {
+    if faction == Faction::Government { 3 } else { 1 }
+}
+
+fn carry_forward(later_pass: bool) -> &'static str {
+    if later_pass {
+        " Each Pass carried those choices forward."
+    } else {
+        ""
+    }
+}
+
+fn push_action(
+    rows: &mut Vec<ActionRow>,
+    faction: Faction,
+    label: impl Into<String>,
+    sublabel: Option<&'static str>,
+    sequence_box: SequenceBox,
+    detail: impl Into<String>,
+) {
+    let index = rows.len();
+    let label = label.into();
+    let heading = format!("{} · {label}", faction.name());
+    rows.push(ActionRow {
+        index,
+        control: ActionRef(index).name(),
+        faction,
+        label,
+        sublabel: sublabel.map(str::to_owned),
+        category: sequence_box.term(),
+        rule: sequence_box.rule(),
+        heading,
+        detail: detail.into(),
+    });
+}
+
 /// Resource income sentence fragment for a Pass from `from` (R 1.8, 2.3.3).
 fn pass_gain_text(faction: Faction, from: u8) -> String {
-    let income = if faction == Faction::Government { 3 } else { 1 };
-    let to = from.saturating_add(income).min(49);
+    let to = from.saturating_add(pass_income(faction)).min(49);
     let gained = to.saturating_sub(from);
     format!("+{}, {from} → {to}", resources(gained))
 }
@@ -250,10 +308,7 @@ fn recorded_pass_gain(view: &Observation, faction: Faction) -> String {
         .iter()
         .find(|r| r.faction == faction)
         .map_or_else(
-            || {
-                let income = if faction == Faction::Government { 3 } else { 1 };
-                format!("+{}", resources(income))
-            },
+            || format!("+{}", resources(pass_income(faction))),
             |r| {
                 format!(
                     "+{}, {} → {}",
@@ -281,8 +336,7 @@ fn card_17_actions(view: &Observation) -> Vec<ActionRow> {
             .copied()
             .skip_while(|&f| f != action.faction)
             .nth(1);
-        let control = ActionRef(index).name();
-        let (label, sublabel, category, rule, detail, sequence_box) = match action.kind {
+        match action.kind {
             Card17ActionKind::Pass { from } => {
                 let gain = pass_gain_text(action.faction, from);
                 let detail = if let Some(first_act) = earlier_non_pass {
@@ -320,21 +374,17 @@ fn card_17_actions(view: &Observation) -> Vec<ActionRow> {
                         action.faction.name(),
                     )
                 };
-                (
-                    "Pass".to_owned(),
+                push_action(
+                    &mut rows,
+                    action.faction,
+                    "Pass",
                     None,
-                    SequenceBox::Pass.term(),
-                    SequenceBox::Pass.rule(),
-                    detail,
                     SequenceBox::Pass,
-                )
+                    detail,
+                );
             }
             Card17ActionKind::OperationOnly => {
-                let carry = if later_pass {
-                    " Each Pass carried those choices forward."
-                } else {
-                    ""
-                };
+                let carry = carry_forward(later_pass);
                 let zero_note = if action.faction == Faction::M26 && view.resolved.is_empty() {
                     " Ending Terror with no space resolved also records Operation Only (local policy)."
                 } else {
@@ -343,32 +393,28 @@ fn card_17_actions(view: &Observation) -> Vec<ActionRow> {
                 let detail = format!(
                     "Acting without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}{zero_note}"
                 );
-                (
-                    "Terror".to_owned(),
+                push_action(
+                    &mut rows,
+                    action.faction,
+                    "Terror",
                     None,
-                    SequenceBox::OperationOnly.term(),
-                    SequenceBox::OperationOnly.rule(),
-                    detail,
                     SequenceBox::OperationOnly,
-                )
+                    detail,
+                );
             }
             Card17ActionKind::OperationWithSpecialActivity => {
-                let carry = if later_pass {
-                    " Each Pass carried those choices forward."
-                } else {
-                    ""
-                };
+                let carry = carry_forward(later_pass);
                 let detail = format!(
                     "Using Kidnap made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation.{carry}"
                 );
-                (
-                    "Terror with Kidnap".to_owned(),
+                push_action(
+                    &mut rows,
+                    action.faction,
+                    "Terror with Kidnap",
                     None,
-                    SequenceBox::OperationWithSpecialActivity.term(),
-                    SequenceBox::OperationWithSpecialActivity.rule(),
-                    detail,
                     SequenceBox::OperationWithSpecialActivity,
-                )
+                    detail,
+                );
             }
             Card17ActionKind::Event(text) => {
                 let (side_title, side_word) = match text {
@@ -381,11 +427,7 @@ fn card_17_actions(view: &Observation) -> Vec<ActionRow> {
                     ""
                 };
                 let detail = if earlier_non_pass.is_none() && next_in_order.is_some() {
-                    let carry = if later_pass {
-                        " Each Pass carried those choices forward."
-                    } else {
-                        ""
-                    };
+                    let carry = carry_forward(later_pass);
                     format!(
                         "Executing the {side_word} Event allowed the 2nd Eligible faction to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.{carry}{shaded_note}"
                     )
@@ -394,34 +436,21 @@ fn card_17_actions(view: &Observation) -> Vec<ActionRow> {
                         "Executing the {side_word} Event completed card 17 and adjusted Eligibility for card 18 (R 2.3.7).{shaded_note}"
                     )
                 };
-                (
-                    view.cards.current.title.to_owned(),
-                    Some(side_title.to_owned()),
-                    SequenceBox::Event.term(),
-                    SequenceBox::Event.rule(),
-                    detail,
+                push_action(
+                    &mut rows,
+                    action.faction,
+                    view.cards.current.title,
+                    Some(side_title),
                     SequenceBox::Event,
-                )
+                    detail,
+                );
             }
-        };
-        let heading = format!("{} · {label}", action.faction.name());
-        rows.push(ActionRow {
-            index,
-            control,
-            faction: action.faction,
-            label,
-            sublabel,
-            category,
-            rule,
-            heading,
-            detail,
-            sequence_box,
-        });
+        }
     }
     rows
 }
 
-/// Chronological completed actions on the current card, derived solely from the
+/// Chronological completed actions on the current card, formatted from the
 /// rules observation. Empty before any faction completes an action, and empty upon
 /// advancing to a new card.
 fn card_actions(view: &Observation) -> Vec<ActionRow> {
@@ -430,35 +459,16 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
     }
     let e = &view.eligibility;
     let mut rows = Vec::new();
-    let mut push = |faction: Faction,
-                    label: String,
-                    sublabel: Option<String>,
-                    sequence_box: SequenceBox,
-                    detail: String| {
-        let index = rows.len();
-        let heading = format!("{} · {label}", faction.name());
-        rows.push(ActionRow {
-            index,
-            control: ActionRef(index).name(),
-            faction,
-            label,
-            sublabel,
-            category: sequence_box.term(),
-            rule: sequence_box.rule(),
-            heading,
-            detail,
-            sequence_box,
-        });
-    };
     match view.current_card {
         18 => {
             if let Some(gov) = e.government_box {
                 match gov {
                     SequenceBox::Pass => {
                         let gain = recorded_pass_gain(view, Faction::Government);
-                        push(
+                        push_action(
+                            &mut rows,
                             Faction::Government,
-                            "Pass".into(),
+                            "Pass",
                             None,
                             SequenceBox::Pass,
                             format!(
@@ -467,12 +477,13 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
                         );
                     }
                     SequenceBox::OperationOnly => {
-                        push(
+                        push_action(
+                            &mut rows,
                             Faction::Government,
-                            "Assault".into(),
+                            "Assault",
                             None,
                             SequenceBox::OperationOnly,
-                            "Executing Assault without a Special Activity limited Syndicate as 2nd Eligible to Pass or a Limited Operation (Event excluded).".into(),
+                            "Executing Assault without a Special Activity limited Syndicate as 2nd Eligible to Pass or a Limited Operation (Event excluded).",
                         );
                     }
                     _ => {}
@@ -487,9 +498,10 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
                         } else {
                             " as 1st Eligible"
                         };
-                        push(
+                        push_action(
+                            &mut rows,
                             Faction::Syndicate,
-                            "Pass".into(),
+                            "Pass",
                             None,
                             SequenceBox::Pass,
                             format!(
@@ -498,21 +510,23 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
                         );
                     }
                     SequenceBox::OperationOnly => {
-                        push(
+                        push_action(
+                            &mut rows,
                             Faction::Syndicate,
-                            "Construct".into(),
+                            "Construct",
                             None,
                             SequenceBox::OperationOnly,
-                            "Executing Construct completed card 18 and adjusted Eligibility for card 19 (R 2.3.7).".into(),
+                            "Executing Construct completed card 18 and adjusted Eligibility for card 19 (R 2.3.7).",
                         );
                     }
                     SequenceBox::LimitedOperation => {
-                        push(
+                        push_action(
+                            &mut rows,
                             Faction::Syndicate,
-                            "Limited Construct".into(),
+                            "Limited Construct",
                             None,
                             SequenceBox::LimitedOperation,
-                            "Executing Limited Construct as 2nd Eligible completed card 18 and adjusted Eligibility for card 19 (R 2.3.7).".into(),
+                            "Executing Limited Construct as 2nd Eligible completed card 18 and adjusted Eligibility for card 19 (R 2.3.7).",
                         );
                     }
                     _ => {}
@@ -521,41 +535,45 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
         }
         19 => {
             if e.m26_box == Some(SequenceBox::Event) {
-                push(
+                push_action(
+                    &mut rows,
                     Faction::M26,
-                    view.cards.current.title.to_owned(),
-                    Some("Event".into()),
+                    view.cards.current.title,
+                    Some("Event"),
                     SequenceBox::Event,
-                    "Executing Sierra Maestra Manifesto allowed Directorio as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.".into(),
+                    "Executing Sierra Maestra Manifesto allowed Directorio as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.",
                 );
             }
             if view.card_19_complete() {
-                push(
+                push_action(
+                    &mut rows,
                     Faction::Directorio,
-                    "Rally".into(),
+                    "Rally",
                     None,
                     SequenceBox::OperationOnly,
-                    "Executing Rally as 2nd Eligible completed card 19 and adjusted Eligibility for card 20 (R 2.3.7).".into(),
+                    "Executing Rally as 2nd Eligible completed card 19 and adjusted Eligibility for card 20 (R 2.3.7).",
                 );
             }
         }
         20 => {
             if e.m26_box == Some(SequenceBox::Event) {
-                push(
+                push_action(
+                    &mut rows,
                     Faction::M26,
-                    view.cards.current.title.to_owned(),
-                    Some("Shaded Event".into()),
+                    view.cards.current.title,
+                    Some("Shaded Event"),
                     SequenceBox::Event,
-                    "Executing the shaded Event allowed Syndicate as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.".into(),
+                    "Executing the shaded Event allowed Syndicate as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.",
                 );
             }
             if let Some(syn) = e.syndicate_box {
                 match syn {
                     SequenceBox::Pass => {
                         let gain = recorded_pass_gain(view, Faction::Syndicate);
-                        push(
+                        push_action(
+                            &mut rows,
                             Faction::Syndicate,
-                            "Pass".into(),
+                            "Pass",
                             None,
                             SequenceBox::Pass,
                             format!(
@@ -575,9 +593,10 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
                         } else {
                             "without a Special Activity"
                         };
-                        push(
+                        push_action(
+                            &mut rows,
                             Faction::Syndicate,
-                            label.into(),
+                            label,
                             None,
                             SequenceBox::OperationWithSpecialActivity,
                             format!(
@@ -596,10 +615,11 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
                 } else {
                     ("Unshaded Event", "unshaded")
                 };
-                push(
+                push_action(
+                    &mut rows,
                     Faction::Government,
-                    view.cards.current.title.to_owned(),
-                    Some(sub.into()),
+                    view.cards.current.title,
+                    Some(sub),
                     SequenceBox::Event,
                     format!(
                         "Executing the {word} Event allowed Directorio as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded."
@@ -608,9 +628,10 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
             }
             if e.directorio_box == Some(SequenceBox::Pass) {
                 let gain = recorded_pass_gain(view, Faction::Directorio);
-                push(
+                push_action(
+                    &mut rows,
                     Faction::Directorio,
-                    "Pass".into(),
+                    "Pass",
                     None,
                     SequenceBox::Pass,
                     format!(
@@ -618,12 +639,13 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
                     ),
                 );
             } else if view.card_21_complete() && view.paid_rally.is_some() {
-                push(
+                push_action(
+                    &mut rows,
                     Faction::Directorio,
-                    "Rally".into(),
+                    "Rally",
                     None,
                     SequenceBox::OperationOnly,
-                    "Executing Rally as 2nd Eligible completed card 21 and adjusted Eligibility for card 22 (R 2.3.7).".into(),
+                    "Executing Rally as 2nd Eligible completed card 21 and adjusted Eligibility for card 22 (R 2.3.7).",
                 );
             }
         }
@@ -632,9 +654,10 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
                 match m26 {
                     SequenceBox::Pass => {
                         let gain = recorded_pass_gain(view, Faction::M26);
-                        push(
+                        push_action(
+                            &mut rows,
                             Faction::M26,
-                            "Pass".into(),
+                            "Pass",
                             None,
                             SequenceBox::Pass,
                             format!(
@@ -643,14 +666,11 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
                         );
                     }
                     SequenceBox::OperationOnly => {
-                        let carry = if e.syndicate_box == Some(SequenceBox::Pass) {
-                            " Each Pass carried those choices forward."
-                        } else {
-                            ""
-                        };
-                        push(
+                        let carry = carry_forward(e.syndicate_box == Some(SequenceBox::Pass));
+                        push_action(
+                            &mut rows,
                             Faction::M26,
-                            "Rally".into(),
+                            "Rally",
                             None,
                             SequenceBox::OperationOnly,
                             format!(
@@ -674,21 +694,23 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
                                 "Syndicate Passed as 2nd Eligible ({gain}) and stayed Eligible. Directorio became 2nd Eligible with Pass or a Limited Operation."
                             )
                         };
-                        push(
+                        push_action(
+                            &mut rows,
                             Faction::Syndicate,
-                            "Pass".into(),
+                            "Pass",
                             None,
                             SequenceBox::Pass,
                             detail,
                         );
                     }
                     SequenceBox::LimitedOperation => {
-                        push(
+                        push_action(
+                            &mut rows,
                             Faction::Syndicate,
-                            "Limited Construct".into(),
+                            "Limited Construct",
                             None,
                             SequenceBox::LimitedOperation,
-                            "Executing Limited Construct as 2nd Eligible completed card 22 and adjusted Eligibility for card 23 (R 2.3.7).".into(),
+                            "Executing Limited Construct as 2nd Eligible completed card 22 and adjusted Eligibility for card 23 (R 2.3.7).",
                         );
                     }
                     _ => {}
@@ -718,9 +740,9 @@ pub(super) fn track(view: &Observation) -> Track {
             let role = if adjusted || acted {
                 None
             } else if faction == e.first {
-                Some("1st")
+                Some(Role::First)
             } else if Some(faction) == e.second {
-                Some("2nd")
+                Some(Role::Second)
             } else {
                 None
             };
@@ -784,9 +806,11 @@ pub(super) fn focusable(view: &Observation) -> Vec<(String, Action)> {
 }
 
 /// The completed action row that currently has keyboard focus, if still valid on this card.
-pub(super) fn focused(view: &Observation, ui: &Interface) -> Option<ActionRef> {
+/// Parses the focus key before calling `game.observe()`, so non-focused frames pay nothing.
+pub(super) fn focused(game: Option<&crate::Game>, ui: &Interface) -> Option<ActionRef> {
     let action_ref = ActionRef::parse(ui.choice.focus.as_deref()?)?;
-    (action_ref.0 < track(view).actions.len()).then_some(action_ref)
+    let view = game?.observe();
+    (action_ref.0 < card_actions(&view).len()).then_some(action_ref)
 }
 
 /// Names a drawn part of the Sequence of Play panel for the development seat.
@@ -840,18 +864,20 @@ fn action_layout(actions: &[ActionRow]) -> ActionLayout {
             rows: vec![],
         };
     }
-    let column = Column {
-        width: fig::ROW_LABEL_W,
-        size: fig::ROW_TEXT_SIZE,
-        naming: Naming::Names,
-    };
     let mut y = fig::ACTION_BOX_Y + fig::ACTION_TOP_PAD;
     let mut rows = Vec::with_capacity(actions.len());
     for (i, row) in actions.iter().enumerate() {
         if i > 0 {
             y += fig::ACTION_GAP;
         }
-        let lines = column.lines_in(Face::Regular, &row.label, &[false; 4]);
+        // Break at spaces without gluing multi-word card titles, so narrow-column
+        // titles like "Sierra Maestra Manifesto" wrap cleanly above their Event sublabel.
+        let lines = lettering::broken_plain(
+            Face::Regular,
+            fig::ROW_TEXT_SIZE,
+            fig::ROW_LABEL_W,
+            &row.label,
+        );
         let extra_wrap = lines.len().saturating_sub(1) as f32 * fig::ACTION_WRAP_LINE_H;
         let sub_extra = if row.sublabel.is_some() {
             fig::ACTION_SUB_EXTRA_H
@@ -871,20 +897,39 @@ fn action_layout(actions: &[ActionRow]) -> ActionLayout {
     }
 }
 
+#[derive(Clone, Copy)]
+struct LabelStyle {
+    size: f32,
+    spacing: f32,
+    ink: Color,
+    face: Face,
+}
+
+impl LabelStyle {
+    const fn plain(size: f32, ink: Color, face: Face) -> Self {
+        Self {
+            size,
+            spacing: 0.,
+            ink,
+            face,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PanelScale {
+    s: f32,
+    o: Vec2,
+}
+
 /// A label placed relative to the panel in 3840×2160 display units.
-#[allow(clippy::too_many_arguments)] // Content, layout rectangle, typography and scale.
 fn label(
     commands: &mut Commands,
     art: &Art,
     words: &str,
     at: [f32; 3],
-    size: f32,
-    spacing: f32,
-    ink: Color,
-    bold: bool,
-    italic: bool,
-    s: f32,
-    o: Vec2,
+    style: LabelStyle,
+    scale: PanelScale,
     z: i32,
 ) -> Entity {
     let entity = text(
@@ -894,54 +939,52 @@ fn label(
         to_ref(fig::PANEL[0] + at[0]),
         to_ref(fig::PANEL[1] + at[1]),
         to_ref(at[2]),
-        to_ref(size),
-        s,
-        o,
+        to_ref(style.size),
+        scale.s,
+        scale.o,
         z,
     );
     let mut e = commands.entity(entity);
-    e.insert(TextColor(ink));
-    if bold || italic {
-        let font = if bold {
-            art.bold.clone()
-        } else {
-            art.italic.clone()
+    e.insert(TextColor(style.ink));
+    if style.face != Face::Regular {
+        let font = match style.face {
+            Face::Bold => art.bold.clone(),
+            Face::Italic => art.italic.clone(),
+            Face::Regular => unreachable!(),
         };
         e.insert(TextFont {
             font: font.into(),
-            font_size: (to_ref(size) * s).into(),
+            font_size: (to_ref(style.size) * scale.s).into(),
             ..default()
         });
     }
-    if spacing > 0. {
-        e.insert(LetterSpacing::Px(to_ref(spacing) * s));
+    if style.spacing > 0. {
+        e.insert(LetterSpacing::Px(to_ref(style.spacing) * scale.s));
     }
     entity
 }
 
 /// Draws a solid paper rectangle with a hairline or frame border, using `Atlas` variables.
-#[allow(clippy::too_many_arguments)] // Geometry, styling, scale and stacking.
 fn frame_box(
     commands: &mut Commands,
     area: [f32; 4],
     border: f32,
     corner: f32,
     border_color: Color,
-    s: f32,
-    o: Vec2,
+    scale: PanelScale,
     z: i32,
 ) -> Entity {
-    let u = s / fig::UNIT_PER_REF;
+    let u = scale.s / fig::UNIT_PER_REF;
     let [x, y, w, h] = area;
     commands
         .spawn((
             UiRoot,
             Node {
                 position_type: PositionType::Absolute,
-                left: px(o.x + x * s),
-                top: px(o.y + y * s),
-                width: px(w * s),
-                height: px(h * s),
+                left: px(scale.o.x + x * scale.s),
+                top: px(scale.o.y + y * scale.s),
+                width: px(w * scale.s),
+                height: px(h * scale.s),
                 border: UiRect::all(px(border * u)),
                 border_radius: if corner > 0. {
                     BorderRadius::all(px(corner * u))
@@ -960,6 +1003,7 @@ fn frame_box(
 
 /// Draws the Sequence of Play and Card Action Record panel in the map's western margin.
 pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, s: f32, o: Vec2) {
+    let scale = PanelScale { s, o };
     let u = s / fig::UNIT_PER_REF;
     let track = track(view);
     let actions = action_layout(&track.actions);
@@ -974,8 +1018,7 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         fig::PANEL_BORDER,
         fig::PANEL_CORNER,
         QUIET,
-        s,
-        o,
+        scale,
         2,
     );
     commands.entity(plate).insert(Drawn(track.clone()));
@@ -989,8 +1032,7 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         fig::INNER_BORDER,
         0.,
         FRAME_RULE,
-        s,
-        o,
+        scale,
         2,
     );
     part(commands, roster_plate, "eligibility-roster-plate".into());
@@ -1007,8 +1049,7 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         fig::INNER_BORDER,
         0.,
         FRAME_RULE,
-        s,
-        o,
+        scale,
         2,
     );
     part(commands, record_plate, "eligibility-record-plate".into());
@@ -1022,13 +1063,13 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         art,
         &format!("CARD {} · SEQUENCE OF PLAY", view.current_card),
         fig::TITLE,
-        fig::TITLE_SIZE,
-        fig::TITLE_SPACING,
-        INK,
-        true,
-        false,
-        s,
-        o,
+        LabelStyle {
+            size: fig::TITLE_SIZE,
+            spacing: fig::TITLE_SPACING,
+            ink: INK,
+            face: Face::Bold,
+        },
+        scale,
         4,
     );
     commands
@@ -1037,6 +1078,12 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
     part(commands, title, "eligibility-title".into());
 
     // Upper roster heading.
+    let caps_style = LabelStyle {
+        size: fig::CAPS_SIZE,
+        spacing: fig::CAPS_SPACING,
+        ink: INK,
+        face: Face::Bold,
+    };
     let roster_heading = if track.adjusted {
         format!("CARD {} · STARTING ELIGIBILITY", view.preview_card)
     } else {
@@ -1047,13 +1094,8 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         art,
         &roster_heading,
         fig::ROSTER_LABEL,
-        fig::CAPS_SIZE,
-        fig::CAPS_SPACING,
-        INK,
-        true,
-        false,
-        s,
-        o,
+        caps_style,
+        scale,
         4,
     );
     part(
@@ -1072,13 +1114,8 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
             art,
             &(index + 1).to_string(),
             [fig::NUMBER_X, center + fig::NUMBER_DY, fig::NUMBER_W],
-            fig::NUMBER_SIZE,
-            0.,
-            INK,
-            false,
-            false,
-            s,
-            o,
+            LabelStyle::plain(fig::NUMBER_SIZE, INK, Face::Regular),
+            scale,
             4,
         );
         part(
@@ -1113,13 +1150,16 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
                     fig::NAME_W
                 },
             ],
-            fig::NAME_SIZE,
-            0.,
-            INK,
-            row.role.is_some(),
-            false,
-            s,
-            o,
+            LabelStyle::plain(
+                fig::NAME_SIZE,
+                INK,
+                if row.role.is_some() {
+                    Face::Bold
+                } else {
+                    Face::Regular
+                },
+            ),
+            scale,
             4,
         );
         part(commands, name, format!("eligibility-row:{key_name}:name"));
@@ -1134,13 +1174,16 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
                 art,
                 status_text,
                 [fig::STATUS_X, center + fig::STATUS_DY, fig::STATUS_W],
-                fig::STATUS_SIZE,
-                0.,
-                if row.eligible { QUIET } else { INK },
-                !row.eligible,
-                false,
-                s,
-                o,
+                LabelStyle::plain(
+                    fig::STATUS_SIZE,
+                    if row.eligible { QUIET } else { INK },
+                    if row.eligible {
+                        Face::Regular
+                    } else {
+                        Face::Bold
+                    },
+                ),
+                scale,
                 4,
             );
             commands
@@ -1155,11 +1198,7 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
             let ribbon = picture(
                 commands,
                 art,
-                if role == "1st" {
-                    key::FIRST
-                } else {
-                    key::SECOND
-                },
+                role.key(),
                 rect(
                     fig::RIBBON_X,
                     center + fig::RIBBON_DY,
@@ -1173,7 +1212,7 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
             part(
                 commands,
                 ribbon,
-                format!("eligibility-row:{key_name}:{role}"),
+                format!("eligibility-row:{key_name}:{}", role.slug()),
             );
         }
         let mark = picture(
@@ -1214,13 +1253,8 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         art,
         &format!("CARD {} · ACTION RECORD", view.current_card),
         fig::RECORD_LABEL,
-        fig::CAPS_SIZE,
-        fig::CAPS_SPACING,
-        INK,
-        true,
-        false,
-        s,
-        o,
+        caps_style,
+        scale,
         4,
     );
     part(commands, recorded, "eligibility-label:recorded".into());
@@ -1236,13 +1270,8 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
                 fig::ACTION_BOX_Y + fig::EMPTY_DY,
                 fig::EMPTY_W,
             ],
-            fig::EMPTY_SIZE,
-            0.,
-            QUIET,
-            false,
-            true,
-            s,
-            o,
+            LabelStyle::plain(fig::EMPTY_SIZE, QUIET, Face::Italic),
+            scale,
             4,
         );
         part(commands, empty, "eligibility-record-empty".into());
@@ -1275,13 +1304,8 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
                 row_top + fig::ROW_TEXT_DY,
                 fig::ROW_FACTION_W,
             ],
-            fig::ROW_TEXT_SIZE,
-            0.,
-            INK,
-            true,
-            false,
-            s,
-            o,
+            LabelStyle::plain(fig::ROW_TEXT_SIZE, INK, Face::Bold),
+            scale,
             4,
         );
         part(
@@ -1299,18 +1323,14 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
                 row_top + fig::ROW_TEXT_DY,
                 fig::ROW_LABEL_W,
             ],
-            fig::ROW_TEXT_SIZE,
-            0.,
-            INK,
-            false,
-            false,
-            s,
-            o,
+            LabelStyle::plain(fig::ROW_TEXT_SIZE, INK, Face::Regular),
+            scale,
             4,
         );
-        commands
-            .entity(action_label)
-            .insert(LineHeight::Px(fig::ACTION_WRAP_LINE_H * u));
+        commands.entity(action_label).insert((
+            LineHeight::Px(fig::ACTION_WRAP_LINE_H * u),
+            TextLayout::no_wrap(),
+        ));
         part(
             commands,
             action_label,
@@ -1325,13 +1345,8 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
                 art,
                 sub,
                 [fig::ROW_LABEL_X, sub_y, fig::ROW_SUB_W],
-                fig::ROW_SUB_SIZE,
-                0.,
-                QUIET,
-                false,
-                false,
-                s,
-                o,
+                LabelStyle::plain(fig::ROW_SUB_SIZE, QUIET, Face::Regular),
+                scale,
                 4,
             );
             part(
@@ -1384,12 +1399,12 @@ pub(super) fn draw(
     let Some(game) = play.session.as_ref().map(Session::game) else {
         return;
     };
-    let view = game.observe();
     let tag_row = ui.hover.visible().and_then(|t| match t {
         Target::Sequence(action_ref) => Some(action_ref.0),
         _ => None,
     });
-    let highlighted_row = tag_row.or_else(|| focused(&view, &ui).map(|r| r.0));
+    let highlighted_row =
+        tag_row.or_else(|| ActionRef::parse(ui.choice.focus.as_deref()?).map(|r| r.0));
     let draw_key = (
         game.revision,
         highlighted_row,
@@ -1406,6 +1421,7 @@ pub(super) fn draw(
     let Some(active_index) = highlighted_row else {
         return;
     };
+    let view = game.observe();
     let track = track(&view);
     let layout = action_layout(&track.actions);
     let Some(&(row_top, row_h, _)) = layout.rows.get(active_index) else {
@@ -1510,7 +1526,7 @@ pub(super) fn draw(
                       size: f32,
                       line: Option<f32>,
                       ink: Color,
-                      bold: bool,
+                      face: Face,
                       margin_top: f32,
                       name: &str| {
         let mut entity = commands.spawn((
@@ -1519,10 +1535,10 @@ pub(super) fn draw(
             Text::new(words),
             emblems::Plain(words.to_owned()),
             TextFont {
-                font: if bold {
-                    art.bold.clone().into()
-                } else {
-                    art.font.clone().into()
+                font: match face {
+                    Face::Bold => art.bold.clone().into(),
+                    Face::Italic => art.italic.clone().into(),
+                    Face::Regular => art.font.clone().into(),
                 },
                 font_size: k(size).into(),
                 ..default()
@@ -1553,7 +1569,7 @@ pub(super) fn draw(
         fig::TAG_TITLE_SIZE,
         Some(fig::TAG_TITLE_LINE),
         INK,
-        true,
+        Face::Bold,
         0.,
         "eligibility-tag-title",
     );
@@ -1579,7 +1595,7 @@ pub(super) fn draw(
         fig::TAG_CAT_SIZE,
         Some(fig::TAG_CAT_LINE),
         INK,
-        true,
+        Face::Bold,
         0.,
         "eligibility-tag-category",
     );
@@ -1590,7 +1606,7 @@ pub(super) fn draw(
         fig::TAG_RULE_SIZE,
         None,
         QUIET,
-        false,
+        Face::Regular,
         fig::TAG_RULE_TOP,
         "eligibility-tag-rule-ref",
     );
@@ -1606,7 +1622,7 @@ pub(super) fn draw(
         fig::TAG_BODY_SIZE,
         Some(fig::TAG_BODY_LINE),
         QUIET,
-        false,
+        Face::Regular,
         fig::TAG_BODY_TOP,
         "eligibility-tag-body",
     );
@@ -1686,7 +1702,7 @@ mod tests {
             assert_eq!(names, ["26July", "Directorio", "Government", "Syndicate"]);
             assert!(track.rows.iter().all(|r| r.eligible && !r.acted));
             let roles: Vec<_> = track.rows.iter().map(|r| r.role).collect();
-            assert_eq!(roles, [Some("1st"), Some("2nd"), None, None]);
+            assert_eq!(roles, [Some(Role::First), Some(Role::Second), None, None]);
             assert!(track.actions.is_empty());
             assert!(track.ineligible.is_empty());
             assert!(!track.adjusted);
@@ -1712,7 +1728,7 @@ mod tests {
                 .contains("Directorio became 1st Eligible")
         );
         let roles: Vec<_> = after_one.rows.iter().map(|r| r.role).collect();
-        assert_eq!(roles, [None, Some("1st"), Some("2nd"), None]);
+        assert_eq!(roles, [None, Some(Role::First), Some(Role::Second), None]);
 
         submit(&mut game, "directorio:pass");
         submit(&mut game, "government:pass");
@@ -1758,7 +1774,7 @@ mod tests {
         assert!(only_track.actions[0].detail.contains("Event excluded"));
         assert_eq!(
             only_track.rows.iter().map(|r| r.role).collect::<Vec<_>>(),
-            [None, Some("2nd"), None, None]
+            [None, Some(Role::Second), None, None]
         );
 
         let mut kidnap = Game::opening();
@@ -1789,7 +1805,7 @@ mod tests {
         );
         assert_eq!(
             pass_track.rows.iter().map(|r| r.role).collect::<Vec<_>>(),
-            [None, None, None, Some("2nd")]
+            [None, None, None, Some(Role::Second)]
         );
         assert_eq!(
             pass_track.actions[0].detail,
@@ -1827,7 +1843,7 @@ mod tests {
         assert!(pact.actions.is_empty());
         assert_eq!(
             pact.rows.iter().map(|r| r.role).collect::<Vec<_>>(),
-            [None, None, Some("1st"), Some("2nd")]
+            [None, None, Some(Role::First), Some(Role::Second)]
         );
     }
 
@@ -1946,20 +1962,88 @@ mod tests {
 
         // Panel 3 of mixed-actions.png: 3 single-line rows + 1 two-line Event row = 195 / 573.
         let mut four_actions = track(&three_game.observe()).actions;
-        four_actions.push(ActionRow {
-            index: 3,
-            control: ActionRef(3).name(),
-            faction: Faction::Syndicate,
-            label: "Alberto Bayo".into(),
-            sublabel: Some("Shaded Event".into()),
-            category: "Event",
-            rule: "R 2.3.4",
-            heading: "Syndicate · Alberto Bayo".into(),
-            detail: String::new(),
-            sequence_box: SequenceBox::Event,
-        });
+        push_action(
+            &mut four_actions,
+            Faction::Syndicate,
+            "Alberto Bayo",
+            Some("Shaded Event"),
+            SequenceBox::Event,
+            "",
+        );
         let four = action_layout(&four_actions);
         assert_eq!((four.box_height, four.panel_height), (195., 573.));
+    }
+
+    /// Long multi-word Event titles (such as card 19 "Sierra Maestra Manifesto") break at
+    /// spaces instead of gluing into one unbreakable unit, shifting the Event sublabel
+    /// cleanly below line 2 with zero vertical overlap, while single-line labels keep their
+    /// exact refined C heights.
+    #[test]
+    fn long_event_title_wraps_above_sublabel_without_overlap() {
+        let mut actions = Vec::new();
+        push_action(
+            &mut actions,
+            Faction::M26,
+            "Sierra Maestra Manifesto",
+            Some("Event"),
+            SequenceBox::Event,
+            "",
+        );
+        push_action(
+            &mut actions,
+            Faction::Directorio,
+            "Rally",
+            None,
+            SequenceBox::OperationOnly,
+            "",
+        );
+        let layout = action_layout(&actions);
+        let (row_top, row_h, ref lines) = layout.rows[0];
+        assert_eq!(lines, &["Sierra Maestra", "Manifesto"]);
+        assert_eq!(
+            row_h,
+            fig::ACTION_SINGLE_H + fig::ACTION_WRAP_LINE_H + fig::ACTION_SUB_EXTRA_H
+        );
+        let label_bottom =
+            row_top + fig::ROW_TEXT_DY + lines.len() as f32 * fig::ACTION_WRAP_LINE_H;
+        let sub_y = row_top
+            + fig::ROW_SUB_DY
+            + lines.len().saturating_sub(1) as f32 * fig::ACTION_WRAP_LINE_H;
+        assert!(
+            label_bottom <= sub_y,
+            "label bottom {label_bottom} overlaps sublabel top {sub_y}"
+        );
+        assert!(
+            sub_y + fig::ROW_SUB_SIZE <= row_top + row_h,
+            "sublabel overflows row bottom {}",
+            row_top + row_h
+        );
+        // Row 1 starts cleanly below row 0 plus gap.
+        let (second_top, second_h, ref second_lines) = layout.rows[1];
+        assert_eq!(second_lines, &["Rally"]);
+        assert_eq!(second_top, row_top + row_h + fig::ACTION_GAP);
+        assert_eq!(second_h, fig::ACTION_SINGLE_H);
+
+        // All single-line action labels remain on 1 line with zero extra wrap height.
+        for short in [
+            "Pass",
+            "Terror",
+            "Terror with Kidnap",
+            "Alberto Bayo",
+            "Assault",
+            "Construct",
+            "Limited Construct",
+            "Rally",
+            "The Twelve",
+            "Construct with Profit",
+            "Fangio",
+        ] {
+            let mut one = Vec::new();
+            push_action(&mut one, Faction::M26, short, None, SequenceBox::Pass, "");
+            let measured = action_layout(&one);
+            assert_eq!(measured.rows[0].2, &[short], "{short} wrapped unexpectedly");
+            assert_eq!(measured.rows[0].1, fig::ACTION_SINGLE_H);
+        }
     }
 
     /// Detail tags state facts and never recommend a move.

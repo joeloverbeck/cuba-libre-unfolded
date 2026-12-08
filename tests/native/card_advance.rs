@@ -6142,6 +6142,27 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
             recorded,
             ["M26 · Sierra Maestra Manifesto", "Directorio · Rally"]
         );
+        // Card 19's multi-word title wraps cleanly above its "Event" sublabel with zero
+        // vertical overlap and stays inside its action row hitbox.
+        let elig_part = |name: &str| {
+            finished["table"]["eligibility"]["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["part"] == name)
+                .unwrap_or_else(|| panic!("missing {name} in {}", finished["table"]["eligibility"]))
+        };
+        let label_bounds = rect_of(&elig_part("eligibility-action:0:label")["bounds"]);
+        let sub_bounds = rect_of(&elig_part("eligibility-action:0:sublabel")["bounds"]);
+        let row_bounds = rect_of(&elig_part("eligibility:action:0")["bounds"]);
+        assert!(
+            label_bounds[3] <= sub_bounds[1],
+            "action label {label_bounds:?} overlaps Event sublabel {sub_bounds:?}"
+        );
+        assert!(
+            sub_bounds[3] <= row_bounds[3],
+            "Event sublabel {sub_bounds:?} overflows action row {row_bounds:?}"
+        );
         assert_eq!(outcome["manifesto"], opening["manifesto"]);
         assert_eq!(outcome["resources"], paid["resources"]);
         assert_eq!(outcome["current_card"], 19);
