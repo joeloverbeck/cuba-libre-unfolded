@@ -1,0 +1,540 @@
+{
+  "error": false,
+  "meta": {
+    "variableCollections": {
+      "VariableCollectionId:1": {
+        "defaultModeId": "VariableCollectionId:1/mode1",
+        "hiddenFromPublishing": false,
+        "id": "VariableCollectionId:1",
+        "key": "VariableCollectionId:1",
+        "modes": [
+          {
+            "modeId": "VariableCollectionId:1/mode1",
+            "name": "Mode 1"
+          }
+        ],
+        "name": "Atlas",
+        "remote": false,
+        "variableIds": [
+          "VariableID:1",
+          "VariableID:2",
+          "VariableID:3",
+          "VariableID:4",
+          "VariableID:5",
+          "VariableID:6"
+        ]
+      }
+    },
+    "variables": {
+      "VariableID:1": {
+        "codeSyntax": {},
+        "description": "",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:1",
+        "key": "VariableID:1",
+        "name": "ink",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.21960784494876862,
+            "g": 0.19607843458652496,
+            "r": 0.125490203499794
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:2": {
+        "codeSyntax": {},
+        "description": "",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:2",
+        "key": "VariableID:2",
+        "name": "ink-secondary",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.4274509847164154,
+            "g": 0.4156862795352936,
+            "r": 0.32549020648002625
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:3": {
+        "codeSyntax": {},
+        "description": "",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:3",
+        "key": "VariableID:3",
+        "name": "paper",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.9098039269447327,
+            "g": 0.95686274766922,
+            "r": 0.9725490212440491
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:4": {
+        "codeSyntax": {},
+        "description": "",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:4",
+        "key": "VariableID:4",
+        "name": "desk",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.8627451062202454,
+            "g": 0.9137254953384399,
+            "r": 0.9333333373069763
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:5": {
+        "codeSyntax": {},
+        "description": "",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:5",
+        "key": "VariableID:5",
+        "name": "map",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.8901960849761963,
+            "g": 0.9058823585510254,
+            "r": 0.8470588326454163
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:6": {
+        "codeSyntax": {},
+        "description": "",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:6",
+        "key": "VariableID:6",
+        "name": "frame-rule",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.5764706134796143,
+            "g": 0.5921568870544434,
+            "r": 0.5372549295425415
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      }
+    }
+  },
+  "status": 200,
+  "textStyles": [
+    {
+      "description": "",
+      "id": "S:1",
+      "name": "Sequence/Lato/19/700/2/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 19.0,
+        "font_style": "Bold",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 2.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:2",
+      "name": "Sequence/Noto Serif Display/58/400/0/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Noto Serif Display",
+        "font_size": 58.0,
+        "font_style": "Regular",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:3",
+      "name": "Sequence/Lato/29/400/0/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 29.0,
+        "font_style": "Regular",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:4",
+      "name": "Sequence/Lato/33/700/0/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 33.0,
+        "font_style": "Bold",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:5",
+      "name": "Sequence/Lato/22/400/0/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 22.0,
+        "font_style": "Regular",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:6",
+      "name": "Sequence/Lato/16/700/1.5/center",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 16.0,
+        "font_style": "Bold",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 1.5
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:7",
+      "name": "Sequence/Lato/14/700/1/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 14.0,
+        "font_style": "Bold",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 1.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:8",
+      "name": "Sequence/Lato/17/400/0/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 17.0,
+        "font_style": "Regular",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:9",
+      "name": "Sequence/Lato/20/400/0/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 20.0,
+        "font_style": "Regular",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:10",
+      "name": "Sequence/Lato/20/700/0/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 20.0,
+        "font_style": "Bold",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:11",
+      "name": "Sequence/Lato/18/700/0/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 18.0,
+        "font_style": "Bold",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:12",
+      "name": "Sequence/Lato/18/400/0/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 18.0,
+        "font_style": "Regular",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:13",
+      "name": "Sequence/Lato/17/700/0/right",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 17.0,
+        "font_style": "Bold",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:14",
+      "name": "Sequence/Lato/17/400/0/right",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 17.0,
+        "font_style": "Regular",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:15",
+      "name": "Sequence/Lato/15/400/0/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 15.0,
+        "font_style": "Regular",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:16",
+      "name": "Sequence/Lato/25/700/0/left",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 25.0,
+        "font_style": "Bold",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    },
+    {
+      "description": "",
+      "id": "S:17",
+      "name": "Sequence/Lato/16/400/0/right",
+      "style": {
+        "case": "original",
+        "decoration": "none",
+        "fills": null,
+        "font_family": "Lato",
+        "font_size": 16.0,
+        "font_style": "Regular",
+        "letter_spacing": {
+          "unit": "pixels",
+          "value": 0.0
+        },
+        "line_height": {
+          "unit": "auto"
+        },
+        "link": null
+      },
+      "type": "text"
+    }
+  ]
+}

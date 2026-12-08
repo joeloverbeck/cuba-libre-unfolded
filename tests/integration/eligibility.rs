@@ -84,3 +84,17 @@ fn the_plates_are_admitted_at_three_times_their_reference_size() {
     }
     assert_eq!(assets::ELIGIBILITY_MANIFEST.lines().count(), 9);
 }
+
+/// #502: refined C's inspected-row graphic is admitted by hash at launch at 2× its
+/// authored VectorCraft artboard size (348×37 → 696×74).
+#[test]
+fn refined_c_inspected_row_is_admitted_at_twice_its_authored_size() {
+    let lines: Vec<_> = assets::CARD_ACTION_RECORD_MANIFEST.lines().collect();
+    assert_eq!(lines.len(), 1);
+    let (hash, path) = lines[0].split_once("  ").unwrap();
+    assert_eq!(path, "art/atlas/card-action-record/inspected-row.png");
+    let bytes = std::fs::read(path).unwrap();
+    assert_eq!(assets::digest(&bytes), hash);
+    assert_eq!(size(&bytes), (696, 74));
+    assert!(assets::MANIFESTS.contains(&assets::CARD_ACTION_RECORD_MANIFEST));
+}

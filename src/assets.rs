@@ -25,6 +25,9 @@ pub const HIGHLIGHT_MANIFEST: &str = include_str!("../art/atlas/highlights.sha25
 pub const CHOICE_MANIFEST: &str = include_str!("../art/atlas/choice.sha256");
 /// The selected EL-A eligibility indicator (#70): stateless presentation.
 pub const ELIGIBILITY_MANIFEST: &str = include_str!("../art/atlas/eligibility.sha256");
+/// The selected refined C card action record (#502): stateless presentation.
+pub const CARD_ACTION_RECORD_MANIFEST: &str =
+    include_str!("../art/atlas/card-action-record.sha256");
 /// The selected transfer modal (TM-B, #71): stateless presentation.
 pub const TRANSFER_MANIFEST: &str = include_str!("../art/atlas/transfer.sha256");
 /// The Kidnap die, its tray and its record (#74): presentation, like the Terror bell.
@@ -52,7 +55,7 @@ pub const PROCLAMATION_MANIFEST: &str = include_str!("../art/atlas/proclamation.
 /// The Cash wad (#345, D · Floating brick): presentation, like the Terror bell.
 pub const CASH_MANIFEST: &str = include_str!("../art/atlas/cash.sha256");
 /// Every manifest admitted at launch, in the order `inspect` reads them.
-pub const MANIFESTS: [&str; 23] = [
+pub const MANIFESTS: [&str; 24] = [
     MANIFEST,
     STATUS_MANIFEST,
     VICTORY_MANIFEST,
@@ -63,6 +66,7 @@ pub const MANIFESTS: [&str; 23] = [
     HIGHLIGHT_MANIFEST,
     CHOICE_MANIFEST,
     ELIGIBILITY_MANIFEST,
+    CARD_ACTION_RECORD_MANIFEST,
     TRANSFER_MANIFEST,
     KIDNAP_MANIFEST,
     POPOVER_MANIFEST,
