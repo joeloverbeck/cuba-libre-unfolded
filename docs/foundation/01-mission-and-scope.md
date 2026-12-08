@@ -26,6 +26,8 @@ Excluded: a general COIN engine, other COIN games, built-in decision bots or aut
 
 Acceptance of the later game requires independent rules evidence and a representative native game task with the owner, including decisions, communication, and save/resume. Subsequent expansion must obtain the constitution's second-use and return-use evidence where those claims apply. The first implementation issue must choose a source-derived difficult interaction, not declare a convenient tutorial sufficient for the full fidelity promise.
 
+Choose gameplay increments against a named playable milestone. Prefer closing a missing legal choice within that milestone over reaching a later card along a supported sequence. The owner may explicitly select another priority. A card is complete from a stated position when players can take every rules-legal choice reachable there and carry the consequences through the card’s settlement and handoff.
+
 ## Portfolio decision and next boundary
 
 The owner stated: “I'm developing all the unfolded series in parallel. This task is definitely for foundations, MCP setup, and public repository publication only. We'll start working later.” Arkham Unfolded, Netrunner Unfolded, mudsong, unfolded-tabletop and this new game therefore remain active in parallel. This bounded setup takes the current task's attention; it neither parks those siblings nor declares their primary outcomes complete. No priority over later gameplay implementation in those repositories is inferred.
