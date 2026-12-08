@@ -2303,6 +2303,20 @@ mod reader {
             }
         };
         // Where the action began: at the opening, or after the decision that ended the last.
+        let ended_by = |prev: Faction, actions: &[&str]| {
+            1 + played.decisions[..from]
+                .iter()
+                .enumerate()
+                .rposition(|(i, (_, a))| {
+                    actions.contains(&a.as_str())
+                        || (played.seen[i + 1].event_executor == Some(prev)
+                            && played.seen[i + 1]
+                                .event
+                                .as_ref()
+                                .is_some_and(|e| e.outcome().is_some()))
+                })
+                .unwrap_or(0)
+        };
         let began = match executor {
             Faction::M26 if manifesto || twelve || card == 22 => {
                 1 + all().rposition(|a| a == "advance-card").unwrap()
@@ -2311,48 +2325,15 @@ mod reader {
             Faction::Directorio if fangio_directorio => 1 + fangio_resolved.unwrap(),
             Faction::Directorio if paid_rally => manifesto_end.unwrap(),
             Faction::Directorio => {
-                1 + played.decisions[..from]
-                    .iter()
-                    .enumerate()
-                    .rposition(|(i, (_, a))| {
-                        matches!(a.as_str(), "pass" | "end-terror" | "resolve-shaded")
-                            || (played.seen[i + 1].event_executor == Some(Faction::M26)
-                                && played.seen[i + 1]
-                                    .event
-                                    .as_ref()
-                                    .is_some_and(|e| e.outcome().is_some()))
-                    })
-                    .unwrap_or(0)
+                ended_by(Faction::M26, &["pass", "end-terror", "resolve-shaded"])
             }
             Faction::Government if card == 17 => {
-                1 + played.decisions[..from]
-                    .iter()
-                    .enumerate()
-                    .rposition(|(i, (_, a))| {
-                        matches!(a.as_str(), "directorio:pass" | "resolve-shaded")
-                            || (played.seen[i + 1].event_executor == Some(Faction::Directorio)
-                                && played.seen[i + 1]
-                                    .event
-                                    .as_ref()
-                                    .is_some_and(|e| e.outcome().is_some()))
-                    })
-                    .unwrap_or(0)
+                ended_by(Faction::Directorio, &["directorio:pass", "resolve-shaded"])
             }
             Faction::Government if fangio => 1 + all().rposition(|a| a == "advance-card").unwrap(),
             Faction::Government => 1 + all().position(|a| a == "advance-card").unwrap_or(0),
             Faction::Syndicate if card == 17 => {
-                1 + played.decisions[..from]
-                    .iter()
-                    .enumerate()
-                    .rposition(|(i, (_, a))| {
-                        matches!(a.as_str(), "government:pass" | "resolve-shaded")
-                            || (played.seen[i + 1].event_executor == Some(Faction::Government)
-                                && played.seen[i + 1]
-                                    .event
-                                    .as_ref()
-                                    .is_some_and(|e| e.outcome().is_some()))
-                    })
-                    .unwrap_or(0)
+                ended_by(Faction::Government, &["government:pass", "resolve-shaded"])
             }
             Faction::Syndicate => 1 + syndicate_handoff.unwrap(),
         };

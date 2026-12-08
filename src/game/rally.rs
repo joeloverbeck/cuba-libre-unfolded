@@ -453,6 +453,32 @@ impl Game {
         self.available = available;
         Ok(())
     }
+
+    /// Why `space` is in its map state while *Alberto Bayo*'s unshaded free Rally is open.
+    /// Each string fits strictly on one line in the space tag's fixed reason row (`STATUS.md`).
+    pub(super) fn free_rally_space_reason(
+        &self,
+        rally: &Rally,
+        space: &Space,
+        here: &[&Choice],
+    ) -> String {
+        if rally.resolutions.iter().any(|r| r.space == space.id) {
+            return "Free Rally resolved (R 3.1)".into();
+        }
+        if !here.is_empty() {
+            if here
+                .iter()
+                .any(|c| c.supported && c.site.as_ref().is_some_and(|site| site.effect))
+            {
+                return "Free Rally · 0 Resources".into();
+            }
+            return "Free Rally · no piece moves".into();
+        }
+        if space.terrain == Terrain::EconomicCenter {
+            return "EC · no Bases (R 1.4.2)".into();
+        }
+        format!("No {} Base here", rally.beneficiary.name())
+    }
 }
 
 fn shifted(count: u8, delta: i16) -> Result<u8, String> {
@@ -841,10 +867,61 @@ mod tests {
             .iter()
             .find(|r| r.space == "havana")
             .unwrap();
-        assert!(
-            havana_reason.reason.contains("Free Rally"),
-            "{}",
-            havana_reason.reason
+        assert_eq!(havana_reason.reason, "Free Rally · 0 Resources");
+        let ec_reason = multi
+            .space_reasons
+            .iter()
+            .find(|r| r.space == "ec-pinar-la-habana")
+            .unwrap();
+        assert_eq!(ec_reason.reason, "EC · no Bases (R 1.4.2)");
+        let no_base_reason = multi
+            .space_reasons
+            .iter()
+            .find(|r| r.space == "matanzas")
+            .unwrap();
+        assert_eq!(no_base_reason.reason, "No 26July Base here");
+
+        // Branch 0: with 0 Available Guerrillas (all remaining 10 placed on the map in Matanzas),
+        // Sierra Maestra (0 Guerrillas there) has only `place:0` (`no-effect`) and reports
+        // `"Free Rally · no piece moves"`.
+        let mut no_moves = game.clone();
+        if let Some(group) = no_moves
+            .available
+            .iter_mut()
+            .find(|g| g.faction == Faction::M26 && g.kind == Kind::Guerrilla)
+        {
+            let moved = group.count;
+            group.count = 0;
+            let matanzas = no_moves
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == "matanzas")
+                .unwrap();
+            matanzas.pieces.push(Group {
+                faction: Faction::M26,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                count: moved,
+            });
+        }
+        let no_moves_view = no_moves.observe();
+        let no_moves_targets = space_targets(&no_moves_view).expect("map targeting active");
+        assert_eq!(
+            no_moves_targets
+                .iter()
+                .find(|t| t.space == "sierra-maestra")
+                .unwrap()
+                .state,
+            SpaceState::NoEffect
+        );
+        assert_eq!(
+            no_moves_view
+                .space_reasons
+                .iter()
+                .find(|r| r.space == "sierra-maestra")
+                .unwrap()
+                .reason,
+            "Free Rally · no piece moves"
         );
 
         // Branch 1: remove Havana's Base -> refreshes to single-space Sierra Maestra (no map choice).
@@ -867,7 +944,7 @@ mod tests {
         );
 
         // Branch 2: resolve Havana by Base exchange -> keeps Active Support (+2), Havana
-        // becomes NotInvolved ("already resolved"), Sierra Maestra stays Selectable on the map.
+        // becomes NotInvolved ("Free Rally resolved (R 3.1)"), Sierra Maestra stays Selectable on the map.
         game.apply("rally:havana:base:0").unwrap();
         let after_havana = game.observe();
         let havana_after = after_havana
@@ -892,11 +969,7 @@ mod tests {
             .iter()
             .find(|r| r.space == "havana")
             .unwrap();
-        assert!(
-            done_reason.reason.contains("already resolved"),
-            "{}",
-            done_reason.reason
-        );
+        assert_eq!(done_reason.reason, "Free Rally resolved (R 3.1)");
 
         // Resolve Sierra Maestra -> Event completes, Directorio becomes 2nd Eligible.
         game.apply("rally:sierra-maestra:place:4").unwrap();

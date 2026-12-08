@@ -496,8 +496,10 @@ pub struct Standing {
 /// 26July's decision as 1st Eligible on Alberto Bayo or Raúl (R 2.3.2–2.3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionChoice {
-    /// The action choice is open: Pass and Terror are playable; the Event, Rally,
-    /// March and Attack are listed but not in this task.
+    /// The action choice is open: on card 17, Pass, Terror, and both Event texts
+    /// (unshaded and shaded) are playable, while Rally, March, Attack, and the
+    /// accompanying Special Activities are listed for inspection; on card 22,
+    /// Pass and Rally are playable.
     Open,
     /// R 2.3.3: +1 Resource up to the cap, 26July stays Eligible, and the next
     /// Eligible faction in card order becomes 1st Eligible.
@@ -2290,24 +2292,6 @@ impl Game {
                 })
             })
             .collect()
-    }
-    fn free_rally_space_reason(&self, rally: &Rally, space: &Space, here: &[&Choice]) -> String {
-        if rally.resolutions.iter().any(|r| r.space == space.id) {
-            return "Free Rally already resolved here (R 3.1)".into();
-        }
-        if !here.is_empty() {
-            if here
-                .iter()
-                .any(|c| c.supported && c.site.as_ref().is_some_and(|site| site.effect))
-            {
-                return "Free Rally · 0 Resources (as if Neutral)".into();
-            }
-            return "Free Rally · 0 Resources (no piece moves)".into();
-        }
-        if space.terrain == Terrain::EconomicCenter {
-            return "Economic center: Bases cannot occupy ECs (R 1.4.2)".into();
-        }
-        format!("No {} Base here", rally.beneficiary.name())
     }
     /// Why `space` is in its map state while 26July executes Terror (#170), from the
     /// Terror and Kidnap choices there (`here`): what a resolved Terror paid (R 3.3.4),

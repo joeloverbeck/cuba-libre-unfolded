@@ -585,6 +585,127 @@ fn delegated_directorio_and_government_unshaded_preserve_eligibility_and_no_rest
     assert_eq!(reopen(&path2).game().observe(), gov_settled);
 }
 
+/// AC 1 & AC 3: Government as replacement 2nd Eligible executes unshaded *Alberto Bayo*
+/// (`Terror+Kidnap -> Directorio Pass -> Government unshaded`), both granting Rally to
+/// 26July (delegated placement -> settles once) and granting Rally to Directorio
+/// (no qualifying Base -> settles at once), reaching `Stands::BuildEnds` with Directorio
+/// and Syndicate Eligible and 26July and Government Ineligible.
+#[test]
+fn government_replacement_second_eligible_unshaded_settles_card_17() {
+    let dir = tempfile::tempdir().unwrap();
+
+    // Branch A: Terror+Kidnap -> DR Pass -> Gov unshaded -> grant to 26July -> place 4 -> settle.
+    let path_a = dir.path().join("gov-second-unshaded-m26.json");
+    let mut s_a = Session::create_seeded(&path_a, 5).unwrap();
+    for step in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "directorio:pass",
+    ] {
+        act(&mut s_a, step);
+    }
+    let gov_menu = s_a.game().observe();
+    assert_eq!(gov_menu.owner, Government);
+    assert!(
+        gov_menu
+            .choices
+            .iter()
+            .any(|c| c.action() == "event:unshaded" && c.supported && c.owner == Government)
+    );
+    act(&mut s_a, "event:unshaded");
+    assert_eq!(s_a.game().observe().event_executor, Some(Government));
+    act(&mut s_a, "rally:beneficiary:26july");
+    let delegated = s_a.game().observe();
+    assert_eq!(delegated.owner, M26);
+    assert_eq!(delegated.executing, Some(M26));
+    assert_eq!(delegated.event_executor, Some(Government));
+    assert_eq!(reopen(&path_a).game().observe(), delegated);
+
+    act(&mut s_a, "rally:sierra-maestra:place:4");
+    let settled_a = s_a.game().observe();
+    assert_eq!(settled_a.current_card, 17);
+    assert_eq!(settled_a.preview_card, 18);
+    assert_eq!(settled_a.eligibility.event_restriction, None);
+    assert_eq!(settled_a.eligibility.card_actions.len(), 3);
+    assert_eq!(settled_a.eligibility.card_actions[2].faction, Government);
+    assert_eq!(
+        settled_a.eligibility.card_actions[2].kind,
+        Card17ActionKind::Event(EventText::Unshaded)
+    );
+    assert_eq!(
+        settled_a.eligibility.next_card,
+        Some([
+            CardEndEligibility {
+                faction: Government,
+                eligible: false,
+                reason: EligibilityReason::ExecutedEvent,
+            },
+            CardEndEligibility {
+                faction: M26,
+                eligible: false,
+                reason: EligibilityReason::ExecutedOperation,
+            },
+            CardEndEligibility {
+                faction: Directorio,
+                eligible: true,
+                reason: EligibilityReason::Passed,
+            },
+            CardEndEligibility {
+                faction: Syndicate,
+                eligible: true,
+                reason: EligibilityReason::NoOperationOrEvent,
+            },
+        ])
+    );
+    assert!(
+        settled_a
+            .choices
+            .iter()
+            .all(|c| c.action() != "advance-card")
+    );
+    assert_eq!(
+        cuba_libre_unfolded::faction_seats::Stands::of(s_a.game()),
+        cuba_libre_unfolded::faction_seats::Stands::BuildEnds
+    );
+    assert_eq!(reopen(&path_a).game().observe(), settled_a);
+
+    // Branch B: Terror+Kidnap -> DR Pass -> Gov unshaded -> grant to Directorio (no Base) -> settles at once.
+    let path_b = dir.path().join("gov-second-unshaded-dr-nobase.json");
+    let mut s_b = Session::create_seeded(&path_b, 5).unwrap();
+    for step in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "directorio:pass",
+        "event:unshaded",
+        "rally:beneficiary:directorio",
+    ] {
+        act(&mut s_b, step);
+    }
+    let settled_b = s_b.game().observe();
+    assert_eq!(
+        settled_b.eligibility.next_card,
+        settled_a.eligibility.next_card
+    );
+    assert_eq!(available_count(&settled_b, M26, Kind::Guerrilla), 12);
+    assert!(
+        settled_b
+            .choices
+            .iter()
+            .all(|c| c.action() != "advance-card")
+    );
+    assert_eq!(
+        cuba_libre_unfolded::faction_seats::Stands::of(s_b.game()),
+        cuba_libre_unfolded::faction_seats::Stands::BuildEnds
+    );
+    assert_eq!(reopen(&path_b).game().observe(), settled_b);
+}
+
 /// AC 1, AC 3, AC 4 & AC 5: Syndicate as 1st Eligible (after 3 Passes) and replacement
 /// 2nd Eligible (after Terror+Kidnap + 2 Passes), Syndicate Casino management during
 /// `ChooseRallyBeneficiary`, giver-only transfer authorization during delegated Rally,
