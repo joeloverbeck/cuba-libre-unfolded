@@ -461,7 +461,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     assert_eq!(position["next"]["role"], "2nd Eligible");
     assert_eq!(
         position["next"]["options"],
-        json!(["Pass (+1 if executed later)", "Limited Operation", "Event"])
+        json!(["Pass", "Limited Operation", "Event"])
     );
     for key in ["spaces", "available", "resources", "resolved", "kidnap"] {
         assert_eq!(position[key], before[key], "{key}");
@@ -495,26 +495,37 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         assert_eq!(std::fs::read(&app.save).unwrap(), saved);
         app.capture(option.replace(':', "-").as_str());
     }
-    app.activate("option:directorio:pass", revision);
+    app.activate("option:directorio:limited-operation", revision);
     app.activate("choice-commit", revision);
     assert_eq!(app.table()["observation"], *position);
-    for (option, effect) in [
-        ("directorio:pass", "gain 1 Resource and stay Eligible"),
-        (
-            "directorio:limited-operation",
-            "one space without a Special Activity",
-        ),
-    ] {
-        let shown = app.point(&format!("option:{option}"));
-        assert_eq!(shown["table"]["briefing"]["option"], option);
-        let contents = tag_text(&shown["table"]["briefing"]);
-        assert!(contents.contains(effect), "{contents}");
-        assert!(
-            contents.contains("execution is outside this task"),
-            "{contents}"
-        );
-        assert_eq!(shown["observation"], *position);
-    }
+    let shown = app.point("option:directorio:pass");
+    assert_eq!(shown["table"]["briefing"]["option"], "directorio:pass");
+    let contents = tag_text(&shown["table"]["briefing"]);
+    assert!(
+        contents.contains("Directorio Resources 5 → 6")
+            && contents.contains("Directorio stays Eligible for card 18"),
+        "{contents}"
+    );
+    assert!(
+        !contents.contains("execution is outside this task"),
+        "{contents}"
+    );
+    assert_eq!(shown["observation"], *position);
+    let shown = app.point("option:directorio:limited-operation");
+    assert_eq!(
+        shown["table"]["briefing"]["option"],
+        "directorio:limited-operation"
+    );
+    let contents = tag_text(&shown["table"]["briefing"]);
+    assert!(
+        contents.contains("one space without a Special Activity"),
+        "{contents}"
+    );
+    assert!(
+        contents.contains("execution is outside this task"),
+        "{contents}"
+    );
+    assert_eq!(shown["observation"], *position);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
     app.quit();
     app.launch_size("3840x2160");
@@ -2074,7 +2085,7 @@ fn native_kidnap_owed_terror_restart_and_next_permissions() {
     let finished = app.table();
     assert_eq!(
         finished["observation"]["next"]["options"],
-        json!(["Pass (+1 if executed later)", "Limited Operation", "Event"])
+        json!(["Pass", "Limited Operation", "Event"])
     );
     assert_eq!(
         finished["observation"]["eligible"],
@@ -2507,7 +2518,7 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
     assert_eq!(finished["observation"]["owner"], "Directorio");
     assert_eq!(
         finished["observation"]["next"]["options"],
-        json!(["Pass (+1 if executed later)", "Limited Operation"])
+        json!(["Pass", "Limited Operation"])
     );
     app.capture("finished");
     let valid = std::fs::read(&app.save).unwrap();
@@ -4071,7 +4082,8 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
 
         app.quit();
 
-        // Pass, on a fresh save: its notice and Directorio's options name factions by emblem.
+        // Pass, on a fresh save: its notice, Directorio's 1st Eligible Pass briefing and
+        // the settled four-Pass ended panel name factions by emblem (#501).
         app.save = app.root.join("pass.json");
         app.launch_size(size);
         app.choose("pass");
@@ -4080,9 +4092,18 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         let notice = passed["table"]["notice"].as_str().unwrap().to_owned();
         assert!(notice.starts_with("26July passed"), "{notice}");
         assert_eq!(passed["table"]["slip"]["shown"], false);
-        // The ended panel's note of what Directorio may do (#365: "Next: …") draws
-        // Directorio as its emblem, on its baseline (`assert_inline_emblems` above).
-        let next = passed["table"]["inline_text"]
+        let dir_pass = app.activate("option:directorio:pass", 1);
+        checked += assert_inline_emblems(&dir_pass);
+        app.choose("directorio:pass");
+        app.activate("option:government:pass", 2);
+        app.choose("government:pass");
+        app.activate("option:syndicate:pass", 3);
+        app.choose("syndicate:pass");
+        let settled = app.table();
+        checked += assert_inline_emblems(&settled);
+        // The settled ended panel's Pact of Caracas boundary note draws 26July as its
+        // emblem, on its baseline (`assert_inline_emblems` above).
+        let boundary = settled["table"]["inline_text"]
             .as_array()
             .unwrap()
             .iter()
@@ -4090,15 +4111,15 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
                 t["text"]
                     .as_str()
                     .unwrap()
-                    .starts_with("Next: Directorio, 1st Eligible, may:")
+                    .starts_with("Pact of Caracas opens with 26July as 1st Eligible")
             })
             .unwrap_or_else(|| {
                 panic!(
-                    "no inline text for Next: {}",
-                    passed["table"]["inline_text"]
+                    "no inline text for Pact of Caracas boundary: {}",
+                    settled["table"]["inline_text"]
                 )
             });
-        assert_eq!(next["emblems"][0]["faction"], "Directorio", "{next}");
+        assert_eq!(boundary["emblems"][0]["faction"], "26July", "{boundary}");
         app.capture("after-pass");
         assert!(checked >= 20, "checked {checked} emblems");
         app.quit();
@@ -4196,7 +4217,7 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     assert_eq!(
         passed["observation"]["next"]["options"],
         json!([
-            "Pass (+1 if executed later)",
+            "Pass",
             "Operation (with or without a Special Activity)",
             "Event"
         ])
@@ -5291,15 +5312,53 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
             .clone();
         rect_of(&found["bounds"])
     };
+    // #503 and #504 made both opening Alberto Bayo Event texts playable, so the Event
+    // rows no longer draw the historical inspection-only pills from `atlas-action-choice`.
+    const PLAYABLE_EVENT_PILLS: [&str; 4] = [
+        "pill:event:unshaded",
+        "pill:event:shaded",
+        "pill:event:unshaded-label",
+        "pill:event:shaded-label",
+    ];
+    let has_part = |view: &Value, name: &str| {
+        view["table"]["choice_parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["part"] == name)
+    };
     // Each group's edges: left, top, right, bottom, or the horizontal centre (4).
     let compare = |view: &Value, group: &Value, edges: &[usize]| {
+        let pass_row = layout["parts"]["option:pass"].as_array().unwrap();
+        let pass_label = layout["text"]["option:pass-label"].as_array().unwrap();
+        let playable_label_dx = pass_label[0].as_f64().unwrap() - pass_row[0].as_f64().unwrap();
+        let playable_label_dy = pass_label[1].as_f64().unwrap() - pass_row[1].as_f64().unwrap();
         for (name, r) in group.as_object().unwrap() {
-            let r: Vec<f64> = r
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_f64().unwrap() * ratio)
-                .collect();
+            if PLAYABLE_EVENT_PILLS.contains(&name.as_str()) {
+                assert!(
+                    !has_part(view, name),
+                    "{name} must be absent now that opening Event texts are playable"
+                );
+                continue;
+            }
+            let r: Vec<f64> = if name == "option:event:unshaded-label" {
+                // #504 promoted opening unshaded Event from an inspection-only row to a
+                // playable row, so its label uses the playable row inset (same as Pass).
+                let row = layout["parts"]["option:event:unshaded"].as_array().unwrap();
+                let orig = r.as_array().unwrap();
+                vec![
+                    (row[0].as_f64().unwrap() + playable_label_dx) * ratio,
+                    (row[1].as_f64().unwrap() + playable_label_dy) * ratio,
+                    orig[2].as_f64().unwrap() * ratio,
+                    orig[3].as_f64().unwrap() * ratio,
+                ]
+            } else {
+                r.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap() * ratio)
+                    .collect()
+            };
             let expected = [r[0], r[1], r[0] + r[2], r[1] + r[3], r[0] + r[2] / 2.];
             let n = part(view, name);
             let native = [n[0], n[1], n[2], n[3], (n[0] + n[2]) / 2.];
@@ -5441,6 +5500,12 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     compare(&pinned, &layout["text"], &[0, 1]);
     compare(&pinned, &layout["right_text"], &[1, 2]);
     compare(&pinned, &layout["centered_text"], &[1, 4]);
+    for pill in PLAYABLE_EVENT_PILLS {
+        assert!(
+            !has_part(&pinned, pill),
+            "{pill} must be absent now that opening Event texts are playable"
+        );
+    }
     let terror = briefing(&pinned);
     // R 3.3.4 charges 26July one Resource per Terror space.
     assert_eq!(
@@ -6574,22 +6639,29 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     app.quit();
 }
 
-/// The EL-A eligibility indicator (#70) in each state the task reaches: the opening
-/// (unchanged all through Terror), after Pass, after Operation Only and after Operation
-/// with Special Activity. At 3840×2160 every drawn part is compared with the layout
-/// record from `atlas-eligibility.figcraft` within 2 px, the drawn state agrees with the
-/// rules authority's Eligibility observation, nobody is shown Ineligible, and every
-/// box's hover tag is reachable through the seat and dismisses when the pointer leaves.
-/// Crops of the panel are retained for inspection against the layout's exports.
+/// The refined C Sequence of Play and Card Action Record (#502, PR #499) at 3840×2160:
+/// - Opening and in-progress Terror (with Kidnap roll & transfer): empty action record,
+///   pending choices stay in the execution panel.
+/// - Operation Only (Terror without Kidnap): 392×430 panel, 1 row, pointer hover AND
+///   keyboard Tab inspection, plus Limited Operation vs ordinary Operation briefing.
+/// - Opening multi-Pass history (all four Pass): 1–4 chronological rows, non-null Pass
+///   briefings on post-opening card 17 decisions, settled `CARD 18 · STARTING ELIGIBILITY`
+///   spelling out `Eligible` for all four factions.
+/// - Terror with Kidnap → Directorio Pass → Government Pass: 392×514 panel matching
+///   `mixed-actions.png` and `inspecting-action-4k.png`, inspected by pointer AND Tab.
+/// - Terror with Kidnap → Directorio Event (unshaded with free Rally grant via real
+///   `cuba-player` socket, and shaded): matching observed ownership/order to the native
+///   record, reopening mid-Event and after settlement, retaining the completed record
+///   until advance, then starting Pact of Caracas with an empty record.
 #[test]
-#[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect retained eligibility captures"]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect retained refined C captures"]
 fn native_eligibility_indicator_matches_layout_in_every_state() {
     let evidence = std::env::var_os("CUBA_NATIVE_EVIDENCE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("local/verification/issue-70"));
+        .unwrap_or_else(|| PathBuf::from("local/verification/issue-502"));
     std::fs::create_dir_all(&evidence).unwrap();
     let root = tempfile::Builder::new()
-        .prefix("el-a-")
+        .prefix("refined-c-")
         .tempdir_in(evidence)
         .unwrap()
         .keep()
@@ -6598,158 +6670,35 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
     let cards: PathBuf = std::env::var_os("CUBA_TEST_CARDS")
         .expect("Set CUBA_TEST_CARDS")
         .into();
-    eprintln!("EL-A evidence: {}", root.display());
-    let layout: Value =
-        serde_json::from_str(include_str!("../art/atlas/atlas-eligibility.layout.json")).unwrap();
-    let ratio = 3840. / layout["frame"][0].as_f64().unwrap();
-    let scaled =
-        |r: &Value| -> [f64; 4] { std::array::from_fn(|i| r[i].as_f64().unwrap() * ratio) };
-    let part = |view: &Value, name: &str| -> [f64; 4] {
-        let found = view["table"]["eligibility"]["parts"]
+    eprintln!("Refined C evidence: {}", root.display());
+
+    let part_json = |view: &Value, name: &str| -> Value {
+        view["table"]["eligibility"]["parts"]
             .as_array()
             .unwrap()
             .iter()
             .find(|p| p["part"] == name)
             .unwrap_or_else(|| panic!("no native part {name}: {}", view["table"]["eligibility"]))
-            .clone();
-        rect_of(&found["bounds"])
+            .clone()
     };
-    // Each group's edges: left, top, right, bottom, or the horizontal centre (4).
-    let compare = |view: &Value, group: &Value, edges: &[usize], shift: [f64; 2]| {
-        for (name, r) in group.as_object().unwrap() {
-            let [x, y, w, h] = scaled(r);
-            let (x, y) = (x + shift[0], y + shift[1]);
-            let expected = [x, y, x + w, y + h, x + w / 2.];
-            let n = part(view, name);
-            let native = [n[0], n[1], n[2], n[3], (n[0] + n[2]) / 2.];
-            for &edge in edges {
-                assert!(
-                    (native[edge] - expected[edge]).abs() <= 2.,
-                    "{name} edge {edge}: native {n:?} differs from layout {expected:?} by more than 2 px"
-                );
+    let part = |view: &Value, name: &str| -> [f64; 4] { rect_of(&part_json(view, name)["bounds"]) };
+    let assert_rect = |actual: [f64; 4], expected: [f64; 4], label: &str| {
+        for (edge, (a, e)) in actual.iter().zip(expected).enumerate() {
+            assert!(
+                (a - e).abs() <= 2.0,
+                "{label} edge {edge}: actual {actual:?} differs from expected {expected:?} by > 2 px"
+            );
+        }
+    };
+    let tab_to = |app: &mut Native, target: &str| -> Value {
+        let rev = app.revision();
+        for _ in 0..80 {
+            let view = map_keys::tab_at(app, rev);
+            if view["table"]["choice"]["focus"] == target {
+                return view;
             }
         }
-    };
-    let compare_state = |view: &Value, state: &str| {
-        let record = &layout["states"][state];
-        assert!(record.is_object(), "no layout state {state}");
-        compare(view, &record["images"], &[0, 1, 2, 3], [0., 0.]);
-        compare(view, &record["text"], &[0, 1], [0., 0.]);
-        compare(view, &record["centered_text"], &[1, 4], [0., 0.]);
-    };
-    // The drawn track agrees with the rules authority's record, and nobody is
-    // Ineligible inside the task (R 2.3.7).
-    let agree = |view: &Value| {
-        let e = &view["observation"]["eligibility"];
-        let track = &view["table"]["eligibility"]["track"];
-        assert_eq!(e["eligible"], json!([true, true, true, true]));
-        let rows = track["rows"].as_array().unwrap();
-        assert_eq!(
-            rows.iter()
-                .map(|r| r["faction"].clone())
-                .collect::<Vec<_>>(),
-            e["order"].as_array().unwrap().clone()
-        );
-        for row in rows {
-            assert_eq!(row["eligible"], true, "{row}");
-            let role = if row["faction"] == e["first"] {
-                json!("1st")
-            } else if row["faction"] == e["second"] {
-                json!("2nd")
-            } else {
-                Value::Null
-            };
-            assert_eq!(row["role"], role, "{row}");
-            assert_eq!(
-                row["acted"],
-                json!(row["faction"] == "M26" && !e["m26_box"].is_null())
-            );
-            let name = row["faction"].as_str().unwrap();
-            let key = if name == "M26" {
-                "26july".to_owned()
-            } else {
-                name.to_lowercase()
-            };
-            assert!(
-                view["table"]["eligibility"]["parts"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|p| p["part"] == format!("eligibility-row:{key}:eligible")),
-                "{key} is not marked Eligible"
-            );
-        }
-        let occupied = match e["m26_box"].as_str() {
-            None => Value::Null,
-            Some("Pass") => json!("eligibility:pass"),
-            Some("OperationOnly") => json!("eligibility:operation-only"),
-            Some(_) => json!("eligibility:operation-special-activity"),
-        };
-        assert_eq!(track["occupied"], occupied);
-        assert_eq!(track["ineligible"], json!([]));
-    };
-    let boxes = [
-        "eligibility:pass",
-        "eligibility:operation-only",
-        "eligibility:operation-special-activity",
-    ];
-    // Hovering each box opens its tag beside the panel, at the layout's offset from
-    // that box, without changing the match; pointing away dismisses it.
-    let hover_all = |app: &mut Native, state: &str| {
-        let before = app.table();
-        let tag = &layout["tag"];
-        let anchor = scaled(
-            &layout["states"]["operation-special-activity"]["images"]["eligibility:operation-special-activity"],
-        );
-        for name in boxes {
-            let view = app.point(name);
-            let view = if view["table"]["eligibility"]["tag"].is_object() {
-                view
-            } else {
-                app.observe()
-            };
-            let shown = &view["table"]["eligibility"]["tag"];
-            assert_eq!(shown["slot"], name, "{state}: {}", view["table"]);
-            let occupied = before["table"]["eligibility"]["track"]["occupied"] == name;
-            assert_eq!(shown["occupied"], occupied);
-            assert!(
-                shown["note"]
-                    .as_str()
-                    .unwrap()
-                    .contains("Nobody becomes Ineligible during this card")
-            );
-            let target = part(&view, name);
-            let shift = [0., target[1] - anchor[1]];
-            compare(&view, &tag["stretched"], &[0, 1, 2], shift);
-            compare(&view, &tag["images"], &[0, 1, 2, 3], shift);
-            compare(&view, &tag["text"], &[0, 1], shift);
-            compare(&view, &tag["right_text"], &[1, 2], shift);
-            compare(&view, &tag["note"], &[0], shift);
-            let plate = part(&view, "eligibility-tag");
-            let note = part(&view, "eligibility-tag-note");
-            assert!(note[3] <= plate[3], "the tag's plate holds its note");
-            assert_eq!(view["observation"], before["observation"]);
-            if occupied || state == "open" {
-                app.capture(&format!(
-                    "{state}-hover-{}",
-                    name.trim_start_matches("eligibility:")
-                ));
-            }
-        }
-        // The tag dismisses like the other hover tags when the pointer leaves.
-        let away = app.point("area:propaganda");
-        assert!(away["table"]["eligibility"]["tag"].is_null());
-        assert_eq!(app.table()["table"]["eligibility"]["tag"], Value::Null);
-    };
-    let crop = |app: &Native, capture: &str, name: &str| {
-        let image = image::open(app.root.join(format!("{capture}.png")))
-            .unwrap()
-            .to_rgb8();
-        let [x, y, w, h] = scaled(&layout["crop"]);
-        image::imageops::crop_imm(&image, x as u32, y as u32, w as u32, h as u32)
-            .to_image()
-            .save(app.root.join(format!("{name}.png")))
-            .unwrap();
+        panic!("Tab never reached {target}");
     };
     let session = |name: &str| {
         let socket_dir = tempfile::tempdir().unwrap();
@@ -6767,59 +6716,323 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
             _socket: socket_dir,
         }
     };
+    let mut measured = serde_json::Map::new();
 
-    // The opening, and all through Terror until End Terror.
-    let mut app = session("opening");
+    // 1. Opening empty state, in-progress Terror (with transfer), and Operation Only.
+    let mut app = session("operation-only");
     app.launch_size("3840x2160");
     let open = app.observe();
-    assert_eq!(open["observation"]["action"], "Open");
-    agree(&open);
-    compare_state(&open, "open");
-    app.capture("open");
-    crop(&app, "open", "panel-open");
-    hover_all(&mut app, "open");
+    let open_track = &open["table"]["eligibility"]["track"];
+    assert_eq!(open_track["adjusted"], false);
+    assert_eq!(open_track["actions"], json!([]));
+    assert_eq!(
+        part_json(&open, "eligibility-title")["text"],
+        "CARD 17 · SEQUENCE OF PLAY"
+    );
+    assert_eq!(
+        part_json(&open, "eligibility-label:eligible")["text"],
+        "CARD ORDER · STARTING ELIGIBILITY"
+    );
+    assert_eq!(
+        part_json(&open, "eligibility-label:recorded")["text"],
+        "CARD 17 · ACTION RECORD"
+    );
+    assert_eq!(
+        part_json(&open, "eligibility-record-empty")["text"],
+        "No completed actions yet."
+    );
+    assert_rect(
+        part(&open, "eligibility-panel"),
+        [101.25, 300., 493.25, 730.],
+        "opening panel",
+    );
+    assert_rect(
+        part(&open, "eligibility-roster-plate"),
+        [118.25, 376., 475.25, 620.],
+        "opening roster plate",
+    );
+    assert_rect(
+        part(&open, "eligibility-record-plate"),
+        [118.25, 661., 475.25, 713.],
+        "opening record plate",
+    );
+    assert_eq!(open_track["rows"][0]["role"], "1st");
+    assert_eq!(open_track["rows"][1]["role"], "2nd");
+    app.capture("opening-empty-4k");
+
+    // During Terror + a committed Resource transfer, pending choices stay in the execution
+    // panel and the chronological action record remains empty until End Terror.
     app.choose("terror");
-    let terror = app.table();
-    agree(&terror);
-    compare_state(&terror, "open");
-    app.capture("during-terror");
+    app.choose("transfer");
+    app.choose("ask:3:1");
+    app.choose("authorize:1");
+    let mid_terror = app.table();
+    assert_eq!(
+        mid_terror["table"]["eligibility"]["track"]["actions"],
+        json!([])
+    );
+    assert_eq!(
+        part_json(&mid_terror, "eligibility-record-empty")["text"],
+        "No completed actions yet."
+    );
+
+    // Operation Only (26July ends Terror without Kidnap): 392×430 panel, 1 row, Directorio 2nd.
     app.choose("end-terror");
     let only = app.table();
-    assert_eq!(
-        only["observation"]["eligibility"]["m26_box"],
-        "OperationOnly"
+    let only_track = &only["table"]["eligibility"]["track"];
+    assert_eq!(only_track["adjusted"], false);
+    assert_eq!(only_track["actions"].as_array().unwrap().len(), 1);
+    assert_eq!(only_track["actions"][0]["faction"], "M26");
+    assert_eq!(only_track["actions"][0]["label"], "Terror");
+    assert_eq!(only_track["actions"][0]["category"], "Operation Only");
+    assert!(only_track["rows"][0]["role"].is_null());
+    assert_eq!(only_track["rows"][1]["role"], "2nd");
+    assert_rect(
+        part(&only, "eligibility-panel"),
+        [101.25, 300., 493.25, 730.],
+        "operation-only panel",
     );
-    agree(&only);
-    compare_state(&only, "operation-only");
-    app.capture("operation-only");
-    crop(&app, "operation-only", "panel-operation-only");
-    hover_all(&mut app, "operation-only");
+    app.capture("operation-only-4k");
+    measured.insert(
+        "operation_only".into(),
+        json!({
+            "panel": part(&only, "eligibility-panel"),
+            "roster_plate": part(&only, "eligibility-roster-plate"),
+            "record_plate": part(&only, "eligibility-record-plate"),
+            "header": part(&only, "eligibility-header"),
+            "title": part(&only, "eligibility-title"),
+            "row_0": part(&only, "eligibility:action:0"),
+        }),
+    );
+
+    // Pointer hover discloses Operation Only & what it allowed Directorio.
+    let hovered = app.point("eligibility:action:0");
+    let hover_tag = &hovered["table"]["eligibility"]["tag"];
+    assert_eq!(hover_tag["heading"], "26July · Terror");
+    assert_eq!(hover_tag["category"], "Operation Only");
+    assert_eq!(hover_tag["rule"], "R 2.3.4");
+    assert!(
+        hover_tag["body"]
+            .as_str()
+            .unwrap()
+            .contains("Limited Operation"),
+        "{hover_tag}"
+    );
+    assert!(
+        hovered["table"]["eligibility"]["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["part"] == "eligibility-inspected-row"),
+        "hovered row shows inspected-row plate"
+    );
+    app.capture("operation-only-hover-4k");
+    let away = app.point("area:propaganda");
+    assert!(away["table"]["eligibility"]["tag"].is_null());
+
+    // Keyboard Tab focus reaches `eligibility:action:0` and opens the exact same detail tag.
+    let focused = tab_to(&mut app, "eligibility:action:0");
+    let focus_tag = &focused["table"]["eligibility"]["tag"];
+    assert_eq!(focus_tag, hover_tag);
+    assert!(
+        focused["table"]["eligibility"]["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["part"] == "eligibility-inspected-row"),
+        "focused row shows inspected-row plate"
+    );
+    app.capture("operation-only-keyboard-4k");
+
+    // Current decision briefing on post-opening card 17 renders non-null (#501 review fix)
+    // and distinguishes ordinary vs Limited Operations.
+    let rev = app.revision();
+    let lim_pin = app.activate("option:directorio:limited-operation", rev);
+    assert!(
+        lim_pin["table"]["briefing"].is_object(),
+        "Directorio Limited Operation briefing must render: {}",
+        lim_pin["table"]["briefing"]
+    );
+    let lim_text = lim_pin["table"]["briefing"].to_string();
+    assert!(
+        lim_text.contains("Limited Operation")
+            && lim_text.contains("one space without a Special Activity"),
+        "{lim_text}"
+    );
     app.quit();
 
-    // After Pass: Directorio 1st, Government 2nd, 26July in the Pass box (R 2.3.3).
-    let mut app = session("pass");
+    // 2. Opening multi-Pass history from #501 (all four Pass) + non-null Pass briefings.
+    let mut app = session("four-passes");
     app.launch_size("3840x2160");
     app.choose("pass");
-    let pass = app.table();
-    assert_eq!(pass["observation"]["eligibility"]["first"], "Directorio");
-    agree(&pass);
-    compare_state(&pass, "pass");
-    app.capture("pass");
-    crop(&app, "pass", "panel-pass");
-    hover_all(&mut app, "pass");
-    // A restart shows the same recorded state.
-    app.quit();
-    app.launch_size("3840x2160");
-    let restarted = app.observe();
-    assert_eq!(restarted["observation"], pass["observation"]);
+    for (opt, action, expected_len) in [
+        ("option:directorio:pass", "directorio:pass", 2),
+        ("option:government:pass", "government:pass", 3),
+        ("option:syndicate:pass", "syndicate:pass", 4),
+    ] {
+        let rev = app.revision();
+        let pinned = app.activate(opt, rev);
+        assert!(
+            pinned["table"]["briefing"].is_object(),
+            "{opt} briefing must render on post-opening card 17: {}",
+            pinned["table"]["briefing"]
+        );
+        app.choose(action);
+        assert_eq!(
+            app.table()["table"]["eligibility"]["track"]["actions"]
+                .as_array()
+                .unwrap()
+                .len(),
+            expected_len
+        );
+    }
+    let all_pass = app.table();
+    let ap_track = &all_pass["table"]["eligibility"]["track"];
+    assert_eq!(ap_track["adjusted"], true);
+    assert_eq!(ap_track["ineligible"], json!([]));
     assert_eq!(
-        restarted["table"]["eligibility"]["track"],
-        pass["table"]["eligibility"]["track"]
+        part_json(&all_pass, "eligibility-label:eligible")["text"],
+        "CARD 18 · STARTING ELIGIBILITY"
     );
+    for slug in ["26july", "directorio", "government", "syndicate"] {
+        assert_eq!(
+            part_json(&all_pass, &format!("eligibility-row:{slug}:status"))["text"],
+            "Eligible"
+        );
+    }
+    app.capture("four-passes-settled-4k");
     app.quit();
 
-    // Operation with Special Activity: the layout's 16:9 frame, with its box's tag.
-    let mut app = session("special-activity");
+    // 3. Terror with Kidnap → Directorio Pass → Government Pass (matches mixed-actions.png
+    //    Panel 2 and inspecting-action-4k.png at 392×514).
+    let mut app = session("kidnap-passes");
+    app.launch_size("3840x2160");
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "directorio:pass",
+        "government:pass",
+    ] {
+        if action == "kidnap:roll" {
+            app.roll();
+        } else if matches!(action, "directorio:pass" | "government:pass") {
+            let rev = app.revision();
+            let pinned = app.activate(&format!("option:{action}"), rev);
+            assert!(
+                pinned["table"]["briefing"].is_object(),
+                "option:{action} briefing must render: {}",
+                pinned["table"]["briefing"]
+            );
+            app.choose(action);
+        } else {
+            app.choose(action);
+        }
+    }
+    let three = app.table();
+    let three_track = &three["table"]["eligibility"]["track"];
+    assert_eq!(three_track["adjusted"], false);
+    let labels: Vec<(&str, &str)> = three_track["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["faction"].as_str().unwrap(), a["label"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            ("M26", "Terror with Kidnap"),
+            ("Directorio", "Pass"),
+            ("Government", "Pass"),
+        ]
+    );
+    assert_eq!(three_track["rows"][3]["role"], "2nd");
+    assert_rect(
+        part(&three, "eligibility-panel"),
+        [101.25, 300., 493.25, 814.],
+        "3-row panel",
+    );
+    assert_rect(
+        part(&three, "eligibility-record-plate"),
+        [118.25, 661., 475.25, 797.],
+        "3-row record plate",
+    );
+    app.capture("mixed-three-rows-4k");
+
+    // Inspect row 0 by pointer hover (matches inspecting-action-4k.png).
+    let inspected_ptr = app.point("eligibility:action:0");
+    let ptr_tag = &inspected_ptr["table"]["eligibility"]["tag"];
+    assert_eq!(ptr_tag["heading"], "26July · Terror with Kidnap");
+    assert_eq!(ptr_tag["category"], "Operation + Special Activity");
+    assert_eq!(ptr_tag["rule"], "R 2.3.4");
+    assert_eq!(
+        ptr_tag["body"],
+        "Using Kidnap made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation. Each Pass carried those choices forward."
+    );
+    assert_rect(
+        part(&inspected_ptr, "eligibility-inspected-row"),
+        [122.25, 669., 469.25, 706.],
+        "inspected-row plate",
+    );
+    assert_rect(
+        part(&inspected_ptr, "eligibility-leader"),
+        [493.25, 682., 507.25, 686.],
+        "tag leader",
+    );
+    let tag_bounds = part(&inspected_ptr, "eligibility-tag");
+    assert!(
+        (tag_bounds[0] - 505.25).abs() <= 2.
+            && (tag_bounds[1] - 608.).abs() <= 2.
+            && ((tag_bounds[2] - tag_bounds[0]) - 480.).abs() <= 2.,
+        "tag bounds {tag_bounds:?}"
+    );
+    app.capture("inspecting-action-pointer-4k");
+    measured.insert(
+        "inspecting_three_rows".into(),
+        json!({
+            "panel": part(&inspected_ptr, "eligibility-panel"),
+            "roster_plate": part(&inspected_ptr, "eligibility-roster-plate"),
+            "record_plate": part(&inspected_ptr, "eligibility-record-plate"),
+            "header": part(&inspected_ptr, "eligibility-header"),
+            "title": part(&inspected_ptr, "eligibility-title"),
+            "row_0": part(&inspected_ptr, "eligibility:action:0"),
+            "row_1": part(&inspected_ptr, "eligibility:action:1"),
+            "row_2": part(&inspected_ptr, "eligibility:action:2"),
+            "inspected_row": part(&inspected_ptr, "eligibility-inspected-row"),
+            "leader": part(&inspected_ptr, "eligibility-leader"),
+            "tag": part(&inspected_ptr, "eligibility-tag"),
+            "tag_title": part(&inspected_ptr, "eligibility-tag-title"),
+            "tag_category": part(&inspected_ptr, "eligibility-tag-category"),
+            "tag_rule": part(&inspected_ptr, "eligibility-tag-rule-ref"),
+            "tag_body": part(&inspected_ptr, "eligibility-tag-body"),
+        }),
+    );
+
+    // Move pointer away and inspect all three rows by keyboard Tab focus.
+    app.point("area:propaganda");
+    let kb0 = tab_to(&mut app, "eligibility:action:0");
+    assert_eq!(kb0["table"]["eligibility"]["tag"], *ptr_tag);
+    app.capture("inspecting-action-keyboard-4k");
+    let kb1 = tab_to(&mut app, "eligibility:action:1");
+    assert_eq!(
+        kb1["table"]["eligibility"]["tag"]["heading"],
+        "Directorio · Pass"
+    );
+    assert_eq!(kb1["table"]["eligibility"]["tag"]["category"], "Pass");
+    let kb2 = tab_to(&mut app, "eligibility:action:2");
+    assert_eq!(
+        kb2["table"]["eligibility"]["tag"]["heading"],
+        "Government · Pass"
+    );
+    assert_eq!(kb2["table"]["eligibility"]["tag"]["category"], "Pass");
+    app.quit();
+
+    // 4. Terror with Kidnap → Directorio Unshaded Event (with free Rally grant) via real
+    //    `cuba-player` faction socket, reopen mid-Event and after settlement, retain
+    //    completed record until advance, then start Pact of Caracas empty.
+    let mut app = session("event-socket-reopen");
     app.launch_size("3840x2160");
     for action in [
         "terror",
@@ -6828,41 +7041,179 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
         "terror:santiago",
         "end-terror",
     ] {
-        // The roll's die is presented, then closed with Continue (#74).
         if action == "kidnap:roll" {
             app.roll();
         } else {
             app.choose(action);
         }
-        agree(&app.table());
     }
-    let special = app.table();
+    let directorio = app.seat_agent(faction_seats::DIRECTORIO, "directorio");
+    let (code, dir_obs) = app.ask(&["observe", &directorio]);
+    assert_eq!(code, 0, "{dir_obs}");
+    assert_eq!(dir_obs["view"]["decision"]["faction"], "Directorio");
     assert_eq!(
-        special["observation"]["eligibility"]["m26_box"],
-        "OperationWithSpecialActivity"
+        dir_obs["view"]["state"]["eligibility"]["card_actions"],
+        json!([{"faction": "M26", "kind": "OperationWithSpecialActivity"}])
     );
-    compare_state(&special, "operation-special-activity");
-    hover_all(&mut app, "operation-special-activity");
-    let view = app.point("eligibility:operation-special-activity");
-    assert!(view["table"]["eligibility"]["tag"].is_object());
-    app.capture("operation-special-activity");
-    crop(
-        &app,
-        "operation-special-activity",
-        "panel-operation-special-activity",
+    assert_eq!(
+        app.table()["table"]["eligibility"]["track"]["actions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
     );
+
+    // Directorio starts unshaded Event and grants free Rally to 26July via real socket.
+    app.decide(&directorio, "event:unshaded", "applied");
+    app.settle_for_agents();
+    app.decide(&directorio, "rally:beneficiary:26july", "applied");
+    let mid_event = app.settle_for_agents();
+    assert_eq!(mid_event["observation"]["owner"], "M26");
+    assert_eq!(mid_event["observation"]["event_executor"], "Directorio");
+    // Pending Rally grant stays in the execution panel; only 26July's Terror with Kidnap is recorded.
+    assert_eq!(
+        mid_event["table"]["eligibility"]["track"]["actions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Reopen on the same build during delegated Rally execution.
+    app.quit();
+    app.launch_size("3840x2160");
+    let reopened_mid = app.observe();
+    assert_eq!(reopened_mid["observation"], mid_event["observation"]);
+    assert_eq!(
+        reopened_mid["table"]["eligibility"]["track"],
+        mid_event["table"]["eligibility"]["track"]
+    );
+
+    // 26July completes the granted Rally: grant stays under Directorio's parent Event row.
+    let rev = app.revision();
+    app.activate("option:rally:sierra-maestra:place:4", rev);
+    app.choose("rally:sierra-maestra:place:4");
+    let mut settled_unshaded = app.table();
+    if !settled_unshaded["table"]["newspaper"]["open"].is_null() {
+        let rev = app.revision();
+        settled_unshaded = app.activate("edition", rev);
+    }
+    let su_track = &settled_unshaded["table"]["eligibility"]["track"];
+    assert_eq!(su_track["adjusted"], true);
+    assert_eq!(su_track["actions"].as_array().unwrap().len(), 2);
+    assert_eq!(su_track["actions"][0]["faction"], "M26");
+    assert_eq!(su_track["actions"][0]["label"], "Terror with Kidnap");
+    assert_eq!(su_track["actions"][1]["faction"], "Directorio");
+    assert_eq!(su_track["actions"][1]["label"], "Alberto Bayo");
+    assert_eq!(su_track["actions"][1]["sublabel"], "Unshaded Event");
+    assert_eq!(
+        part_json(&settled_unshaded, "eligibility-label:eligible")["text"],
+        "CARD 18 · STARTING ELIGIBILITY"
+    );
+    assert_eq!(
+        part_json(&settled_unshaded, "eligibility-row:26july:status")["text"],
+        "Ineligible"
+    );
+    assert_eq!(
+        part_json(&settled_unshaded, "eligibility-row:directorio:status")["text"],
+        "Ineligible"
+    );
+    assert_eq!(
+        part_json(&settled_unshaded, "eligibility-row:government:status")["text"],
+        "Eligible"
+    );
+    assert_eq!(
+        part_json(&settled_unshaded, "eligibility-row:syndicate:status")["text"],
+        "Eligible"
+    );
+    app.capture("settled-unshaded-4k");
+    measured.insert(
+        "settled_two_rows_with_event".into(),
+        json!({
+            "panel": part(&settled_unshaded, "eligibility-panel"),
+            "roster_plate": part(&settled_unshaded, "eligibility-roster-plate"),
+            "record_plate": part(&settled_unshaded, "eligibility-record-plate"),
+            "row_0": part(&settled_unshaded, "eligibility:action:0"),
+            "row_1": part(&settled_unshaded, "eligibility:action:1"),
+            "row_1_label": part(&settled_unshaded, "eligibility-action:1:label"),
+            "row_1_sublabel": part(&settled_unshaded, "eligibility-action:1:sublabel"),
+        }),
+    );
+
+    // Reopen after settlement: completed 2-row record and card 18 eligibility are retained.
+    app.quit();
+    app.launch_size("3840x2160");
+    let reopened_settled = app.observe();
+    assert_eq!(
+        reopened_settled["observation"],
+        settled_unshaded["observation"]
+    );
+    assert_eq!(
+        reopened_settled["table"]["eligibility"]["track"],
+        settled_unshaded["table"]["eligibility"]["track"]
+    );
+
+    // Host advances to Pact of Caracas: card 18 starts with an empty action record.
+    app.choose("advance-card");
+    let pact = app.table();
+    assert_eq!(pact["observation"]["current_card"], 18);
+    assert_eq!(pact["table"]["eligibility"]["track"]["adjusted"], false);
+    assert_eq!(pact["table"]["eligibility"]["track"]["actions"], json!([]));
+    assert_eq!(
+        part_json(&pact, "eligibility-title")["text"],
+        "CARD 18 · SEQUENCE OF PLAY"
+    );
+    assert_eq!(
+        part_json(&pact, "eligibility-label:recorded")["text"],
+        "CARD 18 · ACTION RECORD"
+    );
+    assert_eq!(
+        part_json(&pact, "eligibility-record-empty")["text"],
+        "No completed actions yet."
+    );
+    app.capture("pact-opening-empty-4k");
     app.quit();
 
-    // At 3:2, the seat's default, the camera frames Cuba wider and the track covers
-    // Pinar del Río's pieces (foundation 4 requires only the 16:9 frame; #70 records
-    // this as an open limit). The capture is retained for that record.
-    let mut app = session("three-two");
-    app.launch();
-    let view = app.observe();
-    agree(&view);
-    assert_eq!(view["table"]["viewport"], json!([1920., 1280.]));
-    app.capture("opening-1920x1280");
+    // 5. Shaded Event settlement capture (2-line Shaded Event row + Ineligible marks).
+    let mut app = session("shaded-event");
+    app.launch_size("3840x2160");
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "event:shaded",
+        "resolve-shaded",
+    ] {
+        if action == "kidnap:roll" {
+            app.roll();
+        } else if matches!(action, "event:shaded" | "resolve-shaded") {
+            let rev = app.revision();
+            app.activate(&format!("option:{action}"), rev);
+            app.choose(action);
+        } else {
+            app.choose(action);
+        }
+    }
+    let mut shaded = app.table();
+    if !shaded["table"]["newspaper"]["open"].is_null() {
+        let rev = app.revision();
+        shaded = app.activate("edition", rev);
+    }
+    assert_eq!(shaded["table"]["eligibility"]["track"]["adjusted"], true);
+    assert_eq!(
+        shaded["table"]["eligibility"]["track"]["actions"][1]["sublabel"],
+        "Shaded Event"
+    );
+    app.capture("settled-shaded-4k");
     app.quit();
+
+    std::fs::write(
+        root.join("measured-4k-bounds.json"),
+        serde_json::to_vec_pretty(&Value::Object(measured)).unwrap(),
+    )
+    .unwrap();
 }
 
 /// #58 review fix 3 and final sweep: an early Kidnap owes Santiago's Terror, then a
@@ -6994,31 +7345,42 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     app.capture("ended-special-activity");
     app.quit();
 
-    // The ended panels against their frames in the execution layout record (#365).
+    // The ended panels against their frames in the execution layout record (#365, updated
+    // for #501 where Directorio/Government/Syndicate Passes settle card 17).
     let layout: Value =
         serde_json::from_str(include_str!("../art/atlas/atlas-execution.layout.json")).unwrap();
     let ratio = 3840. / layout["frame"][0].as_f64().unwrap();
     // Each group's edges: left, top, right, bottom.
-    let compare = |view: &Value, group: &Value, edges: &[usize]| {
-        for (name, r) in group.as_object().unwrap() {
-            let r: Vec<f64> = r
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_f64().unwrap() * ratio)
-                .collect();
-            let expected = [r[0], r[1], r[0] + r[2], r[1] + r[3]];
-            let native = rect_of(&choice_part(view, name)["bounds"]);
-            for &edge in edges {
-                assert!(
-                    (native[edge] - expected[edge]).abs() <= 2.,
-                    "{name} edge {edge}: native {native:?} differs from layout {expected:?} by more than 2 px"
-                );
-            }
+    let compare_part = |view: &Value, native_name: &str, expected_rect: &Value, edges: &[usize]| {
+        let r: Vec<f64> = expected_rect
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap() * ratio)
+            .collect();
+        let expected = [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+        let native = rect_of(&choice_part(view, native_name)["bounds"]);
+        for &edge in edges {
+            assert!(
+                (native[edge] - expected[edge]).abs() <= 2.,
+                "{native_name} edge {edge}: native {native:?} differs from layout {expected:?} by more than 2 px"
+            );
         }
     };
-    // A Pass (#365): the authority's recorded Resources, the box and 26July's
-    // Eligibility under DONE; the rest are rule notes.
+    let complete_remaining_passes = |app: &mut Native| {
+        for (opt, action) in [
+            ("option:directorio:pass", "directorio:pass"),
+            ("option:government:pass", "government:pass"),
+            ("option:syndicate:pass", "syndicate:pass"),
+        ] {
+            let rev = app.revision();
+            app.activate(opt, rev);
+            app.choose(action);
+        }
+    };
+    // Pass (#365, #501): 26July's Pass hands 1st Eligible to Directorio; completing the
+    // remaining three Passes settles card 17 with Syndicate's Pass done results, all four
+    // factions' card-18 Eligibility under DONE, and the Pact of Caracas build-boundary note.
     let mut app = Native {
         cards: std::env::var_os("CUBA_TEST_CARDS").unwrap().into(),
         socket: socket_dir.path().join("seat-pass.sock"),
@@ -7034,31 +7396,119 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
         passed["table"]["notice"],
         "26July passed: +1 Resource and stays Eligible. Directorio is 1st Eligible. Saved."
     );
-    let change = &passed["observation"]["recorded_resources"][0];
+    assert_eq!(passed["observation"]["owner"], "Directorio");
+    assert_eq!(passed["observation"]["eligibility"]["m26_box"], "Pass");
     assert_eq!(passed["observation"]["eligibility"]["m26_next_card"], true);
     assert_eq!(
-        done_items(&passed),
+        words(&passed, "choice-heading"),
+        "Directorio · 1st Eligible"
+    );
+    assert!(
+        passed["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"].as_str().unwrap().ends_with(":directorio:pass")
+                && c["supported"] == true),
+        "Directorio 1st Eligible Pass must be playable: {}",
+        passed["observation"]["choices"]
+    );
+    complete_remaining_passes(&mut app);
+    let settled = app.table();
+    assert_eq!(settled["observation"]["choices"], json!([]));
+    assert_eq!(
+        settled["observation"]["eligible"],
+        json!([true, true, true, true])
+    );
+    assert_eq!(words(&settled, "execution-heading"), "Syndicate · passed");
+    assert_eq!(
+        words(&settled, "execution-subtitle"),
+        "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview"
+    );
+    assert_eq!(
+        done_items(&settled),
         [
-            format!("26July Resources {} → {}", change["from"], change["to"]),
-            "Recorded Pass (R 2.3.3)".to_owned(),
-            "26July stays Eligible for card 18".to_owned(),
+            "Syndicate Resources 15 → 16",
+            "Syndicate 3 → 3 (margin -15 → -14)",
+            "Recorded Pass (R 2.3.3)",
+            "Government · Eligible for card 18 · Passed",
+            "26July · Eligible for card 18 · Passed",
+            "Directorio · Eligible for card 18 · Passed",
+            "Syndicate · Eligible for card 18 · Passed",
         ]
     );
     assert_eq!(
-        choice_part(&passed, "box-record")["line_kind"],
+        choice_part(&settled, "box-record")["line_kind"],
         "done-result"
     );
-    assert!(!words(&passed, "execution-subtitle").contains("recorded"));
-    assert!(
-        note_words(&passed, "ended-note:next").starts_with("Next: Directorio, 1st Eligible, may:")
+    assert_eq!(
+        note_words(&settled, "ended-note:no-event"),
+        "All four factions Passed without executing an Event; all four stay Eligible for Pact of Caracas."
     );
-    compare(&passed, &layout["passed"]["images"], &[0, 1, 2, 3]);
-    compare(&passed, &layout["passed"]["text"], &[0, 1]);
+    assert_eq!(
+        note_words(&settled, "ended-note:boundary"),
+        "Pact of Caracas opens with 26July as 1st Eligible. This build stops here."
+    );
+    // Check fixed header/DONE anchors against `layout["passed"]` within 2 px; items below
+    // the first DONE row shift vertically because the settled panel lists Syndicate's
+    // standing change and all four factions' Eligibility.
+    compare_part(
+        &settled,
+        "execution-heading-emblem",
+        &layout["passed"]["images"]["execution-heading-emblem"],
+        &[0, 1, 2, 3],
+    );
+    compare_part(
+        &settled,
+        "results-rule:done",
+        &layout["passed"]["images"]["results-rule:done"],
+        &[0, 1, 2],
+    );
+    compare_part(
+        &settled,
+        "results-mark:resources-record:syndicate",
+        &layout["passed"]["images"]["results-mark:resources-record:26july"],
+        &[0, 1, 2, 3],
+    );
+    compare_part(
+        &settled,
+        "results-mark:box-record",
+        &layout["passed"]["images"]["results-mark:box-record"],
+        &[0],
+    );
+    for name in [
+        "execution-heading",
+        "execution-subtitle",
+        "results-label:done",
+    ] {
+        compare_part(&settled, name, &layout["passed"]["text"][name], &[0, 1]);
+    }
+    compare_part(
+        &settled,
+        "resources-record:syndicate",
+        &layout["passed"]["text"]["resources-record:26july"],
+        &[0, 1],
+    );
+    compare_part(
+        &settled,
+        "box-record",
+        &layout["passed"]["text"]["box-record"],
+        &[0],
+    );
+    for note in ["ended-note:no-event", "ended-note:boundary"] {
+        compare_part(
+            &settled,
+            note,
+            &layout["passed"]["text"]["ended-note:no-operation"],
+            &[0],
+        );
+    }
     app.capture("ended-pass");
     app.quit();
 
-    // Terror ended after Oriente's Terror, paid with Syndicate's transfer of 1
-    // (#365).
+    // Operation Only after Oriente's Terror, paid with Syndicate's transfer of 1 (#365,
+    // #501): End Terror hands 2nd Eligible to Directorio (Pass playable, Limited Operation
+    // inspection-only, no Event), and the remaining three Passes settle card 17.
     let mut app = Native {
         cards: std::env::var_os("CUBA_TEST_CARDS").unwrap().into(),
         socket: socket_dir.path().join("seat-ended.sock"),
@@ -7078,26 +7528,134 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     ] {
         app.choose(action);
     }
+    let after_terror = app.table();
+    assert_eq!(
+        after_terror["table"]["notice"],
+        "Terror ended: Operation Only recorded. Saved."
+    );
+    assert_eq!(after_terror["observation"]["owner"], "Directorio");
+    assert_eq!(
+        after_terror["observation"]["eligibility"]["m26_box"],
+        "OperationOnly"
+    );
+    assert_eq!(
+        after_terror["observation"]["eligibility"]["m26_next_card"],
+        false
+    );
+    assert_eq!(
+        words(&after_terror, "choice-heading"),
+        "Directorio · 2nd Eligible"
+    );
+    let dir_choices = after_terror["observation"]["choices"].as_array().unwrap();
+    assert!(
+        dir_choices
+            .iter()
+            .any(|c| c["id"].as_str().unwrap().ends_with(":directorio:pass")
+                && c["supported"] == true),
+        "Directorio 2nd Eligible Pass must be playable: {dir_choices:?}"
+    );
+    assert!(
+        dir_choices.iter().any(|c| c["id"]
+            .as_str()
+            .unwrap()
+            .ends_with(":directorio:limited-operation")
+            && c["supported"] == false),
+        "Directorio Limited Operation must remain inspection-only: {dir_choices:?}"
+    );
+    assert!(
+        dir_choices.iter().all(|c| {
+            let id = c["id"].as_str().unwrap();
+            !id.ends_with(":event:unshaded") && !id.ends_with(":event:shaded")
+        }),
+        "Operation Only must not offer card 17's Event to Directorio: {dir_choices:?}"
+    );
+    complete_remaining_passes(&mut app);
     let ended = app.table();
-    assert_eq!(words(&ended, "execution-heading"), "26July · Terror ended");
+    assert_eq!(ended["observation"]["choices"], json!([]));
+    assert_eq!(
+        ended["observation"]["eligible"],
+        json!([true, false, true, true])
+    );
+    assert_eq!(words(&ended, "execution-heading"), "Syndicate · passed");
+    assert_eq!(
+        words(&ended, "execution-subtitle"),
+        "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview"
+    );
     assert_eq!(
         done_items(&ended),
         [
-            "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Active Opposition",
-            "Recorded Operation Only (R 2.3.4)",
-            "26July becomes Ineligible for card 18",
+            "Syndicate Resources 14 → 15",
+            "Syndicate 3 → 3 (margin -16 → -15)",
+            "Recorded Pass (R 2.3.3)",
+            "Government · Eligible for card 18 · Passed",
+            "26July · Ineligible for card 18 · executed Terror",
+            "Directorio · Eligible for card 18 · Passed",
+            "Syndicate · Eligible for card 18 · Passed",
         ]
     );
-    for note in [
-        "ended-note:eligibility",
-        "ended-note:next",
-        "ended-note:event",
+    assert_eq!(
+        choice_part(&ended, "box-record")["line_kind"],
+        "done-result"
+    );
+    assert_eq!(
+        note_words(&ended, "ended-note:no-event"),
+        "Card 17 settled without an Event after 26July's Terror and three Passes."
+    );
+    assert_eq!(
+        note_words(&ended, "ended-note:boundary"),
+        "Pact of Caracas opens with Directorio as 1st Eligible. This build stops here."
+    );
+    compare_part(
+        &ended,
+        "execution-heading-emblem",
+        &layout["ended"]["images"]["execution-heading-emblem"],
+        &[0, 1, 2, 3],
+    );
+    compare_part(
+        &ended,
+        "results-rule:done",
+        &layout["ended"]["images"]["results-rule:done"],
+        &[0, 1, 2],
+    );
+    compare_part(
+        &ended,
+        "results-mark:resources-record:syndicate",
+        &layout["ended"]["images"]["results-mark:terror-record:oriente"],
+        &[0, 1, 2, 3],
+    );
+    compare_part(
+        &ended,
+        "results-mark:box-record",
+        &layout["ended"]["images"]["results-mark:box-record"],
+        &[0],
+    );
+    for name in [
+        "execution-heading",
+        "execution-subtitle",
+        "results-label:done",
     ] {
-        note_words(&ended, note);
+        compare_part(&ended, name, &layout["ended"]["text"][name], &[0, 1]);
     }
-    assert!(note_words(&ended, "ended-note:event").starts_with("No Event for Directorio"));
-    compare(&ended, &layout["ended"]["images"], &[0, 1, 2, 3]);
-    compare(&ended, &layout["ended"]["text"], &[0, 1]);
+    compare_part(
+        &ended,
+        "resources-record:syndicate",
+        &layout["ended"]["text"]["terror-record:oriente"],
+        &[0, 1],
+    );
+    compare_part(
+        &ended,
+        "box-record",
+        &layout["ended"]["text"]["box-record"],
+        &[0],
+    );
+    for note in ["ended-note:no-event", "ended-note:boundary"] {
+        compare_part(
+            &ended,
+            note,
+            &layout["ended"]["text"]["ended-note:eligibility"],
+            &[0],
+        );
+    }
     app.capture("ended-operation-only");
     app.quit();
 }

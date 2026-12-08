@@ -310,9 +310,11 @@ const TOLD: &[&str] = &[
     "AwaitingOperation",
     "Closed",
     "Complete",
+    "Event",
     "InProgress",
     "InsurgentCapability",
     "Open",
+    "Pass",
     "Place",
     "Preview",
     "Rally",
@@ -336,6 +338,7 @@ const TOLD: &[&str] = &[
     "capabilities",
     "can_publish",
     "card",
+    "card_actions",
     "card_title",
     "cards",
     "carried_cash",
@@ -356,6 +359,7 @@ const TOLD: &[&str] = &[
     "decision",
     "deck",
     "die",
+    "directorio_box",
     "earliest",
     "economy",
     "edition",
@@ -967,7 +971,7 @@ fn a_choice_that_is_not_the_sessions_to_make_is_refused_and_changes_nothing() {
     s.refused(choose(&player, 5, "4:event:shaded"));
     // Not offered, offered but not played by this build, and no session.
     s.refused(choose(&player, 5, "5:terror"));
-    let answer = s.refused(choose(&player, 5, "5:directorio:pass"));
+    let answer = s.refused(choose(&player, 5, "5:directorio:limited-operation"));
     assert!(error(&answer).contains("outside this task"), "{answer}");
     s.refused(choose("nobody", 5, "5:event:shaded"));
     // No request at all.
@@ -1163,8 +1167,8 @@ fn a_view_is_whole_and_says_where_the_match_stands() {
     assert_eq!(view["decision"]["yours"], true);
     let pass = &view["choices"][0];
     assert_eq!(pass["id"], "5:directorio:pass");
-    assert_eq!(pass["supported"], false);
-    assert!(pass["explanation"].as_str().unwrap().contains("R 2.3.3"));
+    assert_eq!(pass["supported"], true);
+    assert!(pass["explanation"].as_str().unwrap().contains("2.3.3"));
     let shaded = view["choices"]
         .as_array()
         .unwrap()
@@ -1203,7 +1207,7 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
                 "each space where it has a Base",
                 "whatever the Support or Opposition there",
             ],
-            "in this build, by Directorio",
+            "in this build, by Government or 26July or Directorio or Syndicate",
         ),
         (
             json!("Shaded"),
@@ -1212,7 +1216,7 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
                 "becomes Active",
                 "Ineligible until card 18 has been played",
             ],
-            "in this build, by Directorio",
+            "in this build, by Government or 26July or Directorio or Syndicate",
         ),
     ];
     let eighteen: [Text; 1] = [(
@@ -1293,7 +1297,22 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
         notes(&view, "event:unshaded"),
         json!([texts[0]["statement"]])
     );
-    assert_eq!(notes(&view, "event:shaded"), json!([texts[1]["statement"]]));
+    // Shaded is now playable at 26July's opening, so its preview notes carry its live preview.
+    let shaded_notes = notes(&view, "event:shaded");
+    let shaded_notes = shaded_notes.as_array().expect("shaded preview notes");
+    assert!(
+        shaded_notes
+            .iter()
+            .any(|n| n.as_str().unwrap().contains("All 26July Guerrillas Active")),
+        "shaded opening preview notes: {shaded_notes:?}"
+    );
+    assert!(
+        shaded_notes
+            .iter()
+            .any(|n| n.as_str().unwrap().contains("Santiago de Cuba")
+                && n.as_str().unwrap().contains("Oriente")),
+        "shaded opening preview notes should name flips: {shaded_notes:?}"
+    );
 
     // Directorio, at the handoff; and every other faction reads the same of the cards.
     for action in HANDOFF {
@@ -1358,9 +1377,17 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
 #[test]
 fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
     for (from, ending, decider) in [
-        // Two ends list no choice at all (R 2.3.3, 2.3.4).
-        (&[][..], "pass", Directorio),
-        (&["terror"], "end-terror", Directorio),
+        // Two ends settle card 17 without an Event at the Pact build boundary (R 2.3.3, 2.3.7).
+        (
+            &["pass", "directorio:pass", "government:pass"][..],
+            "syndicate:pass",
+            M26,
+        ),
+        (
+            &["terror", "end-terror", "directorio:pass", "government:pass"][..],
+            "syndicate:pass",
+            Directorio,
+        ),
         (
             &[
                 "terror",
@@ -1405,23 +1432,25 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
         s.pass(3600);
         assert!(s.answer(waiting).is_none(), "{ending} woke {decider:?}");
         let view = s.observe(&player);
-        let (stands, state, wire, words) = if decider == Syndicate {
+        let (stands, state, wire, words, expected_faction) = if decider == Syndicate {
             (
                 Stands::Card,
                 SeatState::AtTable,
                 "card",
                 "The human turns the card",
+                json!(decider),
             )
         } else {
             (
                 Stands::BuildEnds,
-                SeatState::BuildEnds,
+                SeatState::AtTable,
                 "build-ends",
-                "The build stops here",
+                "This build stops here",
+                Value::Null,
             )
         };
         assert_eq!(view["decision"]["stands"], wire, "{ending}");
-        assert_eq!(view["decision"]["faction"], json!(decider));
+        assert_eq!(view["decision"]["faction"], expected_faction);
         assert_eq!(view["decision"]["yours"], false);
         let note = view["decision"]["note"].as_str().unwrap();
         assert!(note.contains(words), "{note}");
@@ -1532,7 +1561,7 @@ fn an_illegal_choice_is_refused_while_the_table_moves() {
     s.room.settled = false;
     assert_eq!(s.choose(&player, "event:shaded")["status"], "held");
     for (who, action) in [
-        (&player, "directorio:pass"),
+        (&player, "directorio:limited-operation"),
         (&player, "terror"),
         (&government, "event:shaded"),
     ] {
@@ -1740,7 +1769,7 @@ fn a_submission_that_waits_is_answered_with_what_comes_next() {
     let mut s = Sitting::at_the_handoff();
     let player = s.seat(Directorio);
     // A refusal is answered at once, and so is a decision of its own that follows.
-    let sent = s.choose_and_wait(&player, "directorio:pass");
+    let sent = s.choose_and_wait(&player, "directorio:limited-operation");
     assert_eq!(s.answer(sent).unwrap()["status"], "refused");
     let sent = s.choose_and_wait(&player, "event:unshaded");
     let answer = s.answer(sent).unwrap();

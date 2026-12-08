@@ -27,6 +27,8 @@ atlas! {
     DESK = "desk" (238, 233, 220);
     /// `rule`.
     RULE = "rule" (211, 219, 215);
+    /// `frame-rule`: inner box border in the refined C Sequence of Play panel.
+    FRAME_RULE = "frame-rule" (137, 151, 147);
     /// `map`: the sea the map viewport continues.
     MAP = "map" (216, 231, 227);
     /// `action/primary`.
@@ -94,6 +96,10 @@ mod tests {
         (
             "atlas-transfer.figcraft",
             include_str!("../../art/atlas/atlas-transfer.variables.json"),
+        ),
+        (
+            "card-action-record/card-action-record.figcraft",
+            include_str!("../../art/atlas/atlas-card-action-record.variables.json"),
         ),
     ];
 

@@ -357,28 +357,34 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
             "Syndicate · Eligible for card 22 · took no Operation or Event",
         ])
     );
-    // Card 19's Sequence of Play read-only history treatment on card 21 Rally.
+    // Refined C Sequence of Play chronological action record on card 21 Rally.
     let track = &settled["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], true);
-    assert!(track["occupied"].is_null());
     assert_eq!(track["ineligible"], json!(["Government", "Directorio"]));
+    let actions = track["actions"].as_array().unwrap();
+    assert_eq!(actions.len(), 2, "{actions:?}");
+    assert_eq!(actions[0]["faction"], "Government");
+    assert_eq!(actions[0]["label"], "Fangio");
+    assert_eq!(actions[0]["sublabel"], "Shaded Event");
+    assert_eq!(actions[1]["faction"], "Directorio");
+    assert_eq!(actions[1]["label"], "Rally");
     let elig_parts = settled["table"]["eligibility"]["parts"].as_array().unwrap();
     assert!(
         elig_parts.iter().any(|p| {
-            p["part"] == "eligibility-label:recorded" && p["text"] == "CARD 21 · RECORDED ACTIONS"
+            p["part"] == "eligibility-label:recorded" && p["text"] == "CARD 21 · ACTION RECORD"
         }),
         "{elig_parts:?}"
     );
     assert!(
-        elig_parts.iter().any(|p| {
-            p["part"] == "eligibility-card-21:event" && p["text"] == "GOVERNMENT · FANGIO EVENT"
-        }),
+        elig_parts
+            .iter()
+            .any(|p| { p["part"] == "eligibility-action:0:label" && p["text"] == "Fangio" }),
         "{elig_parts:?}"
     );
     assert!(
-        elig_parts.iter().any(|p| {
-            p["part"] == "eligibility-card-21:rally" && p["text"] == "DIRECTORIO · RALLY"
-        }),
+        elig_parts
+            .iter()
+            .any(|p| { p["part"] == "eligibility-action:1:label" && p["text"] == "Rally" }),
         "{elig_parts:?}"
     );
     // Settled card 21 closes proclamations (no Draft dispatch control).

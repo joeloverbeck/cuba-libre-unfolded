@@ -30,7 +30,7 @@ pub(super) const CARD_21_ORDER: [Faction; 4] = [
 ];
 pub(super) const FANGIO_UNSHADED: &str = "Shift one City one level toward Active Opposition, or two levels if it contains a 26July piece.";
 pub(super) const FANGIO_SHADED: &str = "In each of two spaces with Casinos, open a closed Casino or place one Cash marker with a Guerrilla or cube.";
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// What the Event's text offers its executing faction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -109,7 +109,7 @@ pub enum Role {
 }
 
 /// Which of a dual-use Event's texts is being, or was, carried out (R 5.2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventText {
     Unshaded,
     Shaded,
@@ -640,7 +640,7 @@ impl Game {
             _ => EventText::Unshaded,
         };
         if let Some(event) = &self.event {
-            let faction = Faction::Directorio;
+            let faction = self.event_executor.expect("card 17 Event has an executor");
             return if event.pending() {
                 EventStatus::InProgress {
                     faction,
@@ -653,13 +653,16 @@ impl Game {
                 }
             };
         }
+        if self.card_17_settled() {
+            return EventStatus::Unexecuted;
+        }
         match (self.action, eligibility.m26_box) {
             (ActionChoice::Open, _) | (ActionChoice::Pass, _) => EventStatus::Open {
                 faction: eligibility.first,
                 role: Role::First,
             },
             (_, Some(SequenceBox::OperationWithSpecialActivity)) => EventStatus::Open {
-                faction: second.expect("Directorio is 2nd Eligible"),
+                faction: second.expect("an Eligible faction follows as 2nd Eligible"),
                 role: Role::Second,
             },
             (_, Some(SequenceBox::OperationOnly)) => EventStatus::Closed {

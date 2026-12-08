@@ -14,6 +14,9 @@
 //!
 //! The Event's side decisions are explored from its two texts so the graph does
 //! not multiply their paths by every earlier Terror and transfer permutation.
+//! Likewise, after 26July's Terror+Kidnap, replacement 2nd Eligible Events for
+//! Government and Syndicate are pruned from the Terror permutation graph (those
+//! routes are covered on the Pass branches and in `card_17_{shaded,unshaded}`).
 //! Card 18 opens a separate Operation. Its seat documentation uses checked
 //! representative paths instead of folding that Operation into this graph.
 //!
@@ -174,6 +177,17 @@ fn explore(start: Game) -> Vec<Node> {
                 if !starts_during_event
                     && view.event_executor.is_some()
                     && matches!(choice.action(), "transfer" | "remove")
+                {
+                    continue;
+                }
+                // After 26July's Terror+Kidnap, every earlier Terror/transfer permutation
+                // would multiply by Government's and Syndicate's replacement Events; those
+                // Events are covered on the Pass branches and in `card_17_{shaded,unshaded}`.
+                if !starts_during_event
+                    && view.finished
+                    && !view.passed[Faction::M26.index()]
+                    && view.owner != Faction::Directorio
+                    && matches!(choice.action(), "event:unshaded" | "event:shaded")
                 {
                     continue;
                 }

@@ -544,29 +544,34 @@ fn native_directorio_passes_on_fangio_and_settles_card_21() {
         choice_part(&settled, "fangio-record")
     );
 
-    // Sequence of Play shows adjusted card 22 Eligibility and occupied PASS box.
+    // Sequence of Play shows adjusted card 22 Eligibility and both completed actions.
     let track = &settled["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], true);
-    assert_eq!(track["occupied"], "eligibility:pass");
-    assert_eq!(track["occupant"], "Directorio");
     assert_eq!(track["ineligible"], json!(["Government"]));
+    let actions = track["actions"].as_array().unwrap();
+    assert_eq!(actions.len(), 2, "{actions:?}");
+    assert_eq!(actions[0]["faction"], "Government");
+    assert_eq!(actions[0]["label"], "Fangio");
+    assert_eq!(actions[0]["sublabel"], "Unshaded Event");
+    assert_eq!(actions[1]["faction"], "Directorio");
+    assert_eq!(actions[1]["label"], "Pass");
     app.capture("fangio-unshaded-pass-settled");
 
-    // Hovering the occupied PASS box reports Directorio's Pass and card 22 adjustment.
-    app.point("eligibility:pass");
+    // Hovering Directorio's Pass row reports its income and card 22 adjustment.
+    app.point("eligibility:action:1");
     let hovered_box = app.table();
     let tag = &hovered_box["table"]["eligibility"]["tag"];
-    assert_eq!(tag["occupied"], true);
+    assert_eq!(tag["category"], "Pass");
     assert!(
         tag["body"]
             .as_str()
             .unwrap()
-            .contains("Directorio Passed as 2nd Eligible: +1 Resource (4 → 5)"),
+            .contains("Directorio Passed as 2nd Eligible (+1 Resource, 4 → 5)")
+            && tag["body"]
+                .as_str()
+                .unwrap()
+                .contains("Eligibility adjusted for card 22 (R 2.3.7)"),
         "{tag}"
-    );
-    assert_eq!(
-        tag["note"],
-        "Eligibility for card 22 was adjusted after card 21 (R 2.3.7)."
     );
 
     // Raúl remains readable in preview.

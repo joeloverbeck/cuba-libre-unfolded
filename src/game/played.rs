@@ -39,6 +39,16 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
     vec![
         (Faction::M26, 17, game.opening_choices()),
         (Faction::Directorio, 17, game.directorio_choices()),
+        (
+            Faction::Government,
+            17,
+            game.card_17_first_choices(Faction::Government),
+        ),
+        (
+            Faction::Syndicate,
+            17,
+            game.card_17_first_choices(Faction::Syndicate),
+        ),
         (Faction::Government, 18, game.government_choices()),
         (Faction::Syndicate, 18, card_18_syndicate),
         (Faction::M26, 19, game.manifesto_choices()),
@@ -205,11 +215,21 @@ mod tests {
     fn event_by_preserves_existing_card_face_event_coverage() {
         assert_eq!(
             event_by(17, Some(EventText::Unshaded)),
-            vec![Faction::Directorio]
+            vec![
+                Faction::Government,
+                Faction::M26,
+                Faction::Directorio,
+                Faction::Syndicate,
+            ]
         );
         assert_eq!(
             event_by(17, Some(EventText::Shaded)),
-            vec![Faction::Directorio]
+            vec![
+                Faction::Government,
+                Faction::M26,
+                Faction::Directorio,
+                Faction::Syndicate,
+            ]
         );
         assert_eq!(event_by(18, None), Vec::<Faction>::new());
         assert_eq!(event_by(19, None), vec![Faction::M26]);

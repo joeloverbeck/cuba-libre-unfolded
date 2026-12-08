@@ -153,7 +153,8 @@ pub(super) fn summary(faction: Faction, items: &[Item]) -> Option<String> {
                 taken(kidnap)
             )),
             Item::Granted(beneficiary) => Some(format!(
-                "Directorio grants the free Rally to {}.",
+                "{} grants the free Rally to {}.",
+                faction.name(),
                 beneficiary.name()
             )),
             _ => None,
@@ -741,6 +742,16 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
         };
         lines.push(text);
     }
+    if last.card == 17
+        && is.next_card.is_none()
+        && faction != Faction::M26
+        && recorded(last, faction) == Some(crate::SequenceBox::Event.name())
+    {
+        lines.push(format!(
+            "{} is Ineligible for the next card.",
+            faction.name()
+        ));
+    }
     if was.m26_next_card != is.m26_next_card
         && let Some(eligible) = is.m26_next_card
     {
@@ -749,7 +760,7 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
             if eligible { "Eligible" } else { "Ineligible" }
         ));
     }
-    if was.eligible != is.eligible {
+    if was.eligible != is.eligible || (was.next_card.is_none() && is.next_card.is_some()) {
         let those = |eligible: bool| {
             let names: Vec<String> = Faction::ALL
                 .into_iter()

@@ -156,10 +156,13 @@ fn native_funded_santiago_assault_carries_each_event_and_restarts() {
             choice_part(&syndicate, "choice-heading")["text"],
             "Syndicate's decision"
         );
-        assert_eq!(
-            syndicate["table"]["eligibility"]["track"]["occupied"],
-            "eligibility:operation-only"
-        );
+        let actions = syndicate["table"]["eligibility"]["track"]["actions"]
+            .as_array()
+            .unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["faction"], "Government");
+        assert_eq!(actions[0]["label"], "Assault");
+        assert_eq!(actions[0]["category"], "Operation Only");
         assert_eq!(
             Session::open(&app.save, None)
                 .unwrap()

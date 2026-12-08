@@ -163,7 +163,6 @@ impl Game {
         }
         items.extend(self.eligibility_items(preview, action));
         if action == "resolve-shaded"
-            && preview.next_card.is_some()
             && let Some(restriction) = after.eligibility().event_restriction
         {
             // Card 17's shaded text: "26July Ineligible through next card" (R 5.1).
@@ -207,13 +206,36 @@ impl Game {
             {
                 vec![next_card_item(Faction::Syndicate, true, next)]
             }
+            "directorio:pass" if preview.next_card.is_none() => {
+                vec![next_card_item(Faction::Directorio, true, next)]
+            }
             "syndicate:pass"
             | "directorio:pass"
             | paid_rally::FINISH
-            | paid_rally::DECLINE_LAUNDER
-            | "resolve-shaded" => card_end,
-            // The free Rally's last step completes card 17's unshaded Event.
-            a if a.starts_with("rally:") => card_end,
+            | paid_rally::DECLINE_LAUNDER => card_end,
+            "resolve-shaded" => {
+                if !card_end.is_empty() {
+                    card_end
+                } else {
+                    self.executing()
+                        .map(|executor| vec![next_card_item(executor, false, next)])
+                        .unwrap_or_default()
+                }
+            }
+            // The free Rally's last step (or a no-Base beneficiary choice) completes
+            // card 17's unshaded Event: card-end Eligibility if the card settles, else
+            // the Event executor's Ineligibility for card 18 (R 2.3.7).
+            a if a.starts_with("rally:") => {
+                if !card_end.is_empty() {
+                    card_end
+                } else if preview.records.is_some() {
+                    self.event_executor
+                        .map(|executor| vec![next_card_item(executor, false, next)])
+                        .unwrap_or_default()
+                } else {
+                    vec![]
+                }
+            }
             a if fangio::resolves(a) => vec![next_card_item(Faction::Government, false, next)],
             // 26July's Event ends with The Twelve's return or the Manifesto's last
             // placement: 26July's Eligibility for the next card (R 2.3.7; the
@@ -302,6 +324,15 @@ impl Game {
                 self.current_card,
                 either_and(&said)
             ));
+        } else if let Some(next) = &preview.next {
+            let executor = opened.executing().unwrap_or(self.owner());
+            then.push(format!(
+                "makes {} Ineligible for card {} (R 2.3.7) and leaves {} as {} (Pass or Operation with or without a Special Activity; R 2.3.4)",
+                executor.name(),
+                self.draw_deck[0],
+                next.faction.name(),
+                next.role
+            ));
         }
         let mut resolved = opened.clone();
         if resolved.apply("resolve-shaded").is_ok()
@@ -343,7 +374,7 @@ impl Game {
         let mut told_to_seats: Option<String> = None;
         match choice.action() {
             "syndicate:pass" => {
-                if self.current_card == 22 {
+                if matches!(self.current_card, 17 | 22) {
                     notes.extend(self.pass_cap_note(Faction::Syndicate));
                 }
                 notes.push(match self.syndicate_pass_successor() {
@@ -359,14 +390,31 @@ impl Game {
             }
             "directorio:pass" => {
                 notes.extend(self.pass_cap_note(Faction::Directorio));
+                if let Some(next) = &preview.next {
+                    notes.push(format!(
+                        "Pass gains 1 Resource, up to {RESOURCE_CAP}. {} becomes {} (R 1.8, 2.3.3).",
+                        next.faction.name(),
+                        next.role
+                    ));
+                } else {
+                    notes.push(format!(
+                        "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
+                        self.current_card
+                    ));
+                }
+            }
+            "government:pass" => {
+                if self.current_card == 17 {
+                    notes.extend(self.pass_cap_note(Faction::Government));
+                }
+                let role = preview
+                    .next
+                    .as_ref()
+                    .map_or("1st Eligible", |n| n.role.as_str());
                 notes.push(format!(
-                    "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
-                    self.current_card
+                    "Pass gains {GOVERNMENT_PASS_INCOME} Resources, up to {RESOURCE_CAP}. Syndicate becomes {role} (R 1.8, 2.3.3)."
                 ));
             }
-            "government:pass" => notes.push(format!(
-                "Pass gains {GOVERNMENT_PASS_INCOME} Resources, up to {RESOURCE_CAP}. Syndicate becomes 1st Eligible (R 1.8, 2.3.3)."
-            )),
             "end-assault" => {
                 let balance = self.resources[Faction::Government.index()];
                 if self.assault_paid().is_empty() {

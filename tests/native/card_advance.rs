@@ -370,8 +370,11 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
         );
         assert_eq!(note["line_kind"], "rule-note");
         let track = &handoff["table"]["eligibility"]["track"];
-        assert_eq!(track["occupied"], "eligibility:pass");
-        assert_eq!(track["occupant"], "Government");
+        let actions = track["actions"].as_array().unwrap();
+        assert_eq!(actions.len(), 1, "{actions:?}");
+        assert_eq!(actions[0]["faction"], "Government");
+        assert_eq!(actions[0]["label"], "Pass");
+        assert_eq!(actions[0]["category"], "Pass");
         assert!(
             track["rows"]
                 .as_array()
@@ -403,7 +406,7 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
         );
         let committed = fs::read(&app.save).unwrap();
         app.capture("syndicate-opening");
-        app.point("eligibility:pass");
+        app.point("eligibility:action:0");
         let result = app.table();
         let tag = &result["table"]["eligibility"]["tag"];
         assert!(tag["body"].as_str().unwrap().contains("Government Passed"));
@@ -525,24 +528,24 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
         assert_eq!(before["next"]["role"], role);
         assert_eq!(before["resources"][3], 15);
         if assault && !agent {
-            app.point("eligibility:operation-only");
+            app.point("eligibility:action:0");
             let observed = app.table();
             let parts = observed["table"]["eligibility"]["parts"]
                 .as_array()
                 .unwrap();
             let part = |name| parts.iter().find(|p| p["part"] == name).unwrap();
-            let note = part("eligibility-tag-note");
-            assert_eq!(
-                note["text"],
-                "Card 18 Eligibility set after card 17 (R 2.3.7)."
+            let body = part("eligibility-tag-body");
+            assert!(
+                body["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Executing Assault without a Special Activity"),
+                "{body}"
             );
-            let [l, t, r, b] = rect_of(&note["bounds"]);
+            let [l, t, r, b] = rect_of(&body["bounds"]);
             let tag = part("eligibility-tag");
             let [tl, tt, tr, tb] = rect_of(&tag["bounds"]);
-            assert!(
-                l > tl && t > tt && r < tr && b < tb && b - t < 30.,
-                "{note}"
-            );
+            assert!(l > tl && t > tt && r < tr && b < tb, "{body} in {tag}");
             app.capture("government-action");
 
             app.activate("option:syndicate:limited-operation", revision);
@@ -556,7 +559,7 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
             app.capture("construct-briefing");
             fs::write(
                 app.root.join("assault-handoff-copy-bounds.json"),
-                serde_json::to_vec_pretty(&json!([tag, note, options])).unwrap(),
+                serde_json::to_vec_pretty(&json!([tag, body, options])).unwrap(),
             )
             .unwrap();
         }
@@ -2232,13 +2235,14 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
     );
     let track = &dir_table["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], false);
-    assert_eq!(
-        track["boxes"],
-        json!([
-            ["M26", "eligibility:operation-only"],
-            ["Syndicate", "eligibility:pass"]
-        ])
-    );
+    let actions = track["actions"].as_array().unwrap();
+    assert_eq!(actions.len(), 2, "{actions:?}");
+    assert_eq!(actions[0]["faction"], "M26");
+    assert_eq!(actions[0]["label"], "Rally");
+    assert_eq!(actions[0]["category"], "Operation Only");
+    assert_eq!(actions[1]["faction"], "Syndicate");
+    assert_eq!(actions[1]["label"], "Pass");
+    assert_eq!(actions[1]["category"], "Pass");
     assert_eq!(track["rows"][0]["acted"], true);
     assert!(track["rows"][0]["role"].is_null());
     assert_eq!(track["rows"][1]["acted"], true);
@@ -2247,10 +2251,10 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
     assert_eq!(track["rows"][3]["role"], "2nd");
     handoff_app.capture("raul-directorio-handoff-4k");
 
-    // Hover both occupied boxes to verify dual-box tags name Directorio as 2nd Eligible.
-    let pass_hover = handoff_app.point("eligibility:pass");
+    // Hover both completed action rows to verify detail tags name Directorio as 2nd Eligible.
+    let pass_hover = handoff_app.point("eligibility:action:1");
     let pass_tag = &pass_hover["table"]["eligibility"]["tag"];
-    assert_eq!(pass_tag["occupied"], true);
+    assert_eq!(pass_tag["category"], "Pass");
     assert!(
         pass_tag["body"]
             .as_str()
@@ -2259,18 +2263,18 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
             && pass_tag["body"]
                 .as_str()
                 .unwrap()
-                .contains("Directorio, 2nd Eligible"),
+                .contains("Directorio became 2nd Eligible"),
         "{pass_tag}"
     );
     handoff_app.capture("raul-directorio-handoff-eligibility-pass");
-    let op_hover = handoff_app.point("eligibility:operation-only");
+    let op_hover = handoff_app.point("eligibility:action:0");
     let op_tag = &op_hover["table"]["eligibility"]["tag"];
-    assert_eq!(op_tag["occupied"], true);
+    assert_eq!(op_tag["category"], "Operation Only");
     assert!(
         op_tag["body"]
             .as_str()
             .unwrap()
-            .contains("Directorio, 2nd Eligible"),
+            .contains("Each Pass carried those choices forward"),
         "{op_tag}"
     );
 
@@ -2485,18 +2489,21 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
     let settled_track = &settled["table"]["eligibility"]["track"];
     assert_eq!(settled_track["adjusted"], true);
     assert_eq!(settled_track["ineligible"], json!(["M26"]));
-    assert_eq!(
-        settled_track["boxes"],
-        json!([
-            ["M26", "eligibility:operation-only"],
-            ["Syndicate", "eligibility:pass"]
-        ])
-    );
+    let settled_actions = settled_track["actions"].as_array().unwrap();
+    assert_eq!(settled_actions.len(), 2, "{settled_actions:?}");
+    assert_eq!(settled_actions[0]["faction"], "M26");
+    assert_eq!(settled_actions[0]["label"], "Rally");
+    assert_eq!(settled_actions[1]["faction"], "Syndicate");
+    assert_eq!(settled_actions[1]["label"], "Pass");
 
-    let settled_hover = settle_app.point("eligibility:pass");
-    assert_eq!(
-        settled_hover["table"]["eligibility"]["tag"]["note"],
-        "Eligibility adjusted for card 23 (R 2.3.7)."
+    let settled_hover = settle_app.point("eligibility:action:1");
+    assert!(
+        settled_hover["table"]["eligibility"]["tag"]["body"]
+            .as_str()
+            .unwrap()
+            .contains("Eligibility adjusted for card 23 (R 2.3.7)"),
+        "{}",
+        settled_hover["table"]["eligibility"]["tag"]
     );
     settle_app.capture("raul-settled-pass-4k");
 
@@ -6117,20 +6124,45 @@ fn native_paid_rally_recruits_in_both_orders_and_finishes_card_19() {
         };
         let outcome = &finished["observation"];
         let recorded_actions = |view: &Value| {
-            view["table"]["eligibility"]["parts"]
+            view["table"]["eligibility"]["track"]["actions"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter(|part| {
-                    part["part"]
-                        .as_str()
-                        .is_some_and(|name| name.starts_with("eligibility-card-19:"))
+                .map(|a| {
+                    format!(
+                        "{} · {}",
+                        a["faction"].as_str().unwrap(),
+                        a["label"].as_str().unwrap()
+                    )
                 })
-                .map(|part| part["text"].as_str().unwrap().to_owned())
                 .collect::<Vec<_>>()
         };
         let recorded = recorded_actions(&finished);
-        assert_eq!(recorded, ["26JULY · MANIFESTO EVENT", "DIRECTORIO · RALLY"]);
+        assert_eq!(
+            recorded,
+            ["M26 · Sierra Maestra Manifesto", "Directorio · Rally"]
+        );
+        // Card 19's multi-word title wraps cleanly above its "Event" sublabel with zero
+        // vertical overlap and stays inside its action row hitbox.
+        let elig_part = |name: &str| {
+            finished["table"]["eligibility"]["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["part"] == name)
+                .unwrap_or_else(|| panic!("missing {name} in {}", finished["table"]["eligibility"]))
+        };
+        let label_bounds = rect_of(&elig_part("eligibility-action:0:label")["bounds"]);
+        let sub_bounds = rect_of(&elig_part("eligibility-action:0:sublabel")["bounds"]);
+        let row_bounds = rect_of(&elig_part("eligibility:action:0")["bounds"]);
+        assert!(
+            label_bounds[3] <= sub_bounds[1],
+            "action label {label_bounds:?} overlaps Event sublabel {sub_bounds:?}"
+        );
+        assert!(
+            sub_bounds[3] <= row_bounds[3],
+            "Event sublabel {sub_bounds:?} overflows action row {row_bounds:?}"
+        );
         assert_eq!(outcome["manifesto"], opening["manifesto"]);
         assert_eq!(outcome["resources"], paid["resources"]);
         assert_eq!(outcome["current_card"], 19);
@@ -6936,13 +6968,15 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         choice_part(&done, "twelve-record")["text"],
         "26July · The Twelve · Havana · 2 Directorio Underground to Available"
     );
-    // The drawn Sequence of Play: the selected track has no Event box, so 26July's
-    // Event is the panel's record above; card 20's cylinders stay until adjustment,
-    // 26July drops its 1st ribbon and Syndicate holds the 2nd.
+    // The drawn Sequence of Play: refined C lists 26July's shaded The Twelve Event as
+    // action 0; card 20's cylinders stay until adjustment, 26July drops its 1st ribbon
+    // and Syndicate holds the 2nd.
     let track = &done["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], false);
-    assert_eq!(track["occupied"], Value::Null);
-    assert_eq!(track.get("occupant"), None);
+    assert_eq!(track["actions"].as_array().unwrap().len(), 1);
+    assert_eq!(track["actions"][0]["faction"], "M26");
+    assert_eq!(track["actions"][0]["label"], "The Twelve");
+    assert_eq!(track["actions"][0]["sublabel"], "Shaded Event");
     assert_eq!(track["ineligible"], json!(["Directorio"]));
     let rows: Vec<_> = track["rows"]
         .as_array()
@@ -6960,7 +6994,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     assert_eq!(
         rows,
         [
-            ("M26", true, None, false),
+            ("M26", true, None, true),
             ("Directorio", false, None, false),
             ("Syndicate", true, Some("2nd"), false),
             ("Government", true, None, false),

@@ -2,6 +2,76 @@
 
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
+- `native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k` (#504)
+  exercises unshaded *Alberto Bayo* (card 17) through the development seat and
+  real `cuba-player` faction sockets at 3840×2160 with zero headless lead-up.
+  On the untouched opening (`26July unshaded -> grant to 26July -> place 4`),
+  it verifies 26July's live `Alberto Bayo · unshaded` briefing (no `NOT IN THIS
+  TASK` pill), 0 cost, Available Guerrillas 12 → 8, unchanged Active Opposition
+  in Sierra Maestra, and Directorio's 2nd Eligible decision without a second
+  Event. On `26July Pass -> Directorio unshaded -> grant to 26July -> 26July
+  asks Government -> Government authorizes -> 26July places 4 -> Government
+  Pass -> Syndicate Pass`, Directorio and Government act on real faction
+  sockets while human plays 26July and Syndicate; it verifies the interim
+  factual Edition crediting the grant to Directorio, reopens same-build saves
+  during delegated Rally, during the Transfer request, and at card end without
+  duplicating placements, transfers or settlement, refuses wrong-seat and
+  stale-revision submissions without mutation, and settles at the build boundary
+  (`no advance-card`) with 26July still Eligible for *Pact of Caracas*. Direct-run
+  evidence goes to `local/verification/issue-504/`.
+
+- `native_prepared_multi_base_free_rally_selects_spaces_on_map_by_pointer_and_keyboard` (#504)
+  uses an in-process `Session::prepare_rule_fixture` (never saved) placing a
+  second 26July Base and two Active 26July Guerrillas in Havana (Active Support
+  +2, open Syndicate Casino) from Available Forces at 3840×2160. It verifies
+  Foundation 2 map selection for a genuine choice of Operation space: both
+  Havana and Sierra Maestra highlight as Selectable on the map while the
+  right-hand panel lists no space rows, hovers one reachable space per distinct
+  free Rally reason (qualifying Havana, Economic Center, no-Base Matanzas, and
+  already-resolved Havana) asserting single-line `reason_bounds` fit and writing
+  both full 3840×2160 and cropped `*-tag.png` captures, pointer activation on
+  `space:havana` opens the Free Rally space popover and commits a Base exchange
+  keeping Active Support unchanged, and keyboard `Tab`/`Enter` selects `space:sierra-maestra`,
+  picks `popover:row:rally:sierra-maestra:place:4`, and commits via
+  `popover:commit` to hand card 17 to Directorio as 2nd Eligible. Direct-run
+  evidence goes to `local/verification/issue-504/`.
+
+- `native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k` (#503)
+  exercises shaded *Alberto Bayo* (card 17) across 1st- and 2nd-Eligible
+  factions through the development seat and real `cuba-player` faction sockets
+  at 3840×2160. On `26July Pass -> Directorio Pass -> Government shaded ->
+  Syndicate Pass`, Government wakes on its faction socket, opens shaded,
+  reopens pending on the same build without mutation, resolves shaded (flipping
+  two 26July Guerrillas in Santiago de Cuba and one in Oriente in place), emits
+  a factual Edition attributed to Government, hands Syndicate 2nd Eligible (no
+  second Event), refuses stale and wrong-seat submissions, settles on Syndicate
+  Pass with Directorio and Syndicate Eligible for Pact and 26July Ineligible
+  (`EventMakesIneligible`) despite its Pass at the build boundary (no
+  `advance-card`), and reopens settled without duplicating flips or Eligibility
+  adjustment. On `Terror with Kidnap -> Directorio Pass -> Government Pass ->
+  Syndicate shaded`, Syndicate plays shaded as replacement 2nd Eligible,
+  exercises Syndicate Casino management (`close-casino:havana:open-casino:1`),
+  settles card 17 once, verifies the 4-row refined C Sequence of Play Panel 3
+  (`392 × 573` px at 3840×2160 matching `art/atlas/card-action-record/mixed-actions.png`),
+  and reopens settled on the same build. Direct-run evidence goes to
+  `local/verification/issue-503/`.
+
+- `native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k` (#501)
+  exercises card 17 (*Alberto Bayo*) Pass succession through the development
+  seat and real `cuba-player` faction sockets at 3840×2160. In the opening
+  all-four-Pass sequence (26July human, then Directorio, Government and
+  Syndicate via faction sockets), it verifies each faction wakes with its true
+  1st Eligible options, checks table, seat brief and factual Edition
+  attribution (Resources `6, 0, 5, 15` → `9, 1, 6, 16`), reopens the same-build
+  save after 26July's Pass and after settlement without duplicating income or
+  settlement, verifies all-Eligible *Pact of Caracas* settlement without an
+  Event and build-boundary stop (`stands: build-ends`, no `advance-card`), and
+  refuses wrong-seat, stale, unsupported and repeated submissions without
+  mutating state or save bytes. On the Terror-with-Kidnap route, it drives
+  Directorio's human Pass and Government's socket Pass to wake Syndicate as 2nd
+  Eligible with Pass, Limited Operation and Event legal. Direct-run evidence
+  goes to `local/verification/issue-501/`.
+
 - `native_raul_limited_construct_pays_reopens_and_settles_at_4k` (#479, #481, #482)
   exercises Syndicate's 2nd Eligible Limited Construct on Raúl at 3840×2160. On
   the Cash-free unshaded Fangio / Directorio Pass route with a closed Casino in
@@ -373,13 +443,13 @@ Core checks cover all six actual shared-RNG outcomes and independent source-deri
 - `native_action_choice_pass_and_back_before_the_first_effect`: lists and refuses the unsupported options, Passes and restarts, then chooses Terror, opens a Transfer request, restarts, goes back and Passes. Evidence: `local/verification/issue-61/action-choice-*`.
 - `native_previews_disabled_targets_and_end_terror`: each irreversible step's preview, as the panel shows it while the pointer rests on a step, and each disabled Terror target's reason and remedies, as its space popover shows them. Evidence: `local/verification/issue-62/previews-*`.
 - `native_kidnap_opens_cancels_and_rolls_through_the_panel`: previews Kidnap's stakes, opens it, previews the roll, cancels, reopens, restarts while open, then rolls and restarts. Opening and cancelling leave the saved randomness unchanged, and a stale roll is refused. Evidence: `local/verification/issue-63/kidnap-*`.
-- `native_action_choice_matches_layout_and_briefs_every_option`: compares the action choice with its [layout record](../../art/atlas/CHOICE.md) at 3840×2160 and hovers every option's briefing. Evidence: `local/verification/issue-69/ac-b-*`.
+- `native_action_choice_matches_layout_and_briefs_every_option`: compares the action choice with its [layout record](../../art/atlas/CHOICE.md) at 3840×2160 (confirming the opening *Alberto Bayo* Event rows omit the historical inspection-only pills now that both Event texts are playable under #503/#504) and hovers every option's briefing. Evidence: `local/verification/issue-69/ac-b-*`.
   - It pins Pass and Terror, commits Terror by keyboard, reopens the Terror and Kidnap briefings from the ribbon, and checks their values after a transfer, a Terror and a removal.
 - `native_space_popover_closes_the_briefing_tag`: opens the briefing tag at 3840×2160, finds Santiago under it, then opens Oriente's popover and checks that the tag closed and the match did not change (the owner's clash rule). Evidence: `local/verification/issue-69/clash-*`.
   - It also checks that opening the tag from the ribbon closes an open popover, that Escape or a click on the map outside the tag closes the tag, and that Escape closes an open space popover.
-- `native_eligibility_indicator_matches_layout_in_every_state`: compares the indicator with its [layout record](../../art/atlas/ELIGIBILITY.md) at 3840×2160 at the opening, during Terror, after Operation Only, after Pass (and its restart) and after Operation + Special Activity. Evidence: `local/verification/issue-70/el-a-*` (captures and panel crops).
-  - The drawn track agrees with the observation's Eligibility record, and nobody is shown Ineligible.
-  - It hovers every box's tag and dismisses it.
+- `native_eligibility_indicator_matches_layout_in_every_state`: verifies the refined C Sequence of Play and Card Action Record (#502, PR #499) at 3840×2160 across opening empty and mid-Terror states, Operation Only (pointer hover, keyboard Tab inspection and Limited Operation briefing), all-four-Pass settlement, Terror with Kidnap followed by Directorio and Government Passes (matching `mixed-actions.png` and `inspecting-action-4k.png`), Directorio's unshaded Event through a real `cuba-player` socket with mid-Event and post-settlement reopen and advance to an empty *Pact of Caracas*, and shaded Event settlement. Evidence: `local/verification/issue-502/refined-c-*` (4K captures and `measured-4k-bounds.json`).
+  - The drawn roster and chronological action record agree with the observation's Eligibility and committed actions, including settled `Ineligible` statuses for factions that acted or were restricted.
+  - It inspects completed action rows (`eligibility:action:0..2`) by pointer hover (dismissing over `area:propaganda`) and keyboard `Tab` focus.
 - `native_transfer_modal_matches_layout`: the TM-B modal at the owner's 16:9 aspect against its FigCraft layout record, in the 16:9 frame's state (26July asks Syndicate for 2). Evidence: `local/verification/issue-71/transfer-layout-*`.
 - `native_map_targets_and_space_popovers_follow_the_rules`: clicks spaces at the action choice, while Kidnap is open, in removal mode and after End Terror, and finds nothing changed. Evidence: `local/verification/issue-72/targets-*`.
   - It hovers blocked Oriente, which shows only its status tag, and clicks it open at 0 Resources and after a Resource transfer.
@@ -404,8 +474,8 @@ Core checks cover all six actual shared-RNG outcomes and independent source-deri
 - `native_refused_end_terror_while_a_request_waits_and_the_ended_panels`: runs at 3840×2160. Evidence: `local/verification/review-fix-3/refused-end-*`.
   - After an early Kidnap roll owes Santiago's Terror and a Transfer request waits on Directorio, the End Terror row, its tag, the commit's refusal and the request's tag all give the authority's reason and its remedy, timed "once Directorio has decided".
   - Pressing the disabled commit submits nothing.
-  - The Terror, End Terror and Pass notices, Directorio's handoff and the ended Pass panel state the authority's record.
-  - Since #365 the two ended panels, Pass and Terror ended after Oriente's Terror (Operation Only), list the authority's items under DONE in `table.result_lists`, with their rule notes, and match the execution layout record's `passed` and `ended` frames within 2 px (`ended-pass.png`, `ended-operation-only.png`).
+  - The Terror, End Terror and Pass notices, Directorio's 1st- and 2nd-Eligible handoffs (#501) and the settled ended panels state the authority's outcomes.
+  - After 26July's Pass or Oriente Terror Operation Only, completing the remaining three Passes (`directorio:pass`, `government:pass`, `syndicate:pass`) reaches the settled `"Syndicate · passed"` ended panels with their done results in `table.result_lists`, their rule notes, and their fixed header and DONE anchors matching the execution layout record's `passed` and `ended` frames within 2 px (`ended-pass.png`, `ended-operation-only.png`).
 - `native_directorio_previews_the_inherited_kidnap_handoff`: uses the live Kidnap and Terror controls at 3840×2160, then previews both Alberto Bayo texts as Directorio and checks the inherited position and untouched save. Evidence: `local/verification/issue-118/directorio-handoff-*`.
 - `native_directorio_passes_on_fangio_and_settles_card_21`: exercises Directorio's 2nd Eligible Pass on card 21 (*Fangio*) at 3840×2160 from both Fangio Event outcomes (#433): after unshaded Fangio (human Directorio pinning Pass preview, committing with no Edition, checking the ended panel with retained Fangio context, adjusted card 22 Sequence of Play and PASS hover tag, readable *Raúl* preview card tag, and same-build reopen), and after shaded Fangio (agent-held Directorio checking `stands: open`, refusing wrong-seat and inspection-only commits, committing Pass to emit and dismiss the Pass Edition, checking the settled ended panel with shaded Fangio context, `stands: card`, closed proclamations, `decision.faction: null`, `at-table` seat state, stale/repeat refusals, and same-build reopen). Evidence: `local/verification/issue-433/`.
 - `native_directorio_paid_rally_on_fangio_settles_and_recovers`: exercises Directorio's 2nd Eligible ordinary paid Rally on card 21 (*Fangio*) at 3840×2160 (#434, #436). Evidence: `local/verification/issue-434/`.

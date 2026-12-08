@@ -210,6 +210,7 @@ struct Moment {
     actor: Option<Faction>,
     executing: Option<Faction>,
     action: ActionChoice,
+    event_executor: Option<Faction>,
     event: Option<EventProgress>,
     manifesto: Option<Manifesto>,
     paid_rally: Option<PaidRally>,
@@ -262,6 +263,7 @@ impl Moment {
             actor,
             executing: seen.executing,
             action: seen.action,
+            event_executor: seen.event_executor,
             event: seen.event.clone(),
             manifesto: seen.manifesto.clone(),
             paid_rally: seen.paid_rally.clone(),
@@ -319,6 +321,16 @@ impl Moment {
         if self.passed[faction.index()] {
             return Action::Pass;
         }
+        if self.card == 17 && self.event_executor == Some(faction) {
+            return match &self.event {
+                None => Action::Undecided,
+                Some(
+                    EventProgress::ExecuteShaded
+                    | EventProgress::Complete(EventOutcome::Shaded { .. }),
+                ) => Action::EventShaded,
+                Some(_) => Action::EventUnshaded,
+            };
+        }
         match faction {
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,
             Faction::M26 if self.manifesto.is_some() => Action::Manifesto,
@@ -327,14 +339,6 @@ impl Moment {
                 ActionChoice::Open => Action::Undecided,
                 ActionChoice::Pass => Action::Pass,
                 ActionChoice::Terror => Action::Terror,
-            },
-            Faction::Directorio => match &self.event {
-                None => Action::Undecided,
-                Some(
-                    EventProgress::ExecuteShaded
-                    | EventProgress::Complete(EventOutcome::Shaded { .. }),
-                ) => Action::EventShaded,
-                Some(_) => Action::EventUnshaded,
             },
             Faction::Government if self.fangio_shaded.is_some() => Action::EventShaded,
             Faction::Government if let Some(fangio) = &self.fangio => match fangio.text {
@@ -1128,5 +1132,26 @@ fn kind_name(kind: Kind, count: u8) -> &'static str {
         (Kind::Base, _) => "Bases",
         (Kind::Casino, 1) => "Casino",
         (Kind::Casino, _) => "Casinos",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Game;
+
+    /// #503 review fix: after 26July executes card 17's opening shaded Event (before
+    /// Directorio acts), `Moment::action_of(Faction::Directorio)` must return
+    /// `Action::Undecided`, not `Action::EventShaded`.
+    #[test]
+    fn action_of_directorio_is_undecided_after_26july_opening_shaded_event() {
+        let mut game = Game::opening_with_seed(5);
+        game.apply("event:shaded").unwrap();
+        game.apply("resolve-shaded").unwrap();
+        let moment = Moment::of(&game.observe(), None);
+        assert_eq!(moment.action_of(Faction::M26), Action::EventShaded);
+        assert_eq!(moment.action_of(Faction::Directorio), Action::Undecided);
+        assert_eq!(moment.action_of(Faction::Government), Action::Undecided);
+        assert_eq!(moment.action_of(Faction::Syndicate), Action::Undecided);
     }
 }

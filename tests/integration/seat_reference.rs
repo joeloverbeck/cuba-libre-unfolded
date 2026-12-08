@@ -92,6 +92,21 @@ fn family(choice: &Choice) -> String {
     if action.starts_with("paid-rally:exchange:cash:") {
         return "paid-rally:exchange:cash:<slot>:<destination>".into();
     }
+    if let Some((space, rest)) = action
+        .strip_prefix("rally:")
+        .and_then(|rest| rest.split_once(':'))
+        && space != "beneficiary"
+    {
+        if rest == "flip" {
+            return "rally:<space>:flip".into();
+        }
+        if let Some((procedure, count)) = rest.split_once(':')
+            && matches!(procedure, "place" | "base")
+            && count.parse::<u8>().is_ok()
+        {
+            return format!("rally:<space>:{procedure}:<n>");
+        }
+    }
     if action
         .strip_prefix("the-twelve:remove:")
         .and_then(|rest| rest.split_once(':'))
@@ -569,4 +584,9 @@ fn choice_ids_reduce_to_their_table_families() {
     explore::choose(&mut game, &format!("ask:{}:1", Faction::Syndicate.index()));
     let deciding = families(&game);
     assert!(deciding.contains("authorize:<amount>"), "{deciding:?}");
+    let mut unshaded = Game::opening_with_seed(5);
+    explore::choose(&mut unshaded, "event:unshaded");
+    explore::choose(&mut unshaded, "rally:beneficiary:26july");
+    let rally = families(&unshaded);
+    assert!(rally.contains("rally:<space>:place:<n>"), "{rally:?}");
 }

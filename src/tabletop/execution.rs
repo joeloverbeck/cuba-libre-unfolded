@@ -827,6 +827,8 @@ fn header(
 pub(super) fn decision_panel(view: &Observation) -> bool {
     !view.card_complete()
         && (matches!(view.current_card, 18 | 22)
+            || (view.current_card == 17
+                && !(view.action == ActionChoice::Terror && !view.finished))
             || view.eligibility.directorio_handoff()
             || view
                 .event
@@ -1297,6 +1299,24 @@ fn paid_rally_ended(
     )
 }
 
+/// Build-boundary note for settled card 17 outcomes that do not advance into Pact of Caracas.
+fn card_17_boundary_note(view: &Observation, e: &crate::Eligibility) -> (String, String) {
+    let first_next = view
+        .cards
+        .preview
+        .order
+        .into_iter()
+        .find(|f| e.eligible[f.index()])
+        .unwrap_or(Faction::M26);
+    note(
+        "boundary",
+        format!(
+            "Pact of Caracas opens with {} as 1st Eligible. This build stops here.",
+            first_next.name()
+        ),
+    )
+}
+
 /// The ended panel: what the action committed under DONE, in the rules authority's
 /// words (spec #353, #365), in the order it happened: each paid space or step, the
 /// Resources the recording moved, the box recorded, then Eligibility for the next card
@@ -1475,6 +1495,82 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             notes,
         ));
     }
+    if view.card_17_complete()
+        && e.syndicate_box == Some(SequenceBox::Pass)
+        && let Some(results) = e.next_card
+    {
+        // Syndicate's own Pass income and standing change; earlier Passes on card 17
+        // are records of earlier actions (#359 Exception 1).
+        let done = view
+            .recorded_resources
+            .iter()
+            .filter(|r| r.faction == Faction::Syndicate)
+            .map(|r| {
+                (
+                    format!("resources-record:{}", r.faction.slug()),
+                    r.item().text,
+                )
+            })
+            .chain(
+                view.recorded_standings
+                    .iter()
+                    .filter(|s| s.faction == Faction::Syndicate)
+                    .map(|s| {
+                        (
+                            format!("standing-record:{}", s.faction.slug()),
+                            s.item().text,
+                        )
+                    }),
+            )
+            .chain(
+                e.syndicate_box
+                    .map(|record| ("box-record".to_owned(), record.recorded().text)),
+            )
+            .chain(super::eligibility::done(card, results));
+        let mut notes = vec![];
+        if view
+            .recorded_resources
+            .iter()
+            .any(|r| r.faction == Faction::Syndicate && r.from == r.to)
+        {
+            notes.push(note(
+                "resource-cap",
+                "Syndicate is at the 49-Resource cap, so Pass adds 0 Resources (R 1.8).",
+            ));
+        }
+        if let Some(outcome) = view.event.as_ref().and_then(crate::EventProgress::outcome) {
+            let executor = view.event_executor.unwrap_or(Faction::Directorio);
+            let text = match outcome {
+                crate::EventOutcome::Shaded { .. } => "shaded",
+                crate::EventOutcome::Unshaded(_) => "unshaded",
+            };
+            notes.push(note(
+                "earlier-event",
+                format!(
+                    "{} executed the {text} Event on card 17 (R 2.3.4).",
+                    executor.name()
+                ),
+            ));
+        } else if view.action == ActionChoice::Terror {
+            notes.push(note(
+                "no-event",
+                "Card 17 settled without an Event after 26July's Terror and three Passes.",
+            ));
+        } else {
+            notes.push(note(
+                "no-event",
+                "All four factions Passed without executing an Event; all four stay Eligible for Pact of Caracas.",
+            ));
+        }
+        notes.push(card_17_boundary_note(view, e));
+        return Some(Ended::new(
+            "Syndicate · passed",
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            Faction::Syndicate,
+            done,
+            notes,
+        ));
+    }
     if view.current_card == 17
         && let (Some(outcome), Some(results)) = (
             view.event.as_ref().and_then(crate::EventProgress::outcome),
@@ -1536,16 +1632,24 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                     .collect()
             }
         };
+        let executor = view.event_executor.unwrap_or(Faction::Directorio);
         let restriction = e.event_restriction.map(|restriction| {
             (
                 "restriction-record".to_owned(),
                 restriction.item(view.current_card).text,
             )
         });
+        if !view
+            .choices
+            .iter()
+            .any(|choice| choice.action() == "advance-card")
+        {
+            notes.push(card_17_boundary_note(view, e));
+        }
         return Some(Ended::new(
-            "Directorio · Event complete",
+            format!("{} · Event complete", executor.name()),
             "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
-            Faction::Directorio,
+            executor,
             effects
                 .into_iter()
                 .chain(super::eligibility::done(card, results))
@@ -2260,7 +2364,7 @@ mod tests {
         let all = words(&b);
         for fact in [
             "ON COMMIT: Records Operation Only (R 2.3.4); 26July becomes Ineligible for card 18",
-            "NEXT: Directorio, 2nd Eligible, may: Pass (+1 if executed later) · Limited Operation",
+            "NEXT: Directorio, 2nd Eligible, may: Pass · Limited Operation",
             "NO EVENT: No Event for Directorio",
             "ZERO SPACES: No Terror resolved",
             "no Pass income",
@@ -3445,5 +3549,68 @@ mod tests {
                 "{notes:?}"
             );
         }
+    }
+
+    /// #503 review fix: when Syndicate's 2nd Eligible Pass settles card 17 after a 1st
+    /// Eligible Event (`26July Pass -> Directorio Pass -> Government shaded -> Syndicate Pass`),
+    /// the ended panel attributes settlement to Syndicate's Pass (`Syndicate · passed`), not
+    /// `"Government · Event complete"`.
+    #[test]
+    fn card_17_pass_after_first_eligible_event_attributes_ended_panel_to_passer() {
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "event:shaded",
+            "resolve-shaded",
+            "syndicate:pass",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        assert!(!decision_panel(&view));
+        let ended = ending(&view).expect("card 17 Pass-settled ended panel");
+        assert_eq!(ended.heading, "Syndicate · passed");
+        assert_eq!(ended.faction, Faction::Syndicate);
+        let (done, notes) = read(&ended);
+        assert_eq!(
+            done,
+            pairs(&[
+                ("resources-record:syndicate", "Syndicate Resources 15 → 16"),
+                (
+                    "standing-record:syndicate",
+                    "Syndicate 3 → 3 (margin -15 → -14)"
+                ),
+                ("box-record", "Recorded Pass (R 2.3.3)"),
+                (
+                    "eligibility-record:government",
+                    "Government · Ineligible for card 18 · executed the Event"
+                ),
+                (
+                    "eligibility-record:26july",
+                    "26July · Ineligible for card 18 · shaded Alberto Bayo keeps it Ineligible"
+                ),
+                (
+                    "eligibility-record:directorio",
+                    "Directorio · Eligible for card 18 · Passed"
+                ),
+                (
+                    "eligibility-record:syndicate",
+                    "Syndicate · Eligible for card 18 · Passed"
+                ),
+            ])
+        );
+        assert!(
+            notes
+                .iter()
+                .any(|(name, words)| name == "ended-note:earlier-event"
+                    && words == "Government executed the shaded Event on card 17 (R 2.3.4)."),
+            "{notes:?}"
+        );
+        assert!(
+            notes.iter().any(|(name, words)| name == "ended-note:boundary"
+                && words == "Pact of Caracas opens with Directorio as 1st Eligible. This build stops here."),
+            "{notes:?}"
+        );
     }
 }

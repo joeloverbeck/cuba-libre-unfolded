@@ -326,10 +326,21 @@ impl Game {
     }
 
     pub(super) fn rally_choices(&self, rally: &Rally) -> Vec<Choice> {
+        let remaining_count = rally.remaining_spaces(&self.spaces).count();
+        // Foundation 2: when the beneficiary has a genuine choice of Operation space
+        // (>1 qualifying Base space, or continuing a multi-space Rally after resolving
+        // an earlier space), space selection belongs on the map (`Site`). At the
+        // untouched opening, Sierra Maestra is 26July's only qualifying Base space.
+        let on_map = remaining_count > 1 || !rally.resolutions.is_empty();
         self.rally_options(rally)
             .into_iter()
             .map(|(step, explanation)| {
-                self.offer(&step.id(), step.action.description(), true, explanation)
+                let mut choice =
+                    self.offer(&step.id(), step.action.description(), true, explanation);
+                if on_map {
+                    choice = choice.at(&step.space, step.action.changes());
+                }
+                choice
             })
             .collect()
     }
@@ -361,6 +372,16 @@ impl Game {
 
     pub(super) fn continue_rally(&mut self, rally: Rally) {
         self.event = if self.rally_options(&rally).is_empty() {
+            let faction = self
+                .event_executor
+                .expect("unshaded card 17 Event has an executor");
+            if faction == Faction::M26 {
+                self.m26_action_ended = true;
+            }
+            self.card_17_actions.push(super::Card17Action {
+                faction,
+                kind: super::Card17ActionKind::Event(super::EventText::Unshaded),
+            });
             Some(EventProgress::Complete(EventOutcome::Unshaded(rally)))
         } else {
             Some(EventProgress::Rally(rally))
@@ -431,6 +452,32 @@ impl Game {
         }
         self.available = available;
         Ok(())
+    }
+
+    /// Why `space` is in its map state while *Alberto Bayo*'s unshaded free Rally is open.
+    /// Each string fits strictly on one line in the space tag's fixed reason row (`STATUS.md`).
+    pub(super) fn free_rally_space_reason(
+        &self,
+        rally: &Rally,
+        space: &Space,
+        here: &[&Choice],
+    ) -> String {
+        if rally.resolutions.iter().any(|r| r.space == space.id) {
+            return "Free Rally resolved (R 3.1)".into();
+        }
+        if !here.is_empty() {
+            if here
+                .iter()
+                .any(|c| c.supported && c.site.as_ref().is_some_and(|site| site.effect))
+            {
+                return "Free Rally · 0 Resources".into();
+            }
+            return "Free Rally · no piece moves".into();
+        }
+        if space.terrain == Terrain::EconomicCenter {
+            return "EC · no Bases (R 1.4.2)".into();
+        }
+        format!("No {} Base here", rally.beneficiary.name())
     }
 }
 
@@ -706,5 +753,240 @@ mod tests {
                 .is_err()
         );
         assert_eq!(rally, snap);
+    }
+
+    /// #504 AC 2 & AC 4: When a beneficiary has >1 qualifying Base space (genuine
+    /// choice of Operation space), every free Rally choice carries a map `Site`
+    /// (`targets::space_targets` highlights each qualifying space), treats Active
+    /// Support spaces as Neutral without changing actual Support/Opposition, obeys
+    /// Available Guerrillas and R 1.4.2 non-Casino Base stacking (Casinos do not fill
+    /// non-Casino Base slots), keeps the remaining space on the map after resolving the
+    /// first, and refreshes cleanly on removal.
+    #[test]
+    fn multi_base_free_rally_uses_map_sites_all_procedures_and_refreshes_on_removal() {
+        use crate::targets::{SpaceState, space_targets};
+
+        let mut game = Game::opening_with_seed(5);
+        game.apply("event:unshaded").unwrap();
+        // Rule fixture: place a 2nd 26July Base + 2 Active 26July Guerrillas in Havana
+        // (Active Support +2, 1 open Syndicate Casino) from Available Forces.
+        let havana = game.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        havana.pieces.push(Group {
+            faction: Faction::M26,
+            kind: Kind::Base,
+            state: State::Ordinary,
+            count: 1,
+        });
+        havana.pieces.push(Group {
+            faction: Faction::M26,
+            kind: Kind::Guerrilla,
+            state: State::Active,
+            count: 2,
+        });
+        for group in &mut game.available {
+            if group.faction == Faction::M26 && group.kind == Kind::Base {
+                group.count -= 1;
+            }
+            if group.faction == Faction::M26 && group.kind == Kind::Guerrilla {
+                group.count -= 2;
+            }
+        }
+        assert_eq!(
+            crate::inventory_breaches(&game.available, &game.spaces),
+            Vec::<String>::new()
+        );
+
+        let choose_ben = game.observe();
+        let m26_ben = choose_ben
+            .choices
+            .iter()
+            .find(|c| c.action() == "rally:beneficiary:26july")
+            .unwrap();
+        assert!(
+            m26_ben.explanation.contains("Havana")
+                && m26_ben.explanation.contains("Sierra Maestra"),
+            "{}",
+            m26_ben.explanation
+        );
+
+        game.apply("rally:beneficiary:26july").unwrap();
+        let multi = game.observe();
+        let rally_choices: Vec<_> = multi
+            .choices
+            .iter()
+            .filter(|c| c.action().starts_with("rally:"))
+            .collect();
+        assert!(!rally_choices.is_empty());
+        assert!(
+            rally_choices.iter().all(|c| c.site.is_some()),
+            "every multi-space free Rally choice must carry a map Site"
+        );
+        let place0 = rally_choices
+            .iter()
+            .find(|c| c.action() == "rally:havana:place:0")
+            .unwrap();
+        assert!(!place0.site.as_ref().unwrap().effect);
+        // Havana ceiling = 2 * (1 Base + 6 Pop) = 14, capped by 10 Available Guerrillas.
+        assert!(
+            rally_choices
+                .iter()
+                .any(|c| c.action() == "rally:havana:place:10" && c.site.as_ref().unwrap().effect)
+        );
+        assert!(
+            rally_choices
+                .iter()
+                .all(|c| c.action() != "rally:havana:place:11")
+        );
+        assert!(
+            rally_choices
+                .iter()
+                .any(|c| c.action() == "rally:havana:flip" && c.supported)
+        );
+        assert!(
+            rally_choices
+                .iter()
+                .any(|c| c.action() == "rally:havana:base:0" && c.supported)
+        );
+        let targets = space_targets(&multi).expect("multi-space Rally activates map targeting");
+        let selectable: Vec<&str> = targets
+            .iter()
+            .filter(|t| t.state == SpaceState::Selectable)
+            .map(|t| t.space.as_str())
+            .collect();
+        assert_eq!(selectable, ["havana", "sierra-maestra"]);
+        assert!(
+            multi
+                .space_reasons
+                .iter()
+                .all(|r| !r.reason.contains("Terror")),
+            "{:?}",
+            multi.space_reasons
+        );
+        let havana_reason = multi
+            .space_reasons
+            .iter()
+            .find(|r| r.space == "havana")
+            .unwrap();
+        assert_eq!(havana_reason.reason, "Free Rally · 0 Resources");
+        let ec_reason = multi
+            .space_reasons
+            .iter()
+            .find(|r| r.space == "ec-pinar-la-habana")
+            .unwrap();
+        assert_eq!(ec_reason.reason, "EC · no Bases (R 1.4.2)");
+        let no_base_reason = multi
+            .space_reasons
+            .iter()
+            .find(|r| r.space == "matanzas")
+            .unwrap();
+        assert_eq!(no_base_reason.reason, "No 26July Base here");
+
+        // Branch 0: with 0 Available Guerrillas (all remaining 10 placed on the map in Matanzas),
+        // Sierra Maestra (0 Guerrillas there) has only `place:0` (`no-effect`) and reports
+        // `"Free Rally · no piece moves"`.
+        let mut no_moves = game.clone();
+        if let Some(group) = no_moves
+            .available
+            .iter_mut()
+            .find(|g| g.faction == Faction::M26 && g.kind == Kind::Guerrilla)
+        {
+            let moved = group.count;
+            group.count = 0;
+            let matanzas = no_moves
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == "matanzas")
+                .unwrap();
+            matanzas.pieces.push(Group {
+                faction: Faction::M26,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                count: moved,
+            });
+        }
+        let no_moves_view = no_moves.observe();
+        let no_moves_targets = space_targets(&no_moves_view).expect("map targeting active");
+        assert_eq!(
+            no_moves_targets
+                .iter()
+                .find(|t| t.space == "sierra-maestra")
+                .unwrap()
+                .state,
+            SpaceState::NoEffect
+        );
+        assert_eq!(
+            no_moves_view
+                .space_reasons
+                .iter()
+                .find(|r| r.space == "sierra-maestra")
+                .unwrap()
+                .reason,
+            "Free Rally · no piece moves"
+        );
+
+        // Branch 1: remove Havana's Base -> refreshes to single-space Sierra Maestra (no map choice).
+        let mut removed = game.clone();
+        removed.apply("remove").unwrap();
+        removed.apply("remove:havana:base:1").unwrap();
+        removed.apply("done-removal").unwrap();
+        let after_rm = removed.observe();
+        assert!(
+            after_rm
+                .choices
+                .iter()
+                .all(|c| !c.action().starts_with("rally:havana:"))
+        );
+        assert!(
+            after_rm
+                .choices
+                .iter()
+                .any(|c| c.action() == "rally:sierra-maestra:place:4" && c.site.is_none())
+        );
+
+        // Branch 2: resolve Havana by Base exchange -> keeps Active Support (+2), Havana
+        // becomes NotInvolved ("Free Rally resolved (R 3.1)"), Sierra Maestra stays Selectable on the map.
+        game.apply("rally:havana:base:0").unwrap();
+        let after_havana = game.observe();
+        let havana_after = after_havana
+            .spaces
+            .iter()
+            .find(|s| s.id == "havana")
+            .unwrap();
+        assert_eq!(havana_after.support, 2);
+        assert_eq!(
+            count(&havana_after.pieces, Faction::M26, Kind::Base, None),
+            2
+        );
+        let targets2 = space_targets(&after_havana).expect("remaining space stays on map");
+        let selectable2: Vec<&str> = targets2
+            .iter()
+            .filter(|t| t.state == SpaceState::Selectable)
+            .map(|t| t.space.as_str())
+            .collect();
+        assert_eq!(selectable2, ["sierra-maestra"]);
+        let done_reason = after_havana
+            .space_reasons
+            .iter()
+            .find(|r| r.space == "havana")
+            .unwrap();
+        assert_eq!(done_reason.reason, "Free Rally resolved (R 3.1)");
+
+        // Resolve Sierra Maestra -> Event completes, Directorio becomes 2nd Eligible.
+        game.apply("rally:sierra-maestra:place:4").unwrap();
+        let done = game.observe();
+        assert_eq!(done.owner, Faction::Directorio);
+        assert_eq!(done.eligibility.m26_box, Some(SequenceBox::Event));
+        assert_eq!(
+            done.spaces
+                .iter()
+                .find(|s| s.id == "sierra-maestra")
+                .unwrap()
+                .support,
+            -2
+        );
+        assert_eq!(
+            crate::inventory_breaches(&game.available, &game.spaces),
+            Vec::<String>::new()
+        );
     }
 }

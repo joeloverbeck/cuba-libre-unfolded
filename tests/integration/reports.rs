@@ -22,8 +22,8 @@ use crate::{
     longest::{self, CARD_18, HANDOFF},
 };
 use cuba_libre_unfolded::{
-    ActionChoice, Choice, CloseTarget, EventOutcome, EventStatus, Faction, Game, Kind, Observation,
-    Space, State, Terrain, Transfer, TransferChoice,
+    ActionChoice, Choice, CloseTarget, EventStatus, Faction, Game, Kind, Observation, Space, State,
+    Terrain, Transfer, TransferChoice,
     faction_seats::{Host, Player, SeatState, View},
     reports::{Action, Article, FromTo, Report, Reports},
     save::Session,
@@ -416,6 +416,74 @@ fn the_shaded_event_with_a_removal() {
     played.play(&["advance-card"]);
     assert_report(&played, &played.last(), expected);
     assert_eq!(played.reports.since(played.revision()), []);
+}
+
+/// #503 review fix: a 1st Eligible card 17 shaded Event records `Event` and reports the
+/// executor's own card-18 Ineligibility alongside 26July's shaded restriction.
+#[test]
+fn card_17_first_eligible_shaded_records_event_and_executor_ineligibility() {
+    let eligibility = |report: &cuba_libre_unfolded::reports::Report| -> Vec<String> {
+        report
+            .notes
+            .iter()
+            .find(|a| a.title == "Eligibility")
+            .expect("Eligibility note")
+            .lines
+            .clone()
+    };
+
+    let gov = Match::played(
+        5,
+        &["pass", "directorio:pass", "event:shaded", "resolve-shaded"],
+    );
+    let gov_report = gov.last();
+    assert_eq!(gov_report.faction, Faction::Government);
+    assert_eq!(gov_report.role, "1st Eligible");
+    assert_eq!(gov_report.recorded, Some("Event"));
+    assert_eq!(
+        eligibility(&gov_report),
+        [
+            "Government recorded the Event.",
+            "Government is Ineligible for the next card.",
+            "26July is Ineligible for the next card.",
+            "The Event keeps 26July Ineligible through card 18.",
+            "Next: Syndicate, 2nd Eligible.",
+        ]
+    );
+    reader::check(&gov, &gov_report).unwrap();
+
+    let dir = Match::played(5, &["pass", "event:shaded", "resolve-shaded"]);
+    let dir_report = dir.last();
+    assert_eq!(dir_report.faction, Faction::Directorio);
+    assert_eq!(dir_report.role, "1st Eligible");
+    assert_eq!(dir_report.recorded, Some("Event"));
+    assert_eq!(
+        eligibility(&dir_report),
+        [
+            "Directorio recorded the Event.",
+            "Directorio is Ineligible for the next card.",
+            "26July is Ineligible for the next card.",
+            "The Event keeps 26July Ineligible through card 18.",
+            "Next: Government, 2nd Eligible.",
+        ]
+    );
+    reader::check(&dir, &dir_report).unwrap();
+
+    let m26 = Match::played(5, &["event:shaded", "resolve-shaded"]);
+    let m26_report = m26.last();
+    assert_eq!(m26_report.faction, Faction::M26);
+    assert_eq!(m26_report.role, "1st Eligible");
+    assert_eq!(m26_report.recorded, Some("Event"));
+    assert_eq!(
+        eligibility(&m26_report),
+        [
+            "26July recorded the Event.",
+            "26July is Ineligible for the next card.",
+            "The Event keeps 26July Ineligible through card 18.",
+            "Next: Directorio, 2nd Eligible.",
+        ]
+    );
+    reader::check(&m26, &m26_report).unwrap();
 }
 
 /// The unshaded text: 26July Rallies in each space where it has a Base, Sierra Maestra.
@@ -2071,10 +2139,19 @@ mod reader {
                 })
             })
             .flatten();
+        let card_start = played.decisions[..from]
+            .iter()
+            .rposition(|(_, a)| a == "advance-card")
+            .map_or(0, |index| index + 1);
         let syndicate_handoff = raul_syndicate.or(twelve_resolved).or_else(|| {
-            played.decisions[..from]
-                .iter()
-                .position(|(_, a)| matches!(a.as_str(), "government:pass" | "end-assault"))
+            (card == 18)
+                .then(|| {
+                    played.decisions[card_start..from]
+                        .iter()
+                        .position(|(_, a)| matches!(a.as_str(), "government:pass" | "end-assault"))
+                        .map(|offset| card_start + offset)
+                })
+                .flatten()
         });
         let placement_decision =
             |action: &str| action == "manifesto:decline" || action.starts_with("manifesto:place:");
@@ -2099,6 +2176,18 @@ mod reader {
             .flatten();
         let fangio = card == 21 && fangio_resolved.is_none();
         let fangio_directorio = fangio_resolved.is_some();
+        let card_17_after_terror = card == 17
+            && played.decisions[..from]
+                .iter()
+                .any(|(_, a)| a == "end-terror");
+        let card_17_gov_passed = card == 17
+            && played.decisions[..from]
+                .iter()
+                .any(|(_, a)| a == "government:pass");
+        let card_17_dir_passed = card == 17
+            && played.decisions[..from]
+                .iter()
+                .any(|(_, a)| a == "directorio:pass");
         let executor = if fangio {
             Faction::Government
         } else if fangio_directorio {
@@ -2117,6 +2206,18 @@ mod reader {
             } else {
                 Faction::Government
             }
+        } else if card == 17
+            && (card_17_gov_passed
+                || (before.event_executor == Some(Faction::Government)
+                    && before.event.as_ref().is_some_and(|e| e.outcome().is_some())))
+        {
+            Faction::Syndicate
+        } else if card == 17
+            && (card_17_dir_passed
+                || (before.event_executor == Some(Faction::Directorio)
+                    && before.event.as_ref().is_some_and(|e| e.outcome().is_some())))
+        {
+            Faction::Government
         } else if before.finished {
             Faction::Directorio
         } else {
@@ -2125,20 +2226,24 @@ mod reader {
         let all = || played.decisions[..to].iter().map(|(_, a)| a.as_str());
         let chosen = |upto: usize| -> Option<&str> {
             let seen = &played.seen[upto];
-            // Card 20's Syndicate decisions follow card 18's, so look on this card only.
-            let since = if matches!(card, 20..=22) {
-                1 + played.decisions[..upto]
-                    .iter()
-                    .rposition(|(_, a)| a == "advance-card")
-                    .unwrap()
-            } else {
-                0
-            };
+            // Scope per-card so decisions on earlier cards never bleed into later cards.
+            let since = played.decisions[..upto]
+                .iter()
+                .rposition(|(_, a)| a == "advance-card")
+                .map_or(0, |index| index + 1);
             let made = |action: &str| {
                 played.decisions[since..upto]
                     .iter()
                     .any(|(_, a)| a == action)
             };
+            if card == 17 && seen.event_executor == Some(executor) {
+                if made("event:shaded") {
+                    return Some("the Event, shaded text");
+                }
+                if made("event:unshaded") {
+                    return Some("the Event, unshaded text");
+                }
+            }
             match executor {
                 Faction::M26 if twelve => {
                     let card_20 = 1 + played.decisions[..upto]
@@ -2160,7 +2265,11 @@ mod reader {
                     .find(|(_, a)| matches!(a.as_str(), "rally" | "back-to-choice"))
                     .and_then(|(_, a)| (a == "rally").then_some("Rally")),
                 Faction::M26 => (seen.action == ActionChoice::Terror).then_some("Terror"),
-                Faction::Directorio if fangio_directorio && made("directorio:pass") => Some("Pass"),
+                Faction::Directorio
+                    if (card == 17 || fangio_directorio) && made("directorio:pass") =>
+                {
+                    Some("Pass")
+                }
                 Faction::Directorio if paid_rally || fangio_directorio => played.decisions
                     [since..upto]
                     .iter()
@@ -2194,6 +2303,20 @@ mod reader {
             }
         };
         // Where the action began: at the opening, or after the decision that ended the last.
+        let ended_by = |prev: Faction, actions: &[&str]| {
+            1 + played.decisions[..from]
+                .iter()
+                .enumerate()
+                .rposition(|(i, (_, a))| {
+                    actions.contains(&a.as_str())
+                        || (played.seen[i + 1].event_executor == Some(prev)
+                            && played.seen[i + 1]
+                                .event
+                                .as_ref()
+                                .is_some_and(|e| e.outcome().is_some()))
+                })
+                .unwrap_or(0)
+        };
         let began = match executor {
             Faction::M26 if manifesto || twelve || card == 22 => {
                 1 + all().rposition(|a| a == "advance-card").unwrap()
@@ -2201,16 +2324,28 @@ mod reader {
             Faction::M26 => 0,
             Faction::Directorio if fangio_directorio => 1 + fangio_resolved.unwrap(),
             Faction::Directorio if paid_rally => manifesto_end.unwrap(),
-            Faction::Directorio => 1 + all().position(|a| a == "end-terror").unwrap_or(0),
+            Faction::Directorio => {
+                ended_by(Faction::M26, &["pass", "end-terror", "resolve-shaded"])
+            }
+            Faction::Government if card == 17 => {
+                ended_by(Faction::Directorio, &["directorio:pass", "resolve-shaded"])
+            }
             Faction::Government if fangio => 1 + all().rposition(|a| a == "advance-card").unwrap(),
             Faction::Government => 1 + all().position(|a| a == "advance-card").unwrap_or(0),
+            Faction::Syndicate if card == 17 => {
+                ended_by(Faction::Government, &["government:pass", "resolve-shaded"])
+            }
             Faction::Syndicate => 1 + syndicate_handoff.unwrap(),
         };
         let continues = from > began;
         let ended = |seen: &Observation| seen.event.as_ref().is_some_and(|e| e.outcome().is_some());
         let mut done = Done::of(seen, decisions, continues);
         let rallied = |a: &str| a.starts_with("rally:") && !a.contains("beneficiary");
-        if executor == Faction::Directorio && ended(after) && !all().any(rallied) {
+        if card == 17
+            && after.event_executor == Some(executor)
+            && ended(after)
+            && !all().any(rallied)
+        {
             done.no_rally = all()
                 .find_map(|a| a.strip_prefix("rally:beneficiary:"))
                 .and_then(Faction::named);
@@ -2232,12 +2367,17 @@ mod reader {
         ) || (last == "end-construct" && !after.construct_launder_pending)
             || (last == "paid-rally:finish"
                 && after.paid_rally.as_ref().is_none_or(|r| !r.launder_pending))
-            || (executor == Faction::Directorio && ended(after))
+            || (card == 17 && after.event_executor == Some(executor) && ended(after))
             || manifesto_complete
             || (twelve && last.starts_with("the-twelve:remove"))
             || (fangio && (last == "fangio:shaded:commit" || last.starts_with("fangio:shift:")));
         let kidnapped = all().any(|a| a == "kidnap:roll");
-        // R 2.3.4: the box of a recorded action. Directorio's Event has none in this build.
+        // R 2.3.4: the box of a recorded action. A 1st Eligible Event records `Event`
+        // (cards 17, 19, 20, 21); a 2nd Eligible Event settles card 17 without a box.
+        let card_17_first_event = card == 17
+            && complete
+            && !card_17_after_terror
+            && after.event_executor == Some(executor);
         let recorded = match last {
             "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
             "end-terror" if kidnapped => Some("Operation with Special Activity"),
@@ -2250,6 +2390,7 @@ mod reader {
             "end-construct" if card == 20 => Some("Operation + Special Activity (local policy)"),
             "end-construct" if all().any(|a| a == "government:pass") => Some("Operation Only"),
             "end-construct" | "construct:decline-launder" => Some("Limited Operation"),
+            _ if card_17_first_event => Some("Event"),
             _ if manifesto_complete => Some("Event"),
             _ if twelve && complete => Some("Event"),
             _ if fangio && complete => Some("Event"),
@@ -2267,7 +2408,18 @@ mod reader {
             _ => return Err(format!("unexpected card {card}")),
         };
         same("card title", &report.card_title, &title)?;
-        let role = if fangio || (card == 22 && executor == Faction::M26) {
+        let card_17_after_first = card_17_after_terror
+            || (card == 17
+                && before.event_executor.is_some()
+                && before.event_executor != Some(executor)
+                && before.event.as_ref().is_some_and(|e| e.outcome().is_some()));
+        let role = if card == 17 {
+            if card_17_after_first {
+                "2nd Eligible"
+            } else {
+                "1st Eligible"
+            }
+        } else if fangio || (card == 22 && executor == Faction::M26) {
             "1st Eligible"
         } else if (card == 22 && executor == Faction::Syndicate)
             || (!manifesto
@@ -2453,7 +2605,7 @@ mod reader {
             ));
         }
         done.granted
-            .map(|f| format!("Directorio grants the free Rally to {}.", f.name()))
+            .map(|f| format!("{} grants the free Rally to {}.", executor.name(), f.name()))
     }
 
     fn pending(giver: Faction, recipient: Faction, told: &Between) -> Option<String> {
@@ -3187,7 +3339,7 @@ mod reader {
         if recorded == Some("Event") {
             eligibility.push(format!("{} recorded the Event.", executor.name()));
         } else if let Some(recorded) = recorded
-            && (executor != Faction::Syndicate || matches!(before.current_card, 20 | 22))
+            && (executor != Faction::Syndicate || matches!(before.current_card, 17 | 20 | 22))
         {
             eligibility.push(if recorded == "Limited Operation" {
                 // R 2.3.4–5: Limited Operation has no box on the Sequence of Play track.
@@ -3223,11 +3375,11 @@ mod reader {
                 say("26July is Ineligible for the next card.");
                 say("Next: Syndicate, 2nd Eligible.");
             }
-            (_, Faction::M26, Some("Event")) => {
+            (_, Faction::M26, Some("Event")) if before.current_card == 19 => {
                 say("26July is Eligible for the next card.");
                 say("Next: Directorio, 2nd Eligible.");
             }
-            (_, Faction::Government, Some("Event")) => {
+            (_, Faction::Government, Some("Event")) if before.current_card == 21 => {
                 say("Next: Directorio, 2nd Eligible.");
             }
             (_, Faction::M26, Some("Pass")) => {
@@ -3243,7 +3395,46 @@ mod reader {
             }
             (_, Faction::M26, _) => {
                 say("26July is Ineligible for the next card.");
+                if before.eligibility.event_restriction != after.eligibility.event_restriction
+                    && after.eligibility.event_restriction.is_some()
+                {
+                    say("The Event keeps 26July Ineligible through card 18.");
+                }
                 say("Next: Directorio, 2nd Eligible.");
+            }
+            (_, Faction::Directorio, Some("Pass")) if before.current_card == 17 => {
+                if before.passed[Faction::M26.index()] {
+                    say("Next: Government, 1st Eligible.");
+                } else {
+                    say("Next: Government, 2nd Eligible.");
+                }
+            }
+            (_, Faction::Government, Some("Pass")) if before.current_card == 17 => {
+                if before.passed[Faction::M26.index()] && before.passed[Faction::Directorio.index()]
+                {
+                    say("Next: Syndicate, 1st Eligible.");
+                } else {
+                    say("Next: Syndicate, 2nd Eligible.");
+                }
+            }
+            (_, Faction::Syndicate, Some("Pass")) if before.current_card == 17 => {
+                let those = |want: bool| {
+                    let names: Vec<String> = Faction::ALL
+                        .into_iter()
+                        .filter(|f| after.eligibility.eligible[f.index()] == want)
+                        .map(|f| f.name().to_owned())
+                        .collect();
+                    listing(&names)
+                };
+                let ineligible = those(false);
+                if ineligible.is_empty() {
+                    say("All four factions are Eligible for card 18.");
+                } else {
+                    say(&format!(
+                        "Card 18: {} Eligible, {ineligible} Ineligible.",
+                        those(true)
+                    ));
+                }
             }
             (_, Faction::Directorio, Some("Pass")) if before.current_card == 21 => {
                 say("Card 22: 26July, Directorio and Syndicate Eligible, Government Ineligible.");
@@ -3256,15 +3447,48 @@ mod reader {
             (_, Faction::Directorio, _) if before.current_card == 19 => {
                 say("Card 20: Government, 26July and Syndicate Eligible, Directorio Ineligible.");
             }
-            (_, Faction::Directorio, _) => {
-                say(
-                    "Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible.",
-                );
-                if matches!(
-                    after.event.as_ref().and_then(|e| e.outcome()),
-                    Some(EventOutcome::Shaded { .. })
-                ) {
+            (_, _, _) if before.current_card == 17 => {
+                if after.eligibility.next_card.is_none()
+                    && executor != Faction::M26
+                    && recorded == Some("Event")
+                {
+                    say(&format!(
+                        "{} is Ineligible for the next card.",
+                        executor.name()
+                    ));
+                }
+                if before.eligibility.m26_next_card != after.eligibility.m26_next_card
+                    && let Some(eligible) = after.eligibility.m26_next_card
+                {
+                    say(&format!(
+                        "26July is {} for the next card.",
+                        if eligible { "Eligible" } else { "Ineligible" }
+                    ));
+                }
+                if after.eligibility.next_card.is_some() {
+                    let those = |want: bool| {
+                        let names: Vec<String> = Faction::ALL
+                            .into_iter()
+                            .filter(|f| after.eligibility.eligible[f.index()] == want)
+                            .map(|f| f.name().to_owned())
+                            .collect();
+                        listing(&names)
+                    };
+                    say(&format!(
+                        "Card 18: {} Eligible, {} Ineligible.",
+                        those(true),
+                        those(false)
+                    ));
+                }
+                if before.eligibility.event_restriction != after.eligibility.event_restriction
+                    && after.eligibility.event_restriction.is_some()
+                {
                     say("The Event keeps 26July Ineligible through card 18.");
+                }
+                if before.next != after.next
+                    && let Some(next) = &after.next
+                {
+                    say(&format!("Next: {}, {}.", next.faction.name(), next.role));
                 }
             }
             // R 2.3.3: Syndicate's Pass hands the 2nd Eligible role to Government on card 20,

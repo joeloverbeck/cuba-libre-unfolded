@@ -206,8 +206,8 @@ enum Target {
     Standing(Faction),
     Top(top::Item),
     Choice(String),
-    /// An action box of the eligibility indicator, by its seat name.
-    Sequence(eligibility::Slot),
+    /// A completed action row of the Sequence of Play record, by its seat name.
+    Sequence(eligibility::ActionRef),
     /// The current or the preview card, by its seat name.
     Card(cards::Slot),
     /// The played pile or the draw deck, by its seat name (#144).
@@ -324,8 +324,8 @@ enum Action {
     Ribbon,
     /// A briefing tab during Terror: "terror" or "terror:kidnap".
     Tab(String),
-    /// An action box of the eligibility indicator: a hover disclosure only.
-    Sequence(eligibility::Slot),
+    /// A completed action row of the Sequence of Play record: hover/focus disclosure only.
+    Sequence(eligibility::ActionRef),
     Unsupported(String),
     /// A pile's count disc: the pile's target. Hover and focus open its tag
     /// (`pile_tags`); a click changes nothing.
@@ -1253,14 +1253,16 @@ fn bind_spaces(
         }
     }
 }
-/// One dwell for every hover disclosure: victory standings, the top display and the
-/// card tag.
+/// One dwell for every hover disclosure: victory standings, the top display, completed
+/// Sequence of Play rows and the card tag.
+#[allow(clippy::too_many_arguments)] // A Bevy system: its parameters are the resources and queries it reads.
 fn hover_disclosures(
     hover: Res<HoverMap>,
     controls: Query<&Control>,
     top_tags: Query<&top::TagSurface>,
     pointers: Query<(&PointerId, &bevy::picking::pointer::PointerLocation)>,
     time: Res<Time>,
+    play: Res<Play>,
     popover: Res<popover::Popover>,
     mut ui: ResMut<Interface>,
 ) {
@@ -1294,9 +1296,14 @@ fn hover_disclosures(
             }
         })
     });
-    // Keyboard focus on a card, a pile, the marker supply, an Available Forces row or
-    // Save · quit opens its tag as the pointer does, with the same dwell.
+    // Keyboard focus on a completed Sequence of Play action row, a card, a pile, the
+    // marker supply, an Available Forces row or Save · quit opens its tag as the pointer
+    // does, with the same dwell.
     let target = target
+        .or_else(|| {
+            eligibility::focused(play.session.as_ref().map(Session::game), &ui)
+                .map(Target::Sequence)
+        })
         .or_else(|| pile_tags::focused(&ui).map(Target::Pile))
         .or_else(|| supply::focused(&ui).map(Target::Top))
         .or_else(|| available::focused(&ui).map(Target::Top))
@@ -1781,7 +1788,25 @@ fn notice(
             "Removal mode: click a corner-marked {} piece on the map. Saved.",
             owner.name()
         ),
-        "done-removal" if owner == Faction::Syndicate => "Returned to Construct. Piece changes are saved.".into(),
+        "done-removal"
+            if matches!(previous.event, Some(crate::EventProgress::Rally(_)))
+                && matches!(after.event, Some(crate::EventProgress::Complete(_))) =>
+        {
+            if after.eligibility.next_card.is_some() {
+                "Removal mode closed; free Rally finished and Eligibility for card 18 recorded. Saved.".into()
+            } else {
+                format!(
+                    "Removal mode closed; free Rally finished. {} is 2nd Eligible. Saved.",
+                    after.owner.name()
+                )
+            }
+        }
+        "done-removal" if owner == Faction::Syndicate && after.current_card == 17 => {
+            "Returned to Event. Piece changes are saved.".into()
+        }
+        "done-removal" if owner == Faction::Syndicate => {
+            "Returned to Construct. Piece changes are saved.".into()
+        }
         "done-removal" => "Removal mode closed; removed pieces stay in Available. Saved.".into(),
         "pass" => {
             // The record Pass committed: its Resources, 26July's Eligibility for the
@@ -1807,8 +1832,9 @@ fn notice(
             });
             format!("26July passed: {gained}{eligibility}.{next} Saved.")
         }
-        "syndicate:pass" => {
-            let seat = Faction::Syndicate.index();
+        action if Faction::from_pass_action(action).is_some() => {
+            let faction = Faction::from_pass_action(action).unwrap();
+            let seat = faction.index();
             let balance = format!(
                 "{} → {} Resources",
                 previous.resources[seat], after.resources[seat]
@@ -1820,7 +1846,10 @@ fn notice(
             } else {
                 String::new()
             };
-            format!("Syndicate passed: {balance} and stays Eligible.{outcome} Saved.")
+            format!(
+                "{} passed: {balance} and stays Eligible.{outcome} Saved.",
+                faction.name()
+            )
         }
         "terror" => match after.executing {
             Some(executing) => {
@@ -1850,8 +1879,17 @@ fn notice(
             "{} chose the shaded Event. Resolve it to apply its effects. Saved.",
             owner.name()
         ),
-        "resolve-shaded" => "Shaded Event resolved. Eligibility for card 18 recorded. Saved.".into(),
-        "event:unshaded" => "Directorio chooses who will Rally. Saved.".into(),
+        "resolve-shaded" => {
+            if after.eligibility.next_card.is_some() {
+                "Shaded Event resolved. Eligibility for card 18 recorded. Saved.".into()
+            } else {
+                format!(
+                    "Shaded Event resolved. {} is 2nd Eligible. Saved.",
+                    after.owner.name()
+                )
+            }
+        }
+        "event:unshaded" => format!("{} chooses who will Rally. Saved.", owner.name()),
         crate::game::MANIFESTO_EVENT => format!(
             "{} executes Sierra Maestra Manifesto. {} decides whether to place. Saved.",
             owner.name(),
@@ -1890,9 +1928,26 @@ fn notice(
         }
         _ if action.starts_with("rally:") => match &after.event {
             Some(crate::EventProgress::Rally(rally)) => {
-                format!("{} directs the free Rally. Saved.", rally.beneficiary.name())
+                if !action.starts_with("rally:beneficiary:")
+                    && let Some(step) = rally.resolutions.last()
+                    && let Some(space) = after.spaces.iter().find(|s| s.id == step.space)
+                {
+                    format!(
+                        "Free Rally resolved in {}; {} continues. Saved.",
+                        space.name,
+                        rally.beneficiary.name()
+                    )
+                } else {
+                    format!("{} directs the free Rally. Saved.", rally.beneficiary.name())
+                }
             }
-            _ => "Unshaded Event resolved. Eligibility for card 18 recorded. Saved.".into(),
+            _ if after.eligibility.next_card.is_some() => {
+                "Unshaded Event resolved. Eligibility for card 18 recorded. Saved.".into()
+            }
+            _ => format!(
+                "Unshaded Event resolved. {} is 2nd Eligible. Saved.",
+                after.owner.name()
+            ),
         },
         _ => "Decision saved.".into(),
     }
@@ -2279,6 +2334,63 @@ mod tests {
         assert_eq!(
             noticed(&mut funded, "remove:santiago:troops:1", |_, _| {}),
             "Returned 1 piece to Available Forces. Choose Done to review Assault. Saved."
+        );
+
+        // Card 17 free Rally: removing last qualifying Base makes `done-removal` close the Rally.
+        let mut handoff = Game::opening_with_seed(5);
+        for action in [
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "remove",
+            "remove:sierra-maestra:base:1",
+        ] {
+            handoff.apply(action).unwrap();
+        }
+        assert_eq!(
+            noticed(&mut handoff, "done-removal", |_, _| {}),
+            "Removal mode closed; free Rally finished. Directorio is 2nd Eligible. Saved."
+        );
+        let mut settle = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "remove",
+            "remove:sierra-maestra:base:1",
+        ] {
+            settle.apply(action).unwrap();
+        }
+        assert_eq!(
+            noticed(&mut settle, "done-removal", |_, _| {}),
+            "Removal mode closed; free Rally finished and Eligibility for card 18 recorded. Saved."
+        );
+
+        // Card 17 multi-space free Rally: resolving space 1 names the space and says who continues.
+        let mut multi = Game::opening_with_seed(5);
+        multi.apply("event:unshaded").unwrap();
+        {
+            let havana = multi.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+            havana.pieces.push(crate::Group {
+                faction: Faction::M26,
+                kind: crate::Kind::Base,
+                state: crate::State::Ordinary,
+                count: 1,
+            });
+            for g in &mut multi.available {
+                if g.faction == Faction::M26 && g.kind == crate::Kind::Base {
+                    g.count -= 1;
+                }
+            }
+        }
+        assert_eq!(
+            noticed(&mut multi, "rally:beneficiary:26july", |_, _| {}),
+            "26July directs the free Rally. Saved."
+        );
+        assert_eq!(
+            noticed(&mut multi, "rally:havana:place:1", |_, _| {}),
+            "Free Rally resolved in Havana; 26July continues. Saved."
         );
     }
 

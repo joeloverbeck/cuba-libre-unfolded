@@ -1,4 +1,4 @@
-//! Voluntary management of Syndicate pieces during Construct (R 1.4.1, 1.4.5).
+//! Voluntary management of Syndicate pieces during Construct and card 17 Events (R 1.4.1, 1.4.5).
 
 use super::*;
 
@@ -6,7 +6,7 @@ const CLOSE: &str = "close-casino:";
 const RETURN: &str = "remove:";
 
 impl Game {
-    pub(in crate::game) fn construct_manage_choice(&self) -> Choice {
+    pub(in crate::game) fn syndicate_manage_choice(&self) -> Choice {
         self.offer(
             "remove",
             "Manage own pieces",
@@ -15,7 +15,12 @@ impl Game {
         )
     }
 
-    pub(in crate::game) fn construct_management_choices(&self) -> Vec<Choice> {
+    /// Syndicate piece management options: closing open Casinos in place (R 1.4.5)
+    /// and returning any Syndicate piece (including Casinos and Cash holders, R 1.4.1, 4.5.2).
+    pub(in crate::game) fn syndicate_management_choices(
+        &self,
+        refusal_for: impl Fn(&str) -> Option<String>,
+    ) -> Vec<Choice> {
         let mut choices = vec![];
         for space in &self.spaces {
             for piece in space.pieces.iter().filter(|p| p.faction == SYNDICATE) {
@@ -51,12 +56,12 @@ impl Game {
                                 n,
                                 &label,
                                 rule,
-                                |action| self.management_refusal(action),
+                                |action| refusal_for(action),
                             ));
                             continue;
                         }
                         let action = format!("{prefix}{selection}");
-                        let refusal = self.management_refusal(&action);
+                        let refusal = refusal_for(&action);
                         choices.push(
                             self.offer(
                                 &action,
@@ -71,6 +76,12 @@ impl Game {
                 }
             }
         }
+        choices
+    }
+
+    pub(in crate::game) fn construct_management_choices(&self) -> Vec<Choice> {
+        let mut choices =
+            self.syndicate_management_choices(|action| self.management_refusal(action));
         choices.push(self.offer(
             "done-removal",
             "Done",
@@ -119,7 +130,7 @@ impl Game {
         Ok(())
     }
 
-    fn move_managed_piece(&mut self, action: &str) -> Result<(), &'static str> {
+    pub(in crate::game) fn move_managed_piece(&mut self, action: &str) -> Result<(), &'static str> {
         if let Some(selection) = action.strip_prefix(RETURN) {
             return self.return_pieces_with_cash(SYNDICATE, selection);
         }
@@ -138,6 +149,21 @@ impl Game {
         target.close_casinos(count).map_err(|error| match error {
             CasinoFlipError::MissingSource => "No open Casinos here.",
             CasinoFlipError::InvalidQuantity => "Unknown Casino quantity.",
+        })
+    }
+
+    pub(in crate::game) fn syndicate_event_management_preview(
+        &self,
+        after: &Self,
+        action: &str,
+    ) -> Option<ManagementPreview> {
+        action
+            .strip_prefix(CLOSE)
+            .or_else(|| plain_return(action).strip_prefix(RETURN))
+            .and_then(piece_selection)?;
+        Some(ManagementPreview {
+            casinos_available: [self.casino_inventory(), after.casino_inventory()],
+            construct_options: vec![],
         })
     }
 

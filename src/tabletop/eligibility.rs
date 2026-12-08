@@ -1,246 +1,731 @@
-//! Card 17's eligibility indicator in the selected EL-A design, "Sequence track" (#68,
-//! built in #70): a board-like strip in the map's western margin. It lists the card's
-//! four factions in order, each marked Eligible or Ineligible, with the 1st and 2nd
-//! Eligible ribbons; below are the boxes the 1st Eligible faction's action is recorded
-//! in (Pass, Operation Only, Operation + Special Activity) and the Ineligible box.
-//! Hovering an action box opens a tag explaining what that box allows the next faction.
+//! Sequence of Play and Card Action Record in the owner-selected **refined C** design
+//! (PR #499, #502): a two-part panel over the sea west of the island.
 //!
-//! Layout authority (foundation 4): `art/atlas/atlas-eligibility.figcraft` owns the
-//! structure, placement and sizes. The constants in [`fig`] are that file's 16:9 frame
-//! units (6144×3456, the 1920×1280 reference ×2.7), copied from its nodes, and
-//! `atlas-eligibility.layout.json` records the same nodes for the native comparison.
-//! Every drawn plate and mark is an admitted FigCraft or VectorCraft export
-//! (`eligibility.sha256`); the runtime only places them and the text.
+//! - **Upper roster:** printed faction order, starting Eligibility and live role ribbons
+//!   (`1st`, `2nd`). At settlement it names the preview card and spells out `Eligible`
+//!   or `Ineligible` for each faction.
+//! - **Lower chronological record:** starts with empty row space (a brief empty-state
+//!   message before the first completed action) and appends one row per completed faction
+//!   action in chronological order, growing downward from the same top-left anchor.
+//!   Pointer hover and keyboard focus (`Tab`) highlight the inspected row with the
+//!   authored `inspected-row.png` plate and open its detail tag beside the panel,
+//!   disclosing the full Sequence of Play category, rule citation and what it allowed
+//!   the following faction to do.
 //!
-//! The observation's Eligibility record is the only source of state (#58): the
-//! presentation derives nothing. Hovering changes nothing in the match.
-use super::emblems::{self, Naming};
-use super::palette::{INK, QUIET};
+//! Layout authority (foundation 4): `art/atlas/card-action-record/card-action-record.figcraft`
+//! owns the geometry, text sizes and `Atlas` colour variables (`paper`, `ink`,
+//! `ink-secondary`, `frame-rule`). The constants in [`fig`] are that file's 3840×2160
+//! display units (where one reference pixel is `1.6875` units, matching
+//! `atlas-main-view.figcraft`). Reused graphics come from `eligibility.sha256`,
+//! `victory.sha256` and `status.sha256`; the inspected-row plate comes from
+//! `card-action-record.sha256`.
+//!
+//! The rules observation owns authoritative Eligibility, faction order, and committed
+//! card actions (hovering or focusing never mutates match state); this module formats
+//! row labels, Pass income notes, and next-faction rule disclosures from that
+//! observation.
+use super::lettering::{self, Face};
+use super::palette::{FRAME_RULE, INK, PAPER, QUIET};
 use super::*;
-use crate::{ActionChoice, CardEndEligibility, Observation, SequenceBox, resources};
+use crate::{Card17ActionKind, CardEndEligibility, EventText, Observation, SequenceBox, resources};
 use bevy::text::{Justify, LetterSpacing, LineHeight};
 
-/// Node coordinates in the FigCraft 16:9 frame, `art/atlas/atlas-eligibility.figcraft`.
-/// Everything but [`PANEL`](fig::PANEL) is relative to the panel's top-left corner, in
-/// the layout after 26July's action is recorded; before it, everything below 26July's
-/// row moves up by [`OPEN_SHIFT`](fig::OPEN_SHIFT), because the row has no second line.
+/// Node coordinates in `art/atlas/card-action-record/card-action-record.figcraft`,
+/// authored 1:1 for the owner's 3840×2160 display (`1.6875` units per reference pixel).
+/// Everything but [`PANEL`](fig::PANEL) is relative to the panel's top-left corner.
 mod fig {
-    /// Frame units per reference pixel.
-    pub const SCALE: f32 = 2.7;
-    /// The panel's top-left in the frame: 20 px right and 41.8 px below the map's
-    /// top-left corner at the reference, under the map's "CUBA" heading.
-    pub const PANEL: [f32; 2] = [162., 480.];
-    pub const WIDTH: f32 = 626.4;
-    pub const HEIGHT: f32 = 1036.7;
-    pub const OPEN_SHIFT: f32 = -10.6;
-    /// The ruled header graphic and its centred title.
-    pub const HEADER: [f32; 4] = [29.7, 24.3, 572.4, 81.];
-    pub const TITLE: [f32; 3] = [29.7, 49.3, 567.];
-    pub const TITLE_SIZE: f32 = 25.65;
-    pub const TITLE_SPACING: f32 = 2.7;
-    /// Caps section labels (FigCraft `Indicator/caps`).
-    pub const CAPS_SIZE: f32 = 22.95;
-    pub const CAPS_SPACING: f32 = 2.16;
-    pub const ELIGIBLE_LABEL: [f32; 2] = [48.6, 137.7];
-    pub const RECORDED_LABEL: [f32; 2] = [29.7, 535.4];
-    /// The faction rows: left edge, each row's top, and heights.
-    pub const ROW_X: f32 = 48.6;
-    pub const ROW_TOPS: [f32; 4] = [171.1, 262.7, 343.7, 424.7];
-    pub const ROW_H: f32 = 75.6;
-    /// 26July's row once it has acted: a second line says where its emblem went.
-    pub const ACTED_ROW_H: f32 = 86.2;
-    /// Inside a row, relative to its left edge and vertical centre.
-    pub const NUMBER: [f32; 2] = [0., -16.];
-    pub const NUMBER_SIZE: f32 = 27.;
-    pub const EMBLEM: [f32; 3] = [37.8, -27., 54.];
-    pub const NAME: [f32; 3] = [108., -19.5, 367.2];
-    pub const NAME_SIZE: f32 = 32.4;
-    /// An acted row's name and its note beneath.
-    pub const ACTED_NAME_TOP: f32 = -35.;
-    pub const ACTED_NOTE_TOP: f32 = 4.;
-    pub const ACTED_NOTE_SIZE: f32 = 25.65;
-    pub const RIBBON: [f32; 4] = [378., -20.25, 97.2, 40.5];
-    pub const MARK: [f32; 3] = [491.4, -18.9, 37.8];
-    /// The action boxes: left edge, each box's top, width and height.
-    pub const BOX_X: f32 = 29.7;
-    pub const BOX_TOPS: [f32; 3] = [579.6, 676.8, 774.];
-    pub const BOX_W: f32 = 567.;
-    pub const BOX_H: f32 = 81.;
-    /// A box's caps label, empty and occupied, and the emblem in an occupied box.
-    pub const BOX_LABEL_X: f32 = 24.3;
-    pub const OCCUPIED_LABEL_X: f32 = 95.9;
-    pub const BOX_EMBLEM: [f32; 3] = [25.6, 13.5, 54.];
-    pub const BOX_LABEL_SPACING: f32 = 1.62;
-    /// The Ineligible box, its label and its note.
-    pub const INELIGIBLE: [f32; 2] = [871.2, 135.8];
-    pub const INELIGIBLE_LABEL: [f32; 2] = [18.9, 16.2];
-    pub const INELIGIBLE_NOTE: [f32; 3] = [18.9, 46.9, 529.2];
-    pub const NOTE_SIZE: f32 = 27.;
-    pub const NOTE_LINE: f32 = 35.1;
-    /// The hover tag: its left edge, width, and its top above its box's top.
-    pub const TAG_X: f32 = 648.;
-    pub const TAG_W: f32 = 810.;
-    pub const TAG_ABOVE_BOX: f32 = 66.6;
-    /// Padding: top, right, bottom, left; then the gap between its parts.
-    pub const TAG_PAD: [f32; 4] = [32.4, 37.8, 32.4, 48.6];
-    pub const TAG_GAP: f32 = 16.2;
-    pub const TAG_TITLE_SIZE: f32 = 43.2;
-    pub const TAG_TITLE_LINE: f32 = 52.;
-    pub const TAG_RULE_REF_SIZE: f32 = 31.05;
-    pub const TAG_RULE_REF_TOP: f32 = 7.5;
-    pub const TAG_SEPARATOR: f32 = 2.7;
-    pub const TAG_BODY_SIZE: f32 = 33.75;
-    pub const TAG_BODY_LINE: f32 = 45.9;
-    pub const TAG_NOTE_SIZE: f32 = 29.7;
-    pub const TAG_NOTE_LINE: f32 = 40.5;
-    /// The leader from the panel's right edge to the tag, below its box's top.
-    pub const LEADER: [f32; 4] = [626.4, 33.3, 21.6, 5.4];
+    /// Display units per reference pixel (`2160 / 1280`).
+    pub const UNIT_PER_REF: f32 = 1.6875;
+    /// Panel top-left in the 3840×2160 main view (`atlas-main-view.layout.json` places
+    /// `sequence-of-play` at `101.25, 300.0`; `card-action-record.figcraft` places it at
+    /// `101.0, 300.0`).
+    pub const PANEL: [f32; 2] = [101.25, 300.];
+    pub const WIDTH: f32 = 392.;
+    pub const PANEL_BORDER: f32 = 2.;
+    pub const PANEL_CORNER: f32 = 2.;
+    pub const PANEL_BOTTOM_PAD: f32 = 17.;
+    /// The reserved height of `area:sequence-of-play` (`atlas-main-view.layout.json`),
+    /// used by `reserved_plate()` so controls below it keep their authored anchor.
+    pub const RESERVED_WIDTH: f32 = 391.5;
+    pub const RESERVED_HEIGHT: f32 = 647.94;
+    /// The ruled header graphic and its centred title. Positioned within 0.81 px of
+    /// `atlas-main-view.layout.json` and within 1.75 px of `card-action-record.figcraft`.
+    pub const HEADER: [f32; 4] = [18.5, 15., 357., 50.5];
+    pub const TITLE: [f32; 3] = [19., 30.8, 354.];
+    pub const TITLE_SIZE: f32 = 16.;
+    pub const TITLE_SPACING: f32 = 1.5;
+    /// Upper roster plate (`Roster plate`).
+    pub const ROSTER: [f32; 4] = [17., 76., 357., 244.];
+    pub const INNER_BORDER: f32 = 1.;
+    /// Section headings (`CARD ORDER · STARTING ELIGIBILITY`, `CARD 17 · ACTION RECORD`).
+    pub const CAPS_SIZE: f32 = 14.;
+    pub const CAPS_SPACING: f32 = 1.;
+    pub const ROSTER_LABEL: [f32; 3] = [30., 88., 333.];
+    pub const RECORD_LABEL: [f32; 3] = [20., 334., 353.];
+    /// Upper roster rows: first emblem top, row step, and element coordinates.
+    pub const ROSTER_FIRST_EMBLEM_Y: f32 = 117.;
+    pub const ROSTER_STEP: f32 = 52.;
+    pub const NUMBER_X: f32 = 31.;
+    pub const NUMBER_W: f32 = 20.;
+    pub const NUMBER_SIZE: f32 = 17.;
+    pub const NUMBER_DY: f32 = -10.;
+    pub const EMBLEM_X: f32 = 55.;
+    pub const EMBLEM_SIZE: f32 = 33.;
+    pub const NAME_X: f32 = 99.;
+    pub const NAME_W: f32 = 170.;
+    pub const NAME_SETTLED_W: f32 = 132.;
+    pub const NAME_SIZE: f32 = 20.;
+    pub const NAME_DY: f32 = -12.;
+    pub const RIBBON_X: f32 = 265.;
+    pub const RIBBON_W: f32 = 60.;
+    pub const RIBBON_H: f32 = 25.;
+    pub const RIBBON_DY: f32 = -11.5;
+    pub const STATUS_X: f32 = 233.;
+    pub const STATUS_W: f32 = 91.;
+    pub const STATUS_SIZE: f32 = 17.;
+    pub const STATUS_DY: f32 = -10.;
+    pub const MARK_X: f32 = 338.;
+    pub const MARK_SIZE: f32 = 23.;
+    pub const MARK_DY: f32 = -11.5;
+    /// Lower action record box (`Card actions · earliest first`).
+    pub const ACTION_BOX_X: f32 = 17.;
+    pub const ACTION_BOX_Y: f32 = 361.;
+    pub const ACTION_BOX_W: f32 = 357.;
+    pub const ACTION_EMPTY_H: f32 = 52.;
+    pub const ACTION_TOP_PAD: f32 = 8.;
+    pub const ACTION_BOTTOM_PAD: f32 = 7.;
+    pub const ACTION_GAP: f32 = 5.;
+    pub const ACTION_SINGLE_H: f32 = 37.;
+    pub const ACTION_SUB_EXTRA_H: f32 = 17.;
+    pub const ACTION_WRAP_LINE_H: f32 = 22.;
+    /// Inside each action row, relative to panel left and row top.
+    pub const ROW_FIELD_X: f32 = 21.;
+    pub const ROW_FIELD_W: f32 = 347.;
+    pub const ROW_EMBLEM_X: f32 = 30.;
+    pub const ROW_EMBLEM_DY: f32 = 4.;
+    pub const ROW_EMBLEM_SIZE: f32 = 27.;
+    pub const ROW_FACTION_X: f32 = 67.;
+    pub const ROW_FACTION_W: f32 = 113.;
+    pub const ROW_TEXT_DY: f32 = 7.;
+    pub const ROW_TEXT_SIZE: f32 = 18.;
+    pub const ROW_LABEL_X: f32 = 183.;
+    pub const ROW_LABEL_W: f32 = 184.;
+    pub const ROW_SUB_DY: f32 = 29.;
+    pub const ROW_SUB_W: f32 = 176.;
+    pub const ROW_SUB_SIZE: f32 = 15.;
+    /// Brief empty-state message inside the empty action box.
+    pub const EMPTY_X: f32 = 31.;
+    pub const EMPTY_DY: f32 = 16.;
+    pub const EMPTY_W: f32 = 329.;
+    pub const EMPTY_SIZE: f32 = 16.;
+    /// Inspection leader and detail card (`Action detail · hover or keyboard focus`).
+    pub const LEADER_X: f32 = 392.;
+    pub const LEADER_DY: f32 = 13.;
+    pub const LEADER_W: f32 = 14.;
+    pub const LEADER_H: f32 = 4.;
+    pub const TAG_X: f32 = 404.;
+    pub const TAG_ABOVE_ROW: f32 = 61.;
+    pub const TAG_W: f32 = 480.;
+    pub const TAG_PAD: [f32; 4] = [14., 23., 18., 23.];
+    pub const TAG_TITLE_SIZE: f32 = 25.;
+    pub const TAG_TITLE_LINE: f32 = 32.;
+    pub const TAG_CAT_TOP: f32 = 8.;
+    pub const TAG_CAT_SIZE: f32 = 20.;
+    pub const TAG_CAT_LINE: f32 = 26.;
+    pub const TAG_RULE_SIZE: f32 = 16.;
+    pub const TAG_RULE_TOP: f32 = 3.;
+    pub const TAG_BODY_TOP: f32 = 9.;
+    pub const TAG_BODY_SIZE: f32 = 20.;
+    pub const TAG_BODY_LINE: f32 = 26.;
 }
 
-/// The admitted exports this module draws, besides the faction emblems and the
-/// accepted tag plate, leader and rule.
+/// The admitted exports this module draws, besides the faction emblems and status leader.
 mod key {
-    pub const PANEL: &str = "atlas-eligibility-panel.png";
-    pub const PANEL_OPEN: &str = "atlas-eligibility-panel-open.png";
-    pub const OCCUPIED: &str = "atlas-eligibility-box-occupied.png";
     pub const HEADER: &str = "atlas-eligibility-header.png";
     pub const FIRST: &str = "atlas-eligibility-tag-1st.png";
     pub const SECOND: &str = "atlas-eligibility-tag-2nd.png";
     pub const ELIGIBLE: &str = "atlas-eligibility-eligible.png";
     pub const INELIGIBLE: &str = "atlas-eligibility-ineligible.png";
-    pub const VACANT: &str = "atlas-eligibility-vacant.png";
+    pub const INSPECTED_ROW: &str = "card-action-record/inspected-row.png";
 }
 
-/// One of the selected track's Pass and Operation boxes (R 2.3, record steps).
-/// Each is a hover target, named for the development seat.
+/// A completed action row in the chronological card action record, identified by its
+/// 0-based index and serialized by its seat name (`"eligibility:action:<n>"`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ActionRef(pub usize);
+
+impl ActionRef {
+    pub(super) fn name(self) -> String {
+        format!("eligibility:action:{}", self.0)
+    }
+
+    pub(super) fn parse(name: &str) -> Option<Self> {
+        name.strip_prefix("eligibility:action:")
+            .and_then(|rest| rest.parse::<usize>().ok())
+            .map(Self)
+    }
+}
+
+impl serde::Serialize for ActionRef {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.name())
+    }
+}
+
+/// Active decision role ribbon shown in the upper roster while the card is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub(super) enum Slot {
-    #[serde(rename = "eligibility:pass")]
-    Pass,
-    #[serde(rename = "eligibility:operation-only")]
-    OperationOnly,
-    #[serde(rename = "eligibility:operation-special-activity")]
-    OperationWithSpecialActivity,
+pub(super) enum Role {
+    #[serde(rename = "1st")]
+    First,
+    #[serde(rename = "2nd")]
+    Second,
 }
-impl Slot {
-    const ALL: [Self; 3] = [
-        Self::Pass,
-        Self::OperationOnly,
-        Self::OperationWithSpecialActivity,
-    ];
-    pub(super) fn name(self) -> &'static str {
+
+impl Role {
+    fn slug(self) -> &'static str {
         match self {
-            Self::Pass => "eligibility:pass",
-            Self::OperationOnly => "eligibility:operation-only",
-            Self::OperationWithSpecialActivity => "eligibility:operation-special-activity",
+            Self::First => "1st",
+            Self::Second => "2nd",
         }
     }
-    fn of(record: SequenceBox) -> Option<Self> {
-        match record {
-            SequenceBox::Pass => Some(Self::Pass),
-            SequenceBox::OperationOnly => Some(Self::OperationOnly),
-            SequenceBox::OperationWithSpecialActivity => Some(Self::OperationWithSpecialActivity),
-            // The Manifesto's Event is shown in the result panel. A Limited
-            // Operation records the second Eligible faction's action.
-            SequenceBox::Event | SequenceBox::LimitedOperation => None,
-        }
-    }
-    fn index(self) -> usize {
-        self as usize
-    }
-    /// The box's caps label, its type size and its top inside the box.
-    fn label(self) -> (&'static str, f32, f32) {
+
+    fn key(self) -> &'static str {
         match self {
-            Self::Pass => ("PASS", 27., 24.5),
-            Self::OperationOnly => ("OPERATION ONLY", 27., 24.5),
-            Self::OperationWithSpecialActivity => ("OPERATION + SPECIAL ACTIVITY", 25.65, 25.),
+            Self::First => key::FIRST,
+            Self::Second => key::SECOND,
         }
     }
 }
 
-/// One faction's row, as drawn.
+/// One faction's row in the upper roster, as drawn.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub(super) struct Row {
     pub faction: Faction,
     pub eligible: bool,
-    /// "1st" or "2nd" Eligible, if this faction holds that role now.
-    pub role: Option<&'static str>,
-    /// Its emblem occupies a box on this track, and the row shows a vacant slot.
+    /// `1st` or `2nd` Eligible while this faction holds that active decision role.
+    pub role: Option<Role>,
+    /// Whether this faction has already completed an action on the current card.
     pub acted: bool,
 }
 
-/// What the indicator shows, read from the observation's Eligibility record alone.
+/// One completed faction action in the lower chronological record.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub(super) struct ActionRow {
+    pub index: usize,
+    pub control: String,
+    pub faction: Faction,
+    /// Concrete action name (e.g. `"Pass"`, `"Terror"`, `"Terror with Kidnap"`,
+    /// `"Alberto Bayo"`).
+    pub label: String,
+    /// Optional second line (e.g. `"Unshaded Event"`, `"Shaded Event"`, `"Event"`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sublabel: Option<String>,
+    /// Full Sequence of Play category (`"Pass"`, `"Operation Only"`,
+    /// `"Operation + Special Activity"`, `"Limited Operation"`, `"Event"`).
+    pub category: &'static str,
+    /// Controlling Living Rules citation.
+    pub rule: &'static str,
+    /// Detail heading shown when hovering or focusing this row.
+    pub heading: String,
+    /// Factual consequence and rule explanation shown on hover or focus.
+    pub detail: String,
+}
+
+/// What the Sequence of Play panel shows, formatted from the observation alone.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub(super) struct Track {
-    /// The factions in printed card order.
+    /// The factions in printed card order (or preview card order once adjusted).
     pub rows: Vec<Row>,
     /// The cylinders now govern the preview card under R 2.3.7.
     pub adjusted: bool,
-    /// The displayed Pass or Operation box, if occupied.
-    pub occupied: Option<Slot>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub occupant: Option<Faction>,
-    /// All occupied Pass or Operation boxes on the track, in play order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub boxes: Vec<(Faction, Slot)>,
-    /// The Ineligible box's contents.
+    /// Chronological completed actions on the current card (earliest first).
+    pub actions: Vec<ActionRow>,
+    /// Factions currently Ineligible in the upper roster.
     pub ineligible: Vec<Faction>,
 }
 
-fn recorded_slots(view: &Observation) -> Vec<(Faction, Slot)> {
-    let eligibility = &view.eligibility;
-    if view.current_card == 22 {
-        let mut slots = Vec::new();
-        if let Some(slot) = eligibility.m26_box.and_then(Slot::of) {
-            slots.push((Faction::M26, slot));
-        }
-        if let Some(slot) = eligibility.syndicate_box.and_then(Slot::of) {
-            slots.push((Faction::Syndicate, slot));
-        }
-        return slots;
+/// What an inspected row's detail tag displays.
+#[derive(Component, Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub(super) struct Shown {
+    pub index: usize,
+    pub control: String,
+    pub faction: Faction,
+    pub heading: String,
+    pub category: &'static str,
+    pub rule: &'static str,
+    pub body: String,
+}
+
+/// R 2.3.7 adjusts Eligibility only after the card, so nobody becomes Ineligible here.
+pub(super) const AFTER_THE_CARD: &str =
+    "Nobody becomes Ineligible during this card: Eligibility is adjusted after it (R 2.3.7).";
+
+fn pass_income(faction: Faction) -> u8 {
+    if faction == Faction::Government { 3 } else { 1 }
+}
+
+fn carry_forward(later_pass: bool) -> &'static str {
+    if later_pass {
+        " Each Pass carried those choices forward."
+    } else {
+        ""
     }
-    eligibility
-        .government_box
-        .and_then(Slot::of)
-        .map(|slot| (Faction::Government, slot))
-        .or_else(|| {
-            eligibility
-                .m26_box
-                .and_then(Slot::of)
-                .map(|slot| (Faction::M26, slot))
-        })
-        // Card 20: 26July's Event is in the result panel; Syndicate's 2nd Eligible
-        // Pass (R 2.3.3) or its Construct, recorded in the Operation + Special
-        // Activity box with or without Profit (local policy), takes its box, and stays
-        // there once the card's Eligibility is adjusted.
-        .or_else(|| {
-            (view.current_card == 20)
-                .then_some(eligibility.syndicate_box)
-                .flatten()
-                .and_then(Slot::of)
-                .map(|slot| (Faction::Syndicate, slot))
-        })
-        // Card 21: Government's Event is in the result panel; Directorio's 2nd Eligible
-        // Pass (R 2.3.3) takes the Pass box and stays there once Eligibility is adjusted.
-        .or_else(|| {
-            (view.current_card == 21)
-                .then_some(eligibility.directorio_box)
-                .flatten()
-                .and_then(Slot::of)
-                .map(|slot| (Faction::Directorio, slot))
-        })
-        .into_iter()
-        .collect()
+}
+
+fn push_action(
+    rows: &mut Vec<ActionRow>,
+    faction: Faction,
+    label: impl Into<String>,
+    sublabel: Option<&'static str>,
+    sequence_box: SequenceBox,
+    detail: impl Into<String>,
+) {
+    let index = rows.len();
+    let label = label.into();
+    let heading = format!("{} · {label}", faction.name());
+    rows.push(ActionRow {
+        index,
+        control: ActionRef(index).name(),
+        faction,
+        label,
+        sublabel: sublabel.map(str::to_owned),
+        category: sequence_box.term(),
+        rule: sequence_box.rule(),
+        heading,
+        detail: detail.into(),
+    });
+}
+
+/// Resource income sentence fragment for a Pass from `from` (R 1.8, 2.3.3).
+fn pass_gain_text(faction: Faction, from: u8) -> String {
+    let to = from.saturating_add(pass_income(faction)).min(49);
+    let gained = to.saturating_sub(from);
+    format!("+{}, {from} → {to}", resources(gained))
+}
+
+fn recorded_pass_gain(view: &Observation, faction: Faction) -> String {
+    view.recorded_resources
+        .iter()
+        .find(|r| r.faction == faction)
+        .map_or_else(
+            || format!("+{}", resources(pass_income(faction))),
+            |r| {
+                format!(
+                    "+{}, {} → {}",
+                    resources(r.to.saturating_sub(r.from)),
+                    r.from,
+                    r.to
+                )
+            },
+        )
+}
+
+fn card_17_actions(view: &Observation) -> Vec<ActionRow> {
+    let actions = &view.eligibility.card_actions;
+    let order = view.eligibility.order;
+    let mut rows = Vec::with_capacity(actions.len());
+    for (index, action) in actions.iter().enumerate() {
+        let earlier_non_pass = actions[..index]
+            .iter()
+            .find(|a| !matches!(a.kind, Card17ActionKind::Pass { .. }));
+        let later_pass = actions[index + 1..]
+            .iter()
+            .any(|a| matches!(a.kind, Card17ActionKind::Pass { .. }));
+        let next_in_order = order
+            .iter()
+            .copied()
+            .skip_while(|&f| f != action.faction)
+            .nth(1);
+        match action.kind {
+            Card17ActionKind::Pass { from } => {
+                let gain = pass_gain_text(action.faction, from);
+                let detail = if let Some(first_act) = earlier_non_pass {
+                    let allowed = match first_act.kind {
+                        Card17ActionKind::OperationOnly => "Pass or a Limited Operation",
+                        Card17ActionKind::OperationWithSpecialActivity => {
+                            "Pass, a Limited Operation, or the Event"
+                        }
+                        Card17ActionKind::Event(_) => {
+                            "Pass or an Operation (with or without a Special Activity)"
+                        }
+                        Card17ActionKind::Pass { .. } => unreachable!(),
+                    };
+                    if let Some(next) = next_in_order {
+                        format!(
+                            "{} Passed as 2nd Eligible ({gain}) and stayed Eligible. {} became 2nd Eligible with {allowed}.",
+                            action.faction.name(),
+                            next.name(),
+                        )
+                    } else {
+                        format!(
+                            "{} Passed as the last Eligible faction ({gain}) and stayed Eligible. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7).",
+                            action.faction.name(),
+                        )
+                    }
+                } else if let Some(next) = next_in_order {
+                    format!(
+                        "{} Passed as 1st Eligible ({gain}) and stayed Eligible. {} became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event.",
+                        action.faction.name(),
+                        next.name(),
+                    )
+                } else {
+                    format!(
+                        "{} Passed as the last Eligible faction ({gain}). Card 17 settled with no Event; all four factions remain Eligible for card 18 (R 2.3.7).",
+                        action.faction.name(),
+                    )
+                };
+                push_action(
+                    &mut rows,
+                    action.faction,
+                    "Pass",
+                    None,
+                    SequenceBox::Pass,
+                    detail,
+                );
+            }
+            Card17ActionKind::OperationOnly => {
+                let carry = carry_forward(later_pass);
+                let zero_note = if action.faction == Faction::M26 && view.resolved.is_empty() {
+                    " Ending Terror with no space resolved also records Operation Only (local policy)."
+                } else {
+                    ""
+                };
+                let detail = format!(
+                    "Acting without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}{zero_note}"
+                );
+                push_action(
+                    &mut rows,
+                    action.faction,
+                    "Terror",
+                    None,
+                    SequenceBox::OperationOnly,
+                    detail,
+                );
+            }
+            Card17ActionKind::OperationWithSpecialActivity => {
+                let carry = carry_forward(later_pass);
+                let detail = format!(
+                    "Using Kidnap made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation.{carry}"
+                );
+                push_action(
+                    &mut rows,
+                    action.faction,
+                    "Terror with Kidnap",
+                    None,
+                    SequenceBox::OperationWithSpecialActivity,
+                    detail,
+                );
+            }
+            Card17ActionKind::Event(text) => {
+                let (side_title, side_word) = match text {
+                    EventText::Unshaded => ("Unshaded Event", "unshaded"),
+                    EventText::Shaded => ("Shaded Event", "shaded"),
+                };
+                let shaded_note = if text == EventText::Shaded {
+                    " Shaded also keeps 26July Ineligible through card 18."
+                } else {
+                    ""
+                };
+                let detail = if earlier_non_pass.is_none() && next_in_order.is_some() {
+                    let carry = carry_forward(later_pass);
+                    format!(
+                        "Executing the {side_word} Event allowed the 2nd Eligible faction to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.{carry}{shaded_note}"
+                    )
+                } else {
+                    format!(
+                        "Executing the {side_word} Event completed card 17 and adjusted Eligibility for card 18 (R 2.3.7).{shaded_note}"
+                    )
+                };
+                push_action(
+                    &mut rows,
+                    action.faction,
+                    view.cards.current.title,
+                    Some(side_title),
+                    SequenceBox::Event,
+                    detail,
+                );
+            }
+        }
+    }
+    rows
+}
+
+/// Chronological completed actions on the current card, formatted from the
+/// rules observation. Empty before any faction completes an action, and empty upon
+/// advancing to a new card.
+fn card_actions(view: &Observation) -> Vec<ActionRow> {
+    if view.current_card == 17 {
+        return card_17_actions(view);
+    }
+    let e = &view.eligibility;
+    let mut rows = Vec::new();
+    match view.current_card {
+        18 => {
+            if let Some(gov) = e.government_box {
+                match gov {
+                    SequenceBox::Pass => {
+                        let gain = recorded_pass_gain(view, Faction::Government);
+                        push_action(
+                            &mut rows,
+                            Faction::Government,
+                            "Pass",
+                            None,
+                            SequenceBox::Pass,
+                            format!(
+                                "Government Passed as 1st Eligible ({gain}) and stayed Eligible. Syndicate became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event."
+                            ),
+                        );
+                    }
+                    SequenceBox::OperationOnly => {
+                        push_action(
+                            &mut rows,
+                            Faction::Government,
+                            "Assault",
+                            None,
+                            SequenceBox::OperationOnly,
+                            "Executing Assault without a Special Activity limited Syndicate as 2nd Eligible to Pass or a Limited Operation (Event excluded).",
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(syn) = e.syndicate_box {
+                match syn {
+                    SequenceBox::Pass => {
+                        let gain = recorded_pass_gain(view, Faction::Syndicate);
+                        let role = if e.government_box == Some(SequenceBox::OperationOnly) {
+                            " as 2nd Eligible"
+                        } else {
+                            " as 1st Eligible"
+                        };
+                        push_action(
+                            &mut rows,
+                            Faction::Syndicate,
+                            "Pass",
+                            None,
+                            SequenceBox::Pass,
+                            format!(
+                                "Syndicate Passed{role} ({gain}) and stayed Eligible. Card 18 settled and Eligibility adjusted for card 19 (R 2.3.7)."
+                            ),
+                        );
+                    }
+                    SequenceBox::OperationOnly => {
+                        push_action(
+                            &mut rows,
+                            Faction::Syndicate,
+                            "Construct",
+                            None,
+                            SequenceBox::OperationOnly,
+                            "Executing Construct completed card 18 and adjusted Eligibility for card 19 (R 2.3.7).",
+                        );
+                    }
+                    SequenceBox::LimitedOperation => {
+                        push_action(
+                            &mut rows,
+                            Faction::Syndicate,
+                            "Limited Construct",
+                            None,
+                            SequenceBox::LimitedOperation,
+                            "Executing Limited Construct as 2nd Eligible completed card 18 and adjusted Eligibility for card 19 (R 2.3.7).",
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        19 => {
+            if e.m26_box == Some(SequenceBox::Event) {
+                push_action(
+                    &mut rows,
+                    Faction::M26,
+                    view.cards.current.title,
+                    Some("Event"),
+                    SequenceBox::Event,
+                    "Executing Sierra Maestra Manifesto allowed Directorio as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.",
+                );
+            }
+            if view.card_19_complete() {
+                push_action(
+                    &mut rows,
+                    Faction::Directorio,
+                    "Rally",
+                    None,
+                    SequenceBox::OperationOnly,
+                    "Executing Rally as 2nd Eligible completed card 19 and adjusted Eligibility for card 20 (R 2.3.7).",
+                );
+            }
+        }
+        20 => {
+            if e.m26_box == Some(SequenceBox::Event) {
+                push_action(
+                    &mut rows,
+                    Faction::M26,
+                    view.cards.current.title,
+                    Some("Shaded Event"),
+                    SequenceBox::Event,
+                    "Executing the shaded Event allowed Syndicate as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.",
+                );
+            }
+            if let Some(syn) = e.syndicate_box {
+                match syn {
+                    SequenceBox::Pass => {
+                        let gain = recorded_pass_gain(view, Faction::Syndicate);
+                        push_action(
+                            &mut rows,
+                            Faction::Syndicate,
+                            "Pass",
+                            None,
+                            SequenceBox::Pass,
+                            format!(
+                                "Syndicate Passed as 2nd Eligible ({gain}) and stayed Eligible. Government became 2nd Eligible with Pass or an Operation (with or without a Special Activity)."
+                            ),
+                        );
+                    }
+                    SequenceBox::OperationWithSpecialActivity => {
+                        let with_profit = view.special_activity.as_deref() == Some("Profit");
+                        let label = if with_profit {
+                            "Construct with Profit"
+                        } else {
+                            "Construct"
+                        };
+                        let activity = if with_profit {
+                            "with Profit"
+                        } else {
+                            "without a Special Activity"
+                        };
+                        push_action(
+                            &mut rows,
+                            Faction::Syndicate,
+                            label,
+                            None,
+                            SequenceBox::OperationWithSpecialActivity,
+                            format!(
+                                "Syndicate executed Construct {activity} as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card 20 settled and Eligibility adjusted for card 21 (R 2.3.7)."
+                            ),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        21 => {
+            if e.government_box == Some(SequenceBox::Event) {
+                let (sub, word) = if view.fangio_shaded.is_some() {
+                    ("Shaded Event", "shaded")
+                } else {
+                    ("Unshaded Event", "unshaded")
+                };
+                push_action(
+                    &mut rows,
+                    Faction::Government,
+                    view.cards.current.title,
+                    Some(sub),
+                    SequenceBox::Event,
+                    format!(
+                        "Executing the {word} Event allowed Directorio as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded."
+                    ),
+                );
+            }
+            if e.directorio_box == Some(SequenceBox::Pass) {
+                let gain = recorded_pass_gain(view, Faction::Directorio);
+                push_action(
+                    &mut rows,
+                    Faction::Directorio,
+                    "Pass",
+                    None,
+                    SequenceBox::Pass,
+                    format!(
+                        "Directorio Passed as 2nd Eligible ({gain}) and stayed Eligible. Card 21 settled and Eligibility adjusted for card 22 (R 2.3.7)."
+                    ),
+                );
+            } else if view.card_21_complete() && view.paid_rally.is_some() {
+                push_action(
+                    &mut rows,
+                    Faction::Directorio,
+                    "Rally",
+                    None,
+                    SequenceBox::OperationOnly,
+                    "Executing Rally as 2nd Eligible completed card 21 and adjusted Eligibility for card 22 (R 2.3.7).",
+                );
+            }
+        }
+        22 => {
+            if let Some(m26) = e.m26_box {
+                match m26 {
+                    SequenceBox::Pass => {
+                        let gain = recorded_pass_gain(view, Faction::M26);
+                        push_action(
+                            &mut rows,
+                            Faction::M26,
+                            "Pass",
+                            None,
+                            SequenceBox::Pass,
+                            format!(
+                                "26July Passed as 1st Eligible ({gain}) and stayed Eligible. Syndicate became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event."
+                            ),
+                        );
+                    }
+                    SequenceBox::OperationOnly => {
+                        let carry = carry_forward(e.syndicate_box == Some(SequenceBox::Pass));
+                        push_action(
+                            &mut rows,
+                            Faction::M26,
+                            "Rally",
+                            None,
+                            SequenceBox::OperationOnly,
+                            format!(
+                                "Executing Rally without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}"
+                            ),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(syn) = e.syndicate_box {
+                match syn {
+                    SequenceBox::Pass => {
+                        let gain = recorded_pass_gain(view, Faction::Syndicate);
+                        let detail = if e.next_card.is_some() {
+                            format!(
+                                "Syndicate Passed as 2nd Eligible ({gain}) and stayed Eligible. Card 22 settled and Eligibility adjusted for card 23 (R 2.3.7)."
+                            )
+                        } else {
+                            format!(
+                                "Syndicate Passed as 2nd Eligible ({gain}) and stayed Eligible. Directorio became 2nd Eligible with Pass or a Limited Operation."
+                            )
+                        };
+                        push_action(
+                            &mut rows,
+                            Faction::Syndicate,
+                            "Pass",
+                            None,
+                            SequenceBox::Pass,
+                            detail,
+                        );
+                    }
+                    SequenceBox::LimitedOperation => {
+                        push_action(
+                            &mut rows,
+                            Faction::Syndicate,
+                            "Limited Construct",
+                            None,
+                            SequenceBox::LimitedOperation,
+                            "Executing Limited Construct as 2nd Eligible completed card 22 and adjusted Eligibility for card 23 (R 2.3.7).",
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    rows
 }
 
 pub(super) fn track(view: &Observation) -> Track {
     let e = &view.eligibility;
     let adjusted = e.next_card.is_some();
-    let boxes = recorded_slots(view);
-    let (occupant, occupied) = boxes
-        .last()
-        .copied()
-        .map_or((None, None), |(faction, slot)| (Some(faction), Some(slot)));
+    let actions = card_actions(view);
     let order = if adjusted {
         view.cards.preview.order
     } else {
@@ -249,24 +734,22 @@ pub(super) fn track(view: &Observation) -> Track {
     let rows = order
         .iter()
         .map(|&faction| {
-            let acted = !adjusted && boxes.iter().any(|(f, _)| *f == faction);
+            let acted = !adjusted && actions.iter().any(|a| a.faction == faction);
+            // The role ribbon marks the active decision (mixed-actions.png): once a
+            // faction has completed its action on this card, its ribbon clears.
+            let role = if adjusted || acted {
+                None
+            } else if faction == e.first {
+                Some(Role::First)
+            } else if Some(faction) == e.second {
+                Some(Role::Second)
+            } else {
+                None
+            };
             Row {
                 faction,
                 eligible: e.eligible[faction.index()],
-                role: if adjusted
-                    || (acted && (e.government_box.is_some() || view.current_card == 22))
-                    || (faction == Faction::Government
-                        && e.government_box == Some(SequenceBox::Event))
-                    || (faction == Faction::M26 && e.m26_box == Some(SequenceBox::Event))
-                {
-                    None
-                } else if faction == e.first {
-                    Some("1st")
-                } else if Some(faction) == e.second {
-                    Some("2nd")
-                } else {
-                    None
-                },
+                role,
                 acted,
             }
         })
@@ -274,32 +757,12 @@ pub(super) fn track(view: &Observation) -> Track {
     Track {
         rows,
         adjusted,
-        occupied,
-        occupant,
-        boxes,
+        actions,
         ineligible: order
             .iter()
             .copied()
             .filter(|f| !e.eligible[f.index()])
             .collect(),
-    }
-}
-
-/// The Ineligible box's note.
-fn ineligible_note(track: &Track, card: u8) -> String {
-    if track.ineligible.is_empty() {
-        if track.adjusted {
-            "All factions are Eligible for the preview card.".into()
-        } else {
-            format!("None on card {card}: Eligibility changes after the card (R 2.3.7).")
-        }
-    } else {
-        track
-            .ineligible
-            .iter()
-            .map(|f| f.name())
-            .collect::<Vec<_>>()
-            .join(", ")
     }
 }
 
@@ -319,157 +782,42 @@ pub(super) fn done(
     })
 }
 
-/// What a box's hover tag says.
-#[derive(Component, Clone, Debug, PartialEq, Eq, serde::Serialize)]
-pub(super) struct Shown {
-    pub slot: Slot,
-    pub title: &'static str,
-    pub rule: &'static str,
-    pub body: String,
-    pub note: &'static str,
-    /// An action is recorded in this box.
-    pub occupied: bool,
+/// Detail tag content for completed action `index`, if present.
+pub(super) fn content(view: &Observation, index: usize) -> Option<Shown> {
+    let row = track(view).actions.into_iter().nth(index)?;
+    Some(Shown {
+        index: row.index,
+        control: row.control,
+        faction: row.faction,
+        heading: row.heading,
+        category: row.category,
+        rule: row.rule,
+        body: row.detail,
+    })
 }
 
-/// R 2.3.7 adjusts Eligibility only after the card, so nobody becomes Ineligible here.
-pub(super) const AFTER_THE_CARD: &str =
-    "Nobody becomes Ineligible during this card: Eligibility is adjusted after it (R 2.3.7).";
-
-/// A box's tag. An occupied box says what 26July did there and what it allows the
-/// next faction (R 2.3.3, 2.3.4); an empty one states the rule for that box.
-pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
-    let e = &view.eligibility;
-    let occupant = recorded_slots(view)
+/// Tab stops contributed by the chronological action record, earliest first.
+pub(super) fn focusable(view: &Observation) -> Vec<(String, Action)> {
+    track(view)
+        .actions
         .into_iter()
-        .find_map(|(faction, recorded_slot)| (recorded_slot == slot).then_some(faction));
-    let occupied = occupant.is_some();
-    let (title, rule) = match slot {
-        Slot::Pass => ("Pass", "R 2.3.3"),
-        Slot::OperationOnly => ("Operation Only", "R 2.3.4"),
-        Slot::OperationWithSpecialActivity => ("Operation + Special Activity", "R 2.3.4"),
-    };
-    let operation = match view.action {
-        ActionChoice::Terror => "Terror",
-        _ => "an Operation",
-    };
-    // An occupied box words the authority's record: the Resources the recording step
-    // moved, 26July's Eligibility for the next card, and the next faction's role and
-    // options (R 2.3.3, 2.3.4, 2.3.7).
-    let next = view.next.as_ref().map_or_else(String::new, |n| {
-        format!(
-            " {}, {}, may: {}.",
-            n.faction.name(),
-            n.role,
-            n.options.join(" · ")
-        )
-    });
-    let body = match (slot, occupied) {
-        (Slot::Pass, true)
-            if let Some(
-                faction @ (Faction::Government | Faction::Syndicate | Faction::Directorio),
-            ) = occupant =>
-        {
-            let income = view
-                .recorded_resources
-                .iter()
-                .find(|r| r.faction == faction)
-                .map_or_else(String::new, |r| {
-                    format!(" +{} ({} → {}),", resources(r.to - r.from), r.from, r.to)
-                });
-            let role = if matches!(faction, Faction::Syndicate | Faction::Directorio) {
-                " as 2nd Eligible"
-            } else {
-                ""
-            };
-            format!(
-                "{} Passed{role}:{income} and stays Eligible for the next card.{next}",
-                faction.name()
-            )
-        }
-        (Slot::OperationWithSpecialActivity, true) if occupant == Some(Faction::Syndicate) => {
-            let activity = view
-                .special_activity
-                .as_deref()
-                .map_or_else(|| "without a Special Activity".to_owned(), |a| format!("with {a}"));
-            format!(
-                "Syndicate executed Construct {activity}, as 2nd Eligible after 26July's Event: an Operation, with a Special Activity if desired (R 2.3.4).{next}"
-            )
-        }
-        (Slot::Pass, true) if view.current_card == 22 => format!(
-            "26July Passed and stays Eligible. Syndicate is now 1st Eligible (R 2.3.3).{next}"
-        ),
-        (Slot::Pass, true) => {
-            let gained: Vec<String> = view
-                .recorded_resources
-                .iter()
-                .map(|r| format!("+{}", resources(r.to.saturating_sub(r.from))))
-                .collect();
-            let eligibility = match e.m26_next_card {
-                Some(true) => ", and it stays Eligible",
-                Some(false) => ", and it becomes Ineligible after this card",
-                None => "",
-            };
-            format!(
-                "26July Passed: {}{eligibility}.{next} {} is now 2nd Eligible.",
-                gained.join(", "),
-                e.second.expect("card 17 has a 2nd Eligible faction").name()
-            )
-        }
-        (Slot::OperationOnly, true) if view.current_card == 22 => format!(
-            "26July finished Rally and recorded Operation Only (R 2.3.4).{next}"
-        ),
-        (Slot::OperationOnly, true) if occupant == Some(Faction::Government) => format!(
-            "Government finished Assault and recorded Operation Only.{next}"
-        ),
-        (Slot::OperationOnly, true) => format!(
-            "26July executed an Operation without a Special Activity ({operation}). An End Terror with no space resolved also records this box (accepted zero-space reading, local policy).{next}"
-        ),
-        (Slot::OperationWithSpecialActivity, true) => format!(
-            "26July executed an Operation with a Special Activity ({operation} with {}).{next}",
-            view.special_activity.as_deref().unwrap_or("a Special Activity"),
-        ),
-        (Slot::Pass, false) => "A 1st or 2nd Eligible faction that Passes gets +1 Resource (Government +3) and stays Eligible. The next Eligible faction in card order takes its place, with the same options.".into(),
-        (Slot::OperationOnly, false) => "Records a 1st Eligible faction's Operation without a Special Activity. The 2nd Eligible faction may then Pass or take a Limited Operation: 1 space, no Special Activity.".into(),
-        (Slot::OperationWithSpecialActivity, false) => "Records a 1st Eligible faction's Operation with a Special Activity. The 2nd Eligible faction may then Pass, take a Limited Operation, or take the card's Event instead.".into(),
-    };
-    Shown {
-        slot,
-        title,
-        rule,
-        body,
-        note: if view.card_18_complete() {
-            "Eligibility for card 19 was adjusted after card 18 (R 2.3.7)."
-        } else if view.card_19_complete() {
-            "Eligibility for card 20 was adjusted after card 19 (R 2.3.7)."
-        } else if view.card_20_complete() {
-            "Eligibility for card 21 was adjusted after card 20 (R 2.3.7)."
-        } else if view.card_21_complete() {
-            "Eligibility for card 22 was adjusted after card 21 (R 2.3.7)."
-        } else if view.card_22_complete() {
-            "Eligibility adjusted for card 23 (R 2.3.7)."
-        } else if view.current_card == 22 {
-            "Card 22 Eligibility set after card 21 (R 2.3.7)."
-        } else if view.current_card == 21 {
-            "Card 21 Eligibility set after card 20 (R 2.3.7)."
-        } else if view.current_card == 20 {
-            "Card 20 Eligibility set after card 19 (R 2.3.7)."
-        } else if view.current_card == 19 {
-            "Card 19 Eligibility set after card 18 (R 2.3.7)."
-        } else if e.next_card.is_some() || view.current_card == 18 {
-            "Card 18 Eligibility set after card 17 (R 2.3.7)."
-        } else {
-            AFTER_THE_CARD
-        },
-        occupied,
-    }
+        .map(|row| (row.control, Action::Sequence(ActionRef(row.index))))
+        .collect()
 }
 
-/// Names a drawn part by its node name in `atlas-eligibility.figcraft`, so the seat
-/// can compare native placement with the layout record.
+/// The completed action row that currently has keyboard focus, if still valid on this card.
+/// Parses the focus key before calling `game.observe()`, so non-focused frames pay nothing.
+pub(super) fn focused(game: Option<&crate::Game>, ui: &Interface) -> Option<ActionRef> {
+    let action_ref = ActionRef::parse(ui.choice.focus.as_deref()?)?;
+    let view = game?.observe();
+    (action_ref.0 < card_actions(&view).len()).then_some(action_ref)
+}
+
+/// Names a drawn part of the Sequence of Play panel for the development seat.
 #[derive(Component)]
 pub(super) struct Part(pub String);
 
-/// The hover tag's entities, redrawn by [`draw`].
+/// Dynamic hover/focus entities (inspected-row highlight, leader, detail tag), redrawn by [`draw`].
 #[derive(Component)]
 pub(super) struct Tag;
 
@@ -477,251 +825,396 @@ pub(super) struct Tag;
 #[derive(Component, Clone)]
 pub(super) struct Drawn(pub Track);
 
-/// A frame position in reference pixels: the layout is left-anchored, like the map.
-fn r(v: f32) -> f32 {
-    v / fig::SCALE
+/// A display unit in reference pixels.
+fn to_ref(v: f32) -> f32 {
+    v / fig::UNIT_PER_REF
 }
+
 /// A rectangle relative to the panel, in reference pixels.
 fn rect(x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {
-    [r(fig::PANEL[0] + x), r(fig::PANEL[1] + y), r(w), r(h)]
+    [
+        to_ref(fig::PANEL[0] + x),
+        to_ref(fig::PANEL[1] + y),
+        to_ref(w),
+        to_ref(h),
+    ]
 }
 
-/// The plate's reserved rectangle, including the tallest Sequence of Play state.
+/// The plate's reserved rectangle in reference pixels, matching `area:sequence-of-play`
+/// in `atlas-main-view.layout.json` so controls anchored beneath it stay aligned.
 pub(super) fn reserved_plate() -> [f32; 4] {
-    rect(0., 0., fig::WIDTH, fig::HEIGHT)
+    rect(0., 0., fig::RESERVED_WIDTH, fig::RESERVED_HEIGHT)
 }
 
-/// The vertical layout of one state: each row's top and height, and the shift of
-/// everything below the first row.
-struct Rows {
-    tops: [f32; 4],
-    heights: [f32; 4],
-    shift: f32,
+/// Measured vertical geometry of every completed action row and its enclosing box, in
+/// 3840×2160 display units relative to the panel.
+struct ActionLayout {
+    box_height: f32,
+    panel_height: f32,
+    /// For each action row: `(top_y, height, wrapped_label_lines)`.
+    rows: Vec<(f32, f32, Vec<String>)>,
 }
-fn rows(track: &Track) -> Rows {
-    let any_acted = track.rows.iter().any(|row| row.acted);
-    let shift = if any_acted { 0. } else { fig::OPEN_SHIFT };
-    let gap = fig::ROW_TOPS[2] - fig::ROW_TOPS[1] - fig::ROW_H;
-    let mut tops = [0.; 4];
-    let mut heights = [fig::ROW_H; 4];
-    let mut y = fig::ROW_TOPS[0];
-    for (index, row) in track.rows.iter().enumerate() {
-        tops[index] = y;
-        heights[index] = if row.acted {
-            fig::ACTED_ROW_H
-        } else {
-            fig::ROW_H
+
+fn action_layout(actions: &[ActionRow]) -> ActionLayout {
+    if actions.is_empty() {
+        let box_height = fig::ACTION_EMPTY_H;
+        return ActionLayout {
+            box_height,
+            panel_height: fig::ACTION_BOX_Y + box_height + fig::PANEL_BOTTOM_PAD,
+            rows: vec![],
         };
-        y += heights[index] + gap;
     }
-    Rows {
-        tops,
-        heights,
-        shift,
+    let mut y = fig::ACTION_BOX_Y + fig::ACTION_TOP_PAD;
+    let mut rows = Vec::with_capacity(actions.len());
+    for (i, row) in actions.iter().enumerate() {
+        if i > 0 {
+            y += fig::ACTION_GAP;
+        }
+        // Break at spaces without gluing multi-word card titles, so narrow-column
+        // titles like "Sierra Maestra Manifesto" wrap cleanly above their Event sublabel.
+        let lines = lettering::broken_plain(
+            Face::Regular,
+            fig::ROW_TEXT_SIZE,
+            fig::ROW_LABEL_W,
+            &row.label,
+        );
+        let extra_wrap = lines.len().saturating_sub(1) as f32 * fig::ACTION_WRAP_LINE_H;
+        let sub_extra = if row.sublabel.is_some() {
+            fig::ACTION_SUB_EXTRA_H
+        } else {
+            0.
+        };
+        let height = fig::ACTION_SINGLE_H + extra_wrap + sub_extra;
+        rows.push((y, height, lines));
+        y += height;
+    }
+    let box_height = (y - fig::ACTION_BOX_Y) + fig::ACTION_BOTTOM_PAD;
+    let panel_height = fig::ACTION_BOX_Y + box_height + fig::PANEL_BOTTOM_PAD;
+    ActionLayout {
+        box_height,
+        panel_height,
+        rows,
     }
 }
 
-/// A caps or bold label: Lato Bold with letter spacing.
-#[allow(clippy::too_many_arguments)] // Content, layout rectangle, type and letterboxing.
+#[derive(Clone, Copy)]
+struct LabelStyle {
+    size: f32,
+    spacing: f32,
+    ink: Color,
+    face: Face,
+}
+
+impl LabelStyle {
+    const fn plain(size: f32, ink: Color, face: Face) -> Self {
+        Self {
+            size,
+            spacing: 0.,
+            ink,
+            face,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PanelScale {
+    s: f32,
+    o: Vec2,
+}
+
+/// A label placed relative to the panel in 3840×2160 display units.
 fn label(
     commands: &mut Commands,
     art: &Art,
     words: &str,
     at: [f32; 3],
-    size: f32,
-    spacing: f32,
-    ink: Color,
-    bold: bool,
-    s: f32,
-    o: Vec2,
+    style: LabelStyle,
+    scale: PanelScale,
+    z: i32,
 ) -> Entity {
     let entity = text(
         commands,
         art,
         Prose::named(words),
-        r(fig::PANEL[0] + at[0]),
-        r(fig::PANEL[1] + at[1]),
-        r(at[2]),
-        r(size),
-        s,
-        o,
-        4,
+        to_ref(fig::PANEL[0] + at[0]),
+        to_ref(fig::PANEL[1] + at[1]),
+        to_ref(at[2]),
+        to_ref(style.size),
+        scale.s,
+        scale.o,
+        z,
     );
     let mut e = commands.entity(entity);
-    e.insert(TextColor(ink));
-    if bold {
+    e.insert(TextColor(style.ink));
+    if style.face != Face::Regular {
+        let font = match style.face {
+            Face::Bold => art.bold.clone(),
+            Face::Italic => art.italic.clone(),
+            Face::Regular => unreachable!(),
+        };
         e.insert(TextFont {
-            font: art.bold.clone().into(),
-            font_size: (r(size) * s).into(),
+            font: font.into(),
+            font_size: (to_ref(style.size) * scale.s).into(),
             ..default()
         });
     }
-    if spacing > 0. {
-        e.insert(LetterSpacing::Px(r(spacing) * s));
+    if style.spacing > 0. {
+        e.insert(LetterSpacing::Px(to_ref(style.spacing) * scale.s));
     }
     entity
 }
 
-/// Draws the indicator in the map's western margin, from the observation. `o` is the
-/// left-anchored letterbox offset.
+/// Draws a solid paper rectangle with a hairline or frame border, using `Atlas` variables.
+fn frame_box(
+    commands: &mut Commands,
+    area: [f32; 4],
+    border: f32,
+    corner: f32,
+    border_color: Color,
+    scale: PanelScale,
+    z: i32,
+) -> Entity {
+    let u = scale.s / fig::UNIT_PER_REF;
+    let [x, y, w, h] = area;
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(scale.o.x + x * scale.s),
+                top: px(scale.o.y + y * scale.s),
+                width: px(w * scale.s),
+                height: px(h * scale.s),
+                border: UiRect::all(px(border * u)),
+                border_radius: if corner > 0. {
+                    BorderRadius::all(px(corner * u))
+                } else {
+                    BorderRadius::default()
+                },
+                ..default()
+            },
+            BackgroundColor(PAPER),
+            BorderColor::all(border_color),
+            GlobalZIndex(z),
+            Pickable::IGNORE,
+        ))
+        .id()
+}
+
+/// Draws the Sequence of Play and Card Action Record panel in the map's western margin.
 pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, s: f32, o: Vec2) {
+    let scale = PanelScale { s, o };
+    let u = s / fig::UNIT_PER_REF;
     let track = track(view);
-    let layout = rows(&track);
-    let shift = layout.shift;
+    let actions = action_layout(&track.actions);
     let part = |commands: &mut Commands, entity: Entity, name: String| {
         commands.entity(entity).insert(Part(name));
     };
-    let plate = picture(
+
+    // Outer panel frame (paper fill, 2 px ink-secondary stroke, 2 px corner radius).
+    let plate = frame_box(
         commands,
-        art,
-        if shift == 0. {
-            key::PANEL
-        } else {
-            key::PANEL_OPEN
-        },
-        rect(0., 0., fig::WIDTH, fig::HEIGHT + shift),
-        s,
-        o,
+        rect(0., 0., fig::WIDTH, actions.panel_height),
+        fig::PANEL_BORDER,
+        fig::PANEL_CORNER,
+        QUIET,
+        scale,
         2,
     );
     commands.entity(plate).insert(Drawn(track.clone()));
     part(commands, plate, "eligibility-panel".into());
-    let [x, y, w, h] = fig::HEADER;
-    let header = picture(commands, art, key::HEADER, rect(x, y, w, h), s, o, 3);
+
+    // Inner Roster plate (paper fill, 1 px frame-rule stroke).
+    let [rx, ry, rw, rh] = fig::ROSTER;
+    let roster_plate = frame_box(
+        commands,
+        rect(rx, ry, rw, rh),
+        fig::INNER_BORDER,
+        0.,
+        FRAME_RULE,
+        scale,
+        2,
+    );
+    part(commands, roster_plate, "eligibility-roster-plate".into());
+
+    // Inner Card actions box (paper fill, 1 px frame-rule stroke).
+    let record_plate = frame_box(
+        commands,
+        rect(
+            fig::ACTION_BOX_X,
+            fig::ACTION_BOX_Y,
+            fig::ACTION_BOX_W,
+            actions.box_height,
+        ),
+        fig::INNER_BORDER,
+        0.,
+        FRAME_RULE,
+        scale,
+        2,
+    );
+    part(commands, record_plate, "eligibility-record-plate".into());
+
+    // Ruled header graphic and title.
+    let [hx, hy, hw, hh] = fig::HEADER;
+    let header = picture(commands, art, key::HEADER, rect(hx, hy, hw, hh), s, o, 4);
     part(commands, header, "eligibility-header".into());
-    let [x, y, w] = fig::TITLE;
     let title = label(
         commands,
         art,
-        &if track.adjusted {
-            format!("CARD {} · ELIGIBILITY", view.preview_card)
-        } else {
-            format!("CARD {} · SEQUENCE OF PLAY", view.current_card)
+        &format!("CARD {} · SEQUENCE OF PLAY", view.current_card),
+        fig::TITLE,
+        LabelStyle {
+            size: fig::TITLE_SIZE,
+            spacing: fig::TITLE_SPACING,
+            ink: INK,
+            face: Face::Bold,
         },
-        [x, y, w],
-        fig::TITLE_SIZE,
-        fig::TITLE_SPACING,
-        INK,
-        true,
-        s,
-        o,
+        scale,
+        4,
     );
     commands
         .entity(title)
         .insert(TextLayout::justify(Justify::Center));
     part(commands, title, "eligibility-title".into());
-    let [x, y] = fig::ELIGIBLE_LABEL;
-    let eligible = label(
+
+    // Upper roster heading.
+    let caps_style = LabelStyle {
+        size: fig::CAPS_SIZE,
+        spacing: fig::CAPS_SPACING,
+        ink: INK,
+        face: Face::Bold,
+    };
+    let roster_heading = if track.adjusted {
+        format!("CARD {} · STARTING ELIGIBILITY", view.preview_card)
+    } else {
+        "CARD ORDER · STARTING ELIGIBILITY".to_owned()
+    };
+    let eligible_label = label(
         commands,
         art,
-        &if track.adjusted {
-            format!("AFTER CARD {}", view.current_card)
-        } else {
-            "ELIGIBLE FACTIONS · CARD ORDER".to_owned()
-        },
-        [x, y, fig::BOX_W],
-        fig::CAPS_SIZE,
-        fig::CAPS_SPACING,
-        QUIET,
-        true,
-        s,
-        o,
+        &roster_heading,
+        fig::ROSTER_LABEL,
+        caps_style,
+        scale,
+        4,
     );
-    part(commands, eligible, "eligibility-label:eligible".into());
+    part(
+        commands,
+        eligible_label,
+        "eligibility-label:eligible".into(),
+    );
+
+    // Upper roster faction rows.
     for (index, row) in track.rows.iter().enumerate() {
         let key_name = row.faction.slug();
-        let center = layout.tops[index] + layout.heights[index] / 2.;
+        let emblem_y = fig::ROSTER_FIRST_EMBLEM_Y + index as f32 * fig::ROSTER_STEP;
+        let center = emblem_y + fig::EMBLEM_SIZE / 2.;
         let number = label(
             commands,
             art,
             &(index + 1).to_string(),
-            [fig::ROW_X + fig::NUMBER[0], center + fig::NUMBER[1], 30.],
-            fig::NUMBER_SIZE,
-            0.,
-            QUIET,
-            true,
-            s,
-            o,
+            [fig::NUMBER_X, center + fig::NUMBER_DY, fig::NUMBER_W],
+            LabelStyle::plain(fig::NUMBER_SIZE, INK, Face::Regular),
+            scale,
+            4,
         );
         part(
             commands,
             number,
             format!("eligibility-row:{key_name}:number"),
         );
-        let [ex, ey, size] = fig::EMBLEM;
         let emblem = picture(
             commands,
             art,
-            &if row.acted {
-                key::VACANT.to_owned()
-            } else {
-                emblems::image(row.faction)
-            },
-            rect(fig::ROW_X + ex, center + ey, size, size),
+            &emblems::image(row.faction),
+            rect(fig::EMBLEM_X, emblem_y, fig::EMBLEM_SIZE, fig::EMBLEM_SIZE),
             s,
             o,
-            3,
+            4,
         );
         part(
             commands,
             emblem,
             format!("eligibility-row:{key_name}:emblem"),
         );
-        let [nx, ny, nw] = fig::NAME;
         let name = label(
             commands,
             art,
             row.faction.name(),
             [
-                fig::ROW_X + nx,
-                center + if row.acted { fig::ACTED_NAME_TOP } else { ny },
-                nw,
+                fig::NAME_X,
+                center + fig::NAME_DY,
+                if track.adjusted {
+                    fig::NAME_SETTLED_W
+                } else {
+                    fig::NAME_W
+                },
             ],
-            fig::NAME_SIZE,
-            0.,
-            INK,
-            row.role.is_some(),
-            s,
-            o,
+            LabelStyle::plain(
+                fig::NAME_SIZE,
+                INK,
+                if row.role.is_some() {
+                    Face::Bold
+                } else {
+                    Face::Regular
+                },
+            ),
+            scale,
+            4,
         );
         part(commands, name, format!("eligibility-row:{key_name}:name"));
-        if row.acted {
-            let note = label(
+        if track.adjusted {
+            let status_text = if row.eligible {
+                "Eligible"
+            } else {
+                "Ineligible"
+            };
+            let status = label(
                 commands,
                 art,
-                "acted: in its box below",
-                [fig::ROW_X + nx, center + fig::ACTED_NOTE_TOP, nw],
-                fig::ACTED_NOTE_SIZE,
-                0.,
-                QUIET,
-                false,
-                s,
-                o,
+                status_text,
+                [fig::STATUS_X, center + fig::STATUS_DY, fig::STATUS_W],
+                LabelStyle::plain(
+                    fig::STATUS_SIZE,
+                    if row.eligible { QUIET } else { INK },
+                    if row.eligible {
+                        Face::Regular
+                    } else {
+                        Face::Bold
+                    },
+                ),
+                scale,
+                4,
             );
-            part(commands, note, format!("eligibility-row:{key_name}:acted"));
-        }
-        if let Some(role) = row.role {
-            let [rx_, ry_, rw, rh] = fig::RIBBON;
+            commands
+                .entity(status)
+                .insert(TextLayout::justify(Justify::Right));
+            part(
+                commands,
+                status,
+                format!("eligibility-row:{key_name}:status"),
+            );
+        } else if let Some(role) = row.role {
             let ribbon = picture(
                 commands,
                 art,
-                if role == "1st" {
-                    key::FIRST
-                } else {
-                    key::SECOND
-                },
-                rect(fig::ROW_X + rx_, center + ry_, rw, rh),
+                role.key(),
+                rect(
+                    fig::RIBBON_X,
+                    center + fig::RIBBON_DY,
+                    fig::RIBBON_W,
+                    fig::RIBBON_H,
+                ),
                 s,
                 o,
-                3,
+                4,
             );
             part(
                 commands,
                 ribbon,
-                format!("eligibility-row:{key_name}:{role}"),
+                format!("eligibility-row:{key_name}:{}", role.slug()),
             );
         }
-        let [mx, my, size] = fig::MARK;
         let mark = picture(
             commands,
             art,
@@ -730,10 +1223,15 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
             } else {
                 key::INELIGIBLE
             },
-            rect(fig::ROW_X + mx, center + my, size, size),
+            rect(
+                fig::MARK_X,
+                center + fig::MARK_DY,
+                fig::MARK_SIZE,
+                fig::MARK_SIZE,
+            ),
             s,
             o,
-            3,
+            4,
         );
         part(
             commands,
@@ -748,238 +1246,232 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
             ),
         );
     }
-    let [x, y] = fig::RECORDED_LABEL;
-    let rally_history: Option<(u8, [(&str, &str); 2])> = if view.card_19_complete() {
-        Some((
-            19,
-            [
-                ("event", "26JULY · MANIFESTO EVENT"),
-                ("rally", "DIRECTORIO · RALLY"),
-            ],
-        ))
-    } else if view.card_21_complete() && view.paid_rally.is_some() {
-        Some((
-            21,
-            [
-                ("event", "GOVERNMENT · FANGIO EVENT"),
-                ("rally", "DIRECTORIO · RALLY"),
-            ],
-        ))
-    } else {
-        None
-    };
+
+    // Lower section heading.
     let recorded = label(
         commands,
         art,
-        &if let Some((card, _)) = rally_history {
-            format!("CARD {card} · RECORDED ACTIONS")
-        } else if track.boxes.len() > 1 {
-            format!("CARD {} · RECORDED ACTIONS", view.current_card)
-        } else if track.adjusted {
-            format!("CARD {} · RECORDED ACTION", view.current_card)
-        } else if view.current_card == 20 && track.occupant == Some(Faction::Syndicate) {
-            "2ND ELIGIBLE · ACTION RECORDED".to_owned()
-        } else {
-            "1ST ELIGIBLE · ACTION RECORDED".to_owned()
-        },
-        [x, y + shift, fig::BOX_W],
-        fig::CAPS_SIZE,
-        fig::CAPS_SPACING,
-        QUIET,
-        true,
-        s,
-        o,
+        &format!("CARD {} · ACTION RECORD", view.current_card),
+        fig::RECORD_LABEL,
+        caps_style,
+        scale,
+        4,
     );
     part(commands, recorded, "eligibility-label:recorded".into());
-    if let Some((card, rows)) = rally_history {
-        // Use the existing record rows, which become a read-only action history.
-        for ((name, words), top) in rows.into_iter().zip(fig::BOX_TOPS) {
-            let x = fig::BOX_LABEL_X;
-            let (_, size, label_top) = Slot::Pass.label();
-            let caps = label(
-                commands,
-                art,
-                words,
-                [fig::BOX_X + x, top + shift + label_top, fig::BOX_W - x],
-                size,
-                fig::BOX_LABEL_SPACING,
-                INK,
-                true,
-                s,
-                o,
-            );
-            part(commands, caps, format!("eligibility-card-{card}:{name}"));
-        }
-    }
-    for slot in Slot::ALL.into_iter().filter(|_| rally_history.is_none()) {
-        let top = fig::BOX_TOPS[slot.index()] + shift;
-        let area = rect(fig::BOX_X, top, fig::BOX_W, fig::BOX_H);
-        let slot_occupant = track
-            .boxes
-            .iter()
-            .find_map(|&(faction, recorded_slot)| (recorded_slot == slot).then_some(faction));
-        let occupied = slot_occupant.is_some();
-        if let Some(faction) = slot_occupant {
-            let plate = picture(commands, art, key::OCCUPIED, area, s, o, 3);
-            part(commands, plate, "eligibility-box-occupied".into());
-            let [ex, ey, size] = fig::BOX_EMBLEM;
-            let emblem = picture(
-                commands,
-                art,
-                &emblems::image(faction),
-                rect(fig::BOX_X + ex, top + ey, size, size),
-                s,
-                o,
-                4,
-            );
-            part(commands, emblem, "eligibility-box-emblem".into());
-        }
-        let (words, size, label_top) = slot.label();
-        let x = if occupied {
-            fig::OCCUPIED_LABEL_X
-        } else {
-            fig::BOX_LABEL_X
-        };
-        let caps = label(
+
+    // Lower chronological action rows (or brief empty-state message before the first action).
+    if track.actions.is_empty() {
+        let empty = label(
             commands,
             art,
-            words,
-            [fig::BOX_X + x, top + label_top, fig::BOX_W - x],
-            size,
-            fig::BOX_LABEL_SPACING,
-            if occupied { INK } else { QUIET },
-            true,
+            "No completed actions yet.",
+            [
+                fig::EMPTY_X,
+                fig::ACTION_BOX_Y + fig::EMPTY_DY,
+                fig::EMPTY_W,
+            ],
+            LabelStyle::plain(fig::EMPTY_SIZE, QUIET, Face::Italic),
+            scale,
+            4,
+        );
+        part(commands, empty, "eligibility-record-empty".into());
+        return;
+    }
+
+    for (row, (row_top, row_h, wrapped_lines)) in track.actions.iter().zip(&actions.rows) {
+        let i = row.index;
+        let emblem = picture(
+            commands,
+            art,
+            &emblems::image(row.faction),
+            rect(
+                fig::ROW_EMBLEM_X,
+                row_top + fig::ROW_EMBLEM_DY,
+                fig::ROW_EMBLEM_SIZE,
+                fig::ROW_EMBLEM_SIZE,
+            ),
             s,
             o,
+            4,
         );
-        part(commands, caps, format!("{}:label", slot.name()));
-        // The box itself is the hover target; it decides nothing.
-        let [x, y, w, h] = area;
+        part(commands, emblem, format!("eligibility-action:{i}:emblem"));
+        let faction_label = label(
+            commands,
+            art,
+            row.faction.name(),
+            [
+                fig::ROW_FACTION_X,
+                row_top + fig::ROW_TEXT_DY,
+                fig::ROW_FACTION_W,
+            ],
+            LabelStyle::plain(fig::ROW_TEXT_SIZE, INK, Face::Bold),
+            scale,
+            4,
+        );
+        part(
+            commands,
+            faction_label,
+            format!("eligibility-action:{i}:faction"),
+        );
+        let action_text = wrapped_lines.join("\n");
+        let action_label = label(
+            commands,
+            art,
+            &action_text,
+            [
+                fig::ROW_LABEL_X,
+                row_top + fig::ROW_TEXT_DY,
+                fig::ROW_LABEL_W,
+            ],
+            LabelStyle::plain(fig::ROW_TEXT_SIZE, INK, Face::Regular),
+            scale,
+            4,
+        );
+        commands.entity(action_label).insert((
+            LineHeight::Px(fig::ACTION_WRAP_LINE_H * u),
+            TextLayout::no_wrap(),
+        ));
+        part(
+            commands,
+            action_label,
+            format!("eligibility-action:{i}:label"),
+        );
+        if let Some(sub) = &row.sublabel {
+            let sub_y = row_top
+                + fig::ROW_SUB_DY
+                + wrapped_lines.len().saturating_sub(1) as f32 * fig::ACTION_WRAP_LINE_H;
+            let sub_node = label(
+                commands,
+                art,
+                sub,
+                [fig::ROW_LABEL_X, sub_y, fig::ROW_SUB_W],
+                LabelStyle::plain(fig::ROW_SUB_SIZE, QUIET, Face::Regular),
+                scale,
+                4,
+            );
+            part(
+                commands,
+                sub_node,
+                format!("eligibility-action:{i}:sublabel"),
+            );
+        }
+        // Interactive hover/focus hitbox for the row; clicking changes nothing.
+        let [fx, fy, fw, fh] = rect(fig::ROW_FIELD_X, *row_top, fig::ROW_FIELD_W, *row_h);
         let target = commands
             .spawn((
                 UiRoot,
                 Node {
                     position_type: PositionType::Absolute,
-                    left: px(o.x + x * s),
-                    top: px(o.y + y * s),
-                    width: px(w * s),
-                    height: px(h * s),
+                    left: px(o.x + fx * s),
+                    top: px(o.y + fy * s),
+                    width: px(fw * s),
+                    height: px(fh * s),
                     ..default()
                 },
                 GlobalZIndex(5),
                 Control {
-                    name: slot.name().into(),
+                    name: row.control.clone(),
                     choice: false,
-                    action: Action::Sequence(slot),
+                    action: Action::Sequence(ActionRef(i)),
                 },
-                Part(slot.name().into()),
+                Part(row.control.clone()),
             ))
             .id();
         commands.entity(target).observe(super::click);
     }
-    let [top, height] = fig::INELIGIBLE;
-    let area = rect(fig::BOX_X, top + shift, fig::BOX_W, height);
-    let ineligible_box = commands
-        .spawn((
-            UiRoot,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(o.x + area[0] * s),
-                top: px(o.y + area[1] * s),
-                width: px(area[2] * s),
-                height: px(area[3] * s),
-                ..default()
-            },
-            Pickable::IGNORE,
-        ))
-        .id();
-    part(
-        commands,
-        ineligible_box,
-        "eligibility-box:ineligible".into(),
-    );
-    let [lx, ly] = fig::INELIGIBLE_LABEL;
-    let caps = label(
-        commands,
-        art,
-        "INELIGIBLE",
-        [fig::BOX_X + lx, top + shift + ly, fig::BOX_W - lx],
-        fig::CAPS_SIZE,
-        fig::CAPS_SPACING,
-        QUIET,
-        true,
-        s,
-        o,
-    );
-    part(commands, caps, "eligibility-box:ineligible:label".into());
-    let [nx, ny, nw] = fig::INELIGIBLE_NOTE;
-    let note = label(
-        commands,
-        art,
-        &ineligible_note(&track, view.current_card),
-        [fig::BOX_X + nx, top + shift + ny, nw],
-        fig::NOTE_SIZE,
-        0.,
-        QUIET,
-        false,
-        s,
-        o,
-    );
-    commands
-        .entity(note)
-        .insert(LineHeight::Px(r(fig::NOTE_LINE) * s));
-    part(commands, note, "eligibility-box:ineligible:note".into());
 }
 
-/// What [`draw`] last drew: the revision, the hovered box and the window size.
-type Drawing = (u64, Option<Slot>, [u32; 2]);
+/// What [`draw`] last drew: revision, highlighted row, visible tag row, and window size.
+type Drawing = (u64, Option<usize>, Option<usize>, [u32; 2]);
 
-/// Draws the hovered box's tag beside the panel, with its leader, when the shared
-/// hover dwell shows a box. The plate is the accepted top-display tag, stretched to
-/// its content as the other hover tags are.
-#[allow(clippy::too_many_arguments)] // The shared hover, layout and drawn entities.
+/// Draws the inspected row's highlight plate (`inspected-row.png`) and, when the shared
+/// dwell opens it (by pointer hover or keyboard focus), the detail tag beside the panel.
+#[allow(clippy::too_many_arguments)] // Shared hover/focus, layout and drawn entities.
 pub(super) fn draw(
     mut commands: Commands,
     play: Res<Play>,
     ui: Res<Interface>,
     art: Res<Art>,
     window: Single<&Window, With<PrimaryWindow>>,
-    // The tag's lines carry `Tag` too; despawning the roots takes them with it (#86).
     roots: Query<Entity, (With<Tag>, Without<ChildOf>)>,
     mut previous: Local<Option<Drawing>>,
 ) {
     let Some(game) = play.session.as_ref().map(Session::game) else {
         return;
     };
-    let slot = ui.hover.visible().and_then(|t| match t {
-        Target::Sequence(slot) => Some(*slot),
+    let tag_row = ui.hover.visible().and_then(|t| match t {
+        Target::Sequence(action_ref) => Some(action_ref.0),
         _ => None,
     });
-    let key = (
+    let highlighted_row =
+        tag_row.or_else(|| ActionRef::parse(ui.choice.focus.as_deref()?).map(|r| r.0));
+    let draw_key = (
         game.revision,
-        slot,
+        highlighted_row,
+        tag_row,
         [window.width().to_bits(), window.height().to_bits()],
     );
-    if previous.as_ref() == Some(&key) {
+    if previous.as_ref() == Some(&draw_key) {
         return;
     }
-    *previous = Some(key);
+    *previous = Some(draw_key);
     for root in &roots {
         commands.entity(root).despawn();
     }
-    let Some(slot) = slot else {
+    let Some(active_index) = highlighted_row else {
         return;
     };
     let view = game.observe();
-    let shown = content(&view, slot);
-    let shift = rows(&track(&view)).shift;
+    let track = track(&view);
+    let layout = action_layout(&track.actions);
+    let Some(&(row_top, row_h, _)) = layout.rows.get(active_index) else {
+        return;
+    };
     let s = reference_pixel(&window);
-    let box_top = fig::BOX_TOPS[slot.index()] + shift;
-    // The track is anchored to the window's top left, where the reference's corner is.
-    let at = |x: f32, y: f32| Vec2::new(r(fig::PANEL[0] + x), r(fig::PANEL[1] + y)) * s;
-    let k = |v: f32| r(v) * s;
-    let [lx, ly, lw, lh] = fig::LEADER;
-    let leader_at = at(lx, box_top + ly);
+    let u = s / fig::UNIT_PER_REF;
+    let at = |x: f32, y: f32| Vec2::new(fig::PANEL[0] + x, fig::PANEL[1] + y) * u;
+    let k = |v: f32| v * u;
+
+    // Highlight the inspected action row behind its emblem and text with the authored
+    // 2× VectorCraft plate (`inspected-row.png`, 696×74), nine-sliced so 2-line Event
+    // rows keep crisp corners and the ink left accent bar.
+    let field_at = at(fig::ROW_FIELD_X, row_top);
+    commands.spawn((
+        Tag,
+        layers::Beneath,
+        Part("eligibility-inspected-row".into()),
+        ImageNode::new(art.images[key::INSPECTED_ROW].clone()).with_mode(NodeImageMode::Sliced(
+            TextureSlicer {
+                border: BorderRect::axes(16., 10.),
+                max_corner_scale: u / 2.,
+                sides_scale_mode: SliceScaleMode::Stretch,
+                center_scale_mode: SliceScaleMode::Stretch,
+            },
+        )),
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(field_at.x),
+            top: px(field_at.y),
+            width: px(k(fig::ROW_FIELD_W)),
+            height: px(k(row_h)),
+            ..default()
+        },
+        GlobalZIndex(3),
+        Pickable::IGNORE,
+    ));
+
+    let Some(tag_index) = tag_row else {
+        return;
+    };
+    let Some(shown) = content(&view, tag_index) else {
+        return;
+    };
+    let Some(&(tag_row_top, _, _)) = layout.rows.get(tag_index) else {
+        return;
+    };
+
+    // Leader connecting the panel's right edge to the detail tag.
+    let leader_at = at(fig::LEADER_X, tag_row_top + fig::LEADER_DY);
     commands.spawn((
         Tag,
         layers::Beneath,
@@ -990,16 +1482,16 @@ pub(super) fn draw(
             position_type: PositionType::Absolute,
             left: px(leader_at.x),
             top: px(leader_at.y),
-            width: px(k(lw)),
-            height: px(k(lh)),
+            width: px(k(fig::LEADER_W)),
+            height: px(k(fig::LEADER_H)),
             ..default()
         },
-        // Beneath the tag (7) and every other tag, the lowest being the status tag (6),
-        // and above the panel, whose boxes (5) end left of the leader (#354).
         GlobalZIndex(5),
         Pickable::IGNORE,
     ));
-    let tag_at = at(fig::TAG_X, box_top - fig::TAG_ABOVE_BOX);
+
+    // Action detail card (`Action detail · hover or keyboard focus`), one GlobalZIndex(7) layer.
+    let tag_at = at(fig::TAG_X, (tag_row_top - fig::TAG_ABOVE_ROW).max(0.));
     let [pt, pr, pb, pl] = fig::TAG_PAD;
     let tag = commands
         .spawn((
@@ -1010,8 +1502,8 @@ pub(super) fn draw(
                 left: px(tag_at.x),
                 top: px(tag_at.y),
                 width: px(k(fig::TAG_W)),
+                border: UiRect::all(px(k(fig::INNER_BORDER))),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(k(fig::TAG_GAP)),
                 padding: UiRect {
                     left: px(k(pl)),
                     right: px(k(pr)),
@@ -1020,146 +1512,124 @@ pub(super) fn draw(
                 },
                 ..default()
             },
+            BackgroundColor(PAPER),
+            BorderColor::all(QUIET),
             GlobalZIndex(7),
             Pickable::IGNORE,
             shown.clone(),
         ))
         .id();
-    // The plate fills the whole tag behind its padded content: an image on the padded
-    // node itself would be drawn inside the padding.
-    commands.spawn((
-        Tag,
-        ImageNode::new(art.images["atlas-top-tag.png"].clone())
-            .with_mode(bevy::ui::widget::NodeImageMode::Stretch),
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(0.),
-            top: px(0.),
-            width: percent(100.),
-            height: percent(100.),
-            ..default()
-        },
-        Pickable::IGNORE,
-        ChildOf(tag),
-    ));
-    let words = |commands: &mut Commands,
-                 parent: Entity,
-                 prose: Prose,
-                 size: f32,
-                 line: Option<f32>,
-                 ink: Color,
-                 name: &str| {
-        let font = TextFont {
-            font: art.font.clone().into(),
-            font_size: k(size).into(),
-            ..default()
-        };
-        let segments = emblems::segments(&prose.text, prose.naming, false);
-        let (first, rest) = match segments.split_first() {
-            Some((emblems::Segment::Words(w), rest)) => (w.clone(), rest),
-            _ => (String::new(), &segments[..]),
-        };
-        let entity = commands
-            .spawn((
-                Tag,
-                Part(name.into()),
-                Text::new(first),
-                emblems::Plain(prose.text.clone()),
-                font.clone(),
-                TextColor(ink),
-                Node::default(),
-                Pickable::IGNORE,
-                ChildOf(parent),
-            ))
-            .id();
-        if let Some(line) = line {
-            commands.entity(entity).insert(LineHeight::Px(k(line)));
-        }
-        emblems::spawn_rest(
-            commands,
-            &art,
-            entity,
-            rest,
-            &font,
+
+    let spawn_text = |commands: &mut Commands,
+                      parent: Entity,
+                      words: &str,
+                      size: f32,
+                      line: Option<f32>,
+                      ink: Color,
+                      face: Face,
+                      margin_top: f32,
+                      name: &str| {
+        let mut entity = commands.spawn((
+            Tag,
+            Part(name.into()),
+            Text::new(words),
+            emblems::Plain(words.to_owned()),
+            TextFont {
+                font: match face {
+                    Face::Bold => art.bold.clone().into(),
+                    Face::Italic => art.italic.clone().into(),
+                    Face::Regular => art.font.clone().into(),
+                },
+                font_size: k(size).into(),
+                ..default()
+            },
             TextColor(ink),
-            k(size) * emblems::HEIGHT,
-        );
-        entity
+            Node {
+                margin: if margin_top > 0. {
+                    UiRect::top(px(k(margin_top)))
+                } else {
+                    UiRect::default()
+                },
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ));
+        if let Some(lh) = line {
+            entity.insert(LineHeight::Px(k(lh)));
+        }
+        entity.id()
     };
-    let title_line = commands
+
+    // Heading: "<Faction> · <Concrete action>"
+    spawn_text(
+        &mut commands,
+        tag,
+        &shown.heading,
+        fig::TAG_TITLE_SIZE,
+        Some(fig::TAG_TITLE_LINE),
+        INK,
+        Face::Bold,
+        0.,
+        "eligibility-tag-title",
+    );
+
+    // Category + rule reference row.
+    let meta = commands
         .spawn((
             Tag,
             Node {
                 flex_direction: FlexDirection::Row,
                 justify_content: JustifyContent::SpaceBetween,
-                height: px(k(fig::TAG_TITLE_LINE)),
+                margin: UiRect::top(px(k(fig::TAG_CAT_TOP))),
                 ..default()
             },
             Pickable::IGNORE,
             ChildOf(tag),
         ))
         .id();
-    words(
+    spawn_text(
         &mut commands,
-        title_line,
-        Prose::named(shown.title),
-        fig::TAG_TITLE_SIZE,
-        None,
+        meta,
+        shown.category,
+        fig::TAG_CAT_SIZE,
+        Some(fig::TAG_CAT_LINE),
         INK,
-        "eligibility-tag-title",
+        Face::Bold,
+        0.,
+        "eligibility-tag-category",
     );
-    let rule = words(
+    let rule_node = spawn_text(
         &mut commands,
-        title_line,
-        Prose::named(shown.rule),
-        fig::TAG_RULE_REF_SIZE,
+        meta,
+        shown.rule,
+        fig::TAG_RULE_SIZE,
         None,
         QUIET,
+        Face::Regular,
+        fig::TAG_RULE_TOP,
         "eligibility-tag-rule-ref",
     );
-    commands.entity(rule).insert(Node {
-        margin: UiRect::top(px(k(fig::TAG_RULE_REF_TOP))),
-        ..default()
-    });
-    commands.spawn((
-        Tag,
-        Part("eligibility-tag-separator".into()),
-        ImageNode::new(art.images["atlas-briefing-rule.png"].clone())
-            .with_mode(bevy::ui::widget::NodeImageMode::Stretch),
-        Node {
-            height: px(k(fig::TAG_SEPARATOR)),
-            ..default()
-        },
-        Pickable::IGNORE,
-        ChildOf(tag),
-    ));
-    words(
+    commands
+        .entity(rule_node)
+        .insert(TextLayout::justify(Justify::Right));
+
+    // Consequence and rule explanation body.
+    spawn_text(
         &mut commands,
         tag,
-        Prose {
-            text: shown.body.clone(),
-            naming: Naming::FirstMention,
-            red: false,
-            before: [false; 4],
-        },
+        &shown.body,
         fig::TAG_BODY_SIZE,
         Some(fig::TAG_BODY_LINE),
-        INK,
-        "eligibility-tag-body",
-    );
-    words(
-        &mut commands,
-        tag,
-        Prose::named(shown.note),
-        fig::TAG_NOTE_SIZE,
-        Some(fig::TAG_NOTE_LINE),
         QUIET,
-        "eligibility-tag-note",
+        Face::Regular,
+        fig::TAG_BODY_TOP,
+        "eligibility-tag-body",
     );
 }
 
-/// The indicator and its tag as the seat reads them: the drawn track, the shown tag
-/// and every named part's bounds in logical pixels.
+/// The indicator and its detail tag as the seat reads them: the drawn track, the shown
+/// tag and every named part's bounds in logical pixels.
 pub(super) fn observe(world: &mut World) -> serde_json::Value {
     let track = world
         .query::<&Drawn>()
@@ -1168,7 +1638,12 @@ pub(super) fn observe(world: &mut World) -> serde_json::Value {
         .map(|d| d.0.clone());
     let tag = world.query::<&Shown>().iter(world).next().cloned();
     let mut parts = world
-        .query::<(&Part, &ComputedNode, &UiGlobalTransform, Option<&emblems::Plain>)>()
+        .query::<(
+            &Part,
+            &ComputedNode,
+            &UiGlobalTransform,
+            Option<&emblems::Plain>,
+        )>()
         .iter(world)
         .map(|(part, node, at, text)| {
             let center = at.translation * node.inverse_scale_factor;
@@ -1178,7 +1653,12 @@ pub(super) fn observe(world: &mut World) -> serde_json::Value {
                 serde_json::json!({
                     "part": part.0,
                     "text": text.map(|t| &t.0),
-                    "bounds": [center.x - half.x, center.y - half.y, center.x + half.x, center.y + half.y],
+                    "bounds": [
+                        center.x - half.x,
+                        center.y - half.y,
+                        center.x + half.x,
+                        center.y + half.y
+                    ],
                 }),
             )
         })
@@ -1208,34 +1688,168 @@ mod tests {
             .unwrap_or_else(|e| panic!("{id}: {e}"));
     }
 
-    /// The opening and every Terror step before End Terror: card 17's order, all four
-    /// Eligible (R 2.3.1: nobody acted on a previous card in this position), 26July
-    /// 1st and Directorio 2nd (R 2.3.2), and no box occupied yet.
+    /// Opening and in-progress Terror before End Terror: printed order, all four
+    /// Eligible, 26July 1st and Directorio 2nd, empty chronological record.
     #[test]
-    fn the_opening_shows_card_17_s_order_with_26july_first_and_no_box() {
+    fn opening_and_in_progress_terror_have_empty_action_record() {
         let opening = track(&Game::opening().observe());
         let mut terror = Game::opening();
         submit(&mut terror, "terror");
+        submit(&mut terror, "kidnap");
+        submit(&mut terror, "kidnap:roll");
         for track in [opening, track(&terror.observe())] {
             let names: Vec<_> = track.rows.iter().map(|r| r.faction.name()).collect();
             assert_eq!(names, ["26July", "Directorio", "Government", "Syndicate"]);
             assert!(track.rows.iter().all(|r| r.eligible && !r.acted));
             let roles: Vec<_> = track.rows.iter().map(|r| r.role).collect();
-            assert_eq!(roles, [Some("1st"), Some("2nd"), None, None]);
-            assert_eq!(track.occupied, None);
+            assert_eq!(roles, [Some(Role::First), Some(Role::Second), None, None]);
+            assert!(track.actions.is_empty());
             assert!(track.ineligible.is_empty());
-            assert_eq!(
-                ineligible_note(&track, 17),
-                "None on card 17: Eligibility changes after the card (R 2.3.7)."
-            );
+            assert!(!track.adjusted);
         }
     }
 
-    /// Card 20 (#346, review C1): Syndicate's 2nd Eligible Pass takes the Pass box
-    /// (R 2.3.3); its Construct, with or without Profit, takes the Operation + Special
-    /// Activity box (local policy) and stays drawn there after the adjustment.
+    /// Opening Passes append one row per Pass in chronological order, promote 1st/2nd
+    /// ribbons, and settle after all four Pass with card 18 order and all four Eligible.
     #[test]
-    fn card_20_draws_syndicate_s_recorded_action_in_its_box() {
+    fn opening_passes_append_chronologically_and_settle_after_four() {
+        let mut game = Game::opening();
+        submit(&mut game, "pass");
+        let after_one = track(&game.observe());
+        assert_eq!(after_one.actions.len(), 1);
+        assert_eq!(after_one.actions[0].faction, Faction::M26);
+        assert_eq!(after_one.actions[0].label, "Pass");
+        assert_eq!(after_one.actions[0].category, "Pass");
+        assert_eq!(after_one.actions[0].rule, "R 2.3.3");
+        assert!(after_one.actions[0].detail.contains("+1 Resource, 0 → 1"));
+        assert!(
+            after_one.actions[0]
+                .detail
+                .contains("Directorio became 1st Eligible")
+        );
+        let roles: Vec<_> = after_one.rows.iter().map(|r| r.role).collect();
+        assert_eq!(roles, [None, Some(Role::First), Some(Role::Second), None]);
+
+        submit(&mut game, "directorio:pass");
+        submit(&mut game, "government:pass");
+        submit(&mut game, "syndicate:pass");
+        let settled = track(&game.observe());
+        assert!(settled.adjusted);
+        assert!(settled.ineligible.is_empty());
+        assert!(settled.rows.iter().all(|r| r.eligible && r.role.is_none()));
+        let order: Vec<_> = settled
+            .actions
+            .iter()
+            .map(|a| (a.faction, a.label.as_str()))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                (Faction::M26, "Pass"),
+                (Faction::Directorio, "Pass"),
+                (Faction::Government, "Pass"),
+                (Faction::Syndicate, "Pass"),
+            ]
+        );
+        assert!(settled.actions[2].detail.contains("+3 Resources, 6 → 9"));
+        assert!(
+            settled.actions[3]
+                .detail
+                .contains("Card 17 settled with no Event")
+        );
+    }
+
+    /// Operation Only vs Terror with Kidnap + consecutive Passes + Event settlement,
+    /// followed by advancing to Pact of Caracas with an empty action record.
+    #[test]
+    fn terror_passes_event_and_advance_to_empty_pact() {
+        let mut only = Game::opening();
+        submit(&mut only, "terror");
+        submit(&mut only, "end-terror");
+        let only_track = track(&only.observe());
+        assert_eq!(only_track.actions.len(), 1);
+        assert_eq!(only_track.actions[0].label, "Terror");
+        assert_eq!(only_track.actions[0].category, "Operation Only");
+        assert!(only_track.actions[0].detail.contains("Limited Operation"));
+        assert!(only_track.actions[0].detail.contains("Event excluded"));
+        assert_eq!(
+            only_track.rows.iter().map(|r| r.role).collect::<Vec<_>>(),
+            [None, Some(Role::Second), None, None]
+        );
+
+        let mut kidnap = Game::opening();
+        for step in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+        ] {
+            submit(&mut kidnap, step);
+        }
+        let mut passes = kidnap.clone();
+        submit(&mut passes, "directorio:pass");
+        submit(&mut passes, "government:pass");
+        let pass_track = track(&passes.observe());
+        assert_eq!(
+            pass_track
+                .actions
+                .iter()
+                .map(|a| (a.faction, a.label.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (Faction::M26, "Terror with Kidnap"),
+                (Faction::Directorio, "Pass"),
+                (Faction::Government, "Pass"),
+            ]
+        );
+        assert_eq!(
+            pass_track.rows.iter().map(|r| r.role).collect::<Vec<_>>(),
+            [None, None, None, Some(Role::Second)]
+        );
+        assert_eq!(
+            pass_track.actions[0].detail,
+            "Using Kidnap made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation. Each Pass carried those choices forward."
+        );
+        assert!(
+            pass_track.actions[1]
+                .detail
+                .contains("Government became 2nd Eligible")
+        );
+        assert!(
+            pass_track.actions[2]
+                .detail
+                .contains("Syndicate became 2nd Eligible")
+        );
+
+        // Directorio's shaded Event settles card 17 and keeps the record until advance.
+        submit(&mut kidnap, "event:shaded");
+        // Pending Event execution stays in execution panel; only 26July's completed action is listed.
+        assert_eq!(track(&kidnap.observe()).actions.len(), 1);
+        submit(&mut kidnap, "resolve-shaded");
+        let settled = track(&kidnap.observe());
+        assert!(settled.adjusted);
+        assert_eq!(settled.actions.len(), 2);
+        assert_eq!(settled.actions[1].faction, Faction::Directorio);
+        assert_eq!(settled.actions[1].label, "Alberto Bayo");
+        assert_eq!(settled.actions[1].sublabel.as_deref(), Some("Shaded Event"));
+        assert_eq!(settled.actions[1].category, "Event");
+        assert_eq!(settled.ineligible, [Faction::M26, Faction::Directorio]);
+
+        // Advancing to Pact of Caracas starts card 18's record empty.
+        submit(&mut kidnap, "advance-card");
+        let pact = track(&kidnap.observe());
+        assert!(!pact.adjusted);
+        assert!(pact.actions.is_empty());
+        assert_eq!(
+            pact.rows.iter().map(|r| r.role).collect::<Vec<_>>(),
+            [None, None, Some(Role::First), Some(Role::Second)]
+        );
+    }
+
+    /// Card 20 chronological record: 26July's The Twelve Event + Syndicate's Pass or Construct.
+    #[test]
+    fn card_20_records_event_then_syndicate_action() {
         let decision = || {
             let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
             for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS.iter().chain(&[
@@ -1248,253 +1862,226 @@ mod tests {
         };
         let mut pass = decision();
         submit(&mut pass, "syndicate:pass");
-        let seen = pass.observe();
-        let passed = track(&seen);
-        assert_eq!(
-            (passed.occupied, passed.occupant),
-            (Some(Slot::Pass), Some(Faction::Syndicate))
+        let passed = track(&pass.observe());
+        assert_eq!(passed.actions.len(), 2);
+        assert_eq!(passed.actions[0].faction, Faction::M26);
+        assert_eq!(passed.actions[0].label, "The Twelve");
+        assert_eq!(passed.actions[0].sublabel.as_deref(), Some("Shaded Event"));
+        assert_eq!(passed.actions[1].faction, Faction::Syndicate);
+        assert_eq!(passed.actions[1].label, "Pass");
+        assert!(
+            passed.actions[1]
+                .detail
+                .contains("Syndicate Passed as 2nd Eligible (+1 Resource, 16 → 17)")
         );
-        assert!(content(&seen, Slot::Pass).body.starts_with(
-            "Syndicate Passed as 2nd Eligible: +1 Resource (16 → 17), and stays Eligible"
-        ));
-        for (route, activity) in [
-            (
-                &["syndicate:construct", "construct:las-villas:place"][..],
-                "without a Special Activity",
-            ),
-            (
-                &[
-                    "syndicate:construct-profit",
-                    "construct:las-villas:place",
-                    "profit",
-                    "profit:place:havana:syndicate:underground",
-                    "profit:commit",
-                ][..],
-                "with Profit",
-            ),
+
+        let mut profit = decision();
+        for action in [
+            "syndicate:construct-profit",
+            "construct:las-villas:place",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+            "profit:commit",
+            "end-construct",
         ] {
-            let mut game = decision();
-            for action in route.iter().chain(&["end-construct"]) {
-                submit(&mut game, action);
-            }
-            let seen = game.observe();
-            let ended = track(&seen);
-            assert!(ended.adjusted);
-            assert_eq!(
-                (ended.occupied, ended.occupant),
-                (
-                    Some(Slot::OperationWithSpecialActivity),
-                    Some(Faction::Syndicate)
-                ),
-                "{activity}"
-            );
-            let tag = content(&seen, Slot::OperationWithSpecialActivity);
-            assert!(tag.occupied);
-            assert!(
-                tag.body
-                    .starts_with(&format!("Syndicate executed Construct {activity}")),
-                "{}",
-                tag.body
-            );
+            submit(&mut profit, action);
         }
+        let ended = track(&profit.observe());
+        assert!(ended.adjusted);
+        assert_eq!(ended.actions.len(), 2);
+        assert_eq!(ended.actions[1].label, "Construct with Profit");
+        assert_eq!(ended.actions[1].category, "Operation + Special Activity");
     }
 
-    /// R 2.3.3: a Passing 1st Eligible faction stays Eligible and the next leftmost
-    /// Eligible faction replaces it: Directorio 1st, Government 2nd.
+    /// Card 22 chronological record: 26July's Rally + Syndicate's Pass.
     #[test]
-    fn after_pass_26july_sits_in_the_pass_box_and_directorio_is_first() {
-        let mut game = Game::opening();
-        submit(&mut game, "pass");
-        let track = track(&game.observe());
-        assert_eq!(track.occupied, Some(Slot::Pass));
-        let rows: Vec<_> = track
-            .rows
-            .iter()
-            .map(|r| (r.faction.name(), r.eligible, r.role, r.acted))
-            .collect();
+    fn card_22_records_rally_then_syndicate_pass() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS.iter().chain(&[
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "syndicate:construct",
+            "construct:las-villas:place",
+            "end-construct",
+            "advance-card",
+            "event:unshaded",
+            "fangio:shift:havana",
+            "directorio:pass",
+            "advance-card",
+            "rally",
+            "paid-rally:finish",
+            "syndicate:pass",
+        ]) {
+            submit(&mut game, action);
+        }
+        let seen = game.observe();
+        let handoff = track(&seen);
+        assert!(!handoff.adjusted);
         assert_eq!(
-            rows,
+            handoff
+                .actions
+                .iter()
+                .map(|a| (a.faction, a.label.as_str(), a.category))
+                .collect::<Vec<_>>(),
             [
-                ("26July", true, None, true),
-                ("Directorio", true, Some("1st"), false),
-                ("Government", true, Some("2nd"), false),
-                ("Syndicate", true, None, false),
+                (Faction::M26, "Rally", "Operation Only"),
+                (Faction::Syndicate, "Pass", "Pass"),
             ]
         );
-        assert!(track.ineligible.is_empty());
+        assert!(
+            handoff.actions[1]
+                .detail
+                .contains("Directorio became 2nd Eligible")
+        );
     }
 
-    /// R 2.3.4 records the 1st Eligible faction's Operation in Operation Only, or in
-    /// Operation + Special Activity after Kidnap. R 2.3.7: nobody turns Ineligible
-    /// inside the card, so 26July keeps its check and its 1st Eligible ribbon.
+    /// Layout heights match `art/atlas/card-action-record/card-action-record.figcraft`
+    /// (`mixed-actions.png` panels: 392×430, 392×514 and 392×573 at 3840×2160).
     #[test]
-    fn end_terror_records_operation_only_or_with_kidnap_and_nobody_turns_ineligible() {
+    fn refined_c_heights_match_figcraft_panels() {
         let mut only = Game::opening();
         submit(&mut only, "terror");
         submit(&mut only, "end-terror");
-        let mut kidnap = Game::opening();
-        submit(&mut kidnap, "terror");
-        submit(&mut kidnap, "kidnap");
-        submit(&mut kidnap, "kidnap:roll");
-        submit(&mut kidnap, "terror:santiago");
-        submit(&mut kidnap, "end-terror");
-        for (game, slot) in [
-            (only, Slot::OperationOnly),
-            (kidnap, Slot::OperationWithSpecialActivity),
+        let one = action_layout(&track(&only.observe()).actions);
+        assert_eq!((one.box_height, one.panel_height), (52., 430.));
+
+        let mut three_game = Game::opening();
+        for step in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:pass",
         ] {
-            let track = track(&game.observe());
-            assert_eq!(track.occupied, Some(slot));
-            let rows: Vec<_> = track
-                .rows
-                .iter()
-                .map(|r| (r.faction.name(), r.eligible, r.role, r.acted))
-                .collect();
-            assert_eq!(
-                rows,
-                [
-                    ("26July", true, Some("1st"), true),
-                    ("Directorio", true, Some("2nd"), false),
-                    ("Government", true, None, false),
-                    ("Syndicate", true, None, false),
-                ]
-            );
-            assert!(track.ineligible.is_empty());
+            submit(&mut three_game, step);
+        }
+        let three = action_layout(&track(&three_game.observe()).actions);
+        assert_eq!((three.box_height, three.panel_height), (136., 514.));
+
+        // Panel 3 of mixed-actions.png: 3 single-line rows + 1 two-line Event row = 195 / 573.
+        let mut four_actions = track(&three_game.observe()).actions;
+        push_action(
+            &mut four_actions,
+            Faction::Syndicate,
+            "Alberto Bayo",
+            Some("Shaded Event"),
+            SequenceBox::Event,
+            "",
+        );
+        let four = action_layout(&four_actions);
+        assert_eq!((four.box_height, four.panel_height), (195., 573.));
+    }
+
+    /// Long multi-word Event titles (such as card 19 "Sierra Maestra Manifesto") break at
+    /// spaces instead of gluing into one unbreakable unit, shifting the Event sublabel
+    /// cleanly below line 2 with zero vertical overlap, while single-line labels keep their
+    /// exact refined C heights.
+    #[test]
+    fn long_event_title_wraps_above_sublabel_without_overlap() {
+        let mut actions = Vec::new();
+        push_action(
+            &mut actions,
+            Faction::M26,
+            "Sierra Maestra Manifesto",
+            Some("Event"),
+            SequenceBox::Event,
+            "",
+        );
+        push_action(
+            &mut actions,
+            Faction::Directorio,
+            "Rally",
+            None,
+            SequenceBox::OperationOnly,
+            "",
+        );
+        let layout = action_layout(&actions);
+        let (row_top, row_h, ref lines) = layout.rows[0];
+        assert_eq!(lines, &["Sierra Maestra", "Manifesto"]);
+        assert_eq!(
+            row_h,
+            fig::ACTION_SINGLE_H + fig::ACTION_WRAP_LINE_H + fig::ACTION_SUB_EXTRA_H
+        );
+        let label_bottom =
+            row_top + fig::ROW_TEXT_DY + lines.len() as f32 * fig::ACTION_WRAP_LINE_H;
+        let sub_y = row_top
+            + fig::ROW_SUB_DY
+            + lines.len().saturating_sub(1) as f32 * fig::ACTION_WRAP_LINE_H;
+        assert!(
+            label_bottom <= sub_y,
+            "label bottom {label_bottom} overlaps sublabel top {sub_y}"
+        );
+        assert!(
+            sub_y + fig::ROW_SUB_SIZE <= row_top + row_h,
+            "sublabel overflows row bottom {}",
+            row_top + row_h
+        );
+        // Row 1 starts cleanly below row 0 plus gap.
+        let (second_top, second_h, ref second_lines) = layout.rows[1];
+        assert_eq!(second_lines, &["Rally"]);
+        assert_eq!(second_top, row_top + row_h + fig::ACTION_GAP);
+        assert_eq!(second_h, fig::ACTION_SINGLE_H);
+
+        // All single-line action labels remain on 1 line with zero extra wrap height.
+        for short in [
+            "Pass",
+            "Terror",
+            "Terror with Kidnap",
+            "Alberto Bayo",
+            "Assault",
+            "Construct",
+            "Limited Construct",
+            "Rally",
+            "The Twelve",
+            "Construct with Profit",
+            "Fangio",
+        ] {
+            let mut one = Vec::new();
+            push_action(&mut one, Faction::M26, short, None, SequenceBox::Pass, "");
+            let measured = action_layout(&one);
+            assert_eq!(measured.rows[0].2, &[short], "{short} wrapped unexpectedly");
+            assert_eq!(measured.rows[0].1, fig::ACTION_SINGLE_H);
         }
     }
 
-    /// The occupied box's tag states what it allows the next faction, agreeing with
-    /// the rules authority's own list of Directorio's options; empty boxes state their
-    /// rule (R 2.3.3, 2.3.4). Every tag says Eligibility changes only after the card.
+    /// Detail tags state facts and never recommend a move.
     #[test]
-    fn each_box_explains_what_it_allows_the_next_faction() {
+    fn no_detail_tag_recommends_a_move() {
+        let mut games = vec![];
         let mut pass = Game::opening();
         submit(&mut pass, "pass");
-        let view = pass.observe();
-        let shown = content(&view, Slot::Pass);
-        assert!(shown.occupied);
-        assert_eq!((shown.title, shown.rule), ("Pass", "R 2.3.3"));
-        assert!(
-            shown
-                .body
-                .starts_with("26July Passed: +1 Resource, and it stays Eligible.")
-        );
-        assert!(shown.body.contains("Directorio, 1st Eligible, may: Pass"));
-        assert!(shown.body.contains("Government is now 2nd Eligible"));
-        assert_eq!(view.next.as_ref().unwrap().options.len(), 3);
-        assert!(
-            view.next
-                .as_ref()
-                .unwrap()
-                .options
-                .iter()
-                .any(|o| o == "Event")
-        );
-        assert!(shown.body.contains(" · Event."));
-        for slot in [Slot::OperationOnly, Slot::OperationWithSpecialActivity] {
-            assert!(!content(&view, slot).occupied);
-        }
-
-        let mut only = Game::opening();
-        submit(&mut only, "terror");
-        submit(&mut only, "end-terror");
-        let view = only.observe();
-        let shown = content(&view, Slot::OperationOnly);
-        assert!(shown.occupied);
-        assert_eq!((shown.title, shown.rule), ("Operation Only", "R 2.3.4"));
-        assert!(shown.body.contains(
-            "Directorio, 2nd Eligible, may: Pass (+1 if executed later) · Limited Operation."
-        ));
-        assert!(shown.body.contains("local policy"));
-        assert!(
-            !view
-                .next
-                .as_ref()
-                .unwrap()
-                .options
-                .iter()
-                .any(|o| o == "Event")
-        );
-        assert!(!shown.body.contains("Event"));
-
-        let mut kidnap = Game::opening();
-        submit(&mut kidnap, "terror");
-        submit(&mut kidnap, "kidnap");
-        submit(&mut kidnap, "kidnap:roll");
-        submit(&mut kidnap, "terror:santiago");
-        submit(&mut kidnap, "end-terror");
-        let view = kidnap.observe();
-        let shown = content(&view, Slot::OperationWithSpecialActivity);
-        assert!(shown.occupied);
-        assert_eq!(shown.title, "Operation + Special Activity");
-        assert!(shown.body.contains("(Terror with Kidnap)"));
-        assert!(
-            view.next
-                .as_ref()
-                .unwrap()
-                .options
-                .iter()
-                .any(|o| o == "Event")
-        );
-        assert!(shown.body.ends_with(
-            "Directorio, 2nd Eligible, may: Pass (+1 if executed later) · Limited Operation · Event."
-        ));
-
-        // An occupied box words the authority's record: changed there to facts the
-        // old fixed sentences ("+1 Resource", "stays Eligible", a fixed option list)
-        // would misstate, the tag follows.
-        let mut changed = pass.observe();
-        changed.recorded_resources[0].from = 49;
-        changed.recorded_resources[0].to = 49;
-        changed.eligibility.m26_next_card = Some(false);
-        changed.next.as_mut().unwrap().options = vec!["Event".into()];
-        let shown = content(&changed, Slot::Pass);
-        assert!(
-            shown.body.starts_with(
-                "26July Passed: +0 Resources, and it becomes Ineligible after this card. Directorio, 1st Eligible, may: Event."
-            ),
-            "{}",
-            shown.body
-        );
-
-        let opening = Game::opening().observe();
-        for slot in Slot::ALL {
-            let shown = content(&opening, slot);
-            assert!(!shown.occupied);
-            assert!(!shown.body.contains("26July"), "{}", shown.body);
-            assert_eq!(shown.note, AFTER_THE_CARD);
-        }
-        assert!(
-            content(&opening, Slot::Pass)
-                .body
-                .contains("+1 Resource (Government +3)")
-        );
-        assert!(
-            content(&opening, Slot::OperationOnly)
-                .body
-                .contains("Limited Operation")
-        );
-        assert!(
-            content(&opening, Slot::OperationWithSpecialActivity)
-                .body
-                .contains("Event")
-        );
-    }
-
-    /// Tags state facts and never recommend a move.
-    #[test]
-    fn no_tag_recommends_a_move() {
-        let mut games = vec![Game::opening()];
-        let mut pass = Game::opening();
-        submit(&mut pass, "pass");
+        games.push(pass.clone());
+        submit(&mut pass, "directorio:pass");
+        submit(&mut pass, "government:pass");
+        submit(&mut pass, "syndicate:pass");
         games.push(pass);
+
         let mut only = Game::opening();
         submit(&mut only, "terror");
         submit(&mut only, "end-terror");
         games.push(only);
+
+        let mut kidnap = Game::opening();
+        for step in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+        ] {
+            submit(&mut kidnap, step);
+        }
+        games.push(kidnap.clone());
+        submit(&mut kidnap, "event:shaded");
+        submit(&mut kidnap, "resolve-shaded");
+        games.push(kidnap);
+
         for game in games {
-            for slot in Slot::ALL {
-                let shown = content(&game.observe(), slot);
-                let lower = format!("{} {}", shown.body, shown.note).to_lowercase();
+            let view = game.observe();
+            for row in track(&view).actions {
+                let lower = row.detail.to_lowercase();
                 for advice in [
                     "should",
                     "recommend",
@@ -1510,288 +2097,17 @@ mod tests {
         }
     }
 
-    /// The layout constants convert to the reference: the panel sits 20 px right of
-    /// the map's left edge (40) and under its header (136 + 40), 232 px wide; the
-    /// boxes step by 36 px; the tag opens 8 px right of the panel.
     #[test]
-    fn layout_constants_convert_to_the_reference() {
-        let [x, y, w, h] = rect(0., 0., fig::WIDTH, fig::HEIGHT);
-        assert!((x - 60.).abs() < 1e-3);
-        assert!((y - 177.78).abs() < 0.01);
-        assert!((w - 232.).abs() < 1e-3);
-        assert!((h - 383.96).abs() < 0.01);
-        for pair in fig::BOX_TOPS.windows(2) {
-            assert!((r(pair[1] - pair[0]) - 36.).abs() < 1e-3);
+    fn action_ref_names_round_trip() {
+        for i in 0..4 {
+            let r = ActionRef(i);
+            assert_eq!(r.name(), format!("eligibility:action:{i}"));
+            assert_eq!(ActionRef::parse(&r.name()), Some(r));
+            assert_eq!(
+                serde_json::to_value(r).unwrap(),
+                serde_json::json!(format!("eligibility:action:{i}"))
+            );
         }
-        assert!((r(fig::TAG_X - fig::WIDTH) - 8.).abs() < 1e-3);
-        assert!((r(fig::LEADER[2]) - 8.).abs() < 1e-3);
-        // The opening layout ends where the shorter first row ends.
-        assert!((fig::ACTED_ROW_H - fig::ROW_H + fig::OPEN_SHIFT).abs() < 1e-3);
-    }
-
-    #[test]
-    fn box_names_serialize_as_the_seat_reads_them() {
-        for slot in Slot::ALL {
-            assert_eq!(serde_json::to_value(slot).unwrap(), slot.name());
-        }
-    }
-
-    #[test]
-    fn card_21_directorio_pass_occupies_pass_box_and_adjusts_for_raul() {
-        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
-        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
-            .iter()
-            .copied()
-            .chain([
-                "event:shaded",
-                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-                "syndicate:construct",
-                "construct:las-villas:place",
-                "end-construct",
-                "advance-card",
-                "event:unshaded",
-                "fangio:shift:havana",
-                "directorio:pass",
-            ])
-        {
-            game.apply(action).unwrap();
-        }
-        let view = game.observe();
-        let shown_track = track(&view);
-        assert!(shown_track.adjusted);
-        assert_eq!(shown_track.occupied, Some(Slot::Pass));
-        assert_eq!(shown_track.occupant, Some(Faction::Directorio));
-        assert_eq!(shown_track.ineligible, [Faction::Government]);
-        let row_states: Vec<(Faction, bool)> = shown_track
-            .rows
-            .iter()
-            .map(|r| (r.faction, r.eligible))
-            .collect();
-        assert_eq!(
-            row_states,
-            [
-                (Faction::M26, true),
-                (Faction::Syndicate, true),
-                (Faction::Government, false),
-                (Faction::Directorio, true),
-            ]
-        );
-        let tag = content(&view, Slot::Pass);
-        assert!(tag.occupied);
-        assert!(
-            tag.body
-                .contains("Directorio Passed as 2nd Eligible: +1 Resource (4 → 5)"),
-            "{}",
-            tag.body
-        );
-        assert_eq!(
-            tag.note,
-            "Eligibility for card 22 was adjusted after card 21 (R 2.3.7)."
-        );
-    }
-
-    #[test]
-    fn card_21_directorio_rally_leaves_no_box_occupied_and_adjusts_for_raul() {
-        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
-        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
-            .iter()
-            .copied()
-            .chain([
-                "event:shaded",
-                "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-                "syndicate:construct-profit",
-                "profit",
-                "profit:side:close",
-                "profit:close:la-habana:casino:1",
-                "profit:commit",
-                "construct:las-villas:place",
-                "end-construct",
-                "advance-card",
-                "event:shaded",
-                "fangio:shaded:open:la-habana",
-                "fangio:shaded:open:las-villas",
-                "fangio:shaded:commit",
-                "directorio:rally",
-                "paid-rally:camaguey-province:place:2",
-                "paid-rally:finish",
-            ])
-        {
-            game.apply(action).unwrap();
-        }
-        let view = game.observe();
-        let shown_track = track(&view);
-        assert!(shown_track.adjusted);
-        assert_eq!(shown_track.occupied, None);
-        assert_eq!(shown_track.occupant, None);
-        assert_eq!(
-            shown_track.ineligible,
-            [Faction::Government, Faction::Directorio]
-        );
-        let row_states: Vec<(Faction, bool)> = shown_track
-            .rows
-            .iter()
-            .map(|r| (r.faction, r.eligible))
-            .collect();
-        assert_eq!(
-            row_states,
-            [
-                (Faction::M26, true),
-                (Faction::Syndicate, true),
-                (Faction::Government, false),
-                (Faction::Directorio, false),
-            ]
-        );
-        let tag = content(&view, Slot::Pass);
-        assert!(!tag.occupied);
-        assert_eq!(
-            tag.note,
-            "Eligibility for card 22 was adjusted after card 21 (R 2.3.7)."
-        );
-    }
-
-    #[test]
-    fn card_22_syndicate_pass_shows_both_boxes_for_directorio_handoff_and_settlement() {
-        let base_to_fangio = || {
-            let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
-            for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS
-                .iter()
-                .copied()
-                .chain([
-                    "event:shaded",
-                    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-                    "syndicate:construct",
-                    "construct:las-villas:place",
-                    "end-construct",
-                    "advance-card",
-                ])
-            {
-                game.apply(action).unwrap();
-            }
-            game
-        };
-
-        // History A: Directorio Passed on Fangio -> Syndicate Pass hands off to Directorio,
-        // keeping both Operation Only (26July) and Pass (Syndicate) occupied on open Raúl.
-        let mut handoff = base_to_fangio();
-        for action in [
-            "event:unshaded",
-            "fangio:shift:havana",
-            "directorio:pass",
-            "advance-card",
-            "rally",
-            "paid-rally:finish",
-        ] {
-            handoff.apply(action).unwrap();
-        }
-        let before_pass = track(&handoff.observe());
-        assert!(!before_pass.adjusted);
-        assert_eq!(before_pass.boxes, [(Faction::M26, Slot::OperationOnly)]);
-        assert_eq!(
-            before_pass
-                .rows
-                .iter()
-                .map(|r| (r.faction, r.role, r.acted))
-                .collect::<Vec<_>>(),
-            [
-                (Faction::M26, None, true),
-                (Faction::Syndicate, Some("2nd"), false),
-                (Faction::Government, None, false),
-                (Faction::Directorio, None, false),
-            ]
-        );
-        handoff.apply("syndicate:pass").unwrap();
-        let dir_view = handoff.observe();
-        let dir_track = track(&dir_view);
-        assert!(!dir_track.adjusted);
-        assert_eq!(
-            dir_track.boxes,
-            [
-                (Faction::M26, Slot::OperationOnly),
-                (Faction::Syndicate, Slot::Pass),
-            ]
-        );
-        assert_eq!(
-            dir_track
-                .rows
-                .iter()
-                .map(|r| (r.faction, r.eligible, r.role, r.acted))
-                .collect::<Vec<_>>(),
-            [
-                (Faction::M26, true, None, true),
-                (Faction::Syndicate, true, None, true),
-                (Faction::Government, false, None, false),
-                (Faction::Directorio, true, Some("2nd"), false),
-            ]
-        );
-        let op_tag = content(&dir_view, Slot::OperationOnly);
-        assert!(op_tag.occupied);
-        assert!(
-            op_tag.body.contains("Directorio, 2nd Eligible"),
-            "{}",
-            op_tag.body
-        );
-        assert!(
-            !op_tag.body.contains("Syndicate is 2nd Eligible"),
-            "{}",
-            op_tag.body
-        );
-        let pass_tag = content(&dir_view, Slot::Pass);
-        assert!(pass_tag.occupied);
-        assert!(
-            pass_tag.body.contains("Syndicate Passed as 2nd Eligible")
-                && pass_tag.body.contains("Directorio, 2nd Eligible"),
-            "{}",
-            pass_tag.body
-        );
-        assert_eq!(
-            pass_tag.note,
-            "Card 22 Eligibility set after card 21 (R 2.3.7)."
-        );
-
-        // History B: Directorio rallied on Fangio -> Syndicate Pass settles Raúl once,
-        // leaving only 26July Ineligible for Radio Rebelde.
-        let mut settle = base_to_fangio();
-        for action in [
-            "event:unshaded",
-            "fangio:shift:havana",
-            "directorio:rally",
-            "paid-rally:finish",
-            "advance-card",
-            "rally",
-            "paid-rally:finish",
-            "syndicate:pass",
-        ] {
-            settle.apply(action).unwrap();
-        }
-        let settled_view = settle.observe();
-        let settled_track = track(&settled_view);
-        assert!(settled_track.adjusted);
-        assert_eq!(settled_track.ineligible, [Faction::M26]);
-        assert_eq!(
-            settled_track.boxes,
-            [
-                (Faction::M26, Slot::OperationOnly),
-                (Faction::Syndicate, Slot::Pass),
-            ]
-        );
-        assert_eq!(
-            settled_track
-                .rows
-                .iter()
-                .map(|r| (r.faction, r.eligible, r.role, r.acted))
-                .collect::<Vec<_>>(),
-            [
-                (Faction::M26, false, None, false),
-                (Faction::Syndicate, true, None, false),
-                (Faction::Directorio, true, None, false),
-                (Faction::Government, true, None, false),
-            ]
-        );
-        let settled_pass_tag = content(&settled_view, Slot::Pass);
-        assert!(settled_pass_tag.occupied);
-        assert_eq!(
-            settled_pass_tag.note,
-            "Eligibility adjusted for card 23 (R 2.3.7)."
-        );
+        assert_eq!(ActionRef::parse("eligibility:pass"), None);
     }
 }

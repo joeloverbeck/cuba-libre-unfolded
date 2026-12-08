@@ -1026,6 +1026,7 @@ mod tests {
     mod card_dismissal;
     mod cash;
     mod fangio;
+    mod free_rally;
     mod motion;
     mod proclamation;
     mod the_twelve;

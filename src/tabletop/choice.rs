@@ -312,8 +312,8 @@ pub(super) struct Shown {
 fn listing(action: &str) -> (&'static str, Option<&'static str>) {
     match action {
         "pass" => ("Pass", None),
-        "event:unshaded" => ("Event · unshaded", Some("NOT IN THIS TASK")),
-        "event:shaded" => ("Event · shaded", Some("NOT IN THIS TASK")),
+        "event:unshaded" => ("Event · unshaded", None),
+        "event:shaded" => ("Event · shaded", None),
         "rally" => ("Rally", Some("NOT IN THIS TASK")),
         "rally:infiltrate" => ("Infiltrate · with Rally", Some("NOT IN THIS TASK")),
         "march" => ("March", Some("NOT IN THIS TASK")),
@@ -381,7 +381,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
         Some(c) if ui.can_confirm(c) => Commit {
             label: match c.action() {
                 // The gain the authority previews, possibly zero at the cap.
-                "pass" | "government:pass" | "syndicate:pass" => c
+                act if Faction::from_pass_action(act).is_some() => c
                     .preview
                     .iter()
                     .flat_map(|p| &p.resources)
@@ -436,7 +436,11 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 }
             } else if c.action() == "profit" {
                 "Profit is unavailable now".into()
-            } else if view.current_card >= 18 {
+            } else if view.current_card >= 18
+                || (view.current_card == 17
+                    && !view.eligibility.directorio_handoff()
+                    && view.owner != Faction::M26)
+            {
                 "Inspection only".into()
             } else if view.eligibility.directorio_handoff() {
                 format!("{} is outside this task", c.label)
@@ -621,6 +625,14 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     match line.name.as_str() {
         "rally-launder-line" => return launder_reading_line("Rally", view.owner),
         "construct-launder-line" => return launder_reading_line("Construct", view.owner),
+        "free-rally-map-line" => {
+            return MAP_LINE
+                .lines(
+                    "Qualifying Base spaces are on the map; click one to inspect.",
+                    &[false; 4],
+                )
+                .join("\n");
+        }
         _ => {}
     }
     if line.name == "fangio-map-line" {
@@ -754,8 +766,15 @@ fn twelve_record(view: &Observation) -> Option<String> {
     ))
 }
 
-/// Event execution and the card 18 decisions use rows without section headings.
+/// Event execution, card 18+, and card 17 decisions after 26July's opening (other
+/// than Directorio's Kidnap handoff) use rows without section headings.
 /// During Assault the rows follow the map line and the record of paid spaces (#169).
+fn card_17_compact_rows(view: &Observation) -> bool {
+    view.current_card == 17
+        && !view.eligibility.directorio_handoff()
+        && (view.owner != Faction::M26 || view.event.as_ref().is_some_and(EventProgress::pending))
+}
+
 fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
     let tops = if view.current_card == 18
         || view.manifesto.is_some()
@@ -764,6 +783,7 @@ fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
         || view.fangio.is_some()
         || (view.current_card == 22 && view.paid_rally.is_some())
         || view.event.as_ref().is_some_and(EventProgress::pending)
+        || card_17_compact_rows(view)
     {
         let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
         let first = record_rows_top(view).unwrap_or(fig::ROWS[0]);
@@ -1387,6 +1407,31 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             return text;
         }
     }
+    if let Some(EventProgress::Rally(rally)) = &view.event
+        && view.choices.iter().any(|c| c.site.is_some())
+        && view.transfer.is_none()
+        && view.removal.is_none()
+    {
+        let mut text = PanelText::instructed(
+            "free-rally-map-line",
+            "Choose a qualifying Base space on the map.".into(),
+        );
+        text.done(rally.resolutions.iter().filter_map(|step| {
+            let space = view.spaces.iter().find(|s| s.id == step.space)?;
+            Some((
+                format!("free-rally-record:{}", step.space),
+                step.free_done(&space.name, rally.beneficiary)?.text,
+            ))
+        }));
+        text.notes(rally.resolutions.iter().filter_map(|step| {
+            let space = view.spaces.iter().find(|s| s.id == step.space)?;
+            Some((
+                format!("free-rally-none:{}", step.space),
+                step.free_note(&space.name, rally.beneficiary)?,
+            ))
+        }));
+        return text;
+    }
     if let Some(resolve) = view
         .choices
         .iter()
@@ -1405,7 +1450,8 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         );
         return text;
     }
-    if (view.executing != Some(Faction::Syndicate) && !view.construct_launder_pending)
+    if (!matches!(view.current_card, 18 | 20 | 22)
+        || (view.executing != Some(Faction::Syndicate) && !view.construct_launder_pending))
         || view.transfer.is_some()
         || view.removal.is_some()
     {
@@ -1748,6 +1794,35 @@ fn subtitle_note(view: &Observation) -> Option<String> {
             change.to,
         ));
     }
+    if view.current_card == 17
+        && !view.event.as_ref().is_some_and(EventProgress::pending)
+        && let Some(last) = view.eligibility.card_actions.last()
+    {
+        return match last.kind {
+            crate::Card17ActionKind::Pass { from } => {
+                let to = view.resources[last.faction.index()];
+                Some(format!(
+                    "{} Passed · +{} ({from} → {to}) (R 2.3.3)",
+                    last.faction.name(),
+                    to.saturating_sub(from),
+                ))
+            }
+            crate::Card17ActionKind::OperationOnly => {
+                Some("26July recorded Operation Only (R 2.3.4)".into())
+            }
+            crate::Card17ActionKind::Event(text) => {
+                let side = match text {
+                    crate::EventText::Unshaded => "unshaded",
+                    crate::EventText::Shaded => "shaded",
+                };
+                Some(format!(
+                    "{} executed the {side} Event (R 2.3.4)",
+                    last.faction.name()
+                ))
+            }
+            crate::Card17ActionKind::OperationWithSpecialActivity => None,
+        };
+    }
     if view.current_card != 18 || view.next.is_none() || view.manifesto.is_some() {
         return None;
     }
@@ -1986,23 +2061,37 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
         );
     }
     let position = match &view.event {
-        Some(EventProgress::ExecuteShaded) => "Alberto Bayo · Directorio executes (R 5.2)".into(),
+        Some(EventProgress::ExecuteShaded) => {
+            format!("Alberto Bayo · {} executes (R 5.2)", executor.name())
+        }
         Some(EventProgress::ChooseRallyBeneficiary) => {
-            "Alberto Bayo · Directorio chooses the beneficiary".into()
+            format!("Alberto Bayo · {} chooses the beneficiary", executor.name())
         }
         Some(EventProgress::Rally(rally)) => {
+            let owner_name = view.event_executor.unwrap_or(Faction::Directorio).name();
             let places = rally
                 .remaining_spaces(&view.spaces)
                 .map(|space| space.name.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
             if places.is_empty() {
-                "Directorio's Event · No qualifying Base spaces remain".into()
+                format!("{owner_name}'s Event · No qualifying Base spaces remain")
             } else {
-                format!("Directorio's Event · {places} · 0 Resources (R 5.5)")
+                format!("{owner_name}'s Event · {places} · 0 Resources (R 5.5)")
             }
         }
         _ if directorio => "2nd Eligible on card 17 · Kidnap opened the Event (R 2.3.4)".into(),
+        _ if view.current_card == 17 && view.owner != Faction::M26 => {
+            let role = view
+                .next
+                .as_ref()
+                .map_or("1st Eligible", |n| n.role.as_str());
+            format!(
+                "{role} on card 17 · {} has {}",
+                view.owner.name(),
+                resources(view.resources[view.owner.index()])
+            )
+        }
         _ => format!(
             "1st Eligible on card {} · 26July has {}",
             view.current_card,
@@ -2014,8 +2103,20 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
             format!("{} decides the Resource transfer", giver.name())
         }
         Some(Transfer::Selecting) => format!("{} composes the Resource transfer", executor.name()),
-        None if agent => return position,
-        None if view.removal.is_some() => "Click a marked piece, or select Done".into(),
+        // A previous card 17 action's subtitle note occupies line 2, as on cards 18, 20 and 22.
+        None if agent || subtitle_note(view).is_some() => return position,
+        None if view.removal.is_some() => {
+            if executor == Faction::Syndicate {
+                "Select a Syndicate piece on the map, or select Done".into()
+            } else {
+                "Click a marked piece, or select Done".into()
+            }
+        }
+        None if matches!(view.event, Some(EventProgress::Rally(_)))
+            && view.choices.iter().any(|c| c.site.is_some()) =>
+        {
+            "Click a highlighted map space · hover side options below".into()
+        }
         None => "Hover or focus an option for its briefing · click to pin it".into(),
     };
     format!("{position}\n{instruction}")
@@ -2064,7 +2165,9 @@ pub(super) fn panel(
         _ if view.removal.is_some() && view.executing == Some(Faction::Syndicate) => {
             "Syndicate · Manage own pieces".into()
         }
-        _ if view.executing == Some(Faction::Syndicate) => {
+        _ if matches!(view.current_card, 18 | 20 | 22)
+            && view.executing == Some(Faction::Syndicate) =>
+        {
             format!("Syndicate · {}", view.eligibility.construct_name())
         }
         _ if view.current_card == 20
@@ -2115,10 +2218,19 @@ pub(super) fn panel(
             "Government · Assault".into()
         }
         _ if card_18 => format!("{}'s decision", view.owner.name()),
-        Some(EventProgress::ExecuteShaded) => "Directorio · Shaded Event".into(),
+        Some(EventProgress::ExecuteShaded) => {
+            format!("{} · Shaded Event", executor.name())
+        }
         Some(EventProgress::ChooseRallyBeneficiary) => "Choose who Rallies".into(),
         Some(EventProgress::Rally(rally)) => format!("{} · Free Rally", rally.beneficiary.name()),
         _ if directorio => "Directorio's options".into(),
+        _ if view.current_card == 17 && view.owner != Faction::M26 => {
+            let role = view
+                .next
+                .as_ref()
+                .map_or("1st Eligible", |n| n.role.as_str());
+            format!("{} · {role}", view.owner.name())
+        }
         _ if agent => "26July's options".into(),
         _ => "Choose 26July's action".into(),
     };
@@ -2192,6 +2304,7 @@ pub(super) fn panel(
     for (name, top, words) in fig::SECTIONS.into_iter().filter(|_| {
         !event_pending
             && !card_18
+            && !card_17_compact_rows(view)
             && !(view.current_card == 22 && view.paid_rally.is_some())
             && view.manifesto.is_none()
             && view.the_twelve.is_none()
@@ -2339,8 +2452,20 @@ pub(super) fn panel(
             };
             (label, (!choice.supported).then_some("INSPECT"))
         } else if directorio || event_pending {
+            let label = if act == "directorio:pass" {
+                "Pass"
+            } else {
+                choice.label.as_str()
+            };
             let status = (!choice.supported).then_some("NOT IN THIS TASK");
-            (choice.label.as_str(), status)
+            (label, status)
+        } else if view.current_card == 17 && view.owner != Faction::M26 {
+            let label = if Faction::from_pass_action(act).is_some() {
+                "Pass"
+            } else {
+                choice.label.as_str()
+            };
+            (label, (!choice.supported).then_some("INSPECT"))
         } else {
             listing(act)
         };
@@ -2472,9 +2597,11 @@ pub(super) fn panel(
                 None,
             );
             part(commands, words, &format!("pill:{act}-label"));
-        } else if matches!(act, "pass" | "government:pass" | "terror") {
+        } else if matches!(act, "pass" | "government:pass" | "terror")
+            || (view.current_card == 17 && Faction::from_pass_action(act).is_some())
+        {
             // Pass shows its gain from the game's own label; Terror its unit cost.
-            let value = if matches!(act, "pass" | "government:pass") {
+            let value = if Faction::from_pass_action(act).is_some() {
                 choice
                     .label
                     .split_once(" · ")
@@ -2687,6 +2814,7 @@ fn focusable(
 ) -> Vec<(String, Action)> {
     let mut controls = panel_focusable(view, ui);
     controls.extend(map_focusable(view, ui, targeting, popover));
+    controls.extend(super::eligibility::focusable(view));
     controls.extend(super::supply::focusable());
     controls.extend(super::available::focusable());
     if dispatch {
@@ -2746,6 +2874,9 @@ fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String, Action)> 
     }
     match view.action {
         _ if matches!(view.current_card, 18 | 22)
+            || (view.current_card == 17
+                && !view.card_complete()
+                && !(view.action == ActionChoice::Terror && !view.finished))
             || view.action == ActionChoice::Open
             || view.eligibility.directorio_handoff()
             || view.event.as_ref().is_some_and(EventProgress::pending) =>
@@ -3066,15 +3197,15 @@ fn kept(
 ) -> Option<(&'static str, Option<(String, bool)>)> {
     let (prefix, ribbon) = match game.action {
         _ if game.current_card() >= 18 => ("option:", false),
+        _ if game.card_17_settled() => return None,
         ActionChoice::Open => ("option:", false),
-        ActionChoice::Terror if game.eligibility().directorio_handoff() => ("option:", false),
+        ActionChoice::Pass => ("option:", false),
+        ActionChoice::Terror if game.m26_action_ended => ("option:", false),
         _ if game.event.as_ref().is_some_and(EventProgress::pending) => ("option:", false),
-        _ if game.m26_action_ended => return None,
         ActionChoice::Terror if ui.choice.ribbon => {
             return Some(("step:", Some((ui.choice.tab().to_owned(), true))));
         }
         ActionChoice::Terror => ("step:", true),
-        ActionChoice::Pass => return None,
     };
     if (ribbon
         || game.current_card() >= 18
@@ -3271,6 +3402,9 @@ pub(super) fn draw(
     let view = game.observe();
     let directorio = view.eligibility.directorio_handoff();
     let choosing = matches!(view.current_card, 18 | 22)
+        || (view.current_card == 17
+            && !view.card_complete()
+            && !(view.action == ActionChoice::Terror && !view.finished))
         || view.action == ActionChoice::Open
         || directorio
         || view.event.as_ref().is_some_and(EventProgress::pending);
@@ -5858,6 +5992,135 @@ mod tests {
             let button = commit(&launder, &ui);
             assert!(!button.enabled, "{action} should stay disabled");
             assert_eq!(button.label, "Inspection only", "{action}");
+        }
+    }
+
+    #[test]
+    fn syndicate_card_17_choose_rally_beneficiary_emits_no_construct_panel_lines() {
+        // 1. Syndicate as 1st Eligible on card 17 after 3 Passes.
+        let mut first = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "event:unshaded",
+        ] {
+            first.apply(action).unwrap();
+        }
+        // 2. Syndicate as replacement 2nd Eligible on card 17 after Terror+Kidnap + 2 Passes.
+        let mut second = Game::opening_with_seed(5);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:pass",
+            "event:unshaded",
+        ] {
+            second.apply(action).unwrap();
+        }
+
+        for (label, game) in [("1st Eligible", first), ("2nd Eligible", second)] {
+            let view = game.observe();
+            assert_eq!(view.current_card, 17, "{label}");
+            assert_eq!(view.owner, Faction::Syndicate, "{label}");
+            assert_eq!(view.executing, Some(Faction::Syndicate), "{label}");
+            assert_eq!(
+                view.event,
+                Some(crate::EventProgress::ChooseRallyBeneficiary),
+                "{label}"
+            );
+
+            // Neither human nor agent-held panel emits Construct's `construct-map-line`.
+            let text = panel_lines(&view);
+            assert!(
+                text.lines.is_empty(),
+                "{label}: unexpected panel lines for Syndicate ChooseRallyBeneficiary: {:?}",
+                text.lines
+            );
+            for agent in [false, true] {
+                let subtitle = panel_subtitle(&view, Faction::Syndicate, false, agent);
+                assert!(
+                    !subtitle.contains("Construct") && !subtitle.contains("popover"),
+                    "{label} (agent={agent}): unexpected Construct subtitle: {subtitle:?}"
+                );
+                let rendered: Vec<String> = text
+                    .lines
+                    .iter()
+                    .map(|line| panel_line_content(&view, agent, line))
+                    .collect();
+                assert!(rendered.is_empty(), "{label} (agent={agent}): {rendered:?}");
+            }
+            assert_eq!(
+                record_rows_top(&view),
+                None,
+                "{label}: beneficiary rows must not be shifted down by Construct text"
+            );
+        }
+    }
+
+    #[test]
+    fn card_17_subtitle_note_occupies_line_two_above_first_row() {
+        // Untouched opening has no subtitle_note, so its human subtitle keeps two lines.
+        let opening = Game::opening_with_seed(5).observe();
+        assert!(subtitle_note(&opening).is_none());
+        assert_eq!(
+            panel_subtitle(&opening, Faction::M26, false, false)
+                .lines()
+                .count(),
+            2
+        );
+
+        // 1. After 26July unshaded Event -> Directorio 2nd Eligible (exact playtest screenshot).
+        let mut after_unshaded = Game::opening_with_seed(5);
+        for action in [
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:4",
+        ] {
+            after_unshaded.apply(action).unwrap();
+        }
+        // 2. After 26July Pass -> Directorio 1st Eligible.
+        let mut after_pass = Game::opening_with_seed(5);
+        after_pass.apply("pass").unwrap();
+        // 3. After Terror + Kidnap + 2 Passes -> Syndicate replacement 2nd Eligible.
+        let mut panel3 = Game::opening_with_seed(5);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:pass",
+        ] {
+            panel3.apply(action).unwrap();
+        }
+
+        for (label, game) in [
+            ("after 26July unshaded", after_unshaded),
+            ("after 26July Pass", after_pass),
+            ("Syndicate Panel 3 handoff", panel3),
+        ] {
+            let view = game.observe();
+            let note = subtitle_note(&view);
+            assert!(note.is_some(), "{label}: expected a subtitle note");
+            for agent in [false, true] {
+                let subtitle = panel_subtitle(&view, view.owner, false, agent);
+                let lines = subtitle.lines().count();
+                assert_eq!(
+                    lines, 1,
+                    "{label} (agent={agent}): subtitle must stay 1 line when subtitle_note occupies line 2; got {subtitle:?} + {note:?}"
+                );
+                let note_bottom = fig::SUBTITLE[1] + fig::SUBTITLE_LINE * (lines + 1) as f32;
+                let row0_top = panel_rows(&view).next().expect("at least Pass row").1;
+                assert!(
+                    note_bottom + 30. <= row0_top,
+                    "{label} (agent={agent}): subtitle note bottom {note_bottom} crowds row 0 top {row0_top}"
+                );
+            }
         }
     }
 }

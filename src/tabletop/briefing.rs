@@ -162,19 +162,13 @@ fn pass(view: &Observation, m26: u8) -> Briefing {
     }
     if let Some(next) = next {
         notes.push(format!(
-            "{} becomes {}: {}. The task ends there.",
+            "{} becomes {}: {}.",
             next.faction.name(),
             next.role,
             either(&next.options)
         ));
     }
     notes.push("Rules: R 2.3.3, R 2.3.4.".into());
-    if let Some(next) = next {
-        notes.push(format!(
-            "The task shows {}'s options without executing them.",
-            next.faction.name()
-        ));
-    }
     let rules = notes.join(" ");
     Briefing {
         option: "pass".into(),
@@ -382,6 +376,16 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
             entries.extend(on_commit(OnCommit::of(choice)));
         }
     }
+    if option == "directorio:pass" {
+        let (entries, rules) = option_entries(choice, "OPTION");
+        return Some(Briefing {
+            option: option.into(),
+            title: title.into(),
+            rule: "R 1.8, 2.3.3",
+            entries,
+            rules,
+        });
+    }
     if choice.supported {
         entries.push(entry("COST", &choice.explanation));
     } else {
@@ -474,7 +478,9 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
-    if view.executing == Some(Faction::Syndicate) || view.construct_launder_pending {
+    if (matches!(view.current_card, 18 | 20 | 22) && view.executing == Some(Faction::Syndicate))
+        || view.construct_launder_pending
+    {
         return construct_content(view, option);
     }
     if view.current_card == 22 {
@@ -837,6 +843,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         let (rule, label) = match option {
             "resolve-shaded" => ("R 5.1, 5.2", "EVENT EFFECT"),
             "transfer" => ("R 1.5.1", "GIVER'S DECISION"),
+            "remove" | "done-removal" if view.executing == Some(Faction::Syndicate) => {
+                ("R 1.4.1, 1.4.5", "PIECE MANAGEMENT")
+            }
             "remove" | "done-removal" => ("R 1.4.1", "VOLUNTARY REMOVAL"),
             _ if matches!(
                 view.event,
@@ -862,6 +871,34 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
+    if view.current_card == 17 && view.owner != Faction::M26 {
+        let choice = listed(view, option)?;
+        let (entries, rules) = option_entries(choice, "OPTION");
+        let is_pass = Faction::from_pass_action(option).is_some();
+        let title = if is_pass {
+            "Pass".into()
+        } else {
+            choice.label.clone()
+        };
+        let rule = if is_pass {
+            "Card 17 · R 1.8, 2.3.3"
+        } else {
+            match option {
+                "event:unshaded" | "event:shaded" => "Card 17 · R 2.3.4, 5.2",
+                "directorio:limited-operation"
+                | "government:limited-operation"
+                | "syndicate:limited-operation" => "Card 17 · R 2.3.4–5",
+                _ => "Card 17 · R 2.3.4",
+            }
+        };
+        return Some(Briefing {
+            option: option.into(),
+            title,
+            rule,
+            entries,
+            rules,
+        });
+    }
     let m26 = view.resources[Faction::M26.index()];
     let per_space = format!("1 Resource per space · 26July has {m26}.");
     let free = format!("No Resource beyond its Operation · 26July has {m26}.");
@@ -869,24 +906,51 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         "pass" => pass(view, m26),
         "terror" => terror(view, m26),
         "terror:kidnap" => kidnap(view, m26),
-        "event:unshaded" => absent(
-            option,
-            "Unshaded Event",
-            "R 5.2",
-            &format!("Card 17, Vet trains guerrillas: {CARD_17_UNSHADED}"),
-            format!("None · 26July has {m26}."),
-            second_after_event(view),
-        ),
-        "event:shaded" => absent(
-            option,
-            "Shaded Event",
-            "R 5.2",
-            &format!(
-                "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} Any faction may choose either text."
-            ),
-            format!("None · 26July has {m26}."),
-            second_after_event(view),
-        ),
+        "event:unshaded" => Briefing {
+            option: option.into(),
+            title: "Alberto Bayo · unshaded".into(),
+            rule: "R 5.2",
+            entries: vec![
+                entry(
+                    "PURPOSE",
+                    format!(
+                        "Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} Any faction may choose either text."
+                    ),
+                ),
+                entry("COST", format!("None · 26July has {m26}.")),
+                entry("NEXT", second_after_event(view)),
+            ],
+            rules: "Rules: R 5.2, R 2.3.4, R 5.5.".into(),
+        },
+        "event:shaded" => {
+            let choice = listed(view, option);
+            let mut entries = vec![entry(
+                "PURPOSE",
+                format!(
+                    "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} Any faction may choose either text."
+                ),
+            )];
+            if let Some(c) = choice
+                && !c.on_commit().is_empty()
+            {
+                entries.extend(on_commit(OnCommit::of(c)));
+            }
+            entries.push(entry("COST", format!("None · 26July has {m26}.")));
+            entries.push(entry("NEXT", second_after_event(view)));
+            let rules = match choice {
+                Some(c) if !c.rule_notes.is_empty() => {
+                    format!("{} Rules: R 5.2, R 2.3.4.", c.rule_notes.join(" "))
+                }
+                _ => "Rules: R 5.2, R 2.3.4.".into(),
+            };
+            Briefing {
+                option: option.into(),
+                title: "Alberto Bayo · shaded".into(),
+                rule: "R 5.2",
+                entries,
+                rules,
+            }
+        }
         "rally" => absent(
             option,
             "Rally",
@@ -1060,7 +1124,7 @@ mod tests {
         );
         assert_eq!(
             pass.rules,
-            "Standings and Control unchanged. Directorio becomes 1st Eligible: Pass (+1 if executed later), Operation (with or without a Special Activity) or Event. The task ends there. Rules: R 2.3.3, R 2.3.4. The task shows Directorio's options without executing them."
+            "Standings and Control unchanged. Directorio becomes 1st Eligible: Pass, Operation (with or without a Special Activity) or Event. Rules: R 2.3.3, R 2.3.4."
         );
         // The next faction is the preview's, not a fixed sentence: changed there, the
         // notes follow; without a preview they name no next faction and list nothing.
@@ -1074,7 +1138,7 @@ mod tests {
         preview.next.as_mut().unwrap().faction = Faction::Syndicate;
         let rules = content(&changed, "pass").unwrap().rules;
         assert!(rules.contains("Syndicate becomes 1st Eligible"), "{rules}");
-        assert!(rules.contains("Syndicate's options"), "{rules}");
+        assert!(!rules.contains("Directorio"), "{rules}");
         let pass = changed
             .choices
             .iter_mut()
@@ -1096,7 +1160,10 @@ mod tests {
     #[test]
     fn operation_briefings_name_no_place_and_no_space_result() {
         let view = Game::opening().observe();
-        for option in OPTIONS.iter().filter(|o| **o != "pass") {
+        for option in OPTIONS
+            .iter()
+            .filter(|o| !matches!(**o, "pass" | "event:shaded"))
+        {
             let words = text(&content(&view, option).unwrap());
             for place in [
                 "Santiago",
@@ -1669,5 +1736,73 @@ mod tests {
             "{}",
             briefing.rules
         );
+    }
+
+    /// #503 review fix: Syndicate executing card 17 shaded Event gets Event and side-decision
+    /// briefings (`R 5.1, 5.2`, `R 1.5.1`, `R 1.4.1, 1.4.5` / `PIECE MANAGEMENT`), never
+    /// Construct briefings (`R 2.3.4, 3.3.5`).
+    #[test]
+    fn card_17_syndicate_shaded_event_uses_event_and_piece_management_briefings() {
+        let mut game = Game::opening_with_seed(5);
+        for action in ["pass", "directorio:pass", "government:pass", "event:shaded"] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let resolve = content(&view, "resolve-shaded").expect("resolve-shaded briefing");
+        assert_eq!(resolve.rule, "R 5.1, 5.2");
+        assert!(
+            resolve.entries.iter().any(|e| e.label == "EVENT EFFECT"),
+            "{:?}",
+            resolve.entries
+        );
+        assert!(
+            resolve.entries.iter().any(|e| e.label == "ON COMMIT"),
+            "{:?}",
+            resolve.entries
+        );
+
+        let transfer = content(&view, "transfer").expect("transfer briefing");
+        assert_eq!(transfer.rule, "R 1.5.1");
+        assert_eq!(transfer.entries[0].label, "GIVER'S DECISION");
+
+        let remove = content(&view, "remove").expect("remove briefing");
+        assert_eq!(remove.rule, "R 1.4.1, 1.4.5");
+        assert_eq!(remove.entries[0].label, "PIECE MANAGEMENT");
+
+        game.apply("remove").unwrap();
+        let done = content(&game.observe(), "done-removal").expect("done-removal briefing");
+        assert_eq!(done.rule, "R 1.4.1, 1.4.5");
+        assert_eq!(done.entries[0].label, "PIECE MANAGEMENT");
+    }
+
+    #[test]
+    fn card_17_opening_unshaded_and_syndicate_beneficiary_use_live_briefings() {
+        let opening = Game::opening_with_seed(5).observe();
+        let unshaded = content(&opening, "event:unshaded").expect("opening unshaded briefing");
+        assert_eq!(unshaded.title, "Alberto Bayo · unshaded");
+        assert_eq!(unshaded.rule, "R 5.2");
+        assert!(
+            unshaded.entries.iter().all(|e| e.label != "STATUS"),
+            "live unshaded briefing must not carry absent STATUS: {:?}",
+            unshaded.entries
+        );
+
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "event:unshaded",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let m26_ben =
+            content(&view, "rally:beneficiary:26july").expect("26July beneficiary briefing");
+        assert_eq!(m26_ben.rule, "R 5.1");
+        assert_eq!(m26_ben.entries[0].label, "QUALIFYING BASE SPACES");
+        let remove = content(&view, "remove").expect("Syndicate manage briefing");
+        assert_eq!(remove.rule, "R 1.4.1, 1.4.5");
+        assert_eq!(remove.entries[0].label, "PIECE MANAGEMENT");
     }
 }

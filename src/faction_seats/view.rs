@@ -318,6 +318,10 @@ impl Decision {
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
                 "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
             ),
+            Stands::BuildEnds if seen.card_17_complete() => {
+                "Alberto Bayo is settled. Eligibility is adjusted for Pact of Caracas, which remains in preview (R 2.3.7). This build stops here."
+                    .to_owned()
+            }
             Stands::BuildEnds if seen.card_22_complete() => {
                 "Raúl is settled. Eligibility is adjusted for Radio Rebelde, which remains in preview (R 2.3.7). This build stops here."
                     .to_owned()
@@ -453,7 +457,10 @@ impl Decision {
             ));
         }
         Self {
-            faction: (!seen.card_21_complete() && !seen.card_22_complete()).then_some(seen.owner),
+            faction: (!(seen.card_17_complete() && stands == Stands::BuildEnds)
+                && !seen.card_21_complete()
+                && !seen.card_22_complete())
+            .then_some(seen.owner),
             stands,
             yours,
             note,

@@ -61,7 +61,7 @@ impl Target {
 fn carries(action: &Action) -> bool {
     !matches!(
         action,
-        Action::Space(_) | Action::Card(_) | Action::Pile(_) | Action::Top(_)
+        Action::Space(_) | Action::Card(_) | Action::Pile(_) | Action::Top(_) | Action::Sequence(_)
     )
 }
 

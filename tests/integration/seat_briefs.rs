@@ -375,12 +375,12 @@ fn its_pieces_and_available_forces_are_those_of_the_position() {
 
 const NOT: &str = "not in this build";
 /// Card 17's unshaded text gives the free Rally to 26July or Directorio, in each space it
-/// has a Base, as if Neutral; the executing faction selects which (R 5.1), here Directorio.
-const FREE: &str = "on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+/// has a Base, as if Neutral; the executing faction selects which (R 5.1).
+const FREE: &str = "on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 /// Directorio plays ordinary paid Rally on cards 19 and 21 in addition to card 17's
 /// conditional Event grant.
-const DIRECTORIO_RALLY: &str = "on cards 19 and 21 as a paid Operation; and on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
-const M26_RALLY: &str = "on card 22 as a paid Operation; and on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+const DIRECTORIO_RALLY: &str = "on cards 19 and 21 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+const M26_RALLY: &str = "on card 22 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 
 /// A name and its section, with where this build plays it.
 type Operation = (&'static str, &'static str, &'static str);
@@ -896,6 +896,8 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
     let places: BTreeSet<_> = [
         (M26, 17),
         (Directorio, 17),
+        (Government, 17),
+        (Syndicate, 17),
         (Government, 18),
         (Syndicate, 18),
         (Directorio, 19),
@@ -1140,11 +1142,14 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
             ("dealings", "bind nobody"),
             ("dealings", "R 1.5.1"),
             ("dealings", "remove its own pieces"),
-            ("dealings", "While the Syndicate executes Construct"),
+            (
+                "dealings",
+                "While the Syndicate executes Construct or an Event",
+            ),
             ("dealings", "R 1.4.1"),
             (
                 "dealings",
-                "26July executes Terror, the Event's free Rally, or paid Rally on card 22",
+                "26July executes Terror, an Event, the Event's free Rally, or paid Rally on card 22",
             ),
             ("dealings", "Directorio executes the Event"),
             ("dealings", "the Government executes Assault"),
