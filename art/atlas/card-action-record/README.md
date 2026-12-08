@@ -4,6 +4,8 @@ The owner selected **refined C** for the Sequence of Play on Alberto Bayo. Read 
 
 ## Reading the record
 
+Before the first completed action, the record may show a brief empty-state message. Leave the space for action rows empty until a faction completes its action.
+
 Each row names the faction and action, including a Pass. “Terror with Kidnap” occupies one row. A transfer, the Kidnap roll or a free Rally granted by an Event belongs to its parent action. The existing execution panel shows a decision still in progress. An Event row identifies the card and the chosen side where applicable. When Eligibility is adjusted, the upper heading names the upcoming card and spells out each faction’s status. The completed card keeps its record until the host advances.
 
 The player can inspect a row by pointer or keyboard to see the full Sequence of Play category and what it allowed the following faction to do. Current choices and their rules remain in the decision briefings. This preserves the rule explanation previously found on the three action boxes. The [existing track](../ELIGIBILITY.md) describes the running build.
