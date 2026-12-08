@@ -1509,6 +1509,16 @@ fn native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k
             }),
         "no 2nd Event for Directorio after 26July unshaded Event"
     );
+    let note_bottom = choice_part(&after_m26, "choice-subtitle-note")["bounds"][3]
+        .as_f64()
+        .unwrap();
+    let row0_top = choice_part(&after_m26, "option:directorio:pass")["bounds"][1]
+        .as_f64()
+        .unwrap();
+    assert!(
+        note_bottom + 10. <= row0_top,
+        "choice-subtitle-note bottom ({note_bottom}) must sit clearly above Pass row top ({row0_top})"
+    );
     app_a.capture("m26-opening-unshaded-after-place-4k");
     app_a.quit();
 

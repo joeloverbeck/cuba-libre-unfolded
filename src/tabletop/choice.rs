@@ -2103,7 +2103,8 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
             format!("{} decides the Resource transfer", giver.name())
         }
         Some(Transfer::Selecting) => format!("{} composes the Resource transfer", executor.name()),
-        None if agent => return position,
+        // A previous card 17 action's subtitle note occupies line 2, as on cards 18, 20 and 22.
+        None if agent || subtitle_note(view).is_some() => return position,
         None if view.removal.is_some() => {
             if executor == Faction::Syndicate {
                 "Select a Syndicate piece on the map, or select Done".into()
@@ -6057,6 +6058,69 @@ mod tests {
                 None,
                 "{label}: beneficiary rows must not be shifted down by Construct text"
             );
+        }
+    }
+
+    #[test]
+    fn card_17_subtitle_note_occupies_line_two_above_first_row() {
+        // Untouched opening has no subtitle_note, so its human subtitle keeps two lines.
+        let opening = Game::opening_with_seed(5).observe();
+        assert!(subtitle_note(&opening).is_none());
+        assert_eq!(
+            panel_subtitle(&opening, Faction::M26, false, false)
+                .lines()
+                .count(),
+            2
+        );
+
+        // 1. After 26July unshaded Event -> Directorio 2nd Eligible (exact playtest screenshot).
+        let mut after_unshaded = Game::opening_with_seed(5);
+        for action in [
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:4",
+        ] {
+            after_unshaded.apply(action).unwrap();
+        }
+        // 2. After 26July Pass -> Directorio 1st Eligible.
+        let mut after_pass = Game::opening_with_seed(5);
+        after_pass.apply("pass").unwrap();
+        // 3. After Terror + Kidnap + 2 Passes -> Syndicate replacement 2nd Eligible.
+        let mut panel3 = Game::opening_with_seed(5);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:pass",
+        ] {
+            panel3.apply(action).unwrap();
+        }
+
+        for (label, game) in [
+            ("after 26July unshaded", after_unshaded),
+            ("after 26July Pass", after_pass),
+            ("Syndicate Panel 3 handoff", panel3),
+        ] {
+            let view = game.observe();
+            let note = subtitle_note(&view);
+            assert!(note.is_some(), "{label}: expected a subtitle note");
+            for agent in [false, true] {
+                let subtitle = panel_subtitle(&view, view.owner, false, agent);
+                let lines = subtitle.lines().count();
+                assert_eq!(
+                    lines, 1,
+                    "{label} (agent={agent}): subtitle must stay 1 line when subtitle_note occupies line 2; got {subtitle:?} + {note:?}"
+                );
+                let note_bottom = fig::SUBTITLE[1] + fig::SUBTITLE_LINE * (lines + 1) as f32;
+                let row0_top = panel_rows(&view).next().expect("at least Pass row").1;
+                assert!(
+                    note_bottom + 30. <= row0_top,
+                    "{label} (agent={agent}): subtitle note bottom {note_bottom} crowds row 0 top {row0_top}"
+                );
+            }
         }
     }
 }
