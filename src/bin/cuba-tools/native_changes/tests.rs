@@ -706,6 +706,58 @@ fn a_comment_or_layout_change_in_game_code_is_not_native_changing() {
 }
 
 #[test]
+fn rustdoc_that_lands_on_an_unchanged_neighbor_gets_an_advisory_note() {
+    let before = r#"
+        struct Table;
+        impl Table {
+            /// Returns the balance.
+            fn balance() -> u8 { 49 }
+            fn inspect() -> &'static str { "table" }
+        }
+    "#;
+    let after = before.replace("fn balance() -> u8 { 49 }", "");
+    let report = run(&table_change(before, &after), &["src/table.rs"]);
+
+    assert_eq!(report.verdict.kind(), Kind::NativeChanging);
+    assert!(report.run.is_empty());
+    assert_eq!(
+        report.verdict.notes,
+        [
+            "possible stale Rustdoc on `inspect` in `impl Table` in module `table` \
+          (src/table.rs) matches the removed neighboring method `balance`"
+        ]
+    );
+}
+
+#[test]
+fn rustdoc_that_follows_a_replacement_or_documents_a_rewritten_method_is_quiet() {
+    let before = r#"
+        struct Table;
+        impl Table {
+            /// Returns the balance.
+            fn balance() -> u8 { 49 }
+            fn inspect() -> &'static str { "table" }
+        }
+    "#;
+    let attempts = [
+        before.replace("fn balance()", "fn resource_balance()"),
+        before.replace("fn balance() -> u8 { 49 }", "").replace(
+            "fn inspect() -> &'static str { \"table\" }",
+            "fn inspect() -> u8 { 49 }",
+        ),
+        before.replace(
+            "/// Returns the balance.\n            fn balance() -> u8 { 49 }",
+            "",
+        ),
+    ];
+    for after in attempts {
+        let report = run(&table_change(before, &after), &["src/table.rs"]);
+        assert_eq!(report.verdict.kind(), Kind::NativeChanging);
+        assert!(report.verdict.notes.is_empty(), "{after}");
+    }
+}
+
+#[test]
 fn new_and_removed_game_items_are_native_changing() {
     let after = TABLE.replace("pub fn draw() -> u8 { 2 }", "pub fn deal() -> u8 { 2 }");
     let sources = crates().now("src/table.rs", &after);

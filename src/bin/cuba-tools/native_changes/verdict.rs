@@ -34,8 +34,8 @@
 //! Every module of the library counts, whether or not the app calls it: the app builds the
 //! whole library.
 use super::{
-    APP_ROOT, Items, LIBRARY_ROOT, ModuleAt, Owner, Sources, Walk, collect, describe, inline_items,
-    is_cfg_test, normalize,
+    APP_ROOT, Items, LIBRARY_ROOT, ModuleAt, Owner, Sources, Walk, collect, describe, impl_header,
+    impl_owner, inline_items, is_cfg_test, normalize,
 };
 use anyhow::Result;
 use proc_macro2::{TokenStream, TokenTree};
@@ -68,8 +68,8 @@ pub struct Verdict {
     pub native: Vec<String>,
     /// Changed paths this cannot classify, each with the reason.
     pub unclassified: Vec<String>,
-    /// What the reader should know that does not decide the verdict: changed files that game
-    /// or harness code includes but the suite inputs leave out.
+    /// Advisory details, including possible stale Rustdoc and changed files that the app or
+    /// harness includes outside the suite inputs.
     pub notes: Vec<String>,
 }
 
@@ -202,16 +202,15 @@ impl Trees<'_> {
     }
 
     /// The changed game items of one module, described.
-    fn compare(&self, at: &ModuleAt, base: Option<&syn::File>, out: &mut Vec<String>) {
+    fn compare(&self, at: &ModuleAt, base: Option<&syn::File>, verdict: &mut Verdict) {
         let now_file = &self.walk.parsed[&at.file];
         let now = collect(&strip(
             &inline_items(&now_file.items, &at.inline).unwrap_or_default(),
         ));
-        let was = collect(&strip(
-            &base
-                .and_then(|f| inline_items(&f.items, &at.inline))
-                .unwrap_or_default(),
-        ));
+        let was_items = base
+            .and_then(|f| inline_items(&f.items, &at.inline))
+            .unwrap_or_default();
+        let was = collect(&strip(&was_items));
         let place = if at.module.is_empty() {
             format!("the crate root ({})", at.file)
         } else {
@@ -219,6 +218,8 @@ impl Trees<'_> {
         };
         // Items are grouped by owner and name: `cfg` variants can share both.
         let (before, after) = (by_key(&was), by_key(&now));
+        note_reattached_rustdoc(&was_items, &after, &place, &mut verdict.notes);
+        let out = &mut verdict.native;
         let mut reported = HashSet::new();
         for s in &now.symbols {
             let key = (&s.owner, s.name.as_str());
@@ -254,6 +255,55 @@ impl Trees<'_> {
             };
             if attributes(Some(now_file)) != attributes(base) {
                 out.push(format!("the inner attributes of {} changed", at.file));
+            }
+        }
+    }
+}
+
+/// A deleted method's outer Rustdoc can attach to the next method. Look for an otherwise
+/// identical successor with exactly those attributes prepended.
+fn note_reattached_rustdoc(
+    was: &[syn::Item],
+    after: &ItemsByKey<'_>,
+    place: &str,
+    notes: &mut Vec<String>,
+) {
+    for item in was {
+        let syn::Item::Impl(block) = item else {
+            continue;
+        };
+        if is_cfg_test(&block.attrs) {
+            continue;
+        }
+        let owner_name = impl_owner(block);
+        let owner = Some(Owner::Impl(owner_name.clone()));
+        for pair in block.items.windows(2) {
+            let [syn::ImplItem::Fn(removed), syn::ImplItem::Fn(next)] = pair else {
+                continue;
+            };
+            let removed_name = removed.sig.ident.to_string();
+            let next_name = next.sig.ident.to_string();
+            if is_cfg_test(&removed.attrs) || after.contains_key(&(&owner, removed_name.as_str())) {
+                continue;
+            }
+            let Some([actual]) = after.get(&(&owner, next_name.as_str())).map(Vec::as_slice) else {
+                continue;
+            };
+            let mut docs = removed.attrs.iter().filter(|attr| {
+                matches!(attr.style, syn::AttrStyle::Outer)
+                    && matches!(&attr.meta, syn::Meta::NameValue(attr) if attr.path.is_ident("doc"))
+            }).peekable();
+            if docs.peek().is_none() {
+                continue;
+            }
+            let mut expected = next.clone();
+            expected.attrs.splice(..0, docs.cloned());
+            let header = impl_header(block);
+            if *actual == format!("{header} {}", expected.to_token_stream()) {
+                notes.push(format!(
+                    "possible stale Rustdoc on `{next_name}` in `{owner_name}` in {place} \
+                     matches the removed neighboring method `{removed_name}`"
+                ));
             }
         }
     }
@@ -299,7 +349,7 @@ pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict>
                     None => None,
                 };
                 for at in trees.game.iter().filter(|at| at.file == path) {
-                    trees.compare(at, base.as_ref(), &mut verdict.native);
+                    trees.compare(at, base.as_ref(), &mut verdict);
                 }
             }
             Some(Class::Test | Class::Other) => {}
@@ -425,8 +475,10 @@ fn literal_path(arguments: TokenStream) -> Option<String> {
 }
 
 /// Each owner and name's item tokens, sorted.
-fn by_key(items: &Items) -> HashMap<(&Option<Owner>, &str), Vec<&str>> {
-    let mut out: HashMap<(&Option<Owner>, &str), Vec<&str>> = HashMap::new();
+type ItemsByKey<'a> = HashMap<(&'a Option<Owner>, &'a str), Vec<&'a str>>;
+
+fn by_key(items: &Items) -> ItemsByKey<'_> {
+    let mut out = ItemsByKey::new();
     for s in &items.symbols {
         out.entry((&s.owner, s.name.as_str()))
             .or_default()
