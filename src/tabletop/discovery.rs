@@ -9,8 +9,10 @@
 #[path = "../../tests/support/explore.rs"]
 mod explore;
 use super::execution::{self, StepId};
-use super::{Action, Interface, popover, transfer};
-use crate::{ActionChoice, Choice, Faction, Game, Observation, TransferChoice, targets};
+use super::{Action, Interface, briefing, choice, popover, status, transfer};
+use crate::{
+    ActionChoice, Choice, EventProgress, Faction, Game, Observation, TransferChoice, targets,
+};
 
 /// Where `choice` is presented in `view`, or `None` when no surface offers it.
 fn surface(view: &Observation, choice: &Choice) -> Option<&'static str> {
@@ -208,4 +210,156 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
     ] {
         assert!(seen.contains(place), "{place} never presented a choice");
     }
+}
+
+/// Checks tabletop choice-panel, briefing, and space-tag invariants across every
+/// explored card 17 state (`explore::all_explored()`) without launching Vulkan (#500
+/// retrospective):
+/// - subtitle + subtitle note never collide with the first panel line or option row;
+/// - every selectable option in a briefing-tag choice panel resolves to `Some(briefing)`;
+/// - pending card 17 Events never emit Construct panel lines or Construct briefing rules;
+/// - every emitted `space_reasons` entry fits strictly on one row of the space tag.
+#[test]
+fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states() {
+    let mut violations = std::collections::BTreeSet::new();
+    let mut checked_panels = 0usize;
+    let mut checked_subtitle_notes = 0usize;
+    let mut checked_briefings = 0usize;
+    let mut checked_event_panels = 0usize;
+    let mut checked_space_reasons = 0usize;
+
+    for explore::Explored { start, nodes } in explore::all_explored() {
+        let found = explore::parallel(nodes, |_, node| {
+            let view = node.game.observe();
+            let mut local_violations = Vec::new();
+            let mut panels = 0usize;
+            let mut notes = 0usize;
+            let mut briefings = 0usize;
+            let mut event_panels = 0usize;
+            let mut reasons = 0usize;
+
+            for sr in &view.space_reasons {
+                reasons += 1;
+                if let Err(error) = status::check_reason_fits_single_row(&sr.reason) {
+                    local_violations.push(format!(
+                        "{start} (card {}, owner {:?}, op {:?}, space {}): {error}",
+                        view.current_card, view.owner, view.operation, sr.space
+                    ));
+                }
+            }
+
+            if !execution::decision_panel(&view) {
+                return (
+                    local_violations,
+                    panels,
+                    notes,
+                    briefings,
+                    event_panels,
+                    reasons,
+                );
+            }
+            panels += 1;
+
+            let executor = view.executing.unwrap_or(view.owner);
+            let directorio = view.eligibility.directorio_handoff();
+            let note = choice::subtitle_note(&view);
+            if note.is_some() {
+                notes += 1;
+            }
+            let panel_text = choice::panel_lines(&view);
+            let rows: Vec<_> = choice::panel_rows(&view).collect();
+            let first_below = panel_text
+                .lines
+                .iter()
+                .map(|line| line.top)
+                .chain(rows.iter().map(|(_, top)| *top))
+                .reduce(f32::min);
+
+            if let Some(below_top) = first_below {
+                for agent in [false, true] {
+                    let subtitle = choice::panel_subtitle(&view, executor, directorio, agent);
+                    let total_lines = subtitle.lines().count()
+                        + note.as_ref().map_or(0, |text| text.lines().count());
+                    let subtitle_bottom =
+                        choice::fig::SUBTITLE[1] + choice::fig::SUBTITLE_LINE * total_lines as f32;
+                    if subtitle_bottom > below_top + 0.01 {
+                        local_violations.push(format!(
+                            "{start} (card {}, owner {:?}, agent={agent}): subtitle bottom {subtitle_bottom:.1} overlaps first element at {below_top:.1} (subtitle={subtitle:?}, note={note:?})",
+                            view.current_card, view.owner
+                        ));
+                    }
+                }
+            }
+
+            let pending_card_17_event =
+                view.current_card == 17 && view.event.as_ref().is_some_and(EventProgress::pending);
+            if pending_card_17_event {
+                event_panels += 1;
+                for line in &panel_text.lines {
+                    if matches!(
+                        line.name.as_str(),
+                        "construct-map-line" | "construct-launder-line" | "profit-map-line"
+                    ) {
+                        local_violations.push(format!(
+                            "{start} (owner {:?}, event {:?}): pending card 17 Event emitted Construct line `{}` ({:?})",
+                            view.owner, view.event, line.name, line.words
+                        ));
+                    }
+                }
+            }
+
+            if choice::uses_briefing_tag(&view) {
+                for (option, _) in &rows {
+                    briefings += 1;
+                    match briefing::content(&view, option.action()) {
+                        None => local_violations.push(format!(
+                            "{start} (card {}, owner {:?}, action {:?}): missing briefing for panel option `{}`",
+                            view.current_card, view.owner, view.action, option.action()
+                        )),
+                        Some(content) if pending_card_17_event => {
+                            if content.rule.contains("3.3.5") {
+                                local_violations.push(format!(
+                                    "{start} (owner {:?}, event {:?}): pending card 17 Event option `{}` got Construct briefing rule `{}`",
+                                    view.owner, view.event, option.action(), content.rule
+                                ));
+                            }
+                        }
+                        Some(_) => {}
+                    }
+                }
+            }
+
+            (
+                local_violations,
+                panels,
+                notes,
+                briefings,
+                event_panels,
+                reasons,
+            )
+        });
+
+        for (local_violations, panels, notes, briefings, event_panels, reasons) in found {
+            violations.extend(local_violations);
+            checked_panels += panels;
+            checked_subtitle_notes += notes;
+            checked_briefings += briefings;
+            checked_event_panels += event_panels;
+            checked_space_reasons += reasons;
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "tabletop choice/briefing/space-reason invariant violations:\n{}",
+        violations.into_iter().collect::<Vec<_>>().join("\n")
+    );
+    assert!(checked_panels > 0, "no decision panels explored");
+    assert!(checked_subtitle_notes > 0, "no subtitle notes explored");
+    assert!(checked_briefings > 0, "no choice briefings explored");
+    assert!(
+        checked_event_panels > 0,
+        "no pending card 17 Event panels explored"
+    );
+    assert!(checked_space_reasons > 0, "no space reasons explored");
 }

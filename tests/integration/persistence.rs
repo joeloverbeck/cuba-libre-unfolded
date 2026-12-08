@@ -901,6 +901,16 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
         saved["identity"]["format"], "29",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
+    let format = saved["identity"]["format"]
+        .as_str()
+        .expect("save identity.format is a string");
+    let saves_doc =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/agents/saves.md"))
+            .expect("read docs/agents/saves.md");
+    assert!(
+        saves_doc.contains(&format!("Format {format}")),
+        "docs/agents/saves.md must document Format {format} when src/save.rs::FORMAT is bumped (#500 retrospective)."
+    );
     assert_eq!(
         sorted_keys(&saved["payload"]),
         [
