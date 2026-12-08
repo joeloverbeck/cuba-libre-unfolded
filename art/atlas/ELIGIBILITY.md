@@ -2,22 +2,20 @@
 
 The owner selected **EL-A, Sequence track** in #68 ([selection on #58](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/58#issuecomment-6940684089)), from the [#64 proposal](../proposals/issue-64/README.md). #70 built it. The unselected EL-B and EL-C stay proposals.
 
-For the Alberto Bayo Event work the owner selected [refined C, the card action record](card-action-record/README.md). The description below covers the track in the current build.
+For the Alberto Bayo Event work the owner selected [refined C, the card action record](card-action-record/README.md) (PR #499), implemented in #502 across all reachable cards. The active Sequence of Play panel uses refined C below; the older EL-A track plates and layout record remain admitted for provenance until retired.
 
-## What it shows
+## What refined C shows
 
-The track lies over the sea west of the island, 60 reference px from the window's left edge and 178 from its top, where the [main view layout](MAIN-VIEW.md) places it. It reads only the observation's Eligibility record (#61): the presentation derives nothing.
+The panel lies over the sea west of the island at `(101.25, 300)` on the owner's 3840×2160 display (`392` px wide, growing downward from `430` px with completed actions, inside `area:sequence-of-play` in [MAIN-VIEW.md](MAIN-VIEW.md)). It reads only the observation's Eligibility and committed action fields: the presentation derives nothing.
 
-- **Header:** the ruled "CARD 17 · SEQUENCE OF PLAY" strip.
-- **Eligible box:** card 17's four factions in card order (R 2.3.2), each with its number, emblem, name and an Eligible check. The 1st and 2nd Eligible factions carry the 1st and 2nd ribbons and bold names. After a Pass, Directorio is 1st and Government 2nd (R 2.3.3).
-- **Action boxes:** Pass, Operation Only, and Operation + Special Activity. Once 26July's action is recorded, its emblem moves into that box, which takes the heavier ink outline. Its row then shows a dashed vacant slot and "acted: in its box below", and keeps its Eligible check. During Terror no box is occupied yet.
-- **Ineligible box:** empty during card 17, with "None on card 17: Eligibility changes after the card (R 2.3.7)".
-- **Hover:** each action box is a hover target (`eligibility:pass`, `eligibility:operation-only`, `eligibility:operation-special-activity`). After the shared 400 ms dwell, a tag opens 8 px right of the panel with a leader to the box. An occupied box's tag says what 26July did and what it allows Directorio (R 2.3.3, 2.3.4). An empty box's tag states that box's rule. Every tag ends with "Nobody becomes Ineligible during this card: Eligibility is adjusted after it (R 2.3.7)". The tag closes when the pointer leaves, like the other hover tags. Tags state facts and never recommend a move.
-- **Not shown:** the next card's order.
-- **Card-end adjustment:** after Directorio's Event, the same four rows show eligibility for card 18. The role ribbons clear, the Ineligible box lists the Ineligible factions, and 26July's earlier action remains in the recorded action section. The ended panel explains the reasons.
-- The completed Sierra Maestra Manifesto appears in the [decision panel’s result record](CHOICE.md#briefing-content). The track projects Pass and the two Operation boxes.
+- **Header:** the ruled `CARD <n> · SEQUENCE OF PLAY` strip (`atlas-eligibility-header.png`).
+- **Upper roster (`Roster plate`):** titled `CARD ORDER · STARTING ELIGIBILITY` while the card is open. Lists all four factions in printed card order (R 2.3.2), each with its number, emblem, name, starting Eligibility mark (`atlas-eligibility-eligible.png` / `atlas-eligibility-ineligible.png`), and live role ribbon (`1st` / `2nd`) on the active Eligible factions (bold names; ribbons clear as factions complete actions).
+- **Card-end settlement:** when Eligibility adjusts (R 2.3.7), the upper heading becomes `CARD <preview> · STARTING ELIGIBILITY`, the roster adopts the upcoming card's printed order, role ribbons clear, and each row spells out `Eligible` or `Ineligible` beside its mark.
+- **Lower chronological record (`CARD <n> · ACTION RECORD`):** starts with empty row space (`No completed actions yet.`) before the first completed action, and appends one row per completed faction action in chronological order (including each Pass, single-row compound actions such as `Terror with Kidnap`, and two-line Event rows naming the card and chosen side where applicable). Kidnap rolls, Resource transfers and free Rally grants stay with their parent action; pending choices stay in the execution panel. The completed card's record stays visible until the host advances, and the next card starts empty.
+- **Pointer and keyboard inspection:** every completed action row is a hover target and a `Tab` stop (`eligibility:action:0`, `eligibility:action:1`, …). Pointer hover or keyboard focus highlights the row with `card-action-record/inspected-row.png` (admitted by `card-action-record.sha256`, 696×74 at 2×) and opens the detail tag beside the panel with `atlas-status-leader.png`, showing the action heading, full Sequence of Play category, rule citation and what it allowed the following faction to do. Current decision briefings remain in the decision panel.
+- **Palette:** `card-action-record/card-action-record.figcraft` exports `atlas-card-action-record.variables.json` (`palette-sources.sha256`), adding `frame-rule` (`#899793`) alongside `paper`, `ink`, and `ink-secondary` in `src/tabletop/palette.rs`.
 
-## Files
+## Prior EL-A files (provenance)
 
 - **Layout source:** `atlas-eligibility.figcraft`, copied from the #64 proposal's EL-A frames (FigCraft CLI 0.18.1). It keeps the `Atlas` colour variables and the `Indicator/*` and `Hover tag/*` text styles, and has three frames:
   - **16:9 frame (6144×3456, reference ×2.7):** the track after End Terror with Kidnap, with the Operation + Special Activity box's tag. Its export is `atlas-eligibility-layout.png`.

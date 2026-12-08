@@ -328,15 +328,19 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     super::card_advance::assert_card_advance_is_the_only_choice(&after);
     assert_eq!(after["resources"][3], 6);
     assert_eq!(casinos(&ended, "havana"), (1, 1));
-    // Review C1: the Sequence of Play draws Syndicate's Construct in the Operation +
-    // Special Activity box, where R 2.3.4 records the 2nd Eligible's Operation.
+    // Refined C Sequence of Play lists 26July's The Twelve Event then Syndicate's Construct.
     let track = &ended["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], true);
-    assert_eq!(track["occupied"], "eligibility:operation-special-activity");
-    assert_eq!(track["occupant"], "Syndicate");
+    let actions = track["actions"].as_array().unwrap();
+    assert_eq!(actions.len(), 2, "{actions:?}");
+    assert_eq!(actions[0]["faction"], "M26");
+    assert_eq!(actions[0]["label"], "The Twelve");
+    assert_eq!(actions[1]["faction"], "Syndicate");
+    assert_eq!(actions[1]["label"], "Construct");
+    assert_eq!(actions[1]["category"], "Operation + Special Activity");
     assert_eq!(
         eligibility_text(&ended, "eligibility-label:recorded"),
-        "CARD 20 · RECORDED ACTION"
+        "CARD 20 · ACTION RECORD"
     );
     assert_eq!(
         choice_part(&ended, "execution-heading")["text"],
@@ -468,11 +472,15 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     app.capture("government-decides-after-pass");
     let track = &passed["table"]["eligibility"]["track"];
     assert_eq!(track["adjusted"], false);
-    assert_eq!(track["occupied"], "eligibility:pass");
-    assert_eq!(track["occupant"], "Syndicate");
+    let actions = track["actions"].as_array().unwrap();
+    assert_eq!(actions.len(), 2, "{actions:?}");
+    assert_eq!(actions[0]["faction"], "M26");
+    assert_eq!(actions[0]["label"], "The Twelve");
+    assert_eq!(actions[1]["faction"], "Syndicate");
+    assert_eq!(actions[1]["label"], "Pass");
     assert_eq!(
         eligibility_text(&passed, "eligibility-label:recorded"),
-        "2ND ELIGIBLE · ACTION RECORDED"
+        "CARD 20 · ACTION RECORD"
     );
     let roles: Vec<(&str, Option<&str>)> = track["rows"]
         .as_array()
@@ -1209,8 +1217,11 @@ fn native_construct_with_profit_places_cash_in_havana() {
     super::card_advance::assert_card_advance_is_the_only_choice(after);
     assert_eq!(after["special_activity"], "Profit");
     let track = &ended["table"]["eligibility"]["track"];
-    assert_eq!(track["occupied"], "eligibility:operation-special-activity");
-    assert_eq!(track["occupant"], "Syndicate");
+    let actions = track["actions"].as_array().unwrap();
+    assert_eq!(actions.len(), 2, "{actions:?}");
+    assert_eq!(actions[1]["faction"], "Syndicate");
+    assert_eq!(actions[1]["label"], "Construct with Profit");
+    assert_eq!(actions[1]["category"], "Operation + Special Activity");
     app.capture("profit-card-20-complete");
 }
 
@@ -1448,8 +1459,11 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
     super::card_advance::assert_card_advance_is_the_only_choice(&ended["observation"]);
     assert_eq!(ended["observation"]["special_activity"], "Profit");
     let track = &ended["table"]["eligibility"]["track"];
-    assert_eq!(track["occupied"], "eligibility:operation-special-activity");
-    assert_eq!(track["occupant"], "Syndicate");
+    let actions = track["actions"].as_array().unwrap();
+    assert_eq!(actions.len(), 2, "{actions:?}");
+    assert_eq!(actions[1]["faction"], "Syndicate");
+    assert_eq!(actions[1]["label"], "Construct with Profit");
+    assert_eq!(actions[1]["category"], "Operation + Special Activity");
     // The held Syndicate client is told the human turns the card; nobody owns a decision.
     let syndicate = app.seat_agent(SYNDICATE, "syndicate");
     let (_, told) = app.ask(&["observe", &syndicate]);
@@ -1655,7 +1669,7 @@ fn native_an_open_space_popover_keeps_every_score_tooltip_closed() {
     // Every other hover tag draws its plate and text on one layer too.
     for (component, surface) in [
         ("option:syndicate:construct", "briefing"),
-        ("eligibility:pass", "eligibility"),
+        ("eligibility:action:0", "eligibility"),
         ("resources", "top"),
         ("card:current", "card"),
         ("pile:played", "pile"),

@@ -206,8 +206,8 @@ enum Target {
     Standing(Faction),
     Top(top::Item),
     Choice(String),
-    /// An action box of the eligibility indicator, by its seat name.
-    Sequence(eligibility::Slot),
+    /// A completed action row of the Sequence of Play record, by its seat name.
+    Sequence(eligibility::ActionRef),
     /// The current or the preview card, by its seat name.
     Card(cards::Slot),
     /// The played pile or the draw deck, by its seat name (#144).
@@ -324,8 +324,8 @@ enum Action {
     Ribbon,
     /// A briefing tab during Terror: "terror" or "terror:kidnap".
     Tab(String),
-    /// An action box of the eligibility indicator: a hover disclosure only.
-    Sequence(eligibility::Slot),
+    /// A completed action row of the Sequence of Play record: hover/focus disclosure only.
+    Sequence(eligibility::ActionRef),
     Unsupported(String),
     /// A pile's count disc: the pile's target. Hover and focus open its tag
     /// (`pile_tags`); a click changes nothing.
@@ -1253,14 +1253,16 @@ fn bind_spaces(
         }
     }
 }
-/// One dwell for every hover disclosure: victory standings, the top display and the
-/// card tag.
+/// One dwell for every hover disclosure: victory standings, the top display, completed
+/// Sequence of Play rows and the card tag.
+#[allow(clippy::too_many_arguments)] // A Bevy system: its parameters are the resources and queries it reads.
 fn hover_disclosures(
     hover: Res<HoverMap>,
     controls: Query<&Control>,
     top_tags: Query<&top::TagSurface>,
     pointers: Query<(&PointerId, &bevy::picking::pointer::PointerLocation)>,
     time: Res<Time>,
+    play: Res<Play>,
     popover: Res<popover::Popover>,
     mut ui: ResMut<Interface>,
 ) {
@@ -1294,9 +1296,16 @@ fn hover_disclosures(
             }
         })
     });
-    // Keyboard focus on a card, a pile, the marker supply, an Available Forces row or
-    // Save · quit opens its tag as the pointer does, with the same dwell.
+    // Keyboard focus on a completed Sequence of Play action row, a card, a pile, the
+    // marker supply, an Available Forces row or Save · quit opens its tag as the pointer
+    // does, with the same dwell.
     let target = target
+        .or_else(|| {
+            play.session
+                .as_ref()
+                .and_then(|s| eligibility::focused(&s.game().observe(), &ui))
+                .map(Target::Sequence)
+        })
         .or_else(|| pile_tags::focused(&ui).map(Target::Pile))
         .or_else(|| supply::focused(&ui).map(Target::Top))
         .or_else(|| available::focused(&ui).map(Target::Top))

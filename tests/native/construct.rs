@@ -26,9 +26,12 @@ fn native_construct_inspects_pass_pact_and_unavailable_plan() {
     app.choose("ask:0:4");
     app.choose("authorize:4");
     assert_eq!(app.table()["observation"]["resources"][0], 4);
-    app.point("eligibility:pass");
+    app.point("eligibility:action:0");
     let pass = app.table()["table"]["eligibility"]["tag"]["body"].clone();
-    assert!(pass.as_str().unwrap().contains("+3 Resources (5 → 8)"));
+    assert!(
+        pass.as_str().unwrap().contains("+3 Resources, 5 → 8"),
+        "{pass}"
+    );
     app.capture("government-pass-after-transfer");
     app.point("card:current");
     assert_eq!(

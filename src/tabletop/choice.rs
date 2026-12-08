@@ -2758,6 +2758,7 @@ fn focusable(
 ) -> Vec<(String, Action)> {
     let mut controls = panel_focusable(view, ui);
     controls.extend(map_focusable(view, ui, targeting, popover));
+    controls.extend(super::eligibility::focusable(view));
     controls.extend(super::supply::focusable());
     controls.extend(super::available::focusable());
     if dispatch {
@@ -3345,6 +3346,9 @@ pub(super) fn draw(
     let view = game.observe();
     let directorio = view.eligibility.directorio_handoff();
     let choosing = matches!(view.current_card, 18 | 22)
+        || (view.current_card == 17
+            && !view.card_complete()
+            && !(view.action == ActionChoice::Terror && !view.finished))
         || view.action == ActionChoice::Open
         || directorio
         || view.event.as_ref().is_some_and(EventProgress::pending);
