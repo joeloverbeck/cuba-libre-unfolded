@@ -2,6 +2,8 @@
 
 The owner selected **EL-A, Sequence track** in #68 ([selection on #58](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/58#issuecomment-6940684089)), from the [#64 proposal](../proposals/issue-64/README.md). #70 built it. The unselected EL-B and EL-C stay proposals.
 
+For the Alberto Bayo Event work the owner selected [refined C, the card action record](card-action-record/README.md). The description below covers the track in the current build.
+
 ## What it shows
 
 The track lies over the sea west of the island, 60 reference px from the window's left edge and 178 from its top, where the [main view layout](MAIN-VIEW.md) places it. It reads only the observation's Eligibility record (#61): the presentation derives nothing.
