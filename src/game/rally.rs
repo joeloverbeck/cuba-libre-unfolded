@@ -361,8 +361,14 @@ impl Game {
 
     pub(super) fn continue_rally(&mut self, rally: Rally) {
         self.event = if self.rally_options(&rally).is_empty() {
+            let faction = self
+                .event_executor
+                .expect("unshaded card 17 Event has an executor");
+            if faction == Faction::M26 {
+                self.m26_action_ended = true;
+            }
             self.card_17_actions.push(super::Card17Action {
-                faction: Faction::Directorio,
+                faction,
                 kind: super::Card17ActionKind::Event(super::EventText::Unshaded),
             });
             Some(EventProgress::Complete(EventOutcome::Unshaded(rally)))

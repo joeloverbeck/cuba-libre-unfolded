@@ -2,6 +2,26 @@
 
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
+- `native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k` (#503)
+  exercises shaded *Alberto Bayo* (card 17) across 1st- and 2nd-Eligible
+  factions through the development seat and real `cuba-player` faction sockets
+  at 3840×2160. On `26July Pass -> Directorio Pass -> Government shaded ->
+  Syndicate Pass`, Government wakes on its faction socket, opens shaded,
+  reopens pending on the same build without mutation, resolves shaded (flipping
+  two 26July Guerrillas in Santiago de Cuba and one in Oriente in place), emits
+  a factual Edition attributed to Government, hands Syndicate 2nd Eligible (no
+  second Event), refuses stale and wrong-seat submissions, settles on Syndicate
+  Pass with Directorio and Syndicate Eligible for Pact and 26July Ineligible
+  (`EventMakesIneligible`) despite its Pass at the build boundary (no
+  `advance-card`), and reopens settled without duplicating flips or Eligibility
+  adjustment. On `Terror with Kidnap -> Directorio Pass -> Government Pass ->
+  Syndicate shaded`, Syndicate plays shaded as replacement 2nd Eligible,
+  exercises Syndicate Casino management (`close-casino:havana:open-casino:1`),
+  settles card 17 once, verifies the 4-row refined C Sequence of Play Panel 3
+  (`392 × 573` px at 3840×2160 matching `art/atlas/card-action-record/mixed-actions.png`),
+  and reopens settled on the same build. Direct-run evidence goes to
+  `local/verification/issue-503/`.
+
 - `native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k` (#501)
   exercises card 17 (*Alberto Bayo*) Pass succession through the development
   seat and real `cuba-player` faction sockets at 3840×2160. In the opening

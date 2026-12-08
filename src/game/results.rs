@@ -163,7 +163,6 @@ impl Game {
         }
         items.extend(self.eligibility_items(preview, action));
         if action == "resolve-shaded"
-            && preview.next_card.is_some()
             && let Some(restriction) = after.eligibility().event_restriction
         {
             // Card 17's shaded text: "26July Ineligible through next card" (R 5.1).
@@ -213,8 +212,16 @@ impl Game {
             "syndicate:pass"
             | "directorio:pass"
             | paid_rally::FINISH
-            | paid_rally::DECLINE_LAUNDER
-            | "resolve-shaded" => card_end,
+            | paid_rally::DECLINE_LAUNDER => card_end,
+            "resolve-shaded" => {
+                if !card_end.is_empty() {
+                    card_end
+                } else {
+                    self.executing()
+                        .map(|executor| vec![next_card_item(executor, false, next)])
+                        .unwrap_or_default()
+                }
+            }
             // The free Rally's last step completes card 17's unshaded Event.
             a if a.starts_with("rally:") => card_end,
             a if fangio::resolves(a) => vec![next_card_item(Faction::Government, false, next)],
@@ -304,6 +311,15 @@ impl Game {
                 "ends card {} with {} (R 2.3.7)",
                 self.current_card,
                 either_and(&said)
+            ));
+        } else if let Some(next) = &preview.next {
+            let executor = opened.executing().unwrap_or(self.owner());
+            then.push(format!(
+                "makes {} Ineligible for card {} (R 2.3.7) and leaves {} as {} (Pass or Operation with or without a Special Activity; R 2.3.4)",
+                executor.name(),
+                self.draw_deck[0],
+                next.faction.name(),
+                next.role
             ));
         }
         let mut resolved = opened.clone();

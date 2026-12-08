@@ -806,7 +806,7 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
         "{dir_choices:?}"
     );
     assert!(
-        dir_choices.contains(&("1:event:shaded", false)),
+        dir_choices.contains(&("1:event:shaded", true)),
         "{dir_choices:?}"
     );
     assert!(
@@ -1050,7 +1050,7 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
         [
             ("6:government:pass", true),
             ("6:event:unshaded", false),
-            ("6:event:shaded", false),
+            ("6:event:shaded", true),
             ("6:government:limited-operation", false),
         ]
     );
@@ -1093,10 +1093,301 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
         [
             ("7:syndicate:pass", true),
             ("7:event:unshaded", false),
-            ("7:event:shaded", false),
+            ("7:event:shaded", true),
             ("7:syndicate:limited-operation", false),
         ]
     );
     app.capture("second-eligible-syndicate-handoff");
+    app.quit();
+}
+
+/// #503: Shaded *Alberto Bayo* Event across 1st- and 2nd-Eligible factions through the
+/// development seat and real faction sockets (`cuba-player`) at 3840×2160.
+///
+/// Exercises:
+/// 1. Part A (`26July Pass -> Directorio Pass -> Government shaded -> Syndicate Pass`):
+///    Government wakes on its real faction socket, chooses shaded Event, reopens pending
+///    on the same build without mutation, resolves shaded (flipping 2 Underground 26July
+///    Guerrillas in Santiago de Cuba and 1 in Oriente in place), emits a factual Edition
+///    attributed to Government, hands Syndicate 2nd Eligible (no second Event), refuses
+///    stale/wrong-seat/illegal second-Event submissions, settles on Syndicate Pass with
+///    Directorio and Syndicate Eligible for Pact and 26July Ineligible (`EventMakesIneligible`)
+///    despite its Pass, stops at the build boundary (no `advance-card`), and reopens settled
+///    without duplicating flips or Eligibility adjustment.
+/// 2. Part B (`Terror with Kidnap -> Directorio Pass -> Government Pass -> Syndicate shaded`):
+///    Syndicate plays shaded as replacement 2nd Eligible, exercises Syndicate Casino
+///    management (`close-casino:havana:open-casino:1` via piece management, confirming
+///    Available Casinos stay at 2 while Havana's open Casino closes in place), resolves
+///    shaded settling card 17 once, verifies the 4-row refined C Sequence of Play Panel 3
+///    (`392 × 573` px at 3840×2160 matching `art/atlas/card-action-record/mixed-actions.png`),
+///    and reopens settled on the same build.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect the retained card 17 shaded captures"]
+fn native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k() {
+    let mut app = available_forces::unlaunched("card-17-shaded-", "issue-503");
+    app.launch_size("3840x2160");
+
+    // Part A: 26July Pass -> Directorio Pass -> Government shaded (real socket) -> Syndicate Pass.
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let mut gov_wait = app.player("gov-wait", &["wait", &government]);
+    app.until_waiting("Government");
+
+    app.choose("pass");
+    app.activate("option:directorio:pass", 1);
+    app.choose("directorio:pass");
+
+    let (code, gov_woke) = app.answered(&mut gov_wait);
+    assert_eq!(
+        (code, &gov_woke["status"]),
+        (0, &json!("decision")),
+        "{gov_woke}"
+    );
+    assert_eq!(gov_woke["view"]["decision"]["faction"], "Government");
+    assert!(
+        gov_woke["view"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == "2:event:shaded" && c["supported"] == true),
+        "{gov_woke}"
+    );
+
+    // Government chooses shaded Event through its real faction socket.
+    app.decide(&government, "event:shaded", "applied");
+    let open = app.settle_for_agents();
+    assert_eq!(open["observation"]["revision"], 3);
+    assert_eq!(open["observation"]["owner"], "Government");
+    assert_eq!(open["observation"]["executing"], "Government");
+    assert_eq!(open["observation"]["event_executor"], "Government");
+    assert_eq!(
+        choice_part(&open, "choice-heading")["text"],
+        "Government · Shaded Event"
+    );
+    assert!(
+        choice_part(&open, "choice-subtitle")["text"]
+            .as_str()
+            .unwrap()
+            .contains("Alberto Bayo · Government executes (R 5.2)"),
+        "{}",
+        choice_part(&open, "choice-subtitle")
+    );
+    app.capture("gov-shaded-pending-4k");
+
+    // Reopen pending shaded Event on the same build without mutation.
+    let pending_bytes = app.save_bytes();
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], open["observation"]);
+    assert_eq!(app.save_bytes(), pending_bytes);
+
+    // Re-seat Government and resolve shaded Event; refuse stale revision first.
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let (stale_code, stale_ans) = app.ask(&["choose", &government, "2", "2:event:shaded"]);
+    assert_eq!((stale_code, &stale_ans["status"]), (1, &json!("refused")));
+    assert_eq!(app.save_bytes(), pending_bytes);
+
+    app.decide(&government, "resolve-shaded", "applied");
+    let gov_ed = app.settle_for_agents();
+    assert_eq!(gov_ed["observation"]["revision"], 4);
+    assert_eq!(gov_ed["observation"]["owner"], "Syndicate");
+    assert_eq!(gov_ed["observation"]["event_executor"], "Government");
+    assert_eq!(
+        gov_ed["observation"]["eligibility"]["event_restriction"],
+        json!({"faction": "M26", "through_card": 18})
+    );
+    let gov_report = &gov_ed["table"]["newspaper"]["open"]["report"];
+    assert_eq!(
+        gov_report["headline"], "Government ends the Event, shaded text",
+        "{gov_report}"
+    );
+    assert_eq!(gov_report["faction"], "Government", "{gov_report}");
+    assert_eq!(gov_report["role"], "1st Eligible", "{gov_report}");
+    app.capture("gov-shaded-edition-4k");
+    let at_syn = app.activate("edition", 4);
+    assert!(at_syn["table"]["newspaper"]["open"].is_null());
+
+    // Syndicate is 2nd Eligible: Pass + Operations/SAs, NO second Event!
+    let syn_actions: Vec<&str> = at_syn["observation"]["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert!(syn_actions.contains(&"4:syndicate:pass"), "{syn_actions:?}");
+    assert!(
+        syn_actions
+            .iter()
+            .all(|id| !id.ends_with(":event:shaded") && !id.ends_with(":event:unshaded")),
+        "second Event must not be offered: {syn_actions:?}"
+    );
+    // Wrong-seat Government refused on Syndicate's Pass and on illegal second Event.
+    let syn_bytes = app.save_bytes();
+    app.decide(&government, "syndicate:pass", "refused");
+    app.decide(&government, "event:shaded", "refused");
+    assert_eq!(app.save_bytes(), syn_bytes);
+
+    // Human Syndicate Passes -> settles card 17 once at build boundary!
+    app.activate("option:syndicate:pass", 4);
+    app.choose("syndicate:pass");
+    let settled = app.table();
+    assert_eq!(settled["observation"]["revision"], 5);
+    assert_eq!(settled["observation"]["choices"], json!([]));
+    assert_eq!(
+        settled["observation"]["eligible"],
+        json!([false, false, true, true])
+    );
+    assert_eq!(
+        settled["observation"]["eligibility"]["next_card"],
+        json!([
+            {"faction": "Government", "eligible": false, "reason": "ExecutedEvent"},
+            {"faction": "M26", "eligible": false, "reason": "EventMakesIneligible"},
+            {"faction": "Directorio", "eligible": true, "reason": "Passed"},
+            {"faction": "Syndicate", "eligible": true, "reason": "Passed"},
+        ])
+    );
+    assert_eq!(
+        settled["table"]["eligibility"]["track"]["adjusted"], true,
+        "{}",
+        settled["table"]["eligibility"]
+    );
+    app.capture("gov-shaded-settled-4k");
+
+    // Reopen settled save on the same build: identical state and bytes, no duplicate flips/settlement.
+    let settled_bytes = app.save_bytes();
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], settled["observation"]);
+    assert_eq!(app.save_bytes(), settled_bytes);
+    app.quit();
+
+    // Part B: Terror with Kidnap -> Directorio Pass -> Government Pass -> Syndicate shaded
+    // with Syndicate Casino management + 4-row Panel 3 (392 × 573 px at 3840×2160).
+    app.save = app.root.join("syndicate-shaded-panel3.json");
+    {
+        let mut session = cuba_libre_unfolded::save::Session::create_seeded(&app.save, 5).unwrap();
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:pass",
+        ] {
+            let view = session.observe();
+            let id = format!("{}:{action}", view.revision);
+            session.submit(view.owner, view.revision, &id).unwrap();
+        }
+    }
+    app.launch_size("3840x2160");
+    let handoff = app.observe();
+    assert_eq!(handoff["observation"]["owner"], "Syndicate");
+    assert_eq!(handoff["observation"]["revision"], 7);
+
+    // Syndicate chooses shaded Event as replacement 2nd Eligible.
+    app.activate("option:event:shaded", 7);
+    app.choose("event:shaded");
+    let syn_open = app.table();
+    assert_eq!(
+        choice_part(&syn_open, "choice-heading")["text"],
+        "Syndicate · Shaded Event"
+    );
+
+    // Exercise Syndicate Casino management during card 17 shaded Event.
+    app.activate("option:remove", 8);
+    app.choose("remove");
+    let managing = app.table();
+    assert_eq!(
+        choice_part(&managing, "choice-heading")["text"],
+        "Syndicate · Manage own pieces"
+    );
+    app.activate("piece:havana Syndicate Casino Open", 9);
+    let casino_pop = app.table();
+    assert!(
+        casino_pop["table"]["popover"]["card"]["rows"]
+            .to_string()
+            .contains("Close 1 Casino in place"),
+        "{}",
+        casino_pop["table"]["popover"]
+    );
+    assert!(
+        casino_pop["table"]["popover"]["card"]["rows"]
+            .to_string()
+            .contains("Return 1 Casino to Available"),
+        "{}",
+        casino_pop["table"]["popover"]
+    );
+    app.capture("syndicate-casino-popover-4k");
+    app.activate("popover:casino-close", 9);
+    let after_close = app.table();
+    assert_eq!(
+        after_close["observation"]["standings"][3]["score"], 2,
+        "closing Havana's open Casino drops Syndicate open Casinos 3 -> 2"
+    );
+    app.activate("option:done-removal", 10);
+    app.choose("done-removal");
+
+    // Resolve shaded Event -> settles card 17 once with 4 chronological rows (Panel 3: 392 × 573)!
+    app.activate("option:resolve-shaded", 11);
+    app.choose("resolve-shaded");
+    let panel3 = app.table();
+    assert_eq!(panel3["observation"]["choices"], json!([]));
+    assert_eq!(
+        panel3["observation"]["eligible"],
+        json!([true, false, true, false])
+    );
+    let track = &panel3["table"]["eligibility"]["track"];
+    assert_eq!(track["adjusted"], true);
+    let rows: Vec<(&str, &str, Option<&str>)> = track["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            (
+                a["faction"].as_str().unwrap(),
+                a["label"].as_str().unwrap(),
+                a["sublabel"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("M26", "Terror with Kidnap", None),
+            ("Directorio", "Pass", None),
+            ("Government", "Pass", None),
+            ("Syndicate", "Alberto Bayo", Some("Shaded Event")),
+        ]
+    );
+    // Measure Panel 3 at 3840×2160: 392 × 573 px ([101, 300, 493, 873]).
+    let panel_bounds = panel3["table"]["eligibility"]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["part"] == "eligibility-panel")
+        .expect("eligibility-panel part")["bounds"]
+        .as_array()
+        .unwrap();
+    let [l, t, r, b] = [
+        panel_bounds[0].as_f64().unwrap(),
+        panel_bounds[1].as_f64().unwrap(),
+        panel_bounds[2].as_f64().unwrap(),
+        panel_bounds[3].as_f64().unwrap(),
+    ];
+    assert!(
+        (l - 101.25).abs() <= 1.0
+            && (t - 300.0).abs() <= 1.0
+            && (r - 493.25).abs() <= 1.0
+            && (b - 873.0).abs() <= 1.0,
+        "Panel 3 bounds expected [101.25, 300, 493.25, 873] (392×573), got [{l}, {t}, {r}, {b}]"
+    );
+    app.capture("syndicate-shaded-panel3-4k");
+
+    // Reopen settled Panel 3 save on the same build without mutation.
+    let panel3_bytes = app.save_bytes();
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], panel3["observation"]);
+    assert_eq!(app.save_bytes(), panel3_bytes);
     app.quit();
 }

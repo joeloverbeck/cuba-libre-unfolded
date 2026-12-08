@@ -896,6 +896,8 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
     let places: BTreeSet<_> = [
         (M26, 17),
         (Directorio, 17),
+        (Government, 17),
+        (Syndicate, 17),
         (Government, 18),
         (Syndicate, 18),
         (Directorio, 19),

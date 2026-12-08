@@ -28,6 +28,7 @@ mod assault;
 mod assault_side;
 mod available_forces;
 mod card_17_passes;
+mod card_17_shaded;
 mod card_facts;
 mod cash_transfer;
 mod cash_wad;

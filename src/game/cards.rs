@@ -640,7 +640,7 @@ impl Game {
             _ => EventText::Unshaded,
         };
         if let Some(event) = &self.event {
-            let faction = Faction::Directorio;
+            let faction = self.event_executor.expect("card 17 Event has an executor");
             return if event.pending() {
                 EventStatus::InProgress {
                     faction,
