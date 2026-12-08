@@ -457,6 +457,20 @@ fn attributes_text(attrs: &[syn::Attribute]) -> String {
         .join(" ")
 }
 
+fn impl_header(item: &syn::ItemImpl) -> String {
+    let mut header = item.clone();
+    header.items.clear();
+    header.to_token_stream().to_string()
+}
+
+fn impl_owner(item: &syn::ItemImpl) -> String {
+    let ty = item.self_ty.to_token_stream();
+    match &item.trait_ {
+        Some((_, path, _)) => format!("impl {} for {ty}", path.to_token_stream()),
+        None => format!("impl {ty}"),
+    }
+}
+
 /// A module's named items, imported names, `mod` declarations and remaining items.
 fn collect(items: &[syn::Item]) -> Items {
     let mut out = Items::default();
@@ -485,17 +499,8 @@ fn collect(items: &[syn::Item]) -> Items {
         }
         match item {
             syn::Item::Impl(i) => {
-                let mut header = i.clone();
-                header.items.clear();
-                let header = header.to_token_stream().to_string();
-                let owner = match &i.trait_ {
-                    Some((_, path, _)) => format!(
-                        "impl {} for {}",
-                        path.to_token_stream(),
-                        i.self_ty.to_token_stream()
-                    ),
-                    None => format!("impl {}", i.self_ty.to_token_stream()),
-                };
+                let header = impl_header(i);
+                let owner = impl_owner(i);
                 let traited = i.trait_.is_some();
                 for inner in &i.items {
                     let (ident, vis) = match inner {
