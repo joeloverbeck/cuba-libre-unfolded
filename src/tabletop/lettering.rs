@@ -164,6 +164,13 @@ pub(super) fn width(words: &str, size: f32, naming: Naming, seen: &[bool; 4]) ->
     measured(Face::Regular, words, size, naming, seen)
 }
 
+/// Breaks `words` at spaces alone (without gluing multi-word card titles or
+/// running-prose units) into lines no wider than `width` in `face` at `size`.
+pub(super) fn broken_plain(face: Face, size: f32, width: f32, words: &str) -> Vec<String> {
+    let setting = face.setting(size);
+    unfolded_lettering::broken(words, |_| width, |line| setting.shaped_width(line, 0.))
+}
+
 fn measured(face: Face, words: &str, size: f32, naming: Naming, seen: &[bool; 4]) -> f32 {
     let setting = face.setting(size);
     emblems::segments_after(words, naming, false, &mut seen.clone())

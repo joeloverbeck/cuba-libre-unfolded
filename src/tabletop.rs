@@ -1301,9 +1301,7 @@ fn hover_disclosures(
     // does, with the same dwell.
     let target = target
         .or_else(|| {
-            play.session
-                .as_ref()
-                .and_then(|s| eligibility::focused(&s.game().observe(), &ui))
+            eligibility::focused(play.session.as_ref().map(Session::game), &ui)
                 .map(Target::Sequence)
         })
         .or_else(|| pile_tags::focused(&ui).map(Target::Pile))
