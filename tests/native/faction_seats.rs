@@ -736,3 +736,367 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
     assert_eq!(last["awaits"], Value::Null, "{printed}");
     assert!(printed.contains("\"awaits\":\"Directorio\""), "{printed}");
 }
+
+/// #501: card 17 (Alberto Bayo) Pass succession through the development seat and real
+/// faction sockets (`cuba-player`) at 3840×2160.
+///
+/// Exercises:
+/// 1. Opening all-four-Pass succession (26July human -> Directorio, Government, Syndicate
+///    via real faction sockets), verifying each wake, legal options, brief/table/Edition
+///    attribution, Resources (6,0,5,15 -> 9,1,6,16), all-Eligible Pact settlement without an
+///    Event, build-boundary stop without panic, same-build reopen after a Pass and at
+///    settlement, and wrong-seat / stale / repeated refusals without mutating state or save.
+/// 2. 2nd Eligible Pass succession after 26July Terror + Kidnap (Directorio human ->
+///    Government real socket -> Syndicate wakes as 2nd Eligible with Pass, Limited Operation
+///    and Event legal).
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect the retained card 17 Pass captures"]
+fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
+    let mut app = available_forces::unlaunched("card-17-passes-", "issue-501");
+    app.launch_size("3840x2160");
+
+    // Part A: opening all-four-Pass succession.
+    let directorio = app.seat_agent(DIRECTORIO, "directorio");
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let mut dir_wait = app.player("dir-wait", &["wait", &directorio]);
+    app.until_waiting("Directorio");
+
+    // 1. Human 26July Passes via development seat.
+    app.choose("pass");
+    let after_m26 = app.table();
+    assert_eq!(after_m26["observation"]["revision"], 1);
+    assert_eq!(after_m26["observation"]["resources"], json!([6, 1, 5, 15]));
+    assert_eq!(after_m26["observation"]["owner"], "Directorio");
+    assert_eq!(
+        after_m26["observation"]["eligibility"]["first"],
+        "Directorio"
+    );
+    assert_eq!(
+        after_m26["observation"]["eligibility"]["second"],
+        "Government"
+    );
+    assert_eq!(after_m26["observation"]["eligibility"]["m26_box"], "Pass");
+    assert_eq!(
+        after_m26["observation"]["passed"],
+        json!([false, true, false, false])
+    );
+
+    // Directorio wakes with its true 1st Eligible options and factual record of 26July's Pass.
+    let (code, dir_woke) = app.answered(&mut dir_wait);
+    assert_eq!(
+        (code, &dir_woke["status"]),
+        (0, &json!("decision")),
+        "{dir_woke}"
+    );
+    assert_eq!(dir_woke["view"]["decision"]["faction"], "Directorio");
+    assert_eq!(dir_woke["view"]["decision"]["stands"], "open");
+    let dir_choices: Vec<(&str, bool)> = dir_woke["view"]["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["id"].as_str().unwrap(), c["supported"].as_bool().unwrap()))
+        .collect();
+    assert!(
+        dir_choices.contains(&("1:directorio:pass", true)),
+        "{dir_choices:?}"
+    );
+    assert!(
+        dir_choices.contains(&("1:event:unshaded", false)),
+        "{dir_choices:?}"
+    );
+    assert!(
+        dir_choices.contains(&("1:event:shaded", false)),
+        "{dir_choices:?}"
+    );
+    assert!(
+        dir_choices.contains(&("1:directorio:rally", false)),
+        "{dir_choices:?}"
+    );
+    assert!(
+        dir_woke["view"]["results"]
+            .to_string()
+            .contains("26July Passes"),
+        "{dir_woke}"
+    );
+    assert_eq!(
+        dir_woke["view"]["state"]["eligibility"]["card_actions"],
+        json!([{"faction": "M26", "kind": {"Pass": {"from": 0}}}])
+    );
+
+    // Wrong-seat, stale-revision, and unsupported submissions are refused without mutation.
+    let saved_at_1 = app.save_bytes();
+    app.decide(&government, "directorio:pass", "refused");
+    app.decide(&syndicate, "syndicate:pass", "refused");
+    let (stale_code, stale_ans) = app.ask(&["choose", &directorio, "0", "0:directorio:pass"]);
+    assert_eq!((stale_code, &stale_ans["status"]), (1, &json!("refused")));
+    app.decide(&directorio, "directorio:rally", "refused");
+    assert_eq!(app.table()["observation"], after_m26["observation"]);
+    assert_eq!(app.save_bytes(), saved_at_1);
+
+    // Reopen on the same build after 26July's Pass without repeating Pass income.
+    app.capture("after-m26-pass");
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], after_m26["observation"]);
+    assert_eq!(app.save_bytes(), saved_at_1);
+
+    // Re-seat Directorio, Government, and Syndicate; verify Directorio's join brief reflects 26July's Pass.
+    app.key(DIRECTORIO);
+    let (code, dir_joined) = app.ask(&["join", "directorio"]);
+    assert_eq!((code, &dir_joined["status"]), (0, &json!("joined")));
+    assert_eq!(dir_joined["brief"]["revision"], 1);
+    assert_eq!(
+        dir_joined["view"]["state"]["resources"],
+        json!([6, 1, 5, 15])
+    );
+    let directorio = dir_joined["player"].as_str().unwrap().to_owned();
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+
+    // 2. Directorio Passes through its real faction socket; Government wakes as 1st Eligible.
+    let mut gov_wait = app.player("gov-wait", &["wait", &government]);
+    app.until_waiting("Government");
+    app.decide(&directorio, "directorio:pass", "applied");
+    let dir_ed = app.settle_for_agents();
+    assert_eq!(dir_ed["observation"]["revision"], 2);
+    assert_eq!(dir_ed["observation"]["resources"], json!([6, 1, 6, 15]));
+    assert_eq!(dir_ed["observation"]["owner"], "Government");
+    let dir_report = &dir_ed["table"]["newspaper"]["open"]["report"];
+    assert_eq!(dir_report["headline"], "Directorio Passes", "{dir_report}");
+    assert_eq!(
+        dir_report["summary"], "Directorio receives 1 Resource, 5 → 6.",
+        "{dir_report}"
+    );
+    app.activate("edition", 2);
+
+    let (code, gov_woke) = app.answered(&mut gov_wait);
+    assert_eq!(
+        (code, &gov_woke["status"]),
+        (0, &json!("decision")),
+        "{gov_woke}"
+    );
+    assert_eq!(gov_woke["view"]["decision"]["faction"], "Government");
+    assert_eq!(gov_woke["view"]["state"]["resources"], json!([6, 1, 6, 15]));
+    assert!(
+        gov_woke["view"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == "2:government:pass" && c["supported"] == true),
+        "{gov_woke}"
+    );
+    assert!(
+        gov_woke["view"]["results"]
+            .to_string()
+            .contains("Directorio Passes"),
+        "{gov_woke}"
+    );
+
+    // 3. Government Passes through its real faction socket (+3 Resources: 6 -> 9); Syndicate wakes.
+    let mut syn_wait = app.player("syn-wait", &["wait", &syndicate]);
+    app.until_waiting("Syndicate");
+    app.decide(&government, "government:pass", "applied");
+    let gov_ed = app.settle_for_agents();
+    assert_eq!(gov_ed["observation"]["revision"], 3);
+    assert_eq!(gov_ed["observation"]["resources"], json!([9, 1, 6, 15]));
+    assert_eq!(gov_ed["observation"]["owner"], "Syndicate");
+    let gov_report = &gov_ed["table"]["newspaper"]["open"]["report"];
+    assert_eq!(gov_report["headline"], "Government Passes", "{gov_report}");
+    assert_eq!(
+        gov_report["summary"], "Government receives 3 Resources, 6 → 9.",
+        "{gov_report}"
+    );
+    app.activate("edition", 3);
+
+    let (code, syn_woke) = app.answered(&mut syn_wait);
+    assert_eq!(
+        (code, &syn_woke["status"]),
+        (0, &json!("decision")),
+        "{syn_woke}"
+    );
+    assert_eq!(syn_woke["view"]["decision"]["faction"], "Syndicate");
+    assert_eq!(syn_woke["view"]["state"]["resources"], json!([9, 1, 6, 15]));
+    assert!(
+        syn_woke["view"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == "3:syndicate:pass" && c["supported"] == true),
+        "{syn_woke}"
+    );
+
+    // 4. Syndicate Passes through its real faction socket; card 17 settles once without an Event.
+    app.decide(&syndicate, "syndicate:pass", "applied");
+    let syn_ed = app.settle_for_agents();
+    assert_eq!(syn_ed["observation"]["revision"], 4);
+    assert_eq!(syn_ed["observation"]["current_card"], 17);
+    assert_eq!(syn_ed["observation"]["resources"], json!([9, 1, 6, 16]));
+    assert_eq!(syn_ed["observation"]["choices"], json!([]));
+    assert_eq!(
+        syn_ed["observation"]["cards"]["current"]["status"],
+        "Unexecuted"
+    );
+    let syn_report = &syn_ed["table"]["newspaper"]["open"]["report"];
+    assert_eq!(syn_report["headline"], "Syndicate Passes", "{syn_report}");
+    assert_eq!(
+        syn_report["summary"], "Syndicate receives 1 Resource, 15 → 16.",
+        "{syn_report}"
+    );
+    assert!(
+        syn_report
+            .to_string()
+            .contains("All four factions are Eligible for card 18."),
+        "{syn_report}"
+    );
+    app.capture("all-four-pass-edition");
+    let settled = app.activate("edition", 4);
+    assert!(settled["table"]["newspaper"]["open"].is_null());
+    assert_eq!(
+        settled["observation"]["cards"]["preview"]["order"],
+        json!(["M26", "Directorio", "Government", "Syndicate"])
+    );
+    assert_eq!(
+        settled["observation"]["eligible"],
+        json!([true, true, true, true])
+    );
+    assert!(
+        settled["observation"]["eligibility"]["next_card"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["eligible"] == true && f["reason"] == "Passed")
+    );
+    assert_eq!(
+        settled["observation"]["eligibility"]["card_actions"],
+        json!([
+            {"faction": "M26", "kind": {"Pass": {"from": 0}}},
+            {"faction": "Directorio", "kind": {"Pass": {"from": 5}}},
+            {"faction": "Government", "kind": {"Pass": {"from": 6}}},
+            {"faction": "Syndicate", "kind": {"Pass": {"from": 15}}},
+        ])
+    );
+
+    // Settled faction view respects build boundary; repeated/advance/wrong-seat submissions are refused.
+    let (obs_code, syn_obs) = app.ask(&["observe", &syndicate]);
+    assert_eq!((obs_code, &syn_obs["status"]), (0, &json!("observed")));
+    assert_eq!(syn_obs["view"]["decision"]["stands"], "build-ends");
+    assert_eq!(syn_obs["view"]["decision"]["faction"], Value::Null);
+    assert_eq!(syn_obs["view"]["proclamations"]["can_publish"], false);
+
+    let saved_settled = app.save_bytes();
+    app.decide(&syndicate, "syndicate:pass", "refused");
+    app.decide(&syndicate, "advance-card", "refused");
+    app.decide(&directorio, "directorio:pass", "refused");
+    let (rep_code, rep_ans) = app.ask(&["choose", &syndicate, "3", "3:syndicate:pass"]);
+    assert_eq!((rep_code, &rep_ans["status"]), (1, &json!("refused")));
+    assert_eq!(app.table()["observation"], settled["observation"]);
+    assert_eq!(app.save_bytes(), saved_settled);
+
+    // Reopen at settlement on the same build without duplicating Pass income or settlement.
+    app.capture("all-four-pass-settled");
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], settled["observation"]);
+    assert_eq!(app.save_bytes(), saved_settled);
+    app.capture("all-four-pass-reopened");
+    app.quit();
+
+    // Part B: 2nd Eligible Pass succession after Terror with Kidnap (Directorio -> Government -> Syndicate).
+    app.save = app.root.join("second-eligible.json");
+    {
+        let mut session = cuba_libre_unfolded::save::Session::create_seeded(&app.save, 5).unwrap();
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+        ] {
+            let view = session.observe();
+            let id = format!("{}:{action}", view.revision);
+            session.submit(view.owner, view.revision, &id).unwrap();
+        }
+    }
+    app.launch_size("3840x2160");
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
+    let mut gov_wait = app.player("gov-wait-2", &["wait", &government]);
+    app.until_waiting("Government");
+
+    // Human Directorio Passes as 2nd Eligible via development seat.
+    app.activate("option:directorio:pass", 5);
+    app.choose("directorio:pass");
+    let (code, gov_woke) = app.answered(&mut gov_wait);
+    assert_eq!(
+        (code, &gov_woke["status"]),
+        (0, &json!("decision")),
+        "{gov_woke}"
+    );
+    assert_eq!(gov_woke["view"]["decision"]["faction"], "Government");
+    assert_eq!(gov_woke["view"]["state"]["next"]["role"], "2nd Eligible");
+    assert_eq!(
+        gov_woke["view"]["state"]["next"]["options"],
+        json!(["Pass", "Limited Operation", "Event"])
+    );
+    let gov_choices: Vec<(&str, bool)> = gov_woke["view"]["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["id"].as_str().unwrap(), c["supported"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(
+        gov_choices,
+        [
+            ("6:government:pass", true),
+            ("6:event:unshaded", false),
+            ("6:event:shaded", false),
+            ("6:government:limited-operation", false),
+        ]
+    );
+
+    // Government Passes through its real faction socket (+3 Resources: 3 -> 6); Syndicate wakes as 2nd Eligible.
+    let mut syn_wait = app.player("syn-wait-2", &["wait", &syndicate]);
+    app.until_waiting("Syndicate");
+    app.decide(&government, "government:pass", "applied");
+    let gov_ed = app.settle_for_agents();
+    assert_eq!(gov_ed["observation"]["resources"], json!([6, 2, 6, 15]));
+    assert_eq!(gov_ed["observation"]["owner"], "Syndicate");
+    let gov_report = &gov_ed["table"]["newspaper"]["open"]["report"];
+    assert_eq!(gov_report["headline"], "Government Passes", "{gov_report}");
+    assert_eq!(
+        gov_report["summary"], "Government receives 3 Resources, 3 → 6.",
+        "{gov_report}"
+    );
+    app.activate("edition", 7);
+
+    let (code, syn_woke) = app.answered(&mut syn_wait);
+    assert_eq!(
+        (code, &syn_woke["status"]),
+        (0, &json!("decision")),
+        "{syn_woke}"
+    );
+    assert_eq!(syn_woke["view"]["decision"]["faction"], "Syndicate");
+    assert_eq!(syn_woke["view"]["state"]["next"]["role"], "2nd Eligible");
+    assert_eq!(
+        syn_woke["view"]["state"]["next"]["options"],
+        json!(["Pass", "Limited Operation", "Event"])
+    );
+    let syn_choices: Vec<(&str, bool)> = syn_woke["view"]["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["id"].as_str().unwrap(), c["supported"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(
+        syn_choices,
+        [
+            ("7:syndicate:pass", true),
+            ("7:event:unshaded", false),
+            ("7:event:shaded", false),
+            ("7:syndicate:limited-operation", false),
+        ]
+    );
+    app.capture("second-eligible-syndicate-handoff");
+    app.quit();
+}

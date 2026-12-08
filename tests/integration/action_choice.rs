@@ -187,11 +187,28 @@ fn pass_gains_one_resource_keeps_26july_eligible_and_makes_directorio_first_elig
     assert!(view.finished);
     assert_eq!(view.owner, Faction::Directorio);
     assert_eq!(view.executing, None);
-    assert!(view.choices.is_empty());
+    assert_eq!(
+        view.choices
+            .iter()
+            .map(|c| (c.id.as_str(), c.supported))
+            .collect::<Vec<_>>(),
+        [
+            ("1:directorio:pass", true),
+            ("1:event:unshaded", false),
+            ("1:event:shaded", false),
+            ("1:directorio:rally", false),
+            ("1:directorio:march", false),
+            ("1:directorio:attack", false),
+            ("1:directorio:terror", false),
+            ("1:directorio:subvert", false),
+            ("1:directorio:ambush", false),
+            ("1:directorio:assassinate", false),
+        ]
+    );
     assert_eq!(
         view.next.as_ref().unwrap().options,
         [
-            "Pass (+1 if executed later)",
+            "Pass",
             "Operation (with or without a Special Activity)",
             "Event"
         ]
@@ -266,7 +283,7 @@ fn eligibility_shows_order_and_roles_at_the_choice_during_terror_and_after_each_
     assert_eq!(view.passed, [false; 4]);
     assert_eq!(
         view.next.as_ref().unwrap().options,
-        ["Pass (+1 if executed later)", "Limited Operation"]
+        ["Pass", "Limited Operation"]
     );
     // Seed 5 is a diagnostic input whose actual shared roll is 3 (tests/integration/terror.rs).
     let mut special = Game::opening_with_seed(5);
@@ -284,7 +301,7 @@ fn eligibility_shows_order_and_roles_at_the_choice_during_terror_and_after_each_
     assert_eq!(view.eligibility.eligible, [true; 4]);
     assert_eq!(
         view.next.as_ref().unwrap().options,
-        ["Pass (+1 if executed later)", "Limited Operation", "Event"]
+        ["Pass", "Limited Operation", "Event"]
     );
 }
 
@@ -308,7 +325,13 @@ fn transfers_are_offered_only_while_26july_executes_terror() {
     let mut finished = game.clone();
     choose(&mut finished, "end-terror");
     assert_eq!(finished.observe().executing, None);
-    assert!(finished.observe().choices.is_empty());
+    assert!(
+        !finished
+            .observe()
+            .choices
+            .iter()
+            .any(|c| c.id.ends_with(":transfer"))
+    );
     refused(&mut finished, Faction::M26, &["transfer"]);
     let mut passed = Game::opening();
     choose(&mut passed, "pass");

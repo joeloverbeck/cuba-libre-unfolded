@@ -207,6 +207,9 @@ impl Game {
             {
                 vec![next_card_item(Faction::Syndicate, true, next)]
             }
+            "directorio:pass" if preview.next_card.is_none() => {
+                vec![next_card_item(Faction::Directorio, true, next)]
+            }
             "syndicate:pass"
             | "directorio:pass"
             | paid_rally::FINISH
@@ -343,7 +346,7 @@ impl Game {
         let mut told_to_seats: Option<String> = None;
         match choice.action() {
             "syndicate:pass" => {
-                if self.current_card == 22 {
+                if matches!(self.current_card, 17 | 22) {
                     notes.extend(self.pass_cap_note(Faction::Syndicate));
                 }
                 notes.push(match self.syndicate_pass_successor() {
@@ -359,14 +362,31 @@ impl Game {
             }
             "directorio:pass" => {
                 notes.extend(self.pass_cap_note(Faction::Directorio));
+                if let Some(next) = &preview.next {
+                    notes.push(format!(
+                        "Pass gains 1 Resource, up to {RESOURCE_CAP}. {} becomes {} (R 1.8, 2.3.3).",
+                        next.faction.name(),
+                        next.role
+                    ));
+                } else {
+                    notes.push(format!(
+                        "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
+                        self.current_card
+                    ));
+                }
+            }
+            "government:pass" => {
+                if self.current_card == 17 {
+                    notes.extend(self.pass_cap_note(Faction::Government));
+                }
+                let role = preview
+                    .next
+                    .as_ref()
+                    .map_or("1st Eligible", |n| n.role.as_str());
                 notes.push(format!(
-                    "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
-                    self.current_card
+                    "Pass gains {GOVERNMENT_PASS_INCOME} Resources, up to {RESOURCE_CAP}. Syndicate becomes {role} (R 1.8, 2.3.3)."
                 ));
             }
-            "government:pass" => notes.push(format!(
-                "Pass gains {GOVERNMENT_PASS_INCOME} Resources, up to {RESOURCE_CAP}. Syndicate becomes 1st Eligible (R 1.8, 2.3.3)."
-            )),
             "end-assault" => {
                 let balance = self.resources[Faction::Government.index()];
                 if self.assault_paid().is_empty() {

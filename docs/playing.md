@@ -6,9 +6,9 @@ What you can do in the current build and how to operate it. [README](../README.m
 
 The native task begins with 26July's decision as 1st Eligible on card 17, *Alberto Bayo*. In faction order, the card shows 26July, Directorio, Government and Syndicate. [First task (#8)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/8) · [Directorio continuation (#117)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/117)
 
-- **Playable:** Pass, and Terror with optional Kidnap in Santiago, Resource transfers and voluntary removal of 26July's own pieces.
+- **Playable:** Pass in card order (26July, Directorio, Government and Syndicate, as 1st or 2nd Eligible), and 26July's Terror with optional Kidnap in Santiago, Resource transfers and voluntary removal of 26July's own pieces.
 - **At 26July's opening decision**, both Event texts, Rally, March, Attack, and the accompanying Infiltrate and Ambush are listed for inspection. Choosing one is refused without changing the match.
-- **Directorio's handoff:** after Terror with Kidnap, inspect Directorio's legal options as 2nd Eligible. Directorio can execute either text of Alberto Bayo. Its Pass and Limited Operation are outside the task.
+- **Passes and handoffs:** each Passing faction gains its own Pass income (+3 Resources for Government, +1 for others, capped at 49; R 1.8, 2.3.3), stays Eligible and hands the same role (1st or 2nd Eligible) to the next Eligible faction in card order. After Terror with Kidnap, Directorio can execute either text of Alberto Bayo or Pass to Government and then Syndicate (where Event and Limited Operation remain inspection-only); after Terror without Kidnap (Operation Only), replacement 2nd Eligible factions can Pass or inspect Limited Operation with no Event offered. After all Eligible factions Pass, Alberto Bayo settles once without an Event, showing all four Eligibility reasons for Pact of Caracas; the build stops at newly reachable Pact openings where 26July or Directorio is 1st Eligible.
 
 ## Reading the table
 
@@ -28,7 +28,7 @@ The native task begins with 26July's decision as 1st Eligible on card 17, *Alber
 
 Hover an option, or focus it with Tab, to open its briefing beside the panel: what it does, why a faction takes it, its cost, what Directorio may do next and the rule reference ([CHOICE.md](../art/atlas/CHOICE.md)). Click an option (or press Enter on it) to pin its briefing. The button at the panel's foot commits only the pinned option.
 
-- **Pass** gives 26July +1 Resource and keeps it Eligible; Directorio becomes 1st Eligible (R 2.3.3). The task then ends.
+- **Pass** gives 26July +1 Resource and keeps it Eligible; Directorio becomes 1st Eligible (R 2.3.3), and Directorio, Government and Syndicate may each Pass in turn.
 - **Terror** makes 26July the executing faction until End Terror. You can go back to the action choice until the first real effect ([local policy](local-rule-policies.md#going-back-from-terror)).
 
 ## Reading results

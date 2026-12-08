@@ -385,6 +385,13 @@ fn native_the_seat_controls_match_the_selected_layout() {
         })
         .collect();
     for (name, rect) in rects("panel") {
+        // #501 made Directorio's Pass playable on card 17, so the Pass row shows its +1
+        // Resource value instead of the historical inspection-only pill from #206.
+        if name == "pill:directorio:pass" {
+            assert!(!kept.contains_key(&name), "Pass is now playable");
+            assert!(kept.contains_key("option:directorio:pass-value"));
+            continue;
+        }
         let [x, y, w, h] = rect_of(&rect);
         let native = kept[&name];
         let edges = [x, y, x + w, y + h];
@@ -931,41 +938,43 @@ fn native_a_seat_changes_hands_by_keyboard_and_at_any_time() {
     app.quit();
     assert_by_hand(&app.save);
 
-    // After 26July's Pass nothing of Directorio's is in the build and no option is listed:
-    // the strip stands below what was recorded.
+    // After 26July's Pass, Directorio holds 1st Eligible with a supported Pass (#501):
+    // handing Directorio over puts its strip below the compact choice panel; after all
+    // four Pass, card 17 settles at the build boundary with the ended panel and no strip.
     app.save = app.root.join("passed.json");
     app.launch_size("3840x2160");
     app.choose("pass");
     let view = app.press("seat:directorio:hand-over");
     assert_eq!(
         says(&view, "seat-strip-title").unwrap(),
-        "Directorio: Build ends here"
+        "Directorio: Awaiting an agent"
     );
-    assert_eq!(says(&view, "seat-strip-hint"), None);
     let strip = parts(&view)["seat-strip"].1;
-    assert!(
-        view["table"]["choice_parts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|part| part["part"] == "ended-note:next")
-    );
     for part in view["table"]["choice_parts"].as_array().unwrap() {
         let name = part["part"].as_str().unwrap();
-        // The ended panel's DONE list and its rule notes (#365).
-        if [
-            "ended-",
-            "results-",
-            "box-record",
-            "resources-record:",
-            "eligibility-record:",
-        ]
-        .iter()
-        .any(|prefix| name.starts_with(prefix))
-        {
+        if name.starts_with("option:") {
             assert!(rect_of(&part["bounds"])[3] < strip[1], "{name}");
         }
     }
+    app.press("seat:directorio:take-back");
+    app.activate("option:directorio:pass", 1);
+    app.choose("directorio:pass");
+    app.activate("option:government:pass", 2);
+    app.choose("government:pass");
+    app.activate("option:syndicate:pass", 3);
+    app.choose("syndicate:pass");
+    let settled = app.table();
+    assert!(
+        settled["table"]["choice_parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|part| part["part"] == "ended-note:boundary")
+    );
+    assert!(
+        !parts(&settled).contains_key("seat-strip"),
+        "settled card 17 has no deciding seat strip"
+    );
     app.capture("build-ends-after-pass");
     app.quit();
 

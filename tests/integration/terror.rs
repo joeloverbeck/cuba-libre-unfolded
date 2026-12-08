@@ -116,7 +116,7 @@ fn oriente_terror_after_a_resource_transfer_updates_pieces_resources_standing_an
     choose(&mut game, "end-terror");
     assert_eq!(
         game.observe().next.unwrap().options,
-        ["Pass (+1 if executed later)", "Limited Operation"]
+        ["Pass", "Limited Operation"]
     );
     assert_eq!(game.observe().eligible, [true; 4]);
 }
@@ -172,7 +172,7 @@ fn all_six_rolls_fund_the_owed_terror_and_change_affordable_continuations() {
         choose(&mut game, "end-terror");
         assert_eq!(
             game.observe().next.unwrap().options,
-            ["Pass (+1 if executed later)", "Limited Operation", "Event"]
+            ["Pass", "Limited Operation", "Event"]
         );
     }
 }

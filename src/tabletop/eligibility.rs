@@ -189,6 +189,23 @@ pub(super) struct Track {
 
 fn recorded_slots(view: &Observation) -> Vec<(Faction, Slot)> {
     let eligibility = &view.eligibility;
+    if view.current_card == 17 && !eligibility.card_actions.is_empty() {
+        return eligibility
+            .card_actions
+            .iter()
+            .filter_map(|action| {
+                let slot = match action.kind {
+                    crate::Card17ActionKind::Pass { .. } => Slot::Pass,
+                    crate::Card17ActionKind::OperationOnly => Slot::OperationOnly,
+                    crate::Card17ActionKind::OperationWithSpecialActivity => {
+                        Slot::OperationWithSpecialActivity
+                    }
+                    crate::Card17ActionKind::Event(_) => return None,
+                };
+                Some((action.faction, slot))
+            })
+            .collect();
+    }
     if view.current_card == 22 {
         let mut slots = Vec::new();
         if let Some(slot) = eligibility.m26_box.and_then(Slot::of) {
@@ -364,6 +381,50 @@ pub(super) fn content(view: &Observation, slot: Slot) -> Shown {
         )
     });
     let body = match (slot, occupied) {
+        (Slot::Pass, true) if view.current_card == 17 => {
+            if view.recorded_resources.len() == 1
+                && view.recorded_resources[0].faction == Faction::M26
+            {
+                let gained = format!(
+                    "+{}",
+                    resources(
+                        view.recorded_resources[0]
+                            .to
+                            .saturating_sub(view.recorded_resources[0].from)
+                    )
+                );
+                let eligibility = match e.m26_next_card {
+                    Some(true) => ", and it stays Eligible",
+                    Some(false) => ", and it becomes Ineligible after this card",
+                    None => "",
+                };
+                let second = e.second.map_or_else(String::new, |f| {
+                    format!(" {} is now 2nd Eligible.", f.name())
+                });
+                format!("26July Passed: {gained}{eligibility}.{next}{second}")
+            } else {
+                let passers: Vec<String> = view
+                    .recorded_resources
+                    .iter()
+                    .map(|r| {
+                        format!(
+                            "{} +{} ({} → {})",
+                            r.faction.name(),
+                            resources(r.to.saturating_sub(r.from)),
+                            r.from,
+                            r.to
+                        )
+                    })
+                    .collect();
+                let second = e.second.map_or_else(String::new, |f| {
+                    format!(" {} is now 2nd Eligible.", f.name())
+                });
+                format!(
+                    "Passed: {}; each stays Eligible for the next card.{next}{second}",
+                    passers.join(", ")
+                )
+            }
+        }
         (Slot::Pass, true)
             if let Some(
                 faction @ (Faction::Government | Faction::Syndicate | Faction::Directorio),
@@ -817,6 +878,7 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         let slot_occupant = track
             .boxes
             .iter()
+            .rev()
             .find_map(|&(faction, recorded_slot)| (recorded_slot == slot).then_some(faction));
         let occupied = slot_occupant.is_some();
         if let Some(faction) = slot_occupant {
@@ -1401,9 +1463,11 @@ mod tests {
         let shown = content(&view, Slot::OperationOnly);
         assert!(shown.occupied);
         assert_eq!((shown.title, shown.rule), ("Operation Only", "R 2.3.4"));
-        assert!(shown.body.contains(
-            "Directorio, 2nd Eligible, may: Pass (+1 if executed later) · Limited Operation."
-        ));
+        assert!(
+            shown
+                .body
+                .contains("Directorio, 2nd Eligible, may: Pass · Limited Operation.")
+        );
         assert!(shown.body.contains("local policy"));
         assert!(
             !view
@@ -1435,9 +1499,11 @@ mod tests {
                 .iter()
                 .any(|o| o == "Event")
         );
-        assert!(shown.body.ends_with(
-            "Directorio, 2nd Eligible, may: Pass (+1 if executed later) · Limited Operation · Event."
-        ));
+        assert!(
+            shown
+                .body
+                .ends_with("Directorio, 2nd Eligible, may: Pass · Limited Operation · Event.")
+        );
 
         // An occupied box words the authority's record: changed there to facts the
         // old fixed sentences ("+1 Resource", "stays Eligible", a fixed option list)
