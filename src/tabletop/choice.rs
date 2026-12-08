@@ -381,7 +381,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
         Some(c) if ui.can_confirm(c) => Commit {
             label: match c.action() {
                 // The gain the authority previews, possibly zero at the cap.
-                "pass" | "government:pass" | "syndicate:pass" => c
+                "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => c
                     .preview
                     .iter()
                     .flat_map(|p| &p.resources)
@@ -436,7 +436,11 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 }
             } else if c.action() == "profit" {
                 "Profit is unavailable now".into()
-            } else if view.current_card >= 18 {
+            } else if view.current_card >= 18
+                || (view.current_card == 17
+                    && !view.eligibility.directorio_handoff()
+                    && view.owner != Faction::M26)
+            {
                 "Inspection only".into()
             } else if view.eligibility.directorio_handoff() {
                 format!("{} is outside this task", c.label)
@@ -754,8 +758,15 @@ fn twelve_record(view: &Observation) -> Option<String> {
     ))
 }
 
-/// Event execution and the card 18 decisions use rows without section headings.
+/// Event execution, card 18+, and card 17 decisions after 26July's opening (other
+/// than Directorio's Kidnap handoff) use rows without section headings.
 /// During Assault the rows follow the map line and the record of paid spaces (#169).
+fn card_17_compact_rows(view: &Observation) -> bool {
+    view.current_card == 17
+        && !view.eligibility.directorio_handoff()
+        && (view.owner != Faction::M26 || view.event.as_ref().is_some_and(EventProgress::pending))
+}
+
 fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
     let tops = if view.current_card == 18
         || view.manifesto.is_some()
@@ -764,6 +775,7 @@ fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
         || view.fangio.is_some()
         || (view.current_card == 22 && view.paid_rally.is_some())
         || view.event.as_ref().is_some_and(EventProgress::pending)
+        || card_17_compact_rows(view)
     {
         let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
         let first = record_rows_top(view).unwrap_or(fig::ROWS[0]);
@@ -1748,6 +1760,26 @@ fn subtitle_note(view: &Observation) -> Option<String> {
             change.to,
         ));
     }
+    if view.current_card == 17
+        && view.event.is_none()
+        && let Some(last) = view.eligibility.card_actions.last()
+    {
+        return match last.kind {
+            crate::Card17ActionKind::Pass { from } => {
+                let to = view.resources[last.faction.index()];
+                Some(format!(
+                    "{} Passed · +{} ({from} → {to}) (R 2.3.3)",
+                    last.faction.name(),
+                    to.saturating_sub(from),
+                ))
+            }
+            crate::Card17ActionKind::OperationOnly => {
+                Some("26July recorded Operation Only (R 2.3.4)".into())
+            }
+            crate::Card17ActionKind::OperationWithSpecialActivity
+            | crate::Card17ActionKind::Event(_) => None,
+        };
+    }
     if view.current_card != 18 || view.next.is_none() || view.manifesto.is_some() {
         return None;
     }
@@ -2003,6 +2035,17 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
             }
         }
         _ if directorio => "2nd Eligible on card 17 · Kidnap opened the Event (R 2.3.4)".into(),
+        _ if view.current_card == 17 && view.owner != Faction::M26 => {
+            let role = view
+                .next
+                .as_ref()
+                .map_or("1st Eligible", |n| n.role.as_str());
+            format!(
+                "{role} on card 17 · {} has {}",
+                view.owner.name(),
+                resources(view.resources[view.owner.index()])
+            )
+        }
         _ => format!(
             "1st Eligible on card {} · 26July has {}",
             view.current_card,
@@ -2119,6 +2162,13 @@ pub(super) fn panel(
         Some(EventProgress::ChooseRallyBeneficiary) => "Choose who Rallies".into(),
         Some(EventProgress::Rally(rally)) => format!("{} · Free Rally", rally.beneficiary.name()),
         _ if directorio => "Directorio's options".into(),
+        _ if view.current_card == 17 && view.owner != Faction::M26 => {
+            let role = view
+                .next
+                .as_ref()
+                .map_or("1st Eligible", |n| n.role.as_str());
+            format!("{} · {role}", view.owner.name())
+        }
         _ if agent => "26July's options".into(),
         _ => "Choose 26July's action".into(),
     };
@@ -2192,6 +2242,7 @@ pub(super) fn panel(
     for (name, top, words) in fig::SECTIONS.into_iter().filter(|_| {
         !event_pending
             && !card_18
+            && !card_17_compact_rows(view)
             && !(view.current_card == 22 && view.paid_rally.is_some())
             && view.manifesto.is_none()
             && view.the_twelve.is_none()
@@ -2339,8 +2390,23 @@ pub(super) fn panel(
             };
             (label, (!choice.supported).then_some("INSPECT"))
         } else if directorio || event_pending {
+            let label = if act == "directorio:pass" {
+                "Pass"
+            } else {
+                choice.label.as_str()
+            };
             let status = (!choice.supported).then_some("NOT IN THIS TASK");
-            (choice.label.as_str(), status)
+            (label, status)
+        } else if view.current_card == 17 && view.owner != Faction::M26 {
+            let label = if matches!(
+                act,
+                "directorio:pass" | "government:pass" | "syndicate:pass"
+            ) {
+                "Pass"
+            } else {
+                choice.label.as_str()
+            };
+            (label, (!choice.supported).then_some("INSPECT"))
         } else {
             listing(act)
         };
@@ -2472,9 +2538,14 @@ pub(super) fn panel(
                 None,
             );
             part(commands, words, &format!("pill:{act}-label"));
-        } else if matches!(act, "pass" | "government:pass" | "terror") {
+        } else if matches!(act, "pass" | "government:pass" | "terror")
+            || (view.current_card == 17 && matches!(act, "directorio:pass" | "syndicate:pass"))
+        {
             // Pass shows its gain from the game's own label; Terror its unit cost.
-            let value = if matches!(act, "pass" | "government:pass") {
+            let value = if matches!(
+                act,
+                "pass" | "government:pass" | "directorio:pass" | "syndicate:pass"
+            ) {
                 choice
                     .label
                     .split_once(" · ")
@@ -2746,6 +2817,9 @@ fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String, Action)> 
     }
     match view.action {
         _ if matches!(view.current_card, 18 | 22)
+            || (view.current_card == 17
+                && !view.card_complete()
+                && !(view.action == ActionChoice::Terror && !view.finished))
             || view.action == ActionChoice::Open
             || view.eligibility.directorio_handoff()
             || view.event.as_ref().is_some_and(EventProgress::pending) =>
@@ -3066,15 +3140,15 @@ fn kept(
 ) -> Option<(&'static str, Option<(String, bool)>)> {
     let (prefix, ribbon) = match game.action {
         _ if game.current_card() >= 18 => ("option:", false),
+        _ if game.card_17_settled() => return None,
         ActionChoice::Open => ("option:", false),
-        ActionChoice::Terror if game.eligibility().directorio_handoff() => ("option:", false),
+        ActionChoice::Pass => ("option:", false),
+        ActionChoice::Terror if game.m26_action_ended => ("option:", false),
         _ if game.event.as_ref().is_some_and(EventProgress::pending) => ("option:", false),
-        _ if game.m26_action_ended => return None,
         ActionChoice::Terror if ui.choice.ribbon => {
             return Some(("step:", Some((ui.choice.tab().to_owned(), true))));
         }
         ActionChoice::Terror => ("step:", true),
-        ActionChoice::Pass => return None,
     };
     if (ribbon
         || game.current_card() >= 18

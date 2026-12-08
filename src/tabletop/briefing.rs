@@ -162,19 +162,13 @@ fn pass(view: &Observation, m26: u8) -> Briefing {
     }
     if let Some(next) = next {
         notes.push(format!(
-            "{} becomes {}: {}. The task ends there.",
+            "{} becomes {}: {}.",
             next.faction.name(),
             next.role,
             either(&next.options)
         ));
     }
     notes.push("Rules: R 2.3.3, R 2.3.4.".into());
-    if let Some(next) = next {
-        notes.push(format!(
-            "The task shows {}'s options without executing them.",
-            next.faction.name()
-        ));
-    }
     let rules = notes.join(" ");
     Briefing {
         option: "pass".into(),
@@ -381,6 +375,16 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
             // What resolving the Event flips, in the authority's items (#360).
             entries.extend(on_commit(OnCommit::of(choice)));
         }
+    }
+    if option == "directorio:pass" {
+        let (entries, rules) = option_entries(choice, "OPTION");
+        return Some(Briefing {
+            option: option.into(),
+            title: title.into(),
+            rule: "R 1.8, 2.3.3",
+            entries,
+            rules,
+        });
     }
     if choice.supported {
         entries.push(entry("COST", &choice.explanation));
@@ -862,6 +866,33 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
+    if view.current_card == 17 && view.owner != Faction::M26 {
+        let choice = listed(view, option)?;
+        let (entries, rules) = option_entries(choice, "OPTION");
+        let title = if matches!(
+            option,
+            "directorio:pass" | "government:pass" | "syndicate:pass"
+        ) {
+            "Pass".into()
+        } else {
+            choice.label.clone()
+        };
+        let rule = match option {
+            "directorio:pass" | "government:pass" | "syndicate:pass" => "Card 17 · R 1.8, 2.3.3",
+            "event:unshaded" | "event:shaded" => "Card 17 · R 2.3.4, 5.2",
+            "directorio:limited-operation"
+            | "government:limited-operation"
+            | "syndicate:limited-operation" => "Card 17 · R 2.3.4–5",
+            _ => "Card 17 · R 2.3.4",
+        };
+        return Some(Briefing {
+            option: option.into(),
+            title,
+            rule,
+            entries,
+            rules,
+        });
+    }
     let m26 = view.resources[Faction::M26.index()];
     let per_space = format!("1 Resource per space · 26July has {m26}.");
     let free = format!("No Resource beyond its Operation · 26July has {m26}.");
@@ -1060,7 +1091,7 @@ mod tests {
         );
         assert_eq!(
             pass.rules,
-            "Standings and Control unchanged. Directorio becomes 1st Eligible: Pass (+1 if executed later), Operation (with or without a Special Activity) or Event. The task ends there. Rules: R 2.3.3, R 2.3.4. The task shows Directorio's options without executing them."
+            "Standings and Control unchanged. Directorio becomes 1st Eligible: Pass, Operation (with or without a Special Activity) or Event. Rules: R 2.3.3, R 2.3.4."
         );
         // The next faction is the preview's, not a fixed sentence: changed there, the
         // notes follow; without a preview they name no next faction and list nothing.
@@ -1074,7 +1105,7 @@ mod tests {
         preview.next.as_mut().unwrap().faction = Faction::Syndicate;
         let rules = content(&changed, "pass").unwrap().rules;
         assert!(rules.contains("Syndicate becomes 1st Eligible"), "{rules}");
-        assert!(rules.contains("Syndicate's options"), "{rules}");
+        assert!(!rules.contains("Directorio"), "{rules}");
         let pass = changed
             .choices
             .iter_mut()

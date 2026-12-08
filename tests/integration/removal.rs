@@ -86,7 +86,7 @@ fn removal_mode_removes_nothing_until_a_removal_and_defeats_kidnap_but_not_terro
     choose(&mut game, "end-terror");
     assert_eq!(
         game.observe().next.unwrap().options,
-        ["Pass (+1 if executed later)", "Limited Operation"]
+        ["Pass", "Limited Operation"]
     );
 }
 
@@ -420,6 +420,6 @@ fn all_own_pieces_can_return_to_supply_and_zero_space_finish_remains_legal() {
     choose(&mut game, "end-terror");
     assert_eq!(
         game.observe().next.unwrap().options,
-        ["Pass (+1 if executed later)", "Limited Operation"]
+        ["Pass", "Limited Operation"]
     );
 }

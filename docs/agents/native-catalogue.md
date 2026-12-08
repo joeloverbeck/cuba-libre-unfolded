@@ -2,6 +2,22 @@
 
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
+- `native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k` (#501)
+  exercises card 17 (*Alberto Bayo*) Pass succession through the development
+  seat and real `cuba-player` faction sockets at 3840×2160. In the opening
+  all-four-Pass sequence (26July human, then Directorio, Government and
+  Syndicate via faction sockets), it verifies each faction wakes with its true
+  1st Eligible options, checks table, seat brief and factual Edition
+  attribution (Resources `6, 0, 5, 15` → `9, 1, 6, 16`), reopens the same-build
+  save after 26July's Pass and after settlement without duplicating income or
+  settlement, verifies all-Eligible *Pact of Caracas* settlement without an
+  Event and build-boundary stop (`stands: build-ends`, no `advance-card`), and
+  refuses wrong-seat, stale, unsupported and repeated submissions without
+  mutating state or save bytes. On the Terror-with-Kidnap route, it drives
+  Directorio's human Pass and Government's socket Pass to wake Syndicate as 2nd
+  Eligible with Pass, Limited Operation and Event legal. Direct-run evidence
+  goes to `local/verification/issue-501/`.
+
 - `native_raul_limited_construct_pays_reopens_and_settles_at_4k` (#479, #481, #482)
   exercises Syndicate's 2nd Eligible Limited Construct on Raúl at 3840×2160. On
   the Cash-free unshaded Fangio / Directorio Pass route with a closed Casino in

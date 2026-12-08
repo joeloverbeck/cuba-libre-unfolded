@@ -1807,8 +1807,13 @@ fn notice(
             });
             format!("26July passed: {gained}{eligibility}.{next} Saved.")
         }
-        "syndicate:pass" => {
-            let seat = Faction::Syndicate.index();
+        "directorio:pass" | "government:pass" | "syndicate:pass" => {
+            let faction = match action {
+                "directorio:pass" => Faction::Directorio,
+                "government:pass" => Faction::Government,
+                _ => Faction::Syndicate,
+            };
+            let seat = faction.index();
             let balance = format!(
                 "{} → {} Resources",
                 previous.resources[seat], after.resources[seat]
@@ -1820,7 +1825,10 @@ fn notice(
             } else {
                 String::new()
             };
-            format!("Syndicate passed: {balance} and stays Eligible.{outcome} Saved.")
+            format!(
+                "{} passed: {balance} and stays Eligible.{outcome} Saved.",
+                faction.name()
+            )
         }
         "terror" => match after.executing {
             Some(executing) => {

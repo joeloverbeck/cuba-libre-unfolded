@@ -315,7 +315,10 @@ mod over_the_socket {
         assert_eq!((code, &told["status"]), (0, &json!("decision")));
 
         // Both forms of submission.
-        let (code, answer) = ask(socket, &["choose", player, "5", "5:directorio:pass"]);
+        let (code, answer) = ask(
+            socket,
+            &["choose", player, "5", "5:directorio:limited-operation"],
+        );
         assert_eq!((code, &answer["status"]), (1, &json!("refused")));
         let (code, answer) = ask(socket, &["choose", player, "5", "5:event:shaded"]);
         assert_eq!((code, &answer["status"]), (0, &json!("applied")));

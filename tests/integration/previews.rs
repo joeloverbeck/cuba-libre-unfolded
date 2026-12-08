@@ -385,7 +385,7 @@ fn the_next_faction_and_its_role_come_with_its_options() {
     assert_eq!(
         next.options,
         [
-            "Pass (+1 if executed later)",
+            "Pass",
             "Operation (with or without a Special Activity)",
             "Event"
         ]
@@ -461,10 +461,7 @@ fn end_terror_records_operation_only_and_directorio_may_pass_or_take_a_limited_o
         (next.faction, next.role.as_str()),
         (Faction::Directorio, "2nd Eligible")
     );
-    assert_eq!(
-        next.options,
-        ["Pass (+1 if executed later)", "Limited Operation"]
-    );
+    assert_eq!(next.options, ["Pass", "Limited Operation"]);
     assert!(!p.notes.join(" ").contains(SHADED));
     assert!(p.resources.is_empty() && p.standings.is_empty());
     choose(&mut game, "end-terror");
@@ -482,10 +479,7 @@ fn end_terror_after_kidnap_records_the_special_activity_and_names_card_17_shaded
     let p = preview(&game, "end-terror");
     assert_eq!(p.records, Some(SequenceBox::OperationWithSpecialActivity));
     let next = p.next.as_ref().unwrap();
-    assert_eq!(
-        next.options,
-        ["Pass (+1 if executed later)", "Limited Operation", "Event"]
-    );
+    assert_eq!(next.options, ["Pass", "Limited Operation", "Event"]);
     let notes = p.notes.join(" ");
     assert!(notes.contains(SHADED), "{notes}");
     assert!(notes.contains("R 2.3.4, 5.2"), "{notes}");
@@ -544,7 +538,7 @@ fn pass_previews_one_resource_and_directorio_first_eligible() {
     assert_eq!(
         next.options,
         [
-            "Pass (+1 if executed later)",
+            "Pass",
             "Operation (with or without a Special Activity)",
             "Event"
         ]
@@ -719,10 +713,7 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
         (next_without.faction, next_without.role.as_str()),
         (Faction::Directorio, "2nd Eligible")
     );
-    assert_eq!(
-        next_without.options,
-        ["Pass (+1 if executed later)", "Limited Operation"]
-    );
+    assert_eq!(next_without.options, ["Pass", "Limited Operation"]);
     choose(&mut without, "end-terror");
     let committed_without = without.observe();
     assert_eq!(committed_without.owner, Faction::Directorio);
@@ -731,7 +722,17 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
         Some(SequenceBox::OperationOnly)
     );
     assert_eq!(committed_without.next.as_ref(), Some(next_without));
-    assert!(committed_without.choices.is_empty());
+    assert_eq!(
+        committed_without
+            .choices
+            .iter()
+            .map(|c| (c.id.split_once(':').unwrap().1, c.supported))
+            .collect::<Vec<_>>(),
+        [
+            ("directorio:pass", true),
+            ("directorio:limited-operation", false),
+        ]
+    );
 
     // With Kidnap: Operation + Special Activity opens card 17's Event to Directorio.
     let mut with_kidnap = crate::terror_chosen(Game::opening_with_seed(5));
@@ -748,10 +749,7 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
         (next_with.faction, next_with.role.as_str()),
         (Faction::Directorio, "2nd Eligible")
     );
-    assert_eq!(
-        next_with.options,
-        ["Pass (+1 if executed later)", "Limited Operation", "Event"]
-    );
+    assert_eq!(next_with.options, ["Pass", "Limited Operation", "Event"]);
     choose(&mut with_kidnap, "end-terror");
     let committed_with = with_kidnap.observe();
     assert_eq!(committed_with.owner, Faction::Directorio);

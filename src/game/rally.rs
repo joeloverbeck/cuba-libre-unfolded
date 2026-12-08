@@ -361,6 +361,10 @@ impl Game {
 
     pub(super) fn continue_rally(&mut self, rally: Rally) {
         self.event = if self.rally_options(&rally).is_empty() {
+            self.card_17_actions.push(super::Card17Action {
+                faction: Faction::Directorio,
+                kind: super::Card17ActionKind::Event(super::EventText::Unshaded),
+            });
             Some(EventProgress::Complete(EventOutcome::Unshaded(rally)))
         } else {
             Some(EventProgress::Rally(rally))

@@ -827,6 +827,8 @@ fn header(
 pub(super) fn decision_panel(view: &Observation) -> bool {
     !view.card_complete()
         && (matches!(view.current_card, 18 | 22)
+            || (view.current_card == 17
+                && !(view.action == ActionChoice::Terror && !view.finished))
             || view.eligibility.directorio_handoff()
             || view
                 .event
@@ -1470,6 +1472,64 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         return Some(Ended::new(
             "Syndicate · passed",
             subtitle,
+            Faction::Syndicate,
+            done,
+            notes,
+        ));
+    }
+    if view.card_17_complete()
+        && view.event.is_none()
+        && let Some(results) = e.next_card
+    {
+        let done = view
+            .recorded_resources
+            .iter()
+            .map(|r| {
+                (
+                    format!("resources-record:{}", r.faction.slug()),
+                    r.item().text,
+                )
+            })
+            .chain(view.recorded_standings.iter().map(|s| {
+                (
+                    format!("standing-record:{}", s.faction.slug()),
+                    s.item().text,
+                )
+            }))
+            .chain(
+                e.syndicate_box
+                    .map(|record| ("box-record".to_owned(), record.recorded().text)),
+            )
+            .chain(super::eligibility::done(card, results));
+        let first_next = view
+            .cards
+            .preview
+            .order
+            .into_iter()
+            .find(|f| e.eligible[f.index()])
+            .unwrap_or(Faction::M26);
+        let mut notes = vec![];
+        if view.action == ActionChoice::Terror {
+            notes.push(note(
+                "no-event",
+                "Card 17 settled without an Event after 26July's Terror and three Passes.",
+            ));
+        } else {
+            notes.push(note(
+                "no-event",
+                "All four factions Passed without executing an Event; all four stay Eligible for Pact of Caracas.",
+            ));
+        }
+        notes.push(note(
+            "boundary",
+            format!(
+                "Pact of Caracas opens with {} as 1st Eligible. This build stops here.",
+                first_next.name()
+            ),
+        ));
+        return Some(Ended::new(
+            "Syndicate · passed",
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
             Faction::Syndicate,
             done,
             notes,
@@ -2260,7 +2320,7 @@ mod tests {
         let all = words(&b);
         for fact in [
             "ON COMMIT: Records Operation Only (R 2.3.4); 26July becomes Ineligible for card 18",
-            "NEXT: Directorio, 2nd Eligible, may: Pass (+1 if executed later) · Limited Operation",
+            "NEXT: Directorio, 2nd Eligible, may: Pass · Limited Operation",
             "NO EVENT: No Event for Directorio",
             "ZERO SPACES: No Terror resolved",
             "no Pass income",

@@ -749,7 +749,7 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
             if eligible { "Eligible" } else { "Ineligible" }
         ));
     }
-    if was.eligible != is.eligible {
+    if was.eligible != is.eligible || (was.next_card.is_none() && is.next_card.is_some()) {
         let those = |eligible: bool| {
             let names: Vec<String> = Faction::ALL
                 .into_iter()

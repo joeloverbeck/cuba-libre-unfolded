@@ -461,7 +461,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     assert_eq!(position["next"]["role"], "2nd Eligible");
     assert_eq!(
         position["next"]["options"],
-        json!(["Pass (+1 if executed later)", "Limited Operation", "Event"])
+        json!(["Pass", "Limited Operation", "Event"])
     );
     for key in ["spaces", "available", "resources", "resolved", "kidnap"] {
         assert_eq!(position[key], before[key], "{key}");
@@ -495,26 +495,37 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         assert_eq!(std::fs::read(&app.save).unwrap(), saved);
         app.capture(option.replace(':', "-").as_str());
     }
-    app.activate("option:directorio:pass", revision);
+    app.activate("option:directorio:limited-operation", revision);
     app.activate("choice-commit", revision);
     assert_eq!(app.table()["observation"], *position);
-    for (option, effect) in [
-        ("directorio:pass", "gain 1 Resource and stay Eligible"),
-        (
-            "directorio:limited-operation",
-            "one space without a Special Activity",
-        ),
-    ] {
-        let shown = app.point(&format!("option:{option}"));
-        assert_eq!(shown["table"]["briefing"]["option"], option);
-        let contents = tag_text(&shown["table"]["briefing"]);
-        assert!(contents.contains(effect), "{contents}");
-        assert!(
-            contents.contains("execution is outside this task"),
-            "{contents}"
-        );
-        assert_eq!(shown["observation"], *position);
-    }
+    let shown = app.point("option:directorio:pass");
+    assert_eq!(shown["table"]["briefing"]["option"], "directorio:pass");
+    let contents = tag_text(&shown["table"]["briefing"]);
+    assert!(
+        contents.contains("Directorio Resources 5 → 6")
+            && contents.contains("Directorio stays Eligible for card 18"),
+        "{contents}"
+    );
+    assert!(
+        !contents.contains("execution is outside this task"),
+        "{contents}"
+    );
+    assert_eq!(shown["observation"], *position);
+    let shown = app.point("option:directorio:limited-operation");
+    assert_eq!(
+        shown["table"]["briefing"]["option"],
+        "directorio:limited-operation"
+    );
+    let contents = tag_text(&shown["table"]["briefing"]);
+    assert!(
+        contents.contains("one space without a Special Activity"),
+        "{contents}"
+    );
+    assert!(
+        contents.contains("execution is outside this task"),
+        "{contents}"
+    );
+    assert_eq!(shown["observation"], *position);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
     app.quit();
     app.launch_size("3840x2160");
@@ -2074,7 +2085,7 @@ fn native_kidnap_owed_terror_restart_and_next_permissions() {
     let finished = app.table();
     assert_eq!(
         finished["observation"]["next"]["options"],
-        json!(["Pass (+1 if executed later)", "Limited Operation", "Event"])
+        json!(["Pass", "Limited Operation", "Event"])
     );
     assert_eq!(
         finished["observation"]["eligible"],
@@ -2507,7 +2518,7 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
     assert_eq!(finished["observation"]["owner"], "Directorio");
     assert_eq!(
         finished["observation"]["next"]["options"],
-        json!(["Pass (+1 if executed later)", "Limited Operation"])
+        json!(["Pass", "Limited Operation"])
     );
     app.capture("finished");
     let valid = std::fs::read(&app.save).unwrap();
@@ -4196,7 +4207,7 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     assert_eq!(
         passed["observation"]["next"]["options"],
         json!([
-            "Pass (+1 if executed later)",
+            "Pass",
             "Operation (with or without a Special Activity)",
             "Event"
         ])
