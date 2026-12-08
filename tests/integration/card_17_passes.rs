@@ -102,24 +102,61 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
             role: Role::First,
         }
     );
-    let dr_pass = after_m26
+    let dr_choices: Vec<_> = after_m26
         .choices
         .iter()
-        .find(|c| c.action() == "directorio:pass")
-        .expect("Directorio offered Pass as 1st Eligible");
-    assert!(dr_pass.supported);
-    assert_eq!(dr_pass.owner, Directorio);
-    assert!(
-        after_m26
-            .choices
+        .map(|c| (c.action(), c.owner, c.supported))
+        .collect();
+    assert_eq!(
+        dr_choices,
+        [
+            ("directorio:pass", Directorio, true),
+            ("event:unshaded", Directorio, false),
+            ("event:shaded", Directorio, false),
+            ("directorio:rally", Directorio, false),
+            ("directorio:march", Directorio, false),
+            ("directorio:attack", Directorio, false),
+            ("directorio:terror", Directorio, false),
+            ("directorio:subvert", Directorio, false),
+            ("directorio:ambush", Directorio, false),
+            ("directorio:assassinate", Directorio, false),
+        ]
+    );
+    fn explanation<'a>(choices: &'a [cuba_libre_unfolded::Choice], action: &str) -> &'a str {
+        choices
             .iter()
-            .any(|c| c.action() == "event:unshaded" && !c.supported)
+            .find(|c| c.action() == action)
+            .unwrap_or_else(|| panic!("missing `{action}`"))
+            .explanation
+            .as_str()
+    }
+    let dr_rally = explanation(&after_m26.choices, "directorio:rally");
+    assert!(
+        dr_rally.contains("R 3.3.1") && dr_rally.contains("Neutral or Passive"),
+        "Directorio Rally must cite R 3.3.1 Neutral or Passive spaces: {dr_rally}"
     );
     assert!(
-        after_m26
-            .choices
-            .iter()
-            .any(|c| c.action() == "event:shaded" && !c.supported)
+        !dr_rally.contains("Neutral or Opposition"),
+        "Directorio Rally must not state 26July's Neutral or Opposition restriction: {dr_rally}"
+    );
+    let dr_subvert = explanation(&after_m26.choices, "directorio:subvert");
+    assert!(
+        dr_subvert.contains("4.4.1")
+            && dr_subvert.contains("Directorio-Controlled Province")
+            && dr_subvert.contains("Population")
+            && dr_subvert.contains("Neutral"),
+        "Directorio Subvert must match R 4.4.1 (DR-Controlled Province, Population to Resources, set Neutral): {dr_subvert}"
+    );
+    assert!(
+        !dr_subvert.contains("Police"),
+        "Directorio Subvert must not describe Police removal: {dr_subvert}"
+    );
+    let dr_assassinate = explanation(&after_m26.choices, "directorio:assassinate");
+    assert!(
+        dr_assassinate.contains("4.4.3")
+            && dr_assassinate.contains("Directorio Guerrillas outnumber Police")
+            && dr_assassinate.contains("Cash"),
+        "Directorio Assassinate must match R 4.4.3 (Terror space where DR Guerrillas outnumber Police and commandeer Cash): {dr_assassinate}"
     );
     // Reopen after 26July's Pass: identical state, no duplicate income.
     let reopened = reopen(&path);
@@ -147,24 +184,25 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
             role: Role::First,
         }
     );
-    let gov_pass = after_dr
+    let gov_choices: Vec<_> = after_dr
         .choices
         .iter()
-        .find(|c| c.action() == "government:pass")
-        .expect("Government offered Pass as 1st Eligible");
-    assert!(gov_pass.supported);
-    assert_eq!(gov_pass.owner, Government);
-    assert!(
-        after_dr
-            .choices
-            .iter()
-            .any(|c| c.action() == "event:unshaded" && !c.supported)
-    );
-    assert!(
-        after_dr
-            .choices
-            .iter()
-            .any(|c| c.action() == "event:shaded" && !c.supported)
+        .map(|c| (c.action(), c.owner, c.supported))
+        .collect();
+    assert_eq!(
+        gov_choices,
+        [
+            ("government:pass", Government, true),
+            ("event:unshaded", Government, false),
+            ("event:shaded", Government, false),
+            ("government:train", Government, false),
+            ("government:garrison", Government, false),
+            ("government:sweep", Government, false),
+            ("government:assault", Government, false),
+            ("government:transport", Government, false),
+            ("government:air-strike", Government, false),
+            ("government:reprisal", Government, false),
+        ]
     );
     assert_eq!(reopen(&path).game().observe(), after_dr);
     assert_refused_without_mutation(&mut session, &path, Directorio, 2, "2:directorio:pass");
@@ -191,24 +229,25 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
             role: Role::First,
         }
     );
-    let syn_pass = after_gov
+    let syn_choices: Vec<_> = after_gov
         .choices
         .iter()
-        .find(|c| c.action() == "syndicate:pass")
-        .expect("Syndicate offered Pass as 1st Eligible");
-    assert!(syn_pass.supported);
-    assert_eq!(syn_pass.owner, Syndicate);
-    assert!(
-        after_gov
-            .choices
-            .iter()
-            .any(|c| c.action() == "event:unshaded" && !c.supported)
-    );
-    assert!(
-        after_gov
-            .choices
-            .iter()
-            .any(|c| c.action() == "event:shaded" && !c.supported)
+        .map(|c| (c.action(), c.owner, c.supported))
+        .collect();
+    assert_eq!(
+        syn_choices,
+        [
+            ("syndicate:pass", Syndicate, true),
+            ("event:unshaded", Syndicate, false),
+            ("event:shaded", Syndicate, false),
+            ("syndicate:rally", Syndicate, false),
+            ("syndicate:march", Syndicate, false),
+            ("syndicate:terror", Syndicate, false),
+            ("syndicate:construct", Syndicate, false),
+            ("syndicate:profit", Syndicate, false),
+            ("syndicate:muscle", Syndicate, false),
+            ("syndicate:bribe", Syndicate, false),
+        ]
     );
     assert_eq!(reopen(&path).game().observe(), after_gov);
 

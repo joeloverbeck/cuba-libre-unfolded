@@ -102,6 +102,25 @@ impl Faction {
                 || format!("{faction:?}").eq_ignore_ascii_case(name)
         })
     }
+    /// Choice action identifier for this faction's Pass (R 2.3.3).
+    pub(crate) fn pass_action(self) -> &'static str {
+        match self {
+            Self::M26 => "pass",
+            Self::Directorio => "directorio:pass",
+            Self::Government => "government:pass",
+            Self::Syndicate => "syndicate:pass",
+        }
+    }
+    /// The faction whose Pass choice this action identifier names, if any.
+    pub(crate) fn from_pass_action(action: &str) -> Option<Self> {
+        match action {
+            "pass" => Some(Self::M26),
+            "directorio:pass" => Some(Self::Directorio),
+            "government:pass" => Some(Self::Government),
+            "syndicate:pass" => Some(Self::Syndicate),
+            _ => None,
+        }
+    }
 }
 /// The US Alliance track, best level first (R 6.3.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2529,8 +2548,8 @@ impl Game {
             _ if the_twelve::resolves(action) => &[action],
             // Choosing card 17's shaded Event only opens it: Resolve shaded Event
             // is the commit that flips and ends the card (OPS-4 resume, item 1).
-            "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" | "end-terror"
-            | "resolve-shaded" | "event:shaded" => &[action],
+            _ if Faction::from_pass_action(action).is_some() => &[action],
+            "end-terror" | "resolve-shaded" | "event:shaded" => &[action],
             _ if action.starts_with("terror:")
                 || (action.starts_with("rally:")
                     && matches!(self.event, Some(EventProgress::Rally(_))))
@@ -2892,30 +2911,23 @@ impl Game {
             if self.resources[Faction::M26.index()] == RESOURCE_CAP {
                 notes.push("26July is at the 49-Resource cap (R 1.8).".into());
             }
-        } else if action == "pass" {
-            notes.push(
-                "26July stays Eligible for the next card. Directorio becomes 1st Eligible (R 2.3.3)."
-                    .into(),
-            );
-            notes.extend(self.pass_cap_note(Faction::M26));
-        } else if self.current_card == 17 && action == "directorio:pass" {
-            let role = after.next().map_or("1st Eligible".to_owned(), |n| n.role);
-            notes.push(format!(
-                "Directorio stays Eligible for the next card. Government becomes {role} (R 2.3.3)."
-            ));
-            notes.extend(self.pass_cap_note(Faction::Directorio));
-        } else if self.current_card == 17 && action == "government:pass" {
-            let role = after.next().map_or("1st Eligible".to_owned(), |n| n.role);
-            notes.push(format!(
-                "Government stays Eligible for the next card. Syndicate becomes {role} (R 2.3.3)."
-            ));
-            notes.extend(self.pass_cap_note(Faction::Government));
-        } else if self.current_card == 17 && action == "syndicate:pass" {
-            notes.push(
-                "Syndicate stays Eligible. Card 17 ends after Eligibility is adjusted. Pact of Caracas stays in preview (R 1.8, 2.3.3, 2.3.7)."
-                    .into(),
-            );
-            notes.extend(self.pass_cap_note(Faction::Syndicate));
+        } else if self.current_card == 17
+            && let Some(faction) = Faction::from_pass_action(action)
+        {
+            if let Some(successor) = after.next() {
+                notes.push(format!(
+                    "{} stays Eligible for the next card. {} becomes {} (R 2.3.3).",
+                    faction.name(),
+                    successor.faction.name(),
+                    successor.role,
+                ));
+            } else {
+                notes.push(format!(
+                    "{} stays Eligible. Card 17 ends after Eligibility is adjusted. Pact of Caracas stays in preview (R 1.8, 2.3.3, 2.3.7).",
+                    faction.name(),
+                ));
+            }
+            notes.extend(self.pass_cap_note(faction));
         } else if action == "end-terror" {
             let resolved = self.spaces.iter().any(|s| s.terror > 0);
             if self.kidnap.is_some() {
@@ -4013,12 +4025,7 @@ impl Game {
         } else {
             "1 Resource".into()
         };
-        let id = match faction {
-            Faction::M26 => "pass",
-            Faction::Directorio => "directorio:pass",
-            Faction::Government => "government:pass",
-            Faction::Syndicate => "syndicate:pass",
-        };
+        let id = faction.pass_action();
         let then = match next {
             Some(successor) => format!(
                 "{} becomes {role} (R 1.8, 2.3.3).",
@@ -4064,7 +4071,6 @@ impl Game {
     }
 
     fn card_17_first_choices(&self, faction: Faction) -> Vec<Choice> {
-        const INSPECT: &str = "This build offers inspection only.";
         match faction {
             Faction::M26 => self.opening_choices(),
             Faction::Directorio => {
@@ -4074,45 +4080,13 @@ impl Game {
                     Some(Faction::Government),
                 )];
                 choices.extend(self.card_17_event_inspection(Faction::Directorio, "1st Eligible"));
-                for (id, label, rule) in [
-                    (
-                        "directorio:rally",
-                        "Rally · Operation",
-                        "R 3.3.1: pay 1 Resource per Neutral or Opposition City or Province to place Directorio forces or turn its Guerrillas Underground where it has a Base.",
-                    ),
-                    (
-                        "directorio:march",
-                        "March · Operation",
-                        "R 3.3.2: move Directorio Guerrillas to adjacent spaces. Pay 1 Resource per destination City or Province, or 0 for an Economic Center.",
-                    ),
-                    (
-                        "directorio:attack",
-                        "Attack · Operation",
-                        "R 3.3.3: pay 1 Resource per space with a Directorio Guerrilla and an enemy piece to roll for removals.",
-                    ),
-                    (
-                        "directorio:terror",
-                        "Terror · Operation",
-                        "R 3.3.4: pay 1 Resource per City or Province with an Underground Directorio Guerrilla to place a Terror marker and shift toward Neutral, or 0 per Economic Center to Sabotage.",
-                    ),
-                    (
-                        "directorio:subvert",
-                        "Subvert · Special Activity",
-                        "R 4.4.1: accompanies Rally or March in a City or Province with an Underground Directorio Guerrilla to remove Police or replace Police with a Directorio Guerrilla.",
-                    ),
-                    (
-                        "directorio:ambush",
-                        "Ambush · Special Activity",
-                        "R 4.4.2: accompanies Attack in one space with an Underground Directorio Guerrilla so the Attack succeeds without a die roll.",
-                    ),
-                    (
-                        "directorio:assassinate",
-                        "Assassinate · Special Activity",
-                        "R 4.4.3: accompanies Terror in one space with an Underground Directorio Guerrilla to remove an enemy piece or close a Casino.",
-                    ),
-                ] {
-                    choices.push(self.offer(id, label, false, format!("{rule} {INSPECT}")));
-                }
+                let rally = self.offer(
+                    "directorio:rally",
+                    "Rally · Operation",
+                    false,
+                    "R 3.3.1: pay 1 Resource per Neutral or Passive City or Province (not Active Support or Active Opposition) to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base. This build offers inspection only.",
+                );
+                choices.extend(self.directorio_operations_and_activities(rally));
                 choices
             }
             Faction::Government => {
@@ -4135,48 +4109,54 @@ impl Game {
                 let mut choices =
                     vec![self.card_17_pass_choice(Faction::Syndicate, "1st Eligible", None)];
                 choices.extend(self.card_17_event_inspection(Faction::Syndicate, "1st Eligible"));
-                for (id, label, rule) in [
-                    (
-                        "syndicate:rally",
-                        "Rally · Operation",
-                        "Pay 1 Resource per City or Province. Place a Syndicate Guerrilla, or flip all its Guerrillas Underground where it has an open Casino (R 3.3.1).",
-                    ),
-                    (
-                        "syndicate:march",
-                        "March · Operation",
-                        "Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center (R 3.3.2).",
-                    ),
-                    (
-                        "syndicate:terror",
-                        "Terror · Operation",
-                        "Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage (R 3.3.4).",
-                    ),
-                    (
-                        "syndicate:construct",
-                        "Construct · Operation",
-                        "Pay 5 Resources per selected Government- or Syndicate-controlled City or Province to open or place a Casino (R 3.3.5).",
-                    ),
-                    (
-                        "syndicate:profit",
-                        "Profit · Special Activity",
-                        "With Rally, March or Construct, stash Cash at open Casinos or gain Resources by closing Casinos or removing Syndicate Cash (R 4.5.1).",
-                    ),
-                    (
-                        "syndicate:muscle",
-                        "Muscle · Special Activity",
-                        "With Rally, March or Construct, move Police to a City with an open Casino, or Troops to a Province with an open Casino or to an economic center (R 4.5.3).",
-                    ),
-                    (
-                        "syndicate:bribe",
-                        "Bribe · Special Activity",
-                        "Pay 3 Resources in one space to remove cubes, remove or flip Guerrillas, or remove an enemy Base (R 4.5.4).",
-                    ),
-                ] {
-                    choices.push(self.offer(id, label, false, format!("{rule} {INSPECT}")));
-                }
+                choices.extend(
+                    self.syndicate_operations(false, self.syndicate_construct_inspection()),
+                );
+                choices
+                    .extend(self.syndicate_special_activities(self.syndicate_profit_inspection()));
                 choices
             }
         }
+    }
+
+    pub(super) fn directorio_operations_and_activities(&self, rally: Choice) -> [Choice; 7] {
+        const INSPECT: &str = "This build offers inspection only.";
+        let inspect = |id: &str, label: &str, rule: &str| {
+            self.offer(id, label, false, format!("{rule} {INSPECT}"))
+        };
+        [
+            rally,
+            inspect(
+                "directorio:march",
+                "March · Operation",
+                "R 3.3.2: move Directorio Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.",
+            ),
+            inspect(
+                "directorio:attack",
+                "Attack · Operation",
+                "R 3.3.3: select spaces with a Directorio Guerrilla and an enemy piece; pay 1 Resource per space to Activate all Directorio Guerrillas there and roll to remove or close up to 2 enemy pieces.",
+            ),
+            inspect(
+                "directorio:terror",
+                "Terror · Operation",
+                "R 3.3.4: select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place a Terror marker and shift toward Neutral (or Sabotage an economic center).",
+            ),
+            inspect(
+                "directorio:subvert",
+                "Subvert · Special Activity",
+                "R 4.1, 4.4.1: with Rally or March, in 1 Directorio-Controlled Province, add its Population to Directorio Resources and set it to Neutral.",
+            ),
+            inspect(
+                "directorio:ambush",
+                "Ambush · Special Activity",
+                "R 4.1, 4.3.2, 4.4.2: with Attack, in 1 Attack space with an Underground Directorio Guerrilla, Activate 1 Underground Guerrilla only, succeed automatically without rolling (remove the 2 enemy pieces normally), and place 1 Available Directorio Guerrilla Underground as if a \"1\" had been rolled.",
+            ),
+            inspect(
+                "directorio:assassinate",
+                "Assassinate · Special Activity",
+                "R 4.1, 4.4.3: with Terror, in 1 Terror space where Directorio Guerrillas outnumber Police, remove or close any 1 enemy piece and commandeer any removed Cash.",
+            ),
+        ]
     }
 
     fn card_17_second_choices(
@@ -4752,11 +4732,42 @@ impl Game {
         self.syndicate_options(true)
     }
 
-    /// Syndicate's Pass, Operations and Special Activities. The 1st Eligible may
-    /// also execute the Event (R 2.3.4). On Raúl, 1st Eligible choices are for
-    /// inspection; as 2nd Eligible, Pass and Limited Construct are playable while
-    /// the other Limited Operations and Cash transfer are for inspection.
-    pub(super) fn syndicate_options(&self, first_eligible: bool) -> Vec<Choice> {
+    fn syndicate_inspection(&self, id: &str, label: &str, rule: &str, limited: bool) -> Choice {
+        let (label, restriction) = if limited && id != "pass" {
+            (
+                label.replace(" · Operation", " · Limited Operation"),
+                " Limited to one space (R 2.3.5).",
+            )
+        } else {
+            (label.to_owned(), "")
+        };
+        self.offer(
+            &format!("syndicate:{id}"),
+            label,
+            false,
+            format!("{rule}{restriction} This build offers inspection only."),
+        )
+    }
+
+    fn syndicate_construct_inspection(&self) -> Choice {
+        self.syndicate_inspection(
+            "construct",
+            "Construct · Operation",
+            "Pay 5 Resources per selected Government- or Syndicate-controlled City or Province to open or place a Casino (R 3.3.5).",
+            false,
+        )
+    }
+
+    fn syndicate_profit_inspection(&self) -> Choice {
+        self.syndicate_inspection(
+            "profit",
+            "Profit · Special Activity",
+            "With Rally, March or Construct, stash Cash at open Casinos or gain Resources by closing Casinos or removing Syndicate Cash (R 4.5.1).",
+            false,
+        )
+    }
+
+    fn syndicate_operations(&self, limited: bool, construct: Choice) -> [Choice; 4] {
         let terror_refusal = if self.spaces.iter().any(|space| {
             space.pieces.iter().any(|piece| {
                 piece.faction == Faction::Syndicate
@@ -4768,29 +4779,62 @@ impl Game {
         } else {
             " No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space."
         };
+        [
+            self.syndicate_inspection(
+                "rally",
+                "Rally · Operation",
+                "Pay 1 Resource per City or Province. Place a Syndicate Guerrilla, or flip all its Guerrillas Underground where it has an open Casino (R 3.3.1).",
+                limited,
+            ),
+            self.syndicate_inspection(
+                "march",
+                "March · Operation",
+                "Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center (R 3.3.2).",
+                limited,
+            ),
+            self.syndicate_inspection(
+                "terror",
+                "Terror · Operation",
+                &format!(
+                    "Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage (R 3.3.4).{terror_refusal}"
+                ),
+                limited,
+            ),
+            construct,
+        ]
+    }
+
+    fn syndicate_special_activities(&self, profit: Choice) -> [Choice; 3] {
+        [
+            profit,
+            self.syndicate_inspection(
+                "muscle",
+                "Muscle · Special Activity",
+                "With Rally, March or Construct, move Police to a City with an open Casino, or Troops to a Province with an open Casino or to an economic center (R 4.5.3).",
+                false,
+            ),
+            self.syndicate_inspection(
+                "bribe",
+                "Bribe · Special Activity",
+                "Pay 3 Resources in one space to remove cubes, remove or flip Guerrillas, or remove an enemy Base (R 4.5.4).",
+                false,
+            ),
+        ]
+    }
+
+    /// Syndicate's Pass, Operations and Special Activities. The 1st Eligible may
+    /// also execute the Event (R 2.3.4). On Raúl, 1st Eligible choices are for
+    /// inspection; as 2nd Eligible, Pass and Limited Construct are playable while
+    /// the other Limited Operations and Cash transfer are for inspection.
+    pub(super) fn syndicate_options(&self, first_eligible: bool) -> Vec<Choice> {
         let raul = self.current_card == 22;
         let limited = raul && !first_eligible;
-        let offer = |id: &str, label: &str, rule: &str| {
-            let (label, restriction) = if limited && id != "pass" {
-                (
-                    label.replace(" · Operation", " · Limited Operation"),
-                    " Limited to one space (R 2.3.5).",
-                )
-            } else {
-                (label.to_owned(), "")
-            };
-            self.offer(
-                &format!("syndicate:{id}"),
-                label,
-                false,
-                format!("{rule}{restriction} This build offers inspection only."),
-            )
-        };
         let mut choices = if raul && first_eligible {
-            vec![offer(
+            vec![self.syndicate_inspection(
                 "pass",
                 "Pass",
                 "Syndicate would gain 1 Resource up to 49 and stay Eligible (R 1.8, 2.3.3).",
+                false,
             )]
         } else {
             vec![self.syndicate_pass_choice()]
@@ -4798,69 +4842,33 @@ impl Game {
         if raul && first_eligible {
             choices.extend(self.raul_event_choices());
         } else if first_eligible {
-            choices.push(offer(
+            choices.push(self.syndicate_inspection(
                 "event",
                 "Event · Pact of Caracas",
                 "Syndicate may execute the Event as 1st Eligible (R 2.3.4). Its Capability is inactive until the Event executes (R 5.3).",
+                false,
             ));
         }
-        choices.extend([
-            offer(
-                "rally",
-                "Rally · Operation",
-                "Pay 1 Resource per City or Province. Place a Syndicate Guerrilla, or flip all its Guerrillas Underground where it has an open Casino (R 3.3.1).",
-            ),
-            offer(
-                "march",
-                "March · Operation",
-                "Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center (R 3.3.2).",
-            ),
-            offer(
-                "terror",
-                "Terror · Operation",
-                &format!(
-                    "Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage (R 3.3.4).{terror_refusal}"
-                ),
-            ),
-            if raul && first_eligible {
-                offer(
-                    "construct",
-                    "Construct · Operation",
-                    "Pay 5 Resources per selected Government- or Syndicate-controlled City or Province to open or place a Casino (R 3.3.5).",
-                )
-            } else if raul {
-                self.limited_construct_choice()
-            } else {
-                self.plain_construct_choice()
-            },
-        ]);
+        let construct = if raul && first_eligible {
+            self.syndicate_construct_inspection()
+        } else if raul {
+            self.limited_construct_choice()
+        } else {
+            self.plain_construct_choice()
+        };
+        choices.extend(self.syndicate_operations(limited, construct));
         if limited {
             choices.extend(self.voluntary_cash_transfer_choice());
             return choices;
         }
-        choices.extend([
-            if first_eligible {
-                offer(
-                    "profit",
-                    "Profit · Special Activity",
-                    "With Rally, March or Construct, stash Cash at open Casinos or gain Resources by closing Casinos or removing Syndicate Cash (R 4.5.1).",
-                )
-            } else {
-                // Card 20, 2nd Eligible after 26July's Event: Profit accompanies
-                // Construct (R 2.3.4, 4.1).
-                self.construct_profit_choice()
-            },
-            offer(
-                "muscle",
-                "Muscle · Special Activity",
-                "With Rally, March or Construct, move Police to a City with an open Casino, or Troops to a Province with an open Casino or to an economic center (R 4.5.3).",
-            ),
-            offer(
-                "bribe",
-                "Bribe · Special Activity",
-                "Pay 3 Resources in one space to remove cubes, remove or flip Guerrillas, or remove an enemy Base (R 4.5.4).",
-            ),
-        ]);
+        let profit = if first_eligible {
+            self.syndicate_profit_inspection()
+        } else {
+            // Card 20, 2nd Eligible after 26July's Event: Profit accompanies
+            // Construct (R 2.3.4, 4.1).
+            self.construct_profit_choice()
+        };
+        choices.extend(self.syndicate_special_activities(profit));
         choices
     }
 
@@ -5378,67 +5386,44 @@ impl Game {
         Ok(reply)
     }
 
+    fn apply_pass(&mut self, faction: Faction) {
+        let balance = &mut self.resources[faction.index()];
+        let from = *balance;
+        *balance = Self::pass_balance(faction, from);
+        if faction == Faction::M26 {
+            self.action = ActionChoice::Pass;
+            self.m26_action_ended = true;
+            // Its Resource is the first effect.
+            self.effect = true;
+        }
+        if self.current_card == 17 {
+            self.card_17_actions.push(Card17Action {
+                faction,
+                kind: Card17ActionKind::Pass { from },
+            });
+        } else {
+            match faction {
+                Faction::M26 => {}
+                Faction::Government => self.government_pass_from = Some(from),
+                Faction::Syndicate => {
+                    self.syndicate_completion = Some(SyndicateCompletion::Pass { from });
+                }
+                Faction::Directorio => self.directorio_pass_from = Some(from),
+            }
+        }
+    }
+
     fn apply_decision(
         &mut self,
         action: &str,
         next_revision: u64,
     ) -> Result<Option<ConstructFundingReply>, String> {
+        // R 2.3.3. Only offered at the action choice.
+        if let Some(faction) = Faction::from_pass_action(action) {
+            self.apply_pass(faction);
+            return Ok(None);
+        }
         match action {
-            // R 2.3.3. Only offered at the action choice.
-            "pass" => {
-                let balance = &mut self.resources[Faction::M26.index()];
-                let from = *balance;
-                *balance = Self::pass_balance(Faction::M26, from);
-                self.action = ActionChoice::Pass;
-                self.m26_action_ended = true;
-                // Its Resource is the first effect.
-                self.effect = true;
-                if self.current_card == 17 {
-                    self.card_17_actions.push(Card17Action {
-                        faction: Faction::M26,
-                        kind: Card17ActionKind::Pass { from },
-                    });
-                }
-            }
-            "government:pass" => {
-                let balance = &mut self.resources[Faction::Government.index()];
-                let from = *balance;
-                *balance = Self::pass_balance(Faction::Government, from);
-                if self.current_card == 17 {
-                    self.card_17_actions.push(Card17Action {
-                        faction: Faction::Government,
-                        kind: Card17ActionKind::Pass { from },
-                    });
-                } else {
-                    self.government_pass_from = Some(from);
-                }
-            }
-            "syndicate:pass" => {
-                let balance = &mut self.resources[Faction::Syndicate.index()];
-                let from = *balance;
-                *balance = Self::pass_balance(Faction::Syndicate, from);
-                if self.current_card == 17 {
-                    self.card_17_actions.push(Card17Action {
-                        faction: Faction::Syndicate,
-                        kind: Card17ActionKind::Pass { from },
-                    });
-                } else {
-                    self.syndicate_completion = Some(SyndicateCompletion::Pass { from });
-                }
-            }
-            "directorio:pass" => {
-                let balance = &mut self.resources[Faction::Directorio.index()];
-                let from = *balance;
-                *balance = Self::pass_balance(Faction::Directorio, from);
-                if self.current_card == 17 {
-                    self.card_17_actions.push(Card17Action {
-                        faction: Faction::Directorio,
-                        kind: Card17ActionKind::Pass { from },
-                    });
-                } else {
-                    self.directorio_pass_from = Some(from);
-                }
-            }
             ADVANCE_CARD => {
                 let next = self.current_card + 1;
                 if !self.draw_deck.starts_with(&[next, next + 1]) {

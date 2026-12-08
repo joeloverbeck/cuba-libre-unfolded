@@ -869,21 +869,22 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if view.current_card == 17 && view.owner != Faction::M26 {
         let choice = listed(view, option)?;
         let (entries, rules) = option_entries(choice, "OPTION");
-        let title = if matches!(
-            option,
-            "directorio:pass" | "government:pass" | "syndicate:pass"
-        ) {
+        let is_pass = Faction::from_pass_action(option).is_some();
+        let title = if is_pass {
             "Pass".into()
         } else {
             choice.label.clone()
         };
-        let rule = match option {
-            "directorio:pass" | "government:pass" | "syndicate:pass" => "Card 17 · R 1.8, 2.3.3",
-            "event:unshaded" | "event:shaded" => "Card 17 · R 2.3.4, 5.2",
-            "directorio:limited-operation"
-            | "government:limited-operation"
-            | "syndicate:limited-operation" => "Card 17 · R 2.3.4–5",
-            _ => "Card 17 · R 2.3.4",
+        let rule = if is_pass {
+            "Card 17 · R 1.8, 2.3.3"
+        } else {
+            match option {
+                "event:unshaded" | "event:shaded" => "Card 17 · R 2.3.4, 5.2",
+                "directorio:limited-operation"
+                | "government:limited-operation"
+                | "syndicate:limited-operation" => "Card 17 · R 2.3.4–5",
+                _ => "Card 17 · R 2.3.4",
+            }
         };
         return Some(Briefing {
             option: option.into(),

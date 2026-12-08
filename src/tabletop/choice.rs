@@ -381,7 +381,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
         Some(c) if ui.can_confirm(c) => Commit {
             label: match c.action() {
                 // The gain the authority previews, possibly zero at the cap.
-                "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => c
+                act if Faction::from_pass_action(act).is_some() => c
                     .preview
                     .iter()
                     .flat_map(|p| &p.resources)
@@ -2398,10 +2398,7 @@ pub(super) fn panel(
             let status = (!choice.supported).then_some("NOT IN THIS TASK");
             (label, status)
         } else if view.current_card == 17 && view.owner != Faction::M26 {
-            let label = if matches!(
-                act,
-                "directorio:pass" | "government:pass" | "syndicate:pass"
-            ) {
+            let label = if Faction::from_pass_action(act).is_some() {
                 "Pass"
             } else {
                 choice.label.as_str()
@@ -2539,13 +2536,10 @@ pub(super) fn panel(
             );
             part(commands, words, &format!("pill:{act}-label"));
         } else if matches!(act, "pass" | "government:pass" | "terror")
-            || (view.current_card == 17 && matches!(act, "directorio:pass" | "syndicate:pass"))
+            || (view.current_card == 17 && Faction::from_pass_action(act).is_some())
         {
             // Pass shows its gain from the game's own label; Terror its unit cost.
-            let value = if matches!(
-                act,
-                "pass" | "government:pass" | "directorio:pass" | "syndicate:pass"
-            ) {
+            let value = if Faction::from_pass_action(act).is_some() {
                 choice
                     .label
                     .split_once(" · ")

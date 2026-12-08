@@ -1816,12 +1816,8 @@ fn notice(
             });
             format!("26July passed: {gained}{eligibility}.{next} Saved.")
         }
-        "directorio:pass" | "government:pass" | "syndicate:pass" => {
-            let faction = match action {
-                "directorio:pass" => Faction::Directorio,
-                "government:pass" => Faction::Government,
-                _ => Faction::Syndicate,
-            };
+        action if Faction::from_pass_action(action).is_some() => {
+            let faction = Faction::from_pass_action(action).unwrap();
             let seat = faction.index();
             let balance = format!(
                 "{} → {} Resources",
