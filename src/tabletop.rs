@@ -1788,6 +1788,19 @@ fn notice(
             "Removal mode: click a corner-marked {} piece on the map. Saved.",
             owner.name()
         ),
+        "done-removal"
+            if matches!(previous.event, Some(crate::EventProgress::Rally(_)))
+                && matches!(after.event, Some(crate::EventProgress::Complete(_))) =>
+        {
+            if after.eligibility.next_card.is_some() {
+                "Removal mode closed; free Rally finished and Eligibility for card 18 recorded. Saved.".into()
+            } else {
+                format!(
+                    "Removal mode closed; free Rally finished. {} is 2nd Eligible. Saved.",
+                    after.owner.name()
+                )
+            }
+        }
         "done-removal" if owner == Faction::Syndicate && after.current_card == 17 => {
             "Returned to Event. Piece changes are saved.".into()
         }
@@ -1915,7 +1928,18 @@ fn notice(
         }
         _ if action.starts_with("rally:") => match &after.event {
             Some(crate::EventProgress::Rally(rally)) => {
-                format!("{} directs the free Rally. Saved.", rally.beneficiary.name())
+                if !action.starts_with("rally:beneficiary:")
+                    && let Some(step) = rally.resolutions.last()
+                    && let Some(space) = after.spaces.iter().find(|s| s.id == step.space)
+                {
+                    format!(
+                        "Free Rally resolved in {}; {} continues. Saved.",
+                        space.name,
+                        rally.beneficiary.name()
+                    )
+                } else {
+                    format!("{} directs the free Rally. Saved.", rally.beneficiary.name())
+                }
             }
             _ if after.eligibility.next_card.is_some() => {
                 "Unshaded Event resolved. Eligibility for card 18 recorded. Saved.".into()
@@ -2310,6 +2334,63 @@ mod tests {
         assert_eq!(
             noticed(&mut funded, "remove:santiago:troops:1", |_, _| {}),
             "Returned 1 piece to Available Forces. Choose Done to review Assault. Saved."
+        );
+
+        // Card 17 free Rally: removing last qualifying Base makes `done-removal` close the Rally.
+        let mut handoff = Game::opening_with_seed(5);
+        for action in [
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "remove",
+            "remove:sierra-maestra:base:1",
+        ] {
+            handoff.apply(action).unwrap();
+        }
+        assert_eq!(
+            noticed(&mut handoff, "done-removal", |_, _| {}),
+            "Removal mode closed; free Rally finished. Directorio is 2nd Eligible. Saved."
+        );
+        let mut settle = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "remove",
+            "remove:sierra-maestra:base:1",
+        ] {
+            settle.apply(action).unwrap();
+        }
+        assert_eq!(
+            noticed(&mut settle, "done-removal", |_, _| {}),
+            "Removal mode closed; free Rally finished and Eligibility for card 18 recorded. Saved."
+        );
+
+        // Card 17 multi-space free Rally: resolving space 1 names the space and says who continues.
+        let mut multi = Game::opening_with_seed(5);
+        multi.apply("event:unshaded").unwrap();
+        {
+            let havana = multi.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+            havana.pieces.push(crate::Group {
+                faction: Faction::M26,
+                kind: crate::Kind::Base,
+                state: crate::State::Ordinary,
+                count: 1,
+            });
+            for g in &mut multi.available {
+                if g.faction == Faction::M26 && g.kind == crate::Kind::Base {
+                    g.count -= 1;
+                }
+            }
+        }
+        assert_eq!(
+            noticed(&mut multi, "rally:beneficiary:26july", |_, _| {}),
+            "26July directs the free Rally. Saved."
+        );
+        assert_eq!(
+            noticed(&mut multi, "rally:havana:place:1", |_, _| {}),
+            "Free Rally resolved in Havana; 26July continues. Saved."
         );
     }
 

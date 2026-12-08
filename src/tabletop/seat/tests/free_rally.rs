@@ -3,7 +3,10 @@
 //! Starts from the untouched prepared opening on card 17 (*Alberto Bayo*) and
 //! prepares a second 26July Base + two Active 26July Guerrillas in Havana (Active
 //! Support +2, one open Syndicate Casino) from Available Forces in memory only via
-//! `Session::prepare_rule_fixture` (never saved). Exercises pointer map selection
+//! `Session::prepare_rule_fixture` (never saved). Hovers one reachable space per
+//! distinct Operation reason (qualifying space, EC, no-Base space, and already-resolved
+//! space after Havana), verifying single-line `reason_bounds` fit and writing full
+//! 3840×2160 plus cropped `*-tag.png` captures. Exercises pointer map selection
 //! on Havana (Base exchange keeping Active Support unchanged) and keyboard Tab/Enter
 //! map selection on Sierra Maestra (placing 4 Underground Guerrillas), verifying
 //! map highlights, zero space rows in the right-hand panel, popover previews, and
@@ -11,7 +14,6 @@
 use super::*;
 use crate::{Faction, Game, Group, Kind, State};
 use std::fs;
-use std::path::Path;
 
 fn evidence(prefix: &str) -> PathBuf {
     let evidence = std::env::var_os("CUBA_NATIVE_EVIDENCE")
@@ -49,6 +51,105 @@ fn tab_to(seat: &mut shared::Seat<Table>, app: &mut App, rev: u64, target: &str)
     panic!(
         "Tab never reached `{target}` at rev {rev}; last focus {:?}, controls {:?}",
         last["table"]["choice"]["focus"], last["table"]["controls"]
+    );
+}
+
+fn to_rect(v: &Value) -> [f64; 4] {
+    let a = v.as_array().unwrap();
+    [
+        a[0].as_f64().unwrap(),
+        a[1].as_f64().unwrap(),
+        a[2].as_f64().unwrap(),
+        a[3].as_f64().unwrap(),
+    ]
+}
+
+/// Rests the pointer on `space`, verifies its map state, authority reason, and strict
+/// single-line `reason_bounds` fit inside the fixed tag row, and writes both the full
+/// 3840×2160 capture and a 1:1 cropped `*-tag.png` beside it (`docs/agents/seat.md`).
+#[allow(clippy::too_many_arguments)]
+fn hover_tag(
+    seat: &mut shared::Seat<Table>,
+    app: &mut App,
+    rev: u64,
+    root: &std::path::Path,
+    space: &str,
+    expected_state: &str,
+    expected_reason: &str,
+    name: &str,
+) {
+    act(
+        seat,
+        app,
+        json!({"op":"point","revision":rev,"component":"area:propaganda"}),
+    );
+    let hovered = act(
+        seat,
+        app,
+        json!({"op":"point","revision":rev,"component":format!("space:{space}")}),
+    );
+    let status = &hovered["table"]["status"];
+    assert_eq!(status["space"], space, "{}", hovered["table"]);
+    let state = hovered["table"]["map_targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["space"] == space)
+        .unwrap()["state"]
+        .as_str()
+        .unwrap();
+    assert_eq!(state, expected_state, "{space}");
+    assert_eq!(status["reason"], expected_reason, "{space}");
+    let supplied = hovered["observation"]["space_reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["space"] == space)
+        .and_then(|r| r["reason"].as_str());
+    assert_eq!(supplied, Some(expected_reason), "{space}");
+    let drawn_reasons: Vec<&Value> = hovered["table"]["status_text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["reason"] == true)
+        .collect();
+    assert_eq!(
+        drawn_reasons.len(),
+        1,
+        "{space}: expected 1 single-line reason row, got {}",
+        hovered["table"]["status_text"]
+    );
+    assert_eq!(drawn_reasons[0]["text"], expected_reason, "{space}");
+    let tag = to_rect(&status["bounds"]);
+    let row = to_rect(&status["reason_bounds"]);
+    let text = to_rect(&drawn_reasons[0]["bounds"]);
+    assert!(
+        text[0] >= row[0] && text[1] >= row[1] && text[2] <= row[2] && text[3] <= row[3],
+        "{space}: reason text {text:?} outside its row {row:?}"
+    );
+    assert!(
+        (row[3] - tag[3]).abs() <= 1.,
+        "{space}: reason row {row:?} does not close tag {tag:?}"
+    );
+    let full_png = root.join(format!("{name}.png"));
+    ask(
+        seat,
+        app,
+        json!({"op":"capture","path":full_png.to_string_lossy()}),
+    );
+    let capture = image::open(&full_png).unwrap();
+    let x = (tag[0] - 40.).max(0.) as u32;
+    let y = (tag[1] - 40.).max(0.) as u32;
+    let w = ((tag[2] - tag[0]) + 80.).min(3840. - x as f64) as u32;
+    let h = ((tag[3] - tag[1]) + 80.).min(2160. - y as f64) as u32;
+    capture
+        .crop_imm(x, y, w, h)
+        .save(root.join(format!("{name}-tag.png")))
+        .unwrap();
+    act(
+        seat,
+        app,
+        json!({"op":"point","revision":rev,"component":"area:propaganda"}),
     );
 }
 
@@ -140,6 +241,39 @@ fn native_prepared_multi_base_free_rally_selects_spaces_on_map_by_pointer_and_ke
         .collect();
     assert_eq!(panel_controls, ["option:transfer", "option:remove"]);
 
+    // Hover one reachable space per distinct Operation reason before resolving Havana,
+    // verifying strict single-line `reason_bounds` fit and writing 4K + cropped `*-tag.png`.
+    hover_tag(
+        &mut seat,
+        &mut app,
+        r2,
+        &root,
+        "havana",
+        "selectable",
+        "Free Rally · 0 Resources",
+        "free-rally-havana-selectable-4k",
+    );
+    hover_tag(
+        &mut seat,
+        &mut app,
+        r2,
+        &root,
+        "ec-pinar-la-habana",
+        "not-involved",
+        "EC · no Bases (R 1.4.2)",
+        "free-rally-ec-not-involved-4k",
+    );
+    hover_tag(
+        &mut seat,
+        &mut app,
+        r2,
+        &root,
+        "matanzas",
+        "not-involved",
+        "No 26July Base here",
+        "free-rally-no-base-4k",
+    );
+
     // 1. Pointer selection: click Havana on the map -> opens Free Rally space popover.
     let havana_pop = act(
         &mut seat,
@@ -204,6 +338,18 @@ fn native_prepared_multi_base_free_rally_selects_spaces_on_map_by_pointer_and_ke
         .map(|t| t["space"].as_str().unwrap())
         .collect();
     assert_eq!(remaining_selectable, ["sierra-maestra"]);
+
+    // Hover Havana after resolving it to verify the already-resolved reason fits on one line.
+    hover_tag(
+        &mut seat,
+        &mut app,
+        r3,
+        &root,
+        "havana",
+        "not-involved",
+        "Free Rally resolved (R 3.1)",
+        "free-rally-havana-resolved-4k",
+    );
 
     // 2. Keyboard selection: Tab onto `space:sierra-maestra`, Enter opens its popover,
     // Tab to `popover:row:rally:sierra-maestra:place:4`, Enter selects it, capture 4K PNG,
@@ -270,6 +416,5 @@ fn native_prepared_multi_base_free_rally_selects_spaces_on_map_by_pointer_and_ke
     assert_eq!(sierra_support, -2);
     // Rule fixture never mutates the underlying played save on disk.
     assert_eq!(fs::read(&save).unwrap(), saved_bytes);
-    let _ = Path::new(&havana_png);
     eprintln!("Multi-Base free Rally evidence: {}", root.display());
 }

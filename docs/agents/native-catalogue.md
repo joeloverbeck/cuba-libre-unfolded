@@ -15,9 +15,9 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   sockets while human plays 26July and Syndicate; it verifies the interim
   factual Edition crediting the grant to Directorio, reopens same-build saves
   during delegated Rally, during the Transfer request, and at card end without
-  duplicating placements, transfers or settlement, refuses wrong-seat
-  submissions without mutation, and settles at the build boundary (`no
-  advance-card`) with 26July still Eligible for *Pact of Caracas*. Direct-run
+  duplicating placements, transfers or settlement, refuses wrong-seat and
+  stale-revision submissions without mutation, and settles at the build boundary
+  (`no advance-card`) with 26July still Eligible for *Pact of Caracas*. Direct-run
   evidence goes to `local/verification/issue-504/`.
 
 - `native_prepared_multi_base_free_rally_selects_spaces_on_map_by_pointer_and_keyboard` (#504)
@@ -26,9 +26,12 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   +2, open Syndicate Casino) from Available Forces at 3840×2160. It verifies
   Foundation 2 map selection for a genuine choice of Operation space: both
   Havana and Sierra Maestra highlight as Selectable on the map while the
-  right-hand panel lists no space rows, pointer activation on `space:havana`
-  opens the Free Rally space popover and commits a Base exchange keeping Active
-  Support unchanged, and keyboard `Tab`/`Enter` selects `space:sierra-maestra`,
+  right-hand panel lists no space rows, hovers one reachable space per distinct
+  free Rally reason (qualifying Havana, Economic Center, no-Base Matanzas, and
+  already-resolved Havana) asserting single-line `reason_bounds` fit and writing
+  both full 3840×2160 and cropped `*-tag.png` captures, pointer activation on
+  `space:havana` opens the Free Rally space popover and commits a Base exchange
+  keeping Active Support unchanged, and keyboard `Tab`/`Enter` selects `space:sierra-maestra`,
   picks `popover:row:rally:sierra-maestra:place:4`, and commits via
   `popover:commit` to hand card 17 to Directorio as 2nd Eligible. Direct-run
   evidence goes to `local/verification/issue-504/`.

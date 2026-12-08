@@ -1450,7 +1450,8 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         );
         return text;
     }
-    if (view.executing != Some(Faction::Syndicate) && !view.construct_launder_pending)
+    if (!matches!(view.current_card, 18 | 20 | 22)
+        || (view.executing != Some(Faction::Syndicate) && !view.construct_launder_pending))
         || view.transfer.is_some()
         || view.removal.is_some()
     {
@@ -5990,6 +5991,72 @@ mod tests {
             let button = commit(&launder, &ui);
             assert!(!button.enabled, "{action} should stay disabled");
             assert_eq!(button.label, "Inspection only", "{action}");
+        }
+    }
+
+    #[test]
+    fn syndicate_card_17_choose_rally_beneficiary_emits_no_construct_panel_lines() {
+        // 1. Syndicate as 1st Eligible on card 17 after 3 Passes.
+        let mut first = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "event:unshaded",
+        ] {
+            first.apply(action).unwrap();
+        }
+        // 2. Syndicate as replacement 2nd Eligible on card 17 after Terror+Kidnap + 2 Passes.
+        let mut second = Game::opening_with_seed(5);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:pass",
+            "event:unshaded",
+        ] {
+            second.apply(action).unwrap();
+        }
+
+        for (label, game) in [("1st Eligible", first), ("2nd Eligible", second)] {
+            let view = game.observe();
+            assert_eq!(view.current_card, 17, "{label}");
+            assert_eq!(view.owner, Faction::Syndicate, "{label}");
+            assert_eq!(view.executing, Some(Faction::Syndicate), "{label}");
+            assert_eq!(
+                view.event,
+                Some(crate::EventProgress::ChooseRallyBeneficiary),
+                "{label}"
+            );
+
+            // Neither human nor agent-held panel emits Construct's `construct-map-line`.
+            let text = panel_lines(&view);
+            assert!(
+                text.lines.is_empty(),
+                "{label}: unexpected panel lines for Syndicate ChooseRallyBeneficiary: {:?}",
+                text.lines
+            );
+            for agent in [false, true] {
+                let subtitle = panel_subtitle(&view, Faction::Syndicate, false, agent);
+                assert!(
+                    !subtitle.contains("Construct") && !subtitle.contains("popover"),
+                    "{label} (agent={agent}): unexpected Construct subtitle: {subtitle:?}"
+                );
+                let rendered: Vec<String> = text
+                    .lines
+                    .iter()
+                    .map(|line| panel_line_content(&view, agent, line))
+                    .collect();
+                assert!(rendered.is_empty(), "{label} (agent={agent}): {rendered:?}");
+            }
+            assert_eq!(
+                record_rows_top(&view),
+                None,
+                "{label}: beneficiary rows must not be shifted down by Construct text"
+            );
         }
     }
 }

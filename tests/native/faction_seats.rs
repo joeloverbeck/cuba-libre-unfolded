@@ -1594,8 +1594,17 @@ fn native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k
 
     let directorio = app.seat_agent(DIRECTORIO, "directorio");
     let government = app.seat_agent(GOVERNMENT, "government");
-    // Wrong seat (Directorio) refused on Government's transfer authorization.
+    // Wrong seat (Directorio) and stale revision (Government at rev 4 instead of 5) are
+    // both refused through the real faction socket without mutating position or save bytes.
     app.decide(&directorio, "authorize:1", "refused");
+    assert_eq!(app.save_bytes(), tx_bytes);
+    let (stale_code, stale_answer) = app.ask(&["choose", &government, "4", "4:authorize:1"]);
+    assert_eq!(
+        (stale_code, &stale_answer["status"]),
+        (1, &json!("refused")),
+        "stale revision submission must be refused: {stale_answer}"
+    );
+    assert_eq!(app.revision(), 5);
     assert_eq!(app.save_bytes(), tx_bytes);
 
     // Government authorizes 1 Resource via socket; human 26July resumes and places 4.
@@ -1604,9 +1613,12 @@ fn native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k
     assert_eq!(resumed["observation"]["revision"], 6);
     assert_eq!(resumed["observation"]["owner"], "M26");
     assert_eq!(resumed["observation"]["resources"], json!([5, 2, 5, 15]));
-    if !resumed["table"]["newspaper"]["open"].is_null() {
-        app.activate("edition", 6);
-    }
+    assert!(
+        !resumed["table"]["newspaper"]["open"].is_null(),
+        "agent Government's authorization inside agent Directorio's Event must open an interim Edition: {}",
+        resumed["table"]["newspaper"]
+    );
+    app.activate("edition", 6);
 
     let mut gov_wait_2nd = app.player("gov-wait-2nd", &["wait", &government]);
     app.until_waiting("Government");
@@ -1615,17 +1627,20 @@ fn native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k
     let after_rally = app.table();
     assert_eq!(after_rally["observation"]["revision"], 7);
     assert_eq!(after_rally["observation"]["owner"], "Government");
-    if !after_rally["table"]["newspaper"]["open"].is_null() {
-        let done_report = &after_rally["table"]["newspaper"]["open"]["report"];
-        assert_eq!(done_report["faction"], "Directorio", "{done_report}");
-        assert_eq!(done_report["recorded"], "Event", "{done_report}");
-        assert_eq!(done_report["role"], "1st Eligible", "{done_report}");
-        assert_eq!(
-            done_report["headline"], "Directorio ends the Event, unshaded text",
-            "{done_report}"
-        );
-        app.activate("edition", 7);
-    }
+    assert!(
+        !after_rally["table"]["newspaper"]["open"].is_null(),
+        "completing agent Directorio's Event must open its factual Edition: {}",
+        after_rally["table"]["newspaper"]
+    );
+    let done_report = &after_rally["table"]["newspaper"]["open"]["report"];
+    assert_eq!(done_report["faction"], "Directorio", "{done_report}");
+    assert_eq!(done_report["recorded"], "Event", "{done_report}");
+    assert_eq!(done_report["role"], "1st Eligible", "{done_report}");
+    assert_eq!(
+        done_report["headline"], "Directorio ends the Event, unshaded text",
+        "{done_report}"
+    );
+    app.activate("edition", 7);
     let (code, gov_2nd) = app.answered(&mut gov_wait_2nd);
     assert_eq!(
         (code, &gov_2nd["status"]),
@@ -1643,9 +1658,12 @@ fn native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k
     let gov_pass_ed = app.settle_for_agents();
     assert_eq!(gov_pass_ed["observation"]["revision"], 8);
     assert_eq!(gov_pass_ed["observation"]["owner"], "Syndicate");
-    if !gov_pass_ed["table"]["newspaper"]["open"].is_null() {
-        app.activate("edition", 8);
-    }
+    assert!(
+        !gov_pass_ed["table"]["newspaper"]["open"].is_null(),
+        "agent Government's Pass must open its factual Edition: {}",
+        gov_pass_ed["table"]["newspaper"]
+    );
+    app.activate("edition", 8);
     app.activate("option:syndicate:pass", 8);
     app.choose("syndicate:pass");
     let settled = app.table();
