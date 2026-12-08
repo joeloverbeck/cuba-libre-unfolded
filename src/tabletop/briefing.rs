@@ -478,7 +478,9 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
-    if view.executing == Some(Faction::Syndicate) || view.construct_launder_pending {
+    if (matches!(view.current_card, 18 | 20 | 22) && view.executing == Some(Faction::Syndicate))
+        || view.construct_launder_pending
+    {
         return construct_content(view, option);
     }
     if view.current_card == 22 {
@@ -841,7 +843,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         let (rule, label) = match option {
             "resolve-shaded" => ("R 5.1, 5.2", "EVENT EFFECT"),
             "transfer" => ("R 1.5.1", "GIVER'S DECISION"),
-            "remove" if view.executing == Some(Faction::Syndicate) => {
+            "remove" | "done-removal" if view.executing == Some(Faction::Syndicate) => {
                 ("R 1.4.1, 1.4.5", "PIECE MANAGEMENT")
             }
             "remove" | "done-removal" => ("R 1.4.1", "VOLUNTARY REMOVAL"),
@@ -1726,5 +1728,42 @@ mod tests {
             "{}",
             briefing.rules
         );
+    }
+
+    /// #503 review fix: Syndicate executing card 17 shaded Event gets Event and side-decision
+    /// briefings (`R 5.1, 5.2`, `R 1.5.1`, `R 1.4.1, 1.4.5` / `PIECE MANAGEMENT`), never
+    /// Construct briefings (`R 2.3.4, 3.3.5`).
+    #[test]
+    fn card_17_syndicate_shaded_event_uses_event_and_piece_management_briefings() {
+        let mut game = Game::opening_with_seed(5);
+        for action in ["pass", "directorio:pass", "government:pass", "event:shaded"] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let resolve = content(&view, "resolve-shaded").expect("resolve-shaded briefing");
+        assert_eq!(resolve.rule, "R 5.1, 5.2");
+        assert!(
+            resolve.entries.iter().any(|e| e.label == "EVENT EFFECT"),
+            "{:?}",
+            resolve.entries
+        );
+        assert!(
+            resolve.entries.iter().any(|e| e.label == "ON COMMIT"),
+            "{:?}",
+            resolve.entries
+        );
+
+        let transfer = content(&view, "transfer").expect("transfer briefing");
+        assert_eq!(transfer.rule, "R 1.5.1");
+        assert_eq!(transfer.entries[0].label, "GIVER'S DECISION");
+
+        let remove = content(&view, "remove").expect("remove briefing");
+        assert_eq!(remove.rule, "R 1.4.1, 1.4.5");
+        assert_eq!(remove.entries[0].label, "PIECE MANAGEMENT");
+
+        game.apply("remove").unwrap();
+        let done = content(&game.observe(), "done-removal").expect("done-removal briefing");
+        assert_eq!(done.rule, "R 1.4.1, 1.4.5");
+        assert_eq!(done.entries[0].label, "PIECE MANAGEMENT");
     }
 }

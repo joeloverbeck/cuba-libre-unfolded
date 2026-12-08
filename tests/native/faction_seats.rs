@@ -1115,9 +1115,10 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
 ///    despite its Pass, stops at the build boundary (no `advance-card`), and reopens settled
 ///    without duplicating flips or Eligibility adjustment.
 /// 2. Part B (`Terror with Kidnap -> Directorio Pass -> Government Pass -> Syndicate shaded`):
-///    Syndicate plays shaded as replacement 2nd Eligible, exercises Syndicate Casino
+///    Syndicate plays shaded as replacement 2nd Eligible, verifies Event and piece-management
+///    briefings (`R 5.1, 5.2` / `R 1.4.1, 1.4.5`, not Construct), exercises Syndicate Casino
 ///    management (`close-casino:havana:open-casino:1` via piece management, confirming
-///    Available Casinos stay at 2 while Havana's open Casino closes in place), resolves
+///    Available Casinos stay at 7 while Havana's open Casino closes in place), resolves
 ///    shaded settling card 17 once, verifies the 4-row refined C Sequence of Play Panel 3
 ///    (`392 × 573` px at 3840×2160 matching `art/atlas/card-action-record/mixed-actions.png`),
 ///    and reopens settled on the same build.
@@ -1202,6 +1203,26 @@ fn native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k() {
     );
     assert_eq!(gov_report["faction"], "Government", "{gov_report}");
     assert_eq!(gov_report["role"], "1st Eligible", "{gov_report}");
+    assert_eq!(gov_report["recorded"], "Event", "{gov_report}");
+    let gov_elig: Vec<&str> = gov_report["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["title"] == "Eligibility")
+        .expect("Eligibility note in Government Edition")["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        gov_elig.contains(&"Government recorded the Event."),
+        "{gov_elig:?}"
+    );
+    assert!(
+        gov_elig.contains(&"Government is Ineligible for the next card."),
+        "{gov_elig:?}"
+    );
     app.capture("gov-shaded-edition-4k");
     let at_syn = app.activate("edition", 4);
     assert!(at_syn["table"]["newspaper"]["open"].is_null());
@@ -1250,6 +1271,20 @@ fn native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k() {
         "{}",
         settled["table"]["eligibility"]
     );
+    assert_eq!(
+        choice_part(&settled, "execution-heading")["text"],
+        "Syndicate · passed",
+        "{}",
+        settled["table"]["choice"]
+    );
+    assert_eq!(
+        choice_part(&settled, "resources-record:syndicate")["text"],
+        "Syndicate Resources 15 → 16"
+    );
+    assert_eq!(
+        choice_part(&settled, "box-record")["text"],
+        "Recorded Pass (R 2.3.3)"
+    );
     app.capture("gov-shaded-settled-4k");
 
     // Reopen settled save on the same build: identical state and bytes, no duplicate flips/settlement.
@@ -1293,8 +1328,18 @@ fn native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k() {
         "Syndicate · Shaded Event"
     );
 
+    // Verify Syndicate card 17 shaded Event briefings (Event / piece management, not Construct).
+    let syn_resolve_brief = app.activate("option:resolve-shaded", 8);
+    assert_eq!(
+        choice_part(&syn_resolve_brief, "briefing-rule-ref")["text"],
+        "R 5.1, 5.2"
+    );
     // Exercise Syndicate Casino management during card 17 shaded Event.
-    app.activate("option:remove", 8);
+    let syn_remove_brief = app.activate("option:remove", 8);
+    assert_eq!(
+        choice_part(&syn_remove_brief, "briefing-rule-ref")["text"],
+        "R 1.4.1, 1.4.5"
+    );
     app.choose("remove");
     let managing = app.table();
     assert_eq!(
@@ -1323,6 +1368,11 @@ fn native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k() {
     assert_eq!(
         after_close["observation"]["standings"][3]["score"], 2,
         "closing Havana's open Casino drops Syndicate open Casinos 3 -> 2"
+    );
+    assert_eq!(
+        available_forces::drawn_count(&after_close, "syndicate-casino"),
+        "7",
+        "closing Havana's open Casino in place keeps Available Casinos at 7"
     );
     app.activate("option:done-removal", 10);
     app.choose("done-removal");

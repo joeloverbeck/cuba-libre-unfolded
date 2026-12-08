@@ -205,6 +205,19 @@ fn opening_26july_shaded_previews_transfers_removes_flips_and_hands_to_directori
 
     // Side decision 2: 26July removes 1 Underground Guerrilla in Santiago de Cuba before resolving.
     act(&mut session, "remove");
+    let removing = session.game().observe();
+    let remove_santiago = removing
+        .choices
+        .iter()
+        .find(|c| c.action() == "remove:santiago:underground:1")
+        .expect("remove santiago underground 1 offered");
+    assert!(
+        !remove_santiago
+            .explanation
+            .contains("Earlier Terror markers"),
+        "card 17 Event removal must not mention Terror/Kidnap: {}",
+        remove_santiago.explanation
+    );
     act(&mut session, "remove:santiago:underground:1");
     act(&mut session, "done-removal");
 
@@ -468,7 +481,28 @@ fn government_shaded_after_two_passes_overrides_26july_pass_and_hands_to_syndica
     assert_eq!(after_gov.owner, Syndicate);
     assert_eq!(after_gov.eligibility.first, Government);
     assert_eq!(after_gov.eligibility.second, Some(Syndicate));
+    assert_eq!(
+        after_gov.eligibility.government_box,
+        Some(cuba_libre_unfolded::SequenceBox::Event)
+    );
     assert_eq!(after_gov.eligibility.m26_next_card, Some(false));
+    let syn_pass = after_gov
+        .choices
+        .iter()
+        .find(|c| c.action() == "syndicate:pass")
+        .expect("syndicate:pass offered after Government shaded Event");
+    assert!(
+        !syn_pass.explanation.contains("without an Event"),
+        "post-Event Pass explanation must not claim card 17 ends without an Event: {}",
+        syn_pass.explanation
+    );
+    assert!(
+        syn_pass.explanation.contains(
+            "Card 17 ends and Eligibility is adjusted for Pact of Caracas (R 1.8, 2.3.3, 2.3.7)."
+        ),
+        "{}",
+        syn_pass.explanation
+    );
     assert_eq!(
         after_gov.eligibility.event_restriction,
         Some(EligibilityRestriction {
@@ -646,8 +680,9 @@ fn syndicate_shaded_after_three_passes_exercises_casino_management_and_settles_o
         "Casinos must never be mislabeled as Underground Guerrillas"
     );
 
-    // Close Havana's open Casino in place (Available Casinos unchanged: 2 -> 2; score 3 -> 2).
+    // Close Havana's open Casino in place (Available Casinos unchanged: 7 -> 7; score 3 -> 2).
     let avail_before = available_count(&managing, Syndicate, Kind::Casino);
+    assert_eq!(avail_before, 7);
     act(&mut session, "close-casino:havana:open-casino:1");
     let after_close = session.game().observe();
     assert_eq!(
@@ -670,7 +705,7 @@ fn syndicate_shaded_after_three_passes_exercises_casino_management_and_settles_o
     );
     assert_eq!(after_close.standings[Syndicate.index()].score, 2);
 
-    // Return that closed Casino to Available (Available Casinos 2 -> 3).
+    // Return that closed Casino to Available (Available Casinos 7 -> 8).
     act(&mut session, "remove:havana:closed-casino:1");
     let after_return = session.game().observe();
     assert_eq!(

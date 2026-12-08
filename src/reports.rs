@@ -340,14 +340,6 @@ impl Moment {
                 ActionChoice::Pass => Action::Pass,
                 ActionChoice::Terror => Action::Terror,
             },
-            Faction::Directorio => match &self.event {
-                None => Action::Undecided,
-                Some(
-                    EventProgress::ExecuteShaded
-                    | EventProgress::Complete(EventOutcome::Shaded { .. }),
-                ) => Action::EventShaded,
-                Some(_) => Action::EventUnshaded,
-            },
             Faction::Government if self.fangio_shaded.is_some() => Action::EventShaded,
             Faction::Government if let Some(fangio) = &self.fangio => match fangio.text {
                 EventText::Unshaded => Action::EventUnshaded,
@@ -1140,5 +1132,26 @@ fn kind_name(kind: Kind, count: u8) -> &'static str {
         (Kind::Base, _) => "Bases",
         (Kind::Casino, 1) => "Casino",
         (Kind::Casino, _) => "Casinos",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Game;
+
+    /// #503 review fix: after 26July executes card 17's opening shaded Event (before
+    /// Directorio acts), `Moment::action_of(Faction::Directorio)` must return
+    /// `Action::Undecided`, not `Action::EventShaded`.
+    #[test]
+    fn action_of_directorio_is_undecided_after_26july_opening_shaded_event() {
+        let mut game = Game::opening_with_seed(5);
+        game.apply("event:shaded").unwrap();
+        game.apply("resolve-shaded").unwrap();
+        let moment = Moment::of(&game.observe(), None);
+        assert_eq!(moment.action_of(Faction::M26), Action::EventShaded);
+        assert_eq!(moment.action_of(Faction::Directorio), Action::Undecided);
+        assert_eq!(moment.action_of(Faction::Government), Action::Undecided);
+        assert_eq!(moment.action_of(Faction::Syndicate), Action::Undecided);
     }
 }

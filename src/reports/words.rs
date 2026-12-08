@@ -742,6 +742,16 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
         };
         lines.push(text);
     }
+    if last.card == 17
+        && is.next_card.is_none()
+        && faction != Faction::M26
+        && recorded(last, faction) == Some(crate::SequenceBox::Event.name())
+    {
+        lines.push(format!(
+            "{} is Ineligible for the next card.",
+            faction.name()
+        ));
+    }
     if was.m26_next_card != is.m26_next_card
         && let Some(eligible) = is.m26_next_card
     {
