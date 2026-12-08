@@ -494,7 +494,7 @@ const FANGIO_SHADED_FOOTER: &str = "Chosen here; commit Fangio in the panel.";
 /// Whether Syndicate executes Construct, on card 18, 20 or 22: the one Operation this
 /// build plays for it.
 fn construct(view: &Observation) -> bool {
-    view.executing == Some(Faction::Syndicate)
+    matches!(view.current_card, 18 | 20 | 22) && view.executing == Some(Faction::Syndicate)
 }
 
 /// A line of a popover row (spec #353): its kind, which decides its place and style,
@@ -594,6 +594,9 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
         ));
     }
     let terror = choice.action().starts_with("terror:");
+    if choice.action().starts_with("rally:") {
+        lines.push(note(choice.explanation.clone()));
+    }
     for words in &preview.notes {
         // The procedure and Kidnap's rule are already stated above.
         if (terror && words.starts_with("R 3.3.4:")) || words.starts_with("R 4.3.3:") {
@@ -634,8 +637,20 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     if twelve_open(view) {
         return the_twelve::content(view, place, &here, selected);
     }
+    let free_rally = match &view.event {
+        Some(crate::EventProgress::Rally(rally)) => Some(rally),
+        _ => None,
+    };
     let chosen = selected
         .and_then(|a| here.iter().find(|c| c.supported && c.action() == a))
+        .or_else(|| {
+            if free_rally.is_some() {
+                here.iter()
+                    .find(|c| c.supported && c.site.as_ref().is_some_and(|s| s.effect))
+            } else {
+                None
+            }
+        })
         .or_else(|| here.iter().find(|c| c.supported))
         .map(|c| c.id.clone());
     let assault = assault(view);
@@ -685,6 +700,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), "Construct".into())
         } else if manifesto.is_some() {
             (choice.label.clone(), String::new())
+        } else if free_rally.is_some() {
+            (choice.label.clone(), "Free Rally".into())
         } else if choice.action() == "kidnap" {
             ("Kidnap · from Government".into(), "Special Activity".into())
         } else {
@@ -743,6 +760,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         "Place this piece".into()
                     } else {
                         "Place these pieces".into()
+                    }
+                } else if free_rally.is_some() {
+                    if choice.action().contains(":base:") {
+                        "Free · Place a Base".into()
+                    } else {
+                        format!("Free · {}", choice.label)
                     }
                 } else if choice.action() == "kidnap" {
                     "Open Kidnap · nothing rolled yet".into()
@@ -813,6 +836,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     if !assault
         && !construct
         && manifesto.is_none()
+        && free_rally.is_none()
         && space == KIDNAP_SPACE
         && let Some(kidnap) = &view.kidnap
     {
@@ -874,6 +898,11 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         let presence = crate::game::manifesto::presence(place, faction)
             .expect("The Manifesto offers a space popover only with a qualifying piece");
         format!("{terrain} · {presence}")
+    } else if let Some(rally) = free_rally {
+        format!(
+            "{terrain} · {} free Rally · 0 Resources (as if Neutral)",
+            rally.beneficiary.name()
+        )
     } else {
         format!(
             "{terrain} · 26July executing Terror · 26July has {}",
@@ -1048,7 +1077,7 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
                 .map_or("none", Faction::name)
         )));
     }
-    if view.current_card < 18 {
+    if view.current_card < 18 && view.event.is_none() {
         if preview.unavailable.is_empty() {
             lines.push(note("Terror and Kidnap: unchanged."));
         } else {
@@ -3519,5 +3548,69 @@ mod tests {
         assert_eq!(popover.space(view.revision), Some(("matanzas", None)));
         assert!(!popover.click_space("santiago", &targeting));
         assert!(popover.space(view.revision).is_none());
+    }
+
+    /// #504: When a free Rally beneficiary has >1 qualifying Base space, clicking a
+    /// qualifying space opens a Free Rally space popover with its procedures, arithmetic
+    /// and Neutral rule note, exposes keyboard focus stops, and hides the commit button
+    /// while an agent holds the beneficiary.
+    #[test]
+    fn multi_base_free_rally_space_popover_shows_procedures_and_respects_held_seat() {
+        let mut game = Game::opening_with_seed(5);
+        game.apply("event:unshaded").unwrap();
+        let havana = game.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        havana.pieces.push(crate::Group {
+            faction: Faction::M26,
+            kind: Kind::Base,
+            state: crate::State::Ordinary,
+            count: 1,
+        });
+        for group in &mut game.available {
+            if group.faction == Faction::M26 && group.kind == Kind::Base {
+                group.count -= 1;
+            }
+        }
+        game.apply("rally:beneficiary:26july").unwrap();
+        let view = game.observe();
+        let card = content(&view, "havana", None).expect("Havana free Rally popover");
+        assert_eq!(card.kind, CardKind::Space);
+        assert!(
+            card.subtitle.contains("26July free Rally"),
+            "{}",
+            card.subtitle
+        );
+        assert!(card.subtitle.contains("0 Resources"), "{}", card.subtitle);
+        assert!(card.rows.iter().all(|r| r.kind == "Free Rally"));
+        let chosen = card.rows.iter().find(|r| r.chosen).expect("chosen row");
+        assert!(
+            chosen
+                .button
+                .as_deref()
+                .is_some_and(|b| b.starts_with("Free · ")),
+            "{:?}",
+            chosen.button
+        );
+        assert!(
+            chosen
+                .lines
+                .iter()
+                .any(|(_, text)| text.contains("Rally treats Havana as Neutral")),
+            "{:?}",
+            chosen.lines
+        );
+        let ui = Interface::default();
+        let stops = focusable(&view, &ui, "havana", None);
+        assert!(
+            stops
+                .iter()
+                .any(|(name, _)| name == "popover:row:rally:havana:place:0")
+        );
+        assert!(stops.iter().any(|(name, _)| name == "popover:commit"));
+
+        // When an agent holds 26July, read_by removes commit buttons.
+        let mut held = Interface::default();
+        held.seats[Faction::M26.index()] = crate::faction_seats::SeatState::Thinking;
+        let read_only = card.read_by(&held);
+        assert!(read_only.rows.iter().all(|r| r.button.is_none()));
     }
 }

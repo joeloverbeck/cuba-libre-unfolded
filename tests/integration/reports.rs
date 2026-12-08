@@ -2236,8 +2236,13 @@ mod reader {
                     .iter()
                     .any(|(_, a)| a == action)
             };
-            if card == 17 && seen.event_executor == Some(executor) && made("event:shaded") {
-                return Some("the Event, shaded text");
+            if card == 17 && seen.event_executor == Some(executor) {
+                if made("event:shaded") {
+                    return Some("the Event, shaded text");
+                }
+                if made("event:unshaded") {
+                    return Some("the Event, unshaded text");
+                }
             }
             match executor {
                 Faction::M26 if twelve => {
@@ -2308,15 +2313,29 @@ mod reader {
             Faction::Directorio => {
                 1 + played.decisions[..from]
                     .iter()
-                    .rposition(|(_, a)| {
+                    .enumerate()
+                    .rposition(|(i, (_, a))| {
                         matches!(a.as_str(), "pass" | "end-terror" | "resolve-shaded")
+                            || (played.seen[i + 1].event_executor == Some(Faction::M26)
+                                && played.seen[i + 1]
+                                    .event
+                                    .as_ref()
+                                    .is_some_and(|e| e.outcome().is_some()))
                     })
                     .unwrap_or(0)
             }
             Faction::Government if card == 17 => {
                 1 + played.decisions[..from]
                     .iter()
-                    .rposition(|(_, a)| matches!(a.as_str(), "directorio:pass" | "resolve-shaded"))
+                    .enumerate()
+                    .rposition(|(i, (_, a))| {
+                        matches!(a.as_str(), "directorio:pass" | "resolve-shaded")
+                            || (played.seen[i + 1].event_executor == Some(Faction::Directorio)
+                                && played.seen[i + 1]
+                                    .event
+                                    .as_ref()
+                                    .is_some_and(|e| e.outcome().is_some()))
+                    })
                     .unwrap_or(0)
             }
             Faction::Government if fangio => 1 + all().rposition(|a| a == "advance-card").unwrap(),
@@ -2324,7 +2343,15 @@ mod reader {
             Faction::Syndicate if card == 17 => {
                 1 + played.decisions[..from]
                     .iter()
-                    .rposition(|(_, a)| matches!(a.as_str(), "government:pass" | "resolve-shaded"))
+                    .enumerate()
+                    .rposition(|(i, (_, a))| {
+                        matches!(a.as_str(), "government:pass" | "resolve-shaded")
+                            || (played.seen[i + 1].event_executor == Some(Faction::Government)
+                                && played.seen[i + 1]
+                                    .event
+                                    .as_ref()
+                                    .is_some_and(|e| e.outcome().is_some()))
+                    })
                     .unwrap_or(0)
             }
             Faction::Syndicate => 1 + syndicate_handoff.unwrap(),
@@ -2333,7 +2360,11 @@ mod reader {
         let ended = |seen: &Observation| seen.event.as_ref().is_some_and(|e| e.outcome().is_some());
         let mut done = Done::of(seen, decisions, continues);
         let rallied = |a: &str| a.starts_with("rally:") && !a.contains("beneficiary");
-        if executor == Faction::Directorio && ended(after) && !all().any(rallied) {
+        if card == 17
+            && after.event_executor == Some(executor)
+            && ended(after)
+            && !all().any(rallied)
+        {
             done.no_rally = all()
                 .find_map(|a| a.strip_prefix("rally:beneficiary:"))
                 .and_then(Faction::named);
@@ -2398,9 +2429,9 @@ mod reader {
         same("card title", &report.card_title, &title)?;
         let card_17_after_first = card_17_after_terror
             || (card == 17
-                && played.decisions[..from]
-                    .iter()
-                    .any(|(_, a)| a == "resolve-shaded"));
+                && before.event_executor.is_some()
+                && before.event_executor != Some(executor)
+                && before.event.as_ref().is_some_and(|e| e.outcome().is_some()));
         let role = if card == 17 {
             if card_17_after_first {
                 "2nd Eligible"
@@ -2593,7 +2624,7 @@ mod reader {
             ));
         }
         done.granted
-            .map(|f| format!("Directorio grants the free Rally to {}.", f.name()))
+            .map(|f| format!("{} grants the free Rally to {}.", executor.name(), f.name()))
     }
 
     fn pending(giver: Faction, recipient: Faction, told: &Between) -> Option<String> {

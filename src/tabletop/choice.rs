@@ -312,7 +312,7 @@ pub(super) struct Shown {
 fn listing(action: &str) -> (&'static str, Option<&'static str>) {
     match action {
         "pass" => ("Pass", None),
-        "event:unshaded" => ("Event · unshaded", Some("NOT IN THIS TASK")),
+        "event:unshaded" => ("Event · unshaded", None),
         "event:shaded" => ("Event · shaded", None),
         "rally" => ("Rally", Some("NOT IN THIS TASK")),
         "rally:infiltrate" => ("Infiltrate · with Rally", Some("NOT IN THIS TASK")),
@@ -625,6 +625,14 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     match line.name.as_str() {
         "rally-launder-line" => return launder_reading_line("Rally", view.owner),
         "construct-launder-line" => return launder_reading_line("Construct", view.owner),
+        "free-rally-map-line" => {
+            return MAP_LINE
+                .lines(
+                    "Qualifying Base spaces are on the map; click one to inspect.",
+                    &[false; 4],
+                )
+                .join("\n");
+        }
         _ => {}
     }
     if line.name == "fangio-map-line" {
@@ -1399,6 +1407,31 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             return text;
         }
     }
+    if let Some(EventProgress::Rally(rally)) = &view.event
+        && view.choices.iter().any(|c| c.site.is_some())
+        && view.transfer.is_none()
+        && view.removal.is_none()
+    {
+        let mut text = PanelText::instructed(
+            "free-rally-map-line",
+            "Choose a qualifying Base space on the map.".into(),
+        );
+        text.done(rally.resolutions.iter().filter_map(|step| {
+            let space = view.spaces.iter().find(|s| s.id == step.space)?;
+            Some((
+                format!("free-rally-record:{}", step.space),
+                step.free_done(&space.name, rally.beneficiary)?.text,
+            ))
+        }));
+        text.notes(rally.resolutions.iter().filter_map(|step| {
+            let space = view.spaces.iter().find(|s| s.id == step.space)?;
+            Some((
+                format!("free-rally-none:{}", step.space),
+                step.free_note(&space.name, rally.beneficiary)?,
+            ))
+        }));
+        return text;
+    }
     if let Some(resolve) = view
         .choices
         .iter()
@@ -2076,6 +2109,11 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
             } else {
                 "Click a marked piece, or select Done".into()
             }
+        }
+        None if matches!(view.event, Some(EventProgress::Rally(_)))
+            && view.choices.iter().any(|c| c.site.is_some()) =>
+        {
+            "Click a highlighted map space · hover side options below".into()
         }
         None => "Hover or focus an option for its briefing · click to pin it".into(),
     };

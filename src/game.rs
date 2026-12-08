@@ -2279,6 +2279,8 @@ impl Game {
                     Some(self.construct_reason(space, &here))
                 } else if self.assault.is_some() {
                     self.assault_reason(space, &here)
+                } else if let Some(EventProgress::Rally(free_rally)) = &self.event {
+                    Some(self.free_rally_space_reason(free_rally, space, &here))
                 } else {
                     self.terror_reason(space, &here)
                 };
@@ -2288,6 +2290,24 @@ impl Game {
                 })
             })
             .collect()
+    }
+    fn free_rally_space_reason(&self, rally: &Rally, space: &Space, here: &[&Choice]) -> String {
+        if rally.resolutions.iter().any(|r| r.space == space.id) {
+            return "Free Rally already resolved here (R 3.1)".into();
+        }
+        if !here.is_empty() {
+            if here
+                .iter()
+                .any(|c| c.supported && c.site.as_ref().is_some_and(|site| site.effect))
+            {
+                return "Free Rally · 0 Resources (as if Neutral)".into();
+            }
+            return "Free Rally · 0 Resources (no piece moves)".into();
+        }
+        if space.terrain == Terrain::EconomicCenter {
+            return "Economic center: Bases cannot occupy ECs (R 1.4.2)".into();
+        }
+        format!("No {} Base here", rally.beneficiary.name())
     }
     /// Why `space` is in its map state while 26July executes Terror (#170), from the
     /// Terror and Kidnap choices there (`here`): what a resolved Terror paid (R 3.3.4),
@@ -2757,9 +2777,21 @@ impl Game {
             preview.m26_next_card = e.m26_next_card;
             preview.next = after.next();
         } else if action.starts_with("rally:") && self.current_card == 17 {
-            // The free Rally's step that completes the unshaded Event ends card 17:
-            // the Eligibility adjusted for card 18 (R 2.3.7).
-            preview.next_card = after.eligibility().next_card;
+            // The free Rally step (or no-Base beneficiary choice) that completes
+            // card 17's unshaded Event records the 1st Eligible Event box and next
+            // decision, or settles card 17 with card 18's Eligibility (R 2.3.4, 2.3.7).
+            let e = after.eligibility();
+            if after
+                .event
+                .as_ref()
+                .and_then(EventProgress::outcome)
+                .is_some()
+                && let Some(executor) = after.event_executor
+            {
+                preview.records = e.recorded_box(executor);
+            }
+            preview.next_card = e.next_card;
+            preview.next = after.next();
         } else if let Some((_, rally_action)) = paid_rally::payment(action) {
             preview.placement_available_forces = self.paid_rally_placement(after, rally_action);
         } else if action == paid_rally::EXCHANGE_COMMIT
@@ -3018,6 +3050,13 @@ impl Game {
             }
         } else if action.starts_with("rally:") {
             notes.push("The free Rally adds no eligibility penalty (R 5.5).".into());
+            if let Some(next) = after.next() {
+                notes.push(format!(
+                    "{} becomes {} (Pass or Operation with or without a Special Activity; R 2.3.4).",
+                    next.faction.name(),
+                    next.role
+                ));
+            }
         } else if let Some((space_id, rally_action)) = paid_rally::payment(action) {
             notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).".into());
             if let Some(rally) = &self.paid_rally
@@ -4010,10 +4049,10 @@ impl Game {
             ),
             self.offer(
                 "event:unshaded",
-                "Event (unshaded) · not in this task",
-                false,
+                "Event · unshaded",
+                true,
                 format!(
-                    "26July's opening decision (R 2.3.4, 5.2). Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} {ABSENT}"
+                    "26July's opening decision (R 2.3.4, 5.2). Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} 26July chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
                 ),
             ),
             self.offer(
@@ -4145,15 +4184,14 @@ impl Game {
     }
 
     fn card_17_event_choices(&self, faction: Faction, role: &str) -> [Choice; 2] {
-        const INSPECT: &str = "This build offers inspection only.";
         let name = faction.name();
         [
             self.offer(
                 "event:unshaded",
                 "Event · unshaded",
-                false,
+                true,
                 format!(
-                    "{name} may execute the Event as {role} (R 2.3.4, 5.2). Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} {INSPECT}"
+                    "{name} may execute the unshaded Event as {role} (R 2.3.4, 5.2). Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} {name} chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
                 ),
             ),
             self.offer(
@@ -5409,6 +5447,10 @@ impl Game {
         let rally_exhausted = self.current_card == 17
             && matches!(&self.event, Some(EventProgress::Rally(rally))
             if self.rally_choices(rally).is_empty());
+        let event_settles = self.card_17_first_non_pass().is_some()
+            || !self
+                .card_17_remaining()
+                .any(|f| Some(f) != self.event_executor);
         choices.push(self.offer(
             "done-removal",
             if rally_exhausted {
@@ -5417,8 +5459,10 @@ impl Game {
                 "Done · leave removal mode"
             },
             true,
-            if rally_exhausted {
+            if rally_exhausted && event_settles {
                 "No legal Rally choices remain. The removed pieces stay in Available and card 18's eligibility is recorded (R 2.3.7, 5.1.3)."
+            } else if rally_exhausted {
+                "No legal Rally choices remain. The removed pieces stay in Available and the unshaded Event ends (R 2.3.4, 5.1.3)."
             } else {
                 "Returns to execution. The removed pieces stay in Available."
             },

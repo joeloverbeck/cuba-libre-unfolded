@@ -121,8 +121,11 @@ fn opening_26july_shaded_previews_transfers_removes_flips_and_hands_to_directori
         .choices
         .iter()
         .find(|c| c.action() == "event:unshaded")
-        .expect("event:unshaded offered for inspection");
-    assert!(!unshaded_offer.supported, "unshaded waits for #504");
+        .expect("event:unshaded offered to 26July");
+    assert!(
+        unshaded_offer.supported,
+        "26July opening unshaded is playable"
+    );
     let shaded_note = shaded_offer.rule_notes.join(" ");
     assert!(
         shaded_note.contains("2 Underground 26July Guerrillas in Santiago de Cuba")
@@ -417,7 +420,7 @@ fn government_shaded_after_two_passes_overrides_26july_pass_and_hands_to_syndica
         gov_turn
             .choices
             .iter()
-            .any(|c| c.action() == "event:unshaded" && !c.supported)
+            .any(|c| c.action() == "event:unshaded" && c.supported)
     );
 
     act(&mut session, "event:shaded");
@@ -822,7 +825,7 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
         syn_menu,
         [
             ("syndicate:pass", true),
-            ("event:unshaded", false),
+            ("event:unshaded", true),
             ("event:shaded", true),
             ("syndicate:limited-operation", false),
         ]

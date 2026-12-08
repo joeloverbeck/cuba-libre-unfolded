@@ -179,7 +179,7 @@ fn format_played(played: Played) -> String {
     let cards = format_cards(&played.on_cards);
     let free = played.free_rally.map(|card| {
         format!(
-            "on card {card}, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there"
+            "on card {card}, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there"
         )
     });
     match (cards, free) {

@@ -1207,7 +1207,7 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
                 "each space where it has a Base",
                 "whatever the Support or Opposition there",
             ],
-            "in this build, by Directorio",
+            "in this build, by Government or 26July or Directorio or Syndicate",
         ),
         (
             json!("Shaded"),

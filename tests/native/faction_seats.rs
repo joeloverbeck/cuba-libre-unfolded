@@ -802,7 +802,7 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
         "{dir_choices:?}"
     );
     assert!(
-        dir_choices.contains(&("1:event:unshaded", false)),
+        dir_choices.contains(&("1:event:unshaded", true)),
         "{dir_choices:?}"
     );
     assert!(
@@ -1049,7 +1049,7 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
         gov_choices,
         [
             ("6:government:pass", true),
-            ("6:event:unshaded", false),
+            ("6:event:unshaded", true),
             ("6:event:shaded", true),
             ("6:government:limited-operation", false),
         ]
@@ -1092,7 +1092,7 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
         syn_choices,
         [
             ("7:syndicate:pass", true),
-            ("7:event:unshaded", false),
+            ("7:event:unshaded", true),
             ("7:event:shaded", true),
             ("7:syndicate:limited-operation", false),
         ]
@@ -1439,5 +1439,240 @@ fn native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k() {
     app.launch_size("3840x2160");
     assert_eq!(app.observe()["observation"], panel3["observation"]);
     assert_eq!(app.save_bytes(), panel3_bytes);
+    app.quit();
+}
+
+/// #504: Unshaded *Alberto Bayo* Event across 1st-Eligible, delegated Rally, pending
+/// giver transfer, real `cuba-player` faction sockets, and same-build reopen at 3840×2160.
+///
+/// Exercises (with zero headless lead-up):
+/// 1. Part A (26July opening unshaded -> grant to 26July -> place 4 in Sierra Maestra):
+///    Pins `option:event:unshaded` at the untouched opening to verify its live briefing
+///    (`Alberto Bayo · unshaded`, `R 5.2`, no `NOT IN THIS TASK` pill), grants Rally to
+///    26July, places 4 Underground Guerrillas in Sierra Maestra (cost 0, Available 12 -> 8,
+///    Base stays, Active Opposition `-2` unchanged), and verifies Directorio receives 2nd
+///    Eligible with Pass + Operations/SAs and NO second Event.
+/// 2. Part B (`26July Pass -> Directorio unshaded -> grant to 26July -> 26July asks
+///    Government -> Government authorizes -> 26July places 4 -> Government Pass ->
+///    Syndicate Pass`):
+///    Drives Directorio and Government through real `cuba-player` faction sockets while
+///    human plays 26July and Syndicate. Verifies interim factual Edition attributing the
+///    grant to Directorio, reopens same-build save during delegated Rally and during the
+///    pending Government transfer, refuses wrong-seat (Directorio on 26July's Rally;
+///    stale revision) without mutation, verifies Directorio becomes Ineligible while 26July
+///    stays Eligible for Pact, settles card 17 once at `Stands::BuildEnds` (no `advance-card`),
+///    and reopens settled without duplicating placements, transfers or settlement.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect the retained card 17 unshaded captures"]
+fn native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k() {
+    // Part A: untouched opening 26July unshaded -> grant to 26July -> place 4 -> Directorio 2nd Eligible.
+    let mut app_a = available_forces::unlaunched("card-17-unshaded-opening-", "issue-504");
+    app_a.launch_size("3840x2160");
+    let opening_brief = app_a.activate("option:event:unshaded", 0);
+    assert_eq!(
+        opening_brief["table"]["briefing"]["title"], "Alberto Bayo · unshaded",
+        "{}",
+        opening_brief["table"]["briefing"]
+    );
+    assert_eq!(opening_brief["table"]["briefing"]["rule"], "R 5.2");
+    assert!(
+        opening_brief["table"]["choice_parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["part"] != "pill:event:unshaded"),
+        "opening event:unshaded must not carry NOT IN THIS TASK pill"
+    );
+    app_a.capture("m26-opening-unshaded-briefing-4k");
+
+    app_a.choose("event:unshaded");
+    app_a.activate("option:rally:beneficiary:26july", 1);
+    app_a.choose("rally:beneficiary:26july");
+    app_a.activate("option:rally:sierra-maestra:place:4", 2);
+    app_a.choose("rally:sierra-maestra:place:4");
+    let after_m26 = app_a.table();
+    assert_eq!(after_m26["observation"]["revision"], 3);
+    assert_eq!(after_m26["observation"]["owner"], "Directorio");
+    assert_eq!(after_m26["observation"]["eligibility"]["m26_box"], "Event");
+    assert_eq!(
+        available_forces::drawn_count(&after_m26, "26july-guerrilla"),
+        "8"
+    );
+    assert!(
+        after_m26["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| {
+                let id = c["id"].as_str().unwrap();
+                !id.ends_with(":event:unshaded") && !id.ends_with(":event:shaded")
+            }),
+        "no 2nd Event for Directorio after 26July unshaded Event"
+    );
+    app_a.capture("m26-opening-unshaded-after-place-4k");
+    app_a.quit();
+
+    // Part B: 26July Pass -> Directorio (socket) unshaded -> grant to 26July (human) ->
+    // 26July asks Government (socket) -> reopen Transfer request -> Government authorizes ->
+    // 26July places 4 -> Government Pass -> Syndicate (human) Pass -> settled at 4K!
+    let mut app = available_forces::unlaunched("card-17-unshaded-delegated-", "issue-504");
+    app.launch_size("3840x2160");
+    let directorio = app.seat_agent(DIRECTORIO, "directorio");
+    let _government = app.seat_agent(GOVERNMENT, "government");
+    let mut dr_wait = app.player("dr-wait", &["wait", &directorio]);
+    app.until_waiting("Directorio");
+
+    app.choose("pass");
+    let (code, dr_woke) = app.answered(&mut dr_wait);
+    assert_eq!(
+        (code, &dr_woke["status"]),
+        (0, &json!("decision")),
+        "{dr_woke}"
+    );
+    assert_eq!(dr_woke["view"]["decision"]["faction"], "Directorio");
+
+    app.decide(&directorio, "event:unshaded", "applied");
+    app.decide(&directorio, "rally:beneficiary:26july", "applied");
+    let grant_ed = app.settle_for_agents();
+    assert_eq!(grant_ed["observation"]["revision"], 3);
+    assert_eq!(grant_ed["observation"]["owner"], "M26");
+    assert_eq!(grant_ed["observation"]["executing"], "M26");
+    assert_eq!(grant_ed["observation"]["event_executor"], "Directorio");
+    let grant_report = &grant_ed["table"]["newspaper"]["open"]["report"];
+    assert_eq!(grant_report["faction"], "Directorio", "{grant_report}");
+    assert_eq!(
+        grant_report["summary"], "Directorio grants the free Rally to 26July.",
+        "{grant_report}"
+    );
+    app.capture("delegated-grant-edition-4k");
+    let at_rally = app.activate("edition", 3);
+    assert!(at_rally["table"]["newspaper"]["open"].is_null());
+    assert_eq!(
+        choice_part(&at_rally, "choice-heading")["text"],
+        "26July · Free Rally"
+    );
+
+    // Wrong-seat refusal: Directorio socket cannot commit 26July's free Rally.
+    let rally_bytes = app.save_bytes();
+    app.decide(&directorio, "rally:sierra-maestra:place:4", "refused");
+    assert_eq!(app.save_bytes(), rally_bytes);
+
+    // Reopen same-build save during delegated Rally.
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], at_rally["observation"]);
+    assert_eq!(app.save_bytes(), rally_bytes);
+
+    // Re-seat Government and Directorio; 26July asks Government for 1 Resource.
+    let _directorio = app.seat_agent(DIRECTORIO, "directorio");
+    let government = app.seat_agent(GOVERNMENT, "government");
+    let mut gov_wait_tx = app.player("gov-wait-tx", &["wait", &government]);
+    app.until_waiting("Government");
+
+    app.activate("option:transfer", 3);
+    app.choose("transfer");
+    app.choose("ask:0:1");
+    let (code, gov_tx) = app.answered(&mut gov_wait_tx);
+    assert_eq!(
+        (code, &gov_tx["status"]),
+        (0, &json!("decision")),
+        "{gov_tx}"
+    );
+    assert_eq!(gov_tx["view"]["decision"]["faction"], "Government");
+    let pending_tx = app.table();
+    assert_eq!(pending_tx["observation"]["revision"], 5);
+    assert_eq!(pending_tx["observation"]["owner"], "Government");
+    assert_eq!(pending_tx["observation"]["executing"], "M26");
+    assert_eq!(pending_tx["observation"]["event_executor"], "Directorio");
+
+    // Reopen same-build save during the Transfer request!
+    let tx_bytes = app.save_bytes();
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], pending_tx["observation"]);
+    assert_eq!(app.save_bytes(), tx_bytes);
+
+    let directorio = app.seat_agent(DIRECTORIO, "directorio");
+    let government = app.seat_agent(GOVERNMENT, "government");
+    // Wrong seat (Directorio) refused on Government's transfer authorization.
+    app.decide(&directorio, "authorize:1", "refused");
+    assert_eq!(app.save_bytes(), tx_bytes);
+
+    // Government authorizes 1 Resource via socket; human 26July resumes and places 4.
+    app.decide(&government, "authorize:1", "applied");
+    let resumed = app.settle_for_agents();
+    assert_eq!(resumed["observation"]["revision"], 6);
+    assert_eq!(resumed["observation"]["owner"], "M26");
+    assert_eq!(resumed["observation"]["resources"], json!([5, 2, 5, 15]));
+    if !resumed["table"]["newspaper"]["open"].is_null() {
+        app.activate("edition", 6);
+    }
+
+    let mut gov_wait_2nd = app.player("gov-wait-2nd", &["wait", &government]);
+    app.until_waiting("Government");
+    app.activate("option:rally:sierra-maestra:place:4", 6);
+    app.choose("rally:sierra-maestra:place:4");
+    let after_rally = app.table();
+    assert_eq!(after_rally["observation"]["revision"], 7);
+    assert_eq!(after_rally["observation"]["owner"], "Government");
+    if !after_rally["table"]["newspaper"]["open"].is_null() {
+        let done_report = &after_rally["table"]["newspaper"]["open"]["report"];
+        assert_eq!(done_report["faction"], "Directorio", "{done_report}");
+        assert_eq!(done_report["recorded"], "Event", "{done_report}");
+        assert_eq!(done_report["role"], "1st Eligible", "{done_report}");
+        assert_eq!(
+            done_report["headline"], "Directorio ends the Event, unshaded text",
+            "{done_report}"
+        );
+        app.activate("edition", 7);
+    }
+    let (code, gov_2nd) = app.answered(&mut gov_wait_2nd);
+    assert_eq!(
+        (code, &gov_2nd["status"]),
+        (0, &json!("decision")),
+        "{gov_2nd}"
+    );
+    assert_eq!(gov_2nd["view"]["decision"]["faction"], "Government");
+    assert_eq!(
+        gov_2nd["view"]["state"]["eligibility"]["directorio_box"],
+        "Event"
+    );
+
+    // Government Passes via socket (5 -> 8), then human Syndicate Passes (15 -> 16) -> settles once!
+    app.decide(&government, "government:pass", "applied");
+    let gov_pass_ed = app.settle_for_agents();
+    assert_eq!(gov_pass_ed["observation"]["revision"], 8);
+    assert_eq!(gov_pass_ed["observation"]["owner"], "Syndicate");
+    if !gov_pass_ed["table"]["newspaper"]["open"].is_null() {
+        app.activate("edition", 8);
+    }
+    app.activate("option:syndicate:pass", 8);
+    app.choose("syndicate:pass");
+    let settled = app.table();
+    assert_eq!(settled["observation"]["revision"], 9);
+    assert_eq!(settled["observation"]["resources"], json!([8, 2, 5, 16]));
+    assert_eq!(settled["observation"]["choices"], json!([]));
+    assert!(settled["observation"]["eligibility"]["event_restriction"].is_null());
+    assert_eq!(
+        settled["observation"]["eligibility"]["next_card"],
+        json!([
+            {"faction": "Government", "eligible": true, "reason": "Passed"},
+            {"faction": "M26", "eligible": true, "reason": "Passed"},
+            {"faction": "Directorio", "eligible": false, "reason": "ExecutedEvent"},
+            {"faction": "Syndicate", "eligible": true, "reason": "Passed"},
+        ])
+    );
+    assert_eq!(
+        choice_part(&settled, "execution-heading")["text"],
+        "Syndicate · passed"
+    );
+    app.capture("delegated-unshaded-settled-4k");
+
+    // Reopen settled save on the same build without mutation or duplicate settlement.
+    let settled_bytes = app.save_bytes();
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.observe()["observation"], settled["observation"]);
+    assert_eq!(app.save_bytes(), settled_bytes);
     app.quit();
 }

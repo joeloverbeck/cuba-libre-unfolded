@@ -111,7 +111,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
         dr_choices,
         [
             ("directorio:pass", Directorio, true),
-            ("event:unshaded", Directorio, false),
+            ("event:unshaded", Directorio, true),
             ("event:shaded", Directorio, true),
             ("directorio:rally", Directorio, false),
             ("directorio:march", Directorio, false),
@@ -193,7 +193,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
         gov_choices,
         [
             ("government:pass", Government, true),
-            ("event:unshaded", Government, false),
+            ("event:unshaded", Government, true),
             ("event:shaded", Government, true),
             ("government:train", Government, false),
             ("government:garrison", Government, false),
@@ -238,7 +238,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
         syn_choices,
         [
             ("syndicate:pass", Syndicate, true),
-            ("event:unshaded", Syndicate, false),
+            ("event:unshaded", Syndicate, true),
             ("event:shaded", Syndicate, true),
             ("syndicate:rally", Syndicate, false),
             ("syndicate:march", Syndicate, false),
@@ -385,7 +385,7 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
         gov_choices,
         [
             ("government:pass", true),
-            ("event:unshaded", false),
+            ("event:unshaded", true),
             ("event:shaded", true),
             ("government:limited-operation", false),
         ]
@@ -416,7 +416,7 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
         syn_choices,
         [
             ("syndicate:pass", true),
-            ("event:unshaded", false),
+            ("event:unshaded", true),
             ("event:shaded", true),
             ("syndicate:limited-operation", false),
         ]
