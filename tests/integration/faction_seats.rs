@@ -1216,7 +1216,7 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
                 "becomes Active",
                 "Ineligible until card 18 has been played",
             ],
-            "in this build, by Directorio",
+            "in this build, by Government or 26July or Directorio or Syndicate",
         ),
     ];
     let eighteen: [Text; 1] = [(
@@ -1297,7 +1297,22 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
         notes(&view, "event:unshaded"),
         json!([texts[0]["statement"]])
     );
-    assert_eq!(notes(&view, "event:shaded"), json!([texts[1]["statement"]]));
+    // Shaded is now playable at 26July's opening, so its preview notes carry its live preview.
+    let shaded_notes = notes(&view, "event:shaded");
+    let shaded_notes = shaded_notes.as_array().expect("shaded preview notes");
+    assert!(
+        shaded_notes
+            .iter()
+            .any(|n| n.as_str().unwrap().contains("All 26July Guerrillas Active")),
+        "shaded opening preview notes: {shaded_notes:?}"
+    );
+    assert!(
+        shaded_notes
+            .iter()
+            .any(|n| n.as_str().unwrap().contains("Santiago de Cuba")
+                && n.as_str().unwrap().contains("Oriente")),
+        "shaded opening preview notes should name flips: {shaded_notes:?}"
+    );
 
     // Directorio, at the handoff; and every other faction reads the same of the cards.
     for action in HANDOFF {

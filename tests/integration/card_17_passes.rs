@@ -112,7 +112,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
         [
             ("directorio:pass", Directorio, true),
             ("event:unshaded", Directorio, false),
-            ("event:shaded", Directorio, false),
+            ("event:shaded", Directorio, true),
             ("directorio:rally", Directorio, false),
             ("directorio:march", Directorio, false),
             ("directorio:attack", Directorio, false),
@@ -194,7 +194,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
         [
             ("government:pass", Government, true),
             ("event:unshaded", Government, false),
-            ("event:shaded", Government, false),
+            ("event:shaded", Government, true),
             ("government:train", Government, false),
             ("government:garrison", Government, false),
             ("government:sweep", Government, false),
@@ -239,7 +239,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
         [
             ("syndicate:pass", Syndicate, true),
             ("event:unshaded", Syndicate, false),
-            ("event:shaded", Syndicate, false),
+            ("event:shaded", Syndicate, true),
             ("syndicate:rally", Syndicate, false),
             ("syndicate:march", Syndicate, false),
             ("syndicate:terror", Syndicate, false),
@@ -386,7 +386,7 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
         [
             ("government:pass", true),
             ("event:unshaded", false),
-            ("event:shaded", false),
+            ("event:shaded", true),
             ("government:limited-operation", false),
         ]
     );
@@ -417,7 +417,7 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
         [
             ("syndicate:pass", true),
             ("event:unshaded", false),
-            ("event:shaded", false),
+            ("event:shaded", true),
             ("syndicate:limited-operation", false),
         ]
     );

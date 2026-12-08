@@ -1596,16 +1596,37 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                     .collect()
             }
         };
+        let executor = view.event_executor.unwrap_or(Faction::Directorio);
         let restriction = e.event_restriction.map(|restriction| {
             (
                 "restriction-record".to_owned(),
                 restriction.item(view.current_card).text,
             )
         });
+        if !view
+            .choices
+            .iter()
+            .any(|choice| choice.action() == "advance-card")
+        {
+            let first_next = view
+                .cards
+                .preview
+                .order
+                .into_iter()
+                .find(|f| e.eligible[f.index()])
+                .unwrap_or(Faction::M26);
+            notes.push(note(
+                "boundary",
+                format!(
+                    "Pact of Caracas opens with {} as 1st Eligible. This build stops here.",
+                    first_next.name()
+                ),
+            ));
+        }
         return Some(Ended::new(
-            "Directorio · Event complete",
+            format!("{} · Event complete", executor.name()),
             "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
-            Faction::Directorio,
+            executor,
             effects
                 .into_iter()
                 .chain(super::eligibility::done(card, results))

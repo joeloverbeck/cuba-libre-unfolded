@@ -841,6 +841,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         let (rule, label) = match option {
             "resolve-shaded" => ("R 5.1, 5.2", "EVENT EFFECT"),
             "transfer" => ("R 1.5.1", "GIVER'S DECISION"),
+            "remove" if view.executing == Some(Faction::Syndicate) => {
+                ("R 1.4.1, 1.4.5", "PIECE MANAGEMENT")
+            }
             "remove" | "done-removal" => ("R 1.4.1", "VOLUNTARY REMOVAL"),
             _ if matches!(
                 view.event,
@@ -909,16 +912,35 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             format!("None · 26July has {m26}."),
             second_after_event(view),
         ),
-        "event:shaded" => absent(
-            option,
-            "Shaded Event",
-            "R 5.2",
-            &format!(
-                "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} Any faction may choose either text."
-            ),
-            format!("None · 26July has {m26}."),
-            second_after_event(view),
-        ),
+        "event:shaded" => {
+            let choice = listed(view, option);
+            let mut entries = vec![entry(
+                "PURPOSE",
+                format!(
+                    "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} Any faction may choose either text."
+                ),
+            )];
+            if let Some(c) = choice
+                && !c.on_commit().is_empty()
+            {
+                entries.extend(on_commit(OnCommit::of(c)));
+            }
+            entries.push(entry("COST", format!("None · 26July has {m26}.")));
+            entries.push(entry("NEXT", second_after_event(view)));
+            let rules = match choice {
+                Some(c) if !c.rule_notes.is_empty() => {
+                    format!("{} Rules: R 5.2, R 2.3.4.", c.rule_notes.join(" "))
+                }
+                _ => "Rules: R 5.2, R 2.3.4.".into(),
+            };
+            Briefing {
+                option: option.into(),
+                title: "Alberto Bayo · shaded".into(),
+                rule: "R 5.2",
+                entries,
+                rules,
+            }
+        }
         "rally" => absent(
             option,
             "Rally",
@@ -1128,7 +1150,10 @@ mod tests {
     #[test]
     fn operation_briefings_name_no_place_and_no_space_result() {
         let view = Game::opening().observe();
-        for option in OPTIONS.iter().filter(|o| **o != "pass") {
+        for option in OPTIONS
+            .iter()
+            .filter(|o| !matches!(**o, "pass" | "event:shaded"))
+        {
             let words = text(&content(&view, option).unwrap());
             for place in [
                 "Santiago",

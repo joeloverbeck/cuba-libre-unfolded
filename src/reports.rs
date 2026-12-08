@@ -210,6 +210,7 @@ struct Moment {
     actor: Option<Faction>,
     executing: Option<Faction>,
     action: ActionChoice,
+    event_executor: Option<Faction>,
     event: Option<EventProgress>,
     manifesto: Option<Manifesto>,
     paid_rally: Option<PaidRally>,
@@ -262,6 +263,7 @@ impl Moment {
             actor,
             executing: seen.executing,
             action: seen.action,
+            event_executor: seen.event_executor,
             event: seen.event.clone(),
             manifesto: seen.manifesto.clone(),
             paid_rally: seen.paid_rally.clone(),
@@ -318,6 +320,16 @@ impl Moment {
     fn action_of(&self, faction: Faction) -> Action {
         if self.passed[faction.index()] {
             return Action::Pass;
+        }
+        if self.card == 17 && self.event_executor == Some(faction) {
+            return match &self.event {
+                None => Action::Undecided,
+                Some(
+                    EventProgress::ExecuteShaded
+                    | EventProgress::Complete(EventOutcome::Shaded { .. }),
+                ) => Action::EventShaded,
+                Some(_) => Action::EventUnshaded,
+            };
         }
         match faction {
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,

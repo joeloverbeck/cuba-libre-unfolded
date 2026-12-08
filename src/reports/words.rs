@@ -153,7 +153,8 @@ pub(super) fn summary(faction: Faction, items: &[Item]) -> Option<String> {
                 taken(kidnap)
             )),
             Item::Granted(beneficiary) => Some(format!(
-                "Directorio grants the free Rally to {}.",
+                "{} grants the free Rally to {}.",
+                faction.name(),
                 beneficiary.name()
             )),
             _ => None,

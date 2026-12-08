@@ -1863,8 +1863,17 @@ fn notice(
             "{} chose the shaded Event. Resolve it to apply its effects. Saved.",
             owner.name()
         ),
-        "resolve-shaded" => "Shaded Event resolved. Eligibility for card 18 recorded. Saved.".into(),
-        "event:unshaded" => "Directorio chooses who will Rally. Saved.".into(),
+        "resolve-shaded" => {
+            if after.eligibility.next_card.is_some() {
+                "Shaded Event resolved. Eligibility for card 18 recorded. Saved.".into()
+            } else {
+                format!(
+                    "Shaded Event resolved. {} is 2nd Eligible. Saved.",
+                    after.owner.name()
+                )
+            }
+        }
+        "event:unshaded" => format!("{} chooses who will Rally. Saved.", owner.name()),
         crate::game::MANIFESTO_EVENT => format!(
             "{} executes Sierra Maestra Manifesto. {} decides whether to place. Saved.",
             owner.name(),

@@ -313,7 +313,7 @@ fn listing(action: &str) -> (&'static str, Option<&'static str>) {
     match action {
         "pass" => ("Pass", None),
         "event:unshaded" => ("Event · unshaded", Some("NOT IN THIS TASK")),
-        "event:shaded" => ("Event · shaded", Some("NOT IN THIS TASK")),
+        "event:shaded" => ("Event · shaded", None),
         "rally" => ("Rally", Some("NOT IN THIS TASK")),
         "rally:infiltrate" => ("Infiltrate · with Rally", Some("NOT IN THIS TASK")),
         "march" => ("March", Some("NOT IN THIS TASK")),
@@ -1761,7 +1761,7 @@ fn subtitle_note(view: &Observation) -> Option<String> {
         ));
     }
     if view.current_card == 17
-        && view.event.is_none()
+        && !view.event.as_ref().is_some_and(EventProgress::pending)
         && let Some(last) = view.eligibility.card_actions.last()
     {
         return match last.kind {
@@ -1776,8 +1776,17 @@ fn subtitle_note(view: &Observation) -> Option<String> {
             crate::Card17ActionKind::OperationOnly => {
                 Some("26July recorded Operation Only (R 2.3.4)".into())
             }
-            crate::Card17ActionKind::OperationWithSpecialActivity
-            | crate::Card17ActionKind::Event(_) => None,
+            crate::Card17ActionKind::Event(text) => {
+                let side = match text {
+                    crate::EventText::Unshaded => "unshaded",
+                    crate::EventText::Shaded => "shaded",
+                };
+                Some(format!(
+                    "{} executed the {side} Event (R 2.3.4)",
+                    last.faction.name()
+                ))
+            }
+            crate::Card17ActionKind::OperationWithSpecialActivity => None,
         };
     }
     if view.current_card != 18 || view.next.is_none() || view.manifesto.is_some() {
@@ -2018,20 +2027,23 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
         );
     }
     let position = match &view.event {
-        Some(EventProgress::ExecuteShaded) => "Alberto Bayo · Directorio executes (R 5.2)".into(),
+        Some(EventProgress::ExecuteShaded) => {
+            format!("Alberto Bayo · {} executes (R 5.2)", executor.name())
+        }
         Some(EventProgress::ChooseRallyBeneficiary) => {
-            "Alberto Bayo · Directorio chooses the beneficiary".into()
+            format!("Alberto Bayo · {} chooses the beneficiary", executor.name())
         }
         Some(EventProgress::Rally(rally)) => {
+            let owner_name = view.event_executor.unwrap_or(Faction::Directorio).name();
             let places = rally
                 .remaining_spaces(&view.spaces)
                 .map(|space| space.name.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
             if places.is_empty() {
-                "Directorio's Event · No qualifying Base spaces remain".into()
+                format!("{owner_name}'s Event · No qualifying Base spaces remain")
             } else {
-                format!("Directorio's Event · {places} · 0 Resources (R 5.5)")
+                format!("{owner_name}'s Event · {places} · 0 Resources (R 5.5)")
             }
         }
         _ if directorio => "2nd Eligible on card 17 · Kidnap opened the Event (R 2.3.4)".into(),
@@ -2058,7 +2070,13 @@ fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent
         }
         Some(Transfer::Selecting) => format!("{} composes the Resource transfer", executor.name()),
         None if agent => return position,
-        None if view.removal.is_some() => "Click a marked piece, or select Done".into(),
+        None if view.removal.is_some() => {
+            if executor == Faction::Syndicate {
+                "Select a Syndicate piece on the map, or select Done".into()
+            } else {
+                "Click a marked piece, or select Done".into()
+            }
+        }
         None => "Hover or focus an option for its briefing · click to pin it".into(),
     };
     format!("{position}\n{instruction}")
@@ -2107,7 +2125,9 @@ pub(super) fn panel(
         _ if view.removal.is_some() && view.executing == Some(Faction::Syndicate) => {
             "Syndicate · Manage own pieces".into()
         }
-        _ if view.executing == Some(Faction::Syndicate) => {
+        _ if matches!(view.current_card, 18 | 20 | 22)
+            && view.executing == Some(Faction::Syndicate) =>
+        {
             format!("Syndicate · {}", view.eligibility.construct_name())
         }
         _ if view.current_card == 20
@@ -2158,7 +2178,9 @@ pub(super) fn panel(
             "Government · Assault".into()
         }
         _ if card_18 => format!("{}'s decision", view.owner.name()),
-        Some(EventProgress::ExecuteShaded) => "Directorio · Shaded Event".into(),
+        Some(EventProgress::ExecuteShaded) => {
+            format!("{} · Shaded Event", executor.name())
+        }
         Some(EventProgress::ChooseRallyBeneficiary) => "Choose who Rallies".into(),
         Some(EventProgress::Rally(rally)) => format!("{} · Free Rally", rally.beneficiary.name()),
         _ if directorio => "Directorio's options".into(),
