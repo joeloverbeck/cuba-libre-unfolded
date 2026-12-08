@@ -375,12 +375,12 @@ fn its_pieces_and_available_forces_are_those_of_the_position() {
 
 const NOT: &str = "not in this build";
 /// Card 17's unshaded text gives the free Rally to 26July or Directorio, in each space it
-/// has a Base, as if Neutral; the executing faction selects which (R 5.1), here Directorio.
-const FREE: &str = "on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+/// has a Base, as if Neutral; the executing faction selects which (R 5.1).
+const FREE: &str = "on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 /// Directorio plays ordinary paid Rally on cards 19 and 21 in addition to card 17's
 /// conditional Event grant.
-const DIRECTORIO_RALLY: &str = "on cards 19 and 21 as a paid Operation; and on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
-const M26_RALLY: &str = "on card 22 as a paid Operation; and on card 17, if Directorio executes the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+const DIRECTORIO_RALLY: &str = "on cards 19 and 21 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+const M26_RALLY: &str = "on card 22 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 
 /// A name and its section, with where this build plays it.
 type Operation = (&'static str, &'static str, &'static str);

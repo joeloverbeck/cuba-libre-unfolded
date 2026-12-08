@@ -98,18 +98,13 @@ Choose **Publish proclamation** to send the exact wording to all four factions. 
 
 Supply, Control, standings and legal choices update at once. Earlier Terror, support shifts and Kidnap results stay. While Santiago Terror is owed, its last Underground Guerrilla is locked ([local policy](local-rule-policies.md#owed-terror-after-an-early-kidnap)). During the Event, the executing faction can remove its own pieces (and Syndicate can close open Casinos in place or return Casinos) before resolving shaded or choosing the Rally beneficiary, then the beneficiary can remove its own pieces while Rallying.
 
-## Directorio’s unshaded Event
+## Alberto Bayo’s unshaded Event
 
-Select **Event · unshaded** and commit it to open Directorio’s beneficiary choice.
-Inspect **Grant Rally to 26July** and **Grant Rally to Directorio** to see each
-faction’s Base spaces. Directorio can transfer Resources or remove its own pieces
-before choosing. The chosen faction then directs the Rally and can use those
-controls for its own faction. A Resource request moves nothing until the giver
-authorizes it.
+Whichever faction earns the Event on card 17 can select **Event · unshaded** and commit it to open beneficiary selection. Inspect **Grant Rally to 26July** and **Grant Rally to Directorio** to compare each faction’s qualifying Base spaces. The Event executor can transfer Resources or remove its own pieces (including Syndicate Casino management when Syndicate executes) before choosing. The chosen beneficiary then directs the free Rally and keeps those side controls for its own faction. A Resource request moves nothing until the giver authorizes it.
 
-Inspect and pin a Rally option before committing it. Its preview shows the placement ceiling from Bases and population, the Available Guerrillas only where fewer remain than the ceiling, the change the choice makes to Available Forces, and the zero Resource cost. **Place 0 Underground Guerrillas** resolves that qualifying space with its pieces and Available Forces unchanged. A qualifying space counts as Neutral for the Rally. Its actual Support or Opposition stays in place. If the beneficiary has no qualifying Base, the Event ends without a Rally decision.
+At the untouched opening, Sierra Maestra is 26July’s only qualifying Base space, so its procedures appear in the panel. When more than one qualifying Base space exists, spaces are chosen on the map and nowhere else: click a highlighted space or reach it with Tab and press Enter to open its popover, pick a procedure row, and confirm. Each preview shows the placement ceiling from Bases and population, Available Guerrillas only where fewer remain than the ceiling, the change to Available Forces, and the zero Resource cost. **Place 0 Underground Guerrillas** resolves that qualifying space with its pieces and Available Forces unchanged. Each qualifying space counts as Neutral only for the Rally; actual Support or Opposition stays in place. If the beneficiary has no qualifying Base, the Event finishes without a Rally decision.
 
-You can save and resume while the Rally is pending. After the last required effect, the panel reports the result and each faction’s eligibility for card 18.
+You can save and resume while the Rally or a transfer is pending. After the last required effect, play resumes with the 2nd Eligible faction (if a 1st Eligible faction executed the Event and another Eligible faction remains) or reports card 17’s settled result and card 18’s Eligibility. The free Rally consumes no additional card action and adds no Eligibility penalty for the beneficiary (R 3.1.2, 5.5).
 
 ## Advancing to Pact of Caracas
 

@@ -222,8 +222,20 @@ impl Game {
                         .unwrap_or_default()
                 }
             }
-            // The free Rally's last step completes card 17's unshaded Event.
-            a if a.starts_with("rally:") => card_end,
+            // The free Rally's last step (or a no-Base beneficiary choice) completes
+            // card 17's unshaded Event: card-end Eligibility if the card settles, else
+            // the Event executor's Ineligibility for card 18 (R 2.3.7).
+            a if a.starts_with("rally:") => {
+                if !card_end.is_empty() {
+                    card_end
+                } else if preview.records.is_some() {
+                    self.event_executor
+                        .map(|executor| vec![next_card_item(executor, false, next)])
+                        .unwrap_or_default()
+                } else {
+                    vec![]
+                }
+            }
             a if fangio::resolves(a) => vec![next_card_item(Faction::Government, false, next)],
             // 26July's Event ends with The Twelve's return or the Manifesto's last
             // placement: 26July's Eligibility for the next card (R 2.3.7; the

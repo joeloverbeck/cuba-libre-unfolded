@@ -215,7 +215,12 @@ mod tests {
     fn event_by_preserves_existing_card_face_event_coverage() {
         assert_eq!(
             event_by(17, Some(EventText::Unshaded)),
-            vec![Faction::Directorio]
+            vec![
+                Faction::Government,
+                Faction::M26,
+                Faction::Directorio,
+                Faction::Syndicate,
+            ]
         );
         assert_eq!(
             event_by(17, Some(EventText::Shaded)),

@@ -1788,7 +1788,12 @@ fn notice(
             "Removal mode: click a corner-marked {} piece on the map. Saved.",
             owner.name()
         ),
-        "done-removal" if owner == Faction::Syndicate => "Returned to Construct. Piece changes are saved.".into(),
+        "done-removal" if owner == Faction::Syndicate && after.current_card == 17 => {
+            "Returned to Event. Piece changes are saved.".into()
+        }
+        "done-removal" if owner == Faction::Syndicate => {
+            "Returned to Construct. Piece changes are saved.".into()
+        }
         "done-removal" => "Removal mode closed; removed pieces stay in Available. Saved.".into(),
         "pass" => {
             // The record Pass committed: its Resources, 26July's Eligibility for the
@@ -1912,7 +1917,13 @@ fn notice(
             Some(crate::EventProgress::Rally(rally)) => {
                 format!("{} directs the free Rally. Saved.", rally.beneficiary.name())
             }
-            _ => "Unshaded Event resolved. Eligibility for card 18 recorded. Saved.".into(),
+            _ if after.eligibility.next_card.is_some() => {
+                "Unshaded Event resolved. Eligibility for card 18 recorded. Saved.".into()
+            }
+            _ => format!(
+                "Unshaded Event resolved. {} is 2nd Eligible. Saved.",
+                after.owner.name()
+            ),
         },
         _ => "Decision saved.".into(),
     }

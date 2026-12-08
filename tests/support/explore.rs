@@ -177,6 +177,17 @@ fn explore(start: Game) -> Vec<Node> {
                 {
                     continue;
                 }
+                // After 26July's Terror+Kidnap, every earlier Terror/transfer permutation
+                // would multiply by Government's and Syndicate's replacement Events; those
+                // Events are covered on the Pass branches and in `card_17_{shaded,unshaded}`.
+                if !starts_during_event
+                    && view.finished
+                    && !view.passed[Faction::M26.index()]
+                    && view.owner != Faction::Directorio
+                    && matches!(choice.action(), "event:unshaded" | "event:shaded")
+                {
+                    continue;
+                }
                 if *transferred && transfers(choice) {
                     continue;
                 }

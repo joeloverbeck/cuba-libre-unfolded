@@ -78,7 +78,7 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
         listed,
         [
             ("0:pass", true, None),
-            ("0:event:unshaded", false, None),
+            ("0:event:unshaded", true, None),
             ("0:event:shaded", true, None),
             ("0:rally", false, None),
             ("0:rally:infiltrate", false, Some("0:rally")),
@@ -99,7 +99,6 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
     assert!(label("0:event:unshaded").contains("free Rallies in each space it has a Base"));
     assert!(label("0:event:shaded").contains("All 26July Guerrillas Active"));
     for id in [
-        "0:event:unshaded",
         "0:rally",
         "0:rally:infiltrate",
         "0:march",
@@ -137,7 +136,6 @@ fn unsupported_options_and_execution_choices_are_refused_without_effect() {
         &mut game,
         Faction::M26,
         &[
-            "event:unshaded",
             "rally",
             "rally:infiltrate",
             "march",
@@ -159,12 +157,6 @@ fn unsupported_options_and_execution_choices_are_refused_without_effect() {
     );
     refused(&mut game, Faction::Directorio, &["pass", "terror"]);
     assert!(game.submit(Faction::M26, 1, "1:pass").is_err());
-    assert_eq!(game, Game::opening());
-    let refusal = game
-        .submit(Faction::M26, 0, "0:event:unshaded")
-        .unwrap_err();
-    assert!(refusal.contains("26July's opening decision"), "{refusal}");
-    assert!(refusal.contains("not in this task"), "{refusal}");
     assert_eq!(game, Game::opening());
     // The refusal names the reason rather than only rejecting the identity.
     let refusal = game.submit(Faction::M26, 0, "0:rally").unwrap_err();
@@ -190,7 +182,7 @@ fn pass_gains_one_resource_keeps_26july_eligible_and_makes_directorio_first_elig
             .collect::<Vec<_>>(),
         [
             ("1:directorio:pass", true),
-            ("1:event:unshaded", false),
+            ("1:event:unshaded", true),
             ("1:event:shaded", true),
             ("1:directorio:rally", false),
             ("1:directorio:march", false),

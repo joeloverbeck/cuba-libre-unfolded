@@ -906,14 +906,22 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         "pass" => pass(view, m26),
         "terror" => terror(view, m26),
         "terror:kidnap" => kidnap(view, m26),
-        "event:unshaded" => absent(
-            option,
-            "Unshaded Event",
-            "R 5.2",
-            &format!("Card 17, Vet trains guerrillas: {CARD_17_UNSHADED}"),
-            format!("None · 26July has {m26}."),
-            second_after_event(view),
-        ),
+        "event:unshaded" => Briefing {
+            option: option.into(),
+            title: "Alberto Bayo · unshaded".into(),
+            rule: "R 5.2",
+            entries: vec![
+                entry(
+                    "PURPOSE",
+                    format!(
+                        "Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} Any faction may choose either text."
+                    ),
+                ),
+                entry("COST", format!("None · 26July has {m26}.")),
+                entry("NEXT", second_after_event(view)),
+            ],
+            rules: "Rules: R 5.2, R 2.3.4, R 5.5.".into(),
+        },
         "event:shaded" => {
             let choice = listed(view, option);
             let mut entries = vec![entry(
@@ -1765,5 +1773,36 @@ mod tests {
         let done = content(&game.observe(), "done-removal").expect("done-removal briefing");
         assert_eq!(done.rule, "R 1.4.1, 1.4.5");
         assert_eq!(done.entries[0].label, "PIECE MANAGEMENT");
+    }
+
+    #[test]
+    fn card_17_opening_unshaded_and_syndicate_beneficiary_use_live_briefings() {
+        let opening = Game::opening_with_seed(5).observe();
+        let unshaded = content(&opening, "event:unshaded").expect("opening unshaded briefing");
+        assert_eq!(unshaded.title, "Alberto Bayo · unshaded");
+        assert_eq!(unshaded.rule, "R 5.2");
+        assert!(
+            unshaded.entries.iter().all(|e| e.label != "STATUS"),
+            "live unshaded briefing must not carry absent STATUS: {:?}",
+            unshaded.entries
+        );
+
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "event:unshaded",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let m26_ben =
+            content(&view, "rally:beneficiary:26july").expect("26July beneficiary briefing");
+        assert_eq!(m26_ben.rule, "R 5.1");
+        assert_eq!(m26_ben.entries[0].label, "QUALIFYING BASE SPACES");
+        let remove = content(&view, "remove").expect("Syndicate manage briefing");
+        assert_eq!(remove.rule, "R 1.4.1, 1.4.5");
+        assert_eq!(remove.entries[0].label, "PIECE MANAGEMENT");
     }
 }
