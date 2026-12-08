@@ -397,58 +397,24 @@ impl Game {
     /// Rally without a Special Activity opens paid Rally on the map (R 3.1, 3.3.1), and
     /// March, Attack, Terror and Directorio's Special Activities stay offered for inspection.
     pub(super) fn fangio_directorio_choices(&self) -> Vec<Choice> {
-        const INSPECT: &str = "This build offers inspection only.";
         let balance = self.resources[Faction::Directorio.index()];
         let after_pass = Self::pass_balance(Faction::Directorio, balance);
-        let inspect = |id: &str, label: &str, rule: &str| {
-            self.offer(id, label, false, format!("{rule} {INSPECT}"))
-        };
-        vec![
-            self.offer(
-                "directorio:pass",
-                "Pass",
-                true,
-                format!(
-                    "Directorio gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. Finish card 21 and adjust Eligibility for card 22 (R 1.8, 2.3.3, 2.3.7)."
-                ),
+        let mut choices = vec![self.offer(
+            "directorio:pass",
+            "Pass",
+            true,
+            format!(
+                "Directorio gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. Finish card 21 and adjust Eligibility for card 22 (R 1.8, 2.3.3, 2.3.7)."
             ),
-            self.offer(
-                paid_rally::START,
-                "Rally without a Special Activity",
-                true,
-                "R 3.3.1. Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment, Base exchange or recovery before paying 1 Resource.",
-            ),
-            inspect(
-                "directorio:march",
-                "March · Operation",
-                "R 3.3.2: move Directorio Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.",
-            ),
-            inspect(
-                "directorio:attack",
-                "Attack · Operation",
-                "R 3.3.3: select spaces with a Directorio Guerrilla and an enemy piece; pay 1 Resource per space to Activate all Directorio Guerrillas there and roll to remove or close up to 2 enemy pieces.",
-            ),
-            inspect(
-                "directorio:terror",
-                "Terror · Operation",
-                "R 3.3.4: select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place a Terror marker and shift toward Neutral (or Sabotage an economic center).",
-            ),
-            inspect(
-                "directorio:subvert",
-                "Subvert · Special Activity",
-                "R 4.1, 4.4.1: with Rally or March, in 1 Directorio-Controlled Province, add its Population to Directorio Resources and set it to Neutral.",
-            ),
-            inspect(
-                "directorio:ambush",
-                "Ambush · Special Activity",
-                "R 4.1, 4.3.2, 4.4.2: with Attack, in 1 Attack space with an Underground Directorio Guerrilla, Activate 1 Underground Guerrilla only, succeed automatically without rolling (remove the 2 enemy pieces normally), and place 1 Available Directorio Guerrilla Underground as if a \"1\" had been rolled.",
-            ),
-            inspect(
-                "directorio:assassinate",
-                "Assassinate · Special Activity",
-                "R 4.1, 4.4.3: with Terror, in 1 Terror space where Directorio Guerrillas outnumber Police, remove or close any 1 enemy piece and commandeer any removed Cash.",
-            ),
-        ]
+        )];
+        let rally = self.offer(
+            paid_rally::START,
+            "Rally without a Special Activity",
+            true,
+            "R 3.3.1. Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment, Base exchange or recovery before paying 1 Resource.",
+        );
+        choices.extend(self.directorio_operations_and_activities(rally));
+        choices
     }
 }
 
