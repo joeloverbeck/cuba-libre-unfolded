@@ -218,9 +218,9 @@ check_heavy_sccache() (
   fixture=$scratch/checkout
   git init --quiet --template= "$fixture"
   mkdir -p -- "$fixture/scripts" "$fixture/.cargo" "$scratch/bin"
-  cp -- scripts/heavy "$fixture/scripts/heavy"
-  chmod +x -- "$fixture/scripts/heavy"
-  git -C "$fixture" add -- scripts/heavy
+  cp -- scripts/heavy scripts/checkout-runs scripts/rustc-unlocked "$fixture/scripts/"
+  chmod +x -- "$fixture/scripts/heavy" "$fixture/scripts/checkout-runs" "$fixture/scripts/rustc-unlocked"
+  git -C "$fixture" add -- scripts
   git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
     -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Heavy sccache fixture'
 

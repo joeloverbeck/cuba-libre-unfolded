@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Lists the runs that read a checkout now, one line each: the unit, a tab, then how to
+# wait for it or stop it. A run is
+# - a `scripts/heavy` command for the checkout, running or waiting for the shared lock;
+# - an active `scripts/detached` check (`cuba-check.*`) whose `start` names the checkout;
+# - an active `scripts/native-shards` service (`native-shards.*`) started in it, between its
+#   shards too.
+# A change to the checkout's files or a commit there voids the run (#392; in the #507
+# retrospective an edit voided a complete native suite and a baseline). .githooks/pre-commit
+# and .claude/hooks/checkout-in-use.sh refuse while this prints anything.
+# Usage: scripts/checkout-runs [CHECKOUT]   (default: this checkout)
+#        scripts/checkout-runs --unit CHECKOUT   (prints the heavy scope prefix)
+set -euo pipefail
+
+# The scope prefix of a checkout's heavy commands; scripts/heavy names its scopes with it.
+unit_prefix() {
+  printf 'run-cuba-heavy-%s\n' "$(sha256sum <<<"$1" | cut -c1-12)"
+}
+
+if [[ ${1:-} == --unit ]]; then
+  unit_prefix "${2:?usage: scripts/checkout-runs --unit CHECKOUT}"
+  exit 0
+fi
+checkout=${1:-$(git rev-parse --show-toplevel)}
+command -v systemctl > /dev/null || exit 0
+main=$(dirname -- "$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir)")
+
+active() {
+  systemctl --user list-units --type="$1" --state=active --plain --no-legend "$2" 2> /dev/null ||
+    true
+}
+
+while read -r unit _; do
+  [[ -n $unit ]] && printf '%s\tscripts/heavy --stop ends it\n' "$unit"
+done < <(active scope "$(unit_prefix "$checkout")-*")
+
+while read -r unit _; do
+  run="$main/local/verification/${unit#cuba-}"
+  run=${run%.service}
+  if [[ -f $run/start ]] && grep -qxF -- "checkout: $checkout" "$run/start"; then
+    printf '%s\tscripts/detached --wait %s\n' "$unit" "$run"
+  fi
+done < <(active service 'cuba-check.*')
+
+while read -r unit _; do
+  [[ -n $unit ]] || continue
+  if [[ $(systemctl --user show -p WorkingDirectory --value "$unit" 2> /dev/null) == "$checkout" ]]; then
+    printf '%s\tits run.log is under %s; systemctl --user stop %s ends it\n' \
+      "$unit" "$main/local/verification/native-shards/${unit%.service}" "$unit"
+  fi
+done < <(active service 'native-shards.*')
