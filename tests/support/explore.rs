@@ -18,10 +18,17 @@
 //! Government and Syndicate are pruned from the Terror permutation graph (those
 //! routes are covered on the Pass branches and in `card_17_{shaded,unshaded}`).
 //! Inside an Operation that #521 makes playable on card 17 (26July's and Directorio's
-//! paid Rally, #522 and #523), a path follows at most one paid space and no Voluntary
-//! removal (`pruned_in_card_17_operation`). A 2nd Eligible Operation, which follows
-//! every earlier 26July end state, also follows no transfer and only the first paid
-//! space its menu offers (#523).
+//! paid Rally from #522 and #523, Government's Assault from #524), a path follows at
+//! most one paid space and no Voluntary removal (`pruned_in_card_17_operation`); later
+//! card-17 Operations follow the same rule. A 2nd Eligible Rally, which follows every
+//! earlier card-17 end state, also follows no transfer and only the first paid space
+//! its menu offers (#523). Government's Assault opens after every Terror permutation, so it also
+//! follows a Resource transfer only before a payment while Government can pay for no
+//! space, and only the first payable plan. With every transfer and plan followed, the
+//! two roll starts grew from 59,563 and 73,315 states to 444,001 and 643,761 (before
+//! #522 merged); following every plan that removes a piece, and one quiet plan, they
+//! reached 76,700 and 92,756, too many for the integration tests within the 7 GB
+//! build scope. `card_17_assault` covers the other plans, transfers and removal.
 //! Card 18 opens a separate Operation. Its seat documentation uses checked
 //! representative paths instead of folding that Operation into this graph.
 //!
@@ -142,25 +149,36 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     if view.current_card != 17 || view.removal.is_some() {
         return false;
     }
-    let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) else {
-        return false;
-    };
-    // A 2nd Eligible Rally (#523): another faction's action is already recorded.
-    let second = view
-        .eligibility
-        .card_actions
-        .iter()
-        .any(|a| a.faction != rally.faction && !a.kind.is_pass());
-    // Its one representative paid space: the first the menu offers.
-    let representative = view
+    // Its first payable space: the one representative paid space a path follows where
+    // the rule takes only one.
+    let first_payable = view
         .choices
         .iter()
-        .find(|c| c.supported && c.space().is_some())
-        .is_some_and(|first| first.id == choice.id);
+        .find(|c| c.supported && c.space().is_some());
+    if let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) {
+        // A 2nd Eligible Rally (#523): another faction's action is already recorded.
+        let second = view
+            .eligibility
+            .card_actions
+            .iter()
+            .any(|a| a.faction != rally.faction && !a.kind.is_pass());
+        let representative = first_payable.is_some_and(|first| first.id == choice.id);
+        return choice.action() == "remove"
+            || (!rally.resolutions.is_empty() && choice.space().is_some())
+            || (second
+                && (choice.action() == "transfer"
+                    || (choice.space().is_some() && !representative)));
+    }
+    // Government's open card-17 Assault (#524): no removal, a transfer only while
+    // nothing is paid and no space can be paid, and one paid plan, the first payable.
+    if !view.choices.iter().any(|c| c.action() == "end-assault") {
+        return false;
+    }
+    let paid = !view.assault_paid.is_empty();
     choice.action() == "remove"
-        || (!rally.resolutions.is_empty() && choice.space().is_some())
-        || (second
-            && (choice.action() == "transfer" || (choice.space().is_some() && !representative)))
+        || (choice.action() == "transfer" && (paid || first_payable.is_some()))
+        || (choice.space().is_some()
+            && (paid || first_payable.is_some_and(|first| first.id != choice.id)))
 }
 
 /// Whether `choice` makes a Resource transfer: a nonzero give or authorization.

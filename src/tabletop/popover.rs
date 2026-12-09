@@ -454,7 +454,7 @@ fn plural(n: u8, one: &str) -> String {
 
 /// Whether Government executes Assault: the space popover then lists a space's plans.
 fn assault(view: &Observation) -> bool {
-    view.current_card == 18 && view.executing == Some(Faction::Government)
+    view.government_assaults()
 }
 
 /// Whether The Twelve's shaded Event is open; after it, card 20's Construct uses the

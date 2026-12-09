@@ -363,6 +363,11 @@ fn limits(terms: &TransferTerms, view: &Observation) -> [(&'static str, String, 
                     "Limit {}: pay for Limited Rally first to give more",
                     terms.limit
                 )
+            } else if binding(Bound::AssaultPayment) {
+                format!(
+                    "Limit {}: pay for Limited Assault first to give more",
+                    terms.limit
+                )
             } else if binding(Bound::ConstructAuthorization) {
                 format!(
                     "Limit {}: {} already authorized",
@@ -391,6 +396,7 @@ fn limits(terms: &TransferTerms, view: &Observation) -> [(&'static str, String, 
             binding(Bound::Reserve)
                 || binding(Bound::ConstructPayment)
                 || binding(Bound::RallyPayment)
+                || binding(Bound::AssaultPayment)
                 || binding(Bound::ConstructAuthorization),
         ),
     ]

@@ -313,7 +313,7 @@ impl Game {
         let action = choice.action();
         if let Some(faction) = Faction::from_pass_action(action) {
             notes = self.pass_rule_notes(faction, preview);
-        } else if action == "end-assault" {
+        } else if action == assault::FINISH {
             notes = self.assault_rule_notes(preview);
         } else if let Some(rally) = self.paid_rally_rule_notes(action) {
             notes = rally;

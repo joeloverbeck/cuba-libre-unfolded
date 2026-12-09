@@ -360,26 +360,25 @@ fn zero_space_rally_and_giving_away_the_last_resource_still_finish() {
 #[test]
 fn the_explored_graph_keeps_a_paid_rally_through_settlement() {
     for crate::explore::Explored { start, nodes } in &crate::explore::explored()[..2] {
-        let views: Vec<Observation> = nodes.iter().map(|n| n.game.observe()).collect();
-        let rallied = |v: &&Observation| {
-            v.eligibility.card_actions.first().is_some_and(|a| {
-                a.faction == M26 && a.kind == CardActionKind::OperationOnly(Operation::Rally)
-            })
-        };
-        assert!(
-            views.iter().any(|v| v
+        // One observation at a time: holding every node's observation at once is more
+        // than the build scope's memory once Government's Assault joins the graph (#524).
+        let (mut paid, mut settled) = (false, false);
+        for node in nodes {
+            let v = node.game.observe();
+            paid |= v
                 .paid_rally
                 .as_ref()
-                .is_some_and(|r| r.payment_open() && !r.resolutions.is_empty())),
-            "{start}: a paid space"
-        );
-        assert!(
-            views
-                .iter()
-                .filter(rallied)
-                .any(|v| v.eligibility.next_card.is_some()),
-            "{start}: settlement after the Rally"
-        );
+                .is_some_and(|r| r.payment_open() && !r.resolutions.is_empty());
+            settled |= v.eligibility.next_card.is_some()
+                && v.eligibility.card_actions.first().is_some_and(|a| {
+                    a.faction == M26 && a.kind == CardActionKind::OperationOnly(Operation::Rally)
+                });
+            if paid && settled {
+                break;
+            }
+        }
+        assert!(paid, "{start}: a paid space");
+        assert!(settled, "{start}: settlement after the Rally");
     }
 }
 

@@ -629,10 +629,10 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
     })
 }
 
-/// A 2nd Eligible Operation's record after an Event, on card 20 and for Directorio's Rally
-/// on card 17 (#523): the rules name no box for it, so the glossary's name with its
+/// The record of a 2nd Eligible Operation after the 1st Eligible's Event, on card 20 and
+/// on card 17 (#521): the rules name no box for it, so the glossary's name with its
 /// local-policy label.
-pub const CARD_20_BOX: &str = "Operation + Special Activity (local policy)";
+pub const AFTER_EVENT_BOX: &str = "Operation + Special Activity (local policy)";
 
 /// The record of `faction`'s action on the Sequence of Play.
 fn recorded(at: &Moment, faction: Faction) -> Option<&'static str> {
@@ -642,25 +642,21 @@ fn recorded(at: &Moment, faction: Faction) -> Option<&'static str> {
         Faction::Syndicate => at.eligibility.syndicate_box,
         Faction::Directorio => at.eligibility.directorio_box,
     }?;
-    // The box local policy gives a 2nd Eligible Operation after an Event: Construct on
-    // card 20, Directorio's Rally on card 17 (#523), which takes no Special Activity.
-    let local_box = record == crate::SequenceBox::OperationWithSpecialActivity
-        && (at.card == 20
-            || at.eligibility.card_actions.iter().any(|a| {
-                a.faction == faction
-                    && matches!(
-                        a.kind,
-                        crate::CardActionKind::OperationWithSpecialActivity {
-                            special_activity: None,
-                            ..
-                        }
-                    )
-            }));
-    Some(if local_box {
-        CARD_20_BOX
-    } else {
-        record.name()
-    })
+    let after_event = at
+        .eligibility
+        .card_actions
+        .iter()
+        .find(|action| !action.kind.is_pass())
+        .is_some_and(|first| {
+            first.faction != faction && matches!(first.kind, crate::CardActionKind::Event(_))
+        });
+    Some(
+        if after_event && record == crate::SequenceBox::OperationWithSpecialActivity {
+            AFTER_EVENT_BOX
+        } else {
+            record.name()
+        },
+    )
 }
 
 fn standings(first: &Moment, last: &Moment) -> Vec<Row> {
@@ -696,7 +692,12 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         && !after.construct_launder_pending
         && after.actor == Some(Faction::Syndicate);
     let left_rally = before.paid_rally.is_some() && after.paid_rally.is_none();
-    if left_terror || left_construct || left_rally {
+    // A Limited Assault's Back on card 17 (#524): Government stops executing and
+    // nothing is recorded.
+    let left_assault = before.executing == Some(Faction::Government)
+        && after.executing.is_none()
+        && after.eligibility.card_actions.len() == before.eligibility.card_actions.len();
+    if left_terror || left_construct || left_rally || left_assault {
         // Nothing had an effect, so only what an earlier report told is undone.
         items.clear();
         if continues {

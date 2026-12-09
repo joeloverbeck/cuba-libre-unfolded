@@ -378,6 +378,22 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
                 )
             }
         }
+        // A 2nd Eligible Operation completes card 17 (#443 review E7, #524): Limited
+        // after the 1st Eligible's Operation, in the Operation + Special Activity box
+        // after its Event.
+        CardActionKind::LimitedOperation(operation) => format!(
+            "Executing Limited {} as 2nd Eligible completed card 17 and adjusted Eligibility for card 18 (R 2.3.7).",
+            operation.name()
+        ),
+        CardActionKind::OperationWithSpecialActivity {
+            operation,
+            special_activity: None,
+        } if let Some(first) = earlier_non_pass => format!(
+            "{} executed {} without a Special Activity as 2nd Eligible after {}'s Event, recorded in Operation + Special Activity (local policy). Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7).",
+            action.faction.name(),
+            operation.name(),
+            first.faction.name()
+        ),
         kind if kind.special_activity() == Some(SpecialActivity::Kidnap) => {
             let carry = carry_forward(later_pass);
             format!(
@@ -441,7 +457,18 @@ fn later_card_detail(view: &Observation, actions: &[CardAction], index: usize) -
                 "Executing the {word} Event allowed {next} as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded."
             )
         }
-        (18, CardActionKind::OperationOnly(Operation::Assault)) => "Executing Assault without a Special Activity limited Syndicate as 2nd Eligible to Pass or a Limited Operation (Event excluded).".into(),
+        (18, CardActionKind::OperationOnly(Operation::Assault)) => {
+            // The 2nd Eligible faction after the Assault: whoever acted next, or the
+            // faction still holding that role (#443 review E7).
+            let next = actions
+                .get(index + 1)
+                .map(|a| a.faction)
+                .or(view.eligibility.second)
+                .map_or("the 2nd Eligible faction", Faction::name);
+            format!(
+                "Executing Assault without a Special Activity limited {next} as 2nd Eligible to Pass or a Limited Operation (Event excluded)."
+            )
+        }
         (22, CardActionKind::OperationOnly(Operation::Rally)) => {
             let carry = carry_forward(later_pass);
             format!(
@@ -1465,6 +1492,51 @@ mod tests {
             .map_or(view.owner, |c| c.owner);
         game.submit(owner, view.revision, &id)
             .unwrap_or_else(|e| panic!("{id}: {e}"));
+    }
+
+    /// Government's Assault on card 17 records what its role allowed (#443 review E7,
+    /// #524): as 1st Eligible it limits the 2nd Eligible faction; as 2nd Eligible a
+    /// Limited Assault or, after the Event, the Operation + Special Activity box
+    /// completes the card.
+    #[test]
+    fn card_17_assault_records_its_role() {
+        let detail = |actions: &[&str], pay: bool| {
+            let mut game = Game::opening();
+            for action in actions {
+                submit(&mut game, action);
+            }
+            submit(&mut game, "government:assault");
+            if pay {
+                let plan = game
+                    .observe()
+                    .choices
+                    .into_iter()
+                    .find(|c| c.supported && c.space().is_some())
+                    .expect("a payable plan");
+                submit(&mut game, plan.action());
+            }
+            submit(&mut game, "end-assault");
+            let track = track(&game.observe());
+            let last = track.actions.last().expect("Government's Assault").clone();
+            assert_eq!(last.faction, Faction::Government);
+            assert!(last.label.ends_with("Assault"), "{}", last.label);
+            last.detail
+        };
+        assert_eq!(
+            detail(&["pass", "directorio:pass"], false),
+            "Acting without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded)."
+        );
+        assert_eq!(
+            detail(&["terror", "end-terror", "directorio:pass"], true),
+            "Executing Limited Assault as 2nd Eligible completed card 17 and adjusted Eligibility for card 18 (R 2.3.7)."
+        );
+        assert_eq!(
+            detail(
+                &["event:shaded", "resolve-shaded", "directorio:pass"],
+                false
+            ),
+            "Government executed Assault without a Special Activity as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7)."
+        );
     }
 
     /// Opening and in-progress Terror before End Terror: printed order, all four
