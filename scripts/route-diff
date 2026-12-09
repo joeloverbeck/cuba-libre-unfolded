@@ -8,8 +8,9 @@
 # BASE is a revision. CANDIDATE is a revision or, when omitted, this checkout with its
 # uncommitted edits. Each revision is checked out in a worktree of its own,
 # local/worktrees/route-diff/{base,candidate}, and built in a target of its own,
-# local/target-route-diff-{base,candidate}, both kept for the next run; this checkout uses its
-# usual target. Every build and run goes through scripts/heavy.
+# local/target-route-diff-{base,candidate}, both kept on purpose as warm for the next run
+# (docs/agents/native-tests.md says how to reclaim them); this checkout uses its usual target.
+# Every build and run goes through scripts/heavy.
 #
 # The dumper (tests/route_dump.rs) and the routes (tests/support/routes.rs) are the candidate's:
 # the candidate revision's when it has both, otherwise this checkout's. They are copied into
@@ -130,13 +131,14 @@ step() {
 # Checks out `revision` in the role's worktree, with the dumper copied in.
 prepare() {
   local revision=$2 tree=$main/local/worktrees/route-diff/$1
-  git worktree prune
   if [[ -d $tree ]]; then
     git -C "$tree" reset -q --hard
     git -C "$tree" clean -fdq
     git -C "$tree" checkout -q --detach "$revision"
   else
-    git worktree add -q --detach "$tree" "$revision"
+    # --force reuses this path if its directory was deleted while Git still lists it; other
+    # worktrees' records are left alone.
+    git worktree add --force -q --detach "$tree" "$revision"
   fi
   for file in "${files[@]}"; do
     mkdir -p -- "$(dirname -- "$tree/$file")"
