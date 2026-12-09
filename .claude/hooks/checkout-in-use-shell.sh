@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# PreToolUse, PostToolUse and PostToolUseFailure hook on Bash: reports a shell command that
-# changed a checkout a run is reading (scripts/checkout-runs). checkout-in-use.sh refuses an
-# Edit, Write or NotebookEdit beforehand, but what a shell command writes is known only after
-# it runs. So before each command this records the commit and the differing files of every
-# checkout of the repository that a run reads, keeping the first such record of each run as
-# its baseline. Afterwards it reports a command that changed a checkout a run still reads and
-# left it different from the baseline of the oldest of those runs (a native shard run adds a
-# heavy scope per shard). In the #508 retrospective a perl edit voided a full native suite;
-# putting the files back before the run's next check keeps the run, and a command that does
-# so goes unreported.
-# A command started in the background is compared when it starts, not when it ends.
+# PreToolUse, PostToolUse and PostToolUseFailure hook on Bash: reports a change to a checkout
+# a run is reading (scripts/checkout-runs). checkout-in-use.sh refuses an Edit, Write or
+# NotebookEdit beforehand, but what a shell command writes is known only after it runs.
+# Before a command, this keeps a baseline of each such checkout for each run it has not seen
+# yet: the commit and the content of each path that differs from it. After the command, or
+# after it fails, it reports a checkout that differs from the baseline of its oldest run (a
+# native shard run adds a heavy scope per shard), once for each differing state. So a change
+# made otherwise, by a cancelled command or another tool or session, is reported after the
+# next command, and a change put back goes unreported. In the #508 retrospective a perl edit
+# voided a full native suite; putting the files back before the run's next check keeps the
+# run from ending there. A command started in the background is compared when it starts.
 # Cases: .claude/hooks/checkout-in-use-shell-cases.sh, run by scripts/check. There
 # CUBA_CHECKOUT_RUNS replaces scripts/checkout-runs and skips the systemd pre-check, and
-# CUBA_SHELL_GUARD_DIR holds the records.
+# CUBA_SHELL_RECORDS holds the baselines.
 set -uo pipefail
 
-mapfile -t field < <(jq -r '.hook_event_name // "", .tool_use_id // "", .cwd // ""' 2> /dev/null)
-event=${field[0]:-} id=${field[1]:-} cwd=${field[2]:-}
-[[ $id =~ ^[A-Za-z0-9_-]+$ ]] || exit 0
+mapfile -t field < <(jq -r '.hook_event_name // "", .cwd // ""' 2> /dev/null)
+event=${field[0]:-} cwd=${field[1]:-}
 
 hook_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 runs_script=${CUBA_CHECKOUT_RUNS:-$hook_root/scripts/checkout-runs}
-records=${CUBA_SHELL_GUARD_DIR:-${XDG_RUNTIME_DIR:-/tmp}/cuba-shell-guard}
-record=$records/$id
+records=${CUBA_SHELL_RECORDS:-${XDG_RUNTIME_DIR:-/tmp}/cuba-shell-records}
+# The unit kinds scripts/checkout-runs lists; a case checks that they still match it.
+run_units=('run-cuba-heavy-*' 'cuba-check.*' 'native-shards.*')
 
 # Prints each checkout of this repository, or of the command's directory, that a run reads,
 # then a tab and the units of those runs.
@@ -30,8 +30,8 @@ busy() {
   [[ -x $runs_script ]] || return 0
   if [[ -z ${CUBA_CHECKOUT_RUNS:-} ]]; then
     command -v systemctl > /dev/null || return 0
-    [[ -n $(systemctl --user list-units --state=active --plain --no-legend \
-      'run-cuba-heavy-*' 'cuba-check.*' 'native-shards.*' 2> /dev/null) ]] || return 0
+    [[ -n $(systemctl --user list-units --state=active --plain --no-legend "${run_units[@]}" \
+      2> /dev/null) ]] || return 0
   fi
   local repo checkout units
   for repo in "$hook_root" "$cwd"; do
@@ -44,7 +44,7 @@ busy() {
 }
 
 # Prints a checkout's commit, then each path that differs from it with its content hash.
-state() {
+checkout_state() {
   local checkout=$1 entry path sum
   printf 'head %s\n' "$(git -C "$checkout" rev-parse --verify -q HEAD)"
   while IFS= read -r -d '' entry; do
@@ -62,57 +62,72 @@ state() {
     --untracked-files=all --no-renames 2> /dev/null)
 }
 
+# CHECKOUT UNITS: keeps a baseline for each run not seen before, then prints the key of the
+# oldest run's baseline.
+baseline_key() {
+  local checkout=$1 unit key oldest='' now=''
+  local -a units
+  read -ra units <<<"$2"
+  for unit in "${units[@]}"; do
+    key=$(printf '%s\t%s' "$checkout" "$unit" | sha256sum | cut -c1-16)
+    if [[ ! -f $records/base-$key ]]; then
+      [[ -n $now ]] || now=$(checkout_state "$checkout")
+      printf '%s\n' "$now" > "$records/base-$key.tmp" &&
+        mv -- "$records/base-$key.tmp" "$records/base-$key"
+    fi
+    [[ -n $oldest && ! $records/base-$key -ot $records/base-$oldest ]] || oldest=$key
+  done
+  printf '%s\n' "$oldest"
+}
+
 before() {
   [[ -d $records ]] || mkdir -m 700 -- "$records" || return
-  # Records of commands that never finished (refused, cancelled or interrupted) and
-  # baselines of runs long ended.
+  # Baselines and reports of runs long ended.
   find "$records" -maxdepth 1 -type f -mmin +1440 -delete 2> /dev/null
-  local checkouts checkout units unit unit_list key oldest now
-  checkouts=$(busy)
-  [[ -n $checkouts ]] || return
+  local checkout units
   while IFS=$'\t' read -r checkout units; do
-    now=$(state "$checkout")
-    oldest=
-    read -ra unit_list <<<"$units"
-    for unit in "${unit_list[@]}"; do
-      key=$(printf '%s\t%s' "$checkout" "$unit" | sha256sum | cut -c1-16)
-      [[ -f $records/base-$key ]] ||
-        { printf '%s\n' "$now" > "$records/base-$key.tmp" && mv -- "$records/base-$key.tmp" "$records/base-$key"; }
-      [[ -n $oldest && ! $records/base-$key -ot $records/base-$oldest ]] || oldest=$key
-    done
-    printf 'checkout %s %s\n%s\n' "$oldest" "$checkout" "$now"
-  done <<<"$checkouts" > "$record.tmp" && mv -- "$record.tmp" "$record"
+    baseline_key "$checkout" "$units" > /dev/null
+  done < <(busy)
 }
 
 after() {
-  [[ -f $record ]] || return
-  local recorded still key checkout old base new heads paths listing report=
-  recorded=$(< "$record")
-  rm -f -- "${record:?}"
-  still=$(busy | cut -f1)
-  while read -r key checkout; do
-    grep -qxF -- "$checkout" <<<"$still" || continue
-    old=$(C="checkout $key $checkout" awk '$0 == ENVIRON["C"] {on = 1; next} /^checkout / {on = 0} on' <<<"$recorded")
-    new=$(state "$checkout")
-    # Unchanged by this command, or put back as the run was first seen.
-    [[ $old == "$new" ]] && continue
-    base=$old
-    [[ -f $records/base-$key ]] && base=$(< "$records/base-$key")
-    [[ $base == "$new" ]] && continue
-    heads=$(sed -n 's/^head //p' <<<"$base"; sed -n 's/^head //p' <<<"$new")
+  [[ -d $records ]] || return
+  local checkout units key base new base_head new_head paths listing report='' committed=''
+  while IFS=$'\t' read -r checkout units; do
+    key=$(baseline_key "$checkout" "$units")
+    base=$(< "$records/base-$key")
+    new=$(checkout_state "$checkout")
+    if [[ $new == "$base" ]]; then
+      rm -f -- "$records/reported-$key"
+      continue
+    fi
+    # Reported already, and unchanged since.
+    [[ -f $records/reported-$key && $(< "$records/reported-$key") == "$new" ]] && continue
+    printf '%s\n' "$new" > "$records/reported-$key"
+    base_head=$(sed -n 's/^head //p' <<<"$base")
+    new_head=$(sed -n 's/^head //p' <<<"$new")
+    # Each path that differs, marked when it now matches the commit; ten at most.
     paths=$(diff <(printf '%s\n' "$base") <(printf '%s\n' "$new") |
-      sed -n 's/^[<>] path [^ ]* //p' | sort -u |
-      awk 'NR <= 10 { printf "%s%s", (NR > 1 ? " " : ""), $0 } END { if (NR > 10) printf " and %d more", NR - 10 }')
+      sed -n 's/^[<>] path [^ ]* //p' | sort -u | NEW=$new awk '
+        BEGIN {
+          n = split(ENVIRON["NEW"], line, "\n")
+          for (i = 1; i <= n; i++) if (sub(/^path [^ ]* /, "", line[i])) differs[line[i]] = 1
+        }
+        NR <= 10 { printf "%s%s%s", (NR > 1 ? " " : ""), $0, ($0 in differs ? "" : " (as committed)") }
+        END { if (NR > 10) printf " and %d more", NR - 10 }')
     listing=$("$runs_script" "$checkout" 2> /dev/null |
       awk -F'\t' '{ printf "%s%s (%s)", (NR > 1 ? "; " : ""), $1, $2 }')
     report+="${report:+ }$checkout changed while $listing reads it."
-    [[ $(head -n 1 <<<"$heads") == "$(tail -n 1 <<<"$heads")" ]] ||
-      report+=" Its commit moved from $(head -n 1 <<<"$heads") to $(tail -n 1 <<<"$heads")."
+    [[ $base_head == "$new_head" ]] || report+=" Its commit moved from $base_head to $new_head."
     [[ -z $paths ]] || report+=" Paths that differ from when the oldest of these runs was first seen: $paths."
-  done < <(sed -n 's/^checkout //p' <<<"$recorded")
+    [[ $paths != *"(as committed)"* ]] || committed=yes
+  done < <(busy)
   [[ -n $report ]] || return
   report+=" A detached check or native shard run that finds its checkout changed at its next check ends without evidence."
   report+=" Before then, keep a copy of the change outside the checkout and put the commit and paths back, or stop the run (docs/agents/parallel-work.md, \"Detached local checks\")."
+  [[ -z $committed ]] ||
+    report+=" A path marked as committed differed already when the run was first seen; a run that started from a clean checkout needs it as committed."
+  report+=" A step that read a changed file meanwhile used the change."
   if [[ $event == PostToolUse ]]; then
     jq -n --arg r "$report" '{decision: "block", reason: $r}'
   else
