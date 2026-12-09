@@ -3025,10 +3025,11 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
     let pending_bytes = cash_app.save_bytes();
     cash_app.activate("option:construct:launder:own", pending_rev);
     let own_tag = cash_app.table();
+    // The briefing is headed by the option's rule (#508); its words follow without it.
+    assert_eq!(own_tag["table"]["briefing"]["rule"], "R 2.3.6, 4.5.2");
     let own_text = tag_text(&own_tag["table"]["briefing"]);
     assert!(
-        own_text.contains("2.3.6")
-            && own_text.contains("Syndicate holds 1 Cash in Havana")
+        own_text.contains("Syndicate holds 1 Cash in Havana")
             && own_text.contains("except Construct")
             && own_text.contains("3.3.5"),
         "{own_text}"
@@ -4175,7 +4176,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
         (
             "directorio:pass",
             "Pass",
-            "R 2.3.3",
+            "R 1.8, 2.3.3",
             "stay Eligible and gain 1 Resource",
         ),
         (
@@ -8012,10 +8013,11 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
 
     app.activate("option:directorio:rally", handoff_rev);
     let dr_rally = app.table();
+    // Headed by the option's rule (#508); its words follow without it.
+    assert_eq!(dr_rally["table"]["briefing"]["rule"], "R 3.3.1");
     let rally_text = tag_text(&dr_rally["table"]["briefing"]);
     assert!(
-        rally_text.contains("R 3.3.1")
-            && rally_text.contains("Neutral or Passive")
+        rally_text.contains("Neutral or Passive")
             && !rally_text.contains("WHY GOVERNMENT IS FIRST"),
         "{rally_text}"
     );
@@ -8023,11 +8025,10 @@ fn native_fangio_unshaded_shifts_a_city_and_hands_play_to_directorio() {
 
     app.activate("option:directorio:march", handoff_rev);
     let dr_march = app.table();
+    assert_eq!(dr_march["table"]["briefing"]["rule"], "R 3.3.2");
     let march_text = tag_text(&dr_march["table"]["briefing"]);
     assert!(
-        march_text.contains("R 3.3.2")
-            && march_text.contains("inspection only")
-            && !march_text.contains("WHY GOVERNMENT IS FIRST"),
+        march_text.contains("inspection only") && !march_text.contains("WHY GOVERNMENT IS FIRST"),
         "{march_text}"
     );
 

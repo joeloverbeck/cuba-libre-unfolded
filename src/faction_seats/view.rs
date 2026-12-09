@@ -550,7 +550,7 @@ impl Offer {
             let told = EventStatement::of(card).into_iter();
             let notes = told
                 .filter(|told| told.text == text)
-                .map(|told| told.statement.to_owned());
+                .map(|told| crate::Note::from(told.statement));
             Preview {
                 notes: notes.collect(),
                 ..Preview::default()

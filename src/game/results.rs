@@ -488,7 +488,7 @@ impl Game {
             _ => {}
         }
         if let (Some(told), Some(preview)) = (told_to_seats, choice.preview.as_mut()) {
-            preview.notes.push(told);
+            preview.notes.push(told.into());
         }
         choice.rule_notes = notes;
     }

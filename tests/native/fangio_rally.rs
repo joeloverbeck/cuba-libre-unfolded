@@ -867,10 +867,11 @@ fn native_directorio_rally_launder_inspects_reopens_and_finishes_without_launder
     // Inspect own-faction Cash Launder option by pointer; disabled commit refuses without mutation.
     app.activate("option:paid-rally:launder:own", pending_rev);
     let own_tag = app.table();
+    // The briefing is headed by the option's rule (#508); its words follow without it.
+    assert_eq!(own_tag["table"]["briefing"]["rule"], "R 2.3.6, 4.5.2");
     let own_text = tag_text(&own_tag["table"]["briefing"]);
     assert!(
-        own_text.contains("2.3.6")
-            && own_text.contains("Limited Operation")
+        own_text.contains("Limited Operation")
             && own_text.contains("Construct")
             && own_text.contains("Havana"),
         "{own_text}"

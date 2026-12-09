@@ -44,7 +44,7 @@ pub(super) fn rows(
             } else if choice.supported {
                 vec![]
             } else {
-                vec![note(reason(&choice.explanation))]
+                vec![note(reason(choice))]
             },
             remedies: vec![],
             no_remedy: None,
@@ -233,7 +233,7 @@ mod tests {
             .find(|c| c.action() == "remove:havana:underground:1")
             .unwrap();
         plain.supported = false;
-        plain.explanation = "Refused for this test (local policy).".into();
+        plain.explain("local policy", "Refused for this test (local policy).");
         let removal = crate::targets::removal_targets(&view).unwrap();
         let target = removal
             .pieces
@@ -345,7 +345,7 @@ mod tests {
         for choice in &mut view.choices {
             if choice.action().contains(":holder:1:cash:") {
                 choice.supported = false;
-                choice.explanation = "Refused for this view fixture (R 4.5.2).".into();
+                choice.explain("R 4.5.2", "Refused for this view fixture (R 4.5.2).");
             }
         }
         let removal = crate::targets::removal_targets(&view).unwrap();

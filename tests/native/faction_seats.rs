@@ -1474,7 +1474,7 @@ fn native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k
         "{}",
         opening_brief["table"]["briefing"]
     );
-    assert_eq!(opening_brief["table"]["briefing"]["rule"], "R 5.2");
+    assert_eq!(opening_brief["table"]["briefing"]["rule"], "R 2.3.4, 5.2");
     assert!(
         opening_brief["table"]["choice_parts"]
             .as_array()

@@ -131,23 +131,26 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     // the lines it was broken into by drawn width, and the line holding
     // "Government- or" goes on with "Syndicate-", breaking after the compound's
     // hyphen (corrections item 11), or with the whole "Syndicate-controlled" where it
-    // fits. The title ends before "Card 20 · R 2.3.4" (`assert_briefing_lines_fit`;
-    // the unit test `no_title_crosses_its_rule_reference` holds the same of every
-    // played briefing's measured title lines, without showing any title wraps), and
-    // "Construct · without a Special Activity" wraps below it with no word alone on
-    // a line (#355), which this test asserts of the drawn title itself.
-    for (option, name, title, wraps) in [
+    // fits. The title ends before its option's own rule reference
+    // (`assert_briefing_lines_fit`; the unit test `no_title_crosses_its_rule_reference`
+    // holds the same of every played briefing's measured title lines). Since #508 the
+    // references are "R 3.3.5" and "R 3.3.5, 4.5.1", not the wider "Card 20 · R 2.3.4",
+    // so both titles stand on one line; the unit test
+    // `a_title_as_wide_as_the_tag_wraps_beside_its_reference` and
+    // `the_fangio_commit_title_wraps_beside_its_rule` hold that a wrapped title leaves no
+    // word alone on a line (#355).
+    for (option, name, title, rule) in [
         (
             "syndicate:construct",
             "construct-briefing",
             "Construct · without a Special Activity",
-            true,
+            "R 3.3.5",
         ),
         (
             "syndicate:construct-profit",
             "construct-profit-briefing",
             "Construct · with Profit",
-            false,
+            "R 3.3.5, 4.5.1",
         ),
     ] {
         let pinned = app.activate(&format!("option:{option}"), at);
@@ -157,15 +160,8 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
             .as_str()
             .unwrap();
         let lines: Vec<&str> = drawn.lines().collect();
-        assert_eq!(lines.join(" "), title);
-        assert_eq!(lines.len() > 1, wraps, "{drawn:?}");
-        if wraps {
-            assert!(lines.iter().all(|line| line.contains(' ')), "{drawn:?}");
-        }
-        assert_eq!(
-            choice_part(&pinned, "briefing-rule-ref")["text"],
-            "Card 20 · R 2.3.4"
-        );
+        assert_eq!(lines, [title], "{drawn:?}");
+        assert_eq!(choice_part(&pinned, "briefing-rule-ref")["text"], rule);
         let values = briefing_values(&pinned);
         assert!(
             values.contains("Government- or Syndicate-\ncontrolled City or Province")

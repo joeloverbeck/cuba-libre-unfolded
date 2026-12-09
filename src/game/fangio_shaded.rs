@@ -17,6 +17,11 @@ pub(super) const OPEN: &str = "fangio:shaded:open:";
 pub(super) const CASH: &str = "fangio:shaded:cash:";
 pub(super) const UNSELECT: &str = "fangio:shaded:unselect:";
 pub(crate) const COMMIT: &str = "fangio:shaded:commit";
+/// The rule each selection step falls under: executing the Event (R 5.1).
+const STEP_RULE: &str = "R 5.1";
+/// The rules the commit falls under: opening a closed Casino (1.4.4), placing Cash
+/// (4.5.2) and an Event that resolves as far as it can (5.1.3).
+const COMMIT_RULE: &str = "R 1.4.4, 4.5.2, 5.1.3";
 pub(super) const EXECUTOR: Faction = Faction::Government;
 const MAX_SPACES: usize = 2;
 
@@ -597,6 +602,7 @@ impl Game {
                         &effect.action(),
                         effect.row_label(),
                         refusal.is_none(),
+                        STEP_RULE,
                         refusal.unwrap_or_else(|| {
                             format!(
                                 "{} · open 1 closed Casino for free (0 Resources, R 1.4.4, 5.1). Commit Fangio in the panel.",
@@ -615,6 +621,7 @@ impl Game {
                         &effect.action(),
                         effect.row_label(),
                         refusal.is_none(),
+                        STEP_RULE,
                         refusal.unwrap_or_else(|| {
                             format!(
                                 "{} · place 1 Cash {}: {} owns it; no Profit income (R 4.5.2, 5.1). Commit Fangio in the panel.",
@@ -648,6 +655,7 @@ impl Game {
                 &format!("{UNSELECT}{}", effect.space()),
                 label,
                 true,
+                STEP_RULE,
                 explanation,
             ));
         }
@@ -681,7 +689,7 @@ impl Game {
             format!("Fangio · {}", parts.join(", "))
         };
         if let Some(refusal) = refusal {
-            return self.offer(COMMIT, label, false, refusal);
+            return self.offer(COMMIT, label, false, COMMIT_RULE, refusal);
         }
         let sentences = self.fangio_shaded_sentences(selections);
         let mut notes = vec![];
@@ -705,7 +713,7 @@ impl Game {
         } else {
             format!("At once: {}. {}", sentences.join("; "), notes.join(" "))
         };
-        let mut choice = self.offer(COMMIT, label, true, explanation);
+        let mut choice = self.offer(COMMIT, label, true, COMMIT_RULE, explanation);
         choice.rule_notes = notes;
         choice
     }

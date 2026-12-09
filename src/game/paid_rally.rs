@@ -11,6 +11,11 @@ pub(crate) const LAUNDER_OTHER: &str = "paid-rally:launder:other";
 pub(crate) const WITHDRAW: &str = "paid-rally:withdraw";
 pub(super) const EXCHANGE_CASH: &str = "paid-rally:exchange:cash:";
 pub(crate) const EXCHANGE_COMMIT: &str = "paid-rally:exchange:commit";
+/// The rules every step of a pending Base exchange falls under: Rally's Base (3.3.1)
+/// and the returned holders' Cash (4.5.2).
+const EXCHANGE_RULE: &str = "R 3.3.1, 4.5.2";
+/// The rule a withdrawn transfer request falls under, by local policy (#284).
+const WITHDRAW_RULE: &str = "R 1.5.1 · local policy";
 pub(crate) const EXCHANGE_RECHOOSE: &str = "paid-rally:exchange:rechoose";
 pub(crate) const EXCHANGE_CANCEL: &str = "paid-rally:exchange:cancel";
 const PAYMENT: &str = "paid-rally:";
@@ -558,6 +563,7 @@ impl Game {
                         EXCHANGE_COMMIT,
                         "Pay 1 · Exchange for 1 Base",
                         false,
+                        EXCHANGE_RULE,
                         reason,
                     )
                     .at(&pending.space, true),
@@ -602,6 +608,7 @@ impl Game {
                             EXCHANGE_COMMIT,
                             "Pay 1 · Exchange for 1 Base",
                             false,
+                            EXCHANGE_RULE,
                             reason,
                         )
                         .at(&pending.space, true),
@@ -610,6 +617,7 @@ impl Game {
                         EXCHANGE_RECHOOSE,
                         plural_dest,
                         true,
+                        EXCHANGE_RULE,
                         "Clear the obsolete destination and choose surviving recipients again (R 4.5.2).",
                     ));
                 } else if let Some(slot) = pending.next_unassigned() {
@@ -647,18 +655,17 @@ impl Game {
                                 ),
                             ),
                         };
-                        let warn_tail = warning
-                            .as_deref()
-                            .map_or(String::new(), |w| format!(" {w}"));
                         choices.push(
                             self.offer(
                                 &action,
                                 label,
                                 true,
-                                format!(
-                                    "{} · {step_note}: {outcome} (R 4.5.2). Nothing commits until you confirm the Base exchange.{warn_tail}",
+                                "R 4.5.2",
+                                Said::words(format!(
+                                    "{} · {step_note}: {outcome} (R 4.5.2). Nothing commits until you confirm the Base exchange.",
                                     space.name
-                                ),
+                                ))
+                                .then_any(Gist::NoHolderStays, warning.clone()),
                             )
                             .at(&pending.space, true),
                         );
@@ -668,6 +675,7 @@ impl Game {
                             EXCHANGE_RECHOOSE,
                             plural_dest,
                             true,
+                            EXCHANGE_RULE,
                             "Clear earlier Cash destination selection and choose again (R 4.5.2).",
                         ));
                     }
@@ -702,12 +710,14 @@ impl Game {
                             EXCHANGE_COMMIT,
                             "Pay 1 · Exchange for 1 Base",
                             can_pay,
-                            format!(
-                                "{} · {} · Cash: {}.\n{payment}",
+                            EXCHANGE_RULE,
+                            Said::words(format!(
+                                "{} · {} · Cash: {}.",
                                 space.name,
                                 pending.action().description(),
                                 summary.join("; "),
-                            ),
+                            ))
+                            .line(payment),
                         )
                         .at(&pending.space, true)
                         .stopped_by_cost(!can_pay),
@@ -716,6 +726,7 @@ impl Game {
                         EXCHANGE_RECHOOSE,
                         plural_dest,
                         true,
+                        EXCHANGE_RULE,
                         "Reopen Cash destination selection without cancelling the Base exchange (R 4.5.2).",
                     ));
                 }
@@ -725,20 +736,28 @@ impl Game {
             EXCHANGE_CANCEL,
             "Cancel Base exchange",
             true,
+            EXCHANGE_RULE,
             "Discard the pending Base exchange and its Cash destination choices. No Resources, pieces or Cash move.",
         ));
         choices.push(self.offer(
             "transfer",
             "Resource transfer",
             true,
+            TRANSFER_RULE,
             format!("{name} may give or ask for Resources. Only their giver can authorize them (R 1.5.1)."),
         ));
-        choices.push(self.offer(
-            "remove",
-            "Remove own pieces",
-            true,
-            format!("{name} may return its own pieces to Available Forces during Rally (R 1.4.1)."),
-        ));
+        choices.push(
+            self.offer(
+                "remove",
+                "Remove own pieces",
+                true,
+                "R 1.4.1",
+                Said::words(format!(
+                    "{name} may return its own pieces to Available Forces during Rally."
+                ))
+                .cites(),
+            ),
+        );
         choices
     }
 
@@ -816,7 +835,8 @@ impl Game {
                         &format!("{PAYMENT}{}:place:{quantity}", space.id),
                         RallyAction::Place(quantity).description(),
                         can_pay,
-                        format!("{arithmetic}\n{payment}"),
+                        "R 3.3.1",
+                        Said::words(&arithmetic).line(&payment),
                     )
                     .at(&space.id, quantity > 0)
                     .stopped_by_cost(!can_pay),
@@ -848,9 +868,11 @@ impl Game {
                             &format!("{PAYMENT}{}:base:{underground}", space.id),
                             label,
                             can_pay,
-                            format!(
-                                "Return the selected Guerrillas to Available and place 1 Base.\n{payment}"
-                            ),
+                            "R 3.3.1",
+                            Said::words(
+                                "Return the selected Guerrillas to Available and place 1 Base.",
+                            )
+                            .line(&payment),
                         )
                         .at(&space.id, true)
                         .stopped_by_cost(!can_pay),
@@ -875,12 +897,14 @@ impl Game {
                                     holder_phrase(State::Underground, k, cash)
                                 ),
                                 can_pay,
-                                format!(
-                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying (R 3.3.1, 4.5.2).\n{payment}",
+                                "R 3.3.1, 4.5.2",
+                                Said::words(format!(
+                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying (R 3.3.1, 4.5.2).",
                                     holder_phrase(State::Underground, k, cash),
                                     cash_words(cash),
                                     space.name
-                                ),
+                                ))
+                                .line(&payment),
                             )
                             .at(&space.id, true)
                             .stopped_by_cost(!can_pay),
@@ -905,12 +929,14 @@ impl Game {
                                     holder_phrase(State::Active, k, cash)
                                 ),
                                 can_pay,
-                                format!(
-                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying (R 3.3.1, 4.5.2).\n{payment}",
+                                "R 3.3.1, 4.5.2",
+                                Said::words(format!(
+                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying (R 3.3.1, 4.5.2).",
                                     holder_phrase(State::Active, k, cash),
                                     cash_words(cash),
                                     space.name
-                                ),
+                                ))
+                                .line(&payment),
                             )
                             .at(&space.id, true)
                             .stopped_by_cost(!can_pay),
@@ -971,12 +997,14 @@ impl Game {
                                 holder_phrase(s2, k2, c2)
                             ),
                             can_pay,
-                            format!(
-                                "Returns {} and {} for 1 Base. Next, choose Cash destinations for both holders in {} or Cash Available before paying (R 3.3.1, 4.5.2).\n{payment}",
+                            "R 3.3.1, 4.5.2",
+                            Said::words(format!(
+                                "Returns {} and {} for 1 Base. Next, choose Cash destinations for both holders in {} or Cash Available before paying (R 3.3.1, 4.5.2).",
                                 holder_phrase(s1, k1, c1),
                                 holder_phrase(s2, k2, c2),
                                 space.name
-                            ),
+                            ))
+                            .line(&payment),
                         )
                         .at(&space.id, true)
                         .stopped_by_cost(!can_pay),
@@ -1010,7 +1038,8 @@ impl Game {
                         &format!("{PAYMENT}{}:flip:{active}", space.id),
                         label,
                         can_pay,
-                        format!("{effect}\n{payment}"),
+                        "R 3.3.1",
+                        Said::words(effect).line(&payment),
                     )
                     .at(&space.id, active > 0)
                     .stopped_by_cost(!can_pay),
@@ -1021,24 +1050,41 @@ impl Game {
             "transfer",
             "Resource transfer",
             true,
+            TRANSFER_RULE,
             format!("{name} may give or ask for Resources. Only their giver can authorize them (R 1.5.1)."),
         ));
-        choices.push(self.offer(
-            "remove",
-            "Remove own pieces",
-            true,
-            format!("{name} may return its own pieces to Available Forces during Rally (R 1.4.1)."),
-        ));
+        choices.push(
+            self.offer(
+                "remove",
+                "Remove own pieces",
+                true,
+                "R 1.4.1",
+                Said::words(format!(
+                    "{name} may return its own pieces to Available Forces during Rally."
+                ))
+                .cites(),
+            ),
+        );
         if !rally.committed() {
             choices.push(self.offer(
                 "back-to-choice",
                 "Back to the action choice",
                 true,
+                WITHDRAW_RULE,
                 "Reconsider the action before Rally commits an effect (local policy, #284).",
             ));
         }
         let launder_opportunity = self.paid_rally_launder_opportunity(rally);
         let raul_handoff = self.ends_in_raul_handoff();
+        // Finish opens Launder's decision (2.3.6), hands Raúl to Syndicate (2.3.4–5) or
+        // ends the card (2.3.7), after the Rally's payments (3.1, 3.3.1).
+        let finish_rule = if launder_opportunity {
+            "R 2.3.6, 3.1, 3.3.1"
+        } else if raul_handoff {
+            "R 2.3.4–5, 3.1, 3.3.1"
+        } else {
+            "R 2.3.7, 3.1, 3.3.1"
+        };
         let explanation = if launder_opportunity && raul_handoff {
             "Close Rally's payment step and inspect R 2.3.6 Launder options before handing play to Syndicate. Cash is held on the map after a paid Rally space.".into()
         } else if launder_opportunity {
@@ -1056,7 +1102,7 @@ impl Game {
         } else {
             format!("Finish Rally and adjust Eligibility. {name} becomes Ineligible (R 2.3.7).")
         };
-        choices.push(self.offer(FINISH, "Finish Rally", true, explanation));
+        choices.push(self.offer(FINISH, "Finish Rally", true, finish_rule, explanation));
         choices
     }
 
@@ -1087,6 +1133,11 @@ impl Game {
                 own: LAUNDER_OWN,
                 other: LAUNDER_OTHER,
             },
+            if self.ends_in_raul_handoff() {
+                "R 2.3.4–6, 4.5.2"
+            } else {
+                "R 2.3.6, 2.3.7, 4.5.2"
+            },
             decline,
         )
     }
@@ -1113,6 +1164,7 @@ impl Game {
                 WITHDRAW,
                 "Withdraw request · continue Rally",
                 true,
+                WITHDRAW_RULE,
                 "The request closes without moving Resources. Earlier Rally effects stand (local policy, #284).",
             )
         } else {
@@ -1120,6 +1172,7 @@ impl Game {
                 "back-to-choice",
                 format!("{} withdraws · back to action choice", faction.name()),
                 true,
+                WITHDRAW_RULE,
                 "Withdraw the request and reconsider the action while Rally has no committed effects (local policy, #284).",
             )
         };

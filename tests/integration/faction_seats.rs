@@ -414,6 +414,7 @@ const TOLD: &[&str] = &[
     "next_card",
     "next_propaganda",
     "note",
+    "note_kinds",
     "notes",
     "number",
     "on_commit",

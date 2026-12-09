@@ -29,7 +29,9 @@ use super::lettering::{Column, Italic};
 use super::palette::{INK, PAPER, PRIMARY, QUIET};
 use super::results::{LineKind, OnCommit};
 use super::*;
-use crate::{ActionChoice, Choice, Observation, Preview, SequenceBox, Transfer, resources};
+use crate::{
+    ActionChoice, Choice, NoteKind, Observation, Preview, SequenceBox, Transfer, resources,
+};
 use bevy::text::{Justify, LetterSpacing};
 use bevy::ui::widget::NodeImageMode;
 
@@ -133,16 +135,6 @@ impl StepId {
     /// The row's authored top and section in the frame.
     pub fn row(self) -> (f32, usize) {
         fig::ROWS[self as usize]
-    }
-    /// The rule the step's tag cites.
-    fn citation(self) -> &'static str {
-        match self {
-            Self::Kidnap => "R 4.3.3",
-            Self::Transfer => "R 1.5.1",
-            Self::Remove => "R 1.4.1",
-            Self::EndTerror => "R 2.3.4",
-            Self::BackToChoice => "local policy",
-        }
     }
     /// The step's name as its row lists it.
     fn label(self) -> &'static str {
@@ -1816,16 +1808,9 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
     }
 }
 
-/// An explanation without its leading rule reference, which the tag's title cites.
-fn reason(explanation: &str) -> String {
-    let words = explanation.trim();
-    match words.strip_prefix("R ") {
-        Some(rest) => rest
-            .split_once(". ")
-            .filter(|(num, _)| num.chars().all(|c| c.is_ascii_digit() || c == '.'))
-            .map_or_else(|| words.to_owned(), |(_, rest)| rest.to_owned()),
-        None => words.to_owned(),
-    }
+/// A choice's explanation without the rule it opens with, which the tag's title cites.
+fn reason(choice: &Choice) -> String {
+    choice.words()
 }
 
 /// A previewed choice's entries in D · Ruled headings (spec #353): the commit's ON
@@ -1884,32 +1869,29 @@ pub(super) fn previewed(
                 .join(" · "),
         ));
     }
+    // Each note is placed by the kind the authority gave it (#508).
     for note in &preview.notes {
-        let label = if note.starts_with("R ") {
-            rules.push(note.clone());
-            continue;
-        } else if note.starts_with("No Event") {
-            "NO EVENT"
-        } else if note.contains("card 17's Event") {
-            let faction = preview
-                .next
-                .as_ref()
-                .map(|n| n.faction)
-                .or(view.eligibility.second)
-                .expect("card 17 has a 2nd Eligible faction");
-            entries.push(entry(event_heading(faction), note.clone()));
-            continue;
-        } else if note.starts_with("No Terror resolved") {
-            "ZERO SPACES"
-        } else if note.starts_with("Rolling before") {
-            "OWES SANTIAGO'S TERROR"
-        } else if note.contains("withdrawn request") {
-            "PENDING REQUEST"
-        } else {
-            rules.push(note.clone());
-            continue;
+        let label = match note.kind {
+            NoteKind::Rule | NoteKind::Procedure | NoteKind::CarriedCash => {
+                rules.push(note.text.clone());
+                continue;
+            }
+            NoteKind::NoEvent => "NO EVENT",
+            NoteKind::Event => {
+                let faction = preview
+                    .next
+                    .as_ref()
+                    .map(|n| n.faction)
+                    .or(view.eligibility.second)
+                    .expect("card 17 has a 2nd Eligible faction");
+                entries.push(entry(event_heading(faction), note.text.clone()));
+                continue;
+            }
+            NoteKind::ZeroSpaces => "ZERO SPACES",
+            NoteKind::OwesTerror => "OWES SANTIAGO'S TERROR",
+            NoteKind::PendingRequest => "PENDING REQUEST",
         };
-        entries.push(entry(label, note.clone()));
+        entries.push(entry(label, note.text.clone()));
     }
     (entries, rules)
 }
@@ -1925,10 +1907,20 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
     let mode = mode(view);
     let held = held(view) == Some(action);
     let title = id.label().to_owned();
+    // The tag cites the rule of its step's choice, or while the step is open, the
+    // rule of the choices it holds (#508).
+    let rule = listed(view, action)
+        .or_else(|| match (mode, held) {
+            (Mode::Kidnap, true) => listed(view, "kidnap:roll"),
+            (Mode::Removal, true) => listed(view, "done-removal"),
+            (Mode::Transfer, true) => listed(view, "back").or_else(|| listed(view, "decline")),
+            _ => None,
+        })?
+        .rule;
     let briefing = |title: String, entries: Vec<Entry>, rules: String| Briefing {
         option: action.into(),
         title,
-        rule: id.citation(),
+        rule,
         entries,
         rules,
     };
@@ -1938,7 +1930,7 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
             let Some(preview) = &roll.preview else {
                 return Some(briefing(
                     "Kidnap · Santiago de Cuba".into(),
-                    vec![entry("NOT YET", reason(&roll.explanation))],
+                    vec![entry("NOT YET", reason(roll))],
                     String::new(),
                 ));
             };
@@ -1997,13 +1989,12 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
                             // The authority's remedy carries its own timing.
                             Some(c) if !c.remedies.is_empty() => format!(
                                 "End Terror would withdraw it, but not yet: {} In this task: {}.",
-                                reason(&c.explanation),
+                                reason(c),
                                 c.remedies.join(" · ")
                             ),
-                            Some(c) => format!(
-                                "End Terror would withdraw it, but not now: {}",
-                                reason(&c.explanation)
-                            ),
+                            Some(c) => {
+                                format!("End Terror would withdraw it, but not now: {}", reason(c))
+                            }
                             None => "26July cannot withdraw the request now.".into(),
                         },
                     };
@@ -2052,7 +2043,7 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
             } else {
                 "NOT YET"
             },
-            reason(&choice.explanation),
+            reason(choice),
         )];
         let rules = if choice.remedies.is_empty() {
             "Nothing in this task can make it available.".into()
@@ -2076,7 +2067,7 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
             Some(briefing(title, entries, rules))
         }
         None => {
-            let mut entries = vec![entry("WHAT IT DOES", reason(&choice.explanation))];
+            let mut entries = vec![entry("WHAT IT DOES", reason(choice))];
             if action == "remove"
                 && let Some(owed) = &view.owed_terror
             {
@@ -2390,13 +2381,14 @@ mod tests {
         let view = game.observe();
         assert_eq!(held(&view), Some("kidnap"));
         let b = tag_of(&game, "kidnap");
+        assert_eq!(b.rule, "R 4.1, 4.3.3");
         let all = words(&b);
         for fact in [
             "TARGET: Government in Santiago de Cuba, which has 6 Resources",
             "ON COMMIT: 26July takes 1–6 Resources from Government by the die, at least 1; 1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
             "OWES SANTIAGO'S TERROR: Rolling before Santiago's Terror owes it",
             "EVENT FOR DIRECTORIO",
-            "R 4.3.3",
+            "R 4.3.3: roll a die",
         ] {
             assert!(all.contains(fact), "{fact}: {all}");
         }

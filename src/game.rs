@@ -17,6 +17,7 @@ mod played;
 mod rally;
 mod raul;
 mod results;
+mod said;
 mod sequence;
 pub(crate) mod the_twelve;
 mod titles;
@@ -29,6 +30,8 @@ pub use cards::{
     CardFacts, CardWords, DECK_CARDS, EventKind, EventStatement, EventStatus, EventText,
     LastingEffect, PROPAGANDA_CARDS, Piles, Role, ShownCards, is_propaganda,
 };
+#[cfg(feature = "tabletop")]
+pub(crate) use construct::DECLINE_LAUNDER as CONSTRUCT_DECLINE_LAUNDER;
 pub(crate) use construct::construct_name;
 pub use construct::{
     CONSTRUCT_COST, CashPlacement, CloseItem, CloseTag, CloseTarget, ConstructAuthorization,
@@ -36,11 +39,6 @@ pub use construct::{
     ProfitSide, ProfitView, Selection,
 };
 pub use construct::{CashDestination, ReturnedCash};
-#[cfg(feature = "tabletop")]
-pub(crate) use construct::{
-    DECLINE_LAUNDER as CONSTRUCT_DECLINE_LAUNDER, LAUNDER_OTHER as CONSTRUCT_LAUNDER_OTHER,
-    LAUNDER_OWN as CONSTRUCT_LAUNDER_OWN,
-};
 pub(crate) use construct::{VOLUNTARY_CASH_TRANSFER, returned_cash};
 pub use fangio::{Fangio, FangioCity, FangioShift, FangioView};
 pub use fangio_shaded::{FangioShaded, FangioShadedRow, FangioShadedView, ShadedEffect};
@@ -59,6 +57,7 @@ pub use pile_facts::{
 pub use played::{Played, PlayedOn};
 pub use rally::{Rally, RallyAction, RallyResolution};
 pub use results::{CARD_20_CONSTRUCT_BOX, ResultItem, next_card_item};
+pub use said::{Gist, Lead, Note, NoteKind, Said};
 pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity};
 use sequence::{EventEligibility, Sequence};
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
@@ -723,6 +722,9 @@ const GOVERNMENT_PASS_INCOME: u8 = 3;
 pub const TERROR_COST: u8 = 1;
 /// The remedy of a choice that another faction's Resources would make supported.
 const TRANSFER_REMEDY: &str = "Request a Resource transfer";
+/// The rules a Resource transfer falls under, whoever executes it: a negotiated
+/// transfer (1.5.1) only to or from a faction executing (1.8).
+pub(crate) const TRANSFER_RULE: &str = "R 1.5.1, 1.8";
 /// The remedy of Santiago's Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
 /// What would open a space blocked with `remedies`, as one line of its tag (#170).
@@ -1258,7 +1260,16 @@ pub struct Choice {
     pub id: String,
     pub label: String,
     pub supported: bool,
+    /// What the choice does, or why it is refused, in the rules authority's words: `said`
+    /// composed with `rule`.
     pub explanation: String,
+    /// The rule the choice falls under, such as "R 4.1, 4.4.1" for Directorio's Subvert:
+    /// the citation every table surface that heads the choice with a rule shows (#508).
+    pub rule: &'static str,
+    /// The explanation as the authority composed it: whether it opens with `rule`, and
+    /// its parts. A surface reads a part by what it states, never by its words.
+    #[serde(skip)]
+    pub said: Said,
     /// The faction that may submit it. Usually the observation's owner; while a
     /// Transfer request awaits its giver during Terror, 26July may still withdraw it.
     pub owner: Faction,
@@ -1284,6 +1295,40 @@ pub struct Choice {
     pub rule_notes: Vec<String>,
 }
 impl Choice {
+    /// Words the choice gives under `rule`, composing its explanation from them.
+    pub fn explain(&mut self, rule: &'static str, said: impl Into<Said>) {
+        self.said = said.into();
+        self.rule = rule;
+        self.explanation = self.said.compose(rule);
+    }
+    /// The explanation without its rule, where it opens with it or a part cites it, for
+    /// a surface that heads the choice with its rule already.
+    pub fn words(&self) -> String {
+        let words = self.said.words_alone();
+        // A surface headed by the rule draws these words under it, so they never cite
+        // the rule again: a part that cites it says so (`Said::cites`). Every library
+        // test that draws a choice's words checks this; play never stops for it.
+        #[cfg(test)]
+        assert!(
+            !words.contains(&format!("({})", self.rule)),
+            "{} cites its own rule {} in its words: {words:?}",
+            self.id,
+            self.rule
+        );
+        words
+    }
+    /// The explanation's first line, as its author broke it.
+    pub fn first_line(&self) -> String {
+        self.said.first_line(self.rule)
+    }
+    /// The words of the explanation's part that states `gist`.
+    pub fn part(&self, gist: Gist) -> Option<&str> {
+        self.said.part_of(gist)
+    }
+    /// The explanation without the part that states `gist`.
+    pub fn without(&self, gist: Gist) -> String {
+        self.said.without(self.rule, gist)
+    }
     /// What committing the choice does, its preview's ON COMMIT list in the rules
     /// authority's words (`Preview::on_commit`); empty without a preview.
     pub fn on_commit(&self) -> &[ResultItem] {
@@ -1483,8 +1528,10 @@ pub struct Preview {
     /// it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub on_commit: Vec<ResultItem>,
-    /// Facts with rule references, such as the zero-space warning.
-    pub notes: Vec<String>,
+    /// Facts with rule references, such as the zero-space warning, each with what it
+    /// tells. They serialize as `notes`, their words, and `note_kinds` (#508).
+    #[serde(flatten, serialize_with = "said::notes_with_kinds")]
+    pub notes: Vec<Note>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -2824,11 +2871,15 @@ impl Game {
         }
     }
     /// The facts a preview states besides its computed changes, with rule references.
-    fn notes(&self, after: &Game, action: &str) -> Vec<String> {
+    fn notes(&self, after: &Game, action: &str) -> Vec<Note> {
         if action == fangio_shaded::COMMIT {
-            return self.fangio_shaded_notes(after);
+            return self
+                .fangio_shaded_notes(after)
+                .into_iter()
+                .map(Note::from)
+                .collect();
         }
-        let mut notes = vec![];
+        let mut notes = said::Notes::default();
         if manifesto::is_placement(action) {
             let placement = after
                 .manifesto
@@ -2841,16 +2892,16 @@ impl Game {
                 .find(|s| s.id == placement.space)
                 .expect("A previewed placement has a space");
             if let Some(stacking) = self.manifesto_base_limit(space, placement.faction) {
-                notes.push(stacking.into());
+                notes.push(stacking);
             }
             if placement.pieces.iter().map(|p| p.count).sum::<u8>() == 1 {
-                notes.push("Only one piece can be placed (R 5.1.3).".into());
+                notes.push("Only one piece can be placed (R 5.1.3).");
             }
-            notes.push("0 Resources · Card 19, R 1.4, 5.1".into());
+            notes.push("0 Resources · Card 19, R 1.4, 5.1");
         } else if action == "pass" && self.current_card == 22 {
-            notes.push("26July stays Eligible for the next card. Syndicate becomes 1st Eligible on Raúl (R 2.3.3).".into());
+            notes.push("26July stays Eligible for the next card. Syndicate becomes 1st Eligible on Raúl (R 2.3.3).");
             if self.resources[Faction::M26.index()] == RESOURCE_CAP {
-                notes.push("26July is at the 49-Resource cap (R 1.8).".into());
+                notes.push("26July is at the 49-Resource cap (R 1.8).");
             }
         } else if self.current_card == 17
             && let Some(faction) = Faction::from_pass_action(action)
@@ -2872,24 +2923,27 @@ impl Game {
         } else if action == "end-terror" {
             let resolved = self.spaces.iter().any(|s| s.terror > 0);
             if self.kidnap.is_some() {
-                notes.push(format!("After a Special Activity, Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\""));
+                notes.push(Note::of(NoteKind::Event, format!("After a Special Activity, Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\"")));
             } else {
-                notes.push("No Event for Directorio: it follows only an Operation with Special Activity (R 2.3.4).".into());
+                notes.push(Note::of(NoteKind::NoEvent, "No Event for Directorio: it follows only an Operation with Special Activity (R 2.3.4)."));
             }
             // 26July's Ineligibility and the withdrawn request are items (`on_commit`).
             if !resolved {
-                notes.push("No Terror resolved: the Operation has no effect and gives no Pass income. Zero-space Operation Only is the accepted local reading of R 3.1, 3.3.4 and 4.1, not a publisher ruling.".into());
+                notes.push(Note::of(NoteKind::ZeroSpaces, "No Terror resolved: the Operation has no effect and gives no Pass income. Zero-space Operation Only is the accepted local reading of R 3.1, 3.3.4 and 4.1, not a publisher ruling."));
             }
             if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
-                notes.push("Nothing moves: the withdrawn request transfers no Resources.".into());
+                notes.push(Note::of(
+                    NoteKind::PendingRequest,
+                    "Nothing moves: the withdrawn request transfers no Resources.",
+                ));
             }
             if self.may_go_back() {
-                notes.push("Nothing has happened yet: Back to the action choice is still offered instead (local policy, #58).".into());
+                notes.push("Nothing has happened yet: Back to the action choice is still offered instead (local policy, #58).");
             }
         } else if matches!(action, "event:shaded" | "resolve-shaded") {
-            notes.push(CARD_17_SHADED.into());
+            notes.push(CARD_17_SHADED);
             if action == "event:shaded" {
-                notes.push("The Event costs 0 Resources.".into());
+                notes.push("The Event costs 0 Resources.");
             } else if let Some(next) = after.next() {
                 notes.push(format!(
                     "The Event costs 0 Resources. {} becomes {} (Pass or Operation with or without a Special Activity; R 2.3.4).",
@@ -2898,12 +2952,11 @@ impl Game {
                 ));
             } else {
                 notes.push(
-                    "The Event costs 0 Resources. After eligibility is adjusted (R 2.3.7), card 18 stays in preview."
-                        .into(),
+                    "The Event costs 0 Resources. After eligibility is adjusted (R 2.3.7), card 18 stays in preview.",
                 );
             }
         } else if action.starts_with("rally:") {
-            notes.push("The free Rally adds no eligibility penalty (R 5.5).".into());
+            notes.push("The free Rally adds no eligibility penalty (R 5.5).");
             if let Some(next) = after.next() {
                 notes.push(format!(
                     "{} becomes {} (Pass or Operation with or without a Special Activity; R 2.3.4).",
@@ -2912,7 +2965,7 @@ impl Game {
                 ));
             }
         } else if let Some((space_id, rally_action)) = paid_rally::payment(action) {
-            notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).".into());
+            notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).");
             if let Some(rally) = &self.paid_rally
                 && let RallyAction::FlipUnderground(n) = rally_action
                 && n > 0
@@ -2921,9 +2974,12 @@ impl Game {
                 let faction_name = faction.name();
                 let carried = paid_rally::active_carried_cash(self.space_named(space_id), faction);
                 if carried > 0 {
-                    notes.push(format!(
-                        "{carried} Cash moves Underground with {faction_name}'s {} and stays {faction_name}'s (R 4.5.2).",
-                        if n == 1 { "Guerrilla" } else { "Guerrillas" }
+                    notes.push(Note::of(
+                        NoteKind::CarriedCash,
+                        format!(
+                            "{carried} Cash moves Underground with {faction_name}'s {} and stays {faction_name}'s (R 4.5.2).",
+                            if n == 1 { "Guerrilla" } else { "Guerrillas" }
+                        ),
                     ));
                 }
             }
@@ -2936,29 +2992,30 @@ impl Game {
                 .is_some_and(|rally| rally.launder_pending)
         {
             notes.push(
-                "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision."
-                    .into(),
+                "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision.",
             );
         } else if action == paid_rally::DECLINE_LAUNDER {
             notes.push(self.paid_rally_decline_note());
         } else if action.starts_with("terror:") {
-            notes.push(format!("R 3.3.4: pay 1 Resource, {TERROR_EFFECTS}."));
+            notes.push(Note::of(
+                NoteKind::Procedure,
+                format!("R 3.3.4: pay 1 Resource, {TERROR_EFFECTS}."),
+            ));
         } else if let Some(syndicate) = self.syndicate_notes(after, action) {
             notes.extend(syndicate);
         } else if self.paid_rally.as_ref().is_some_and(|r| !r.finished)
             && action.starts_with("remove:")
         {
-            notes.push("R 1.4.1: after Done, Rally uses the remaining pieces.".into());
+            notes.push("R 1.4.1: after Done, Rally uses the remaining pieces.");
             notes.extend(self.holder_return_notes(action));
             notes.extend(self.paid_rally_removal_notes(after));
         } else if self.current_card == 21 && action.starts_with("remove:") {
-            notes.push("R 1.4.1: after Done, Fangio uses the remaining pieces.".into());
+            notes.push("R 1.4.1: after Done, Fangio uses the remaining pieces.");
             notes.extend(self.holder_return_notes(action));
             notes.extend(self.fangio_removal_notes(after));
         } else if self.current_card == 21 && action == "directorio:pass" {
             notes.push(
-                "Directorio stays Eligible. Card 21 ends after Eligibility is adjusted. Raúl stays in preview (R 1.8, 2.3.3, 2.3.7)."
-                    .into(),
+                "Directorio stays Eligible. Card 21 ends after Eligibility is adjusted. Raúl stays in preview (R 1.8, 2.3.3, 2.3.7).",
             );
             notes.extend(self.pass_cap_note(Faction::Directorio));
         } else if self.current_card == 21 {
@@ -2967,9 +3024,9 @@ impl Game {
             notes.extend(self.twelve_notes(after, action));
         } else if self.current_card == 18 {
             match action {
-                "government:pass" => notes.push("Government stays Eligible for the next card. Syndicate now decides as 1st Eligible (R 2.3.3).".into()),
-                "end-assault" => notes.push("Records Operation Only. Syndicate may Pass or choose a Limited Operation as 2nd Eligible (R 2.3.4–5).".into()),
-                _ if action.starts_with("remove:") => notes.push("R 1.4.1: after Done, Assault uses the remaining cubes.".into()),
+                "government:pass" => notes.push("Government stays Eligible for the next card. Syndicate now decides as 1st Eligible (R 2.3.3)."),
+                "end-assault" => notes.push("Records Operation Only. Syndicate may Pass or choose a Limited Operation as 2nd Eligible (R 2.3.4–5)."),
+                _ if action.starts_with("remove:") => notes.push("R 1.4.1: after Done, Assault uses the remaining cubes."),
                 _ if Self::assault_payment_space(action).is_some() => {
                     notes.extend(Self::assault_preview_notes(after));
                 }
@@ -2992,24 +3049,23 @@ impl Game {
             }
         } else if self.current_card == 17 && action.starts_with("close-casino:") {
             notes.push(
-                "R 1.4.1, 1.4.5: the open Casino closes in place and no longer counts for Control or Syndicate's open Casinos."
-                    .into(),
+                "R 1.4.1, 1.4.5: the open Casino closes in place and no longer counts for Control or Syndicate's open Casinos.",
             );
         } else if self.current_card == 17 && self.event.is_some() && action.starts_with("remove:") {
-            notes.push("R 1.4.1: the returned pieces go to Available Forces.".into());
+            notes.push("R 1.4.1: the returned pieces go to Available Forces.");
         } else if action.ends_with(":1") {
-            notes.push("R 1.4.1: the piece returns to Available. Earlier Terror markers, support shifts and Kidnap results stay.".into());
+            notes.push("R 1.4.1: the piece returns to Available. Earlier Terror markers, support shifts and Kidnap results stay.");
         } else {
-            notes.push("R 1.4.1: the pieces return to Available. Earlier Terror markers, support shifts and Kidnap results stay.".into());
+            notes.push("R 1.4.1: the pieces return to Available. Earlier Terror markers, support shifts and Kidnap results stay.");
         }
         if !self.effect
             && after.effect
             && self.action == ActionChoice::Terror
             && !after.m26_action_ended
         {
-            notes.push("This is the first effect: going back to the action choice ends (local policy, #58).".into());
+            notes.push("This is the first effect: going back to the action choice ends (local policy, #58).");
         }
-        notes
+        notes.into_vec()
     }
     /// What a Kidnap roll in Santiago could take from current Resources (R 4.3.3).
     fn stakes(&self) -> KidnapStakes {
@@ -3047,13 +3103,13 @@ impl Game {
             kidnap: Some(stakes),
             ..Preview::default()
         };
-        let mut notes = vec![format!(
+        let mut notes = said::Notes::default();
+        notes.push(Note::of(NoteKind::Procedure, format!(
             "R 4.3.3: roll a die and take that many Resources from Government, which has {government}; once it runs out, no more is taken."
-        )];
+        )));
         if action == "kidnap" {
             notes.push(
-                "Opening rolls nothing: Cancel leaves the match and its randomness unchanged."
-                    .into(),
+                "Opening rolls nothing: Cancel leaves the match and its randomness unchanged.",
             );
         }
         if commits_santiago {
@@ -3062,9 +3118,9 @@ impl Game {
                 preview.on_commit.push(ResultItem::new(
                     "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
                 ));
-                notes.push("Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling); End Terror is refused until it resolves.".into());
+                notes.push(Note::of(NoteKind::OwesTerror, "Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling); End Terror is refused until it resolves."));
             } else {
-                notes.push("Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling): 1 Resource and Santiago's last Underground Guerrilla stay reserved, and End Terror is refused until it resolves.".into());
+                notes.push(Note::of(NoteKind::OwesTerror, "Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling): 1 Resource and Santiago's last Underground Guerrilla stay reserved, and End Terror is refused until it resolves."));
             }
             preview.unavailable.push(Unavailable {
                 choice: "end-terror".into(),
@@ -3072,16 +3128,16 @@ impl Game {
                 reason: SANTIAGO_OWED.into(),
             });
         }
-        notes.push(format!("End Terror then records Operation + Special Activity: Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\""));
+        notes.push(Note::of(NoteKind::Event, format!("End Terror then records Operation + Special Activity: Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\"")));
         if !self.effect {
-            notes.push("The roll is the first effect: going back to the action choice ends (local policy, #58).".into());
+            notes.push("The roll is the first effect: going back to the action choice ends (local policy, #58).");
             preview.unavailable.push(Unavailable {
                 choice: "back-to-choice".into(),
                 label: "Back to the action choice".into(),
                 reason: "No longer offered.".into(),
             });
         }
-        preview.notes = notes;
+        preview.notes = notes.into_vec();
         preview
     }
     pub(crate) fn executing(&self) -> Option<Faction> {
@@ -3222,6 +3278,24 @@ impl Game {
         })
     }
 
+    /// A Pass's rule: its income up to the Resource cap (R 1.8, 2.3.3), and the card's
+    /// end when no faction follows (R 2.3.7).
+    pub(crate) const fn pass_rule(ends_card: bool) -> &'static str {
+        if ends_card {
+            "R 1.8, 2.3.3, 2.3.7"
+        } else {
+            "R 1.8, 2.3.3"
+        }
+    }
+    /// The rule of `faction` removing its own pieces (R 1.4.1). The Syndicate's include
+    /// open Casinos, which close in place (R 1.4.5).
+    fn removal_rule(faction: Faction) -> &'static str {
+        if faction == Faction::Syndicate {
+            "R 1.4.1, 1.4.5"
+        } else {
+            "R 1.4.1"
+        }
+    }
     /// The balance after Pass income and the Resource cap (R 2.3.3, 1.8).
     fn pass_balance(faction: Faction, balance: u8) -> u8 {
         let income = if faction == Faction::Government {
@@ -3503,18 +3577,23 @@ impl Game {
             }
         }
     }
+    /// A choice under `rule`, its explanation composed from `said` (#508).
     fn offer(
         &self,
         id: &str,
         label: impl Into<String>,
         supported: bool,
-        explanation: impl Into<String>,
+        rule: &'static str,
+        said: impl Into<Said>,
     ) -> Choice {
+        let said = said.into();
         Choice {
             id: format!("{}:{id}", self.revision),
             label: label.into(),
             supported,
-            explanation: explanation.into(),
+            explanation: said.compose(rule),
+            rule,
+            said,
             owner: self.owner(),
             accompanies: None,
             remedies: vec![],
@@ -3543,7 +3622,8 @@ enum M26FirstAction {
 struct M26FirstRow {
     label: String,
     supported: bool,
-    explanation: String,
+    rule: &'static str,
+    said: Said,
     remedies: Vec<String>,
 }
 
@@ -3580,6 +3660,35 @@ const M26_FIRST_ACTIONS: [(M26FirstAction, &str, &str, Option<&str>); 8] = [
     ),
 ];
 
+/// The rule of each of 26July's rows as 1st Eligible on card 17. The table cites it
+/// beside the row offered, and while 26July executes the row it chose (#508).
+const OPENING_RULES: [(&str, &str); 11] = [
+    ("pass", Game::pass_rule(false)),
+    ("event:unshaded", "R 2.3.4, 5.2"),
+    ("event:shaded", "R 2.3.4, 5.2"),
+    ("rally", "R 3.3.1"),
+    ("rally:infiltrate", "R 4.1, 4.3.1"),
+    ("march", "R 3.3.2"),
+    ("march:infiltrate", "R 4.1, 4.3.1"),
+    ("attack", "R 3.3.3"),
+    ("attack:ambush", "R 4.1, 4.3.2"),
+    ("terror", "R 3.3.4"),
+    ("terror:kidnap", "R 4.1, 4.3.3"),
+];
+
+/// The rule of 26July's card-17 opening row `action`, such as "R 3.3.4" for Terror.
+pub fn opening_rule(action: &str) -> Option<&'static str> {
+    OPENING_RULES
+        .iter()
+        .find(|(row, _)| *row == action)
+        .map(|(_, rule)| *rule)
+}
+
+/// The rule of a row in [`OPENING_RULES`].
+fn opening_row_rule(action: &str) -> &'static str {
+    opening_rule(action).expect("each opening row has its rule")
+}
+
 impl Game {
     /// 26July's eight 1st Eligible Operation and Special Activity rows in Living Rules
     /// order, with revision-bound `accompanies` links (R 3.3.1–3.3.4, 4.3.1–4.3.3).
@@ -3589,7 +3698,7 @@ impl Game {
     ) -> [Choice; 8] {
         M26_FIRST_ACTIONS.map(|(action, id, base_label, accompanies)| {
             let entry = row(action, base_label);
-            let mut choice = self.offer(id, entry.label, entry.supported, entry.explanation);
+            let mut choice = self.offer(id, entry.label, entry.supported, entry.rule, entry.said);
             choice.accompanies = accompanies.map(|op| format!("{}:{op}", self.revision));
             choice.remedies = entry.remedies;
             choice
@@ -3603,10 +3712,11 @@ impl Game {
             "Listed so the option set is complete; not in this task, so it cannot be chosen here.";
         let balance = self.resources[Faction::M26.index()];
         let after_pass = Self::pass_balance(Faction::M26, balance);
-        let absent_row = |label: &str, rule: &str| M26FirstRow {
+        let absent_row = |label: &str, rule: &'static str, what: &str| M26FirstRow {
             label: format!("{label} · not in this task"),
             supported: false,
-            explanation: format!("{rule} {ABSENT}"),
+            rule,
+            said: Said::colon(what).then(ABSENT),
             remedies: vec![],
         };
         let mut choices = vec![
@@ -3614,58 +3724,74 @@ impl Game {
                 "pass",
                 format!("Pass · +{} ({balance} → {after_pass})", resources(after_pass - balance)),
                 true,
+                opening_row_rule("pass"),
                 "26July gains 1 Resource up to the cap of 49 and stays Eligible (R 1.8, 2.3.3). Directorio becomes 1st Eligible.",
             ),
             self.offer(
                 "event:unshaded",
                 "Event · unshaded",
                 true,
-                format!(
-                    "26July's opening decision (R 2.3.4, 5.2). Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} 26July chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
-                ),
+                opening_row_rule("event:unshaded"),
+                Said::words("26July's opening decision.").cites().then(format!(
+                    "Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} 26July chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
+                )),
             ),
             self.offer(
                 "event:shaded",
                 "Event · shaded",
                 true,
-                format!(
-                    "26July's opening decision (R 2.3.4, 5.2). Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} 0 Resources. Already Active Guerrillas stay Active."
-                ),
+                opening_row_rule("event:shaded"),
+                Said::words("26July's opening decision.").cites().then(format!(
+                    "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} 0 Resources. Already Active Guerrillas stay Active."
+                )),
             ),
         ];
         choices.extend(self.m26_first_operations_and_activities(|action, label| {
             match action {
                 M26FirstAction::Rally => absent_row(
                     label,
-                    "R 3.3.1: Rally places or flips 26July Guerrillas or a Base.",
+                    opening_row_rule("rally"),
+                    "Rally places or flips 26July Guerrillas or a Base.",
                 ),
-                M26FirstAction::RallyInfiltrate => {
-                    absent_row(label, "R 4.3.1: Infiltrate accompanies Rally or March.")
-                }
-                M26FirstAction::March => {
-                    absent_row(label, "R 3.3.2: March moves 26July Guerrillas.")
-                }
-                M26FirstAction::MarchInfiltrate => {
-                    absent_row(label, "R 4.3.1: Infiltrate accompanies Rally or March.")
-                }
-                M26FirstAction::Attack => {
-                    absent_row(label, "R 3.3.3: Attack rolls to remove enemy pieces.")
-                }
-                M26FirstAction::AttackAmbush => {
-                    absent_row(label, "R 4.3.2: Ambush accompanies Attack.")
-                }
+                M26FirstAction::RallyInfiltrate => absent_row(
+                    label,
+                    opening_row_rule("rally:infiltrate"),
+                    "Infiltrate accompanies Rally or March.",
+                ),
+                M26FirstAction::March => absent_row(
+                    label,
+                    opening_row_rule("march"),
+                    "March moves 26July Guerrillas.",
+                ),
+                M26FirstAction::MarchInfiltrate => absent_row(
+                    label,
+                    opening_row_rule("march:infiltrate"),
+                    "Infiltrate accompanies Rally or March.",
+                ),
+                M26FirstAction::Attack => absent_row(
+                    label,
+                    opening_row_rule("attack"),
+                    "Attack rolls to remove enemy pieces.",
+                ),
+                M26FirstAction::AttackAmbush => absent_row(
+                    label,
+                    opening_row_rule("attack:ambush"),
+                    "Ambush accompanies Attack.",
+                ),
                 M26FirstAction::Terror => M26FirstRow {
                     label: label.to_owned(),
                     supported: true,
-                    explanation: format!(
-                        "R 3.3.4: in each selected space pay 1 Resource, {TERROR_EFFECTS}. While 26July executes Terror, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy)."
-                    ),
+                    rule: opening_row_rule("terror"),
+                    said: Said::colon(format!(
+                        "in each selected space pay 1 Resource, {TERROR_EFFECTS}. While 26July executes Terror, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy)."
+                    )),
                     remedies: vec![],
                 },
                 M26FirstAction::TerrorKidnap => M26FirstRow {
                     label: format!("{label} · offered once chosen"),
                     supported: false,
-                    explanation: "R 4.1, 4.3.3: Kidnap accompanies Terror in a space selected for that Terror, here Santiago. Choose Terror; Kidnap is then offered.".to_owned(),
+                    rule: opening_row_rule("terror:kidnap"),
+                    said: Said::colon("Kidnap accompanies Terror in a space selected for that Terror, here Santiago. Choose Terror; Kidnap is then offered."),
                     remedies: vec!["Choose Terror".to_owned()],
                 },
             }
@@ -3681,37 +3807,62 @@ impl Game {
         let mut choices = vec![
             self.offer(
                 "pass",
-                format!("Pass · +{} ({balance} → {after_pass})", resources(after_pass - balance)),
+                format!(
+                    "Pass · +{} ({balance} → {after_pass})",
+                    resources(after_pass - balance)
+                ),
                 false,
-                "26July would gain 1 Resource up to the cap of 49 and remain Eligible (R 1.8, 2.3.3). Pass is outside this continuation.",
+                Self::pass_rule(false),
+                Said::words(
+                    "26July would gain 1 Resource up to the cap of 49 and remain Eligible.",
+                )
+                .cites()
+                .then("Pass is outside this continuation."),
             ),
-            self.offer(MANIFESTO_EVENT, "Event", true, cards::MANIFESTO),
+            self.offer(
+                MANIFESTO_EVENT,
+                "Event",
+                true,
+                "R 2.3.4, 5.1",
+                cards::MANIFESTO,
+            ),
         ];
         choices.extend(self.m26_first_operations_and_activities(|action, label| {
-            let explanation = match action {
-                M26FirstAction::Rally => {
-                    format!("R 3.3.1: Rally places or flips 26July Guerrillas or a Base. {ABSENT}")
-                }
-                M26FirstAction::RallyInfiltrate | M26FirstAction::MarchInfiltrate => {
-                    format!("R 4.3.1: Infiltrate accompanies Rally or March. {ABSENT}")
-                }
-                M26FirstAction::March => {
-                    format!("R 3.3.2: March moves 26July Guerrillas. {ABSENT}")
-                }
-                M26FirstAction::Attack => {
-                    format!("R 3.3.3: Attack rolls to remove enemy pieces. {ABSENT}")
-                }
-                M26FirstAction::AttackAmbush => {
-                    format!("R 4.3.2: Ambush accompanies Attack. {ABSENT}")
-                }
-                M26FirstAction::Terror | M26FirstAction::TerrorKidnap => {
-                    "R 3.3.4, 4.3.3: Terror and its accompanying Special Activity Kidnap are outside this continuation.".to_owned()
-                }
+            let (rule, said) = match action {
+                M26FirstAction::Rally => (
+                    "R 3.3.1",
+                    Said::colon("Rally places or flips 26July Guerrillas or a Base.").then(ABSENT),
+                ),
+                M26FirstAction::RallyInfiltrate | M26FirstAction::MarchInfiltrate => (
+                    "R 4.1, 4.3.1",
+                    Said::colon("Infiltrate accompanies Rally or March.").then(ABSENT),
+                ),
+                M26FirstAction::March => (
+                    "R 3.3.2",
+                    Said::colon("March moves 26July Guerrillas.").then(ABSENT),
+                ),
+                M26FirstAction::Attack => (
+                    "R 3.3.3",
+                    Said::colon("Attack rolls to remove enemy pieces.").then(ABSENT),
+                ),
+                M26FirstAction::AttackAmbush => (
+                    "R 4.1, 4.3.2",
+                    Said::colon("Ambush accompanies Attack.").then(ABSENT),
+                ),
+                M26FirstAction::Terror => (
+                    "R 3.3.4",
+                    Said::colon("Terror and its accompanying Special Activity Kidnap are outside this continuation."),
+                ),
+                M26FirstAction::TerrorKidnap => (
+                    "R 4.1, 4.3.3",
+                    Said::colon("Terror and its accompanying Special Activity Kidnap are outside this continuation."),
+                ),
             };
             M26FirstRow {
                 label: label.to_owned(),
                 supported: false,
-                explanation,
+                rule,
+                said,
                 remedies: vec![],
             }
         }));
@@ -3728,15 +3879,14 @@ impl Game {
         };
         let id = faction.pass_action();
         let then = match next {
-            Some(successor) => format!(
-                "{} becomes {role} (R 1.8, 2.3.3).",
-                successor.name()
-            ),
+            Some(successor) => format!("{} becomes {role}.", successor.name()),
             None if self.event.is_some() => {
-                "Card 17 ends and Eligibility is adjusted for Pact of Caracas (R 1.8, 2.3.3, 2.3.7)."
+                "Card 17 ends and Eligibility is adjusted for Pact of Caracas.".into()
+            }
+            None => {
+                "Card 17 ends without an Event and Eligibility is adjusted for Pact of Caracas."
                     .into()
             }
-            None => "Card 17 ends without an Event and Eligibility is adjusted for Pact of Caracas (R 1.8, 2.3.3, 2.3.7).".into(),
         };
         self.offer(
             id,
@@ -3745,10 +3895,12 @@ impl Game {
                 resources(after_pass - balance)
             ),
             true,
-            format!(
+            Self::pass_rule(next.is_none()),
+            Said::words(format!(
                 "{} gains {gain} up to the cap of {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. {then}",
                 faction.name()
-            ),
+            ))
+            .cites(),
         )
     }
 
@@ -3759,17 +3911,23 @@ impl Game {
                 "event:unshaded",
                 "Event · unshaded",
                 true,
-                format!(
-                    "{name} may execute the unshaded Event as {role} (R 2.3.4, 5.2). Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} {name} chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
-                ),
+                "R 2.3.4, 5.2",
+                Said::words(format!("{name} may execute the unshaded Event as {role}."))
+                    .cites()
+                    .then(format!(
+                        "Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} {name} chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
+                    )),
             ),
             self.offer(
                 "event:shaded",
                 "Event · shaded",
                 true,
-                format!(
-                    "{name} may execute the shaded Event as {role} (R 2.3.4, 5.2). Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} 0 Resources. Already Active Guerrillas stay Active."
-                ),
+                "R 2.3.4, 5.2",
+                Said::words(format!("{name} may execute the shaded Event as {role}."))
+                    .cites()
+                    .then(format!(
+                        "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} 0 Resources. Already Active Guerrillas stay Active."
+                    )),
             ),
         ]
     }
@@ -3781,7 +3939,8 @@ impl Game {
                     "directorio:rally",
                     "Rally · Operation",
                     false,
-                    "R 3.3.1: pay 1 Resource per Neutral or Passive City or Province (not Active Support or Active Opposition) to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base. This build offers inspection only.",
+                    "R 3.3.1",
+                    Said::colon("pay 1 Resource per Neutral or Passive City or Province (not Active Support or Active Opposition) to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base. This build offers inspection only."),
                 );
                 self.directorio_operations_and_activities(rally).into()
             }
@@ -3789,7 +3948,7 @@ impl Game {
                 let assault = self.government_operation_inspection(
                     "government:assault",
                     "Assault · Operation",
-                    "R 3.2.4.",
+                    "R 3.2.4",
                     "per space",
                 );
                 self.government_first_operations_and_activities(assault)
@@ -3825,40 +3984,46 @@ impl Game {
 
     pub(super) fn directorio_operations_and_activities(&self, rally: Choice) -> [Choice; 7] {
         const INSPECT: &str = "This build offers inspection only.";
-        let inspect = |id: &str, label: &str, rule: &str| {
-            self.offer(id, label, false, format!("{rule} {INSPECT}"))
+        let inspect = |id: &str, label: &str, rule: &'static str, what: &str| {
+            self.offer(id, label, false, rule, Said::colon(what).then(INSPECT))
         };
         [
             rally,
             inspect(
                 "directorio:march",
                 "March · Operation",
-                "R 3.3.2: move Directorio Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.",
+                "R 3.3.2",
+                "move Directorio Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.",
             ),
             inspect(
                 "directorio:attack",
                 "Attack · Operation",
-                "R 3.3.3: select spaces with a Directorio Guerrilla and an enemy piece; pay 1 Resource per space to Activate all Directorio Guerrillas there and roll to remove or close up to 2 enemy pieces.",
+                "R 3.3.3",
+                "select spaces with a Directorio Guerrilla and an enemy piece; pay 1 Resource per space to Activate all Directorio Guerrillas there and roll to remove or close up to 2 enemy pieces.",
             ),
             inspect(
                 "directorio:terror",
                 "Terror · Operation",
-                "R 3.3.4: select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place a Terror marker and shift toward Neutral (or Sabotage an economic center).",
+                "R 3.3.4",
+                "select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place a Terror marker and shift toward Neutral (or Sabotage an economic center).",
             ),
             inspect(
                 "directorio:subvert",
                 "Subvert · Special Activity",
-                "R 4.1, 4.4.1: with Rally or March, in 1 Directorio-Controlled Province, add its Population to Directorio Resources and set it to Neutral.",
+                "R 4.1, 4.4.1",
+                "with Rally or March, in 1 Directorio-Controlled Province, add its Population to Directorio Resources and set it to Neutral.",
             ),
             inspect(
                 "directorio:ambush",
                 "Ambush · Special Activity",
-                "R 4.1, 4.3.2, 4.4.2: with Attack, in 1 Attack space with an Underground Directorio Guerrilla, Activate 1 Underground Guerrilla only, succeed automatically without rolling (remove the 2 enemy pieces normally), and place 1 Available Directorio Guerrilla Underground as if a \"1\" had been rolled.",
+                "R 4.1, 4.3.2, 4.4.2",
+                "with Attack, in 1 Attack space with an Underground Directorio Guerrilla, Activate 1 Underground Guerrilla only, succeed automatically without rolling (remove the 2 enemy pieces normally), and place 1 Available Directorio Guerrilla Underground as if a \"1\" had been rolled.",
             ),
             inspect(
                 "directorio:assassinate",
                 "Assassinate · Special Activity",
-                "R 4.1, 4.4.3: with Terror, in 1 Terror space where Directorio Guerrillas outnumber Police, remove or close any 1 enemy piece and commandeer any removed Cash.",
+                "R 4.1, 4.4.3",
+                "with Terror, in 1 Terror space where Directorio Guerrillas outnumber Police, remove or close any 1 enemy piece and commandeer any removed Cash.",
             ),
         ]
     }
@@ -3893,7 +4058,13 @@ impl Game {
             ),
             Faction::M26 => unreachable!("26July is leftmost on card 17"),
         };
-        choices.push(self.offer(limop_id, "Limited Operation", false, limop_note));
+        choices.push(self.offer(
+            limop_id,
+            "Limited Operation",
+            false,
+            "R 2.3.4–5",
+            limop_note,
+        ));
         choices
     }
 
@@ -3909,24 +4080,27 @@ impl Game {
                     "event:unshaded",
                     "Event · unshaded",
                     true,
+                    "R 2.3.4, 5.2",
                     "Directorio chooses the beneficiary. That faction directs the Rally, at no Resource cost (R 5.1, 5.5).",
                 ),
                 (
                     "event:shaded",
                     "Event · shaded",
                     true,
+                    "R 2.3.4, 5.2",
                     "0 Resources. Already Active Guerrillas stay Active.",
                 ),
                 (
                     "directorio:limited-operation",
                     "Limited Operation",
                     false,
+                    "R 2.3.4–5",
                     "A Limited Operation is legal in just one space without a Special Activity. March may bring pieces from several spaces to that one destination (R 2.3.5). Limited Operation execution is outside this task.",
                 ),
             ]
             .into_iter()
-            .map(|(id, label, supported, explanation)| {
-                self.offer(id, label, supported, explanation)
+            .map(|(id, label, supported, rule, explanation)| {
+                self.offer(id, label, supported, rule, explanation)
             }),
         );
         choices
@@ -3976,34 +4150,39 @@ impl Game {
                 "pass",
                 "Pass",
                 false,
-                format!(
-                    "R 2.3.3: 26July gains 1 Resource, up to the limit, and stays Eligible. {INSPECT}"
-                ),
+                Self::pass_rule(false),
+                Said::colon("26July gains 1 Resource, up to the limit, and stays Eligible.")
+                    .then(INSPECT),
             ),
             self.offer(
                 "event:unshaded",
                 "Event · unshaded",
                 false,
+                "R 2.3.4, 5.2",
                 format!("{THE_TWELVE_UNSHADED} {INSPECT}"),
             ),
             self.the_twelve_selection(THE_TWELVE_SHADED),
         ];
         choices.extend(self.m26_first_operations_and_activities(|action, label| {
-            let (rule, status) = match action {
+            let (rule, what, status) = match action {
                 M26FirstAction::Rally => (
-                    "R 3.3.1: pay 1 Resource per Neutral or Opposition City or Province to place 26July forces or turn its Guerrillas Underground where it has a Base.",
+                    "R 3.3.1",
+                    "pay 1 Resource per Neutral or Opposition City or Province to place 26July forces or turn its Guerrillas Underground where it has a Base.",
                     "",
                 ),
                 M26FirstAction::RallyInfiltrate => (
-                    "R 4.1, 4.3.1: Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla. Rally can place or turn a Guerrilla Underground before Infiltrate.",
+                    "R 4.1, 4.3.1",
+                    "Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla. Rally can place or turn a Guerrilla Underground before Infiltrate.",
                     "",
                 ),
                 M26FirstAction::March => (
-                    "R 3.3.2: move 26July Guerrillas to adjacent spaces. Pay 1 Resource per destination City or Province, or 0 for an Economic Center.",
+                    "R 3.3.2",
+                    "move 26July Guerrillas to adjacent spaces. Pay 1 Resource per destination City or Province, or 0 for an Economic Center.",
                     "",
                 ),
                 M26FirstAction::MarchInfiltrate => (
-                    "R 4.3.1: Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla.",
+                    "R 4.1, 4.3.1",
+                    "Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla.",
                     if has_underground {
                         ""
                     } else {
@@ -4011,11 +4190,13 @@ impl Game {
                     },
                 ),
                 M26FirstAction::Attack => (
-                    "R 3.3.3: pay 1 Resource per space with a 26July Guerrilla and an enemy piece to roll for removals.",
+                    "R 3.3.3",
+                    "pay 1 Resource per space with a 26July Guerrilla and an enemy piece to roll for removals.",
                     "",
                 ),
                 M26FirstAction::AttackAmbush => (
-                    "R 4.3.2: Ambush needs an Underground 26July Guerrilla in an Attack space before the Attack there resolves.",
+                    "R 4.1, 4.3.2",
+                    "Ambush needs an Underground 26July Guerrilla in an Attack space before the Attack there resolves.",
                     if ambush_space {
                         ""
                     } else {
@@ -4023,7 +4204,8 @@ impl Game {
                     },
                 ),
                 M26FirstAction::Terror => (
-                    "R 3.3.4: select spaces with an Underground 26July Guerrilla. Terror shifts a City or Province toward Active Opposition or Sabotages an Economic Center.",
+                    "R 3.3.4",
+                    "select spaces with an Underground 26July Guerrilla. Terror shifts a City or Province toward Active Opposition or Sabotages an Economic Center.",
                     if has_underground {
                         ""
                     } else {
@@ -4031,7 +4213,8 @@ impl Game {
                     },
                 ),
                 M26FirstAction::TerrorKidnap => (
-                    "R 4.3.3: select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.",
+                    "R 4.1, 4.3.3",
+                    "select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.",
                     if kidnap_space {
                         ""
                     } else {
@@ -4042,7 +4225,8 @@ impl Game {
             M26FirstRow {
                 label: label.to_owned(),
                 supported: false,
-                explanation: format!("{rule} {status}{INSPECT}"),
+                rule,
+                said: Said::colon(what).then(format!("{status}{INSPECT}")),
                 remedies: vec![],
             }
         }));
@@ -4055,7 +4239,11 @@ impl Game {
             ADVANCE_CARD,
             format!("Advance to {title}"),
             true,
-            format!("Make {title} current and reveal the draw deck's top card as the new preview (R 2.3.8)."),
+            "R 2.3.8",
+            Said::words(format!(
+                "Make {title} current and reveal the draw deck's top card as the new preview."
+            ))
+            .cites(),
         )
     }
 
@@ -4081,21 +4269,23 @@ impl Game {
                     (
                         "transfer",
                         "Resource transfer",
-                        format!("{name} can give its own Resources or ask another faction, whose giver decides the amount (R 1.5.1)."),
+                        TRANSFER_RULE,
+                        Said::words(format!("{name} can give its own Resources or ask another faction, whose giver decides the amount (R 1.5.1).")),
                     ),
                     (
                         "remove",
                         "Remove own pieces",
-                        format!("{name} executes the Event and may return its own pieces to Available Forces (R 1.4.1)."),
+                        Self::removal_rule(executor),
+                        Said::words(format!("{name} executes the Event and may return its own pieces to Available Forces.")).cites(),
                     ),
                 ]
-                .map(|(action, label, explanation)| {
+                .map(|(action, label, rule, explanation)| {
                     let label = if executor == Faction::M26 {
                         format!("{name} · {label}")
                     } else {
                         label.to_owned()
                     };
-                    let mut choice = self.offer(action, label, true, explanation);
+                    let mut choice = self.offer(action, label, true, rule, explanation);
                     choice.owner = executor;
                     choice
                 }),
@@ -4210,6 +4400,7 @@ impl Game {
                     "kidnap:cancel",
                     "Cancel Kidnap · nothing rolled",
                     true,
+                    "R 4.3.3 · local policy",
                     "Closes Kidnap without rolling: the match and its randomness stay unchanged, and it is no effect (local policy, #58).",
                 ),
             ];
@@ -4225,6 +4416,7 @@ impl Game {
                 "resolve-shaded",
                 "Resolve shaded Event",
                 true,
+                "R 5.1, 5.2",
                 "Activate the remaining Underground 26July Guerrillas and record 26July's restriction through card 18 (R 5.1).",
             )],
             Some(EventProgress::ChooseRallyBeneficiary) => self.rally_beneficiary_choices(),
@@ -4239,15 +4431,16 @@ impl Game {
                 "remove",
                 "Remove own pieces",
                 true,
+                "R 1.4.1",
                 if executor == Faction::M26
                     && self.action == ActionChoice::Terror
                     && !self.m26_action_ended
                 {
-                    "Voluntary removal (R 1.4.1): removal mode marks each 26July Guerrilla and Base on the map; remove any quantity of a stack, one decision at a time, until Done. Only an already owed Terror restricts removal.".to_owned()
+                    Said::words("Voluntary removal:").cites().then("removal mode marks each 26July Guerrilla and Base on the map; remove any quantity of a stack, one decision at a time, until Done. Only an already owed Terror restricts removal.")
                 } else if executor == Faction::Government {
-                    "Voluntary removal (R 1.4.1): choose from Government's Troops, Police and Bases on the map.".to_owned()
+                    Said::words("Voluntary removal:").cites().then("choose from Government's Troops, Police and Bases on the map.")
                 } else {
-                    format!("Voluntary removal (R 1.4.1): choose from {}'s Guerrillas and Bases on the map.", executor.name())
+                    Said::words("Voluntary removal:").cites().then(format!("choose from {}'s Guerrillas and Bases on the map.", executor.name()))
                 },
             )
         };
@@ -4256,6 +4449,7 @@ impl Game {
                 "transfer",
                 "Resource transfer",
                 true,
+                TRANSFER_RULE,
                 format!("Give {}'s Resources to another faction, or request Resources that only their giver may authorize (R 1.5.1).", executor.name()),
             ),
             remove_choice,
@@ -4269,12 +4463,19 @@ impl Game {
         choices
     }
 
-    fn government_inspection(&self, id: &str, label: &str, rule: impl std::fmt::Display) -> Choice {
+    fn government_inspection(
+        &self,
+        id: &str,
+        label: &str,
+        rule: &'static str,
+        said: impl Into<Said>,
+    ) -> Choice {
         self.offer(
             id,
             label,
             false,
-            format!("{rule} This build offers inspection only."),
+            rule,
+            said.into().then("This build offers inspection only."),
         )
     }
 
@@ -4282,7 +4483,7 @@ impl Game {
         &self,
         id: &str,
         label: &str,
-        rule: &str,
+        rule: &'static str,
         cost_basis: &str,
     ) -> Choice {
         let alliance = ALLIANCE;
@@ -4296,11 +4497,12 @@ impl Game {
         self.government_inspection(
             id,
             label,
-            format_args!(
-                "{rule} {} US Alliance: {} {cost_basis} (R 6.3.1).{refusal}",
+            rule,
+            Said::stop(format!(
+                "{} US Alliance: {} {cost_basis} (R 6.3.1).{refusal}",
                 alliance.name(),
                 resources(cost),
-            ),
+            )),
         )
     }
 
@@ -4316,48 +4518,50 @@ impl Game {
         } else {
             String::new()
         };
-        let activity = |id, label, rule| {
+        let activity = |id, label, rule, what| {
             self.government_inspection(
                 id,
                 label,
-                format_args!(
-                    "Requires an Operation in at least one space (R 4.1). {rule}{shortfall}"
-                ),
+                rule,
+                format!("Requires an Operation in at least one space (R 4.1). {what}{shortfall}"),
             )
         };
         [
             self.government_operation_inspection(
                 "government:train",
                 "Train · Operation",
-                "R 3.2.1.",
+                "R 3.2.1",
                 "per space",
             ),
             self.government_operation_inspection(
                 "government:garrison",
                 "Garrison · Operation",
-                "R 3.2.2.",
+                "R 3.2.2",
                 "total",
             ),
             self.government_operation_inspection(
                 "government:sweep",
                 "Sweep · Operation",
-                "R 3.2.3.",
+                "R 3.2.3",
                 "per space",
             ),
             assault,
             activity(
                 "government:transport",
                 "Transport · Special Activity",
+                "R 4.1, 4.2.1",
                 "Transport may accompany any Government Operation (R 4.2.1).",
             ),
             activity(
                 "government:air-strike",
                 "Air Strike · Special Activity",
+                "R 4.1, 4.2.2",
                 "Accompanies Garrison, Sweep or Assault. Air Strike occurs in a Province or economic center and requires an Alliance above Embargoed (R 4.2.2).",
             ),
             activity(
                 "government:reprisal",
                 "Reprisal · Special Activity",
+                "R 4.1, 4.2.3",
                 "Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
             ),
         ]
@@ -4371,16 +4575,19 @@ impl Game {
             self.government_inspection(
                 "government:pass",
                 "Pass",
-                format_args!(
-                    "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Directorio becomes 1st Eligible (R 1.8, 2.3.3).",
+                Self::pass_rule(false),
+                Said::words(format!(
+                    "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Directorio becomes 1st Eligible.",
                     resources(balance)
-                ),
+                ))
+                .cites(),
             ),
             self.fangio_unshaded_selection(),
             self.offer(
                 "event:shaded",
                 "Event · shaded",
                 true,
+                "R 2.3.4, 5.2",
                 format!(
                     "{FANGIO_SHADED} Government executes the shaded Event as 1st Eligible, choosing up to two distinct Casino spaces to the extent possible (R 2.3.4, 4.5.2, 5.1.3, 5.2)."
                 ),
@@ -4389,7 +4596,7 @@ impl Game {
         let assault = self.government_operation_inspection(
             "government:assault",
             "Assault · Operation",
-            "R 3.2.4.",
+            "R 3.2.4",
             "per space",
         );
         choices.extend(self.government_first_operations_and_activities(assault));
@@ -4406,14 +4613,17 @@ impl Game {
                 "government:pass",
                 format!("Pass · +{} ({balance} → {after_pass})", resources(after_pass - balance)),
                 true,
-                format!(
-                    "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Syndicate becomes 1st Eligible (R 1.8, 2.3.3).",
+                Self::pass_rule(false),
+                Said::words(format!(
+                    "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Syndicate becomes 1st Eligible.",
                     resources(balance)
-                ),
+                ))
+                .cites(),
             ),
             self.government_inspection(
                 "government:event",
                 "Event · Pact of Caracas",
+                "R 2.3.4, 5.3",
                 "Government may execute the Event as 1st Eligible (R 2.3.4). Its Capability is inactive until the Event executes (R 5.3).",
             ),
         ];
@@ -4425,10 +4635,10 @@ impl Game {
         let balance = self.resources[Faction::Syndicate.index()];
         let after_pass = Self::pass_balance(Faction::Syndicate, balance);
         let then = if let Some(faction) = self.syndicate_pass_successor() {
-            format!("{} becomes 2nd Eligible (R 1.8, 2.3.3).", faction.name())
+            format!("{} becomes 2nd Eligible.", faction.name())
         } else {
             format!(
-                "Finish card {} and adjust Eligibility for card {} (R 1.8, 2.3.3, 2.3.7).",
+                "Finish card {} and adjust Eligibility for card {}.",
                 self.current_card, self.draw_deck[0]
             )
         };
@@ -4436,9 +4646,11 @@ impl Game {
             "syndicate:pass",
             "Pass",
             true,
-            format!(
+            Self::pass_rule(self.syndicate_pass_successor().is_none()),
+            Said::words(format!(
                 "Syndicate gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. {then}"
-            ),
+            ))
+            .cites(),
         )
     }
 
@@ -4447,11 +4659,18 @@ impl Game {
         self.syndicate_options(true)
     }
 
-    fn syndicate_inspection(&self, id: &str, label: &str, rule: &str, limited: bool) -> Choice {
+    fn syndicate_inspection(
+        &self,
+        id: &str,
+        label: &str,
+        rule: &'static str,
+        what: impl Into<Said>,
+        limited: bool,
+    ) -> Choice {
         let (label, restriction) = if limited && id != "pass" {
             (
                 label.replace(" · Operation", " · Limited Operation"),
-                " Limited to one space (R 2.3.5).",
+                "Limited to one space (R 2.3.5).",
             )
         } else {
             (label.to_owned(), "")
@@ -4460,7 +4679,10 @@ impl Game {
             &format!("syndicate:{id}"),
             label,
             false,
-            format!("{rule}{restriction} This build offers inspection only."),
+            rule,
+            what.into()
+                .then(restriction)
+                .then("This build offers inspection only."),
         )
     }
 
@@ -4468,7 +4690,8 @@ impl Game {
         self.syndicate_inspection(
             "construct",
             "Construct · Operation",
-            "Pay 5 Resources per selected Government- or Syndicate-controlled City or Province to open or place a Casino (R 3.3.5).",
+            "R 3.3.5",
+            Said::words("Pay 5 Resources per selected Government- or Syndicate-controlled City or Province to open or place a Casino.").cites(),
             false,
         )
     }
@@ -4477,6 +4700,7 @@ impl Game {
         self.syndicate_inspection(
             "profit",
             "Profit · Special Activity",
+            "R 4.1, 4.5.1",
             "With Rally, March or Construct, stash Cash at open Casinos or gain Resources by closing Casinos or removing Syndicate Cash (R 4.5.1).",
             false,
         )
@@ -4492,27 +4716,30 @@ impl Game {
         }) {
             ""
         } else {
-            " No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space."
+            "No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space."
         };
         [
             self.syndicate_inspection(
                 "rally",
                 "Rally · Operation",
-                "Pay 1 Resource per City or Province. Place a Syndicate Guerrilla, or flip all its Guerrillas Underground where it has an open Casino (R 3.3.1).",
+                "R 3.3.1",
+                Said::words("Pay 1 Resource per City or Province. Place a Syndicate Guerrilla, or flip all its Guerrillas Underground where it has an open Casino.").cites(),
                 limited,
             ),
             self.syndicate_inspection(
                 "march",
                 "March · Operation",
-                "Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center (R 3.3.2).",
+                "R 3.3.2",
+                Said::words("Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.").cites(),
                 limited,
             ),
             self.syndicate_inspection(
                 "terror",
                 "Terror · Operation",
-                &format!(
-                    "Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage (R 3.3.4).{terror_refusal}"
-                ),
+                "R 3.3.4",
+                Said::words("Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage.")
+                    .cites()
+                    .then(terror_refusal),
                 limited,
             ),
             construct,
@@ -4525,12 +4752,14 @@ impl Game {
             self.syndicate_inspection(
                 "muscle",
                 "Muscle · Special Activity",
+                "R 4.1, 4.5.3",
                 "With Rally, March or Construct, move Police to a City with an open Casino, or Troops to a Province with an open Casino or to an economic center (R 4.5.3).",
                 false,
             ),
             self.syndicate_inspection(
                 "bribe",
                 "Bribe · Special Activity",
+                "R 4.1, 4.5.4",
                 "Pay 3 Resources in one space to remove cubes, remove or flip Guerrillas, or remove an enemy Base (R 4.5.4).",
                 false,
             ),
@@ -4548,7 +4777,8 @@ impl Game {
             vec![self.syndicate_inspection(
                 "pass",
                 "Pass",
-                "Syndicate would gain 1 Resource up to 49 and stay Eligible (R 1.8, 2.3.3).",
+                Self::pass_rule(false),
+                Said::words("Syndicate would gain 1 Resource up to 49 and stay Eligible.").cites(),
                 false,
             )]
         } else {
@@ -4560,6 +4790,7 @@ impl Game {
             choices.push(self.syndicate_inspection(
                 "event",
                 "Event · Pact of Caracas",
+                "R 2.3.4, 5.3",
                 "Syndicate may execute the Event as 1st Eligible (R 2.3.4). Its Capability is inactive until the Event executes (R 5.3).",
                 false,
             ));
@@ -4592,6 +4823,7 @@ impl Game {
             "end-terror",
             "End Terror",
             !self.owes_santiago(),
+            "R 2.3.4",
             if self.owes_santiago() {
                 SANTIAGO_OWED
             } else if self.kidnap.is_some() {
@@ -4613,6 +4845,7 @@ impl Game {
                 "back-to-choice",
                 label,
                 true,
+                "local policy",
                 "Local policy (#58), not a publisher ruling: until the first effect (an authorized transfer, a resolved Terror, a Kidnap roll or a removal), 26July may return to its action choice. A pending Transfer request is withdrawn; nothing has moved.",
             );
         back.owner = Faction::M26;
@@ -4639,6 +4872,7 @@ impl Game {
                                 &format!("give:{}:{n}", other.index()),
                                 format!("Give {n} to {}", other.name()),
                                 true,
+                                TRANSFER_RULE,
                                 format!("{}'s own Resource transfer moves at once (R 1.5.1).", executor.name()),
                             )
                         } else {
@@ -4647,6 +4881,7 @@ impl Game {
                                 &format!("ask:{}:{n}", other.index()),
                                 format!("Ask {} for {n}", other.name()),
                                 true,
+                                TRANSFER_RULE,
                                 match &funding {
                                     Some(funding) => format!(
                                         "{explanation} {}. {} ({}).",
@@ -4664,6 +4899,7 @@ impl Game {
                     "back",
                     "Cancel · nothing moves",
                     true,
+                    TRANSFER_RULE,
                     "Closes the transfer without moving anything (R 1.5.1).",
                 ));
                 Some(choices)
@@ -4683,6 +4919,7 @@ impl Game {
                             &format!("authorize:{n}"),
                             format!("{} authorizes {n}", giver.name()),
                             refusal.is_none(),
+                            TRANSFER_RULE,
                             refusal.unwrap_or_else(|| {
                                 if let Some(condition) = funding.as_ref().and_then(|funding| {
                                     self.construct_authorization_condition(funding, &terms, asked, n)
@@ -4707,6 +4944,7 @@ impl Game {
                     "decline",
                     format!("{} declines", giver.name()),
                     true,
+                    TRANSFER_RULE,
                     format!(
                         "Nothing moves, and {} decides again: a request binds no one (R 1.5.1).",
                         resume.unwrap_or(executor).name()
@@ -4719,6 +4957,7 @@ impl Game {
                         "reopen",
                         format!("Open · {} decides", giver.name()),
                         true,
+                        TRANSFER_RULE,
                         "Shows the giver's decision again; the request is unchanged, and only the giver decides it (R 1.5.1).",
                     )
                 } else {
@@ -4726,6 +4965,7 @@ impl Game {
                         "wait",
                         "Wait · keep this decision",
                         true,
+                        TRANSFER_RULE,
                         "The request stays pending, also across save and quit, until the giver decides it (R 1.5.1).",
                     )
                 });
@@ -4812,7 +5052,20 @@ impl Game {
             "kidnap",
             "Kidnap · Santiago · Government",
             guerrillas > police && feasible,
-            format!("{counted} vs {police} Police; must outnumber. Die 1–6: proceeds {}–{} from Government. {}", self.resources[Faction::Government.index()].min(1), self.resources[Faction::Government.index()].min(6), if feasible {"Santiago Terror was resolved or is guaranteed feasible on every roll; an early roll commits its payment and Underground Guerrilla."} else {"Santiago needs an Underground Guerrilla and guaranteed payment without a promised Resource transfer or favorable roll."}),
+            "R 4.1, 4.3.3",
+            Said::words(format!("{counted} vs {police} Police; must outnumber."))
+                .gist(Gist::Requirement)
+                .then(format!(
+                    "Die 1–6: proceeds {}–{} from Government.",
+                    self.resources[Faction::Government.index()].min(1),
+                    self.resources[Faction::Government.index()].min(6)
+                ))
+                .then(if feasible {
+                    "Santiago Terror was resolved or is guaranteed feasible on every roll; an early roll commits its payment and Underground Guerrilla."
+                } else {
+                    "Santiago needs an Underground Guerrilla and guaranteed payment without a promised Resource transfer or favorable roll."
+                })
+                .gist(Gist::Guaranteed(feasible)),
         )
         .at(KIDNAP_SPACE, true);
         // Only payment can still change: nothing in this task places a Guerrilla,
@@ -4854,10 +5107,7 @@ impl Game {
             )
         } else if !underground {
             // Nothing in this task places a Guerrilla, so a removed one has no remedy.
-            Some(
-                "There is no Underground 26July Guerrilla there to flip to Active (R 3.3.4)."
-                    .to_owned(),
-            )
+            Some("There is no Underground 26July Guerrilla there to flip to Active.".to_owned())
         } else if reserve > 0 && m26 <= reserve {
             Some(format!(
                 "{cost} Santiago Terror is owed: the accepted commitment policy reserves 1 Resource for it, so Oriente needs another."
@@ -4887,13 +5137,16 @@ impl Game {
             &format!("terror:{id}"),
             format!("Terror · {}", space.name),
             reason.is_none(),
+            "R 3.3.4",
             match reason {
-                Some(reason) => format!("R 3.3.4. {reason}"),
-                None => format!(
-                    "R 3.3.4. {cost} Then {TERROR_EFFECTS} ({} → {}).",
+                // Without a Guerrilla to flip, the reason cites Terror's rule itself.
+                Some(reason) if space.terror == 0 && !underground => Said::stop(reason).cites(),
+                Some(reason) => Said::stop(reason),
+                None => Said::stop(format!(
+                    "{cost} Then {TERROR_EFFECTS} ({} → {}).",
                     support_level(space.support),
                     support_level(space.support_shifted_toward_active_opposition(1))
-                ),
+                )),
             },
         );
         // Not resolved and with a Guerrilla to flip, a refused Terror lacks only its cost.
@@ -4955,18 +5208,24 @@ impl Game {
                         if n <= limit {
                             None
                         } else if limit == 0 {
-                            Some(format!(
-                                "Santiago Terror is owed. Under the accepted commitment policy (local, not a publisher ruling), {space_name}'s last Underground Guerrilla stays until that Terror resolves. It becomes removable once Terror in {space_name} has resolved."
-                            ))
+                            Some(
+                                Said::words(format!(
+                                    "Santiago Terror is owed. Under the accepted commitment policy (local, not a publisher ruling), {space_name}'s last Underground Guerrilla stays until that Terror resolves."
+                                ))
+                                .then(format!(
+                                    "It becomes removable once Terror in {space_name} has resolved."
+                                ))
+                                .gist(Gist::Until),
+                            )
                         } else {
-                            Some(format!(
+                            Some(Said::words(format!(
                                 "At most {limit}: {} protected while Santiago Terror is owed (accepted commitment policy, local).",
                                 if count == 2 {
                                     "the other is"
                                 } else {
                                     "the last one is"
                                 }
-                            ))
+                            )))
                         }
                     };
                     // Any group holding Cash uses R 4.5.2 holder-return choices so the
@@ -4981,23 +5240,24 @@ impl Game {
                         continue;
                     }
                     let explanation = if self.current_card >= 18 || self.event.is_some() {
-                        format!(
-                            "R 1.4.1: return {n} {pieces} in {} to Available Forces.",
+                        Said::colon(format!(
+                            "return {n} {pieces} in {} to Available Forces.",
                             s.name
-                        )
+                        ))
                     } else if let Some(refusal) = owed_terror_refusal() {
                         refusal
                     } else {
-                        format!(
-                            "R 1.4.1: return {n} {} {pieces} in {} to Available. Earlier Terror markers, support shifts and Kidnap results stay.",
+                        Said::colon(format!(
+                            "return {n} {} {pieces} in {} to Available. Earlier Terror markers, support shifts and Kidnap results stay.",
                             executor.name(),
                             s.name
-                        )
+                        ))
                     };
                     choices.push(self.offer(
                         &format!("remove:{}:{group}:{n}", s.id),
                         format!("{} · remove {n} {pieces}", s.name),
                         n <= limit,
+                        "R 1.4.1",
                         explanation,
                     ));
                 }
@@ -5026,6 +5286,7 @@ impl Game {
                 "Done · leave removal mode"
             },
             true,
+            self.executing().map_or("R 1.4.1", Self::removal_rule),
             if rally_exhausted && event_settles {
                 "No legal Rally choices remain. The removed pieces stay in Available and card 18's eligibility is recorded (R 2.3.7, 5.1.3)."
             } else if rally_exhausted {

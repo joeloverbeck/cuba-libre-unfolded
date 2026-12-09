@@ -574,6 +574,7 @@ impl Game {
             OPEN,
             "Assault · Operation Only",
             true,
+            "R 3.2.4",
             format!("{cost_line}{affordability} A zero-space Assault earns no Resources (local policy). Syndicate then decides as 2nd Eligible (R 2.3.4)."),
         )
     }
@@ -630,7 +631,13 @@ impl Game {
                         )
                     };
                     let mut choice = self
-                        .offer(&plan.action, plan.label.as_str(), funded, explanation)
+                        .offer(
+                            &plan.action,
+                            plan.label.as_str(),
+                            funded,
+                            "R 3.1, 3.2.4, 6.3.1",
+                            explanation,
+                        )
                         .at(&space.id, plan.effect())
                         .stopped_by_cost(!funded && !transfer_helps);
                     if transfer_helps {
@@ -661,20 +668,24 @@ impl Game {
             )
         };
         vec![
-            self.offer(FINISH, "Finish Assault", true, format!(
+            self.offer(FINISH, "Finish Assault", true, "R 2.3.4", format!(
                 "{result} Finish to record Operation Only and give Syndicate Pass or Limited Operation as 2nd Eligible (R 2.3.4)."
             )),
             self.offer(
                 "transfer",
                 "Resource transfer",
                 true,
-                "Government may give Resources or ask another faction for Resources. The giver decides how much to transfer (R 1.5.1, 1.8).",
+                TRANSFER_RULE,
+                Said::words("Government may give Resources or ask another faction for Resources. The giver decides how much to transfer.").cites(),
             ),
             self.offer(
                 "remove",
                 "Remove own pieces",
                 true,
-                "Choose Government pieces on the map to return to Available Forces (R 1.4.1). Assault uses the remaining cubes.",
+                "R 1.4.1",
+                Said::words("Choose Government pieces on the map to return to Available Forces.")
+                    .cites()
+                    .then("Assault uses the remaining cubes."),
             ),
         ]
     }

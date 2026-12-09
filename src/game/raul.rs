@@ -1,6 +1,6 @@
 use super::{
     ActionChoice, Choice, EventStatement, EventText, Faction, Game, M26FirstAction, M26FirstRow,
-    RESOURCE_CAP, resources,
+    RESOURCE_CAP, Said, resources,
 };
 
 impl Game {
@@ -39,7 +39,8 @@ impl Game {
             "pass",
             label,
             true,
-            "26July gains 1 Resource up to 49 and stays Eligible for the next card. Syndicate becomes 1st Eligible (R 1.8, 2.3.3).",
+            Self::pass_rule(false),
+            Said::words("26July gains 1 Resource up to 49 and stays Eligible for the next card. Syndicate becomes 1st Eligible.").cites(),
         )];
         choices.extend(self.raul_event_choices());
         choices.extend(self.m26_first_operations_and_activities(|action, label| {
@@ -47,26 +48,27 @@ impl Game {
                 return M26FirstRow {
                     label: label.to_owned(),
                     supported: true,
-                    explanation: "Pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal forces (R 3.3.1).".into(),
+                    rule: "R 3.1, 3.3.1",
+                    said: "Pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal forces (R 3.3.1).".into(),
                     remedies: vec![],
                 };
             }
+            let (rule, what) = match action {
+                M26FirstAction::Rally => unreachable!("ordinary Rally has its own row"),
+                M26FirstAction::March => ("R 3.3.2", "March moves Guerrillas."),
+                M26FirstAction::Attack => ("R 3.3.3", "Attack targets enemy pieces."),
+                M26FirstAction::Terror => ("R 3.3.4", "Terror places Terror or Sabotage markers."),
+                M26FirstAction::RallyInfiltrate | M26FirstAction::MarchInfiltrate => {
+                    ("R 4.1, 4.3.1", "Infiltrate accompanies Rally or March.")
+                }
+                M26FirstAction::AttackAmbush => ("R 4.1, 4.3.2", "Ambush accompanies Attack."),
+                M26FirstAction::TerrorKidnap => ("R 4.1, 4.3.3", "Kidnap accompanies Terror."),
+            };
             M26FirstRow {
             label: label.to_owned(),
             supported: false,
-            explanation: format!(
-                "{} This build offers inspection only.",
-                match action {
-                    M26FirstAction::Rally => unreachable!("ordinary Rally has its own row"),
-                    M26FirstAction::March => "March moves Guerrillas (R 3.3.2).",
-                    M26FirstAction::Attack => "Attack targets enemy pieces (R 3.3.3).",
-                    M26FirstAction::Terror => "Terror places Terror or Sabotage markers (R 3.3.4).",
-                    M26FirstAction::RallyInfiltrate | M26FirstAction::MarchInfiltrate =>
-                        "Infiltrate accompanies Rally or March (R 4.3.1).",
-                    M26FirstAction::AttackAmbush => "Ambush accompanies Attack (R 4.3.2).",
-                    M26FirstAction::TerrorKidnap => "Kidnap accompanies Terror (R 4.3.3).",
-                }
-            ),
+            rule,
+            said: Said::words(what).cites().then("This build offers inspection only."),
             remedies: vec![],
             }
         }));
@@ -88,17 +90,19 @@ impl Game {
                 "directorio:pass",
                 "Pass",
                 false,
-                format!(
-                    "R 1.8, 2.3.3: Directorio would gain 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stay Eligible. Raúl would then end and adjust Eligibility for card 23 (R 2.3.7). {INSPECT}"
-                ),
+                Self::pass_rule(false),
+                Said::colon(format!(
+                    "Directorio would gain 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stay Eligible. Raúl would then end and adjust Eligibility for card 23 (R 2.3.7). {INSPECT}"
+                )),
             ),
             self.offer(
                 "directorio:limited-operation",
                 "Limited Operation",
                 false,
-                format!(
-                    "R 2.3.4–5: after 26July's Operation Only and Syndicate's Pass, Directorio is 2nd Eligible and may execute a Limited Operation (Rally, March, Attack or Terror) in 1 space with no Special Activity. {INSPECT}"
-                ),
+                "R 2.3.4–5",
+                Said::colon(format!(
+                    "after 26July's Operation Only and Syndicate's Pass, Directorio is 2nd Eligible and may execute a Limited Operation (Rally, March, Attack or Terror) in 1 space with no Special Activity. {INSPECT}"
+                )),
             ),
         ];
         choices.extend(self.voluntary_cash_transfer_choice());
@@ -116,6 +120,7 @@ impl Game {
                 id,
                 label,
                 false,
+                "R 2.3.4, 5.2",
                 format!("{} This build offers inspection only.", statement.statement),
             )
         })

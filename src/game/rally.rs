@@ -293,6 +293,7 @@ impl Game {
                     beneficiary_id(faction),
                     format!("Grant Rally to {}", faction.name()),
                     true,
+                    "R 5.1",
                     rally_base_summary(&self.spaces, faction),
                 )
             })
@@ -335,8 +336,13 @@ impl Game {
         self.rally_options(rally)
             .into_iter()
             .map(|(step, explanation)| {
-                let mut choice =
-                    self.offer(&step.id(), step.action.description(), true, explanation);
+                let mut choice = self.offer(
+                    &step.id(),
+                    step.action.description(),
+                    true,
+                    "R 3.3.1, 5.5",
+                    explanation,
+                );
                 if on_map {
                     choice = choice.at(&step.space, step.action.changes());
                 }
