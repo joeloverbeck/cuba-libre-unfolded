@@ -5,9 +5,10 @@
 # Before a command, this keeps a baseline of each such checkout for each run it has not seen
 # yet: the commit and the content of each path that differs from it. After the command, or
 # after it fails, it reports a checkout that differs from the baseline of its oldest run (a
-# native shard run adds a heavy scope per shard), once for each differing state. So a change
-# made otherwise, by a cancelled command or another tool or session, is reported after the
-# next command, and a change put back goes unreported. In the #508 retrospective a perl edit
+# native shard run adds a heavy scope per shard), to each session and subagent once for each
+# differing state. It cannot tell whose change it is: a change made otherwise, by a cancelled
+# command or another tool or session, is reported after each one's next command, and a change
+# put back goes unreported. In the #508 retrospective a perl edit
 # voided a full native suite; putting the files back before the run's next check keeps the
 # run from ending there. A command started in the background is compared when it starts.
 # Cases: .claude/hooks/checkout-in-use-shell-cases.sh, run by scripts/check. There
@@ -15,8 +16,10 @@
 # CUBA_SHELL_RECORDS holds the baselines.
 set -uo pipefail
 
-mapfile -t field < <(jq -r '.hook_event_name // "", .cwd // ""' 2> /dev/null)
+mapfile -t field < <(jq -r '.hook_event_name // "", .cwd // "", .session_id // "", .agent_id // ""' 2> /dev/null)
 event=${field[0]:-} cwd=${field[1]:-}
+# Who is told: the session, and the subagent within it.
+who=$(printf '%s\t%s' "${field[2]:-}" "${field[3]:-}" | sha256sum | cut -c1-16)
 
 hook_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 runs_script=${CUBA_CHECKOUT_RUNS:-$hook_root/scripts/checkout-runs}
@@ -98,12 +101,12 @@ after() {
     base=$(< "$records/base-$key")
     new=$(checkout_state "$checkout")
     if [[ $new == "$base" ]]; then
-      rm -f -- "$records/reported-$key"
+      rm -f -- "$records/reported-$key-"*
       continue
     fi
-    # Reported already, and unchanged since.
-    [[ -f $records/reported-$key && $(< "$records/reported-$key") == "$new" ]] && continue
-    printf '%s\n' "$new" > "$records/reported-$key"
+    # Reported to this session or subagent already, and unchanged since.
+    [[ -f $records/reported-$key-$who && $(< "$records/reported-$key-$who") == "$new" ]] && continue
+    printf '%s\n' "$new" > "$records/reported-$key-$who"
     base_head=$(sed -n 's/^head //p' <<<"$base")
     new_head=$(sed -n 's/^head //p' <<<"$new")
     # Each path that differs, marked when it now matches the commit; ten at most.
@@ -117,14 +120,14 @@ after() {
         END { if (NR > 10) printf " and %d more", NR - 10 }')
     listing=$("$runs_script" "$checkout" 2> /dev/null |
       awk -F'\t' '{ printf "%s%s (%s)", (NR > 1 ? "; " : ""), $1, $2 }')
-    report+="${report:+ }$checkout changed while $listing reads it."
+    report+="${report:+ }$checkout changed, by this command or another, while $listing reads it."
     [[ $base_head == "$new_head" ]] || report+=" Its commit moved from $base_head to $new_head."
     [[ -z $paths ]] || report+=" Paths that differ from when the oldest of these runs was first seen: $paths."
     [[ $paths != *"(as committed)"* ]] || committed=yes
   done < <(busy)
   [[ -n $report ]] || return
   report+=" A detached check or native shard run that finds its checkout changed at its next check ends without evidence."
-  report+=" Before then, keep a copy of the change outside the checkout and put the commit and paths back, or stop the run (docs/agents/parallel-work.md, \"Detached local checks\")."
+  report+=" Before then, keep a copy of your change outside the checkout and put the commit and paths back, or stop the run (docs/agents/parallel-work.md, \"Detached local checks\"). Leave a change that is not yours to whoever made it."
   [[ -z $committed ]] ||
     report+=" A path marked as committed differed already when the run was first seen; a run that started from a clean checkout needs it as committed."
   report+=" A step that read a changed file meanwhile used the change."

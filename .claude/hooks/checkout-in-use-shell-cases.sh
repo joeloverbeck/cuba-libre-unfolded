@@ -25,8 +25,8 @@ git_as_cases() { git -c user.name=cases -c user.email=cases@example.invalid "$@"
     git_as_cases -C "$repo" worktree add -q -b busy2 "$wt2"
 } || { echo "checkout-in-use-shell cases: scratch repository setup failed" >&2; exit 1; }
 base=$(git -C "$wt" rev-parse HEAD)
-# The stand-in lists a native shard run, as scripts/checkout-runs does, and the heavy scope of
-# its current shard while a second marker exists.
+# The stand-in lists a native shard run's unit, as scripts/checkout-runs does but with a
+# shorter instruction, and the heavy scope of its current shard while a second marker exists.
 cat > "$tmp/runs" <<'EOF'
 #!/usr/bin/env bash
 [[ -f $CASES_BUSY_FILE ]] && grep -qxF -- "$1" "$CASES_BUSY_FILE" || exit 0
@@ -36,10 +36,13 @@ EOF
 chmod +x "$tmp/runs"
 export CUBA_CHECKOUT_RUNS=$tmp/runs CUBA_SHELL_RECORDS=$tmp/records CASES_BUSY_FILE=$busy_file
 
-# event EVENT CWD: runs the hook on one event's payload; sets out and rc.
+# event EVENT CWD: runs the hook on one event's payload from $session and, when set, its
+# subagent $agent; sets out and rc.
+session=cases-1 agent=''
 event() {
-  out=$(jq -n --arg e "$1" --arg cwd "$2" \
-    '{hook_event_name: $e, tool_use_id: "toolu_cases", cwd: $cwd, tool_name: "Bash", tool_input: {command: "x"}}' |
+  out=$(jq -n --arg e "$1" --arg cwd "$2" --arg s "$session" --arg a "$agent" \
+    '{hook_event_name: $e, session_id: $s, tool_use_id: "toolu_cases", cwd: $cwd, tool_name: "Bash",
+      tool_input: {command: "x"}} + (if $a == "" then {} else {agent_id: $a} end)' |
     "$hook")
   rc=$?
 }
@@ -105,11 +108,12 @@ check() {
   step "$1" "$2" "$3" "${@:5}"
 }
 
-reads="$wt changed while native-shards.cases.service (systemctl --user stop native-shards.cases.service ends it) reads it."
+reads="$wt changed, by this command or another, while native-shards.cases.service (systemctl --user stop native-shards.cases.service ends it) reads it."
 first="Paths that differ from when the oldest of these runs was first seen:"
 check "read-only command" PostToolUse "$repo" '' 'cat a.txt > /dev/null && git status -s'
 check "tracked file edited" PostToolUse "$repo" '' 'printf "x\n" >> a.txt' "$reads" "$first a.txt." \
-  'put the commit and paths back' 'A step that read a changed file meanwhile used the change.'
+  'put the commit and paths back' 'Leave a change that is not yours to whoever made it.' \
+  'A step that read a changed file meanwhile used the change.'
 check "edit seen from the worktree" PostToolUse "$wt" '' 'printf "x\n" >> a.txt' "$reads" "$first a.txt."
 check "tracked file deleted" PostToolUse "$repo" '' 'rm a.txt' "$first a.txt."
 check "untracked file added" PostToolUse "$repo" '' 'printf n > new.txt' "$first new.txt."
@@ -124,7 +128,7 @@ check "failed command" PostToolUseFailure "$repo" '' 'printf "x\n" >> a.txt; fal
 check "no run reads it" PostToolUse "$repo" 'rm -f -- "$busy_file"' 'printf "x\n" >> a.txt'
 check "run ended during the command" PostToolUse "$repo" '' 'rm -f -- "$busy_file"; printf "x\n" >> a.txt'
 check "two busy checkouts" PostToolUse "$repo" 'printf "%s\n" "$wt2" >> "$busy_file"' \
-  'printf "x\n" >> a.txt; printf "x\n" >> "$wt2/b.txt"' "$reads" "$wt2 changed while" "$first b.txt."
+  'printf "x\n" >> a.txt; printf "x\n" >> "$wt2/b.txt"' "$reads" "$wt2 changed, by this command or another, while" "$first b.txt."
 
 # One run across several commands: each is compared with the run's first sight of the
 # checkout, and each differing state is reported once.
@@ -147,6 +151,15 @@ if fresh ''; then
   printf 'w\n' > "$wt/other.txt"
   step "sequence: write between commands" PostToolUse "$repo" 'true' "$first a.txt other.txt."
   step "sequence: reported once" PostToolUse "$repo" 'true'
+  # Each other session, and each subagent, is told once too: a report reaches every agent.
+  session=cases-2 step "sequence: another session is told" PostToolUse "$repo" 'true' "$first a.txt other.txt."
+  session=cases-2 step "sequence: another session, once" PostToolUse "$repo" 'true'
+  agent=sub-1 step "sequence: a subagent is told" PostToolUse "$repo" 'true' "$first a.txt other.txt."
+  step "sequence: the first session, still once" PostToolUse "$repo" 'true'
+  # Put back, then the same change made again: every agent is told anew.
+  step "sequence: put back" PostToolUse "$repo" 'git checkout -q -- a.txt && rm other.txt'
+  (cd -- "$wt" && printf "x\n" >> a.txt && printf 'w\n' > other.txt)
+  session=cases-2 step "sequence: the same change again" PostToolUse "$repo" 'true' "$first a.txt other.txt."
 else
   total=$((total + 1))
   fail "sequence" "setup failed"
