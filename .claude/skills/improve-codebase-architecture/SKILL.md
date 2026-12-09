@@ -42,7 +42,7 @@ Apply the [deletion test](../codebase-design/SKILL.md#principles) to the module 
 
 ### 2. Present candidates as an HTML report
 
-Write a self-contained HTML file to the OS temp directory so nothing lands in the repo. Resolve the temp dir from `$TMPDIR`, falling back to `/tmp` (or `%TEMP%` on Windows), and write to `<tmpdir>/architecture-review-<timestamp>.html` so each run gets a fresh file. Open it for the user (`xdg-open <path>` on Linux, `open <path>` on macOS, `start <path>` on Windows) and tell them the absolute path.
+Write a self-contained HTML file to the OS temp directory so nothing lands in the repo. Resolve the temp dir from `$TMPDIR`, falling back to `/tmp` (or `%TEMP%` on Windows), and write to `<tmpdir>/architecture-review-<timestamp>.html` so each run gets a fresh file. Open it for the user (`xdg-open <path>` on Linux, `open <path>` on macOS, `start <path>` on Windows) and tell them the absolute path. On Linux inside a terminal sandbox without desktop access, `xdg-open` can exit `0` without opening a window, so run `xdg-open` on the host when sandboxed.
 
 The report uses **Tailwind via CDN** for layout and styling, and **Mermaid via CDN** for diagrams where a graph/flow/sequence reliably communicates the structure. Mix Mermaid with hand-crafted CSS/SVG visuals: use Mermaid when relationships are graph-shaped (call graphs, dependencies, sequences), and hand-built divs/SVG when you want something more editorial (mass diagrams, cross-sections, collapse animations). Each candidate gets a **before/after visualisation**. Be visual.
 
@@ -67,7 +67,7 @@ Do NOT propose interfaces yet. After the file is written, ask the user: "Which o
 
 ### 3. Follow up on a candidate
 
-**Delegated investigation.** For “explore this and file a ticket if warranted,” trace the current callers, identify the shared behaviour and what each caller must preserve, and run the smallest relevant checks. Search the tracker for existing work. Link an issue that already covers the change, file a focused ticket if the evidence warrants new work, or explain why the candidate falls short. Ask the user only if a remaining design decision needs their judgment.
+**Delegated investigation.** For “explore this and file a ticket if warranted,” trace the current callers, identify the shared behaviour and what each caller must preserve, and run the smallest relevant checks. Search the tracker for existing work. Link an issue that already covers the change, file a focused ticket if the evidence warrants new work, or explain why the candidate falls short. When filing or editing a ticket, follow [issue-tracker.md](../../../docs/agents/issue-tracker.md) and [triage-labels.md](../../../docs/agents/triage-labels.md), and validate the draft with `.claude/skills/to-tickets/scripts/check-source-links <draft-file>` and `scripts/check-glossary <draft-file>`. Ask the user only if a remaining design decision needs their judgment.
 
 **Design discussion.** When the user picks a candidate to work through together, trace its constraints and dependencies. Discuss where the seam belongs, what the module should own and which tests should survive. Start with the decisions that affect later choices.
 

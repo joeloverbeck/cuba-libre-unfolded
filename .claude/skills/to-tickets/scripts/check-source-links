@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
-# Inspect this repository's GitHub blob URLs in a ticket draft, including multiple
-# citations on the same line. Use URL encoding for spaces and Markdown delimiters.
+# Inspect this repository's GitHub blob URLs in one or more ticket drafts, including
+# multiple citations on the same line. Use URL encoding for spaces and Markdown delimiters.
 set -euo pipefail
 
-if (( $# != 1 )); then
-  echo "usage: $0 BODY.md" >&2
+if (( $# < 1 )); then
+  echo "usage: $0 BODY.md [BODY.md ...]" >&2
   exit 2
 fi
 root=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
 prefix=https://github.com/joeloverbeck/cuba-libre-unfolded/blob/
 url_end='^[^[:space:]<>()`"]*'
 line_anchor='^L([1-9][0-9]*)(-L([1-9][0-9]*))?$'
+declare -A seen=()
+
+already_seen() {
+  [[ -n ${seen[$1]:-} ]] || return 1
+  echo "$2"
+}
 
 check_link() {
-  local target=$1 revision=${1%%/*} path fragment first last object
+  local target=$1 revision=${1%%/*} path fragment first last object key
   if [[ ! $revision =~ ^[[:xdigit:]]{40}$ || $target != */* ]] ||
       [[ $(git -C "$root" cat-file -t "$revision" 2>/dev/null) != commit ]]; then
     echo "expected a full local commit in $target" >&2
@@ -39,11 +45,16 @@ check_link() {
     return 1
   fi
   if [[ -z $fragment ]]; then
+    already_seen "$object" "$object (file, already printed above)" && return
     echo "$object (file)"
+    seen[$object]=1
     return
   fi
   if [[ $fragment != L[0-9]* && $path == *.md ]]; then
+    key="$object#$fragment"
+    already_seen "$key" "$object (file checked; heading #$fragment unverified, already printed above)" && return
     echo "$object (file checked; heading #$fragment unverified)"
+    seen[$key]=1
     return
   fi
   if [[ ! $fragment =~ $line_anchor ]]; then
@@ -52,7 +63,9 @@ check_link() {
   fi
   first=${BASH_REMATCH[1]}
   last=${BASH_REMATCH[3]:-$first}
-  echo "$object#$fragment"
+  key="$object#$fragment"
+  already_seen "$key" "$key (already printed above)" && return
+  echo "$key"
   if ! git -C "$root" cat-file blob "$object" | awk -v first="$first" -v last="$last" '
     NR >= first && NR <= last { printf "%d  %s\n", NR, ($0 ~ /^[[:space:]]*$/ ? "(blank)" : $0) }
     END { if (first > last || NR < last) exit 1 }
@@ -60,22 +73,35 @@ check_link() {
     echo "cannot read the full range in $target" >&2
     return 1
   fi
+  seen[$key]=1
 }
 
-count=0
 status=0
-while IFS= read -r line || [[ -n $line ]]; do
-  while [[ $line == *"$prefix"* ]]; do
-    line=${line#*"$prefix"}
-    [[ $line =~ $url_end ]]
-    target=${BASH_REMATCH[0]}
-    line=${line#"$target"}
-    ((count += 1))
-    check_link "$target" || status=1
-  done
-done < "$1"
-if (( count == 0 )); then
-  echo "no Cuba Libre GitHub source links in $1" >&2
-  exit 1
-fi
+multiple=$(( $# > 1 ))
+for file in "$@"; do
+  if (( multiple )); then
+    echo "=== $file ==="
+  fi
+  if [[ ! -r $file ]]; then
+    echo "cannot read $file" >&2
+    status=1
+    continue
+  fi
+  seen=()
+  count=0
+  while IFS= read -r line || [[ -n $line ]]; do
+    while [[ $line == *"$prefix"* ]]; do
+      line=${line#*"$prefix"}
+      [[ $line =~ $url_end ]]
+      target=${BASH_REMATCH[0]}
+      line=${line#"$target"}
+      ((count += 1))
+      check_link "$target" || status=1
+    done
+  done < "$file"
+  if (( count == 0 )); then
+    echo "no Cuba Libre GitHub source links in $file" >&2
+    status=1
+  fi
+done
 exit "$status"
