@@ -2,11 +2,12 @@
 # PreToolUse hook on Edit, Write and NotebookEdit, and PreToolUse, PostToolUse and
 # PostToolUseFailure hook on Bash: keeps this repository's main checkout on main and clean
 # (docs/agents/parallel-work.md, "Checkouts"). It refuses an edit to a path of the main checkout
-# that Git does not ignore. What a shell command writes is known only after it runs: before the
-# command it records the main checkout's branch and each path that differs from its commit, and
-# after the command, or after it fails, it reports a switch away from main and each path that
-# differs newly or with new content. It cannot tell whose change it is, and a command started in
-# the background is compared when it starts. In the #521 retrospective a triage session had
+# that Git does not ignore, resolving a relative path from the payload's directory. What a shell
+# command writes is known only after it runs: before the command it records the main checkout's
+# branch, its commit and each path that differs from that commit, and after the command, or after
+# it fails, it reports a switch away from main, a commit on main that origin/main lacks, and each
+# path that differs newly or with new content. It cannot tell whose change it is, and a command
+# started in the background is compared when it starts. In the #521 retrospective a triage session had
 # left a glossary entry uncommitted in the main checkout, for a later session to find and carry
 # through a pull request.
 # Cases: .claude/hooks/main-checkout-cases.sh, run by scripts/check. There CUBA_MAIN_RECORDS
@@ -15,8 +16,9 @@ set -uo pipefail
 export LC_ALL=C
 
 mapfile -t field < <(jq -r '.hook_event_name // "", .tool_name // "", .session_id // "",
-  .tool_use_id // "", .tool_input.file_path // .tool_input.notebook_path // ""' 2> /dev/null)
-event=${field[0]:-} tool=${field[1]:-} path=${field[4]:-}
+  .tool_use_id // "", .tool_input.file_path // .tool_input.notebook_path // "", .cwd // ""' \
+  2> /dev/null)
+event=${field[0]:-} tool=${field[1]:-} path=${field[4]:-} cwd=${field[5]:-}
 
 # The main checkout is the first worktree Git lists for the repository holding this hook.
 hook_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
@@ -26,9 +28,10 @@ main=$(cd -- "$main" && pwd -P)
 records=${CUBA_MAIN_RECORDS:-${XDG_RUNTIME_DIR:-/tmp}/cuba-main-checkout}
 # One record for each shell command, from before it to after it.
 record=$records/$(printf '%s\t%s' "${field[2]:-}" "${field[3]:-}" | sha256sum | cut -c1-16)
-rule='The main checkout stays on main, and tracked files change only in a worktree under local/worktrees/<branch> (docs/agents/parallel-work.md, "Checkouts").'
+rule='The main checkout stays on main, and commits and changes to tracked files happen only in a worktree under local/worktrees/<branch> (docs/agents/parallel-work.md, "Checkouts").'
 
 edit() {
+  [[ $path == /* || -z $path || $cwd != /* ]] || path=$cwd/$path
   [[ $path == /* ]] || return 0
   local dir checkout
   dir=$(dirname -- "$path")
@@ -40,13 +43,13 @@ edit() {
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
 }
 
-# Prints the main checkout's branch, then each path that differs from its commit with its
-# content hash.
+# Prints the main checkout's branch and commit, then each path that differs from that commit
+# with its content hash.
 state() {
   local branch entry sum
   branch=$(git -C "$main" symbolic-ref -q --short HEAD) ||
     branch="detached $(git -C "$main" rev-parse --short HEAD 2> /dev/null)"
-  printf 'branch %s\n' "$branch"
+  printf 'branch %s\nhead %s\n' "$branch" "$(git -C "$main" rev-parse -q --verify HEAD)"
   while IFS= read -r -d '' entry; do
     if [[ -f $main/${entry:3} ]]; then
       sum=$(sha256sum < "$main/${entry:3}")
@@ -70,14 +73,20 @@ before() {
 
 after() {
   [[ -f $record ]] || return 0
-  local base new branch paths report=''
+  local base new old_branch branch old_head head paths report=''
   base=$(< "$record")
   rm -f -- "$record"
   new=$(state)
   [[ $new != "$base" ]] || return 0
-  branch=$(sed -n 's/^branch //p' <<<"$new")
-  [[ $branch == main || $branch == "$(sed -n 's/^branch //p' <<<"$base")" ]] ||
-    report="The main checkout $main moved from $(sed -n 's/^branch //p' <<<"$base") to $branch."
+  old_branch=$(sed -n 's/^branch //p' <<<"$base") branch=$(sed -n 's/^branch //p' <<<"$new")
+  old_head=$(sed -n 's/^head //p' <<<"$base") head=$(sed -n 's/^head //p' <<<"$new")
+  [[ $branch == main || $branch == "$old_branch" ]] ||
+    report="The main checkout $main moved from $old_branch to $branch."
+  # A pull or a reset to origin/main moves main within origin/main; a commit moves it beyond.
+  if [[ $branch == main && $head != "$old_head" ]] &&
+    ! git -C "$main" merge-base --is-ancestor "$head" refs/remotes/origin/main 2> /dev/null; then
+    report+="${report:+ }The main checkout's main moved to commit ${head:0:7}, which origin/main does not contain."
+  fi
   # Each path that differs newly or with new content; ten at most.
   paths=$(comm -13 <(grep '^path ' <<<"$base" | sort) <(grep '^path ' <<<"$new" | sort) |
     sed 's/^path [^ ]* //' | sort | awk '

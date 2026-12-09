@@ -13,13 +13,17 @@ pass=0 total=0
 tmp=$(mktemp -d) && tmp=$(cd -- "$tmp" && pwd -P) || exit 1
 trap 'rm -rf -- "${tmp:?}"' EXIT
 repo=$tmp/repo wt=$tmp/repo/ignored/wt wt2=$tmp/wt2 other=$tmp/other hook=$tmp/repo/.claude/hooks/main-checkout.sh
+# origin.git stands in for GitHub, and clone for another checkout that pushes to it.
+origin=$tmp/origin.git clone=$tmp/clone
 git_as_cases() { git -c user.name=cases -c user.email=cases@example.invalid "$@"; }
 {
   git_as_cases init -q -b main "$repo" && mkdir -p "$repo/.claude/hooks" &&
     cp -- "$here/main-checkout.sh" "$hook" && printf 'ignored/\n' > "$repo/.gitignore" &&
     printf 'a\n' > "$repo/a.txt" && printf 'b\n' > "$repo/b.txt" &&
     printf '{}\n' > "$repo/n.ipynb" && git_as_cases -C "$repo" add -A &&
-    git_as_cases -C "$repo" commit -q -m base &&
+    git_as_cases -C "$repo" commit -q -m base && git init -q --bare -b main "$origin" &&
+    git -C "$repo" remote add origin "$origin" && git -C "$repo" push -q -u origin main &&
+    git clone -q "$origin" "$clone" &&
     git_as_cases -C "$repo" worktree add -q -b work "$wt" &&
     git_as_cases -C "$repo" worktree add -q -b work2 "$wt2" &&
     git_as_cases init -q -b main "$other" && printf 'o\n' > "$other/o.txt" &&
@@ -27,10 +31,12 @@ git_as_cases() { git -c user.name=cases -c user.email=cases@example.invalid "$@"
 } || { echo "main-checkout cases: scratch repository setup failed" >&2; exit 1; }
 export CUBA_MAIN_RECORDS=$tmp/records
 
-# call EVENT TOOL ID INPUT: runs the hook on one event's payload; sets out and rc.
+# call EVENT TOOL ID INPUT: runs the hook on one event's payload from the directory $cwd; sets
+# out and rc.
+cwd=/
 call() {
-  out=$(jq -n --arg e "$1" --arg t "$2" --arg id "$3" --argjson input "$4" \
-    '{hook_event_name: $e, session_id: "cases", tool_use_id: $id, cwd: "/", tool_name: $t,
+  out=$(jq -n --arg e "$1" --arg t "$2" --arg id "$3" --argjson input "$4" --arg cwd "$cwd" \
+    '{hook_event_name: $e, session_id: "cases", tool_use_id: $id, cwd: $cwd, tool_name: $t,
       tool_input: $input}' | "$hook")
   rc=$?
 }
@@ -79,7 +85,12 @@ edit 'write a new file of a linked worktree' Write "$wt/new/c.txt"
 edit 'edit a file of a linked worktree outside the main checkout' Edit "$wt2/a.txt"
 edit 'edit a file of another repository' Edit "$other/o.txt"
 edit 'edit a path outside any repository' Write "$tmp/loose.txt"
-edit 'edit a relative path' Edit a.txt
+edit 'edit a path relative to a directory outside any repository' Edit a.txt
+cwd=$repo
+edit 'edit a path relative to the main checkout' Edit a.txt "$repo/a.txt is in"
+cwd=$wt2
+edit 'edit a path relative to a linked worktree' Edit a.txt
+cwd=/
 
 # shell NAME EVENT COMMAND [TEXT...]: runs COMMAND between the hook's calls before and after
 # it; with no TEXT the hook stayed quiet after it.
@@ -114,6 +125,18 @@ shell 'a switch away from main' PostToolUse 'git switch -q -c side' \
 shell 'a switch back to main' PostToolUse 'git switch -q main'
 shell 'a detached head' PostToolUse 'git switch -q --detach' "moved from main to detached "
 shell 'main again' PostToolUse 'git switch -q main'
+shell 'a commit on main' PostToolUse 'echo c >> a.txt && git_as_cases commit -q -am c' \
+  "The main checkout's main moved to commit " ', which origin/main does not contain.'
+shell 'main reset to origin/main' PostToolUse 'git reset -q --hard origin/main'
+(cd -- "$clone" && echo p >> a.txt && git_as_cases commit -q -am p && git push -q origin main) \
+  > /dev/null 2>&1 || echo "main-checkout cases: the push from another checkout failed" >&2
+shell 'a pull of a commit pushed elsewhere' PostToolUse 'git -c pull.ff=only pull -q'
+total=$((total + 1))
+if [[ $(git -C "$repo" rev-parse HEAD) == "$(git -C "$clone" rev-parse HEAD)" ]]; then
+  pass=$((pass + 1))
+else
+  out='' && fail 'the pull moved main' "main is not at the pushed commit"
+fi
 eleven='for i in $(seq 1 11); do echo "$i" > "f$i.txt"; done'
 shell 'more than ten new paths' PostToolUse "$eleven" 'f1.txt f10.txt' ' and 1 more.'
 rm -f -- "$repo"/f*.txt

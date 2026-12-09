@@ -22,7 +22,7 @@ For authorized issue comments on this repository, start with `gh` through the ap
 - Sub-issue: `gh api -X POST repos/joeloverbeck/cuba-libre-unfolded/issues/<parent>/sub_issues -F sub_issue_id=<id>`.
 - Blocking: `gh api -X POST repos/joeloverbeck/cuba-libre-unfolded/issues/<blocked>/dependencies/blocked_by -F issue_id=<id>`, where `<id>` belongs to the blocker.
 
-  Each `<id>` is an issue's internal id, from `gh api repos/joeloverbeck/cuba-libre-unfolded/issues/<number> --jq .id`, not its number. Each response describes the parent or the blocked issue, not the issue added. Read the links back with `gh api repos/joeloverbeck/cuba-libre-unfolded/issues/<number>/sub_issues --jq '[.[].number]'` and the same path ending `dependencies/blocked_by`.
+  Each `<id>` is an issue's internal id, from `gh api repos/joeloverbeck/cuba-libre-unfolded/issues/<number> --jq .id`, not its number. On 2026-12-09 each response described the parent or the blocked issue, not the issue added. Read the links back with `gh api repos/joeloverbeck/cuba-libre-unfolded/issues/<number>/sub_issues --jq '[.[].number]'` and the same path ending `dependencies/blocked_by`.
 - Close: post the explanation first, then `gh issue close <number>`.
 - Merge: first run the `code-review` skill against the PR's merge-base. Fix each finding, or record in the PR why it stays (a linked ticket or a stated reason). The review must cover the head you merge: review commits pushed after it with `code-review` from the last reviewed commit.
 
@@ -39,7 +39,7 @@ GitHub issues and PRs share a number space. Resolve a bare number before acting,
 
 ## Selecting work
 
-Foundation 1 chooses gameplay increments against a named playable milestone. Its GitHub milestone, created when the owner names it, describes it and holds the issues it needs: `gh api repos/joeloverbeck/cuba-libre-unfolded/milestones --jq '.[] | {title, description}'`, then `gh issue list --milestone "<title>" --state open --json number,title,labels`. A milestone's issue listing can lag an assignment by a minute; `gh issue view <number> --json milestone` reads one issue's directly.
+Take the next gameplay work from the open GitHub milestone unless the owner selects another priority. It names the playable milestone that foundation 1 chooses gameplay increments against, and holds the issues that milestone needs: `gh api repos/joeloverbeck/cuba-libre-unfolded/milestones --jq '.[] | {title, description}'`, then `gh issue list --milestone "<title>" --state open --json number,title,labels`. On 2026-12-09 that listing showed seven of ten issues just assigned; `gh issue view <number> --json milestone` reads one issue's milestone directly.
 
 ## Checking WORK-3
 

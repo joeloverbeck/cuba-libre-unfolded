@@ -61,7 +61,7 @@ When the user states how something works, check whether the code agrees. If you 
 
 When a term is resolved, update `GLOSSARY.md` right there. Don't batch these up: capture them as they happen. Use the format in [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md).
 
-Define each term as the repository uses it today. A meaning that only a proposal gives a term stays in that proposal and enters `GLOSSARY.md` with the change that makes it true. Make the edit in the worktree of the change it belongs to; a term settled with no change of its own goes in its own pull request.
+Define each term as the repository uses it today. A meaning that only a proposal gives a term stays in that proposal and enters `GLOSSARY.md` with the change that makes it true.
 
 `GLOSSARY.md` should be totally devoid of implementation details. Do not treat `GLOSSARY.md` as a spec, a scratch pad, or a repository for implementation decisions. It is a glossary and nothing else.
 
