@@ -6,12 +6,12 @@
 # yet: the commit and the content of each path that differs from it. After the command, or
 # after it fails, it reports a checkout that differs from the baseline of its oldest run (a
 # native shard run adds a heavy scope per shard), to each session and subagent, and again only
-# when the state differs from the one it last reported to them. It cannot tell whose change it
-# is: a change made otherwise, by a cancelled command or another tool or session, is reported
-# after each one's next command, and a change put back goes unreported. In the #508
-# retrospective a perl edit voided a full native suite; putting the files back before the
-# run's next check keeps the run from ending there. A command started in the background is
-# compared when it starts.
+# when the state differs from the one it last reported to them or returns after a put-back,
+# which clears those records. It cannot tell whose change it is: a change made otherwise, by a
+# cancelled command or another tool or session, is reported after each one's next command, and
+# a change put back goes unreported. In the #508 retrospective a perl edit voided a full native
+# suite; putting the files back before the run's next check keeps the run from ending there. A
+# command started in the background is compared when it starts.
 # Cases: .claude/hooks/checkout-in-use-shell-cases.sh, run by scripts/check. There
 # CUBA_CHECKOUT_RUNS replaces scripts/checkout-runs and skips the systemd pre-check, and
 # CUBA_SHELL_RECORDS holds the baselines.
