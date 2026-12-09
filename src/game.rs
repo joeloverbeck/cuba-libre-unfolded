@@ -2268,10 +2268,10 @@ impl Game {
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
                 self.construct_committed()
+            } else if self.assault_open() {
+                self.assault_committed()
             } else if let Some(rally) = paid_rally {
-                // On card 17 a later faction's effect also counts, such as Government's
-                // transfer in its Limited Assault after 26July's Rally (#524).
-                rally.committed() || (current_card == 17 && self.effect)
+                rally.committed()
             } else {
                 show_m26_action && self.effect
             },

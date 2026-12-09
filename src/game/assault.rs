@@ -22,10 +22,10 @@ pub(super) struct Assault {
     /// space offers no plan. Where the player looks on the map is not recorded (#169).
     paid: Vec<AssaultResolution>,
     pub(super) finished: bool,
-    /// Whether a side decision has committed a Limited Assault: a nonzero Resource
-    /// transfer in either direction or a removal. Only a Limited Assault sets it; it may
-    /// go back to the action choice only before its first committed effect (local
-    /// policy, "Leaving Limited Construct" extended).
+    /// Whether a side decision has committed an effect: a nonzero Resource transfer in
+    /// either direction or a removal. A Limited Assault may go back to the action choice
+    /// only before its first committed effect (local policy, "Leaving Limited
+    /// Construct" extended).
     side_effect_committed: bool,
 }
 
@@ -585,9 +585,10 @@ impl Game {
             )
     }
 
-    /// Whether the Assault has committed an effect: a paid space, a nonzero Resource
-    /// transfer or a removal.
-    fn assault_committed(&self) -> bool {
+    /// Whether the open Assault has committed an effect: a paid space, a nonzero
+    /// Resource transfer or a removal. It is the observation's
+    /// `effected` while the Assault is open.
+    pub(super) fn assault_committed(&self) -> bool {
         self.assault
             .as_ref()
             .is_some_and(|op| !op.paid.is_empty() || op.side_effect_committed)
@@ -613,9 +614,10 @@ impl Game {
             && self.resources[Faction::Government.index()] < assault_cost()
     }
 
-    /// Marks a side decision's committed effect on the open Limited Assault.
+    /// Marks a side decision's committed effect on the open Assault. It ends a Limited
+    /// Assault's Back.
     pub(super) fn mark_assault_side_effect(&mut self) {
-        if self.assault_limited() {
+        if self.assault_open() {
             self.assault.as_mut().unwrap().side_effect_committed = true;
         }
     }
