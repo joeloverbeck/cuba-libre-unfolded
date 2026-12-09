@@ -4,8 +4,8 @@ use super::{
     persistence::{HAVANA_TIE_DECISIONS, act},
 };
 use cuba_libre_unfolded::{
-    ConstructFundingReply, EventStatus, Faction, Game, HeldCash, Kind, LastingEffect, Observation,
-    Role, SequenceBox, State, Transfer,
+    CardAction, CardActionKind, ConstructFundingReply, EventStatus, Faction, Game, HeldCash, Kind,
+    LastingEffect, Observation, ResourceChange, Role, SequenceBox, State, Transfer,
     editions::Editions,
     faction_seats::{Host, Player, SeatState, View},
     reports::Reports,
@@ -530,6 +530,25 @@ fn settled_fangio_advances_and_26july_pass_hands_raul_to_syndicate() {
     assert_eq!(passed.eligibility.m26_box, Some(SequenceBox::Pass));
     assert_eq!(passed.eligibility.m26_next_card, Some(true));
     assert_eq!(passed.eligibility.next_card, None);
+    // #507: the Pass is recorded once, with the engine's committed balances, in both the
+    // action record and the recorded Resources (R 1.8, 2.3.3).
+    assert!(opened.eligibility.card_actions.is_empty());
+    assert_eq!(
+        passed.eligibility.card_actions,
+        [CardAction {
+            faction: Faction::M26,
+            kind: CardActionKind::Pass { from: 3, to: 4 },
+        }]
+    );
+    assert_eq!(
+        passed.recorded_resources,
+        [ResourceChange {
+            faction: Faction::M26,
+            from: 3,
+            to: 4,
+        }]
+    );
+    assert_eq!(passed.passed, [false, true, false, false]);
     assert_eq!(passed.spaces, opened.spaces);
     let report = session.reports().pop().unwrap();
     assert_eq!(report.recorded, Some("Pass"));

@@ -1671,7 +1671,7 @@ pub(crate) mod tests {
         let mut game = Game::opening_with_seed(19);
         game.current_card = 22;
         game.draw_deck.drain(..5);
-        game.opening_eligibility = Some([false, true, false, true]);
+        game.sequence.set_opening([false, true, false, true]);
         game.resources[actor.index()] = 3;
         let sierra = game
             .spaces
@@ -3030,6 +3030,11 @@ pub(crate) mod tests {
         let mut game = camaguey_rally();
         assert_eq!(game.current_card, 19);
         game.paid_rally = Some(PaidRally::new(Faction::M26));
+        // The fixture hands card 19's Rally to 26July, so 26July has not yet acted on this
+        // card: each faction completes one action per card (R 2.3).
+        let opening = game.sequence.opening();
+        game.sequence = super::Sequence::new();
+        game.sequence.set_opening(opening);
         game.resources[Faction::M26.index()] = 3;
         game.resources[Faction::Directorio.index()] = 0;
 

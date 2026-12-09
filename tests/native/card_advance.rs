@@ -1837,7 +1837,7 @@ fn native_raul_advance_and_pass_with_held_factions() {
     assert!(passed["table"]["newspaper"]["open"].is_null());
     assert_eq!(
         passed["table"]["notice"],
-        "26July passed: 3 → 4 Resources and stays Eligible. Syndicate is 1st Eligible. Saved."
+        "26July passed: +1 Resource (3 → 4) and stays Eligible. Syndicate is 1st Eligible. Saved."
     );
     assert_eq!(after["revision"], opened_at + 1);
     assert_eq!(after["current_card"], 22);

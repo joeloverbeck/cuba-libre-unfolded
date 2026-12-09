@@ -612,7 +612,7 @@ impl Game {
             };
         }
         if self.current_card() == 18 {
-            return if self.syndicate_completion.is_some() {
+            return if self.sequence.acted(Faction::Syndicate) {
                 EventStatus::Unexecuted
             } else if self.assault.is_some()
                 || eligibility.government_box == Some(SequenceBox::OperationOnly)

@@ -69,6 +69,7 @@ mod save_quit;
 mod seat_brief;
 mod seat_briefs;
 mod seat_reference;
+mod sequence_record;
 mod session_costs;
 mod syndicate_card_20;
 mod terror;

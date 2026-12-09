@@ -821,7 +821,7 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
     );
     assert_eq!(
         dir_woke["view"]["state"]["eligibility"]["card_actions"],
-        json!([{"faction": "M26", "kind": {"Pass": {"from": 0}}}])
+        json!([{"faction": "M26", "kind": {"Pass": {"from": 0, "to": 1}}}])
     );
 
     // Wrong-seat, stale-revision, and unsupported submissions are refused without mutation.
@@ -970,10 +970,10 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
     assert_eq!(
         settled["observation"]["eligibility"]["card_actions"],
         json!([
-            {"faction": "M26", "kind": {"Pass": {"from": 0}}},
-            {"faction": "Directorio", "kind": {"Pass": {"from": 5}}},
-            {"faction": "Government", "kind": {"Pass": {"from": 6}}},
-            {"faction": "Syndicate", "kind": {"Pass": {"from": 15}}},
+            {"faction": "M26", "kind": {"Pass": {"from": 0, "to": 1}}},
+            {"faction": "Directorio", "kind": {"Pass": {"from": 5, "to": 6}}},
+            {"faction": "Government", "kind": {"Pass": {"from": 6, "to": 9}}},
+            {"faction": "Syndicate", "kind": {"Pass": {"from": 15, "to": 16}}},
         ])
     );
 

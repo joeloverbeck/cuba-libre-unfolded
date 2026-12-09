@@ -445,7 +445,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.action` | 26July's card 17 action choice (`Open`, `Pass` or `Terror`); resets to `Open` on card 19+. |
 | `observation.executing` | Faction currently executing an Operation or Event, or null. |
 | `observation.event_executor` | Faction owning the current card's Event (cards 17–21) while open or resolved on that card (omitted when null). |
-| `observation.eligibility` | Sequence of Play eligibility state, recorded boxes, chronological `card_actions` (on card 17) and `next_card` / `event_restriction`. |
+| `observation.eligibility` | Sequence of Play eligibility state, recorded boxes, chronological `card_actions` on the current card (each `{faction, kind}`: `{"Pass": {"from", "to"}}` with committed balances, `{"OperationOnly": "Assault"}`, `{"LimitedOperation": "Construct"}`, `{"OperationWithSpecialActivity": {"operation", "special_activity"}}` or `{"Event": "Shaded" \| "Unshaded" \| null}`; empty on a newly advanced card and omitted while empty) and `next_card` / `event_restriction`. |
 | `observation.event` | Card 17 Event progress while open or resolved through card 18 (omitted when null). |
 | `observation.manifesto` | Card 19 Manifesto declines and placements while open or resolved on card 19 (omitted when null). |
 | `observation.paid_rally` | Paid Rally state (`resolutions`, `committed_side_effect`, `launder_pending`, `pending_exchange`, `finished`). Directorio on cards 19 and 21, 26July on card 22. Omitted when null. |
@@ -491,7 +491,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.kidnap_open` | Whether Kidnap is open awaiting its roll or cancel. |
 | `observation.removal` | Active voluntary piece-removal mode state, or null. |
 | `observation.effected` | Whether the first real effect has occurred in the open Operation. |
-| `observation.recorded_resources` | Balances before and after Passes used by the earlier cards' recorded-action panels. Raúl's Pass preview shows the balance before confirmation. Its committed balances appear in the action report. |
+| `observation.recorded_resources` | Each committed Pass on the current card, in play order, with the balances before and after it (capped at 49, R 1.8), as `eligibility.card_actions` records them. Raúl's Pass preview shows the balance before confirmation. |
 | `observation.recorded_standings` | Standings changed by the Resource changes in `recorded_resources` (omitted when empty). |
 | `observation.resolved` | Spaces where Terror resolved on the current card and Resources paid. |
 | `observation.kidnap_stakes` | Current Kidnap roll stakes before rolling, or null. |

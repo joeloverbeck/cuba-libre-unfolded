@@ -326,8 +326,28 @@ fn payment(action: &str) -> Option<(&str, ConstructPlan)> {
 }
 
 impl Game {
+    /// Syndicate's Construct is open on card 18, 20 or 22 until Syndicate's action is
+    /// recorded. Card 18's Construct state stays through card 19, where it is closed.
     pub(super) fn construct_is_open(&self) -> bool {
-        self.construct.is_some() && self.syndicate_completion.is_none()
+        self.construct.is_some()
+            && matches!(self.current_card, 18 | 20 | 22)
+            && !self.sequence.acted(Faction::Syndicate)
+    }
+
+    /// Records Syndicate's finished Construct in its Sequence of Play box, naming Profit
+    /// when it accompanied the Operation (R 2.3.4, 4.1).
+    fn record_construct(&mut self) {
+        let kind = match self.construct_box() {
+            SequenceBox::OperationWithSpecialActivity => {
+                CardActionKind::OperationWithSpecialActivity {
+                    operation: Operation::Construct,
+                    special_activity: self.profit_committed().then_some(SpecialActivity::Profit),
+                }
+            }
+            SequenceBox::OperationOnly => CardActionKind::OperationOnly(Operation::Construct),
+            _ => CardActionKind::LimitedOperation(Operation::Construct),
+        };
+        self.sequence.record(Faction::Syndicate, kind);
     }
 
     pub(super) fn construct_paid(&self) -> &[ConstructResolution] {
@@ -512,7 +532,7 @@ impl Game {
     pub(super) fn construct_box(&self) -> SequenceBox {
         if self.current_card == 20 {
             SequenceBox::OperationWithSpecialActivity
-        } else if self.current_card == 18 && self.government_pass_from.is_some() {
+        } else if self.current_card == 18 && self.sequence.passed(Faction::Government) {
             SequenceBox::OperationOnly
         } else {
             SequenceBox::LimitedOperation
@@ -897,7 +917,7 @@ impl Game {
                     .filter(|op| op.launder_pending)
                     .ok_or("Construct Launder is not pending.")?;
                 construct.launder_pending = false;
-                self.syndicate_completion = Some(SyndicateCompletion::Construct);
+                self.record_construct();
                 self.transfer = None;
             }
             _ if self.construct_launder_pending() => {
@@ -937,7 +957,7 @@ impl Game {
                         .expect("Construct is open")
                         .launder_pending = true;
                 } else {
-                    self.syndicate_completion = Some(SyndicateCompletion::Construct);
+                    self.record_construct();
                 }
                 self.transfer = None;
             }
