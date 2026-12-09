@@ -5918,13 +5918,9 @@ impl Game {
         if amount > 0 && self.construct_is_open() {
             self.mark_construct_side_effect();
         }
-        // An incoming transfer commits a Limited Assault only once Government can pay
-        // for its one space, so a short authorization never leaves it unable to pay,
-        // Finish or go back (#524; Construct's held authorizations are not extended).
-        if amount > 0
-            && (giver == Faction::Government
-                || self.resources[Faction::Government.index()] >= assault::assault_cost())
-        {
+        // A nonzero transfer commits a Limited Assault and stands, as in Limited
+        // Construct; one that leaves Government short exits by a zero-space Finish.
+        if amount > 0 {
             self.mark_assault_side_effect();
         }
         if amount > 0

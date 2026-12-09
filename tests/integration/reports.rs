@@ -1767,6 +1767,12 @@ mod reader {
                         }
                     }
                     ("back-to-choice", _) => {
+                        // Back is offered only before the first effect, and a nonzero
+                        // transfer is one, so no transfer the report told had moved.
+                        assert!(
+                            done.transfers.iter().all(|(_, told)| told.moves.is_empty()),
+                            "Back after a standing transfer would drop it from the report"
+                        );
                         let giver = request(seen).map(|(giver, _)| giver);
                         let government = seen.executing == Some(Faction::Government);
                         let syndicate = seen.executing == Some(Faction::Syndicate);
