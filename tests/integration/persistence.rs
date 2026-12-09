@@ -2,6 +2,7 @@
 //! order and their position, and opens only by exact replay (ADR 0003). Each test
 //! opens a save, submits decisions, drops the session, reopens the file and compares
 //! what a player or the seat observes. Every match starts at the opening position.
+use crate::routes::HAVANA_TIE_DECISIONS;
 use cuba_libre_unfolded::{
     ActionChoice, Faction, Game, Kind, Observation, State, Transfer, save::Session,
 };
@@ -4706,9 +4707,8 @@ fn the_twelve_distinguishes_an_oriente_terror_space_from_ambush_and_kidnap() {
     assert!(explanation("terror:kidnap").contains("No Terror space meets all Kidnap conditions."));
 }
 
-/// The played Havana tie (#300): Directorio's Manifesto Base and Guerrilla and its paid
-/// Rally of two make four Underground Directorio Guerrillas in Camagüey Province, and
-/// Syndicate's two Manifesto Guerrillas join Directorio's two in Havana.
+/// The played Havana tie (#300), [`crate::routes::HAVANA_TIE`], whose first 12 decisions
+/// are [`open_manifesto`]'s.
 pub(super) fn havana_tie(path: &Path) -> Session {
     let mut session = open_manifesto(path);
     for action in &HAVANA_TIE_DECISIONS[12..] {
@@ -4717,33 +4717,13 @@ pub(super) fn havana_tie(path: &Path) -> Session {
     session
 }
 
-/// The decisions [`havana_tie`] plays, the first 12 of them [`open_manifesto`]'s, also
-/// for a test that plays them on a `Game`.
-pub(super) const HAVANA_TIE_DECISIONS: [&str; 20] = [
-    "terror",
-    "kidnap",
-    "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
-    "event:shaded",
-    "resolve-shaded",
-    "advance-card",
-    "government:pass",
-    "syndicate:pass",
-    "advance-card",
-    "m26:event",
-    "manifesto:decline",
-    "manifesto:place:camaguey-province:guerrilla-base",
-    "manifesto:place:havana:guerrilla-guerrilla",
-    "manifesto:decline",
-    "directorio:rally",
-    "paid-rally:camaguey-province:place:2",
-    "paid-rally:finish",
-    "advance-card",
-];
+pub(super) use crate::routes::SPLIT;
 
-pub(super) const SPLIT: &str =
-    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
+#[test]
+fn the_havana_tie_routes_open_on_the_kidnap_seed() {
+    // `routes.rs` names nothing from its includer, so it states the seed as a literal.
+    assert_eq!(crate::routes::KIDNAP_ROLLS_1, Session::KIDNAP_ROLLS_1);
+}
 /// After [`havana_tie`], the played holder route (spec #343): The Twelve returns `mix`,
 /// Syndicate pays for Las Villas, places Profit's Cash under its Guerrilla in Havana,
 /// then manages its own pieces.

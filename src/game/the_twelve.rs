@@ -536,28 +536,7 @@ impl Game {
 /// The played Havana tie (#300) from the opening of `Session::KIDNAP_ROLLS_1`: the base
 /// every rule fixture below edits.
 #[cfg(test)]
-pub(crate) const HAVANA_TIE_ACTIONS: &[&str] = &[
-    "terror",
-    "kidnap",
-    "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
-    "event:shaded",
-    "resolve-shaded",
-    "advance-card",
-    "government:pass",
-    "syndicate:pass",
-    "advance-card",
-    "m26:event",
-    "manifesto:decline",
-    "manifesto:place:camaguey-province:guerrilla-base",
-    "manifesto:place:havana:guerrilla-guerrilla",
-    "manifesto:decline",
-    "directorio:rally",
-    "paid-rally:camaguey-province:place:2",
-    "paid-rally:finish",
-    "advance-card",
-];
+pub(crate) const HAVANA_TIE_ACTIONS: &[&str] = &crate::routes::HAVANA_TIE_DECISIONS;
 
 /// Rule fixtures (#301): positions prepared in memory from the played card 20 board,
 /// for rule cases the played routes do not set up. Each moves pieces between the map

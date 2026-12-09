@@ -560,9 +560,13 @@ const RALLY: [&str; 3] = [
 
 #[test]
 fn syndicate_pass_finishes_card_18_after_havana_assault() {
-    let mut game = assault_after(4, &SHADED);
-    choose(&mut game, "assault:havana:syndicate");
-    choose(&mut game, "end-assault");
+    let route = &crate::routes::CARD_18_ASSAULT;
+    let (last, played) = route.decisions.split_last().unwrap();
+    assert_eq!(*last, "syndicate:pass");
+    let mut game = Game::opening_with_seed(route.seed);
+    for action in played {
+        choose(&mut game, action);
+    }
     let before = game.observe();
     assert_eq!(before.owner, Faction::Syndicate);
     assert_eq!(before.next.as_ref().unwrap().role, "2nd Eligible");

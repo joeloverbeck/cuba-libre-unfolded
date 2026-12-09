@@ -851,37 +851,13 @@ fn a_restart_returns_every_faction_to_the_human() {
     s.refused(json!({"op":"join","faction":"M26","player":player}));
 }
 
-/// The played route of seed 19 from the opening to The Twelve's Havana tie (#300).
-const TO_THE_TWELVE: [&str; 20] = [
-    "terror",
-    "kidnap",
-    "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
-    "event:shaded",
-    "resolve-shaded",
-    "advance-card",
-    "government:pass",
-    "syndicate:pass",
-    "advance-card",
-    "m26:event",
-    "manifesto:decline",
-    "manifesto:place:camaguey-province:guerrilla-base",
-    "manifesto:place:havana:guerrilla-guerrilla",
-    "manifesto:decline",
-    "directorio:rally",
-    "paid-rally:camaguey-province:place:2",
-    "paid-rally:finish",
-    "advance-card",
-];
-
 /// While held 26July executes The Twelve's shaded Event, its request wakes the held
 /// giver, revision and owner guards hold, and a request pending across a restart is
 /// answered once before 26July resumes the Event (#302).
 #[test]
 fn a_held_executors_request_during_the_twelve_goes_to_its_giver_and_survives_restart() {
     let mut s = Sitting::seeded(Session::KIDNAP_ROLLS_1);
-    for action in TO_THE_TWELVE {
+    for action in crate::routes::HAVANA_TIE_DECISIONS {
         s.human(action);
     }
     let m26 = s.seat(M26);
