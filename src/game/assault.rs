@@ -676,14 +676,16 @@ impl Game {
                 "Resource transfer",
                 true,
                 TRANSFER_RULE,
-                "Government may give Resources or ask another faction for Resources. The giver decides how much to transfer (R 1.5.1, 1.8).",
+                Said::words("Government may give Resources or ask another faction for Resources. The giver decides how much to transfer.").cites(),
             ),
             self.offer(
                 "remove",
                 "Remove own pieces",
                 true,
                 "R 1.4.1",
-                "Choose Government pieces on the map to return to Available Forces (R 1.4.1). Assault uses the remaining cubes.",
+                Said::words("Choose Government pieces on the map to return to Available Forces.")
+                    .cites()
+                    .then("Assault uses the remaining cubes."),
             ),
         ]
     }

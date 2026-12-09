@@ -746,13 +746,18 @@ impl Game {
             TRANSFER_RULE,
             format!("{name} may give or ask for Resources. Only their giver can authorize them (R 1.5.1)."),
         ));
-        choices.push(self.offer(
-            "remove",
-            "Remove own pieces",
-            true,
-            "R 1.4.1",
-            format!("{name} may return its own pieces to Available Forces during Rally (R 1.4.1)."),
-        ));
+        choices.push(
+            self.offer(
+                "remove",
+                "Remove own pieces",
+                true,
+                "R 1.4.1",
+                Said::words(format!(
+                    "{name} may return its own pieces to Available Forces during Rally."
+                ))
+                .cites(),
+            ),
+        );
         choices
     }
 
@@ -1048,13 +1053,18 @@ impl Game {
             TRANSFER_RULE,
             format!("{name} may give or ask for Resources. Only their giver can authorize them (R 1.5.1)."),
         ));
-        choices.push(self.offer(
-            "remove",
-            "Remove own pieces",
-            true,
-            "R 1.4.1",
-            format!("{name} may return its own pieces to Available Forces during Rally (R 1.4.1)."),
-        ));
+        choices.push(
+            self.offer(
+                "remove",
+                "Remove own pieces",
+                true,
+                "R 1.4.1",
+                Said::words(format!(
+                    "{name} may return its own pieces to Available Forces during Rally."
+                ))
+                .cites(),
+            ),
+        );
         if !rally.committed() {
             choices.push(self.offer(
                 "back-to-choice",

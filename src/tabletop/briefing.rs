@@ -366,7 +366,7 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
         entries.push(entry(heading, text));
         entries.push(entry(
             "WHY DIRECTORIO MAY CHOOSE",
-            "Kidnap made Terror an Operation with Special Activity, opening the Event to the 2nd Eligible faction (R 2.3.4, 5.2).",
+            "Kidnap made Terror an Operation with Special Activity, opening the Event to the 2nd Eligible faction.",
         ));
         if let Some(roll) = &view.kidnap {
             let targets: Vec<_> = view

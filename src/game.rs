@@ -1301,10 +1301,21 @@ impl Choice {
         self.rule = rule;
         self.explanation = self.said.compose(rule);
     }
-    /// The explanation without its opening rule, for a surface that heads the choice with
-    /// its rule already.
+    /// The explanation without its rule, where it opens with it or a part cites it, for
+    /// a surface that heads the choice with its rule already.
     pub fn words(&self) -> String {
-        self.said.words_alone()
+        let words = self.said.words_alone();
+        // A surface headed by the rule draws these words under it, so they never cite
+        // the rule again: a part that cites it says so (`Said::cites`). Every library
+        // test that draws a choice's words checks this; play never stops for it.
+        #[cfg(test)]
+        assert!(
+            !words.contains(&format!("({})", self.rule)),
+            "{} cites its own rule {} in its words: {words:?}",
+            self.id,
+            self.rule
+        );
+        words
     }
     /// The explanation's first line, as its author broke it.
     pub fn first_line(&self) -> String {
@@ -3706,18 +3717,18 @@ impl Game {
                 "Event · unshaded",
                 true,
                 opening_row_rule("event:unshaded"),
-                format!(
-                    "26July's opening decision (R 2.3.4, 5.2). Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} 26July chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
-                ),
+                Said::words("26July's opening decision.").cites().then(format!(
+                    "Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} 26July chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
+                )),
             ),
             self.offer(
                 "event:shaded",
                 "Event · shaded",
                 true,
                 opening_row_rule("event:shaded"),
-                format!(
-                    "26July's opening decision (R 2.3.4, 5.2). Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} 0 Resources. Already Active Guerrillas stay Active."
-                ),
+                Said::words("26July's opening decision.").cites().then(format!(
+                    "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} 0 Resources. Already Active Guerrillas stay Active."
+                )),
             ),
         ];
         choices.extend(self.m26_first_operations_and_activities(|action, label| {
@@ -3781,12 +3792,25 @@ impl Game {
         let mut choices = vec![
             self.offer(
                 "pass",
-                format!("Pass · +{} ({balance} → {after_pass})", resources(after_pass - balance)),
+                format!(
+                    "Pass · +{} ({balance} → {after_pass})",
+                    resources(after_pass - balance)
+                ),
                 false,
                 "R 1.8, 2.3.3",
-                "26July would gain 1 Resource up to the cap of 49 and remain Eligible (R 1.8, 2.3.3). Pass is outside this continuation.",
+                Said::words(
+                    "26July would gain 1 Resource up to the cap of 49 and remain Eligible.",
+                )
+                .cites()
+                .then("Pass is outside this continuation."),
             ),
-            self.offer(MANIFESTO_EVENT, "Event", true, "R 2.3.4, 5.1", cards::MANIFESTO),
+            self.offer(
+                MANIFESTO_EVENT,
+                "Event",
+                true,
+                "R 2.3.4, 5.1",
+                cards::MANIFESTO,
+            ),
         ];
         choices.extend(self.m26_first_operations_and_activities(|action, label| {
             let (rule, said) = match action {
@@ -3836,15 +3860,14 @@ impl Game {
         };
         let id = faction.pass_action();
         let then = match next {
-            Some(successor) => format!(
-                "{} becomes {role} (R 1.8, 2.3.3).",
-                successor.name()
-            ),
+            Some(successor) => format!("{} becomes {role}.", successor.name()),
             None if self.event.is_some() => {
-                "Card 17 ends and Eligibility is adjusted for Pact of Caracas (R 1.8, 2.3.3, 2.3.7)."
+                "Card 17 ends and Eligibility is adjusted for Pact of Caracas.".into()
+            }
+            None => {
+                "Card 17 ends without an Event and Eligibility is adjusted for Pact of Caracas."
                     .into()
             }
-            None => "Card 17 ends without an Event and Eligibility is adjusted for Pact of Caracas (R 1.8, 2.3.3, 2.3.7).".into(),
         };
         self.offer(
             id,
@@ -3858,10 +3881,11 @@ impl Game {
             } else {
                 "R 1.8, 2.3.3, 2.3.7"
             },
-            format!(
+            Said::words(format!(
                 "{} gains {gain} up to the cap of {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. {then}",
                 faction.name()
-            ),
+            ))
+            .cites(),
         )
     }
 
@@ -3873,18 +3897,22 @@ impl Game {
                 "Event · unshaded",
                 true,
                 "R 2.3.4, 5.2",
-                format!(
-                    "{name} may execute the unshaded Event as {role} (R 2.3.4, 5.2). Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} {name} chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
-                ),
+                Said::words(format!("{name} may execute the unshaded Event as {role}."))
+                    .cites()
+                    .then(format!(
+                        "Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} {name} chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
+                    )),
             ),
             self.offer(
                 "event:shaded",
                 "Event · shaded",
                 true,
                 "R 2.3.4, 5.2",
-                format!(
-                    "{name} may execute the shaded Event as {role} (R 2.3.4, 5.2). Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} 0 Resources. Already Active Guerrillas stay Active."
-                ),
+                Said::words(format!("{name} may execute the shaded Event as {role}."))
+                    .cites()
+                    .then(format!(
+                        "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} 0 Resources. Already Active Guerrillas stay Active."
+                    )),
             ),
         ]
     }
@@ -4197,7 +4225,10 @@ impl Game {
             format!("Advance to {title}"),
             true,
             "R 2.3.8",
-            format!("Make {title} current and reveal the draw deck's top card as the new preview (R 2.3.8)."),
+            Said::words(format!(
+                "Make {title} current and reveal the draw deck's top card as the new preview."
+            ))
+            .cites(),
         )
     }
 
@@ -4224,7 +4255,7 @@ impl Game {
                         "transfer",
                         "Resource transfer",
                         TRANSFER_RULE,
-                        format!("{name} can give its own Resources or ask another faction, whose giver decides the amount (R 1.5.1)."),
+                        Said::words(format!("{name} can give its own Resources or ask another faction, whose giver decides the amount (R 1.5.1).")),
                     ),
                     (
                         "remove",
@@ -4235,7 +4266,7 @@ impl Game {
                         } else {
                             "R 1.4.1"
                         },
-                        format!("{name} executes the Event and may return its own pieces to Available Forces (R 1.4.1)."),
+                        Said::words(format!("{name} executes the Event and may return its own pieces to Available Forces.")).cites(),
                     ),
                 ]
                 .map(|(action, label, rule, explanation)| {
@@ -4395,11 +4426,11 @@ impl Game {
                     && self.action == ActionChoice::Terror
                     && !self.m26_action_ended
                 {
-                    "Voluntary removal (R 1.4.1): removal mode marks each 26July Guerrilla and Base on the map; remove any quantity of a stack, one decision at a time, until Done. Only an already owed Terror restricts removal.".to_owned()
+                    Said::words("Voluntary removal:").cites().then("removal mode marks each 26July Guerrilla and Base on the map; remove any quantity of a stack, one decision at a time, until Done. Only an already owed Terror restricts removal.")
                 } else if executor == Faction::Government {
-                    "Voluntary removal (R 1.4.1): choose from Government's Troops, Police and Bases on the map.".to_owned()
+                    Said::words("Voluntary removal:").cites().then("choose from Government's Troops, Police and Bases on the map.")
                 } else {
-                    format!("Voluntary removal (R 1.4.1): choose from {}'s Guerrillas and Bases on the map.", executor.name())
+                    Said::words("Voluntary removal:").cites().then(format!("choose from {}'s Guerrillas and Bases on the map.", executor.name()))
                 },
             )
         };
@@ -4535,10 +4566,11 @@ impl Game {
                 "government:pass",
                 "Pass",
                 "R 1.8, 2.3.3",
-                format!(
-                    "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Directorio becomes 1st Eligible (R 1.8, 2.3.3).",
+                Said::words(format!(
+                    "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Directorio becomes 1st Eligible.",
                     resources(balance)
-                ),
+                ))
+                .cites(),
             ),
             self.fangio_unshaded_selection(),
             self.offer(
@@ -4572,10 +4604,11 @@ impl Game {
                 format!("Pass · +{} ({balance} → {after_pass})", resources(after_pass - balance)),
                 true,
                 "R 1.8, 2.3.3",
-                format!(
-                    "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Syndicate becomes 1st Eligible (R 1.8, 2.3.3).",
+                Said::words(format!(
+                    "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Syndicate becomes 1st Eligible.",
                     resources(balance)
-                ),
+                ))
+                .cites(),
             ),
             self.government_inspection(
                 "government:event",
@@ -4592,10 +4625,10 @@ impl Game {
         let balance = self.resources[Faction::Syndicate.index()];
         let after_pass = Self::pass_balance(Faction::Syndicate, balance);
         let then = if let Some(faction) = self.syndicate_pass_successor() {
-            format!("{} becomes 2nd Eligible (R 1.8, 2.3.3).", faction.name())
+            format!("{} becomes 2nd Eligible.", faction.name())
         } else {
             format!(
-                "Finish card {} and adjust Eligibility for card {} (R 1.8, 2.3.3, 2.3.7).",
+                "Finish card {} and adjust Eligibility for card {}.",
                 self.current_card, self.draw_deck[0]
             )
         };
@@ -4608,9 +4641,10 @@ impl Game {
             } else {
                 "R 1.8, 2.3.3, 2.3.7"
             },
-            format!(
+            Said::words(format!(
                 "Syndicate gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. {then}"
-            ),
+            ))
+            .cites(),
         )
     }
 
@@ -4651,7 +4685,7 @@ impl Game {
             "construct",
             "Construct · Operation",
             "R 3.3.5",
-            "Pay 5 Resources per selected Government- or Syndicate-controlled City or Province to open or place a Casino (R 3.3.5).",
+            Said::words("Pay 5 Resources per selected Government- or Syndicate-controlled City or Province to open or place a Casino.").cites(),
             false,
         )
     }
@@ -4676,30 +4710,30 @@ impl Game {
         }) {
             ""
         } else {
-            " No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space."
+            "No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space."
         };
         [
             self.syndicate_inspection(
                 "rally",
                 "Rally · Operation",
                 "R 3.3.1",
-                "Pay 1 Resource per City or Province. Place a Syndicate Guerrilla, or flip all its Guerrillas Underground where it has an open Casino (R 3.3.1).",
+                Said::words("Pay 1 Resource per City or Province. Place a Syndicate Guerrilla, or flip all its Guerrillas Underground where it has an open Casino.").cites(),
                 limited,
             ),
             self.syndicate_inspection(
                 "march",
                 "March · Operation",
                 "R 3.3.2",
-                "Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center (R 3.3.2).",
+                Said::words("Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.").cites(),
                 limited,
             ),
             self.syndicate_inspection(
                 "terror",
                 "Terror · Operation",
                 "R 3.3.4",
-                format!(
-                    "Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage (R 3.3.4).{terror_refusal}"
-                ),
+                Said::words("Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage.")
+                    .cites()
+                    .then(terror_refusal),
                 limited,
             ),
             construct,
@@ -4738,7 +4772,7 @@ impl Game {
                 "pass",
                 "Pass",
                 "R 1.8, 2.3.3",
-                "Syndicate would gain 1 Resource up to 49 and stay Eligible (R 1.8, 2.3.3).",
+                Said::words("Syndicate would gain 1 Resource up to 49 and stay Eligible.").cites(),
                 false,
             )]
         } else {
@@ -5067,10 +5101,7 @@ impl Game {
             )
         } else if !underground {
             // Nothing in this task places a Guerrilla, so a removed one has no remedy.
-            Some(
-                "There is no Underground 26July Guerrilla there to flip to Active (R 3.3.4)."
-                    .to_owned(),
-            )
+            Some("There is no Underground 26July Guerrilla there to flip to Active.".to_owned())
         } else if reserve > 0 && m26 <= reserve {
             Some(format!(
                 "{cost} Santiago Terror is owed: the accepted commitment policy reserves 1 Resource for it, so Oriente needs another."
@@ -5101,14 +5132,16 @@ impl Game {
             format!("Terror · {}", space.name),
             reason.is_none(),
             "R 3.3.4",
-            Said::stop(match reason {
-                Some(reason) => reason,
-                None => format!(
+            match reason {
+                // Without a Guerrilla to flip, the reason cites Terror's rule itself.
+                Some(reason) if space.terror == 0 && !underground => Said::stop(reason).cites(),
+                Some(reason) => Said::stop(reason),
+                None => Said::stop(format!(
                     "{cost} Then {TERROR_EFFECTS} ({} → {}).",
                     support_level(space.support),
                     support_level(space.support_shifted_toward_active_opposition(1))
-                ),
-            }),
+                )),
+            },
         );
         // Not resolved and with a Guerrilla to flip, a refused Terror lacks only its cost.
         let for_cost = !choice.supported && space.terror == 0 && underground;

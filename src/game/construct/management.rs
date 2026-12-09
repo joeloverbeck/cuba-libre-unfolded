@@ -12,7 +12,7 @@ impl Game {
             "Manage own pieces",
             true,
             "R 1.4.1, 1.4.5",
-            "Choose a Syndicate group on the map. Close open Casinos in place or return pieces to Available Forces (R 1.4.1, 1.4.5).",
+            Said::words("Choose a Syndicate group on the map. Close open Casinos in place or return pieces to Available Forces.").cites(),
         )
     }
 
@@ -69,7 +69,7 @@ impl Game {
                             refusal.is_none(),
                             rule,
                             refusal.unwrap_or_else(|| {
-                                format!("{} · {label} ({rule}).", space.name).into()
+                                Said::words(format!("{} · {label}.", space.name)).cites()
                             }),
                         ));
                     }

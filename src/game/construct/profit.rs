@@ -770,13 +770,15 @@ impl Game {
             "Use Profit",
             refusal.is_none(),
             PROFIT_RULE,
-            refusal.unwrap_or_else(|| {
-                format!(
-                    "Open Profit mode: Construct pauses while you choose on the map, then resumes. {}; {}. Profit takes one side or the other (R 4.1, 4.5.1). Leaving Profit mode does nothing.",
+            refusal.map_or_else(|| {
+                Said::words(format!(
+                    "Open Profit mode: Construct pauses while you choose on the map, then resumes. {}; {}. Profit takes one side or the other.",
                     self.side_label(ProfitSide::Place),
                     self.side_label(ProfitSide::Close)
-                )
-            }),
+                ))
+                .cites()
+                .then("Leaving Profit mode does nothing.")
+            }, Said::from),
         ))
     }
 

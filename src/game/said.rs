@@ -39,6 +39,25 @@ struct Part {
     text: String,
     /// Whether the part starts a new line rather than following a space.
     line: bool,
+    /// Whether the explanation cites the choice's rule at the end of this part, before
+    /// its closing stop: "Attack targets enemy pieces (R 3.3.3)." A surface headed by
+    /// the rule gives the part without it.
+    cites: bool,
+}
+
+impl Part {
+    /// The part's words, citing `rule` where the part does.
+    fn said(&self, rule: Option<&str>) -> String {
+        match rule.filter(|_| self.cites) {
+            None => self.text.clone(),
+            Some(rule) => match self.text.char_indices().last() {
+                Some((at, stop)) if matches!(stop, '.' | ',' | ':' | ';') => {
+                    format!("{} ({rule}){stop}", &self.text[..at])
+                }
+                _ => format!("{} ({rule})", self.text),
+            },
+        }
+    }
 }
 
 /// A choice's explanation as the rules authority composes it: how it opens, then its
@@ -90,6 +109,14 @@ impl Said {
         }
         self
     }
+    /// Cites the choice's rule at the end of the last part, before its closing stop.
+    /// The last part must be the one just added.
+    pub(crate) fn cites(mut self) -> Self {
+        if let Some(last) = self.parts.last_mut() {
+            last.cites = true;
+        }
+        self
+    }
     fn part(mut self, text: String, line: bool) -> Self {
         debug_assert!(
             !text.contains('\n'),
@@ -100,6 +127,7 @@ impl Said {
                 gist: Gist::Plain,
                 text,
                 line,
+                cites: false,
             });
         }
         self
@@ -108,14 +136,15 @@ impl Said {
     pub fn lead(&self) -> Lead {
         self.lead
     }
-    /// The parts' words joined, keeping each part that `keep` accepts.
-    fn joined(&self, keep: impl Fn(&Part) -> bool) -> String {
+    /// The parts' words joined, keeping each part that `keep` accepts, and citing
+    /// `rule` where a part does.
+    fn joined(&self, rule: Option<&str>, keep: impl Fn(&Part) -> bool) -> String {
         let mut words = String::new();
         for part in self.parts.iter().filter(|part| keep(part)) {
             if !words.is_empty() {
                 words.push(if part.line { '\n' } else { ' ' });
             }
-            words.push_str(&part.text);
+            words.push_str(&part.said(rule));
         }
         words
     }
@@ -130,12 +159,12 @@ impl Said {
     }
     /// The whole explanation, opened by `rule` where its lead says so.
     pub(crate) fn compose(&self, rule: &str) -> String {
-        self.opened(rule, self.joined(|_| true))
+        self.opened(rule, self.joined(Some(rule), |_| true))
     }
-    /// The explanation without its opening rule, for a surface that heads it with the
-    /// rule already.
+    /// The explanation without its rule, where it opens with it or cites it, for a
+    /// surface that heads it with the rule already.
     pub fn words_alone(&self) -> String {
-        self.joined(|_| true)
+        self.joined(None, |_| true)
     }
     /// The explanation's first line, opened by `rule` where its lead says so.
     pub(crate) fn first_line(&self, rule: &str) -> String {
@@ -167,7 +196,7 @@ impl Said {
     }
     /// The explanation, opened by `rule`, without the part that states `gist`.
     pub(crate) fn without(&self, rule: &str, gist: Gist) -> String {
-        self.opened(rule, self.joined(|part| part.gist != gist))
+        self.opened(rule, self.joined(Some(rule), |part| part.gist != gist))
     }
 }
 
@@ -310,6 +339,25 @@ mod tests {
             "R 3.3.1. Needs 1 Resource."
         );
         assert_eq!(Said::stop("").compose("R 3.2.4"), "R 3.2.4.");
+    }
+
+    #[test]
+    fn a_cited_part_gives_its_rule_before_its_stop_and_alone_without_it() {
+        let said = Said::words("Attack targets enemy pieces.")
+            .cites()
+            .then("This build offers inspection only.");
+        assert_eq!(
+            said.compose("R 3.3.3"),
+            "Attack targets enemy pieces (R 3.3.3). This build offers inspection only."
+        );
+        assert_eq!(
+            said.words_alone(),
+            "Attack targets enemy pieces. This build offers inspection only."
+        );
+        assert_eq!(
+            Said::words("No stop").cites().compose("R 1.4.1"),
+            "No stop (R 1.4.1)"
+        );
     }
 
     #[test]

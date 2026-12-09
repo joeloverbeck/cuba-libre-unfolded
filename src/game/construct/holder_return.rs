@@ -222,13 +222,17 @@ impl Game {
         let mut choices = vec![];
         if held.is_empty() {
             let refused = refusal(&plain);
-            choices.push(self.offer(
-                &plain,
-                label,
-                refused.is_none(),
-                rule,
-                refused.unwrap_or_else(|| format!("{} · {label} ({rule}).", space.name).into()),
-            ));
+            choices.push(
+                self.offer(
+                    &plain,
+                    label,
+                    refused.is_none(),
+                    rule,
+                    refused.unwrap_or_else(|| {
+                        Said::words(format!("{} · {label}.", space.name)).cites()
+                    }),
+                ),
+            );
             return choices;
         }
         let plain_label = format!("{label} · holding no Cash");
@@ -247,13 +251,17 @@ impl Game {
         } else {
             refusal(&plain)
         };
-        choices.push(self.offer(
-            &plain,
-            &plain_label,
-            refused.is_none(),
-            rule,
-            refused.unwrap_or_else(|| format!("{} · {plain_label} ({rule}).", space.name).into()),
-        ));
+        choices.push(
+            self.offer(
+                &plain,
+                &plain_label,
+                refused.is_none(),
+                rule,
+                refused.unwrap_or_else(|| {
+                    Said::words(format!("{} · {plain_label}.", space.name)).cites()
+                }),
+            ),
+        );
         if n - 1 > free {
             return choices;
         }

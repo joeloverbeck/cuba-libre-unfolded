@@ -40,7 +40,7 @@ impl Game {
             label,
             true,
             "R 1.8, 2.3.3",
-            "26July gains 1 Resource up to 49 and stays Eligible for the next card. Syndicate becomes 1st Eligible (R 1.8, 2.3.3).",
+            Said::words("26July gains 1 Resource up to 49 and stays Eligible for the next card. Syndicate becomes 1st Eligible.").cites(),
         )];
         choices.extend(self.raul_event_choices());
         choices.extend(self.m26_first_operations_and_activities(|action, label| {
@@ -55,22 +55,20 @@ impl Game {
             }
             let (rule, what) = match action {
                 M26FirstAction::Rally => unreachable!("ordinary Rally has its own row"),
-                M26FirstAction::March => ("R 3.3.2", "March moves Guerrillas (R 3.3.2)."),
-                M26FirstAction::Attack => ("R 3.3.3", "Attack targets enemy pieces (R 3.3.3)."),
-                M26FirstAction::Terror => {
-                    ("R 3.3.4", "Terror places Terror or Sabotage markers (R 3.3.4).")
-                }
+                M26FirstAction::March => ("R 3.3.2", "March moves Guerrillas."),
+                M26FirstAction::Attack => ("R 3.3.3", "Attack targets enemy pieces."),
+                M26FirstAction::Terror => ("R 3.3.4", "Terror places Terror or Sabotage markers."),
                 M26FirstAction::RallyInfiltrate | M26FirstAction::MarchInfiltrate => {
-                    ("R 4.3.1", "Infiltrate accompanies Rally or March (R 4.3.1).")
+                    ("R 4.3.1", "Infiltrate accompanies Rally or March.")
                 }
-                M26FirstAction::AttackAmbush => ("R 4.3.2", "Ambush accompanies Attack (R 4.3.2)."),
-                M26FirstAction::TerrorKidnap => ("R 4.3.3", "Kidnap accompanies Terror (R 4.3.3)."),
+                M26FirstAction::AttackAmbush => ("R 4.3.2", "Ambush accompanies Attack."),
+                M26FirstAction::TerrorKidnap => ("R 4.3.3", "Kidnap accompanies Terror."),
             };
             M26FirstRow {
             label: label.to_owned(),
             supported: false,
             rule,
-            said: Said::words(what).then("This build offers inspection only."),
+            said: Said::words(what).cites().then("This build offers inspection only."),
             remedies: vec![],
             }
         }));

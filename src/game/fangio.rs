@@ -189,9 +189,10 @@ impl Game {
             "Event · unshaded",
             true,
             "R 2.3.4, 5.2",
-            format!(
-                "{FANGIO_UNSHADED} Government chooses a City on the map; choosing this text commits nothing yet (R 2.3.4, 5.2)."
-            ),
+            Said::words(format!(
+                "{FANGIO_UNSHADED} Government chooses a City on the map; choosing this text commits nothing yet."
+            ))
+            .cites(),
         )
     }
 
@@ -405,9 +406,10 @@ impl Game {
             "Pass",
             true,
             "R 1.8, 2.3.3, 2.3.7",
-            format!(
-                "Directorio gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. Finish card 21 and adjust Eligibility for card 22 (R 1.8, 2.3.3, 2.3.7)."
-            ),
+            Said::words(format!(
+                "Directorio gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. Finish card 21 and adjust Eligibility for card 22."
+            ))
+            .cites(),
         )];
         let rally = self.offer(
             paid_rally::START,
