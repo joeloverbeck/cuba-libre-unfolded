@@ -1,4 +1,4 @@
-//! The seat-visible text of every explored state, written as one JSON line per state for
+//! The seat-visible text of every explored state, written as JSON lines for
 //! `cuba-tools surface-diff` (#517). A parity claim, that a change left the text a seat reads
 //! unchanged, compares this dump at the base and at the candidate. When to cite it and how to
 //! produce both dumps: `docs/agents/library-tests.md`, "Seat-text parity".
@@ -10,14 +10,22 @@
 //! revisions while `Game`'s serialized form is unchanged. `label` only names the state for a
 //! reader and is never compared.
 //!
+//! There is one line per distinct (key, record), not one per state. A state reached again
+//! with a record already written under its key writes no line. A state whose key is already
+//! written with a different record is written under `KEY/2`, `KEY/3`…, in the order such
+//! records are first met (`Keys`); a later state with one of those records reuses its key.
+//!
 //! The record carries, by the choice's action (its id without the revision):
-//! - `choices`: label, supported, explanation, rule, rule notes and preview notes;
+//! - `choices`: label, supported, explanation, rule, rule notes and preview notes, each note
+//!   with its kind;
 //! - `briefings`: the decision panel's option briefings;
 //! - `tags`: each choice's execution step tag, and `held`: the tags of held steps that offer
 //!   no choice of their own action;
 //! - `popovers`: each space popover with sited choices, unselected and per choice;
 //!   `pieces`: the piece popovers of removal mode, per quantity and selection;
-//! - `panel`, `subtitle_note` and `column`: the decision panel's and the column's lines.
+//! - `panel`, `subtitle_note` and `column`: the decision panel's and the column's lines. The
+//!   panel keeps each line's name, kind and words and each list's items, without layout
+//!   coordinates.
 //!
 //! The match's revision is removed throughout (`normalize`), since `explore::key` ignores it.
 //!
@@ -42,11 +50,40 @@ use std::{
 /// The environment variable naming the dump's output file.
 const OUTPUT: &str = "CUBA_SURFACE_DUMP";
 
-/// The preview notes' words. Before #508's merge (`1c745ef8`) a note was its words alone;
-/// a dump copied onto such a revision reads `p.notes.clone()` here.
-fn preview_notes(choice: &Choice) -> Option<Vec<String>> {
+/// The preview notes, each its words and kind. Before #508's merge (`1c745ef8`) a note was
+/// its words alone and had no kind; a dump copied onto such a revision maps each note to
+/// `json!({"text": note})` here.
+fn preview_notes(choice: &Choice) -> Option<Vec<Value>> {
     let preview = choice.preview.as_ref()?;
-    Some(preview.notes.iter().map(|note| note.text.clone()).collect())
+    Some(
+        preview
+            .notes
+            .iter()
+            .map(|note| json!({"text": note.text, "kind": note.kind}))
+            .collect(),
+    )
+}
+
+/// A panel line as a seat reads it: its name, kind and words, without its place.
+fn panel_line(line: &choice::PanelLine) -> Value {
+    json!({"name": line.name, "kind": line.kind, "words": line.words})
+}
+
+/// The decision panel's lines and lists as a seat reads them. Layout coordinates (each
+/// line's and list's top, the column's bottom) are left out, so a layout-only change does
+/// not read as a text change.
+fn panel(view: &Observation) -> Value {
+    let text = choice::panel_lines(view);
+    json!({
+        "lines": text.lines.iter().map(panel_line).collect::<Vec<_>>(),
+        "lists": text.lists.iter().map(|list| json!({
+            "kind": list.kind,
+            "items": list.items.iter().map(panel_line).collect::<Vec<_>>(),
+            "said": list.said,
+            "before": list.before,
+            "commit": list.commit,
+        })).collect::<Vec<_>>(),
+    })
 }
 
 /// The choice's rule citation. Revisions before #508's merge have none; a dump copied onto
@@ -168,10 +205,7 @@ fn record(view: &Observation) -> Value {
     record.insert("pieces".into(), pieces.into());
 
     if execution::decision_panel(view) {
-        record.insert(
-            "panel".into(),
-            format!("{:?}", choice::panel_lines(view)).into(),
-        );
+        record.insert("panel".into(), panel(view));
         record.insert(
             "subtitle_note".into(),
             to_value(choice::subtitle_note(view)),
@@ -339,6 +373,39 @@ fn records_lose_the_revision_and_choice_ids_their_revision() {
     );
 }
 
+/// The key each written record has: a state's key for its first record, then `KEY/2`,
+/// `KEY/3`… for each different record met under the same key. A record identical to one
+/// already written under the key reuses that record's key and writes no line.
+#[derive(Default)]
+struct Keys(HashMap<String, Vec<[u8; 32]>>);
+
+impl Keys {
+    /// The key to write `digest` under, or `None` when it is already written under `key`.
+    fn assign(&mut self, key: &str, digest: [u8; 32]) -> Option<String> {
+        let written = self.0.entry(key.to_owned()).or_default();
+        if written.contains(&digest) {
+            return None;
+        }
+        written.push(digest);
+        Some(match written.len() {
+            1 => key.to_owned(),
+            n => format!("{key}/{n}"),
+        })
+    }
+}
+
+#[test]
+fn a_repeated_record_reuses_the_key_it_was_first_written_under() {
+    let mut keys = Keys::default();
+    let (a, b, c) = ([1; 32], [2; 32], [3; 32]);
+    assert_eq!(keys.assign("k", a).as_deref(), Some("k"));
+    assert_eq!(keys.assign("k", b).as_deref(), Some("k/2"));
+    assert_eq!(keys.assign("k", a), None);
+    assert_eq!(keys.assign("k", b), None);
+    assert_eq!(keys.assign("k", c).as_deref(), Some("k/3"));
+    assert_eq!(keys.assign("other", b).as_deref(), Some("other"));
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -372,8 +439,8 @@ fn dump_seat_surface() {
         states.push((format!("card {card} walk #{i}"), game));
     }
 
-    // Keys already written, with their record's digest, and the first key of each record.
-    let mut keys: HashMap<String, [u8; 32]> = HashMap::new();
+    // The records written under each key, and the first key of each record.
+    let mut keys = Keys::default();
     let mut records: HashMap<[u8; 32], String> = HashMap::new();
     let (mut lines, mut repeated, mut renamed) = (0usize, 0usize, 0usize);
     // In chunks, so the records held at once stay bounded.
@@ -388,25 +455,16 @@ fn dump_seat_surface() {
             let record = serde_json::to_string(&record(&view)).unwrap();
             (key, label, record)
         });
-        for (mut key, label, record) in dumped {
+        for (state, label, record) in dumped {
             let digest: [u8; 32] = Sha256::digest(&record).into();
-            match keys.get(&key) {
-                Some(seen) if *seen == digest => {
-                    repeated += 1;
-                    continue;
-                }
-                // The same decision shows different text: keep both, under distinct keys.
-                Some(_) => {
-                    renamed += 1;
-                    let mut nth = 2;
-                    while keys.contains_key(&format!("{key}/{nth}")) {
-                        nth += 1;
-                    }
-                    key = format!("{key}/{nth}");
-                }
-                None => {}
+            // The same decision can show different text: each record keeps a key of its own.
+            let Some(key) = keys.assign(&state, digest) else {
+                repeated += 1;
+                continue;
+            };
+            if key != state {
+                renamed += 1;
             }
-            keys.insert(key.clone(), digest);
             let line = match records.get(&digest) {
                 Some(first) => json!({"key": key, "label": label, "same_as": first}),
                 None => {

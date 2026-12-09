@@ -12,6 +12,7 @@ pub(crate) mod fangio_shaded;
 mod launder;
 pub(crate) mod manifesto;
 pub(crate) mod paid_rally;
+mod pass;
 mod pile_facts;
 mod played;
 mod rally;
@@ -2656,130 +2657,22 @@ impl Game {
                 });
             }
         }
-        if manifesto::is_placement(action) || action == MANIFESTO_DECLINE {
-            if manifesto::is_placement(action) {
-                preview.placement_available_forces = self.manifesto_available_forces_preview(after);
-            }
-            preview.next = after.next();
-            // The placement that completes the Manifesto records 26July's Event and
-            // 26July's Eligibility for the next card (the cleanup's oracle found them
-            // missing from its list).
-            let (was, is) = (self.eligibility(), after.eligibility());
-            if was.m26_box != is.m26_box {
-                preview.records = is.m26_box;
-                preview.m26_next_card = is.m26_next_card;
-            }
-        } else if action == fangio_shaded::COMMIT || fangio::resolves(action) {
-            preview.records = after.eligibility().government_box;
-            preview.next = after.next();
-        } else if the_twelve::resolves(action) {
-            let e = after.eligibility();
-            preview.records = e.m26_box;
-            preview.m26_next_card = e.m26_next_card;
-            preview.next = after.next();
-        } else if action.starts_with("rally:") && self.current_card == 17 {
-            // The free Rally step (or no-Base beneficiary choice) that completes
-            // card 17's unshaded Event records the 1st Eligible Event box and next
-            // decision, or settles card 17 with card 18's Eligibility (R 2.3.4, 2.3.7).
-            let e = after.eligibility();
-            if after
-                .event
-                .as_ref()
-                .and_then(EventProgress::outcome)
-                .is_some()
-                && let Some(executor) = after.event_executor
-            {
-                preview.records = e.recorded_box(executor);
-            }
-            preview.next_card = e.next_card;
-            preview.next = after.next();
+        self.project_sequence(after, &mut preview);
+        if manifesto::is_placement(action) {
+            preview.placement_available_forces = self.manifesto_available_forces_preview(after);
         } else if let Some((_, rally_action)) = paid_rally::payment(action) {
             preview.placement_available_forces = self.paid_rally_placement(after, rally_action);
-        } else if action == paid_rally::EXCHANGE_COMMIT
-            && let Some(pending) = self
+        } else if action == paid_rally::EXCHANGE_COMMIT {
+            if let Some(pending) = self
                 .paid_rally
                 .as_ref()
                 .and_then(|r| r.pending_exchange.as_ref())
-        {
-            preview.placement_available_forces = self.paid_rally_placement(after, pending.action());
-        } else if matches!(action, "government:pass" | "end-assault") {
-            preview.records = after.eligibility().government_box;
-            preview.next = after.next();
-        } else if matches!(
-            action,
-            "syndicate:pass" | construct::FINISH | construct::DECLINE_LAUNDER
-        ) {
-            let eligibility = after.eligibility();
-            preview.records = eligibility.syndicate_box;
-            preview.next_card = eligibility.next_card;
-            // Card 20's Pass hands the 2nd Eligible role to Government (R 2.3.3).
-            preview.next = after.next();
-        } else if action == "directorio:pass" {
-            let eligibility = after.eligibility();
-            preview.records = eligibility.directorio_box;
-            preview.next_card = eligibility.next_card;
-            preview.next = after.next();
-        } else if matches!(action, paid_rally::FINISH | paid_rally::DECLINE_LAUNDER) {
-            let eligibility = after.eligibility();
-            preview.next_card = eligibility.next_card;
-            if after.raul_rally_finished() {
-                preview.records = eligibility.recorded_box(eligibility.first);
-                preview.next = after.next();
-            }
-        } else if self.current_card == 17 && matches!(action, "event:shaded" | "resolve-shaded") {
-            let e = after.eligibility();
-            if action == "resolve-shaded"
-                && let Some(executor) = after.event_executor
             {
-                preview.records = e.recorded_box(executor);
+                preview.placement_available_forces =
+                    self.paid_rally_placement(after, pending.action());
             }
-            preview.next_card = e.next_card;
-            preview.next = after.next();
-        } else if after.m26_action_ended
-            && !action.starts_with("remove:")
-            && !action.starts_with("close-casino:")
-        {
-            if matches!(action, "end-terror" | "pass") {
-                let e = after.eligibility();
-                preview.records = e.m26_box;
-                preview.m26_next_card = e.m26_next_card;
-                preview.next = after.next();
-            }
-        } else if self.current_card == 18 && Self::assault_payment_space(action).is_some() {
-            // Paying for a space takes that space's other plans with it (R 3.1), and a
-            // balance short of the cost closes every other space's. Listing each plan
-            // would bury what the payment does, so the preview's notes state the
-            // shortfall once instead.
-        } else {
-            // Compare the Operation menus, so removal mode's own menu does not count:
-            // a removal leaves the mode open, but what it changes is what the
-            // Operation offers after Done.
-            let mut menu = self.clone();
-            menu.removal = None;
-            let mut later = after.clone();
-            if later.removal.is_some() {
-                later.apply("done-removal").ok();
-            }
-            let later = later.choices();
-            let suffix = |c: &Choice| {
-                c.id.split_once(':')
-                    .map_or(String::new(), |(_, a)| a.to_owned())
-            };
-            for choice in menu.choices().iter().filter(|c| c.supported) {
-                let name = suffix(choice);
-                if name == action {
-                    continue;
-                }
-                let now = later.iter().find(|c| suffix(c) == name);
-                if now.is_none_or(|c| !c.supported) {
-                    preview.unavailable.push(Unavailable {
-                        choice: name,
-                        label: self.unavailable_label(choice),
-                        reason: now
-                            .map_or_else(|| "No longer offered.".into(), |c| c.explanation.clone()),
-                    });
-                }
-            }
+        } else if self.lists_unavailable(after, action) {
+            preview.unavailable = self.unavailable_after(after, action);
         }
         preview.assault = self.assault_preview(after, action);
         if self.construct_is_open() {
@@ -2791,65 +2684,112 @@ impl Game {
         preview.on_commit = self.on_commit(after, &preview, action);
         preview
     }
-    /// The notes of Syndicate's Pass and Construct (cards 18, 20 and 22).
-    fn syndicate_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
-        if !matches!(self.current_card, 18 | 20 | 22) {
+    /// The faction action `after` records that this match has not: the action a step
+    /// completes, on the same card.
+    fn completed_action(&self, after: &Game) -> Option<CardAction> {
+        if after.current_card != self.current_card {
             return None;
         }
-        let card = self.current_card;
-        let ends = if matches!(card, 20 | 22) {
-            format!(
-                "Card {card} ends after Eligibility is adjusted. {} stays in preview (R 2.3.7).",
-                titles::title(self.draw_deck[0])
-            )
-        } else {
-            "Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.7).".into()
+        after
+            .sequence
+            .actions()
+            .get(self.sequence.actions().len())
+            .copied()
+    }
+
+    /// The Sequence of Play a step settles, on any card (R 2.3), read from the action
+    /// record before and after it. When the step completes a faction's action: the box
+    /// that action records, 26July's Eligibility for the next card when it is 26July's,
+    /// the card's adjustment when the action settles the card (R 2.3.7), and the next
+    /// decision's owner, role and options (R 2.3.3–2.3.4).
+    fn project_sequence(&self, after: &Game, preview: &mut Preview) {
+        let Some(done) = self.completed_action(after) else {
+            return;
         };
-        Some(match action {
-            "syndicate:pass" if matches!(card, 20 | 22) => {
-                let mut notes = vec![match self.syndicate_pass_successor() {
-                    Some(faction) => format!(
-                        "Syndicate stays Eligible. {} becomes 2nd Eligible, and this build stops at its decision (R 2.3.3).",
-                        faction.name()
-                    ),
-                    None => format!(
-                        "Syndicate stays Eligible. Card {card} ends after Eligibility is adjusted. {} stays in preview (R 2.3.3, 2.3.7).",
-                        titles::title(self.draw_deck[0])
-                    ),
-                }];
-                if card == 22 {
-                    notes.extend(self.pass_cap_note(Faction::Syndicate));
-                }
-                notes
+        let eligibility = after.eligibility();
+        preview.records = eligibility.recorded_box(done.faction);
+        if done.faction == Faction::M26 {
+            preview.m26_next_card = eligibility.m26_next_card;
+        }
+        preview.next_card = eligibility.next_card;
+        preview.next = after.next();
+    }
+
+    /// Whether `faction` stays Eligible for the next card once its recorded action is
+    /// adjusted (R 2.3.7): after a Pass, or an Event that keeps its executor Eligible,
+    /// unless the card's Event keeps it Ineligible.
+    fn eligible_next_card(&self, faction: Faction) -> bool {
+        let event = self.event_eligibility();
+        event != EventEligibility::MakesIneligible(faction)
+            && self.sequence.action_of(faction).is_some_and(|kind| {
+                kind.is_pass()
+                    || (event == EventEligibility::RetainsExecutor
+                        && kind.sequence_box() == SequenceBox::Event)
+            })
+    }
+
+    /// Whether a step's preview lists the choices it would leave unavailable: the steps
+    /// inside an Operation, a removal or an Event that are not themselves its payment,
+    /// placement or completion. A payment states its shortfall in its notes instead
+    /// (R 3.1), and a completed action's next decision is the projection's.
+    fn lists_unavailable(&self, after: &Game, action: &str) -> bool {
+        let returns = action.starts_with("remove:") || action.starts_with("close-casino:");
+        !(manifesto::is_placement(action)
+            || action == MANIFESTO_DECLINE
+            || action == fangio_shaded::COMMIT
+            || fangio::resolves(action)
+            || the_twelve::resolves(action)
+            || action.starts_with("rally:")
+            || paid_rally::payment(action).is_some()
+            || Faction::from_pass_action(action).is_some()
+            || matches!(
+                action,
+                "end-assault"
+                    | "event:shaded"
+                    | "resolve-shaded"
+                    | construct::FINISH
+                    | construct::DECLINE_LAUNDER
+                    | paid_rally::EXCHANGE_COMMIT
+                    | paid_rally::FINISH
+                    | paid_rally::DECLINE_LAUNDER
+            )
+            || Self::assault_payment_space(action).is_some()
+            || (after.m26_action_ended && !returns))
+    }
+
+    /// The Operation choices offered now that `action` would leave unavailable, with the
+    /// reason each would then give. The Operation menus are compared, so removal mode's
+    /// own menu does not count: a removal leaves the mode open, but what it changes is
+    /// what the Operation offers after Done.
+    fn unavailable_after(&self, after: &Game, action: &str) -> Vec<Unavailable> {
+        let mut menu = self.clone();
+        menu.removal = None;
+        let mut later = after.clone();
+        if later.removal.is_some() {
+            later.apply("done-removal").ok();
+        }
+        let later = later.choices();
+        let suffix = |c: &Choice| {
+            c.id.split_once(':')
+                .map_or(String::new(), |(_, a)| a.to_owned())
+        };
+        let mut unavailable = vec![];
+        for choice in menu.choices().iter().filter(|c| c.supported) {
+            let name = suffix(choice);
+            if name == action {
+                continue;
             }
-            "syndicate:pass" => vec![
-                "Syndicate stays Eligible. Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.3, 2.3.7).".into(),
-            ],
-            construct::FINISH if after.construct_launder_pending() => vec![
-                "Closes Construct's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision before Eligibility adjusts.".into(),
-            ],
-            construct::FINISH => {
-                let mut notes = vec![];
-                if self.construct_paid().is_empty() {
-                    notes.push(construct::EMPTY_FINISH_POLICY.into());
-                }
-                notes.push(ends);
-                notes
+            let now = later.iter().find(|c| suffix(c) == name);
+            if now.is_none_or(|c| !c.supported) {
+                unavailable.push(Unavailable {
+                    choice: name,
+                    label: self.unavailable_label(choice),
+                    reason: now
+                        .map_or_else(|| "No longer offered.".into(), |c| c.explanation.clone()),
+                });
             }
-            construct::DECLINE_LAUNDER => vec![self.construct_decline_note()],
-            _ if action == construct::PROFIT_COMMIT => self.profit_notes(after),
-            _ if Self::is_construct_action(action) => {
-                self.construct_payment_notes(action).unwrap_or_default()
-            }
-            _ if self.construct_is_open()
-                && (action.starts_with("remove:") || action.starts_with("close-casino:")) =>
-            {
-                let mut notes = vec!["0 Resources · no Profit.".to_owned()];
-                notes.extend(self.holder_return_notes(action));
-                notes
-            }
-            _ => return None,
-        })
+        }
+        unavailable
     }
 
     /// How a preview names a choice it would leave unavailable. Assault and
@@ -2871,6 +2811,7 @@ impl Game {
         }
     }
     /// The facts a preview states besides its computed changes, with rule references.
+    /// Each decision family states its own; a step no family claims states none.
     fn notes(&self, after: &Game, action: &str) -> Vec<Note> {
         if action == fangio_shaded::COMMIT {
             return self
@@ -2881,80 +2822,13 @@ impl Game {
         }
         let mut notes = said::Notes::default();
         if manifesto::is_placement(action) {
-            let placement = after
-                .manifesto
-                .as_ref()
-                .and_then(Manifesto::placement_in_last_outcome)
-                .expect("A previewed placement has a record");
-            let space = self
-                .spaces
-                .iter()
-                .find(|s| s.id == placement.space)
-                .expect("A previewed placement has a space");
-            if let Some(stacking) = self.manifesto_base_limit(space, placement.faction) {
-                notes.push(stacking);
-            }
-            if placement.pieces.iter().map(|p| p.count).sum::<u8>() == 1 {
-                notes.push("Only one piece can be placed (R 5.1.3).");
-            }
-            notes.push("0 Resources · Card 19, R 1.4, 5.1");
-        } else if action == "pass" && self.current_card == 22 {
-            notes.push("26July stays Eligible for the next card. Syndicate becomes 1st Eligible on Raúl (R 2.3.3).");
-            if self.resources[Faction::M26.index()] == RESOURCE_CAP {
-                notes.push("26July is at the 49-Resource cap (R 1.8).");
-            }
-        } else if self.current_card == 17
-            && let Some(faction) = Faction::from_pass_action(action)
-        {
-            if let Some(successor) = after.next() {
-                notes.push(format!(
-                    "{} stays Eligible for the next card. {} becomes {} (R 2.3.3).",
-                    faction.name(),
-                    successor.faction.name(),
-                    successor.role,
-                ));
-            } else {
-                notes.push(format!(
-                    "{} stays Eligible. Card 17 ends after Eligibility is adjusted. Pact of Caracas stays in preview (R 1.8, 2.3.3, 2.3.7).",
-                    faction.name(),
-                ));
-            }
-            notes.extend(self.pass_cap_note(faction));
+            notes.extend(self.manifesto_placement_notes(after));
+        } else if let Some(faction) = Faction::from_pass_action(action) {
+            notes.extend(self.pass_notes(faction, after));
         } else if action == "end-terror" {
-            let resolved = self.spaces.iter().any(|s| s.terror > 0);
-            if self.kidnap.is_some() {
-                notes.push(Note::of(NoteKind::Event, format!("After a Special Activity, Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\"")));
-            } else {
-                notes.push(Note::of(NoteKind::NoEvent, "No Event for Directorio: it follows only an Operation with Special Activity (R 2.3.4)."));
-            }
-            // 26July's Ineligibility and the withdrawn request are items (`on_commit`).
-            if !resolved {
-                notes.push(Note::of(NoteKind::ZeroSpaces, "No Terror resolved: the Operation has no effect and gives no Pass income. Zero-space Operation Only is the accepted local reading of R 3.1, 3.3.4 and 4.1, not a publisher ruling."));
-            }
-            if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
-                notes.push(Note::of(
-                    NoteKind::PendingRequest,
-                    "Nothing moves: the withdrawn request transfers no Resources.",
-                ));
-            }
-            if self.may_go_back() {
-                notes.push("Nothing has happened yet: Back to the action choice is still offered instead (local policy, #58).");
-            }
+            notes.extend(self.end_terror_notes());
         } else if matches!(action, "event:shaded" | "resolve-shaded") {
-            notes.push(CARD_17_SHADED);
-            if action == "event:shaded" {
-                notes.push("The Event costs 0 Resources.");
-            } else if let Some(next) = after.next() {
-                notes.push(format!(
-                    "The Event costs 0 Resources. {} becomes {} (Pass or Operation with or without a Special Activity; R 2.3.4).",
-                    next.faction.name(),
-                    next.role
-                ));
-            } else {
-                notes.push(
-                    "The Event costs 0 Resources. After eligibility is adjusted (R 2.3.7), card 18 stays in preview.",
-                );
-            }
+            notes.extend(self.shaded_event_notes(after, action));
         } else if action.starts_with("rally:") {
             notes.push("The free Rally adds no eligibility penalty (R 5.5).");
             if let Some(next) = after.next() {
@@ -2964,99 +2838,32 @@ impl Game {
                     next.role
                 ));
             }
-        } else if let Some((space_id, rally_action)) = paid_rally::payment(action) {
-            notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).");
-            if let Some(rally) = &self.paid_rally
-                && let RallyAction::FlipUnderground(n) = rally_action
-                && n > 0
-            {
-                let faction = rally.faction;
-                let faction_name = faction.name();
-                let carried = paid_rally::active_carried_cash(self.space_named(space_id), faction);
-                if carried > 0 {
-                    notes.push(Note::of(
-                        NoteKind::CarriedCash,
-                        format!(
-                            "{carried} Cash moves Underground with {faction_name}'s {} and stays {faction_name}'s (R 4.5.2).",
-                            if n == 1 { "Guerrilla" } else { "Guerrillas" }
-                        ),
-                    ));
-                }
-            }
-        } else if action == paid_rally::EXCHANGE_COMMIT {
-            notes.extend(self.paid_rally_exchange_notes());
-        } else if action == paid_rally::FINISH
-            && after
-                .paid_rally
-                .as_ref()
-                .is_some_and(|rally| rally.launder_pending)
-        {
-            notes.push(
-                "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision.",
-            );
-        } else if action == paid_rally::DECLINE_LAUNDER {
-            notes.push(self.paid_rally_decline_note());
         } else if action.starts_with("terror:") {
             notes.push(Note::of(
                 NoteKind::Procedure,
                 format!("R 3.3.4: pay 1 Resource, {TERROR_EFFECTS}."),
             ));
-        } else if let Some(syndicate) = self.syndicate_notes(after, action) {
-            notes.extend(syndicate);
-        } else if self.paid_rally.as_ref().is_some_and(|r| !r.finished)
-            && action.starts_with("remove:")
-        {
-            notes.push("R 1.4.1: after Done, Rally uses the remaining pieces.");
-            notes.extend(self.holder_return_notes(action));
-            notes.extend(self.paid_rally_removal_notes(after));
-        } else if self.current_card == 21 && action.starts_with("remove:") {
-            notes.push("R 1.4.1: after Done, Fangio uses the remaining pieces.");
-            notes.extend(self.holder_return_notes(action));
-            notes.extend(self.fangio_removal_notes(after));
-        } else if self.current_card == 21 && action == "directorio:pass" {
-            notes.push(
-                "Directorio stays Eligible. Card 21 ends after Eligibility is adjusted. Raúl stays in preview (R 1.8, 2.3.3, 2.3.7).",
-            );
-            notes.extend(self.pass_cap_note(Faction::Directorio));
+        } else if let Some(rally) = self.paid_rally_notes(after, action) {
+            notes.extend(rally);
+        } else if let Some(construct) = self.construct_notes(after, action) {
+            notes.extend(construct);
+        } else if let Some(assault) = self.assault_notes(after, action) {
+            notes.extend(assault);
         } else if self.current_card == 21 {
-            notes.extend(self.fangio_notes(after, action));
+            // Fangio's Event: its shifts, and Government's removals before them.
+            if action.starts_with("remove:") {
+                notes.push("R 1.4.1: after Done, Fangio uses the remaining pieces.");
+                notes.extend(self.holder_return_notes(action));
+                notes.extend(self.fangio_removal_notes(after));
+            } else {
+                notes.extend(self.fangio_notes(after, action));
+            }
         } else if self.current_card == 20 {
             notes.extend(self.twelve_notes(after, action));
-        } else if self.current_card == 18 {
-            match action {
-                "government:pass" => notes.push("Government stays Eligible for the next card. Syndicate now decides as 1st Eligible (R 2.3.3)."),
-                "end-assault" => notes.push("Records Operation Only. Syndicate may Pass or choose a Limited Operation as 2nd Eligible (R 2.3.4–5)."),
-                _ if action.starts_with("remove:") => notes.push("R 1.4.1: after Done, Assault uses the remaining cubes."),
-                _ if Self::assault_payment_space(action).is_some() => {
-                    notes.extend(Self::assault_preview_notes(after));
-                }
-                _ => {}
-            }
-        } else if self.current_card == 19 {
-            if let Some(faction) = self.manifesto.as_ref().and_then(Manifesto::pending)
-                && self.executing() == Some(faction)
-                && let Some((id, ..)) = action.strip_prefix("remove:").and_then(piece_selection)
-                && let Some(space) = after.spaces.iter().find(|s| s.id == id)
-                && manifesto::qualifying_pieces(space, faction)
-                    .next()
-                    .is_none()
-            {
-                notes.push(format!(
-                    "{} no longer qualifies for {}'s placement.",
-                    space.name,
-                    faction.name()
-                ));
-            }
-        } else if self.current_card == 17 && action.starts_with("close-casino:") {
-            notes.push(
-                "R 1.4.1, 1.4.5: the open Casino closes in place and no longer counts for Control or Syndicate's open Casinos.",
-            );
-        } else if self.current_card == 17 && self.event.is_some() && action.starts_with("remove:") {
-            notes.push("R 1.4.1: the returned pieces go to Available Forces.");
-        } else if action.ends_with(":1") {
-            notes.push("R 1.4.1: the piece returns to Available. Earlier Terror markers, support shifts and Kidnap results stay.");
-        } else {
-            notes.push("R 1.4.1: the pieces return to Available. Earlier Terror markers, support shifts and Kidnap results stay.");
+        } else if let Some(note) = self.manifesto_removal_note(after, action) {
+            notes.push(note);
+        } else if let Some(note) = self.card_17_return_note(action) {
+            notes.push(note);
         }
         if !self.effect
             && after.effect
@@ -3066,6 +2873,122 @@ impl Game {
             notes.push("This is the first effect: going back to the action choice ends (local policy, #58).");
         }
         notes.into_vec()
+    }
+
+    /// The notes of a Manifesto placement (card 19): the stacking limit, a single piece
+    /// and its cost (R 1.4, 5.1, 5.1.3).
+    fn manifesto_placement_notes(&self, after: &Game) -> Vec<String> {
+        let placement = after
+            .manifesto
+            .as_ref()
+            .and_then(Manifesto::placement_in_last_outcome)
+            .expect("A previewed placement has a record");
+        let space = self
+            .spaces
+            .iter()
+            .find(|s| s.id == placement.space)
+            .expect("A previewed placement has a space");
+        let mut notes = vec![];
+        if let Some(stacking) = self.manifesto_base_limit(space, placement.faction) {
+            notes.push(stacking.to_owned());
+        }
+        if placement.pieces.iter().map(|p| p.count).sum::<u8>() == 1 {
+            notes.push("Only one piece can be placed (R 5.1.3).".to_owned());
+        }
+        notes.push("0 Resources · Card 19, R 1.4, 5.1".to_owned());
+        notes
+    }
+
+    /// That a removal during the Manifesto leaves a space unqualified for the pending
+    /// faction's placement.
+    fn manifesto_removal_note(&self, after: &Game, action: &str) -> Option<String> {
+        let faction = self.manifesto.as_ref().and_then(Manifesto::pending)?;
+        let (id, ..) = action.strip_prefix("remove:").and_then(piece_selection)?;
+        let space = after.spaces.iter().find(|s| s.id == id)?;
+        (self.executing() == Some(faction)
+            && manifesto::qualifying_pieces(space, faction)
+                .next()
+                .is_none())
+        .then(|| {
+            format!(
+                "{} no longer qualifies for {}'s placement.",
+                space.name,
+                faction.name()
+            )
+        })
+    }
+
+    /// End Terror's notes: whether Directorio may then execute card 17's Event, a Terror
+    /// that resolved no space, the withdrawn request and the Back still offered.
+    fn end_terror_notes(&self) -> Vec<Note> {
+        let mut notes = said::Notes::default();
+        let resolved = self.spaces.iter().any(|s| s.terror > 0);
+        if self.kidnap.is_some() {
+            notes.push(Note::of(NoteKind::Event, format!("After a Special Activity, Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\"")));
+        } else {
+            notes.push(Note::of(NoteKind::NoEvent, "No Event for Directorio: it follows only an Operation with Special Activity (R 2.3.4)."));
+        }
+        // 26July's Ineligibility and the withdrawn request are items (`on_commit`).
+        if !resolved {
+            notes.push(Note::of(NoteKind::ZeroSpaces, "No Terror resolved: the Operation has no effect and gives no Pass income. Zero-space Operation Only is the accepted local reading of R 3.1, 3.3.4 and 4.1, not a publisher ruling."));
+        }
+        if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
+            notes.push(Note::of(
+                NoteKind::PendingRequest,
+                "Nothing moves: the withdrawn request transfers no Resources.",
+            ));
+        }
+        if self.may_go_back() {
+            notes.push("Nothing has happened yet: Back to the action choice is still offered instead (local policy, #58).");
+        }
+        notes.into_vec()
+    }
+
+    /// Card 17's shaded Event: its text, its cost and the next decision once resolved.
+    fn shaded_event_notes(&self, after: &Game, action: &str) -> Vec<String> {
+        let mut notes = vec![CARD_17_SHADED.to_owned()];
+        if action == "event:shaded" {
+            notes.push("The Event costs 0 Resources.".into());
+        } else if let Some(next) = after.next() {
+            notes.push(format!(
+                "The Event costs 0 Resources. {} becomes {} (Pass or Operation with or without a Special Activity; R 2.3.4).",
+                next.faction.name(),
+                next.role
+            ));
+        } else {
+            notes.push(
+                "The Event costs 0 Resources. After eligibility is adjusted (R 2.3.7), card 18 stays in preview.".into(),
+            );
+        }
+        notes
+    }
+
+    /// A return of own pieces on card 17 outside every Operation above: an open Casino
+    /// closing in place, a removal during card 17's Event, or 26July's removal during its
+    /// Terror (R 1.4.1, 1.4.5).
+    fn card_17_return_note(&self, action: &str) -> Option<&'static str> {
+        if self.current_card != 17 {
+            return None;
+        }
+        if action.starts_with("close-casino:") {
+            return Some(
+                "R 1.4.1, 1.4.5: the open Casino closes in place and no longer counts for Control or Syndicate's open Casinos.",
+            );
+        }
+        if !action.starts_with("remove:") {
+            return None;
+        }
+        if self.event.is_some() {
+            Some("R 1.4.1: the returned pieces go to Available Forces.")
+        } else if self.action == ActionChoice::Terror && !self.m26_action_ended {
+            Some(if action.ends_with(":1") {
+                "R 1.4.1: the piece returns to Available. Earlier Terror markers, support shifts and Kidnap results stay."
+            } else {
+                "R 1.4.1: the pieces return to Available. Earlier Terror markers, support shifts and Kidnap results stay."
+            })
+        } else {
+            None
+        }
     }
     /// What a Kidnap roll in Santiago could take from current Resources (R 4.3.3).
     fn stakes(&self) -> KidnapStakes {
@@ -3267,15 +3190,6 @@ impl Game {
         let to = self.resources[faction.index()];
         self.sequence
             .record(faction, CardActionKind::Pass { from, to });
-    }
-
-    pub(super) fn pass_cap_note(&self, faction: Faction) -> Option<String> {
-        (self.resources[faction.index()] == RESOURCE_CAP).then(|| {
-            format!(
-                "{} is already at the {RESOURCE_CAP}-Resource cap, so its balance stays at {RESOURCE_CAP} (R 1.8).",
-                faction.name()
-            )
-        })
     }
 
     /// A Pass's rule: its income up to the Resource cap (R 1.8, 2.3.3), and the card's
@@ -5951,8 +5865,49 @@ impl Game {
 
 #[cfg(test)]
 mod pass_tests {
-    use super::{Faction, Game, SequenceBox};
+    use super::{Faction, Game, RESOURCE_CAP, SequenceBox};
     use crate::reports::Reports;
+
+    /// #510, defect 2: Government's and Syndicate's Passes on card 18 state the cap
+    /// first in their rule notes and in their preview notes, as every Pass does, then
+    /// their income (R 1.8, 2.3.3).
+    #[test]
+    fn card_18_passes_state_the_resource_cap() {
+        let mut game = crate::terror_chosen(Game::opening_with_seed(2));
+        for action in [
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+        ] {
+            game.apply(action).unwrap();
+        }
+        for (faction, action, income) in [
+            (Faction::Government, "government:pass", "3 Resources"),
+            (Faction::Syndicate, "syndicate:pass", "1 Resource"),
+        ] {
+            game.resources[faction.index()] = RESOURCE_CAP;
+            let view = game.observe();
+            let pass = view.choices.iter().find(|c| c.action() == action).unwrap();
+            let cap = format!(
+                "{} is already at the 49-Resource cap, so its balance stays at 49 (R 1.8).",
+                faction.name()
+            );
+            assert_eq!(pass.rule_notes.len(), 2, "{action}: {:?}", pass.rule_notes);
+            assert_eq!(pass.rule_notes[0], cap);
+            assert!(
+                pass.rule_notes[1].starts_with(&format!("Pass gains {income}, up to 49")),
+                "{action}: {:?}",
+                pass.rule_notes
+            );
+            let notes = &pass.preview.as_ref().unwrap().notes;
+            assert!(notes.iter().any(|n| n.text == cap), "{action}: {notes:?}");
+            game.apply(action).unwrap();
+        }
+    }
 
     #[test]
     fn opening_and_manifesto_pass_offers_show_zero_gain_at_the_resource_cap() {

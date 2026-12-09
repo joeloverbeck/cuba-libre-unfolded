@@ -1665,6 +1665,82 @@ impl Game {
     }
 }
 
+/// Finishing paid Rally with no paid space (local policy, #285).
+pub(super) const EMPTY_FINISH_POLICY: &str = "Finish without paying for a space. Earns no Pass income; committed side effects stand (local policy, #285).";
+
+impl Game {
+    /// What a paid Rally step's preview states besides its computed changes, on any
+    /// card: a payment's cost and the Cash its flipped Guerrillas carry (R 3.3.1, 4.5.2),
+    /// an exchange, the Finish that opens Launder or pays for no space, the declined
+    /// Launder, and a removal before Rally (R 1.4.1). `None` for another step.
+    pub(super) fn paid_rally_notes(&self, after: &Game, action: &str) -> Option<Vec<Note>> {
+        let mut notes = said::Notes::default();
+        if let Some((space_id, rally_action)) = payment(action) {
+            notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).");
+            if let Some(rally) = &self.paid_rally
+                && let RallyAction::FlipUnderground(n) = rally_action
+                && n > 0
+            {
+                let faction = rally.faction;
+                let faction_name = faction.name();
+                let carried = active_carried_cash(self.space_named(space_id), faction);
+                if carried > 0 {
+                    notes.push(Note::of(
+                        NoteKind::CarriedCash,
+                        format!(
+                            "{carried} Cash moves Underground with {faction_name}'s {} and stays {faction_name}'s (R 4.5.2).",
+                            if n == 1 { "Guerrilla" } else { "Guerrillas" }
+                        ),
+                    ));
+                }
+            }
+        } else if action == EXCHANGE_COMMIT {
+            notes.extend(self.paid_rally_exchange_notes());
+        } else if action == FINISH {
+            if after
+                .paid_rally
+                .as_ref()
+                .is_some_and(|rally| rally.launder_pending)
+            {
+                notes.push(
+                    "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision.",
+                );
+            } else if self.paid_rally_unpaid() {
+                notes.push(EMPTY_FINISH_POLICY);
+            }
+        } else if action == DECLINE_LAUNDER {
+            notes.push(self.paid_rally_decline_note());
+        } else if self.paid_rally.as_ref().is_some_and(|r| !r.finished)
+            && action.starts_with("remove:")
+        {
+            notes.push("R 1.4.1: after Done, Rally uses the remaining pieces.");
+            notes.extend(self.holder_return_notes(action));
+            notes.extend(self.paid_rally_removal_notes(after));
+        } else {
+            return None;
+        }
+        Some(notes.into_vec())
+    }
+
+    /// The rule notes under a paid Rally commit's ON COMMIT list: a Finish with no paid
+    /// space, an exchange and a declined Launder. `None` for another step.
+    pub(super) fn paid_rally_rule_notes(&self, action: &str) -> Option<Vec<String>> {
+        Some(match action {
+            FINISH if self.paid_rally_unpaid() => vec![EMPTY_FINISH_POLICY.into()],
+            EXCHANGE_COMMIT => self.paid_rally_exchange_notes(),
+            DECLINE_LAUNDER => vec![self.paid_rally_decline_note()],
+            _ => return None,
+        })
+    }
+
+    /// Whether the open paid Rally has paid for no space.
+    fn paid_rally_unpaid(&self) -> bool {
+        self.paid_rally
+            .as_ref()
+            .is_some_and(|r| r.resolutions.is_empty())
+    }
+}
+
 #[cfg(test)]
 pub(crate) const CAMAGUEY_RALLY_ACTIONS: &[&str] = &[
     "terror",
