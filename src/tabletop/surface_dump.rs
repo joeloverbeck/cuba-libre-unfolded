@@ -23,6 +23,9 @@
 //!
 //! The test is ignored, so `scripts/check` skips it. It writes only to the new file that
 //! `CUBA_SURFACE_DUMP` names, and refuses to run without it or over an existing file.
+// The discovery test loads the same file. A copy of its own keeps this file self-contained,
+// so it can be copied onto a revision from before it existed.
+#[allow(clippy::duplicate_mod)]
 #[path = "../../tests/support/explore.rs"]
 mod explore;
 use super::{Interface, briefing, choice, execution, popover};

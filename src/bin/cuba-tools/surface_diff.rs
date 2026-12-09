@@ -332,10 +332,7 @@ impl Comparison {
         )
     }
 
-    fn by_count<'a, T>(
-        map: &'a BTreeMap<String, T>,
-        count: impl Fn(&T) -> usize,
-    ) -> Vec<(&'a String, &'a T)> {
+    fn by_count<T>(map: &BTreeMap<String, T>, count: impl Fn(&T) -> usize) -> Vec<(&String, &T)> {
         let mut sorted: Vec<_> = map.iter().collect();
         sorted.sort_by(|a, b| count(b.1).cmp(&count(a.1)).then(a.0.cmp(b.0)));
         sorted
