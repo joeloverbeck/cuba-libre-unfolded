@@ -1102,7 +1102,11 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
             ("7:syndicate:pass", true),
             ("7:event:unshaded", true),
             ("7:event:shaded", true),
-            ("7:syndicate:limited-operation", false),
+            ("7:syndicate:rally", false),
+            ("7:syndicate:march", false),
+            ("7:syndicate:terror", false),
+            // Limited Construct, playable on card 17 since #525.
+            ("7:syndicate:limited-operation", true),
         ]
     );
     app.capture("second-eligible-syndicate-handoff");
