@@ -775,7 +775,19 @@ fn card_17_compact_rows(view: &Observation) -> bool {
         && (view.owner != Faction::M26 || view.event.as_ref().is_some_and(EventProgress::pending))
 }
 
-fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
+/// Whether hovering or focusing a panel option reads [`briefing::content`]
+/// rather than the Terror execution panel's step tag.
+pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
+    matches!(view.current_card, 18 | 22)
+        || (view.current_card == 17
+            && !view.card_complete()
+            && !(view.action == ActionChoice::Terror && !view.finished))
+        || view.action == ActionChoice::Open
+        || view.eligibility.directorio_handoff()
+        || view.event.as_ref().is_some_and(EventProgress::pending)
+}
+
+pub(super) fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
     let tops = if view.current_card == 18
         || view.manifesto.is_some()
         || view.the_twelve.is_some()
@@ -1785,7 +1797,7 @@ fn syndicate_passed(view: &Observation) -> Option<&crate::ResourceChange> {
 /// The subtitle's rule note: a previous faction's recorded action, shown while the
 /// next faction decides. It is not a result of this decision's action (#359's
 /// Exception 1), so it is drawn as a rule note in grey italic, its words kept.
-fn subtitle_note(view: &Observation) -> Option<String> {
+pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
     if let Some(change) = syndicate_passed(view) {
         return Some(format!(
             "Syndicate Passed · +{} ({} → {}) (R 2.3.3)",
@@ -1872,7 +1884,12 @@ fn syndicate_construct_subtitle(view: &Observation) -> String {
 
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
-fn panel_subtitle(view: &Observation, executor: Faction, directorio: bool, agent: bool) -> String {
+pub(super) fn panel_subtitle(
+    view: &Observation,
+    executor: Faction,
+    directorio: bool,
+    agent: bool,
+) -> String {
     if view.current_card == 22 && view.construct_launder_pending {
         return format!(
             "After paid Construct · R 2.3.6 Launder\nSyndicate has {} left",
@@ -3400,14 +3417,7 @@ pub(super) fn draw(
         return;
     };
     let view = game.observe();
-    let directorio = view.eligibility.directorio_handoff();
-    let choosing = matches!(view.current_card, 18 | 22)
-        || (view.current_card == 17
-            && !view.card_complete()
-            && !(view.action == ActionChoice::Terror && !view.finished))
-        || view.action == ActionChoice::Open
-        || directorio
-        || view.event.as_ref().is_some_and(EventProgress::pending);
+    let choosing = uses_briefing_tag(&view);
     let content = if tabs || choosing {
         briefing::content(&view, &option)
     } else {

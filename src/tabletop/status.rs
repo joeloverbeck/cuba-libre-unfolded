@@ -642,6 +642,35 @@ fn tag_height(terrain: Terrain, reason: bool) -> f32 {
     }
 }
 
+/// Verifies that a space-tag reason fits strictly on one line within `TEXT_WIDTH`
+/// at `TEXT_SIZE` Lato (STATUS.md), using the tabletop's own lettering column.
+#[cfg(test)]
+pub(super) fn check_reason_fits_single_row(reason: &str) -> Result<(), String> {
+    use super::{
+        emblems::Naming,
+        lettering::{self, Column},
+    };
+
+    let row = Column {
+        size: TEXT_SIZE,
+        width: TEXT_WIDTH,
+        naming: Naming::Names,
+    };
+    let width = lettering::width(reason, TEXT_SIZE, Naming::Names, &[false; 4]);
+    let lines = row.lines(reason, &[false; 4]);
+    if lines.len() != 1 {
+        return Err(format!(
+            "reason `{reason}` wrapped into {lines:?} (width {width:.1} vs {TEXT_WIDTH})"
+        ));
+    }
+    if width > TEXT_WIDTH {
+        return Err(format!(
+            "reason `{reason}` width {width:.1} exceeds {TEXT_WIDTH}"
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::highlights::Targeting;
@@ -888,16 +917,6 @@ mod tests {
     /// and both beneficiaries.
     #[test]
     fn free_rally_space_reasons_fit_single_reason_row() {
-        use super::super::{
-            emblems::Naming,
-            lettering::{self, Column},
-        };
-
-        let row = Column {
-            size: TEXT_SIZE,
-            width: TEXT_WIDTH,
-            naming: Naming::Names,
-        };
         for reason in [
             "Free Rally · 0 Resources",
             "Free Rally resolved (R 3.1)",
@@ -906,17 +925,8 @@ mod tests {
             "No 26July Base here",
             "No Directorio Base here",
         ] {
-            let width = lettering::width(reason, TEXT_SIZE, Naming::Names, &[false; 4]);
-            let lines = row.lines(reason, &[false; 4]);
-            assert_eq!(
-                lines.len(),
-                1,
-                "free Rally reason `{reason}` wrapped into {lines:?} (width {width:.1} vs {TEXT_WIDTH})"
-            );
-            assert!(
-                width <= TEXT_WIDTH,
-                "free Rally reason `{reason}` width {width:.1} exceeds {TEXT_WIDTH}"
-            );
+            check_reason_fits_single_row(reason)
+                .unwrap_or_else(|error| panic!("free Rally {error}"));
         }
     }
 }
