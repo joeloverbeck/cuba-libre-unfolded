@@ -1984,7 +1984,7 @@ mod reader {
                     }
                     ("paid-rally", _) if parts[1] == "finish" => {}
                     ("paid-rally", _) => {
-                        let faction = if seen.current_card == 22 {
+                        let faction = if matches!(seen.current_card, 17 | 22) {
                             Faction::M26
                         } else {
                             Faction::Directorio
@@ -2122,10 +2122,11 @@ mod reader {
             .flatten();
         let fangio = card == 21 && fangio_resolved.is_none();
         let fangio_directorio = fangio_resolved.is_some();
+        // After 26July's Operation on card 17: its ended Terror or finished Rally.
         let card_17_after_terror = card == 17
             && played.decisions[..from]
                 .iter()
-                .any(|(_, a)| a == "end-terror");
+                .any(|(_, a)| a == "end-terror" || a == "paid-rally:finish");
         let card_17_gov_passed = card == 17
             && played.decisions[..from]
                 .iter()
@@ -2205,11 +2206,20 @@ mod reader {
                     made("m26:event").then_some("Sierra Maestra Manifesto")
                 }
                 Faction::M26 if made("pass") => Some("Pass"),
-                Faction::M26 if card == 22 => played.decisions[since..upto]
-                    .iter()
-                    .rev()
-                    .find(|(_, a)| matches!(a.as_str(), "rally" | "back-to-choice"))
-                    .and_then(|(_, a)| (a == "rally").then_some("Rally")),
+                // 26July's paid Rally on card 17 or 22: its latest action choice,
+                // unless it went back from it.
+                Faction::M26
+                    if matches!(card, 17 | 22)
+                        && played.decisions[since..upto]
+                            .iter()
+                            .rev()
+                            .find(|(_, a)| {
+                                matches!(a.as_str(), "rally" | "terror" | "back-to-choice")
+                            })
+                            .is_some_and(|(_, a)| a == "rally") =>
+                {
+                    Some("Rally")
+                }
                 Faction::M26 => (seen.action == ActionChoice::Terror).then_some("Terror"),
                 Faction::Directorio
                     if (card == 17 || fangio_directorio) && made("directorio:pass") =>
@@ -2270,9 +2280,10 @@ mod reader {
             Faction::M26 => 0,
             Faction::Directorio if fangio_directorio => 1 + fangio_resolved.unwrap(),
             Faction::Directorio if paid_rally => manifesto_end.unwrap(),
-            Faction::Directorio => {
-                ended_by(Faction::M26, &["pass", "end-terror", "resolve-shaded"])
-            }
+            Faction::Directorio => ended_by(
+                Faction::M26,
+                &["pass", "end-terror", "paid-rally:finish", "resolve-shaded"],
+            ),
             Faction::Government if card == 17 => {
                 ended_by(Faction::Directorio, &["directorio:pass", "resolve-shaded"])
             }
@@ -2328,7 +2339,7 @@ mod reader {
             "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
             "end-terror" if kidnapped => Some("Operation with Special Activity"),
             "end-terror" | "end-assault" => Some("Operation Only"),
-            "paid-rally:finish" if card == 22 && complete => Some("Operation Only"),
+            "paid-rally:finish" if matches!(card, 17 | 22) && complete => Some("Operation Only"),
             "paid-rally:decline-launder" if card == 22 => Some("Operation Only"),
             // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
             // with a Special Activity if desired.

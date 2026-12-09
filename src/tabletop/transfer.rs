@@ -1103,6 +1103,7 @@ fn activity(view: &Observation) -> &'static str {
     match (view.current_card, &view.event) {
         (18 | 20 | 22, _) if executor(view) == Faction::Syndicate => "Construct",
         (21 | 22, _) if view.paid_rally.is_some() => "Rally",
+        (17, None) if view.paid_rally.is_some() => "Rally",
         (21, _) => "Fangio",
         (20, _) => "The Twelve",
         (19, _) if view.paid_rally.is_some() => "Rally",

@@ -1046,6 +1046,15 @@ impl Game {
                 );
             }
         }
+        // On card 17 an unaffordable space opens once another faction authorizes a
+        // transfer, while any of them has a Resource to give (R 1.5.1), so the map marks
+        // it blocked with that remedy, as Terror's spaces (#522). Cards 19, 21 and 22
+        // keep their accepted unpayable state.
+        if self.current_card == 17 && !can_pay && self.balance_after_transfers(faction) >= COST {
+            for payment in &mut choices {
+                payment.remedies.push(TRANSFER_REMEDY.to_owned());
+            }
+        }
         choices.push(self.offer(
             "transfer",
             "Resource transfer",
@@ -1075,25 +1084,35 @@ impl Game {
             ));
         }
         let launder_opportunity = self.paid_rally_launder_opportunity(rally);
-        let raul_handoff = self.ends_in_raul_handoff();
-        // Finish opens Launder's decision (2.3.6), hands Raúl to Syndicate (2.3.4–5) or
-        // ends the card (2.3.7), after the Rally's payments (3.1, 3.3.1).
+        let handoff = self.paid_rally_handoff();
+        // Finish opens Launder's decision (2.3.6), hands the card to the 2nd Eligible
+        // faction (2.3.4–5) or ends the card (2.3.7), after the Rally's payments (3.1, 3.3.1).
         let finish_rule = if launder_opportunity {
             "R 2.3.6, 3.1, 3.3.1"
-        } else if raul_handoff {
+        } else if handoff.is_some() {
             "R 2.3.4–5, 3.1, 3.3.1"
         } else {
             "R 2.3.7, 3.1, 3.3.1"
         };
-        let explanation = if launder_opportunity && raul_handoff {
-            "Close Rally's payment step and inspect R 2.3.6 Launder options before handing play to Syndicate. Cash is held on the map after a paid Rally space.".into()
+        let explanation = if launder_opportunity && let Some(next) = handoff {
+            format!(
+                "Close Rally's payment step and inspect R 2.3.6 Launder options before handing play to {}. Cash is held on the map after a paid Rally space.",
+                next.name()
+            )
         } else if launder_opportunity {
             "Close Rally's payment step and inspect R 2.3.6 Launder options before Eligibility adjusts (Cash is held on the map after a paid Rally space).".into()
-        } else if raul_handoff {
+        } else if let Some(next) = handoff {
+            let next = next.name();
             if rally.resolutions.is_empty() {
-                "Finish without paying for a space. Earns no Pass income. Earlier side effects stand. Records Operation Only and gives Syndicate the 2nd Eligible decision (local policy, #451; R 2.3.4).".into()
+                format!(
+                    "Finish without paying for a space. Earns no Pass income. Earlier side effects stand. Records Operation Only and gives {next} the 2nd Eligible decision (local policy, {}; R 2.3.4).",
+                    self.zero_space_policy_issue()
+                )
             } else {
-                "Record Operation Only. Syndicate can Pass or choose a Limited Operation as 2nd Eligible. Raúl remains open (R 2.3.4–5).".into()
+                format!(
+                    "Record Operation Only. {next} can Pass or choose a Limited Operation as 2nd Eligible. {} remains open (R 2.3.4–5).",
+                    super::titles::title(self.current_card)
+                )
             }
         } else if rally.resolutions.is_empty() {
             format!(
@@ -1117,7 +1136,7 @@ impl Game {
     /// closing Rally's payment step: **Finish without laundering** plus the applicable
     /// own-faction and/or other-faction Cash Launder inspection options.
     fn paid_rally_launder_choices(&self, rally: &PaidRally) -> Vec<Choice> {
-        let decline = if self.ends_in_raul_handoff() {
+        let decline = if self.paid_rally_handoff().is_some() {
             self.paid_rally_decline_note()
         } else {
             format!(
@@ -1133,7 +1152,7 @@ impl Game {
                 own: LAUNDER_OWN,
                 other: LAUNDER_OTHER,
             },
-            if self.ends_in_raul_handoff() {
+            if self.paid_rally_handoff().is_some() {
                 "R 2.3.4–6, 4.5.2"
             } else {
                 "R 2.3.6, 2.3.7, 4.5.2"
@@ -1142,13 +1161,39 @@ impl Game {
         )
     }
 
-    fn ends_in_raul_handoff(&self) -> bool {
-        self.current_card == 22
+    /// The faction that becomes 2nd Eligible when this paid Rally finishes: the next
+    /// Eligible faction yet to act, when the Rally is the card's 1st Eligible action
+    /// (R 2.3.4–5). `None` when the Rally is the 2nd Eligible action and so ends the
+    /// card (R 2.3.7).
+    pub(super) fn paid_rally_handoff(&self) -> Option<Faction> {
+        let rally = self.paid_rally.as_ref()?;
+        if self
+            .sequence
+            .first_non_pass()
+            .is_some_and(|first| first.faction != rally.faction)
+        {
+            return None;
+        }
+        self.pass_successor(rally.faction)
+    }
+
+    /// The issue that adopted the zero-space Finish for 26July's 1st Eligible Rally
+    /// on this card: #451 on Raúl, extended to Alberto Bayo by #522.
+    fn zero_space_policy_issue(&self) -> &'static str {
+        if self.current_card == 17 {
+            "#522"
+        } else {
+            "#451"
+        }
     }
 
     pub(super) fn paid_rally_decline_note(&self) -> String {
-        if self.ends_in_raul_handoff() {
-            return "Cash stays with its current holders (R 4.5.2). Syndicate can Pass or choose a Limited Operation as 2nd Eligible. Raúl remains open (R 2.3.4–5).".into();
+        if let Some(next) = self.paid_rally_handoff() {
+            return format!(
+                "Cash stays with its current holders (R 4.5.2). {} can Pass or choose a Limited Operation as 2nd Eligible. {} remains open (R 2.3.4–5).",
+                next.name(),
+                super::titles::title(self.current_card)
+            );
         }
         format!(
             "Cash stays with its current holders (R 4.5.2). Card {} ends after Eligibility is adjusted; {} remains in preview (R 2.3.7).",

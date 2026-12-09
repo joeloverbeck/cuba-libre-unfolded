@@ -80,7 +80,7 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
             ("0:pass", true, None),
             ("0:event:unshaded", true, None),
             ("0:event:shaded", true, None),
-            ("0:rally", false, None),
+            ("0:rally", true, None),
             ("0:rally:infiltrate", false, Some("0:rally")),
             ("0:march", false, None),
             ("0:march:infiltrate", false, Some("0:march")),
@@ -98,8 +98,9 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
     };
     assert!(label("0:event:unshaded").contains("free Rallies in each space it has a Base"));
     assert!(label("0:event:shaded").contains("All 26July Guerrillas Active"));
+    // Rally is playable (#522); Infiltrate with it stays inspection-only.
+    assert!(!label("0:rally").contains("not in this task"));
     for id in [
-        "0:rally",
         "0:rally:infiltrate",
         "0:march",
         "0:march:infiltrate",
@@ -136,7 +137,6 @@ fn unsupported_options_and_execution_choices_are_refused_without_effect() {
         &mut game,
         Faction::M26,
         &[
-            "rally",
             "rally:infiltrate",
             "march",
             "march:infiltrate",
@@ -159,7 +159,7 @@ fn unsupported_options_and_execution_choices_are_refused_without_effect() {
     assert!(game.submit(Faction::M26, 1, "1:pass").is_err());
     assert_eq!(game, Game::opening());
     // The refusal names the reason rather than only rejecting the identity.
-    let refusal = game.submit(Faction::M26, 0, "0:rally").unwrap_err();
+    let refusal = game.submit(Faction::M26, 0, "0:march").unwrap_err();
     assert!(refusal.contains("not in this task"), "{refusal}");
 }
 

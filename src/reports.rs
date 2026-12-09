@@ -331,7 +331,14 @@ impl Moment {
                 Some(_) => Action::EventUnshaded,
             };
         }
+        // A completed Rally is read from the card's action record, which keeps it when a
+        // later faction's Rally reuses the one paid Rally slot (#522).
+        let recorded_rally =
+            self.eligibility.card_actions.iter().any(|a| {
+                a.faction == faction && a.kind.operation() == Some(crate::Operation::Rally)
+            });
         match faction {
+            _ if recorded_rally => Action::PaidRally,
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,
             Faction::M26 if self.manifesto.is_some() => Action::Manifesto,
             Faction::M26 if self.the_twelve.is_some() => Action::EventShaded,
@@ -860,9 +867,11 @@ fn lost(was: &Space, is: &Space) -> Vec<Group> {
 fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
     if let Some(rally) = &after.paid_rally {
         let faction = rally.faction;
+        // A Rally begun by another faction in the same slot has paid nothing yet.
         let done = before
             .paid_rally
             .as_ref()
+            .filter(|r| r.faction == faction)
             .map_or(0, |r| r.resolutions.len());
         for step in rally.resolutions.iter().skip(done) {
             items.push(Item::Rally {
