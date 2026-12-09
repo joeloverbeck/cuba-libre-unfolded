@@ -131,7 +131,7 @@ check "two busy checkouts" PostToolUse "$repo" 'printf "%s\n" "$wt2" >> "$busy_f
   'printf "x\n" >> a.txt; printf "x\n" >> "$wt2/b.txt"' "$reads" "$wt2 changed, by this command or another, while" "$first b.txt."
 
 # One run across several commands: each is compared with the run's first sight of the
-# checkout, and each differing state is reported once.
+# checkout, and an agent is told again only when the state differs from what it was last told.
 if fresh ''; then
   step "sequence: edit" PostToolUse "$repo" 'printf "x\n" >> a.txt' "$first a.txt."
   step "sequence: unrelated command" PostToolUse "$repo" 'git status -s > /dev/null'
