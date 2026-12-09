@@ -163,6 +163,8 @@ echo "Markdown links: no URL in parentheses outside a [text](URL) link"
 scripts/check-glossary
 # The Claude Code hook that refuses a bare Cargo build (#388), before any build.
 .claude/hooks/heavy-cargo-cases.sh
+# The Claude Code hook that reports a shell change to a checkout a run reads (#508 retro).
+.claude/hooks/checkout-in-use-shell-cases.sh
 # A step that grows slower shows in the timings (#187), also when a later one fails.
 timings=
 trap 'echo "timings: ${timings:-none}; everything $SECONDS s"' EXIT
