@@ -13,6 +13,11 @@ mod explore;
 /// The longest actions, which the native tests play too.
 #[path = "../support/longest.rs"]
 mod longest;
+/// The named played routes, which the played-route dump (`tests/route_dump.rs`) replays too.
+/// The dump reads every route's name; these tests play some routes and decisions.
+#[allow(dead_code)]
+#[path = "../support/routes.rs"]
+mod routes;
 #[path = "../support/terror_chosen.rs"]
 mod terror_chosen;
 // Not unused: `explore`, `longest` and `terror_chosen` take these from their includer,

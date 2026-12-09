@@ -200,6 +200,7 @@ run_tests_with_summary() (
       else if ($0 ~ /unittests src\/bin\/cuba-libre\.rs/) suite = "cuba-libre"
       else if ($0 ~ /tests\/integration\/main\.rs/) suite = "integration"
       else if ($0 ~ /tests\/native\.rs/) suite = "native"
+      else if ($0 ~ /tests\/route_dump\.rs/) suite = "route-dump"
       else suite = "other"
       next
     }

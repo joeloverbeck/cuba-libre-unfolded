@@ -19,6 +19,11 @@ pub mod targets;
 mod terror_chosen;
 #[cfg(test)]
 pub(crate) use terror_chosen::terror_chosen;
+// The named played routes; these tests play the Havana tie's decisions.
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../tests/support/routes.rs"]
+mod routes;
 // The longest actions, whose editions the newspaper sets.
 #[cfg(all(test, feature = "tabletop"))]
 #[path = "../tests/support/longest.rs"]

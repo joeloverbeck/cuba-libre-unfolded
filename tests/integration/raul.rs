@@ -1,7 +1,8 @@
 use super::{
     fangio_pass::{SessionTable, advance_to_fangio},
     fangio_rally::{open_card_21_with_government_cash, two_casino_no_cash_shaded_handoff},
-    persistence::{HAVANA_TIE_DECISIONS, act},
+    persistence::act,
+    routes::HAVANA_TIE_DECISIONS,
 };
 use cuba_libre_unfolded::{
     CardAction, CardActionKind, ConstructFundingReply, EventStatus, Faction, Game, HeldCash, Kind,
