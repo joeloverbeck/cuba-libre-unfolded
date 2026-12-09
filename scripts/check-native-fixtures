@@ -196,6 +196,200 @@ BASH
 check_native_scope
 echo 'native scope: outside scripts/heavy the runner reruns itself there before Cargo starts'
 
+# An sccache daemon configured in Cargo (`build.rustc-wrapper` + `[env]` `SCCACHE_*`,
+# including `relative = true`) starts outside `scripts/heavy`'s systemd scope without
+# inheriting FD 9 (`local/heavy.lock`), refreshes outside the scope if it expired during
+# a lock wait, and stays off when `RUSTC_WRAPPER=` disables the wrapper.
+check_heavy_sccache() (
+  local scratch fixture uds spawns pid fd target
+  scratch=$(mktemp -d)
+  uds=$scratch/server.sock
+  spawns=$scratch/spawns
+  cleanup_heavy_sccache() {
+    local p
+    if [[ -f $spawns ]]; then
+      while IFS=: read -r p _; do
+        [[ -n $p ]] && kill "$p" 2>/dev/null || true
+      done < "$spawns"
+    fi
+    rm -rf -- "$scratch"
+  }
+  trap cleanup_heavy_sccache EXIT
+  fixture=$scratch/checkout
+  git init --quiet --template= "$fixture"
+  mkdir -p -- "$fixture/scripts" "$fixture/.cargo" "$scratch/bin"
+  cp -- scripts/heavy scripts/checkout-runs scripts/rustc-unlocked "$fixture/scripts/"
+  chmod +x -- "$fixture/scripts/heavy" "$fixture/scripts/checkout-runs" "$fixture/scripts/rustc-unlocked"
+  git -C "$fixture" add -- scripts
+  git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
+    -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Heavy sccache fixture'
+
+  cat > "$scratch/bin/systemd-run" <<'BASH'
+#!/usr/bin/env bash
+in_scope=0
+declare -a envs=()
+while (($#)); do
+  case $1 in
+    --scope) in_scope=1; shift ;;
+    -E) envs+=("$2"); shift 2 ;;
+    --setenv=*) envs+=("${1#--setenv=}"); shift ;;
+    --) shift; break ;;
+    *) shift ;;
+  esac
+done
+if ((in_scope)); then
+  CUBA_TEST_IN_SYSTEMD_SCOPE=1 exec "$@"
+fi
+# A transient user service runs under systemd --user outside any caller scope and
+# without inheriting caller file descriptors.
+exec env -i "${envs[@]}" CUBA_TEST_IN_SYSTEMD_SCOPE=0 "$@" 9>&-
+BASH
+  cat > "$scratch/bin/rustc" <<'BASH'
+#!/usr/bin/env bash
+echo 'rustc 1.100.0-fixture'
+BASH
+  cat > "$scratch/bin/cargo" <<'BASH'
+#!/usr/bin/env bash
+if [[ $1 == config && $2 == get ]]; then
+  if [[ $* == *--show-origin* && $* == *env.SCCACHE_DIR* ]]; then
+    printf 'env.SCCACHE_DIR.relative = true # %s/.cargo/config.toml\n' "$CUBA_FIXTURE_ROOT"
+    printf 'env.SCCACHE_DIR.value = "rel/cache" # %s/.cargo/config.toml\n' "$CUBA_FIXTURE_ROOT"
+    exit 0
+  fi
+  jq -cn --arg uds "$CUBA_EXPECTED_SCCACHE_UDS" \
+    '{build: {"rustc-wrapper": "sccache"}, env: {SCCACHE_SERVER_UDS: $uds, SCCACHE_DIR: {value: "rel/cache", relative: true}}}'
+  exit 0
+fi
+if [[ $1 == test ]]; then
+  if [[ -z ${RUSTC_WRAPPER+x} || -n $RUSTC_WRAPPER ]]; then
+    SCCACHE_SERVER_UDS=$CUBA_EXPECTED_SCCACHE_UDS \
+      SCCACHE_DIR="$CUBA_FIXTURE_ROOT/rel/cache" \
+      "${RUSTC_WRAPPER:-sccache}" rustc -vV >/dev/null
+  fi
+  exit 0
+fi
+exit 0
+BASH
+  cat > "$scratch/bin/sccache" <<'BASH'
+#!/usr/bin/env bash
+if [[ ${SCCACHE_SERVER_UDS:-} != "$CUBA_EXPECTED_SCCACHE_UDS" || ${SCCACHE_DIR:-} != "$CUBA_EXPECTED_SCCACHE_DIR" ]]; then
+  printf 'bad-env:uds=%s:dir=%s\n' "${SCCACHE_SERVER_UDS:-unset}" "${SCCACHE_DIR:-unset}" >> "$CUBA_SCCACHE_SPAWNS"
+  exit 1
+fi
+if [[ -f $SCCACHE_SERVER_UDS ]]; then
+  pid=$(<"$SCCACHE_SERVER_UDS")
+  if [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null; then
+    exit 0
+  fi
+fi
+sleep 30 </dev/null >/dev/null 2>&1 &
+pid=$!
+printf '%s\n' "$pid" > "$SCCACHE_SERVER_UDS"
+printf '%s:%s\n' "$pid" "${CUBA_TEST_IN_SYSTEMD_SCOPE:-0}" >> "$CUBA_SCCACHE_SPAWNS"
+BASH
+  chmod +x -- "$scratch/bin/systemd-run" "$scratch/bin/rustc" "$scratch/bin/cargo" "$scratch/bin/sccache"
+
+  run_heavy() (
+    cd -- "$fixture"
+    env -u RUSTC_WRAPPER -u CARGO_BUILD_RUSTC_WRAPPER -u SCCACHE_SERVER_UDS -u SCCACHE_DIR \
+      PATH="$scratch/bin:$PATH" \
+      CUBA_FIXTURE_ROOT="$fixture" \
+      CUBA_EXPECTED_SCCACHE_UDS="$uds" \
+      CUBA_EXPECTED_SCCACHE_DIR="$fixture/rel/cache" \
+      CUBA_SCCACHE_SPAWNS="$spawns" \
+      "$@"
+  )
+  holds_heavy_lock() {
+    local check_pid=$1
+    for fd in "/proc/$check_pid/fd/"*; do
+      [[ -L $fd ]] || continue
+      target=$(readlink -- "$fd" 2>/dev/null || true)
+      if [[ $target == "$fixture/local/heavy.lock" ]]; then
+        return 0
+      fi
+    done
+    return 1
+  }
+
+  # 1. Uncontended run: sccache pre-starts outside systemd-run --scope without FD 9,
+  # resolving Cargo `[env]` `relative = true` paths.
+  if ! run_heavy ./scripts/heavy cargo test > "$scratch/stdout" 2> "$scratch/stderr"; then
+    echo 'heavy sccache check: uncontended cargo test failed' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  if [[ $(wc -l < "$spawns") != 1 ]] || [[ $(cut -d: -f2 "$spawns") != 0 ]]; then
+    echo 'heavy sccache check: expected one pre-scope sccache spawn with Cargo env' >&2
+    cat "$spawns" "$scratch/stderr" >&2
+    return 1
+  fi
+  pid=$(cut -d: -f1 "$spawns")
+  if ! kill -0 "$pid" 2>/dev/null || holds_heavy_lock "$pid"; then
+    echo 'heavy sccache check: pre-started sccache died or inherited local/heavy.lock' >&2
+    return 1
+  fi
+  if ! run_heavy timeout 2 ./scripts/heavy echo second > "$scratch/stdout" 2> "$scratch/stderr" ||
+    [[ $(<"$scratch/stdout") != second ]] ||
+    [[ $(wc -l < "$spawns") != 1 ]] ||
+    ! grep -Fq 'acquired the shared build lock after 0 s' "$scratch/stderr"; then
+    echo 'heavy sccache check: follow-up command blocked or spawned a duplicate sccache' >&2
+    cat "$spawns" "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+
+  # 2. Contended run: if sccache idled out while waiting on flock, the post-lock refresh
+  # restarts it via a transient user service outside run-cuba-heavy-* and without FD 9.
+  mkdir -p -- "$fixture/local"
+  (
+    exec 9>"$fixture/local/heavy.lock"
+    flock 9
+    sleep 1.4
+  ) &
+  locker=$!
+  sleep 0.2
+  run_heavy ./scripts/heavy cargo test > "$scratch/stdout" 2> "$scratch/stderr" &
+  waiter=$!
+  sleep 0.3
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  rm -f -- "$uds"
+  wait "$locker"
+  if ! wait "$waiter"; then
+    echo 'heavy sccache check: contended cargo test failed' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  if [[ $(wc -l < "$spawns") != 2 ]] || [[ $(tail -n 1 "$spawns" | cut -d: -f2) != 0 ]]; then
+    echo 'heavy sccache check: expected post-wait refresh to spawn outside the heavy scope' >&2
+    cat "$spawns" "$scratch/stderr" >&2
+    return 1
+  fi
+  pid=$(tail -n 1 "$spawns" | cut -d: -f1)
+  if ! kill -0 "$pid" 2>/dev/null || holds_heavy_lock "$pid"; then
+    echo 'heavy sccache check: post-wait refreshed sccache died or inherited local/heavy.lock' >&2
+    return 1
+  fi
+  if ! run_heavy timeout 2 ./scripts/heavy echo third > "$scratch/stdout" 2> "$scratch/stderr" ||
+    [[ $(<"$scratch/stdout") != third ]]; then
+    echo 'heavy sccache check: command after post-wait refresh blocked on local/heavy.lock' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+
+  # 3. RUSTC_WRAPPER= (empty) disables Cargo's wrapper and starts no sccache server.
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  rm -f -- "$uds" "$spawns"
+  if ! run_heavy env RUSTC_WRAPPER= ./scripts/heavy echo disabled > "$scratch/stdout" 2> "$scratch/stderr" ||
+    [[ -e $spawns ]]; then
+    echo 'heavy sccache check: RUSTC_WRAPPER= should not start sccache' >&2
+    cat "$spawns" "$scratch/stderr" >&2 2>/dev/null || true
+    return 1
+  fi
+)
+check_heavy_sccache
+echo 'heavy sccache: Cargo-configured server starts without holding local/heavy.lock'
+
 # `--changed-since` hands the runner's listings and the changed paths to `cuba-tools
 # native-changes`, here a fake that names regressions from CUBA_FIXTURE_CHANGES and prints a
 # native-changing verdict, and runs exactly those, one at a time; both modes show the verdict.
