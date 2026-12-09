@@ -839,7 +839,7 @@ fn repeated_transfers_are_told_together() {
 fn fangio_unshaded_shifts_a_city_and_records_the_event() {
     let played = Match::played(
         Session::KIDNAP_ROLLS_1,
-        &crate::routes::CARDS_17_TO_22.decisions[..28],
+        crate::routes::CARDS_17_TO_22.through("fangio:shift:havana"),
     );
     let report = played.last();
     assert_eq!(report.card, 21);
@@ -859,7 +859,7 @@ fn fangio_unshaded_shifts_a_city_and_records_the_event() {
     let santiago = Match::played(
         Session::KIDNAP_ROLLS_1,
         &[
-            &crate::routes::CARDS_17_TO_22.decisions[..27],
+            crate::routes::CARDS_17_TO_22.before("fangio:shift:havana"),
             &["fangio:shift:santiago"][..],
         ]
         .concat(),

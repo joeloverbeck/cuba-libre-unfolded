@@ -1,4 +1,6 @@
-//! Government's Operation Only Assault on Pact of Caracas (R 2.3.4, 3.1, 3.2.4).
+//! Government's Assault (R 3.1, 3.2.4): its spaces, payments, removals and Finish. The
+//! current card's Sequence of Play gives the box Finish records and the decision it
+//! hands over (R 2.3.4–5); Pact of Caracas offers it as 1st Eligible.
 use super::counts::divisions;
 use super::*;
 
@@ -555,6 +557,50 @@ impl Game {
         self.assault.as_ref().is_some_and(|op| op.finished)
     }
 
+    /// Whether Government's Assault is open: chosen and not yet finished.
+    pub(super) fn assault_open(&self) -> bool {
+        self.assault.as_ref().is_some_and(|op| !op.finished)
+    }
+
+    /// The match as Finish Assault would leave it, read before Finish: the Assault
+    /// finished and Government's Operation recorded where the current card's Sequence of
+    /// Play puts it. Its [`Game::next`] is the decision the Finish hands over.
+    fn as_finished(&self) -> Game {
+        let mut after = self.clone();
+        after
+            .assault
+            .get_or_insert_with(|| Assault {
+                paid: vec![],
+                finished: false,
+            })
+            .finished = true;
+        after.record_assault();
+        after
+    }
+
+    /// Records Government's finished Assault in the box its role on the current card
+    /// gives an Operation without a Special Activity (R 2.3.4–5).
+    fn record_assault(&mut self) {
+        let kind = self.sequence.operation_without_activity(Operation::Assault);
+        self.sequence.record(Faction::Government, kind);
+    }
+
+    /// The status once Assault is finished and the Sequence of Play hands a decision to
+    /// another faction: "Operation Only recorded. Syndicate is 2nd Eligible" on card 18.
+    pub(super) fn assault_handoff_status(&self) -> Option<String> {
+        if !self.assault_finished() {
+            return None;
+        }
+        let recorded = self.sequence.action_of(Faction::Government)?.sequence_box();
+        let next = self.next()?;
+        Some(format!(
+            "{} recorded. {} is {}",
+            recorded.term(),
+            next.faction.name(),
+            next.role
+        ))
+    }
+
     pub(super) fn assault_opening(&self) -> Choice {
         let alliance = ALLIANCE;
         let balance = self.resources[Faction::Government.index()];
@@ -570,22 +616,30 @@ impl Game {
         } else {
             " and cannot pay for a space. Look at the map or finish without paying."
         };
+        let recorded = self
+            .sequence
+            .operation_without_activity(Operation::Assault)
+            .sequence_box();
+        let then = match self.as_finished().next() {
+            Some(next) => format!(
+                "{} then decides as {} (R 2.3.4).",
+                next.faction.name(),
+                next.role
+            ),
+            None => "Finishing it settles the card (R 2.3.7).".into(),
+        };
         self.offer(
             OPEN,
-            "Assault · Operation Only",
+            format!("Assault · {}", recorded.term()),
             true,
             "R 3.2.4",
-            format!("{cost_line}{affordability} A zero-space Assault earns no Resources (local policy). Syndicate then decides as 2nd Eligible (R 2.3.4)."),
+            format!("{cost_line}{affordability} A zero-space Assault earns no Resources (local policy). {then}"),
         )
     }
 
+    /// The open Assault's decisions. Once it is finished, the current card's Sequence of
+    /// Play offers the next faction's responses.
     pub(super) fn assault_choices(&self) -> Vec<Choice> {
-        if self.assault_finished() {
-            return vec![
-                self.syndicate_pass_choice(),
-                self.limited_construct_choice(),
-            ];
-        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
@@ -667,10 +721,25 @@ impl Game {
                 resources(balance),
             )
         };
+        let after = self.as_finished();
+        let recorded = after
+            .sequence
+            .action_of(Faction::Government)
+            .expect("Finish records Government's Assault")
+            .sequence_box();
+        let record = recorded.record_words();
+        let rule = recorded.rule();
+        let handoff = match after.next() {
+            Some(next) => format!(
+                "Finish to record {record} and give {} {} as {} ({rule}).",
+                next.faction.name(),
+                next.options.join(" or "),
+                next.role
+            ),
+            None => format!("Finish to record {record}; the card then settles ({rule}, 2.3.7)."),
+        };
         vec![
-            self.offer(FINISH, "Finish Assault", true, "R 2.3.4", format!(
-                "{result} Finish to record Operation Only and give Syndicate Pass or Limited Operation as 2nd Eligible (R 2.3.4)."
-            )),
+            self.offer(FINISH, "Finish Assault", true, rule, format!("{result} {handoff}")),
             self.offer(
                 "transfer",
                 "Resource transfer",
@@ -708,11 +777,7 @@ impl Game {
             }
             FINISH => {
                 self.assault.as_mut().unwrap().finished = true;
-                // Government's Assault is 1st Eligible without a Special Activity (R 2.3.4).
-                self.sequence.record(
-                    Faction::Government,
-                    CardActionKind::OperationOnly(Operation::Assault),
-                );
+                self.record_assault();
             }
             _ if self.transfer.is_some()
                 || self.removal.is_some()
@@ -772,6 +837,20 @@ impl Game {
     }
 }
 
+/// A next decision's options as what its faction may do: "Pass or choose a Limited
+/// Operation".
+fn may(options: &[String]) -> String {
+    options
+        .iter()
+        .map(|option| match option.as_str() {
+            "Pass" => option.clone(),
+            _ if option.starts_with(['A', 'E', 'I', 'O', 'U']) => format!("choose an {option}"),
+            _ => format!("choose a {option}"),
+        })
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
 fn count(space: &Space, faction: Faction, kind: Kind, state: State) -> u8 {
     space
         .pieces
@@ -791,20 +870,22 @@ impl Game {
         }
         if action == FINISH {
             let recorded = after
-                .eligibility()
-                .government_box
-                .map(SequenceBox::term)
-                .unwrap_or("Operation Only");
+                .sequence
+                .action_of(Faction::Government)
+                .expect("Finish records Government's Assault")
+                .sequence_box();
+            let term = recorded.term();
             return Some(match after.next() {
                 Some(next) => vec![format!(
-                    "Records {recorded}. {} may Pass or choose a Limited Operation as {} (R 2.3.4–5).",
+                    "Records {term}. {} may {} as {} (R 2.3.4–5).",
                     next.faction.name(),
+                    may(&next.options),
                     next.role
                 )],
-                None => vec![format!("Records {recorded} (R 2.3.4).")],
+                None => vec![format!("Records {term} ({}).", recorded.rule())],
             });
         }
-        (self.assault.as_ref().is_some_and(|a| !a.finished) && action.starts_with("remove:"))
+        (self.assault_open() && action.starts_with("remove:"))
             .then(|| vec!["R 1.4.1: after Done, Assault uses the remaining cubes.".into()])
     }
 
@@ -1168,5 +1249,120 @@ mod record_tests {
             nothing.finished(),
             "Havana · paid 2 Resources. No pieces affected"
         );
+    }
+}
+
+/// The handoff after Finish Assault comes from the current card's Sequence of Play, not
+/// from Pact of Caracas (#443). Card 17 does not yet offer Assault (#524), so these
+/// open it through the Assault handler directly, after real card-17 decisions.
+#[cfg(test)]
+mod handoff_tests {
+    use super::*;
+
+    fn choose(game: &mut Game, action: &str) {
+        let view = game.observe();
+        game.submit(
+            view.owner,
+            view.revision,
+            &format!("{}:{action}", view.revision),
+        )
+        .unwrap_or_else(|e| panic!("{action}: {e}"));
+    }
+
+    fn card_17_after(actions: &[&str]) -> Game {
+        let mut game = Game::opening_with_seed(2);
+        for action in actions {
+            choose(&mut game, action);
+        }
+        game.apply_assault(OPEN, game.revision + 1).unwrap();
+        game
+    }
+
+    fn explanation(game: &Game, action: &str) -> String {
+        let choices = if action == OPEN {
+            vec![game.assault_opening()]
+        } else {
+            game.assault_choices()
+        };
+        choices
+            .into_iter()
+            .find(|c| c.action() == action)
+            .unwrap_or_else(|| panic!("{action} is offered"))
+            .explanation
+    }
+
+    fn finish(game: &mut Game) {
+        game.apply_assault(FINISH, game.revision + 1).unwrap();
+    }
+
+    /// 26July and Directorio Pass, so Government is 1st Eligible and Syndicate 2nd
+    /// (R 2.3.2–2.3.4). Finish records Operation Only and gives Syndicate card 17's own
+    /// 2nd Eligible menu: its Pass and the Limited Operation row, not Pact's playable
+    /// Limited Construct.
+    #[test]
+    fn a_1st_eligible_assault_on_card_17_hands_over_through_card_17_s_menu() {
+        let mut game = card_17_after(&["pass", "directorio:pass"]);
+        assert!(
+            explanation(&game, FINISH)
+                .contains("Finish to record Operation Only and give Syndicate Pass or Limited Operation as 2nd Eligible (R 2.3.4).")
+        );
+        finish(&mut game);
+        assert_eq!(
+            game.sequence.action_of(Faction::Government),
+            Some(CardActionKind::OperationOnly(Operation::Assault))
+        );
+        let next = game.next().expect("Syndicate decides next");
+        assert_eq!(
+            (next.faction, next.role.as_str(), next.options),
+            (
+                Faction::Syndicate,
+                "2nd Eligible",
+                vec!["Pass".to_owned(), "Limited Operation".to_owned()]
+            )
+        );
+        assert_eq!(game.owner(), Faction::Syndicate);
+        assert_eq!(
+            game.choices()
+                .iter()
+                .map(|c| (c.action().to_owned(), c.supported))
+                .collect::<Vec<_>>(),
+            [
+                ("syndicate:pass".to_owned(), true),
+                ("syndicate:limited-operation".to_owned(), false),
+            ]
+        );
+        assert_eq!(
+            game.observe().operation,
+            "Operation Only recorded. Syndicate is 2nd Eligible"
+        );
+    }
+
+    /// 26July's zero-space Terror is Operation Only and Directorio Passes, so Government
+    /// is 2nd Eligible: its Assault is a Limited Operation (R 2.3.4–5), and Finish
+    /// settles the card with nobody to hand over to (R 2.3.7).
+    #[test]
+    fn a_2nd_eligible_assault_records_a_limited_operation_and_settles_the_card() {
+        let mut game = card_17_after(&["terror", "end-terror", "directorio:pass"]);
+        let opening = explanation(&game, OPEN);
+        assert!(!opening.contains("Syndicate"), "{opening}");
+        assert!(
+            opening.ends_with("Finishing it settles the card (R 2.3.7)."),
+            "{opening}"
+        );
+        let finish_text = explanation(&game, FINISH);
+        assert!(
+            finish_text.ends_with(
+                "Finish to record Limited Operation; the card then settles (R 2.3.4–5, 2.3.7)."
+            ),
+            "{finish_text}"
+        );
+        finish(&mut game);
+        assert_eq!(
+            game.sequence.action_of(Faction::Government),
+            Some(CardActionKind::LimitedOperation(Operation::Assault))
+        );
+        assert_eq!(game.next(), None);
+        assert!(game.card_17_settled());
+        assert!(!game.observe().operation.contains("Syndicate"));
     }
 }

@@ -142,7 +142,7 @@ fn quotes_member_names_that_are_not_plain_and_lists_unequal_arrays_whole() {
 
 #[test]
 fn prints_three_examples_per_path_and_a_bounded_number_of_paths_and_characters() {
-    let long = "x".repeat(10 * SHOWN);
+    let long = "x".repeat(10 * PRINTED_CHARS);
     let mut base = vec![];
     let mut candidate = vec![];
     for i in 0..10 {
@@ -172,7 +172,9 @@ fn prints_three_examples_per_path_and_a_bounded_number_of_paths_and_characters()
         "{summary}"
     );
     assert!(
-        summary.lines().all(|l| l.chars().count() < 3 * SHOWN),
+        summary
+            .lines()
+            .all(|l| l.chars().count() < 3 * PRINTED_CHARS),
         "{summary}"
     );
     // The list keeps every distinct change.
@@ -263,4 +265,69 @@ fn exits_0_without_differences_1_with_them_and_2_on_errors() {
         std::fs::read_to_string(path("base")).unwrap(),
         "{\"key\":\"a\",\"record\":{\"x\":1}}\n"
     );
+}
+
+#[test]
+fn printed_lines_stay_bounded_however_long_keys_labels_and_paths_are() {
+    let long = |c: &str| c.repeat(10 * PRINTED_CHARS);
+    let (key, label, member) = (long("k"), long("l"), long("m"));
+    let base = [
+        format!(r#"{{"key":"{key}","label":"{label}","record":{{"{member}":0}}}}"#),
+        format!(r#"{{"key":"{key}-gone","label":"{label}","record":1}}"#),
+    ];
+    let candidate = [
+        format!(r#"{{"key":"{key}","label":"{label}","record":{{"{member}":1}}}}"#),
+        format!(r#"{{"key":"{key}-new","label":"{label}","record":1}}"#),
+    ];
+    let (base, candidate) = (
+        base.each_ref().map(String::as_str),
+        candidate.each_ref().map(String::as_str),
+    );
+    let comparison = compared(&base, &candidate);
+    let summary = comparison.summary(Path::new("list"));
+    // An example line holds a label, a path and two values, each cut to PRINTED_CHARS and a
+    // mark, with separators and an indent.
+    let bound = 4 * (PRINTED_CHARS + 1) + 20;
+    for line in summary.lines() {
+        assert!(
+            line.chars().count() <= bound,
+            "{} chars",
+            line.chars().count()
+        );
+    }
+    assert!(summary.contains("only in base: 1"), "{summary}");
+    // The list keeps them whole.
+    assert!(listed(&comparison).contains(&format!("{key}-gone\t{label}")));
+}
+
+#[test]
+fn refuses_a_list_that_names_a_dump_by_another_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let dump = "{\"key\":\"a\",\"record\":{\"x\":1}}\n";
+    std::fs::write(path("base"), dump).unwrap();
+    std::fs::write(path("cand"), dump).unwrap();
+    std::fs::create_dir(path("sub")).unwrap();
+    std::os::unix::fs::symlink(path("cand"), path("link")).unwrap();
+    for list in [path("sub/../base"), path("sub/../cand"), path("link")] {
+        assert_eq!(
+            run(&[path("base"), path("cand"), "--list".into(), list.clone()]),
+            2,
+            "{list}"
+        );
+    }
+    for name in ["base", "cand"] {
+        assert_eq!(std::fs::read_to_string(path(name)).unwrap(), dump, "{name}");
+    }
+    // A list that is a new file beside the dumps is written.
+    assert_eq!(
+        run(&[
+            path("base"),
+            path("cand"),
+            "--list".into(),
+            path("sub/../list")
+        ]),
+        0
+    );
+    assert!(dir.path().join("list").exists());
 }
