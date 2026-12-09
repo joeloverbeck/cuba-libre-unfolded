@@ -133,7 +133,34 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         // alternative, as is each selectable item for an empty commit.
         "Remove a space from Profit's selection" => offered_with(game, "profit:unselect:"),
         "Choose a piece to hold the Cash" => offered_with(game, "profit:place:"),
-        "Choose a Casino or Cash to close" => offered_with(game, "profit:close:"),
+        "Choose a Casino or Cash to close" | "Choose another Casino or Cash to close" => {
+            offered_with(game, "profit:close:")
+        }
+        // Two or more further Close items: every order of that many offered items.
+        _ if remedy.ends_with(" Casinos or Cash to close") => {
+            let n: usize = remedy
+                .trim_start_matches("Choose ")
+                .split(' ')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_else(|| panic!("no count in the remedy {remedy:?}"));
+            let mut sequences = vec![vec![]];
+            for _ in 0..n {
+                sequences = sequences
+                    .into_iter()
+                    .flat_map(|done: Vec<String>| {
+                        let mut after = game.clone();
+                        for decision in &done {
+                            choose(&mut after, decision);
+                        }
+                        offered_with(&after, "profit:close:")
+                            .into_iter()
+                            .map(move |next| [done.clone(), next].concat())
+                    })
+                    .collect();
+            }
+            sequences
+        }
         "Kidnap here first" => vec![vec!["kidnap".into(), "kidnap:roll".into()]],
         // Limited Rally's Finish (#523): one supported paid space, after a transfer
         // when no space is payable yet.

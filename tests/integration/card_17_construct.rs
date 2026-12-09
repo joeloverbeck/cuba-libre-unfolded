@@ -807,6 +807,61 @@ fn profit_before_construct_without_funds_accepts_only_a_close_that_pays_for_a_sp
     }
 }
 
+/// Profit's Close remedies name what makes its commit available (honest hints, #75).
+/// Each item closed adds 3 (R 4.5.1) and a space costs 5 (R 3.3.5), so at 0 Resources
+/// one item gives 3 and two give 6: the empty commit needs two items, and with one
+/// selected it needs another. At 4 Resources one item (7) is enough.
+#[test]
+fn profit_close_remedies_name_the_items_a_commit_still_needs() {
+    let remedies = |session: &Session| -> (bool, Vec<String>) {
+        let view = session.game().observe();
+        let commit = offered(&view, "profit:commit");
+        (commit.supported, commit.remedies.clone())
+    };
+    for (given, left) in [(15u8, 0u8), (11, 4)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("remedies.json");
+        let mut session = Session::create_seeded(&path, 5).unwrap();
+        for action in [
+            "event:shaded".to_owned(),
+            "transfer".to_owned(),
+            format!("ask:3:{given}"),
+            format!("authorize:{given}"),
+            "resolve-shaded".to_owned(),
+            "directorio:pass".to_owned(),
+            "government:pass".to_owned(),
+            "syndicate:construct-profit".to_owned(),
+            "profit".to_owned(),
+        ] {
+            act(&mut session, &action);
+        }
+        assert_eq!(session.game().observe().resources[Syndicate.index()], left);
+        if left == 0 {
+            assert_eq!(
+                remedies(&session),
+                (false, vec!["Choose 2 Casinos or Cash to close".to_owned()])
+            );
+            act(&mut session, "profit:close:havana:casino:1");
+            assert_eq!(
+                remedies(&session),
+                (
+                    false,
+                    vec!["Choose another Casino or Cash to close".to_owned()]
+                )
+            );
+            act(&mut session, "profit:close:pinar-del-rio:casino:1");
+            assert!(remedies(&session).0, "two items give 6");
+        } else {
+            assert_eq!(
+                remedies(&session),
+                (false, vec!["Choose a Casino or Cash to close".to_owned()])
+            );
+            act(&mut session, "profit:close:havana:casino:1");
+            assert!(remedies(&session).0, "one item gives 7");
+        }
+    }
+}
+
 /// The explored graph's pruning (`tests/support/explore.rs`) keeps a representative path
 /// through each card-17 Construct role it follows, from both opening rolls: a paid
 /// Limited Construct, a committed Profit and a settled card after Syndicate's Construct.

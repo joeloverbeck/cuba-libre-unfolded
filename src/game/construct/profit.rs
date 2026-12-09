@@ -18,13 +18,24 @@ pub(in crate::game) const COMMIT: &str = "profit:commit";
 const LEAVE: &str = "profit:leave";
 /// Profit places Cash in 1 or 2 spaces (R 4.5.1).
 const PROFIT_SPACES: usize = 2;
-/// The remedy for a refused Cash row or commit while something is selected: removing
-/// a selected space frees its row, a space and Cash Available (#525, honest hints).
+/// The remedy for a refused Cash row while Profit's selection is full: removing a
+/// selected space frees a space and Cash Available for the row (#525, honest hints).
 const UNSELECT_REMEDY: &str = "Remove a space from Profit's selection";
 /// The remedy for an empty Place selection's commit.
 const PLACE_REMEDY: &str = "Choose a piece to hold the Cash";
-/// The remedy for an empty Close selection's commit.
+/// The remedy for an empty Close selection's commit when one item makes it available.
 const CLOSE_REMEDY: &str = "Choose a Casino or Cash to close";
+
+/// The Close remedy that names how many more items the commit needs, with `chosen`
+/// already selected.
+fn close_remedy(chosen: usize, needed: usize) -> String {
+    match (chosen, needed) {
+        (0, 1) => CLOSE_REMEDY.to_owned(),
+        (_, 1) => "Choose another Casino or Cash to close".to_owned(),
+        (0, n) => format!("Choose {n} Casinos or Cash to close"),
+        (_, n) => format!("Choose {n} more Casinos or Cash to close"),
+    }
+}
 /// Each Casino closed and each Cash removed adds 3 Resources (R 4.5.1).
 const CLOSE_GAIN: u8 = 3;
 /// The rules every step of Profit mode falls under: a Special Activity (4.1), Profit
@@ -999,16 +1010,44 @@ impl Game {
             return choice;
         };
         let mut choice = self.offer(COMMIT, label, false, PROFIT_RULE, refusal);
-        if selection.is_empty() {
-            choice.remedies.push(
-                match selection.side() {
-                    ProfitSide::Place => PLACE_REMEDY,
-                    ProfitSide::Close => CLOSE_REMEDY,
+        match selection {
+            Selection::Place(p) if p.is_empty() => choice.remedies.push(PLACE_REMEDY.to_owned()),
+            Selection::Place(_) => {}
+            Selection::Close(chosen) => {
+                if let Some(needed) = self.close_items_needed(chosen) {
+                    choice.remedies.push(close_remedy(chosen.len(), needed));
                 }
-                .to_owned(),
-            );
+            }
         }
         choice
+    }
+
+    /// The fewest further Close items with which Profit's commit is available, or
+    /// `None` when no choice of the remaining items makes it so. Each item adds 3
+    /// (R 4.5.1); before Construct's first payment a space must stay payable after the
+    /// Close (local policy).
+    fn close_items_needed(&self, chosen: &[CloseItem]) -> Option<usize> {
+        let rest: Vec<CloseItem> = self
+            .closable()
+            .into_iter()
+            .filter(|item| !chosen.contains(item))
+            .collect();
+        // A map holds a handful of open Casinos and Cash; the subsets stay few.
+        let subsets = 1u32 << rest.len().min(16);
+        (1..subsets)
+            .filter(|&mask| {
+                let mut selection = chosen.to_vec();
+                selection.extend(
+                    rest.iter()
+                        .enumerate()
+                        .filter(|(at, _)| mask & (1 << at) != 0)
+                        .map(|(_, item)| item.clone()),
+                );
+                self.early_refusal(&self.profit_after(&Selection::Close(selection)))
+                    .is_none()
+            })
+            .map(|mask| mask.count_ones() as usize)
+            .min()
     }
 
     /// Each item of `selection`, as the record states it.
