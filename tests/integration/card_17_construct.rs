@@ -191,7 +191,7 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
             "santiago:place",
         ]
     );
-    // A full Construct has no Back to the action choice.
+    // Construct, unlike Limited Construct, has no Back to the action choice.
     assert!(open.choices.iter().all(|c| c.action() != "back-to-choice"));
     let pay = format!("{}:construct:havana:place", open.revision);
     refused(&mut session, &path, Government, open.revision, &pay);
@@ -560,6 +560,7 @@ fn a_limited_construct_keeps_its_payment_from_an_outgoing_transfer() {
     let path = dir.path().join("keep.json");
     let mut session = after_terror_and_two_passes(&path);
     act(&mut session, "syndicate:limited-operation");
+    assert!(offered(&session.game().observe(), "back-to-choice").supported);
     act(&mut session, "transfer");
     let terms = session.game().observe().transfer_terms;
     let give = terms
@@ -567,6 +568,20 @@ fn a_limited_construct_keeps_its_payment_from_an_outgoing_transfer() {
         .find(|t| t.giver == Syndicate && t.recipient == Government)
         .expect("Syndicate may give Government Resources");
     assert_eq!((give.limit, give.reserved), (9, 5));
+    // Back, offered above, closes at the first committed effect: a nonzero outgoing
+    // transfer is one, and the space stays payable (14 → 10 → 5).
+    act(&mut session, "give:0:4");
+    let given = session.game().observe();
+    assert_eq!(given.resources, [13, 0, 6, 10]);
+    assert!(given.choices.iter().all(|c| c.action() != "back-to-choice"));
+    act(&mut session, "construct:havana:place");
+    act(&mut session, "end-construct");
+    let settled = session.game().observe();
+    assert_eq!(settled.resources, [13, 0, 6, 5]);
+    assert_eq!(
+        settled.eligibility.syndicate_box,
+        Some(SequenceBox::LimitedOperation)
+    );
 }
 
 /// Worked case: Government Assaults Havana as 1st Eligible, closing Syndicate's Casino;
@@ -799,26 +814,184 @@ fn profit_before_construct_without_funds_accepts_only_a_close_that_pays_for_a_sp
 fn the_explored_graph_keeps_a_paid_construct_and_profit_through_settlement() {
     for crate::explore::Explored { start, nodes } in &crate::explore::explored()[..2] {
         // One observation at a time, as `card_17_rally` does, for the build scope.
-        let (mut limited, mut profit, mut settled) = (false, false, false);
+        let (mut profit, mut settled) = (false, false);
+        // The 1st Eligible Operations a paid Limited Construct follows: the module doc
+        // of `explore` names Government's Assault and 26July's Rally.
+        let mut after = std::collections::BTreeSet::new();
         for node in nodes {
             let v = node.game.observe();
             if v.current_card != 17 {
                 continue;
             }
-            limited |= v.construct_box == Some(SequenceBox::LimitedOperation)
-                && !v.construct_paid.is_empty();
+            if v.construct_box == Some(SequenceBox::LimitedOperation)
+                && !v.construct_paid.is_empty()
+            {
+                let first = v
+                    .eligibility
+                    .card_actions
+                    .iter()
+                    .find(|a| !a.kind.is_pass());
+                if let Some(op) = first.and_then(|a| a.kind.operation()) {
+                    after.insert(op.name());
+                }
+            }
             profit |= v.profit.as_ref().is_some_and(|p| p.committed);
             settled |= v.eligibility.next_card.is_some()
                 && v.eligibility
                     .card_actions
                     .last()
                     .is_some_and(|a| a.faction == Syndicate && !a.kind.is_pass());
-            if limited && profit && settled {
+            if after.len() >= 2 && profit && settled {
                 break;
             }
         }
-        assert!(limited, "{start}: a paid Limited Construct");
+        assert!(
+            after.contains("Assault") && after.contains("Rally"),
+            "{start}: a paid Limited Construct after Assault and Rally: {after:?}"
+        );
         assert!(profit, "{start}: a committed Profit");
         assert!(settled, "{start}: settlement after Syndicate's Construct");
     }
+}
+
+/// The 1st Eligible's Event, then Directorio's and Government's Passes.
+fn after_the_shaded_event(path: &Path) -> Session {
+    let mut session = Session::create_seeded(path, 5).unwrap();
+    for action in [
+        "event:shaded",
+        "resolve-shaded",
+        "directorio:pass",
+        "government:pass",
+    ] {
+        act(&mut session, action);
+    }
+    session
+}
+
+/// After the Event, Construct finished with zero paid spaces is recorded in the
+/// Operation + Special Activity box (local policy), earns no Pass income and settles
+/// the card.
+#[test]
+fn after_the_event_a_zero_space_construct_records_the_after_event_box() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("event-zero.json");
+    let mut session = after_the_shaded_event(&path);
+    let before = session.game().observe().resources;
+    act(&mut session, "syndicate:construct");
+    let finish = offered(&session.game().observe(), "end-construct").clone();
+    assert!(finish.supported);
+    assert!(finish.rule_notes.iter().any(|n| n == AFTER_EVENT_NOTE));
+    act(&mut session, "end-construct");
+    let settled = session.game().observe();
+    assert_eq!(settled.resources, before);
+    assert_eq!(
+        settled.eligibility.syndicate_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    assert_eq!(
+        next_card(&settled)[3],
+        (Syndicate, false, EligibilityReason::ExecutedConstruct)
+    );
+    assert_eq!(
+        syndicate_report(&session),
+        (
+            Action::Construct,
+            "2nd Eligible",
+            Some("Operation + Special Activity (local policy)"),
+            true
+        )
+    );
+    assert_eq!(reopen(&path).game().observe(), settled);
+}
+
+/// After the Event, Construct with Profit: one paid space, Profit places Cash in Havana
+/// and the Construct is recorded in the Operation + Special Activity box.
+#[test]
+fn after_the_event_construct_with_profit_places_cash_and_records_the_after_event_box() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("event-profit.json");
+    let mut session = after_the_shaded_event(&path);
+    let before = session.game().observe().resources[Syndicate.index()];
+    act(&mut session, "syndicate:construct-profit");
+    act(&mut session, "construct:havana:place");
+    act(&mut session, "profit");
+    let place = session
+        .game()
+        .observe()
+        .choices
+        .iter()
+        .find(|c| c.supported && c.action().starts_with("profit:place:havana:"))
+        .map(|c| c.action().to_owned())
+        .expect("Profit places Cash in Havana");
+    act(&mut session, &place);
+    act(&mut session, "profit:commit");
+    let committed = session.game().observe();
+    drop(session);
+    let mut session = reopen(&path);
+    assert_eq!(session.game().observe(), committed);
+    act(&mut session, "end-construct");
+    let settled = session.game().observe();
+    assert_eq!(settled.resources[Syndicate.index()], before - 5);
+    assert_eq!(
+        settled.eligibility.syndicate_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    let held: u8 = settled
+        .spaces
+        .iter()
+        .find(|s| s.id == "havana")
+        .unwrap()
+        .cash
+        .iter()
+        .map(|c| c.cash)
+        .sum();
+    assert!(held >= 1, "Havana holds the placed Cash");
+    assert_eq!(
+        syndicate_report(&session),
+        (
+            Action::Construct,
+            "2nd Eligible",
+            Some("Operation + Special Activity (local policy)"),
+            true
+        )
+    );
+    assert_eq!(reopen(&path).game().observe(), settled);
+}
+
+/// A Resource request during card 17's Construct waits on the giver: Government's
+/// seat holds the decision, the game reopens exactly with it pending, and the
+/// authorized amount funds the space (15 + 3 = 18 → 13).
+#[test]
+fn a_pending_request_during_construct_reopens_and_waits_on_the_giver() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("request.json");
+    let mut session = three_passes(&path);
+    act(&mut session, "syndicate:construct");
+    act(&mut session, "transfer");
+    act(&mut session, "ask:0:3");
+    let pending = session.game().observe();
+    let authorize: Vec<&Choice> = pending
+        .choices
+        .iter()
+        .filter(|c| c.action().starts_with("authorize:") || c.action() == "decline")
+        .collect();
+    assert!(!authorize.is_empty());
+    assert!(authorize.iter().all(|c| c.owner == Government));
+    refused(
+        &mut session,
+        &path,
+        Syndicate,
+        pending.revision,
+        &format!("{}:authorize:3", pending.revision),
+    );
+    drop(session);
+    let mut session = reopen(&path);
+    assert_eq!(session.game().observe(), pending);
+    act(&mut session, "authorize:3");
+    assert_eq!(session.game().observe().resources, [6, 1, 6, 18]);
+    act(&mut session, "construct:havana:place");
+    act(&mut session, "end-construct");
+    let settled = session.game().observe();
+    assert_eq!(settled.resources, [6, 1, 6, 13]);
+    assert_eq!(reopen(&path).game().observe(), settled);
 }
