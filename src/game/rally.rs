@@ -378,10 +378,10 @@ impl Game {
             if faction == Faction::M26 {
                 self.m26_action_ended = true;
             }
-            self.card_17_actions.push(super::Card17Action {
+            self.sequence.record(
                 faction,
-                kind: super::Card17ActionKind::Event(super::EventText::Unshaded),
-            });
+                super::CardActionKind::Event(Some(super::EventText::Unshaded)),
+            );
             Some(EventProgress::Complete(EventOutcome::Unshaded(rally)))
         } else {
             Some(EventProgress::Rally(rally))

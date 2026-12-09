@@ -4,8 +4,8 @@ use super::{
     persistence::{HAVANA_TIE_DECISIONS, act},
 };
 use cuba_libre_unfolded::{
-    ConstructFundingReply, EventStatus, Faction, Game, HeldCash, Kind, LastingEffect, Observation,
-    Role, SequenceBox, State, Transfer,
+    CardAction, CardActionKind, ConstructFundingReply, EventStatus, Faction, Game, HeldCash, Kind,
+    LastingEffect, Observation, Operation, ResourceChange, Role, SequenceBox, State, Transfer,
     editions::Editions,
     faction_seats::{Host, Player, SeatState, View},
     reports::Reports,
@@ -530,6 +530,25 @@ fn settled_fangio_advances_and_26july_pass_hands_raul_to_syndicate() {
     assert_eq!(passed.eligibility.m26_box, Some(SequenceBox::Pass));
     assert_eq!(passed.eligibility.m26_next_card, Some(true));
     assert_eq!(passed.eligibility.next_card, None);
+    // #507: the Pass is recorded once, with the engine's committed balances, in both the
+    // action record and the recorded Resources (R 1.8, 2.3.3).
+    assert!(opened.eligibility.card_actions.is_empty());
+    assert_eq!(
+        passed.eligibility.card_actions,
+        [CardAction {
+            faction: Faction::M26,
+            kind: CardActionKind::Pass { from: 3, to: 4 },
+        }]
+    );
+    assert_eq!(
+        passed.recorded_resources,
+        [ResourceChange {
+            faction: Faction::M26,
+            from: 3,
+            to: 4,
+        }]
+    );
+    assert_eq!(passed.passed, [false, true, false, false]);
     assert_eq!(passed.spaces, opened.spaces);
     let report = session.reports().pop().unwrap();
     assert_eq!(report.recorded, Some("Pass"));
@@ -2323,6 +2342,20 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
             settled.eligibility.syndicate_box,
             Some(SequenceBox::LimitedOperation)
         );
+        assert_eq!(
+            settled.eligibility.card_actions,
+            [
+                CardAction {
+                    faction: Faction::M26,
+                    kind: CardActionKind::OperationOnly(Operation::Rally),
+                },
+                CardAction {
+                    faction: Faction::Syndicate,
+                    kind: CardActionKind::LimitedOperation(Operation::Construct),
+                },
+            ],
+            "{label}"
+        );
         assert_eq!(settled.eligibility.eligible, [true, false, true, false]);
         assert_eq!(
             settled.eligibility.next_card.unwrap().map(|r| r.eligible),
@@ -2548,6 +2581,14 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_zero_space_rally
     assert_eq!(pending.construct_paid, paid.construct_paid);
     assert_eq!(pending.resources, paid.resources);
     assert_eq!(pending.eligibility.syndicate_box, None);
+    // #507: the pending Launder decision keeps Construct unrecorded.
+    assert!(
+        pending
+            .eligibility
+            .card_actions
+            .iter()
+            .all(|a| a.faction != Faction::Syndicate)
+    );
     assert_eq!(pending.eligibility.next_card, None);
     assert!(pending.space_reasons.is_empty());
     assert_eq!(
@@ -2736,6 +2777,23 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_zero_space_rally
     assert_eq!(
         settled.eligibility.syndicate_box,
         Some(SequenceBox::LimitedOperation)
+    );
+    // #507: declining Launder records Syndicate's Limited Construct, once.
+    assert_eq!(
+        settled.eligibility.card_actions.last(),
+        Some(&CardAction {
+            faction: Faction::Syndicate,
+            kind: CardActionKind::LimitedOperation(Operation::Construct),
+        })
+    );
+    assert_eq!(
+        settled
+            .eligibility
+            .card_actions
+            .iter()
+            .filter(|a| a.faction == Faction::Syndicate)
+            .count(),
+        1
     );
     assert_eq!(settled.eligibility.eligible, [true, false, true, false]);
     assert_eq!(settled.cards.current.status, EventStatus::Unexecuted);

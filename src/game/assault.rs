@@ -695,7 +695,14 @@ impl Game {
                     finished: false,
                 });
             }
-            FINISH => self.assault.as_mut().unwrap().finished = true,
+            FINISH => {
+                self.assault.as_mut().unwrap().finished = true;
+                // Government's Assault is 1st Eligible without a Special Activity (R 2.3.4).
+                self.sequence.record(
+                    Faction::Government,
+                    CardActionKind::OperationOnly(Operation::Assault),
+                );
+            }
             _ if self.transfer.is_some()
                 || self.removal.is_some()
                 || matches!(action, "transfer" | "remove") =>

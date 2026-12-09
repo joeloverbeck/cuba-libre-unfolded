@@ -7053,7 +7053,13 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
     assert_eq!(dir_obs["view"]["decision"]["faction"], "Directorio");
     assert_eq!(
         dir_obs["view"]["state"]["eligibility"]["card_actions"],
-        json!([{"faction": "M26", "kind": "OperationWithSpecialActivity"}])
+        json!([{
+            "faction": "M26",
+            "kind": {"OperationWithSpecialActivity": {
+                "operation": "Terror",
+                "special_activity": "Kidnap",
+            }},
+        }])
     );
     assert_eq!(
         app.table()["table"]["eligibility"]["track"]["actions"]
@@ -7394,7 +7400,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     let passed = app.table();
     assert_eq!(
         passed["table"]["notice"],
-        "26July passed: +1 Resource and stays Eligible. Directorio is 1st Eligible. Saved."
+        "26July passed: +1 Resource (0 → 1) and stays Eligible. Directorio is 1st Eligible. Saved."
     );
     assert_eq!(passed["observation"]["owner"], "Directorio");
     assert_eq!(passed["observation"]["eligibility"]["m26_box"], "Pass");

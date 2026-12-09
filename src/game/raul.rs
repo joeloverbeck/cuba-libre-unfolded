@@ -131,7 +131,7 @@ mod tests {
         let mut game = Game::opening_with_seed(19);
         game.current_card = 22;
         game.draw_deck.drain(..5);
-        game.opening_eligibility = Some([false, true, true, true]);
+        game.sequence.set_opening([false, true, true, true]);
         game
     }
 
@@ -249,6 +249,22 @@ mod tests {
         assert_eq!(passed.owner, Faction::Syndicate);
         assert_eq!(passed.resources[Faction::M26.index()], 49);
         assert_eq!(passed.eligibility.m26_box, Some(SequenceBox::Pass));
+        // #507: the capped Pass records its committed balances once (R 1.8).
+        assert_eq!(
+            passed.eligibility.card_actions,
+            [crate::CardAction {
+                faction: Faction::M26,
+                kind: crate::CardActionKind::Pass { from: 49, to: 49 },
+            }]
+        );
+        assert_eq!(
+            passed.recorded_resources,
+            [crate::ResourceChange {
+                faction: Faction::M26,
+                from: 49,
+                to: 49,
+            }]
+        );
         assert!(
             game.submit(
                 Faction::M26,
@@ -263,7 +279,8 @@ mod tests {
     fn syndicate_pass_at_49_resource_cap_records_once_in_both_histories() {
         for directorio_passed_fangio in [true, false] {
             let mut game = at_raul();
-            game.opening_eligibility = Some([false, true, directorio_passed_fangio, true]);
+            game.sequence
+                .set_opening([false, true, directorio_passed_fangio, true]);
             game.apply("rally").unwrap();
             game.apply("paid-rally:finish").unwrap();
             game.resources[Faction::Syndicate.index()] = RESOURCE_CAP;
@@ -392,7 +409,8 @@ mod tests {
     fn syndicate_limited_construct_rule_fixtures_enforce_all_limits() {
         let setup = |directorio_passed_fangio: bool| {
             let mut game = at_raul();
-            game.opening_eligibility = Some([false, true, directorio_passed_fangio, true]);
+            game.sequence
+                .set_opening([false, true, directorio_passed_fangio, true]);
             game.apply("rally").unwrap();
             game.apply("paid-rally:finish").unwrap();
             game
