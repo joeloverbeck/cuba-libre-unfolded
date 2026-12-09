@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Lists the runs that read a checkout now: each `scripts/heavy` command for it, running or
+# waiting for the shared lock (a detached check and a native shard run included, since
+# both run through scripts/heavy), and each active `scripts/detached` check whose `start`
+# names it. One line per run: the unit, then where to wait for it. An edit or a commit in
+# that checkout voids the run (#392; in the #507 retrospective an edit voided a complete
+# native suite and a baseline). .githooks/pre-commit and .claude/hooks/checkout-in-use.sh
+# refuse while it prints anything.
+# Usage: scripts/checkout-runs [CHECKOUT]   (default: this checkout)
+#        scripts/checkout-runs --unit CHECKOUT   (prints the heavy scope prefix)
+set -euo pipefail
+
+# The scope prefix of a checkout's heavy commands; scripts/heavy names its scopes with it.
+unit_prefix() {
+  printf 'run-cuba-heavy-%s\n' "$(sha256sum <<<"$1" | cut -c1-12)"
+}
+
+if [[ ${1:-} == --unit ]]; then
+  unit_prefix "$2"
+  exit 0
+fi
+checkout=${1:-$(git rev-parse --show-toplevel)}
+command -v systemctl > /dev/null || exit 0
+main=$(dirname -- "$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir)")
+
+while read -r unit _; do
+  [[ -n $unit ]] && printf '%s\tscripts/heavy --stop ends it\n' "$unit"
+done < <(systemctl --user list-units --type=scope --state=active --plain --no-legend \
+  "$(unit_prefix "$checkout")-*" 2> /dev/null || true)
+
+while read -r unit _; do
+  run="$main/local/verification/${unit#cuba-}"
+  run=${run%.service}
+  if [[ -f $run/start ]] && grep -qxF -- "checkout: $checkout" "$run/start"; then
+    printf '%s\tscripts/detached --wait %s\n' "$unit" "$run"
+  fi
+done < <(systemctl --user list-units --type=service --state=active --plain --no-legend \
+  'cuba-check.*' 2> /dev/null || true)

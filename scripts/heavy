@@ -18,7 +18,7 @@ checkout=$(git rev-parse --show-toplevel)
 main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
 # One scope name per checkout, so --stop reaches only this checkout's commands. Sibling
 # repositories' guards find heavy scopes by systemd's own `run-` prefix.
-unit=run-cuba-heavy-$(sha256sum <<<"$checkout" | cut -c1-12)
+unit=$("$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/checkout-runs" --unit "$checkout")
 
 if [[ $1 == --stop ]]; then
   listing=$(systemctl --user list-units --type=scope --plain --no-legend "$unit-*")
@@ -66,6 +66,23 @@ flock -n -E "$lock_busy" 9 || {
 }
 printf 'scripts/heavy: acquired the shared build lock after %s s in %s\n' \
   "$lock_wait_seconds" "$checkout" >&2
+
+# With sccache as rustc wrapper, a cargo command that finds no sccache server starts one,
+# and that server inherits the lock descriptor: in the #507 retrospective servers kept the
+# lock and a heavy scope for up to their 10-minute idle timeout after each command ended.
+# Start the server first, without the descriptor, in a scope of its own and with no idle
+# timeout (sccache docs, SCCACHE_IDLE_TIMEOUT), so cargo reuses it. A server already
+# listening is left as it is; this start then exits.
+wrapper=${RUSTC_WRAPPER:-${CARGO_BUILD_RUSTC_WRAPPER:-}}
+if [[ -z $wrapper ]]; then
+  wrapper=$(cat -- "${CARGO_HOME:-$HOME/.cargo}/config.toml" "$checkout/.cargo/config.toml" \
+    2> /dev/null | sed -n 's/^[[:space:]]*rustc-wrapper[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p' |
+    tail -n 1) || true
+fi
+if [[ ${wrapper##*/} == sccache ]] && command -v sccache > /dev/null; then
+  SCCACHE_IDLE_TIMEOUT=0 systemd-run --user --scope --collect -q --unit="cuba-sccache-$$" -- \
+    sccache --start-server 9>&- > /dev/null 2>&1 || true
+fi
 
 # Cargo trusts file times, so a target moved or copied from another checkout can serve
 # that checkout's binaries as fresh. A target last used from another checkout, or never

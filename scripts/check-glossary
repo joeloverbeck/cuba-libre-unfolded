@@ -4,6 +4,8 @@
 # tests/, docs/ and art/ (excluding docs/principles/, plus docs/foundation/ for
 # `local ruling`). With file arguments (such as a handoff under local/handoffs/),
 # scans those files with the same rules so public comments avoid the same terms.
+# With --staged, scans the same paths as staged for commit (.githooks/pre-commit; in the
+# #507 retrospective only the full scripts/check caught an avoided term).
 set -euo pipefail
 
 avoid_pattern='\b(?:faction brief|player brief|place Terror|pending transfer(?! requests?\b)|full Operation|house rule|savegame|save state|legacy save|older save|owner'\''s screen|owner'\''s monitor|design pixels|discard pile|draw pile|two-part Event|plain Operation|partial Operation|cheap Operation|hidden Guerrilla|revealed Guerrilla|newspaper report|news page|private dispatch|upcoming card|built-in bot|agent folder|partner folder|automatic win|cash piece|profit screen|profit dialog|profit button|close marker|replay check|replay validation|active card|card in play|card history|rules note|inactive guerrilla|used guerrilla|mandatory continuation)\b'
@@ -15,6 +17,8 @@ check_pattern() {
   local rc=0
   if [[ $mode == files ]]; then
     grep -I -n -i -P -- "$pattern" "$@" || rc=$?
+  elif [[ $mode == staged ]]; then
+    git grep --cached -I -n -i -P "$pattern" -- "$@" || rc=$?
   else
     git grep --untracked -I -n -i -P "$pattern" -- "$@" || rc=$?
   fi
@@ -27,6 +31,11 @@ check_pattern() {
   fi
 }
 
+mode=repo
+if [[ ${1:-} == --staged ]]; then
+  mode=staged
+  shift
+fi
 if (($# > 0)); then
   check_pattern files "$avoid_pattern" "replace the avoided term(s) above with GLOSSARY.md's preferred term" "$@"
   check_pattern files "$local_ruling_pattern" "replace 'local ruling' above with 'local policy' (GLOSSARY.md)" "$@"
@@ -35,8 +44,12 @@ if (($# > 0)); then
 fi
 
 cd -- "$(git rev-parse --show-toplevel)"
-check_pattern repo "$avoid_pattern" "replace the avoided term(s) above with GLOSSARY.md's preferred term" \
+check_pattern "$mode" "$avoid_pattern" "replace the avoided term(s) above with GLOSSARY.md's preferred term" \
   src tests docs art ':(exclude)docs/principles/'
-check_pattern repo "$local_ruling_pattern" "replace 'local ruling' above with 'local policy' (GLOSSARY.md)" \
+check_pattern "$mode" "$local_ruling_pattern" "replace 'local ruling' above with 'local policy' (GLOSSARY.md)" \
   src tests docs art ':(exclude)docs/principles/' ':(exclude)docs/foundation/'
-echo "glossary terms: no checked avoided glossary terms in src/, tests/, docs/ or art/"
+if [[ $mode == staged ]]; then
+  echo "glossary terms: no checked avoided glossary terms staged in src/, tests/, docs/ or art/"
+else
+  echo "glossary terms: no checked avoided glossary terms in src/, tests/, docs/ or art/"
+fi
