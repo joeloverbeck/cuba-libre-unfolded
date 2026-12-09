@@ -323,7 +323,7 @@ fn opening_26july_shaded_previews_transfers_removes_flips_and_hands_to_directori
         dr_choices,
         [
             ("directorio:pass", Directorio, true),
-            ("directorio:rally", Directorio, false),
+            ("directorio:rally", Directorio, true),
             ("directorio:march", Directorio, false),
             ("directorio:attack", Directorio, false),
             ("directorio:terror", Directorio, false),

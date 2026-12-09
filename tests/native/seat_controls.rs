@@ -218,7 +218,7 @@ fn native_the_slip_and_save_quits_tag_clear_the_seat_cards() {
                 }
                 app.press(&format!("seat:{seat}:hand-over"));
                 app.press(&format!("seat:{seat}:copy"));
-                app.activate("option:rally", 0);
+                app.activate("option:march", 0);
                 app.activate("choice-commit", 0);
                 let view = app.settled_table();
                 let [left, _, _, foot] = rect_of(&view["table"]["slip"]["bounds"]);
@@ -275,8 +275,9 @@ fn native_the_seat_controls_match_the_selected_layout() {
         );
     }
     app.capture("every-faction-the-humans");
-    // A refusal's slip opens above the cards.
-    app.activate("option:rally", 0);
+    // A refusal's slip opens above the cards: March is inspection-only, since #522
+    // made Rally playable.
+    app.activate("option:march", 0);
     app.activate("choice-commit", 0);
     let view = app.settled_table();
     clear_of_the_cards(&view, "slip", rect_of(&view["table"]["slip"]["bounds"]));
@@ -390,6 +391,12 @@ fn native_the_seat_controls_match_the_selected_layout() {
         if name == "pill:directorio:pass" {
             assert!(!kept.contains_key(&name), "Pass is now playable");
             assert!(kept.contains_key("option:directorio:pass-value"));
+            continue;
+        }
+        // #523 made Directorio's Limited Operation its playable Limited Rally, so its
+        // row has no inspection-only pill either.
+        if name == "pill:directorio:limited-operation" {
+            assert!(!kept.contains_key(&name), "Limited Rally is now playable");
             continue;
         }
         let [x, y, w, h] = rect_of(&rect);

@@ -425,7 +425,19 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
     let (title, printed) = match option {
         "directorio:pass" => ("Pass", None),
-        "directorio:limited-operation" => ("Limited Operation", None),
+        // Limited Rally (#523), under its own label.
+        "directorio:limited-operation" => (choice.label.as_str(), None),
+        // The other Limited Operations, listed for inspection (#523).
+        "directorio:march" | "directorio:attack" | "directorio:terror" => {
+            let (entries, rules) = option_entries(choice, "IN THIS BUILD");
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: choice.rule,
+                entries,
+                rules,
+            });
+        }
         "event:unshaded" => (
             "Alberto Bayo · unshaded",
             Some(("VET TRAINS GUERRILLAS", CARD_17_UNSHADED)),

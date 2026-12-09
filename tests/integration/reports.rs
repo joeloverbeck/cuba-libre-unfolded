@@ -1992,11 +1992,13 @@ mod reader {
                     }
                     ("paid-rally", _) if parts[1] == "finish" => {}
                     ("paid-rally", _) => {
-                        let faction = if matches!(seen.current_card, 17 | 22) {
-                            Faction::M26
-                        } else {
-                            Faction::Directorio
-                        };
+                        // The open Rally's faction: 26July's or Directorio's on card
+                        // 17 (#523), 26July's on card 22, Directorio's on 19 and 21.
+                        let faction = seen
+                            .paid_rally
+                            .as_ref()
+                            .expect("a paid Rally step has its Rally open")
+                            .faction;
                         let space = name(parts[1]);
                         done.at(&space);
                         done.rallies.push((faction, space, Some(held(faction))));
@@ -2175,6 +2177,14 @@ mod reader {
                     && before.event.as_ref().is_some_and(|e| e.outcome().is_some())))
         {
             Faction::Government
+        } else if card == 17
+            && before.finished
+            && played.decisions[card_start..from].contains(&(Faction::M26, "pass".into()))
+            && played.decisions[card_start..from]
+                .contains(&(Faction::Directorio, "paid-rally:finish".into()))
+        {
+            // Directorio's Rally as 1st Eligible after 26July Passed (#523).
+            Faction::Government
         } else if before.finished {
             Faction::Directorio
         } else {
@@ -2192,6 +2202,11 @@ mod reader {
                 played.decisions[since..upto]
                     .iter()
                     .any(|(_, a)| a == action)
+            };
+            let made_by = |faction: Faction, action: &str| {
+                played.decisions[since..upto]
+                    .iter()
+                    .any(|(f, a)| *f == faction && a == action)
             };
             if card == 17 && seen.event_executor == Some(executor) {
                 if made("event:shaded") {
@@ -2242,8 +2257,31 @@ mod reader {
                     .rev()
                     .find(|(_, a)| matches!(a.as_str(), "directorio:rally" | "back-to-choice"))
                     .and_then(|(_, a)| (a == "directorio:rally").then_some("Rally")),
-                Faction::Directorio if made("event:shaded") => Some("the Event, shaded text"),
-                Faction::Directorio => made("event:unshaded").then_some("the Event, unshaded text"),
+                // Directorio's Rally or Limited Rally on card 17 (#523): its latest
+                // choice, unless it went back from it.
+                Faction::Directorio
+                    if card == 17
+                        && played.decisions[since..upto]
+                            .iter()
+                            .rev()
+                            .find(|(_, a)| {
+                                matches!(
+                                    a.as_str(),
+                                    "directorio:rally"
+                                        | "directorio:limited-operation"
+                                        | "back-to-choice"
+                                )
+                            })
+                            .is_some_and(|(_, a)| a != "back-to-choice") =>
+                {
+                    Some("Rally")
+                }
+                // Directorio's own Event, not 26July's before its Rally (#523).
+                Faction::Directorio if made_by(Faction::Directorio, "event:shaded") => {
+                    Some("the Event, shaded text")
+                }
+                Faction::Directorio => made_by(Faction::Directorio, "event:unshaded")
+                    .then_some("the Event, unshaded text"),
                 Faction::Government if fangio && made("event:shaded") => {
                     Some("the Event, shaded text")
                 }
@@ -2314,7 +2352,11 @@ mod reader {
                 &["pass", "end-terror", "paid-rally:finish", "resolve-shaded"],
             ),
             Faction::Government if card == 17 => {
-                ended_by(Faction::Directorio, &["directorio:pass", "resolve-shaded"])
+                // Directorio's Pass, Event or Rally as 1st Eligible (#523).
+                ended_by(
+                    Faction::Directorio,
+                    &["directorio:pass", "resolve-shaded", "paid-rally:finish"],
+                )
             }
             Faction::Government if fangio => 1 + all().rposition(|a| a == "advance-card").unwrap(),
             Faction::Government => 1 + all().position(|a| a == "advance-card").unwrap_or(0),
@@ -2381,6 +2423,18 @@ mod reader {
                 Some("Operation + Special Activity (local policy)")
             }
             "end-terror" | "end-assault" => Some("Operation Only"),
+            // Directorio's Rally on card 17 (#523): after 26July's Event, the box policy;
+            // after its Operation, a Limited Operation; as 1st Eligible, Operation Only.
+            "paid-rally:finish"
+                if card == 17
+                    && complete
+                    && after.event_executor.is_some_and(|e| e != executor) =>
+            {
+                Some("Operation + Special Activity (local policy)")
+            }
+            "paid-rally:finish" if card == 17 && complete && card_17_after_terror => {
+                Some("Limited Operation")
+            }
             "paid-rally:finish" if matches!(card, 17 | 22) && complete => Some("Operation Only"),
             "paid-rally:decline-launder" if card == 22 => Some("Operation Only"),
             // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
@@ -2494,6 +2548,7 @@ mod reader {
             } else {
                 read(
                     article,
+                    executor,
                     &done,
                     after,
                     &mut position,
@@ -2863,6 +2918,7 @@ mod reader {
 
     fn read(
         article: &Article,
+        reporter: Faction,
         done: &Done,
         after: &Observation,
         position: &mut Position,
@@ -2896,6 +2952,8 @@ mod reader {
             let executor = match after.current_card {
                 _ if done.government_back => Faction::Government,
                 _ if done.syndicate_back => Faction::Syndicate,
+                // 26July from Terror or Rally, Directorio from its Rally (#523).
+                17 => reporter,
                 18 => Faction::Syndicate,
                 19 => Faction::Directorio,
                 _ => Faction::M26,

@@ -135,6 +135,40 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         "Choose a piece to hold the Cash" => offered_with(game, "profit:place:"),
         "Choose a Casino or Cash to close" => offered_with(game, "profit:close:"),
         "Kidnap here first" => vec![vec!["kidnap".into(), "kidnap:roll".into()]],
+        // Limited Rally's Finish (#523): one supported paid space, after a transfer
+        // when no space is payable yet.
+        "Pay for one Rally space" => {
+            let spaces = |game: &Game| -> Vec<String> {
+                game.observe()
+                    .choices
+                    .iter()
+                    .filter(|c| {
+                        c.supported
+                            && c.action().starts_with("paid-rally:")
+                            && c.action() != "paid-rally:finish"
+                    })
+                    .map(|c| c.action().to_owned())
+                    .collect()
+            };
+            let now = spaces(game);
+            if !now.is_empty() {
+                return now.into_iter().map(|space| vec![space]).collect();
+            }
+            performances(game, "Request a Resource transfer")
+                .into_iter()
+                .filter_map(|mut decisions| {
+                    let mut after = game.clone();
+                    for decision in &decisions {
+                        if !choice_offered(&after, decision) {
+                            return None;
+                        }
+                        choose(&mut after, decision);
+                    }
+                    decisions.push(spaces(&after).into_iter().next()?);
+                    Some(decisions)
+                })
+                .collect()
+        }
         "Request a Resource transfer" => {
             if !choice_offered(game, "transfer") {
                 return vec![];

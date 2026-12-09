@@ -157,6 +157,24 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   report recording Operation Only; three Passes settle the card with 26July
   Ineligible and no advance, and the settled save reopens exactly.
 
+- `native_card_17_directorio_first_eligible_rally_hands_government_the_decision_at_4k`
+  (#523) plays Directorio's Rally as 1st Eligible after 26July's Pass at
+  3840×2160. It pins the Rally row, checks Camagüey Province's cost reason and
+  Sierra Maestra's Active Opposition exclusion by hover, pays Camagüey Province
+  and Matanzas by pointer (Directorio 5 → 3) and reopens the save mid-Rally.
+  **Finish Rally** records Operation Only and wakes Government's real faction
+  socket as 2nd Eligible with Pass or a Limited Operation, its report recording
+  Operation Only.
+
+- `native_card_17_directorio_limited_rally_settles_at_the_boundary_at_4k` (#523)
+  funds 26July's Sierra Maestra Rally by keyboard with Syndicate's Resource, then
+  wakes Directorio's real faction socket as 2nd Eligible with Limited Rally
+  supported. Over the socket Directorio pays Camagüey Province (5 → 4, one
+  Guerrilla); its second space is refused and the map marks Matanzas "Limited
+  Rally: 1 space". The save reopens with the payment; **Finish Rally** settles
+  the card with 26July and Directorio Ineligible, the ended panel recalls
+  26July's Rally and the build boundary, and the settled save reopens exactly.
+
 - `native_raul_paid_rally_without_cash_reopens_and_hands_off` (#453) starts
   from the two-Casino shaded Fangio route and Advances at 3840×2160. It checks
   unaffordable, excluded and paid spaces, both pending-request withdrawals,

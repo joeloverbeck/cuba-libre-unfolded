@@ -33,12 +33,15 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
     let game = Game::opening();
     let mut card_18_syndicate = game.syndicate_choices();
     card_18_syndicate.push(game.limited_construct_choice());
+    // Directorio's card-17 roles: 1st Eligible, and 2nd Eligible after Kidnap (#523).
+    let mut card_17_directorio = game.card_17_first_choices(Faction::Directorio);
+    card_17_directorio.extend(game.directorio_choices(true));
     let mut card_22 = Game::opening();
     card_22.current_card = 22;
     card_22.sequence.set_opening([false, true, true, true]);
     vec![
         (Faction::M26, 17, game.opening_choices()),
-        (Faction::Directorio, 17, game.directorio_choices()),
+        (Faction::Directorio, 17, card_17_directorio),
         (
             Faction::Government,
             17,
@@ -146,6 +149,10 @@ mod tests {
             Played::of(Faction::Directorio, "Rally"),
             Played {
                 on_cards: vec![
+                    PlayedOn {
+                        card: 17,
+                        optional_activity: None,
+                    },
                     PlayedOn {
                         card: 19,
                         optional_activity: None,
