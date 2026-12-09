@@ -190,7 +190,7 @@ impl Sequence {
         self.actions.push(CardAction { faction, kind });
     }
 
-    /// Turns to the next card: its opening is this card's adjustment (R 2.3.7).
+    /// Turns to the following card: its opening is this card's adjustment (R 2.3.7).
     pub(super) fn advance(&mut self, adjustment: [CardEndEligibility; 4]) {
         self.opening = adjustment.map(|result| result.eligible);
         self.actions.clear();
@@ -237,8 +237,9 @@ impl Sequence {
     }
 
     /// The 1st and 2nd Eligible factions: the first two to execute, with each Pass
-    /// handing its role to the next Eligible faction in order (R 2.3.2–2.3.3). With
-    /// nobody left, the last faction to act keeps 1st.
+    /// handing its role to the next Eligible faction in order (R 2.3.2–2.3.3). Once
+    /// nobody is left, the faction that last Passed as 2nd Eligible keeps 2nd; if nobody
+    /// executed, the last faction to act keeps 1st.
     pub(super) fn roles(&self, order: [Faction; 4]) -> (Faction, Option<Faction>) {
         let mut remaining = self.remaining(order);
         if let Some(first) = self.first_non_pass() {

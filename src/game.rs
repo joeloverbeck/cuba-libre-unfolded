@@ -582,16 +582,19 @@ pub struct Eligibility {
     /// The 1st Eligible faction. A Pass gives this role to the next Eligible faction.
     pub first: Faction,
     pub second: Option<Faction>,
-    /// The box 26July's cylinder occupies, once its action is recorded.
+    /// The box 26July's cylinder occupies, once its action is recorded (none for a 2nd
+    /// Eligible Event).
     pub m26_box: Option<SequenceBox>,
-    /// The box Government's cylinder occupies, once its action is recorded.
+    /// The box Government's cylinder occupies, once its action is recorded (none for a
+    /// 2nd Eligible Event).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub government_box: Option<SequenceBox>,
-    /// The box Syndicate's cylinder occupies, once its action is recorded.
+    /// The box Syndicate's cylinder occupies, once its action is recorded (none for a
+    /// 2nd Eligible Event).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub syndicate_box: Option<SequenceBox>,
-    /// The box Directorio's cylinder occupies, once its action is recorded. The track
-    /// draws none for its paid Rally on card 19 or 21.
+    /// The box Directorio's cylinder occupies, once its action is recorded (none for a
+    /// 2nd Eligible Event or for its paid Rally on card 19 or 21).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub directorio_box: Option<SequenceBox>,
     /// Completed faction actions on the current card in chronological play order (R 2.3).
@@ -5152,8 +5155,8 @@ impl Game {
                     21 => "Complete card 20 before advancing to Fangio.",
                     _ => "Complete Fangio before advancing to Raúl.",
                 })?;
-                // The adjustment becomes the next card's opening Eligibility, and its
-                // action record starts empty (R 2.3.7).
+                // The adjustment becomes the opening Eligibility of the card now turned
+                // up, and its action record starts empty (R 2.3.7).
                 self.sequence.advance(adjustment);
                 if next == 22 {
                     self.paid_rally = None;
