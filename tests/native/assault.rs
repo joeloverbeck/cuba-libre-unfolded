@@ -615,7 +615,7 @@ fn native_card_17_havana_and_limited_santiago_assaults_hand_off_and_settle_at_4k
             assert_eq!(assault["category"], "Limited Operation");
             // The settled card shows Government's Assault, not 26July's Terror.
             assert_eq!(
-                choice_part(&finished, "choice-heading")["text"],
+                choice_part(&finished, "execution-heading")["text"],
                 "Government · Assault ended"
             );
         }
