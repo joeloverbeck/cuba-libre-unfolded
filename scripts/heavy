@@ -32,47 +32,86 @@ if [[ $1 == --stop ]]; then
   exit 0
 fi
 
-# Pre-starts Cargo's configured sccache server so an auto-spawned daemon neither
-# inherits FD 9 (local/heavy.lock) nor lingers inside this checkout's heavy scope.
+# Pre-starts Cargo's configured sccache server outside this checkout's heavy scope
+# so an auto-spawned daemon neither inherits FD 9 (local/heavy.lock) nor lingers in
+# run-cuba-heavy-*. Pass --service-only when already inside run-cuba-heavy-*.
 start_sccache() (
+  local service_only=0
+  if [[ ${1:-} == --service-only ]]; then
+    service_only=1
+  fi
   cd -- "$checkout" 2>/dev/null || return 0
-  local cfg="" wrapper="" key force val
+  local cfg="" wrapper="" wrapper_set=0 rustc_bin="${RUSTC:-rustc}"
+  local key force rel val origin base entry
+  local -a env_args=()
   if [[ -n ${RUSTC_WRAPPER+x} ]]; then
     wrapper=$RUSTC_WRAPPER
+    wrapper_set=1
   elif [[ -n ${CARGO_BUILD_RUSTC_WRAPPER+x} ]]; then
     wrapper=$CARGO_BUILD_RUSTC_WRAPPER
+    wrapper_set=1
   fi
   if command -v cargo >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-    if [[ -z ${RUSTC_WRAPPER+x} && -z ${CARGO_BUILD_RUSTC_WRAPPER+x} ]] || [[ ${wrapper##*/} == sccache ]]; then
+    if ((!wrapper_set)) || [[ ${wrapper##*/} == sccache ]]; then
       cfg=$(cargo config get --format json 2>/dev/null ||
         RUSTC_BOOTSTRAP=1 cargo -Z unstable-options config get --format json 2>/dev/null ||
         true)
     fi
+    if [[ -z ${RUSTC+x} && -n $cfg ]]; then
+      rustc_bin=$(jq -r '.build.rustc // "rustc" | if type == "string" and length > 0 then . else "rustc" end' <<<"$cfg" 2>/dev/null || printf 'rustc')
+    fi
   fi
-  if [[ -z ${RUSTC_WRAPPER+x} && -z ${CARGO_BUILD_RUSTC_WRAPPER+x} && -n $cfg ]]; then
+  if ((!wrapper_set)) && [[ -n $cfg ]]; then
     wrapper=$(jq -r '.build."rustc-wrapper" // empty | if type == "string" then . else empty end' <<<"$cfg" 2>/dev/null || true)
   fi
   [[ -n $wrapper && ${wrapper##*/} == sccache ]] || return 0
-  command -v "$wrapper" >/dev/null 2>&1 || return 0
+  wrapper=$(command -v -- "$wrapper" 2>/dev/null) || return 0
+  rustc_bin=$(command -v -- "$rustc_bin" 2>/dev/null) || return 0
   if [[ -n $cfg ]]; then
-    while IFS= read -r -d '' key && IFS= read -r -d '' force && IFS= read -r -d '' val; do
+    while IFS= read -r -d '' key && IFS= read -r -d '' force && IFS= read -r -d '' rel && IFS= read -r -d '' val; do
       [[ $key =~ ^SCCACHE_[A-Za-z0-9_]*$ ]] || continue
-      if [[ $force == 1 || -z ${!key+x} ]]; then
-        export "$key=$val"
+      if [[ $force != 1 && -n ${!key+x} ]]; then
+        continue
       fi
+      if [[ $rel == 1 && $val != /* ]]; then
+        origin=$( (cargo config get --show-origin "env.$key" 2>/dev/null ||
+          RUSTC_BOOTSTRAP=1 cargo -Z unstable-options config get --show-origin "env.$key" 2>/dev/null ||
+          true) | sed -n '/\.value = /s/^.* # //p' | head -n 1)
+        [[ -n $origin ]] || continue
+        base=$(dirname -- "$(dirname -- "$origin")")
+        val="$base/$val"
+      fi
+      export "$key=$val"
     done < <(jq -j '
       (.env // {}) | if type == "object" then
         to_entries[]
         | select(.key | startswith("SCCACHE_"))
-        | (if (.value | type) == "string" then [.key, "0", .value]
-           elif (.value | type) == "object" and (.value.value | type) == "string" and (.value.relative != true) then
-             [.key, (if .value.force == true then "1" else "0" end), .value.value]
+        | (if (.value | type) == "string" then [.key, "0", "0", .value]
+           elif (.value | type) == "object" and (.value.value | type) == "string" then
+             [
+               .key,
+               (if .value.force == true then "1" else "0" end),
+               (if .value.relative == true then "1" else "0" end),
+               .value.value
+             ]
            else empty end)
         | .[] + "\u0000"
       else empty end
     ' <<<"$cfg" 2>/dev/null || true)
   fi
-  "$wrapper" --start-server >/dev/null 2>&1 || true
+  while IFS= read -r -d '' entry; do
+    key=${entry%%=*}
+    case $key in
+      ''|_|CUBA_HEAVY_SCOPE|INVOCATION_ID|JOURNAL_STREAM|SYSTEMD_EXEC_PID) ;;
+      *) env_args+=(-E "$entry") ;;
+    esac
+  done < <(env -0)
+  if command -v systemd-run >/dev/null 2>&1; then
+    systemd-run --user -q --collect -p Type=forking "${env_args[@]}" -- \
+      "$wrapper" "$rustc_bin" -vV >/dev/null 2>&1 && return 0
+  fi
+  ((service_only)) && return 0
+  "$wrapper" "$rustc_bin" -vV >/dev/null 2>&1 || true
 )
 
 # The scope opens before the wait, so it also holds a command that waits for the lock.
@@ -111,7 +150,7 @@ flock -n -E "$lock_busy" 9 || {
 printf 'scripts/heavy: acquired the shared build lock after %s s in %s\n' \
   "$lock_wait_seconds" "$checkout" >&2
 if ((lock_wait_seconds > 0)); then
-  start_sccache 9>&-
+  start_sccache --service-only 9>&-
 fi
 
 # Cargo trusts file times, so a target moved or copied from another checkout can serve
