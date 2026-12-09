@@ -1647,6 +1647,8 @@ mod reader {
         no_rally: Option<Faction>,
         /// 26July went back, withdrawing its request to this giver if it had one.
         back: Option<Option<Faction>>,
+        /// Government went back from card 17's Limited Assault (#524), not 26July.
+        government_back: bool,
         passed: Option<[i32; 2]>,
         /// Profit's commit (R 4.5.1): the sentences its selection, seen before the
         /// commit, calls for; the space of each Casino it closes; Syndicate's gain.
@@ -1764,8 +1766,10 @@ mod reader {
                     }
                     ("back-to-choice", _) => {
                         let giver = request(seen).map(|(giver, _)| giver);
+                        let government = seen.executing == Some(Faction::Government);
                         done = Self::default();
                         done.back = continues.then_some(giver);
+                        done.government_back = government;
                     }
                     ("end-terror", _) => {
                         if let Some(pair) = request(seen) {
@@ -2127,10 +2131,12 @@ mod reader {
             && played.decisions[..from]
                 .iter()
                 .any(|(_, a)| a == "end-terror" || a == "paid-rally:finish");
+        // #524: Government's finished 1st Eligible Assault hands Syndicate the card
+        // as its Pass does.
         let card_17_gov_passed = card == 17
             && played.decisions[..from]
                 .iter()
-                .any(|(_, a)| a == "government:pass");
+                .any(|(_, a)| matches!(a.as_str(), "government:pass" | "end-assault"));
         let card_17_dir_passed = card == 17
             && played.decisions[..from]
                 .iter()
@@ -2241,7 +2247,12 @@ mod reader {
                     made("event:unshaded").then_some("the Event, unshaded text")
                 }
                 Faction::Government if made("government:pass") => Some("Pass"),
-                Faction::Government => made("government:assault").then_some("Assault"),
+                // #524: a Limited Assault that went back chose nothing.
+                Faction::Government => played.decisions[since..upto]
+                    .iter()
+                    .rev()
+                    .find(|(_, a)| matches!(a.as_str(), "government:assault" | "back-to-choice"))
+                    .and_then(|(_, a)| (a == "government:assault").then_some("Assault")),
                 Faction::Syndicate if made("syndicate:pass") => Some("Pass"),
                 Faction::Syndicate
                     if seen.executing == Some(Faction::Syndicate)
@@ -2264,12 +2275,14 @@ mod reader {
                 .iter()
                 .enumerate()
                 .rposition(|(i, (_, a))| {
+                    let resolved = |seen: &Observation| {
+                        seen.event_executor == Some(prev)
+                            && seen.event.as_ref().is_some_and(|e| e.outcome().is_some())
+                    };
+                    // The decision that resolved the Event, not every later one (#524:
+                    // Government's Assault follows an Event with several decisions).
                     actions.contains(&a.as_str())
-                        || (played.seen[i + 1].event_executor == Some(prev)
-                            && played.seen[i + 1]
-                                .event
-                                .as_ref()
-                                .is_some_and(|e| e.outcome().is_some()))
+                        || (resolved(&played.seen[i + 1]) && !resolved(&played.seen[i]))
                 })
                 .unwrap_or(0)
         };
@@ -2289,9 +2302,10 @@ mod reader {
             }
             Faction::Government if fangio => 1 + all().rposition(|a| a == "advance-card").unwrap(),
             Faction::Government => 1 + all().position(|a| a == "advance-card").unwrap_or(0),
-            Faction::Syndicate if card == 17 => {
-                ended_by(Faction::Government, &["government:pass", "resolve-shaded"])
-            }
+            Faction::Syndicate if card == 17 => ended_by(
+                Faction::Government,
+                &["government:pass", "end-assault", "resolve-shaded"],
+            ),
             Faction::Syndicate => 1 + syndicate_handoff.unwrap(),
         };
         let continues = from > began;
@@ -2335,9 +2349,21 @@ mod reader {
             && complete
             && !card_17_after_terror
             && after.event_executor == Some(executor);
+        let card_17_after_first = card_17_after_terror
+            || (card == 17
+                && before.event_executor.is_some()
+                && before.event_executor != Some(executor)
+                && before.event.as_ref().is_some_and(|e| e.outcome().is_some()));
         let recorded = match last {
             "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
             "end-terror" if kidnapped => Some("Operation with Special Activity"),
+            // R 2.3.4–5: card 17's Assault after 26July's Operation is a Limited
+            // Operation; after another faction's Event it takes the Operation + Special
+            // Activity box (local policy, #521).
+            "end-assault" if card_17_after_terror => Some("Limited Operation"),
+            "end-assault" if card_17_after_first => {
+                Some("Operation + Special Activity (local policy)")
+            }
             "end-terror" | "end-assault" => Some("Operation Only"),
             "paid-rally:finish" if matches!(card, 17 | 22) && complete => Some("Operation Only"),
             "paid-rally:decline-launder" if card == 22 => Some("Operation Only"),
@@ -2365,13 +2391,12 @@ mod reader {
             _ => return Err(format!("unexpected card {card}")),
         };
         same("card title", &report.card_title, &title)?;
-        let card_17_after_first = card_17_after_terror
-            || (card == 17
-                && before.event_executor.is_some()
-                && before.event_executor != Some(executor)
-                && before.event.as_ref().is_some_and(|e| e.outcome().is_some()));
         let role = if card == 17 {
-            if card_17_after_first {
+            // #524: Syndicate after Government's finished 1st Eligible Assault.
+            let after_assault = played.decisions[..from]
+                .iter()
+                .any(|(_, a)| a == "end-assault");
+            if card_17_after_first || after_assault {
                 "2nd Eligible"
             } else {
                 "1st Eligible"
@@ -2835,6 +2860,7 @@ mod reader {
         }
         if title == "Back to the action choice" {
             let executor = match after.current_card {
+                _ if done.government_back => Faction::Government,
                 18 => Faction::Syndicate,
                 19 => Faction::Directorio,
                 _ => Faction::M26,
@@ -3324,6 +3350,14 @@ mod reader {
                 if before.executing == Some(Faction::Syndicate) && after.executing.is_none() =>
             {
                 say("Next: Syndicate, 2nd Eligible.");
+            }
+            // #524: back from card 17's Limited Assault to Government's 2nd Eligible choice.
+            (false, Faction::Government, _)
+                if before.current_card == 17
+                    && before.executing == Some(Faction::Government)
+                    && after.executing.is_none() =>
+            {
+                say("Next: Government, 2nd Eligible.");
             }
             (false, ..) => {}
             // R 2.3.4, 2.3.7: after the 1st Eligible's Event the 2nd decides, and the

@@ -416,3 +416,211 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
         app.quit();
     }
 }
+
+/// Card 17's Assault in two roles (#524): Government 1st Eligible after 26July and
+/// Directorio Pass pays Havana (6 → 4), closes the Casino and hands Syndicate its 2nd
+/// Eligible decision; Government 2nd Eligible after 26July's Terror in Santiago pays
+/// for one space as a Limited Assault, removes the Activated Guerrilla and settles the
+/// card. Each route is chosen on the map, restarted after its payment and finished.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect the retained card-17 Assault frames"]
+fn native_card_17_havana_and_limited_santiago_assaults_hand_off_and_settle_at_4k() {
+    let evidence = std::env::var_os("CUBA_NATIVE_EVIDENCE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("local/verification/issue-524"));
+    fs::create_dir_all(&evidence).unwrap();
+    let evidence = evidence.canonicalize().unwrap();
+
+    let first: &[&str] = &["pass", "directorio:pass"];
+    let limited: &[&str] = &[
+        "terror",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:santiago",
+        "end-terror",
+        "directorio:pass",
+    ];
+    for (name, lead, space, target, label) in [
+        (
+            "havana-1st",
+            first,
+            "havana",
+            "syndicate",
+            "Assault · Operation Only",
+        ),
+        (
+            "santiago-limited",
+            limited,
+            "santiago",
+            "26july",
+            "Limited Operation · Assault",
+        ),
+    ] {
+        let root = tempfile::Builder::new()
+            .prefix(&format!("{name}-"))
+            .tempdir_in(&evidence)
+            .unwrap()
+            .keep();
+        let socket = tempfile::tempdir().unwrap();
+        let mut app = Native {
+            cards: std::env::var_os("CUBA_TEST_CARDS").unwrap().into(),
+            save: root.join("task.json"),
+            socket: socket.path().join("seat.sock"),
+            root,
+            step: 0,
+            settled: None,
+        };
+        eprintln!("card 17 {name} Assault evidence: {}", app.root.display());
+        // Seed 5, through the same checked submission as the seat; a transfer's
+        // authorization is the giver's decision.
+        let mut session = Session::create_seeded(&app.save, 5).unwrap();
+        for action in lead {
+            let view = session.observe();
+            let id = format!("{}:{action}", view.revision);
+            let owner = view
+                .choices
+                .iter()
+                .find(|c| c.id == id)
+                .map_or(view.owner, |c| c.owner);
+            session.submit(owner, view.revision, &id).unwrap();
+        }
+        drop(session);
+        app.launch_size("3840x2160");
+        let menu = app.table();
+        assert_eq!(menu["observation"]["owner"], "Government");
+        assert_eq!(menu["observation"]["resources"][0], 6);
+        assert_eq!(menu["observation"]["current_card"], 17);
+        let open = menu["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"].as_str().unwrap().ends_with(":government:assault"))
+            .unwrap();
+        assert_eq!(open["label"], label);
+        assert_eq!(open["supported"], true);
+        pin(&mut app, "government:assault");
+        app.capture("assault-option");
+        app.choose("government:assault");
+        let prompt = app.table();
+        assert_eq!(
+            choice_part(&prompt, "choice-heading")["text"],
+            "Government · Assault"
+        );
+        // The panel names the role Government holds on the track.
+        let role = if space == "havana" {
+            "1st Eligible"
+        } else {
+            "2nd Eligible"
+        };
+        let subtitle = choice_part(&prompt, "choice-subtitle")["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            subtitle.starts_with(&format!("{role} on card 17 · Government has 6 Resources")),
+            "{subtitle}"
+        );
+        assert_eq!(target_state(&prompt, space), "selectable");
+        app.capture("assault-opened");
+
+        let revision = prompt["observation"]["revision"].as_u64().unwrap();
+        app.activate(&format!("space:{space}"), revision);
+        let pinned = app.table();
+        assert_eq!(
+            pinned["observation"], prompt["observation"],
+            "a look decides nothing"
+        );
+        let briefing = popover_text(&pinned);
+        if space == "havana" {
+            assert!(briefing.contains("6 Troops + 4 Police = 10"), "{briefing}");
+            assert!(
+                briefing.contains("Havana: 1 Syndicate Casino open → closed"),
+                "{briefing}"
+            );
+        } else {
+            assert!(briefing.contains("2 Troops + 1 Police = 3"), "{briefing}");
+            assert!(briefing.contains("1 Active, 1 Underground"), "{briefing}");
+        }
+        assert!(
+            briefing.contains("Government Resources 6 → 4"),
+            "{briefing}"
+        );
+        app.capture("payment-preview");
+        app.choose(&format!("assault:{space}:{target}"));
+        let paid = app.table()["observation"].clone();
+        assert_eq!(paid["resources"][0], 4);
+        assert_eq!(paid["executing"], "Government");
+        let offered_spaces = paid["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| !c["site"].is_null())
+            .count();
+        if space == "santiago" {
+            // A Limited Assault offers no second space and can no longer go back.
+            assert_eq!(offered_spaces, 0);
+            assert!(
+                paid["choices"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|c| !c["id"].as_str().unwrap().ends_with(":back-to-choice"))
+            );
+            let santiago = paid["spaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["id"] == "santiago")
+                .unwrap();
+            let m26: Vec<_> = santiago["pieces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|p| p["faction"] == "M26")
+                .collect();
+            assert_eq!(m26.len(), 1);
+            assert_eq!(m26[0]["state"], "Underground");
+            assert_eq!(m26[0]["count"], 1);
+        } else {
+            assert!(offered_spaces > 0);
+        }
+        app.capture("paid");
+
+        app.quit();
+        app.launch_size("3840x2160");
+        assert_eq!(app.observe()["observation"], paid);
+        pin(&mut app, "end-assault");
+        app.capture("finish-briefing");
+        app.choose("end-assault");
+        let finished = app.table();
+        let after = &finished["observation"];
+        assert_eq!(after["resources"], paid["resources"]);
+        assert_eq!(after["spaces"], paid["spaces"]);
+        let actions = finished["table"]["eligibility"]["track"]["actions"]
+            .as_array()
+            .unwrap();
+        let assault = actions.last().unwrap();
+        assert_eq!(assault["faction"], "Government");
+        if space == "havana" {
+            assert_eq!(after["owner"], "Syndicate");
+            assert_eq!(after["next"]["role"], "2nd Eligible");
+            assert_eq!(
+                after["next"]["options"],
+                json!(["Pass", "Limited Operation"])
+            );
+            assert_eq!(assault["category"], "Operation Only");
+        } else {
+            assert!(after["next"].is_null(), "{}", after["next"]);
+            assert_eq!(assault["category"], "Limited Operation");
+            // The settled card shows Government's Assault, not 26July's Terror.
+            assert_eq!(
+                choice_part(&finished, "execution-heading")["text"],
+                "Government · Assault ended"
+            );
+        }
+        assert_eq!(after["current_card"], 17);
+        app.capture("finished");
+        app.quit();
+    }
+}

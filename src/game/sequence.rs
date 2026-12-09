@@ -271,8 +271,10 @@ impl Sequence {
     /// What an Operation executed now without a Special Activity records (R 2.3.4–5):
     /// Operation Only for the 1st Eligible faction; after the 1st Eligible's Operation,
     /// a Limited Operation; after its Event, the Operation + Special Activity box, the
-    /// local policy card 20 adopted and spec #521 extends to card 17. Cards 19 and 21's
-    /// paid Rally keep their own Operation Only record.
+    /// local policy card 20 adopted and spec #521 extends to card 17
+    /// (`docs/local-rule-policies.md`, "The Operation + Special Activity box after an
+    /// Event", which also names the cards 19 and 21 divergence: their paid Rally keeps
+    /// its own Operation Only record).
     pub(super) fn operation_without_activity(&self, operation: Operation) -> CardActionKind {
         match self.first_non_pass().map(|first| first.kind) {
             None => CardActionKind::OperationOnly(operation),

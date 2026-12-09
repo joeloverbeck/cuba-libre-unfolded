@@ -1487,6 +1487,60 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             notes,
         ));
     }
+    // Government's 2nd Eligible Assault settled card 17 (#524): a Limited Assault, or
+    // after the 1st Eligible's Event the Operation + Special Activity box.
+    if view.card_17_complete()
+        && e.card_actions.last().is_some_and(|last| {
+            last.faction == Faction::Government
+                && last.kind.operation() == Some(crate::Operation::Assault)
+        })
+        && let Some(results) = e.next_card
+    {
+        let done = view
+            .assault_paid
+            .iter()
+            .map(|paid| (format!("assault-record:{}", paid.space), paid.summary()))
+            .chain(
+                e.government_box
+                    .map(|record| ("box-record".to_owned(), record.recorded().text)),
+            )
+            .chain(super::eligibility::done(card, results));
+        let mut notes = vec![];
+        if let Some(outcome) = view.event.as_ref().and_then(crate::EventProgress::outcome) {
+            let executor = view.event_executor.unwrap_or(Faction::M26);
+            let text = match outcome {
+                crate::EventOutcome::Shaded { .. } => "shaded",
+                crate::EventOutcome::Unshaded(_) => "unshaded",
+            };
+            notes.push(note(
+                "earlier-event",
+                format!(
+                    "{} executed the {text} Event on card 17 (R 2.3.4).",
+                    executor.name()
+                ),
+            ));
+        }
+        if view.assault_paid.is_empty() {
+            notes.push(note(
+                "no-space",
+                "Government finished Assault without paying for a space (local policy).",
+            ));
+        }
+        if !view
+            .choices
+            .iter()
+            .any(|choice| choice.action() == "advance-card")
+        {
+            notes.push(card_17_boundary_note(view, e));
+        }
+        return Some(Ended::new(
+            "Government · Assault ended",
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            Faction::Government,
+            done,
+            notes,
+        ));
+    }
     if view.card_17_complete()
         && e.syndicate_box == Some(SequenceBox::Pass)
         && let Some(results) = e.next_card
@@ -3093,6 +3147,55 @@ mod tests {
                 assert!(listed(&view, "back-to-choice").is_none());
             }
         }
+    }
+
+    /// Card 17 settled by Government's 2nd Eligible Assault shows that Assault, whatever
+    /// the 1st Eligible did (#524): a Limited Assault after 26July's Terror, and a full
+    /// Assault in the Operation + Special Activity box after the Event.
+    #[test]
+    fn a_settling_card_17_assault_shows_government_s_assault() {
+        let settled = |actions: &[&str]| {
+            let mut game = Game::opening();
+            for action in actions {
+                let view = game.observe();
+                game.submit(
+                    view.owner,
+                    view.revision,
+                    &format!("{}:{action}", view.revision),
+                )
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+            }
+            let view = game.observe();
+            let ended = ending(&view).expect("card 17 settled");
+            assert_eq!(ended.heading, "Government · Assault ended");
+            assert_eq!(ended.faction, Faction::Government);
+            format!("{:?}", read(&ended))
+        };
+        let limited = settled(&[
+            "terror",
+            "end-terror",
+            "directorio:pass",
+            "government:assault",
+            "assault:havana:syndicate",
+            "end-assault",
+        ]);
+        assert!(limited.contains("Recorded Limited Operation"), "{limited}");
+        assert!(limited.contains("Havana"), "{limited}");
+        let after_event = settled(&[
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:pass",
+            "government:assault",
+            "end-assault",
+        ]);
+        assert!(
+            after_event.contains("Recorded Operation + Special Activity"),
+            "{after_event}"
+        );
+        assert!(
+            after_event.contains("26July executed the shaded Event"),
+            "{after_event}"
+        );
     }
 
     /// The ended panel words the authority's record, not presentation's guesses: the

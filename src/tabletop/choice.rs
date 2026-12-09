@@ -902,10 +902,7 @@ pub(super) fn panel_extents(view: &Observation, ui: &Interface) -> PanelExtents 
 /// Whether the panel shows Assault's own steps: Government executes it, and neither
 /// a Resource transfer nor removal mode holds the panel.
 fn assault_open(view: &Observation) -> bool {
-    view.current_card == 18
-        && view.executing == Some(Faction::Government)
-        && view.transfer.is_none()
-        && view.removal.is_none()
+    view.government_assaults() && view.transfer.is_none() && view.removal.is_none()
 }
 
 /// A line the decision panel draws above its rows: a map instruction, a line of the
@@ -2111,10 +2108,14 @@ pub(super) fn panel_subtitle(
         }
         _ if directorio => "2nd Eligible on card 17 · Kidnap opened the Event (R 2.3.4)".into(),
         _ if view.current_card == 17 && view.owner != Faction::M26 => {
-            let role = view
-                .next
-                .as_ref()
-                .map_or("1st Eligible", |n| n.role.as_str());
+            // While Government's Assault is open no handoff is pending (#524): the
+            // role is the one it holds on the track.
+            let held = if view.eligibility.first == view.owner {
+                "1st Eligible"
+            } else {
+                "2nd Eligible"
+            };
+            let role = view.next.as_ref().map_or(held, |n| n.role.as_str());
             format!(
                 "{role} on card 17 · {} has {}",
                 view.owner.name(),
@@ -2243,9 +2244,7 @@ pub(super) fn panel(
             None => view.cards.current.title.into(),
         },
         _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
-        _ if card_18 && view.executing == Some(Faction::Government) => {
-            "Government · Assault".into()
-        }
+        _ if view.government_assaults() => "Government · Assault".into(),
         _ if card_18 => format!("{}'s decision", view.owner.name()),
         Some(EventProgress::ExecuteShaded) => {
             format!("{} · Shaded Event", executor.name())

@@ -541,10 +541,11 @@ impl SequenceBox {
             other => other.name(),
         }
     }
-    /// What a Finish records, as its text says: "Operation Only", or, for card 20's
-    /// 2nd Eligible Construct, "it in the Operation + Special Activity box (local
-    /// policy)", since the rules name no box there and the Operation may have no
-    /// Special Activity.
+    /// What a Finish records, as its text says: "Operation Only", "Limited Operation",
+    /// or, for a 2nd Eligible Operation after the 1st Eligible's Event (card 20's
+    /// Construct, card 17's Assault), "it in the Operation + Special Activity box
+    /// (local policy)", since the rules name no box there and the Operation may have
+    /// no Special Activity.
     pub fn record_words(self) -> String {
         match self {
             Self::OperationWithSpecialActivity => {
@@ -960,6 +961,8 @@ pub enum Bound {
     Reserve,
     /// The Resources Syndicate keeps for its required Limited Construct payment.
     ConstructPayment,
+    /// The Resources Government keeps for its required Limited Assault payment.
+    AssaultPayment,
     /// A committed Profit waits for Construct's first paid space (local policy).
     ProfitConstruct,
     /// A giver's existing conditional authorization for Limited Construct.
@@ -1023,6 +1026,14 @@ impl TransferTerms {
                     "{amount} is more than {}. Limited Construct needs a legal space and 5 Resources. Pay first to give more ({}).",
                     self.limit,
                     construct::limited_policy_for_card(current_card),
+                ));
+            }
+            Bound::AssaultPayment => {
+                return Some(format!(
+                    "{amount} is more than {}. Limited Assault needs {} for its one space. Pay first to give more ({}).",
+                    self.limit,
+                    resources(self.reserved),
+                    assault::LIMITED_POLICY,
                 ));
             }
             Bound::ProfitConstruct => {
@@ -1169,6 +1180,18 @@ pub struct Observation {
     pub profit: Option<ProfitView>,
 }
 impl Observation {
+    /// Whether Government executes Assault: its one executing decision on card 18, and
+    /// on card 17 whenever no Event it executes is pending.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn government_assaults(&self) -> bool {
+        self.executing == Some(Faction::Government)
+            && match self.current_card {
+                18 => true,
+                17 => !self.event.as_ref().is_some_and(EventProgress::pending),
+                _ => false,
+            }
+    }
+
     pub(crate) fn card_17_complete(&self) -> bool {
         self.current_card == 17 && self.eligibility.next_card.is_some()
     }
@@ -2192,7 +2215,9 @@ impl Game {
             effected: if self.construct_is_open() {
                 self.construct_committed()
             } else if let Some(rally) = paid_rally {
-                rally.committed()
+                // On card 17 a later faction's effect also counts, such as Government's
+                // transfer in its Limited Assault after 26July's Rally (#524).
+                rally.committed() || (current_card == 17 && self.effect)
             } else {
                 show_m26_action && self.effect
             },
@@ -2366,7 +2391,8 @@ impl Game {
     /// Sequence of Play track.
     fn operation_only_handoff(&self) -> Option<Next> {
         if (self.current_card == 18 && self.syndicate_responded())
-            || (self.current_card == 17 && (self.event.is_some() || self.card_17_settled()))
+            || (self.current_card == 17
+                && (self.event.is_some() || self.card_17_settled() || self.assault_open()))
             || (self.current_card == 22 && (self.construct_is_open() || self.card_22_complete()))
         {
             return None;
@@ -2454,6 +2480,7 @@ impl Game {
         if self.event.as_ref().is_some_and(EventProgress::pending)
             || self.card_17_settled()
             || self.sequence.actions().is_empty()
+            || self.assault_open()
         {
             return None;
         }
@@ -2538,7 +2565,7 @@ impl Game {
                 || (action.starts_with("rally:beneficiary:") && self.current_card == 17)
                 || action == MANIFESTO_DECLINE
                 || Self::assault_payment_space(action).is_some()
-                || action == "end-assault"
+                || action == assault::FINISH
                 || Self::is_construct_action(action)
                 || paid_rally::payment(action).is_some()
                 || action == paid_rally::EXCHANGE_COMMIT
@@ -2754,7 +2781,7 @@ impl Game {
             || Faction::from_pass_action(action).is_some()
             || matches!(
                 action,
-                "end-assault"
+                assault::FINISH
                     | "event:shaded"
                     | "resolve-shaded"
                     | construct::FINISH
@@ -3115,6 +3142,9 @@ impl Game {
                 .as_ref()
                 .is_some_and(|op| !op.finished)
                 .then_some(Faction::Government);
+        }
+        if self.assault_open() {
+            return Some(Faction::Government);
         }
         if let Some(rally) = &self.paid_rally {
             return rally.payment_open().then_some(rally.faction);
@@ -3886,16 +3916,9 @@ impl Game {
                 );
                 self.directorio_operations_and_activities(rally).into()
             }
-            Faction::Government => {
-                let assault = self.government_operation_inspection(
-                    "government:assault",
-                    "Assault · Operation",
-                    "R 3.2.4",
-                    "per space",
-                );
-                self.government_first_operations_and_activities(assault)
-                    .into()
-            }
+            Faction::Government => self
+                .government_first_operations_and_activities(self.assault_opening())
+                .into(),
             Faction::Syndicate => {
                 let mut choices: Vec<Choice> = self
                     .syndicate_operations(false, self.syndicate_construct_inspection())
@@ -3985,19 +4008,20 @@ impl Game {
         if allow_event {
             choices.extend(self.card_17_event_choices(faction, "2nd Eligible"));
         }
+        if faction == Faction::Government {
+            choices.extend(self.government_limited_operations());
+            return choices;
+        }
         let (limop_id, limop_note) = match faction {
             Faction::Directorio => (
                 "directorio:limited-operation",
                 "A Limited Operation is legal in just one space without a Special Activity. March may bring pieces from several spaces to that one destination (R 2.3.5). Limited Operation execution is outside this task.",
             ),
-            Faction::Government => (
-                "government:limited-operation",
-                "A Limited Operation is legal in just one space without a Special Activity. Garrison or Sweep may involve pieces from several spaces into that one destination (R 2.3.5). This build offers inspection only.",
-            ),
             Faction::Syndicate => (
                 "syndicate:limited-operation",
                 "A Limited Operation is legal in just one space without a Special Activity. March may bring pieces from several spaces to that one destination (R 2.3.5). This build offers inspection only.",
             ),
+            Faction::Government => unreachable!("Government's Limited Operations are listed above"),
             Faction::M26 => unreachable!("26July is leftmost on card 17"),
         };
         choices.push(self.offer(
@@ -4321,6 +4345,9 @@ impl Game {
                 vec![]
             };
         }
+        if self.assault_open() {
+            return self.assault_choices();
+        }
         if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
             return self.open_paid_rally_choices(rally);
         }
@@ -4452,6 +4479,51 @@ impl Game {
                 resources(cost),
             )),
         )
+    }
+
+    /// Government's Limited Operations as 2nd Eligible after the 1st Eligible's
+    /// Operation (R 2.3.4–5), in the Operations' order: Train, Garrison and Sweep for
+    /// inspection, then the playable Limited Assault. A Limited Operation takes no
+    /// Special Activity.
+    fn government_limited_operations(&self) -> [Choice; 4] {
+        let limited = |id, label, rule, cost_basis, what: &str| {
+            let alliance = ALLIANCE;
+            self.government_inspection(
+                id,
+                label,
+                rule,
+                Said::stop(format!(
+                    "{} US Alliance: {} {cost_basis} (R 6.3.1).",
+                    alliance.name(),
+                    resources(alliance.coin_cost()),
+                ))
+                .then(what),
+            )
+        };
+        [
+            limited(
+                "government:train",
+                "Train · Limited Operation",
+                "R 2.3.5, 3.2.1",
+                "per space",
+                "Limited to one space (R 2.3.5).",
+            ),
+            limited(
+                "government:garrison",
+                "Garrison · Limited Operation",
+                "R 2.3.5, 3.2.2",
+                "total",
+                "Limited to one destination space; its cubes may come from several spaces (R 2.3.5).",
+            ),
+            limited(
+                "government:sweep",
+                "Sweep · Limited Operation",
+                "R 2.3.5, 3.2.3",
+                "per space",
+                "Limited to one destination space; its cubes may come from several spaces (R 2.3.5).",
+            ),
+            self.assault_opening(),
+        ]
     }
 
     fn government_first_operations_and_activities(&self, assault: Choice) -> [Choice; 7] {
@@ -4960,6 +5032,11 @@ impl Game {
                 if self.construct_may_go_back() {
                     let mut back = self.construct_back_choice();
                     back.label = "Syndicate withdraws · back to action choice".into();
+                    choices.push(back);
+                }
+                if self.assault_may_go_back() {
+                    let mut back = self.assault_back_choice();
+                    back.label = "Government withdraws · back to action choice".into();
                     choices.push(back);
                 }
                 // Card 19's Rally stays recorded on card 20, finished: only an open
@@ -5490,7 +5567,8 @@ impl Game {
                 return self.apply_construct(action, next_revision);
             }
             _ if self.construct_is_open() => return self.apply_construct(action, next_revision),
-            _ if self.current_card == 18 => return self.apply_assault(action, next_revision),
+            assault::OPEN => return self.apply_assault(action, next_revision),
+            _ if self.assault_open() => return self.apply_assault(action, next_revision),
             "terror" if self.action == ActionChoice::Open => self.action = ActionChoice::Terror,
             "back-to-choice"
                 if self
@@ -5575,6 +5653,7 @@ impl Game {
                 if let Some(rally) = self.open_paid_rally() {
                     rally.committed_side_effect = true;
                 }
+                self.mark_assault_side_effect();
             }
             return Ok(None);
         }
@@ -5717,6 +5796,15 @@ impl Game {
         if amount > 0 && self.construct_is_open() {
             self.mark_construct_side_effect();
         }
+        // An incoming transfer commits a Limited Assault only once Government can pay
+        // for its one space, so a short authorization never leaves it unable to pay,
+        // Finish or go back (#524; Construct's held authorizations are not extended).
+        if amount > 0
+            && (giver == Faction::Government
+                || self.resources[Faction::Government.index()] >= assault::assault_cost())
+        {
+            self.mark_assault_side_effect();
+        }
         if amount > 0
             && let Some(rally) = self.open_paid_rally()
         {
@@ -5777,6 +5865,8 @@ impl Game {
                 balance
             };
             (minimum, bound)
+        } else if giver == Faction::Government && self.assault_payment_owed() {
+            (assault::assault_cost(), Bound::AssaultPayment)
         } else if conditional > 0 {
             (conditional, Bound::ConstructAuthorization)
         } else {

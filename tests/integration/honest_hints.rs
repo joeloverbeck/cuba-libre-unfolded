@@ -93,6 +93,27 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
     match remedy {
         "Choose Terror" => vec![vec!["terror".into()]],
         "Resolve Santiago's Terror" => vec![vec!["terror:santiago".into()]],
+        // #524: a Limited Assault's Finish waits for its one paid space, funded first
+        // by a Resource transfer when Government cannot pay.
+        "Pay for one space" => {
+            let paid: Vec<Vec<String>> = game
+                .observe()
+                .choices
+                .iter()
+                .filter(|c| c.supported && c.action().starts_with("assault:"))
+                .map(|c| vec![c.action().to_owned()])
+                .collect();
+            if !paid.is_empty() {
+                return paid;
+            }
+            performances(game, "Request a Resource transfer")
+                .into_iter()
+                .map(|mut funded| {
+                    funded.push("assault:havana:none".into());
+                    funded
+                })
+                .collect()
+        }
         "Kidnap here first" => vec![vec!["kidnap".into(), "kidnap:roll".into()]],
         "Request a Resource transfer" => {
             if !choice_offered(game, "transfer") {
