@@ -2098,10 +2098,14 @@ pub(super) fn panel_subtitle(
         }
         _ if directorio => "2nd Eligible on card 17 · Kidnap opened the Event (R 2.3.4)".into(),
         _ if view.current_card == 17 && view.owner != Faction::M26 => {
-            let role = view
-                .next
-                .as_ref()
-                .map_or("1st Eligible", |n| n.role.as_str());
+            // While Government's Assault is open no handoff is pending (#524): the
+            // role is the one it holds on the track.
+            let held = if view.eligibility.first == view.owner {
+                "1st Eligible"
+            } else {
+                "2nd Eligible"
+            };
+            let role = view.next.as_ref().map_or(held, |n| n.role.as_str());
             format!(
                 "{role} on card 17 · {} has {}",
                 view.owner.name(),
