@@ -7,7 +7,8 @@
 #   shards too.
 # A change to the checkout's files or a commit there voids the run (#392; in the #507
 # retrospective an edit voided a complete native suite and a baseline). .githooks/pre-commit
-# and .claude/hooks/checkout-in-use.sh refuse while this prints anything.
+# and .claude/hooks/checkout-in-use.sh refuse while this prints anything, and
+# .claude/hooks/checkout-in-use-shell.sh reports a shell command that changed the checkout.
 # Usage: scripts/checkout-runs [CHECKOUT]   (default: this checkout)
 #        scripts/checkout-runs --unit CHECKOUT   (prints the heavy scope prefix)
 set -euo pipefail
