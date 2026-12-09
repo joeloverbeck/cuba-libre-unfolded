@@ -248,6 +248,22 @@ pub(crate) fn presence(space: &Space, faction: Faction) -> Option<String> {
 }
 
 impl Game {
+    /// The rule notes under the Manifesto decline that ends the Event: it lists its box
+    /// and 26July's Eligibility, and what its explanation says besides them stays a
+    /// note. `None` for another step.
+    pub(super) fn manifesto_rule_notes(
+        action: &str,
+        owner: Faction,
+        preview: &Preview,
+    ) -> Option<Vec<String>> {
+        (action == MANIFESTO_DECLINE && preview.records.is_some()).then(|| {
+            vec![
+                format!("{} places no pieces and spends no Resources.", owner.name()),
+                "The Event ends. Directorio has the 2nd Eligible choices.".into(),
+            ]
+        })
+    }
+
     pub(super) fn manifesto_base_limit(
         &self,
         space: &Space,

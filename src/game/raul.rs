@@ -163,7 +163,7 @@ mod tests {
 
     /// #510, defect 1: a Finish on Raúl that opens no Launder states paid Rally's own
     /// notes, never card 17's Terror removal note: the zero-space policy when no space
-    /// is paid (local policy, #285), and nothing after a paid space.
+    /// is paid (local policy, #451, as recorded for Raúl), and nothing after a paid space.
     #[test]
     fn raul_rally_finish_states_rallys_notes_not_card_17_removal() {
         let mut game = at_raul();
@@ -171,7 +171,9 @@ mod tests {
         game.apply("rally").unwrap();
         assert_eq!(
             preview_notes(&game, paid_rally::FINISH),
-            [paid_rally::EMPTY_FINISH_POLICY]
+            [
+                "Finish without paying for a space. Earns no Pass income; committed side effects stand (local policy, #451)."
+            ]
         );
         let view = game.observe();
         let pay = view

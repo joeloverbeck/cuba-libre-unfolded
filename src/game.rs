@@ -2779,8 +2779,8 @@ impl Game {
         preview.on_commit = self.on_commit(after, &preview, action);
         preview
     }
-    /// The faction action `after` records that this match has not: the action a step
-    /// completes, on the same card.
+    /// The card action this step completes: the one `after` has recorded beyond this
+    /// match's record, on the same card, or `None`.
     fn completed_action(&self, after: &Game) -> Option<CardAction> {
         if after.current_card != self.current_card {
             return None;
@@ -2906,7 +2906,9 @@ impl Game {
         }
     }
     /// The facts a preview states besides its computed changes, with rule references.
-    /// Each decision family states its own; a step no family claims states none.
+    /// Each decision family states its own, and a step no family claims states none,
+    /// except that a step making 26July's first effect during its Terror also states
+    /// that going back to the action choice ends (local policy, #58).
     fn notes(&self, after: &Game, action: &str) -> Vec<Note> {
         if action == fangio_shaded::COMMIT {
             return self
@@ -3058,7 +3060,8 @@ impl Game {
         notes
     }
 
-    /// A return of own pieces on card 17 outside every Operation above: an open Casino
+    /// A return of own pieces on card 17 outside the Operations whose families state
+    /// their own notes in [`Game::notes`] (paid Rally, Construct, Assault): an open Casino
     /// closing in place, a removal during card 17's Event, or 26July's removal during its
     /// Terror (R 1.4.1, 1.4.5).
     fn card_17_return_note(&self, action: &str) -> Option<&'static str> {
