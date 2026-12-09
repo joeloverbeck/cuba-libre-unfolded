@@ -63,6 +63,8 @@ When changing how a report receives committed facts, cover the whole action, a c
 
 A change that promises unchanged seat text cites the surface dump and comparison in [library-tests.md](library-tests.md#seat-text-parity).
 
+A change that promises unchanged play, such as a refactor of the Sequence of Play, a dispatch table or a handoff, runs `scripts/route-diff BASE` from its candidate checkout before review, with the revision it started from as `BASE`, and records the printed summary and evidence directory in its handoff. It replays the named played routes (`tests/support/routes.rs`) at both revisions and compares the full `Observation` after every decision; it exits 0 when nothing differs, 1 when something does and 2 on an error. Each listed difference is an intended change named in the PR, or a defect to fix before review. Neither side is an oracle: the comparison shows only what changed, and rule expectations still come from the sources (foundation 2). It covers only the positions those routes reach. The script's header describes its worktrees, targets and output.
+
 When a briefing infers several choices from board state, play a qualifying position and a near miss that shares the premise but fails another required condition. Check each choice's explanation and support status in the match observation before Vulkan. The [#299 wording regression](../../tests/integration/persistence.rs) checks the explanations when Underground Guerrillas in Oriente qualify it for Terror while the space lacks an enemy piece for Ambush and the location required by Kidnap.
 
 ## Evidence for exact review

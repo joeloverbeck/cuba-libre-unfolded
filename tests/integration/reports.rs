@@ -839,36 +839,7 @@ fn repeated_transfers_are_told_together() {
 fn fangio_unshaded_shifts_a_city_and_records_the_event() {
     let played = Match::played(
         Session::KIDNAP_ROLLS_1,
-        &[
-            "terror",
-            "kidnap",
-            "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
-            "event:shaded",
-            "resolve-shaded",
-            "advance-card",
-            "government:pass",
-            "syndicate:pass",
-            "advance-card",
-            "m26:event",
-            "manifesto:decline",
-            "manifesto:place:camaguey-province:guerrilla-base",
-            "manifesto:place:havana:guerrilla-guerrilla",
-            "manifesto:decline",
-            "directorio:rally",
-            "paid-rally:camaguey-province:place:2",
-            "paid-rally:finish",
-            "advance-card",
-            "event:shaded",
-            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-            "syndicate:construct",
-            "construct:las-villas:place",
-            "end-construct",
-            "advance-card",
-            "event:unshaded",
-            "fangio:shift:havana",
-        ],
+        &crate::routes::CARDS_17_TO_22.decisions[..28],
     );
     let report = played.last();
     assert_eq!(report.card, 21);
@@ -888,35 +859,10 @@ fn fangio_unshaded_shifts_a_city_and_records_the_event() {
     let santiago = Match::played(
         Session::KIDNAP_ROLLS_1,
         &[
-            "terror",
-            "kidnap",
-            "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
-            "event:shaded",
-            "resolve-shaded",
-            "advance-card",
-            "government:pass",
-            "syndicate:pass",
-            "advance-card",
-            "m26:event",
-            "manifesto:decline",
-            "manifesto:place:camaguey-province:guerrilla-base",
-            "manifesto:place:havana:guerrilla-guerrilla",
-            "manifesto:decline",
-            "directorio:rally",
-            "paid-rally:camaguey-province:place:2",
-            "paid-rally:finish",
-            "advance-card",
-            "event:shaded",
-            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-            "syndicate:construct",
-            "construct:las-villas:place",
-            "end-construct",
-            "advance-card",
-            "event:unshaded",
-            "fangio:shift:santiago",
-        ],
+            &crate::routes::CARDS_17_TO_22.decisions[..27],
+            &["fangio:shift:santiago"][..],
+        ]
+        .concat(),
     );
     let report = santiago.last();
     assert_eq!(report.articles[0].title, "Fangio in Santiago de Cuba");
@@ -1081,7 +1027,7 @@ fn settled_cards_never_leave_event_open_or_build_ends_seat_state() {
     let mut cards_seen = std::collections::BTreeSet::new();
     // Deterministic played chain reaching settled states across cards 18, 19, 20, 21 and 22.
     let mut played = Match::opening(6_976_242_631_109_477_033);
-    for action in super::persistence::HAVANA_TIE_DECISIONS {
+    for action in crate::routes::HAVANA_TIE_DECISIONS {
         played.play(&[action]);
         check_game(
             &format!("havana-tie:{action}"),
