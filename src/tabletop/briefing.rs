@@ -1505,8 +1505,9 @@ mod tests {
     /// #355: a briefing's title never runs over its rule reference. Every line of
     /// the title ends a gap before the reference's drawn width, which stands
     /// right-aligned on the first line, and the lines hold the whole title with no
-    /// word alone on one. The longest titles in play are card 20's Construct and the
-    /// Kidnap step's.
+    /// word alone on one. The titles named below are among the longest in play; card
+    /// 21's Fangio commit, which wraps, is pinned in
+    /// `the_fangio_commit_title_wraps_beside_its_rule`.
     #[test]
     fn no_title_crosses_its_rule_reference() {
         let briefings = played_briefings();

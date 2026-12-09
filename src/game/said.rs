@@ -216,13 +216,14 @@ impl From<&String> for Said {
     }
 }
 
-/// What a preview's note tells, which decides where a surface places it: a labelled
-/// entry of its own, or the rule note. Seats read it in `preview.note_kinds`, such as
-/// `no-event`.
+/// What a preview's note tells, which decides where a surface places it: under a label
+/// of its own, such as NO EVENT, or unlabelled with the other rule notes. Seats read it
+/// in `preview.note_kinds`, such as `no-event`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum NoteKind {
-    /// A rule the step follows or a fact it keeps, for the rule note.
+    /// A rule the step follows or a fact it keeps, placed unlabelled with the other rule
+    /// notes.
     #[default]
     Rule,
     /// The procedure the step's own surface already states: Terror's in its space
