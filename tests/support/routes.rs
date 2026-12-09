@@ -8,8 +8,8 @@
 //! out the Havana tie. Moving them here would change the native suite's inputs for no change of
 //! behaviour, so a later native-changing ticket may move them.
 //!
-//! This file is data only and names nothing from its includer, so `scripts/route-diff` can
-//! copy it onto a revision from before it existed.
+//! This file holds the routes and two ways to cut one, and names nothing from its includer,
+//! so `scripts/route-diff` can copy it onto a revision from before it existed.
 
 /// A played route: its name, its opening seed and its decisions in order.
 pub struct Route {
