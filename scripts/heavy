@@ -2,7 +2,7 @@
 # Runs one heavy command (a cargo build or test, scripts/check, scripts/native) alone:
 # under the shared heavy lock, in a fresh memory scope, and with a worktree's private
 # Cargo target (docs/agents/parallel-work.md). Run it from the checkout the command is
-# for: `scripts/heavy cargo test --locked --test integration seat_brief::`.
+# for: `scripts/heavy cargo test --locked --test integration -- seat_brief::`.
 # `scripts/heavy --stop` ends this checkout's commands, running or waiting for the lock,
 # and any app they left.
 set -euo pipefail
@@ -32,8 +32,52 @@ if [[ $1 == --stop ]]; then
   exit 0
 fi
 
+# Pre-starts Cargo's configured sccache server so an auto-spawned daemon neither
+# inherits FD 9 (local/heavy.lock) nor lingers inside this checkout's heavy scope.
+start_sccache() (
+  cd -- "$checkout" 2>/dev/null || return 0
+  local cfg="" wrapper="" key force val
+  if [[ -n ${RUSTC_WRAPPER+x} ]]; then
+    wrapper=$RUSTC_WRAPPER
+  elif [[ -n ${CARGO_BUILD_RUSTC_WRAPPER+x} ]]; then
+    wrapper=$CARGO_BUILD_RUSTC_WRAPPER
+  fi
+  if command -v cargo >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    if [[ -z ${RUSTC_WRAPPER+x} && -z ${CARGO_BUILD_RUSTC_WRAPPER+x} ]] || [[ ${wrapper##*/} == sccache ]]; then
+      cfg=$(cargo config get --format json 2>/dev/null ||
+        RUSTC_BOOTSTRAP=1 cargo -Z unstable-options config get --format json 2>/dev/null ||
+        true)
+    fi
+  fi
+  if [[ -z ${RUSTC_WRAPPER+x} && -z ${CARGO_BUILD_RUSTC_WRAPPER+x} && -n $cfg ]]; then
+    wrapper=$(jq -r '.build."rustc-wrapper" // empty | if type == "string" then . else empty end' <<<"$cfg" 2>/dev/null || true)
+  fi
+  [[ -n $wrapper && ${wrapper##*/} == sccache ]] || return 0
+  command -v "$wrapper" >/dev/null 2>&1 || return 0
+  if [[ -n $cfg ]]; then
+    while IFS= read -r -d '' key && IFS= read -r -d '' force && IFS= read -r -d '' val; do
+      [[ $key =~ ^SCCACHE_[A-Za-z0-9_]*$ ]] || continue
+      if [[ $force == 1 || -z ${!key+x} ]]; then
+        export "$key=$val"
+      fi
+    done < <(jq -j '
+      (.env // {}) | if type == "object" then
+        to_entries[]
+        | select(.key | startswith("SCCACHE_"))
+        | (if (.value | type) == "string" then [.key, "0", .value]
+           elif (.value | type) == "object" and (.value.value | type) == "string" and (.value.relative != true) then
+             [.key, (if .value.force == true then "1" else "0" end), .value.value]
+           else empty end)
+        | .[] + "\u0000"
+      else empty end
+    ' <<<"$cfg" 2>/dev/null || true)
+  fi
+  "$wrapper" --start-server >/dev/null 2>&1 || true
+)
+
 # The scope opens before the wait, so it also holds a command that waits for the lock.
 if [[ $1 != --in-scope ]]; then
+  start_sccache
   exec systemd-run --user --scope --collect -q --unit="$unit-$$" \
     -p MemoryHigh=6G -p MemoryMax=7G -p MemorySwapMax=1G -- \
     "$(realpath -- "${BASH_SOURCE[0]}")" --in-scope "$@"
@@ -66,6 +110,9 @@ flock -n -E "$lock_busy" 9 || {
 }
 printf 'scripts/heavy: acquired the shared build lock after %s s in %s\n' \
   "$lock_wait_seconds" "$checkout" >&2
+if ((lock_wait_seconds > 0)); then
+  start_sccache 9>&-
+fi
 
 # Cargo trusts file times, so a target moved or copied from another checkout can serve
 # that checkout's binaries as fresh. A target last used from another checkout, or never

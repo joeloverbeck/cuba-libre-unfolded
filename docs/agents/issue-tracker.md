@@ -4,7 +4,7 @@ Issues and specs live in `joeloverbeck/cuba-libre-unfolded`. GitHub Issues and P
 
 Use `gh` from this clone. Before creating an issue, verify the target with `gh repo view --json nameWithOwner`. Use `--repo joeloverbeck/cuba-libre-unfolded` when the target could be ambiguous.
 
-To inspect this repository's GitHub source citations in a ticket draft, run `.claude/skills/to-tickets/scripts/check-source-links BODY.md`. It reads full-commit `/blob/` links from local Git, checks the file and any `#L12` or `#L12-L15` range, and prints the cited lines. Compare each excerpt with the claim before publishing.
+To inspect this repository's GitHub source citations in one or more ticket drafts, run `.claude/skills/to-tickets/scripts/check-source-links BODY.md [BODY.md ...]`. It reads full-commit `/blob/` links from local Git, checks the file and any `#L12` or `#L12-L15` range, and prints each unique cited range per file. Compare each excerpt with the claim before publishing.
 
 For GitHub connector discovery, filter by the tool names needed for the current operation before printing schemas. For a ticket, fetch the issue first. Fetch its comments when checking activation or other recorded decisions.
 
