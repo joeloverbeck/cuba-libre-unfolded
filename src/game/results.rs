@@ -161,105 +161,39 @@ impl Game {
         if let Some(record) = preview.records {
             items.push(record_item(record));
         }
-        items.extend(self.eligibility_items(preview, action));
+        items.extend(self.eligibility_items(after, preview));
         if action == "resolve-shaded"
             && let Some(restriction) = after.eligibility().event_restriction
         {
             // Card 17's shaded text: "26July Ineligible through next card" (R 5.1).
             items.push(restriction.item(self.current_card));
         }
-        if action == "end-terror" {
-            // The wording the ended panel's DONE item uses (the final review's W4).
-            items.push(next_card_item(Faction::M26, false, self.current_card + 1));
-            if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
-                items.push(ResultItem::new(
-                    "The pending Transfer request is withdrawn (local policy, #58)",
-                ));
-            }
+        if action == "end-terror" && matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
+            items.push(ResultItem::new(
+                "The pending Transfer request is withdrawn (local policy, #58)",
+            ));
         }
         items
     }
 
-    /// The Eligibility a commit that ends an action settles (R 2.3.3, 2.3.7): 26July's
-    /// for the next card after its Pass; each faction's for the next card when
-    /// the commit completes the card; and otherwise the acting faction's, Eligible
-    /// after a Pass and Ineligible after an Operation.
-    fn eligibility_items(&self, preview: &Preview, action: &str) -> Vec<ResultItem> {
-        let next = self.current_card + 1;
-        let card_end: Vec<ResultItem> = preview
-            .next_card
-            .iter()
-            .flatten()
-            .map(|r| r.item(self.draw_deck[0]))
-            .collect();
-        let item = |words: String| vec![ResultItem::new(words)];
-        match action {
-            "pass" if matches!(self.current_card, 17 | 22) => preview
-                .m26_next_card
-                .map(|eligible| vec![next_card_item(Faction::M26, eligible, next)])
-                .unwrap_or_default(),
-            // A Pass keeps its faction Eligible (R 2.3.3), for the next card, named as
-            // every other Eligibility item names it (OPS-4 resume, item 8).
-            "syndicate:pass"
-                if self.current_card == 20
-                    || (self.current_card == 22 && preview.next_card.is_none()) =>
-            {
-                vec![next_card_item(Faction::Syndicate, true, next)]
-            }
-            "directorio:pass" if preview.next_card.is_none() => {
-                vec![next_card_item(Faction::Directorio, true, next)]
-            }
-            "syndicate:pass"
-            | "directorio:pass"
-            | paid_rally::FINISH
-            | paid_rally::DECLINE_LAUNDER => card_end,
-            "resolve-shaded" => {
-                if !card_end.is_empty() {
-                    card_end
-                } else {
-                    self.executing()
-                        .map(|executor| vec![next_card_item(executor, false, next)])
-                        .unwrap_or_default()
-                }
-            }
-            // The free Rally's last step (or a no-Base beneficiary choice) completes
-            // card 17's unshaded Event: card-end Eligibility if the card settles, else
-            // the Event executor's Ineligibility for card 18 (R 2.3.7).
-            a if a.starts_with("rally:") => {
-                if !card_end.is_empty() {
-                    card_end
-                } else if preview.records.is_some() {
-                    self.event_executor
-                        .map(|executor| vec![next_card_item(executor, false, next)])
-                        .unwrap_or_default()
-                } else {
-                    vec![]
-                }
-            }
-            a if fangio::resolves(a) => vec![next_card_item(Faction::Government, false, next)],
-            // 26July's Event ends with The Twelve's return or the Manifesto's last
-            // placement: 26July's Eligibility for the next card (R 2.3.7; the
-            // Manifesto keeps its executor Eligible).
-            a if the_twelve::resolves(a)
-                || manifesto::is_placement(a)
-                || a == MANIFESTO_DECLINE =>
-            {
-                preview
-                    .m26_next_card
-                    .map(|eligible| vec![next_card_item(Faction::M26, eligible, next)])
-                    .unwrap_or_default()
-            }
-            "government:pass" => vec![next_card_item(Faction::Government, true, next)],
-            "end-assault" | fangio_shaded::COMMIT => {
-                vec![next_card_item(Faction::Government, false, next)]
-            }
-            construct::FINISH if preview.records.is_none() => vec![],
-            construct::FINISH if card_end.is_empty() => {
-                item(format!("Syndicate becomes Ineligible for card {next}"))
-            }
-            construct::FINISH | construct::DECLINE_LAUNDER => card_end,
-            _ => vec![],
+    /// The Eligibility a commit settles (R 2.3.3, 2.3.7), from the Sequence of Play
+    /// projection on any card: each faction's for the next card when the commit
+    /// completes the card; otherwise, when it completes a faction's action, that
+    /// faction's: Eligible after a Pass or an Event that keeps its executor Eligible,
+    /// Ineligible after an Operation or another Event.
+    fn eligibility_items(&self, after: &Game, preview: &Preview) -> Vec<ResultItem> {
+        if let Some(results) = preview.next_card {
+            return results.iter().map(|r| r.item(self.draw_deck[0])).collect();
         }
+        self.completed_action(after)
+            .map(|done| {
+                vec![next_card_item(
+                    done.faction,
+                    after.eligible_next_card(done.faction),
+                    self.current_card + 1,
+                )]
+            })
+            .unwrap_or_default()
     }
 
     /// What resolving card 17's shaded Event will commit, told when choosing it, in
@@ -372,120 +306,52 @@ impl Game {
         let mut notes: Vec<String> = vec![];
         // A note a held seat reads in the preview too.
         let mut told_to_seats: Option<String> = None;
-        match choice.action() {
-            "syndicate:pass" => {
-                if matches!(self.current_card, 17 | 22) {
-                    notes.extend(self.pass_cap_note(Faction::Syndicate));
-                }
-                notes.push(match self.syndicate_pass_successor() {
-                    Some(faction) => format!(
-                        "Pass gains 1 Resource, up to {RESOURCE_CAP}. {} becomes 2nd Eligible (R 1.8, 2.3.3).",
-                        faction.name()
-                    ),
-                    None => format!(
-                        "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
-                        self.current_card
-                    ),
-                });
+        let action = choice.action();
+        if let Some(faction) = Faction::from_pass_action(action) {
+            notes = self.pass_rule_notes(faction, preview);
+        } else if action == "end-assault" {
+            notes = self.assault_rule_notes(preview);
+        } else if let Some(rally) = self.paid_rally_rule_notes(action) {
+            notes = rally;
+        } else if action == construct::FINISH {
+            if preview.records == Some(SequenceBox::OperationWithSpecialActivity) {
+                notes.push(CARD_20_CONSTRUCT_BOX.into());
             }
-            "directorio:pass" => {
-                notes.extend(self.pass_cap_note(Faction::Directorio));
-                if let Some(next) = &preview.next {
-                    notes.push(format!(
-                        "Pass gains 1 Resource, up to {RESOURCE_CAP}. {} becomes {} (R 1.8, 2.3.3).",
-                        next.faction.name(),
-                        next.role
-                    ));
-                } else {
-                    notes.push(format!(
-                        "Pass gains 1 Resource, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
-                        self.current_card
-                    ));
-                }
+            if self.construct_paid().is_empty() {
+                notes.push(construct::EMPTY_FINISH_POLICY.into());
             }
-            "government:pass" => {
-                if self.current_card == 17 {
-                    notes.extend(self.pass_cap_note(Faction::Government));
-                }
-                let role = preview
-                    .next
-                    .as_ref()
-                    .map_or("1st Eligible", |n| n.role.as_str());
-                notes.push(format!(
-                    "Pass gains {GOVERNMENT_PASS_INCOME} Resources, up to {RESOURCE_CAP}. Syndicate becomes {role} (R 1.8, 2.3.3)."
-                ));
-            }
-            "end-assault" => {
-                let balance = self.resources[Faction::Government.index()];
-                if self.assault_paid().is_empty() {
-                    notes.push("No spaces selected. A zero-space Assault costs nothing and earns no Pass Resources (local policy).".into());
-                } else {
-                    notes.push(format!("Government has {} left.", resources(balance)));
-                }
-                notes.push(
-                    "Syndicate then has Pass or Limited Operation as 2nd Eligible (R 2.3.4)."
-                        .into(),
-                );
-            }
-            construct::FINISH => {
-                if preview.records == Some(SequenceBox::OperationWithSpecialActivity) {
-                    notes.push(CARD_20_CONSTRUCT_BOX.into());
-                }
-                if self.construct_paid().is_empty() {
-                    notes.push(construct::EMPTY_FINISH_POLICY.into());
-                }
-            }
-            construct::DECLINE_LAUNDER => {
-                notes.push(self.construct_decline_note());
-            }
-            paid_rally::FINISH
-                if self
-                    .paid_rally
-                    .as_ref()
-                    .is_some_and(|r| r.resolutions.is_empty()) =>
-            {
-                notes.push("Finish without paying for a space. Earns no Pass income; committed side effects stand (local policy, #285).".into());
-            }
-            paid_rally::EXCHANGE_COMMIT => {
-                notes.extend(self.paid_rally_exchange_notes());
-            }
-            paid_rally::DECLINE_LAUNDER => {
-                notes.push(self.paid_rally_decline_note());
-            }
+        } else if action == construct::DECLINE_LAUNDER {
+            notes.push(self.construct_decline_note());
+        } else if action == MANIFESTO_DECLINE && preview.records.is_some() {
             // The decline that ends the Manifesto lists its box and 26July's
             // Eligibility; what its explanation says besides them stays a note.
-            MANIFESTO_DECLINE if preview.records.is_some() => {
-                notes.push(format!(
-                    "{} places no pieces and spends no Resources.",
-                    choice.owner.name()
-                ));
-                notes.push("The Event ends. Directorio has the 2nd Eligible choices.".into());
+            notes.push(format!(
+                "{} places no pieces and spends no Resources.",
+                choice.owner.name()
+            ));
+            notes.push("The Event ends. Directorio has the 2nd Eligible choices.".into());
+        } else if action == "resolve-shaded" && preview.flips.is_empty() {
+            notes.push("No Underground 26July Guerrillas remain.".into());
+        } else if action == "event:shaded" {
+            // Card 17's: choosing the Event opens it and commits nothing of its own
+            // (the shaded Events of cards 20 and 21 preview nothing). Its results are
+            // Resolve shaded Event's, the next commit (the OPS-4 resume's item 1). They
+            // are told here as a rule note, in that commit's own items.
+            let mut opened = self.clone();
+            if opened.apply("event:shaded").is_ok()
+                && let Some(resolve) = opened
+                    .observe()
+                    .choices
+                    .into_iter()
+                    .find(|c| c.action() == "resolve-shaded")
+            {
+                let told = self.shaded_resolve_note(&opened, &resolve);
+                // A held seat reads the preview, not the rule notes: the same
+                // sentence goes in its notes, so both read the same facts.
+                told_to_seats = Some(told.clone());
+                notes.push(told);
+                notes.extend(resolve.rule_notes.iter().cloned());
             }
-            "resolve-shaded" if self.current_card == 17 && preview.flips.is_empty() => {
-                notes.push("No Underground 26July Guerrillas remain.".into());
-            }
-            "event:shaded" if self.current_card == 17 => {
-                // Choosing the Event opens it and commits nothing of its own: its
-                // results are Resolve shaded Event's, the next commit (the OPS-4
-                // resume's item 1). They are told here as a rule note, in that
-                // commit's own items.
-                let mut opened = self.clone();
-                if opened.apply("event:shaded").is_ok()
-                    && let Some(resolve) = opened
-                        .observe()
-                        .choices
-                        .into_iter()
-                        .find(|c| c.action() == "resolve-shaded")
-                {
-                    let told = self.shaded_resolve_note(&opened, &resolve);
-                    // A held seat reads the preview, not the rule notes: the same
-                    // sentence goes in its notes, so both read the same facts.
-                    told_to_seats = Some(told.clone());
-                    notes.push(told);
-                    notes.extend(resolve.rule_notes.iter().cloned());
-                }
-            }
-            _ => {}
         }
         if let (Some(told), Some(preview)) = (told_to_seats, choice.preview.as_mut()) {
             preview.notes.push(told.into());

@@ -1042,6 +1042,50 @@ impl Game {
     }
 }
 
+impl Game {
+    /// The notes of Syndicate's Construct and Profit, on any card: `None` for a step
+    /// that is not Construct's.
+    pub(super) fn construct_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
+        let returns = self.construct_is_open()
+            && (action.starts_with("remove:") || action.starts_with("close-casino:"));
+        if !Self::is_construct_action(action) && !returns {
+            return None;
+        }
+        let card = self.current_card;
+        let ends = if card == 18 {
+            "Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.7).".into()
+        } else {
+            format!(
+                "Card {card} ends after Eligibility is adjusted. {} stays in preview (R 2.3.7).",
+                titles::title(self.draw_deck[0])
+            )
+        };
+        Some(match action {
+            construct::FINISH if after.construct_launder_pending() => vec![
+                "Closes Construct's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision before Eligibility adjusts.".into(),
+            ],
+            construct::FINISH => {
+                let mut notes = vec![];
+                if self.construct_paid().is_empty() {
+                    notes.push(construct::EMPTY_FINISH_POLICY.into());
+                }
+                if after.card_adjustment().is_some() {
+                    notes.push(ends);
+                }
+                notes
+            }
+            construct::DECLINE_LAUNDER => vec![self.construct_decline_note()],
+            _ if action == construct::PROFIT_COMMIT => self.profit_notes(after),
+            _ if returns => {
+                let mut notes = vec!["0 Resources · no Profit.".to_owned()];
+                notes.extend(self.holder_return_notes(action));
+                notes
+            }
+            _ => self.construct_payment_notes(action).unwrap_or_default(),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

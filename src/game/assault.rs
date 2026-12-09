@@ -780,6 +780,58 @@ fn count(space: &Space, faction: Faction, kind: Kind, state: State) -> u8 {
         .map_or(0, |p| p.count)
 }
 
+impl Game {
+    /// What an Assault step's preview states besides its computed changes, on any card:
+    /// a payment's shortfall, the box its Finish records and the 2nd Eligible decision
+    /// it hands over (R 2.3.4–5), and a removal before Assault (R 1.4.1). `None` for
+    /// another step.
+    pub(super) fn assault_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
+        if Self::assault_payment_space(action).is_some() {
+            return Some(Self::assault_preview_notes(after));
+        }
+        if action == FINISH {
+            let recorded = after
+                .eligibility()
+                .government_box
+                .map(SequenceBox::term)
+                .unwrap_or("Operation Only");
+            return Some(match after.next() {
+                Some(next) => vec![format!(
+                    "Records {recorded}. {} may Pass or choose a Limited Operation as {} (R 2.3.4–5).",
+                    next.faction.name(),
+                    next.role
+                )],
+                None => vec![format!("Records {recorded} (R 2.3.4).")],
+            });
+        }
+        (self.assault.as_ref().is_some_and(|a| !a.finished) && action.starts_with("remove:"))
+            .then(|| vec!["R 1.4.1: after Done, Assault uses the remaining cubes.".into()])
+    }
+
+    /// The rule notes under Finish Assault's ON COMMIT list: what is left or the
+    /// zero-space policy, then the decision it hands over (R 2.3.4).
+    pub(super) fn assault_rule_notes(&self, preview: &Preview) -> Vec<String> {
+        let mut notes = vec![];
+        if self.assault_paid().is_empty() {
+            notes.push("No spaces selected. A zero-space Assault costs nothing and earns no Pass Resources (local policy).".into());
+        } else {
+            notes.push(format!(
+                "Government has {} left.",
+                resources(self.resources[Faction::Government.index()])
+            ));
+        }
+        if let Some(next) = &preview.next {
+            notes.push(format!(
+                "{} then has {} as {} (R 2.3.4).",
+                next.faction.name(),
+                next.options.join(" or "),
+                next.role
+            ));
+        }
+        notes
+    }
+}
+
 #[cfg(test)]
 mod reason_tests {
     use super::*;
