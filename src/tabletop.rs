@@ -1918,7 +1918,7 @@ fn notice(
             after.eligibility.first.name(),
         ),
         "government:assault" => "Assault chosen. Choose a space on the map. Saved.".into(),
-        "end-assault" => "Operation Only recorded. Syndicate is 2nd Eligible. Saved.".into(),
+        "end-assault" => format!("{}. Saved.", after.operation),
         "end-construct" if after.construct_launder_pending => {
             "Construct payments closed. Inspect Launder (R 2.3.6) or finish without laundering. Saved.".into()
         }
