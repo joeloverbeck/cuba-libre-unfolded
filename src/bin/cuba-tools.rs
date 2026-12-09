@@ -29,7 +29,7 @@ const USAGE: &str = "Usage: cuba-tools seat [--brief] SOCKET [JSON_REQUEST ...]
        cuba-tools prepare-play DATA_DIRECTORY [CARD_SOURCE]
        cuba-tools check-native-assets CARD_DIRECTORY
        cuba-tools play-save SAVE_DIRECTORY [EXPLICIT_SAVE]
-       cuba-tools replay-save OUTPUT [--seed N] [--stdin | DECISION ...]
+       cuba-tools replay-save OUTPUT [--seed N] [--stdin | - | DECISION ...]
        cuba-tools session-costs FILE
        cuba-tools layout-record check|derive [--record RECORD] [--source FIGCRAFT]
        cuba-tools native-changes REVISION CHANGED_PATHS APP_LIST LIBRARY_LIST NAMES_OUT
@@ -320,39 +320,45 @@ fn changed_regressions(args: &[String]) -> Result<u8> {
     Ok(0)
 }
 
-fn read_decisions<R: BufRead>(
-    given: &[String],
-    from_stdin: bool,
-    reader: R,
-) -> Result<Vec<String>> {
-    if !from_stdin {
-        return Ok(given.to_vec());
-    }
-    let mut decisions = Vec::new();
-    for line in reader.lines() {
-        let line = line.context("reading decisions from stdin")?;
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        decisions.push(trimmed.to_owned());
-    }
-    Ok(decisions)
+#[derive(Debug, PartialEq, Eq)]
+enum DecisionSource<'a> {
+    Positional(&'a [String]),
+    Stdin,
 }
 
-fn replay_save_with<R: BufRead>(
-    output: &Path,
+#[derive(Debug, PartialEq, Eq)]
+struct ReplaySaveArgs<'a> {
+    output: &'a Path,
     seed: Option<u64>,
-    given: &[String],
-    from_stdin: bool,
-    reader: R,
-) -> Result<serde_json::Value> {
-    let seed = match seed {
+    decisions: DecisionSource<'a>,
+}
+
+fn read_decisions<R: BufRead>(source: DecisionSource<'_>, reader: R) -> Result<Vec<String>> {
+    match source {
+        DecisionSource::Positional(given) => Ok(given.to_vec()),
+        DecisionSource::Stdin => {
+            let mut decisions = Vec::new();
+            for line in reader.lines() {
+                let line = line.context("reading decisions from stdin")?;
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') {
+                    continue;
+                }
+                decisions.push(trimmed.to_owned());
+            }
+            Ok(decisions)
+        }
+    }
+}
+
+fn replay_save_with<R: BufRead>(args: ReplaySaveArgs<'_>, reader: R) -> Result<serde_json::Value> {
+    let seed = match args.seed {
         Some(seed) => seed,
         None => unfolded_random::fresh_seed()?,
     };
+    let output = args.output;
     let mut session = Session::create_seeded(output, seed)?;
-    let decisions = match read_decisions(given, from_stdin, reader) {
+    let decisions = match read_decisions(args.decisions, reader) {
         Ok(decisions) => decisions,
         Err(error) => {
             drop(session);
@@ -399,7 +405,7 @@ fn replay_save_with<R: BufRead>(
     }))
 }
 
-fn parse_replay_save_args(args: &[String]) -> Result<(&str, Option<u64>, &[String], bool)> {
+fn parse_replay_save_args(args: &[String]) -> Result<ReplaySaveArgs<'_>> {
     let Some((output, mut rest)) = args.split_first() else {
         bail!("{USAGE}");
     };
@@ -422,21 +428,30 @@ fn parse_replay_save_args(args: &[String]) -> Result<(&str, Option<u64>, &[Strin
             _ => break,
         }
     }
-    if from_stdin && !rest.is_empty() {
+    if rest.iter().any(|arg| arg == "--stdin" || arg == "-") {
         bail!("--stdin cannot be combined with positional DECISION arguments\n\n{USAGE}");
     }
-    Ok((output, seed, rest, from_stdin))
+    if rest.iter().any(|arg| arg.starts_with("--")) {
+        bail!("{USAGE}");
+    }
+    let decisions = if from_stdin {
+        if !rest.is_empty() {
+            bail!("--stdin cannot be combined with positional DECISION arguments\n\n{USAGE}");
+        }
+        DecisionSource::Stdin
+    } else {
+        DecisionSource::Positional(rest)
+    };
+    Ok(ReplaySaveArgs {
+        output: Path::new(output),
+        seed,
+        decisions,
+    })
 }
 
 fn replay_save(args: &[String]) -> Result<u8> {
-    let (output, seed, given, from_stdin) = parse_replay_save_args(args)?;
-    let summary = replay_save_with(
-        Path::new(output),
-        seed,
-        given,
-        from_stdin,
-        std::io::stdin().lock(),
-    )?;
+    let parsed = parse_replay_save_args(args)?;
+    let summary = replay_save_with(parsed, std::io::stdin().lock())?;
     println!("{}", serde_json::to_string(&summary)?);
     Ok(0)
 }
@@ -509,10 +524,11 @@ mod tests {
             .collect();
 
         let summary = replay_save_with(
-            &output,
-            Some(Session::KIDNAP_ROLLS_1),
-            &given,
-            false,
+            ReplaySaveArgs {
+                output: &output,
+                seed: Some(Session::KIDNAP_ROLLS_1),
+                decisions: DecisionSource::Positional(&given),
+            },
             Cursor::new(b""),
         )
         .unwrap();
@@ -539,8 +555,15 @@ mod tests {
         // Unread invalid stdin would fail if replay-save implicitly read stdin.
         let stdin = Cursor::new(b"not-a-legal-decision\n");
 
-        let summary =
-            replay_save_with(&output, Some(Session::KIDNAP_ROLLS_1), &[], false, stdin).unwrap();
+        let summary = replay_save_with(
+            ReplaySaveArgs {
+                output: &output,
+                seed: Some(Session::KIDNAP_ROLLS_1),
+                decisions: DecisionSource::Positional(&[]),
+            },
+            stdin,
+        )
+        .unwrap();
 
         assert_eq!(summary["revision"], 0);
         assert_eq!(summary["decisions"], 0);
@@ -554,8 +577,15 @@ mod tests {
         let output = dir.path().join("from-stdin.json");
         let stdin = Cursor::new(b"# Opening\n\n  terror  \n# Kidnap next\nkidnap\n");
 
-        let summary =
-            replay_save_with(&output, Some(Session::KIDNAP_ROLLS_1), &[], true, stdin).unwrap();
+        let summary = replay_save_with(
+            ReplaySaveArgs {
+                output: &output,
+                seed: Some(Session::KIDNAP_ROLLS_1),
+                decisions: DecisionSource::Stdin,
+            },
+            stdin,
+        )
+        .unwrap();
 
         assert_eq!(summary["revision"], 2);
         assert_eq!(summary["decisions"], 2);
@@ -564,26 +594,31 @@ mod tests {
     }
 
     #[test]
-    fn replay_save_arg_parser_handles_stdin_flag_and_rejects_mixed_sources() {
-        let args: Vec<String> = ["out.json", "--seed", "19", "--stdin"]
-            .into_iter()
-            .map(String::from)
-            .collect();
-        let (out, seed, given, from_stdin) = parse_replay_save_args(&args).unwrap();
-        assert_eq!(out, "out.json");
-        assert_eq!(seed, Some(19));
-        assert!(given.is_empty());
-        assert!(from_stdin);
+    fn replay_save_arg_parser_handles_stdin_flags_and_rejects_mixed_sources() {
+        for flag in ["--stdin", "-"] {
+            let args: Vec<String> = ["out.json", "--seed", "19", flag]
+                .into_iter()
+                .map(String::from)
+                .collect();
+            let parsed = parse_replay_save_args(&args).unwrap();
+            assert_eq!(parsed.output, Path::new("out.json"));
+            assert_eq!(parsed.seed, Some(19));
+            assert_eq!(parsed.decisions, DecisionSource::Stdin);
+        }
 
-        let mixed: Vec<String> = ["out.json", "--stdin", "terror"]
-            .into_iter()
-            .map(String::from)
-            .collect();
-        let error = parse_replay_save_args(&mixed).unwrap_err();
-        assert!(
-            error.to_string().contains("--stdin"),
-            "unexpected error: {error:#}"
-        );
+        for mixed in [
+            vec!["out.json", "--stdin", "terror"],
+            vec!["out.json", "-", "terror"],
+            vec!["out.json", "terror", "--stdin"],
+            vec!["out.json", "terror", "-"],
+        ] {
+            let args: Vec<String> = mixed.into_iter().map(String::from).collect();
+            let error = parse_replay_save_args(&args).unwrap_err();
+            assert!(
+                error.to_string().contains("--stdin"),
+                "unexpected error for {args:?}: {error:#}"
+            );
+        }
     }
 
     #[test]
@@ -592,7 +627,15 @@ mod tests {
         let output = dir.path().join("existing.json");
         std::fs::write(&output, b"keep-me").unwrap();
 
-        let error = replay_save_with(&output, Some(19), &[], false, Cursor::new(b"")).unwrap_err();
+        let error = replay_save_with(
+            ReplaySaveArgs {
+                output: &output,
+                seed: Some(19),
+                decisions: DecisionSource::Positional(&[]),
+            },
+            Cursor::new(b""),
+        )
+        .unwrap_err();
         assert!(
             error.to_string().contains("Destination") || error.to_string().contains("exists"),
             "unexpected refusal: {error:#}"
@@ -609,8 +652,15 @@ mod tests {
             .map(String::from)
             .collect();
 
-        let error =
-            replay_save_with(&output, Some(19), &given, false, Cursor::new(b"")).unwrap_err();
+        let error = replay_save_with(
+            ReplaySaveArgs {
+                output: &output,
+                seed: Some(19),
+                decisions: DecisionSource::Positional(&given),
+            },
+            Cursor::new(b""),
+        )
+        .unwrap_err();
         let message = format!("{error:#}");
         assert!(
             message.contains("decision 2 of 2") && message.contains("not-a-legal-decision"),

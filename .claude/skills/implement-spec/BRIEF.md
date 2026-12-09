@@ -49,6 +49,6 @@ Main checkout: `<absolute path>` (stays on `main`; edit tracked files and switch
 
 ## Reporting
 
-- Update each changed behaviour, seat id, layout detail, or rule policy in its single home (`CLAUDE.md`, "Documenting a change") before reporting done. Audit `docs/playing.md`, `docs/agents/saves.md`, `docs/agents/seat.md`, and touched `art/atlas/*.md` for claims contradicted by your diff.
+- Update each changed behaviour, seat id, layout detail, or rule policy in its single home (`CLAUDE.md`, "Documenting a change") before reporting done. Audit `docs/playing.md`, `docs/agents/saves.md`, `docs/agents/seat.md`, `docs/local-rule-policies.md`, and touched `art/atlas/` docs for claims contradicted by your diff.
 - Write your evidence record to `local/handoffs/spec-<SPEC>/done-<N>.md`: what was built, each check with its result and the revision it ran on, evidence paths, consulted rule ids, and what is left for the owner or the next ticket. Before posting, verify every test name cited in `done-<N>.md` with `git grep` and run `scripts/check-glossary local/handoffs/spec-<SPEC>/done-<N>.md`. Post that file as one comment on your own ticket with `gh issue comment <N> --body-file <file>`.
 - Final message to the orchestrator, under 250 words: branch and head SHA from `git rev-parse`, each check and its result, which acceptance criteria are met and which are not, discrepancies you resolved between the ticket and the code, and open questions. Report failures as failures.

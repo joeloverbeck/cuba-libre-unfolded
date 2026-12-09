@@ -9,46 +9,34 @@ set -euo pipefail
 avoid_pattern='\b(?:faction brief|player brief|place Terror|pending transfer(?! requests?\b)|full Operation|house rule|savegame|save state|legacy save|older save|owner'\''s screen|owner'\''s monitor|design pixels|discard pile|draw pile|two-part Event|plain Operation|partial Operation|cheap Operation|hidden Guerrilla|revealed Guerrilla|newspaper report|news page|private dispatch|upcoming card|built-in bot|agent folder|partner folder|automatic win|cash piece|profit screen|profit dialog|profit button|close marker|replay check|replay validation|active card|card in play|card history|rules note|inactive guerrilla|used guerrilla|mandatory continuation)\b'
 local_ruling_pattern='\blocal ruling\b'
 
+check_pattern() {
+  local mode=$1 pattern=$2 message=$3
+  shift 3
+  local rc=0
+  if [[ $mode == files ]]; then
+    grep -I -n -i -P -- "$pattern" "$@" || rc=$?
+  else
+    git grep --untracked -I -n -i -P "$pattern" -- "$@" || rc=$?
+  fi
+  if ((rc == 0)); then
+    echo "glossary terms: $message" >&2
+    exit 1
+  elif ((rc > 1)); then
+    echo "glossary-term search failed: grep exited $rc" >&2
+    exit 1
+  fi
+}
+
 if (($# > 0)); then
-  rc=0
-  grep -I -n -i -P -- "$avoid_pattern" "$@" || rc=$?
-  if ((rc == 0)); then
-    echo "glossary terms: replace the avoided term(s) above with GLOSSARY.md's preferred term" >&2
-    exit 1
-  elif ((rc > 1)); then
-    echo "glossary-term search failed: grep exited $rc" >&2
-    exit 1
-  fi
-  rc=0
-  grep -I -n -i -P -- "$local_ruling_pattern" "$@" || rc=$?
-  if ((rc == 0)); then
-    echo "glossary terms: replace 'local ruling' above with 'local policy' (GLOSSARY.md)" >&2
-    exit 1
-  elif ((rc > 1)); then
-    echo "glossary-term search failed: grep exited $rc" >&2
-    exit 1
-  fi
+  check_pattern files "$avoid_pattern" "replace the avoided term(s) above with GLOSSARY.md's preferred term" "$@"
+  check_pattern files "$local_ruling_pattern" "replace 'local ruling' above with 'local policy' (GLOSSARY.md)" "$@"
   echo "glossary terms: no checked avoided glossary terms in $# file(s)"
   exit 0
 fi
 
 cd -- "$(git rev-parse --show-toplevel)"
-rc=0
-git grep --untracked -I -n -i -P "$avoid_pattern" -- src tests docs art ':(exclude)docs/principles/' || rc=$?
-if ((rc == 0)); then
-  echo "glossary terms: replace the avoided term(s) above with GLOSSARY.md's preferred term" >&2
-  exit 1
-elif ((rc > 1)); then
-  echo "glossary-term search failed: git grep exited $rc" >&2
-  exit 1
-fi
-rc=0
-git grep --untracked -I -n -i -P "$local_ruling_pattern" -- src tests docs art ':(exclude)docs/principles/' ':(exclude)docs/foundation/' || rc=$?
-if ((rc == 0)); then
-  echo "glossary terms: replace 'local ruling' above with 'local policy' (GLOSSARY.md)" >&2
-  exit 1
-elif ((rc > 1)); then
-  echo "glossary-term search failed: git grep exited $rc" >&2
-  exit 1
-fi
+check_pattern repo "$avoid_pattern" "replace the avoided term(s) above with GLOSSARY.md's preferred term" \
+  src tests docs art ':(exclude)docs/principles/'
+check_pattern repo "$local_ruling_pattern" "replace 'local ruling' above with 'local policy' (GLOSSARY.md)" \
+  src tests docs art ':(exclude)docs/principles/' ':(exclude)docs/foundation/'
 echo "glossary terms: no checked avoided glossary terms in src/, tests/, docs/ or art/"
