@@ -161,10 +161,16 @@ mod tests {
         assert_eq!(
             Played::of(Faction::M26, "Rally"),
             Played {
-                on_cards: vec![PlayedOn {
-                    card: 22,
-                    optional_activity: None,
-                }],
+                on_cards: vec![
+                    PlayedOn {
+                        card: 17,
+                        optional_activity: None,
+                    },
+                    PlayedOn {
+                        card: 22,
+                        optional_activity: None,
+                    },
+                ],
                 free_rally: Some(17),
             }
         );

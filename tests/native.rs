@@ -19,6 +19,8 @@ mod assault_map;
 mod assault_side;
 #[path = "native/available_forces.rs"]
 mod available_forces;
+#[path = "native/card_17_rally.rs"]
+mod card_17_rally;
 #[path = "native/card_advance.rs"]
 mod card_advance;
 #[path = "native/card_piles.rs"]

@@ -493,6 +493,18 @@ const TOLD: &[&str] = &[
     "waited",
     "words",
     "yours",
+    // 26July's paid Rally on card 17 (#522): the open Rally and its step previews.
+    "FlipUnderground",
+    "ReplaceWithBase",
+    "active",
+    "committed_side_effect",
+    "finished",
+    "launder_pending",
+    "paid_rally",
+    "pending_exchange",
+    "piece",
+    "placement_available_forces",
+    "underground",
 ];
 
 fn keys(value: &Value, found: &mut BTreeSet<String>) {

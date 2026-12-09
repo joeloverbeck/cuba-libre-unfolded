@@ -314,7 +314,7 @@ fn listing(action: &str) -> (&'static str, Option<&'static str>) {
         "pass" => ("Pass", None),
         "event:unshaded" => ("Event · unshaded", None),
         "event:shaded" => ("Event · shaded", None),
-        "rally" => ("Rally", Some("NOT IN THIS TASK")),
+        "rally" => ("Rally", None),
         "rally:infiltrate" => ("Infiltrate · with Rally", Some("NOT IN THIS TASK")),
         "march" => ("March", Some("NOT IN THIS TASK")),
         "march:infiltrate" => ("Infiltrate · with March", Some("NOT IN THIS TASK")),
@@ -395,6 +395,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                         }
                     }),
                 "terror" => "Choose Terror".into(),
+                "rally" if view.current_card == 17 => "Choose Rally".into(),
                 "event:shaded" => "Choose shaded Event".into(),
                 "event:unshaded" => "Choose unshaded Event".into(),
                 crate::game::MANIFESTO_EVENT => "Choose Event".into(),
@@ -769,6 +770,14 @@ fn twelve_record(view: &Observation) -> Option<String> {
 /// Event execution, card 18+, and card 17 decisions after 26July's opening (other
 /// than Directorio's Kidnap handoff) use rows without section headings.
 /// During Assault the rows follow the map line and the record of paid spaces (#169).
+/// The paid Rally the panel presents: any but 26July's finished Rally on card 17, whose
+/// handoff the card's Sequence of Play presents as after an ended Terror (#522).
+pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
+    view.paid_rally
+        .as_ref()
+        .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
+}
+
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
         && !view.eligibility.directorio_handoff()
@@ -794,6 +803,7 @@ pub(super) fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f
         || view.fangio_shaded.is_some()
         || view.fangio.is_some()
         || (view.current_card == 22 && view.paid_rally.is_some())
+        || (view.current_card == 17 && shown_rally(view).is_some())
         || view.event.as_ref().is_some_and(EventProgress::pending)
         || card_17_compact_rows(view)
     {
@@ -1166,7 +1176,7 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
-    if let Some(rally) = &view.paid_rally
+    if let Some(rally) = shown_rally(view)
         && view.executing != Some(Faction::Syndicate)
         && !view.construct_launder_pending
     {
@@ -1931,7 +1941,7 @@ pub(super) fn panel_subtitle(
             "Shaded Event · remove half, rounded up: {quota}\nEvery faction's Guerrillas count, both faces"
         );
     }
-    if let Some(rally) = &view.paid_rally {
+    if let Some(rally) = shown_rally(view) {
         let faction = rally.faction;
         if rally.launder_pending {
             return format!(
@@ -2210,7 +2220,7 @@ pub(super) fn panel(
             let second = view.eligibility.second.unwrap_or(view.owner);
             format!("{} · 2nd Eligible", second.name())
         }
-        _ if let Some(rally) = &view.paid_rally => {
+        _ if let Some(rally) = shown_rally(view) => {
             format!("{} · Rally", rally.faction.name())
         }
         _ if view.current_card == 21
@@ -2324,6 +2334,7 @@ pub(super) fn panel(
             && !card_18
             && !card_17_compact_rows(view)
             && !(view.current_card == 22 && view.paid_rally.is_some())
+            && !(view.current_card == 17 && shown_rally(view).is_some())
             && view.manifesto.is_none()
             && view.the_twelve.is_none()
             && view.fangio_shaded.is_none()
@@ -2484,6 +2495,13 @@ pub(super) fn panel(
                 choice.label.as_str()
             };
             (label, (!choice.supported).then_some("INSPECT"))
+        } else if view.current_card == 17 && shown_rally(view).is_some() {
+            // 26July's paid Rally lists its procedure rows by their own labels, as on
+            // Raúl (#522).
+            (
+                choice.label.as_str(),
+                (!choice.supported).then_some("INSPECT"),
+            )
         } else {
             listing(act)
         };
@@ -3875,10 +3893,16 @@ mod tests {
         );
         ui.choice.pinned = Some("rally".into());
         let rally = commit(&view, &ui);
-        assert!(!rally.enabled);
-        assert_eq!(rally.label, "Rally is not in this task");
-        let Action::Unsupported(reason) = rally.action else {
-            panic!("Rally commits nothing")
+        assert_eq!(
+            (rally.name.as_str(), rally.label.as_str()),
+            ("0:rally", "Choose Rally")
+        );
+        ui.choice.pinned = Some("march".into());
+        let march = commit(&view, &ui);
+        assert!(!march.enabled);
+        assert_eq!(march.label, "March is not in this task");
+        let Action::Unsupported(reason) = march.action else {
+            panic!("March commits nothing")
         };
         assert!(reason.contains("not in this task"), "{reason}");
         ui.choice.pinned = Some("terror:kidnap".into());

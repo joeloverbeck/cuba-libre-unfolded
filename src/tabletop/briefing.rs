@@ -269,6 +269,43 @@ fn terror(view: &Observation, m26: u8) -> Option<Briefing> {
     })
 }
 
+/// 26July's paid Rally at the card-17 opening (#522): what it does and costs, its
+/// steps, and who decides next (R 2.3.4, 3.3.1).
+fn rally(view: &Observation, m26: u8) -> Option<Briefing> {
+    let rule = row_rule(view, "rally")?;
+    Some(Briefing {
+        option: "rally".into(),
+        title: "Rally".into(),
+        rule,
+        entries: vec![
+            entry(
+                "PURPOSE",
+                "Places 26July Guerrillas or a Base, or flips Guerrillas Underground, in Neutral or Opposition Cities and Provinces.",
+            ),
+            entry(
+                "COST",
+                format!(
+                    "1 Resource per space · 26July has {m26}. While 26July executes Rally, a Resource transfer can add Resources."
+                ),
+            ),
+            entry(
+                "STEPS",
+                "Select spaces on the map, each once. In each: pay, then place a Guerrilla or replace 2 Guerrillas with a Base; where 26July has a Base, place up to twice its Bases plus twice the Population, or flip every Guerrilla Underground. Finish records Operation Only.",
+            ),
+            entry(
+                "NEXT",
+                format!(
+                    "{}, 2nd Eligible: Pass or a Limited Operation (R 2.3.4).",
+                    card_17_second(view).name()
+                ),
+            ),
+        ],
+        rules: format!(
+            "Rules: {rule}, {NEXT_RULE}. Going back to the action choice before the first effect is local policy."
+        ),
+    })
+}
+
 /// Kidnap's result in the rules authority's words (spec #353). Once rolled, a DONE
 /// item (`Kidnap::done`). Before, while the roll is offered, its own ON COMMIT list
 /// (`Preview::on_commit`); before Kidnap opens, what the roll would take from current
@@ -739,6 +776,26 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
+    // 26July's open paid Rally on card 17 (#522): each step under its own label, as on
+    // card 21.
+    if view.current_card == 17 && view.paid_rally.as_ref().is_some_and(|r| r.payment_open()) {
+        let choice = listed(view, option)?;
+        let label = if option == "transfer" || view.transfer.is_some() {
+            "GIVER'S DECISION"
+        } else if option == "remove" || option == "done-removal" || option.starts_with("remove:") {
+            "VOLUNTARY REMOVAL"
+        } else {
+            "OPTION"
+        };
+        let (entries, rules) = option_entries(choice, label);
+        return Some(Briefing {
+            option: option.into(),
+            title: choice.label.clone(),
+            rule: choice.rule,
+            entries,
+            rules,
+        });
+    }
     if view.current_card == 17 && view.owner != Faction::M26 {
         let choice = listed(view, option)?;
         let (entries, rules) = option_entries(choice, "OPTION");
@@ -805,14 +862,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 rules,
             }
         }
-        "rally" => absent(
-            view,
-            option,
-            "Rally",
-            "Places 26July Guerrillas or a Base, or flips Guerrillas Underground, in Neutral or Opposition spaces.",
-            per_space,
-            second_after_operation(view),
-        )?,
+        "rally" => rally(view, m26)?,
         "rally:infiltrate" => absent(
             view,
             option,

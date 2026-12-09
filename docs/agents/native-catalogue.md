@@ -144,6 +144,19 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   fixture after a paid flip. It confirms the table and deciding seat offer
   26July Cash for inspection and that the table refuses commitment.
 
+- `native_card_17_funded_sierra_maestra_rally_hands_off_and_settles_at_4k` (#522)
+  plays 26July's paid Rally from the untouched card-17 opening at 3840×2160.
+  It pins and commits **Choose Rally** with nothing committed, checks the
+  unaffordable Sierra Maestra and the Passive Support exclusion in La Habana,
+  wakes Syndicate's real faction socket with a Transfer request, refuses
+  Directorio's authorization, reopens with the request pending and withdraws it
+  by going back. A second request is authorized over Syndicate's socket; Sierra
+  Maestra is paid by keyboard for four Guerrillas (26July 0 → 1 → 0, Syndicate
+  15 → 14, Available 12 → 8) and the save reopens after the payment. **Finish
+  Rally** wakes Directorio's socket as 2nd Eligible with Pass and no Event, its
+  report recording Operation Only; three Passes settle the card with 26July
+  Ineligible and no advance, and the settled save reopens exactly.
+
 - `native_raul_paid_rally_without_cash_reopens_and_hands_off` (#453) starts
   from the two-Casino shaded Fangio route and Advances at 3840×2160. It checks
   unaffordable, excluded and paid spaces, both pending-request withdrawals,

@@ -499,10 +499,11 @@ pub struct Standing {
 /// 26July's decision as 1st Eligible on Alberto Bayo or Raúl (R 2.3.2–2.3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionChoice {
-    /// The action choice is open: on card 17, Pass, Terror, and both Event texts
-    /// (unshaded and shaded) are playable, while Rally, March, Attack, and the
+    /// The action choice is open: on card 17, Pass, Terror, Rally and both Event
+    /// texts (unshaded and shaded) are playable, while March, Attack, and the
     /// accompanying Special Activities are listed for inspection; on card 22,
-    /// Pass and Rally are playable.
+    /// Pass and Rally are playable. A paid Rally leaves the choice `Open`; it is
+    /// read from `paid_rally` and the card's action record.
     Open,
     /// R 2.3.3: +1 Resource up to the cap, 26July stays Eligible, and the next
     /// Eligible faction in card order becomes 1st Eligible.
@@ -1955,7 +1956,7 @@ impl Game {
         let paid_rally = self
             .paid_rally
             .as_ref()
-            .filter(|_| matches!(current_card, 19 | 21 | 22));
+            .filter(|_| matches!(current_card, 17 | 19 | 21 | 22));
         let manifesto_ended = manifesto.is_some_and(Manifesto::complete);
         let piles = Piles::new(&played_cards, current_card, self.draw_deck.len());
         let played_pile = pile_facts::played_pile(&played_cards, current_card);
@@ -2096,7 +2097,10 @@ impl Game {
             ),
             capabilities,
             momentum,
-            finished: show_m26_action && (self.m26_action_ended || self.raul_rally_finished()),
+            finished: show_m26_action
+                && (self.m26_action_ended
+                    || self.raul_rally_finished()
+                    || self.card_17_m26_rally_recorded()),
             choices,
             next: self.next(),
             operation: match self.action {
@@ -2144,7 +2148,13 @@ impl Game {
                 _ if self.the_twelve_open() => "26July executes the shaded Event of The Twelve",
                 _ if current_card == 20 => "26July is 1st Eligible on card 20",
                 _ if self.card_19_complete() => "Card 19 ended: Eligibility adjusted",
-                _ if let Some(rally) = &self.paid_rally => paid_rally::status(rally),
+                _ if let Some(rally) = self
+                    .paid_rally
+                    .as_ref()
+                    .filter(|rally| current_card != 17 || !rally.finished) =>
+                {
+                    paid_rally::status(rally)
+                }
                 _ if manifesto_ended => "Directorio is 2nd Eligible on card 19",
                 _ if manifesto.is_some() => "26July executes Sierra Maestra Manifesto",
                 _ if current_card == 19 => "26July is 1st Eligible on card 19",
@@ -2165,6 +2175,7 @@ impl Game {
                 _ if matches!(self.event, Some(EventProgress::Rally(_))) => "executing free Rally",
                 _ if self.card_17_settled() => "Card 17 ended: Eligibility adjusted",
                 _ if self.non_m26_passed_last() => "Passed: stays Eligible",
+                _ if self.card_17_m26_rally_recorded() => "Rally ended: Operation Only recorded",
                 ActionChoice::Open => "1st Eligible: choose an action",
                 ActionChoice::Pass => "Passed: +1 Resource, stays Eligible",
                 ActionChoice::Terror if self.m26_action_ended && self.kidnap.is_some() => {
@@ -2232,7 +2243,7 @@ impl Game {
     /// or excluded when no procedure remains.
     fn space_reasons(&self, choices: &[Choice]) -> Vec<SpaceReason> {
         let rally = self.paid_rally.as_ref().filter(|rally| {
-            matches!(self.current_card, 19 | 21 | 22)
+            matches!(self.current_card, 17 | 19 | 21 | 22)
                 && rally.payment_open()
                 && self.transfer.is_none()
                 && self.removal.is_none()
@@ -3133,6 +3144,9 @@ impl Game {
         if self.assault_open() {
             return Some(Faction::Government);
         }
+        if let Some(rally) = &self.paid_rally {
+            return rally.payment_open().then_some(rally.faction);
+        }
         match &self.event {
             Some(EventProgress::ExecuteShaded | EventProgress::ChooseRallyBeneficiary) => {
                 self.event_executor
@@ -3277,6 +3291,15 @@ impl Game {
 
     pub(crate) fn card_17_complete(&self) -> bool {
         self.current_card == 17 && self.card_17_settled()
+    }
+
+    /// Whether 26July's paid Rally is in card 17's action record. The record, not the
+    /// one paid Rally slot, keeps it: a later faction's Rally on the card reuses the
+    /// slot (#522).
+    pub(crate) fn card_17_m26_rally_recorded(&self) -> bool {
+        self.current_card == 17
+            && self.sequence.action_of(Faction::M26)
+                == Some(CardActionKind::OperationOnly(Operation::Rally))
     }
 
     /// Whether card 17 settled into the Pact of Caracas opening this build continues
@@ -3487,7 +3510,9 @@ impl Game {
                 .expect("Syndicate or Government is 2nd Eligible")
         } else if self.current_card == 20 {
             self.eligibility().first
-        } else if let Some(rally) = &self.paid_rally {
+        } else if self.current_card != 17
+            && let Some(rally) = &self.paid_rally
+        {
             rally.faction
         } else if self.current_card == 19 {
             if self.removal.is_some() || self.transfer.is_some() {
@@ -3689,11 +3714,15 @@ impl Game {
         ];
         choices.extend(self.m26_first_operations_and_activities(|action, label| {
             match action {
-                M26FirstAction::Rally => absent_row(
-                    label,
-                    opening_row_rule("rally"),
-                    "Rally places or flips 26July Guerrillas or a Base.",
-                ),
+                M26FirstAction::Rally => M26FirstRow {
+                    label: label.to_owned(),
+                    supported: true,
+                    rule: opening_row_rule("rally"),
+                    said: Said::colon(
+                        "pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal 26July forces. Rally is recorded as Operation Only. While 26July executes Rally, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy).",
+                    ),
+                    remedies: vec![],
+                },
                 M26FirstAction::RallyInfiltrate => absent_row(
                     label,
                     opening_row_rule("rally:infiltrate"),
@@ -4316,6 +4345,9 @@ impl Game {
         }
         if self.assault_open() {
             return self.assault_choices();
+        }
+        if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
+            return self.open_paid_rally_choices(rally);
         }
         if self.executing().is_none() {
             let e = self.eligibility();
@@ -5477,7 +5509,8 @@ impl Game {
             }
             MANIFESTO_EVENT => self.manifesto = Some(Manifesto::default()),
             paid_rally::START => self.paid_rally = Some(PaidRally::new(Faction::Directorio)),
-            "rally" if self.current_card == 22 => {
+            // 26July's paid Rally as 1st Eligible on Alberto Bayo or Raúl (R 2.3.4, 3.3.1).
+            "rally" if matches!(self.current_card, 17 | 22) => {
                 self.paid_rally = Some(PaidRally::new(Faction::M26));
             }
             paid_rally::FINISH => {

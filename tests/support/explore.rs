@@ -17,25 +17,22 @@
 //! Likewise, after 26July's Terror+Kidnap, replacement 2nd Eligible Events for
 //! Government and Syndicate are pruned from the Terror permutation graph (those
 //! routes are covered on the Pass branches and in `card_17_{shaded,unshaded}`).
-//! Inside Government's card-17 Assault (#524), a path follows at most one paid space
-//! and no Voluntary removal, the pruning rule #522 sets for the Operations #521 makes
-//! playable on card 17. The Assault opens after every Terror permutation, so it also
+//! Inside an Operation that #521 makes playable on card 17 (26July's paid Rally from
+//! #522, Government's Assault from #524), a path follows at most one paid space and no
+//! Voluntary removal (`pruned_in_card_17_operation`); later card-17 Operations follow
+//! the same rule. Government's Assault opens after every Terror permutation, so it also
 //! follows a Resource transfer only before a payment while Government can pay for no
 //! space, and of the spaces where Assault would remove nothing only the first offered.
 //! With every transfer and quiet space followed, the two roll starts grew from 59,563
-//! and 73,315 states to 444,001 and 643,761. Its opening, each plan that removes or
-//! closes a piece, one quiet plan, Back and Finish are followed, so each role keeps a
-//! representative path from its choice through a paid space and Finish to settlement:
-//! 74,912, 90,968 and 26,988 states from the three Terror starts, against 59,563,
-//! 73,315 and 17,692 with the card-17 Assault unfollowed. Integration tests
-//! (`card_17_assault`) cover more spaces, transfers and removal.
+//! and 73,315 states to 444,001 and 643,761 (before #522 merged). With the rule, the
+//! three Terror starts reach 76,700, 92,756 and 27,060 states.
 //! Card 18 opens a separate Operation. Its seat documentation uses checked
 //! representative paths instead of folding that Operation into this graph.
 //!
 //! Exploring dominates these tests, so a test process explores each start once, in
 //! parallel (`explored`, `all_explored`), and the tests read the same graphs.
 #![allow(dead_code)]
-use super::{Choice, Faction, Game, TransferChoice};
+use super::{Choice, Faction, Game, Observation, TransferChoice};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -134,6 +131,39 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
         .collect()
 }
 
+/// The pruning rule for the Operations #521 makes playable on card 17 (#522): while
+/// one is open, a path follows at most one paid space and no Voluntary removal.
+/// Its other steps (the opening choice, transfers under the one-transfer limit, Back
+/// and Finish) are followed, so each Operation keeps a representative path from its
+/// choice through a funded space and Finish to settlement. More spaces repeat the
+/// first space's machinery in another order, and removal repeats Terror's removal
+/// tree; integration tests cover both (`card_17_rally`).
+fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
+    if view.current_card != 17 || view.removal.is_some() {
+        return false;
+    }
+    if let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) {
+        return choice.action() == "remove"
+            || (!rally.resolutions.is_empty() && choice.space().is_some());
+    }
+    // Government's open card-17 Assault (#524): one paid space, no removal, a transfer
+    // only while nothing is paid and no space can be paid, one quiet plan.
+    if !view.choices.iter().any(|c| c.action() == "end-assault") {
+        return false;
+    }
+    let paid = !view.assault_paid.is_empty();
+    let payable = view
+        .choices
+        .iter()
+        .any(|c| c.supported && c.space().is_some());
+    let quiet = |c: &Choice| c.site.as_ref().is_some_and(|site| !site.effect);
+    let first_quiet = view.choices.iter().find(|c| quiet(c));
+    choice.action() == "remove"
+        || (choice.action() == "transfer" && (paid || payable))
+        || (choice.space().is_some()
+            && (paid || (quiet(choice) && first_quiet.is_some_and(|q| q.id != choice.id))))
+}
+
 /// Whether `choice` makes a Resource transfer: a nonzero give or authorization.
 pub fn transfers(choice: &Choice) -> bool {
     matches!(
@@ -206,27 +236,7 @@ fn explore(start: Game) -> Vec<Node> {
                 if *transferred && transfers(choice) {
                     continue;
                 }
-                // #522's rule for a card-17 Operation, applied to Government's Assault,
-                // which also follows no transfer and one quiet plan (module doc).
-                if view.current_card == 17
-                    && view.removal.is_none()
-                    && view.choices.iter().any(|c| c.action() == "end-assault")
-                    && (choice.action() == "remove"
-                        || (choice.action() == "transfer"
-                            && (!view.assault_paid.is_empty()
-                                || view
-                                    .choices
-                                    .iter()
-                                    .any(|c| c.supported && c.space().is_some())))
-                        || (choice.space().is_some()
-                            && (!view.assault_paid.is_empty()
-                                || choice.site.as_ref().is_some_and(|site| !site.effect)
-                                    && view
-                                        .choices
-                                        .iter()
-                                        .find(|c| c.site.as_ref().is_some_and(|s| !s.effect))
-                                        .is_some_and(|quiet| quiet.id != choice.id))))
-                {
+                if pruned_in_card_17_operation(&view, choice) {
                     continue;
                 }
                 let mut after = game.clone();
