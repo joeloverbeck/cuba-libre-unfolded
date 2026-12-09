@@ -188,6 +188,7 @@ impl Game {
             "event:unshaded",
             "Event · unshaded",
             true,
+            "R 2.3.4, 5.2",
             format!(
                 "{FANGIO_UNSHADED} Government chooses a City on the map; choosing this text commits nothing yet (R 2.3.4, 5.2)."
             ),
@@ -240,7 +241,7 @@ impl Game {
                         space.name, city.support_level, city.resulting_level
                     )
                 };
-                self.offer(&format!("{SHIFT}{}", space.id), label, true, explanation)
+                self.offer(&format!("{SHIFT}{}", space.id), label, true, "R 5.1", explanation)
                     .at(&space.id, has_effect)
             })
             .collect()
@@ -403,6 +404,7 @@ impl Game {
             "directorio:pass",
             "Pass",
             true,
+            "R 1.8, 2.3.3, 2.3.7",
             format!(
                 "Directorio gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. Finish card 21 and adjust Eligibility for card 22 (R 1.8, 2.3.3, 2.3.7)."
             ),
@@ -411,7 +413,8 @@ impl Game {
             paid_rally::START,
             "Rally without a Special Activity",
             true,
-            "R 3.3.1. Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment, Base exchange or recovery before paying 1 Resource.",
+            "R 3.3.1",
+            Said::stop("Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment, Base exchange or recovery before paying 1 Resource."),
         );
         choices.extend(self.directorio_operations_and_activities(rally));
         choices

@@ -59,7 +59,10 @@ fn stakes(game: &Game, action: &str) -> (KidnapStakes, Vec<String>) {
         preview.resources.is_empty(),
         "no future result: {preview:?}"
     );
-    (preview.kidnap.unwrap(), preview.notes)
+    (
+        preview.kidnap.unwrap(),
+        preview.notes.into_iter().map(String::from).collect(),
+    )
 }
 
 /// Everything except the revision, which every published decision advances.

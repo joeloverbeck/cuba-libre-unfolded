@@ -321,19 +321,24 @@ impl Game {
                 "directorio:pass",
                 "Pass",
                 false,
-                "R 2.3.3. Directorio would stay Eligible and gain 1 Resource.\nExecuting Pass is outside this continuation.",
+                "R 2.3.3",
+                Said::stop("Directorio would stay Eligible and gain 1 Resource.")
+                    .line("Executing Pass is outside this continuation."),
             ),
             self.offer(
                 paid_rally::START,
                 "Rally without a Special Activity",
                 true,
-                "R 3.3.1. Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment before paying 1 Resource.",
+                "R 3.3.1",
+                Said::stop("Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment before paying 1 Resource."),
             ),
             self.offer(
                 "directorio:operation",
                 "Operation with optional Special Activity",
                 false,
-                "R 2.3.4. An Operation may include a Special Activity.\nThese alternatives are outside this continuation.",
+                "R 2.3.4",
+                Said::stop("An Operation may include a Special Activity.")
+                    .line("These alternatives are outside this continuation."),
             ),
         ]
     }
@@ -366,6 +371,7 @@ impl Game {
                 &plan.id(),
                 plan.label(),
                 true,
+                "R 5.1",
                 format!("{}: {qualifies}. Place {} from Available Forces at no Resource cost.{partial}{stacking} {after}",
                     space.name, plan.piece_description()),
             ).at(&plan.space, true));
@@ -374,6 +380,7 @@ impl Game {
             MANIFESTO_DECLINE,
             "Decline placement",
             true,
+            "R 5.1",
             format!(
                 "{no_placement}{} places no pieces and spends no Resources. {after}",
                 faction.name()

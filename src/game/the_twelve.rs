@@ -288,6 +288,7 @@ impl Game {
                 "event:shaded",
                 "Event · shaded",
                 true,
+                "R 2.3.4, 5.2",
                 format!("{text} No Guerrilla is on the map, so the Event removes none and needs no space (local policy, #301; R 5.1.3)."),
             );
         };
@@ -307,6 +308,7 @@ impl Game {
             "event:shaded",
             "Event · shaded",
             true,
+            "R 2.3.4, 5.2",
             format!(
                 "{text} {spaces}, so the Event removes {}. 26July chooses the space and which Guerrillas return, its own included (R 5.1).",
                 first.quota
@@ -324,6 +326,7 @@ impl Game {
                 REMOVE_NONE,
                 "Remove no Guerrillas",
                 true,
+                "R 5.1.3",
                 "No Guerrilla is on the map, so no space has the most and half of none is none. The Event returns no piece (local policy, #301; R 5.1.3). Syndicate is then 2nd Eligible.",
             )];
         }
@@ -350,6 +353,7 @@ impl Game {
                         &mix_id(&space.id, &mix),
                         format!("Remove {}", describe(&mix)),
                         true,
+                        "R 1.4.1, 5.1",
                         format!(
                             "{}: {} Guerrillas. {tie}. Remove half, rounded up: {}. Return {} to Available Forces (R 1.4.1, 5.1). Syndicate is then 2nd Eligible.",
                             space.name,
@@ -381,23 +385,28 @@ impl Game {
             (
                 "government:pass",
                 "Pass",
+                "R 2.3.3",
                 format!(
-                    "R 2.3.3: Government gains {GOVERNMENT_PASS_INCOME} Resources up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible."
+                    "Government gains {GOVERNMENT_PASS_INCOME} Resources up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible."
                 ),
             ),
             (
                 "government:operation",
                 "Operation · without a Special Activity",
-                "R 2.3.4: after Syndicate's Pass, Government is 2nd Eligible after 26July's Event and may execute an Operation: Garrison, Sweep, Assault or Train.".into(),
+                "R 2.3.4",
+                "after Syndicate's Pass, Government is 2nd Eligible after 26July's Event and may execute an Operation: Garrison, Sweep, Assault or Train.".into(),
             ),
             (
                 "government:operation-special",
                 "Operation · with a Special Activity",
-                "R 2.3.4, 4.1: the Operation may include a Special Activity: Air Strike, Transport or Reprisal.".into(),
+                "R 2.3.4, 4.1",
+                "the Operation may include a Special Activity: Air Strike, Transport or Reprisal.".into(),
             ),
         ]
         .into_iter()
-        .map(|(id, label, rule)| self.offer(id, label, false, format!("{rule} {INSPECT}")))
+        .map(|(id, label, rule, what)| {
+            self.offer(id, label, false, rule, Said::colon(what).then(INSPECT))
+        })
         .collect()
     }
 
@@ -1295,7 +1304,7 @@ mod tests {
         let open = choice(&game, "construct:la-habana:open");
         let notes = open.preview.unwrap().notes;
         assert!(
-            notes.contains(&"Once open, this Casino counts for Control and among Syndicate's open Casinos (R 1.4.4, 1.7).".to_owned()),
+            notes.iter().any(|note| note == "Once open, this Casino counts for Control and among Syndicate's open Casinos (R 1.4.4, 1.7)."),
             "{notes:?}"
         );
         game.apply("construct:la-habana:open").unwrap();

@@ -208,8 +208,8 @@ impl Game {
         group: &Group,
         n: u8,
         label: &str,
-        rule: &str,
-        refusal: impl Fn(&str) -> Option<String>,
+        rule: &'static str,
+        refusal: impl Fn(&str) -> Option<Said>,
     ) -> Vec<Choice> {
         let plain = format!(
             "remove:{}:{}:{n}",
@@ -226,17 +226,24 @@ impl Game {
                 &plain,
                 label,
                 refused.is_none(),
-                refused.unwrap_or_else(|| format!("{} · {label} ({rule}).", space.name)),
+                rule,
+                refused.unwrap_or_else(|| format!("{} · {label} ({rule}).", space.name).into()),
             ));
             return choices;
         }
         let plain_label = format!("{label} · holding no Cash");
         let refused = if n > free {
-            Some(format!(
-                "{} · {plain_label}: only {free} of these {many} {} no Cash. Return the {one} holding Cash with its Cash's destination instead (R 1.4.1, 4.5.2).",
-                space.name,
-                if free == 1 { "holds" } else { "hold" }
-            ))
+            Some(
+                Said::words(format!(
+                    "{} · {plain_label}: only {free} of these {many} {} no Cash.",
+                    space.name,
+                    if free == 1 { "holds" } else { "hold" }
+                ))
+                .then(format!(
+                    "Return the {one} holding Cash with its Cash's destination instead (R 1.4.1, 4.5.2)."
+                ))
+                .gist(Gist::Until),
+            )
         } else {
             refusal(&plain)
         };
@@ -244,7 +251,8 @@ impl Game {
             &plain,
             &plain_label,
             refused.is_none(),
-            refused.unwrap_or_else(|| format!("{} · {plain_label} ({rule}).", space.name)),
+            rule,
+            refused.unwrap_or_else(|| format!("{} · {plain_label} ({rule}).", space.name).into()),
         ));
         if n - 1 > free {
             return choices;
@@ -269,21 +277,20 @@ impl Game {
             let after = without(space, group, n, index);
             let destinations = destinations(&after);
             let reason = if destinations.len() == 1 {
-                format!(
+                Said::words(format!(
                     "Its {one} holds {}. No other Guerrilla or cube is in {}, so the Cash goes back to Available (R 4.5.2).",
                     cash_words(cash),
                     space.name
-                )
+                ))
             } else {
-                format!(
-                    "Its {one} holds {}: choose another Guerrilla or cube in {} to receive it, or remove it to Available (R 4.5.2).{}",
+                Said::words(format!(
+                    "Its {one} holds {}: choose another Guerrilla or cube in {} to receive it, or remove it to Available (R 4.5.2).",
                     cash_words(cash),
                     space.name,
-                    no_own_holder_left(&after, group.faction)
-                        .map_or(String::new(), |w| format!(" {w}"))
-                )
+                ))
+                .then_any(Gist::NoHolderStays, no_own_holder_left(&after, group.faction))
             };
-            choices.push(self.offer(&lead, &lead_label, false, reason));
+            choices.push(self.offer(&lead, &lead_label, false, rule, reason));
             for destination in destinations {
                 let action = format!("{lead}{CASH}{}", destination.slug());
                 let (head, outcome) = match &destination {
@@ -306,11 +313,13 @@ impl Game {
                     &action,
                     head,
                     refused.is_none(),
+                    rule,
                     refused.unwrap_or_else(|| {
                         format!(
                             "{} · {lead_label}; its {outcome} (R 1.4.1, 4.5.2).",
                             space.name
                         )
+                        .into()
                     }),
                 ));
             }
@@ -419,6 +428,7 @@ impl Game {
                 VOLUNTARY,
                 "Transfer Cash",
                 false,
+                "R 1.5.1, 4.5.2",
                 format!("A Cash owner may transfer its Cash to another Guerrilla or cube in the same space at any time (R 4.5.2); R 1.5.1 limits the timing of Resource transfers only. {VOLUNTARY_POLICY}"),
             )
         })
@@ -597,7 +607,7 @@ mod tests {
             preview.on_commit
         );
         assert!(
-            preview.notes.contains(&CASH_MOVES.to_owned()),
+            preview.notes.iter().any(|note| note == CASH_MOVES),
             "{:?}",
             preview.notes
         );

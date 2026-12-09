@@ -6,7 +6,10 @@ use super::super::lettering::Column;
 use super::*;
 #[cfg(test)]
 use crate::Group;
-use crate::{CashDestination, Kind, PendingExchange, RallyAction, Space, State, support_level};
+use crate::{
+    CashDestination, Gist, Kind, NoteKind, PendingExchange, RallyAction, Space, State,
+    support_level,
+};
 
 pub(super) const WIDTH: f32 = 430.;
 const EFFECT_TOP: f32 = 310.;
@@ -345,11 +348,7 @@ fn pending_destination_card(
         format!("{} · Cash destination", place.name)
     };
     let subtitle = format!("Base exchange · {state_word} Guerrilla · {live_cash} Cash (R 4.5.2)");
-    let warning_prefix = format!("No {} Guerrilla stays", owner.name());
-    let warning = first
-        .explanation
-        .find(&warning_prefix)
-        .map(|i| &first.explanation[i..]);
+    let warning = first.part(Gist::NoHolderStays);
     let lead_line = if dest_choices.len() == 1 {
         format!(
             "No other Guerrilla or cube stays in {}, so its {live_cash} Cash goes back to Available (R 4.5.2).",
@@ -508,14 +507,7 @@ fn pending_commit_card(
             preview,
             cash_step_note: None,
             refusal: (!commit.supported && !commit.site.as_ref().is_some_and(|s| s.unpayable))
-                .then(|| {
-                    commit
-                        .explanation
-                        .lines()
-                        .next()
-                        .unwrap_or(&commit.explanation)
-                        .to_owned()
-                }),
+                .then(|| commit.first_line()),
             pending: Some(PendingControls {
                 summary,
                 rechoose,
@@ -572,9 +564,8 @@ pub(super) fn content(
     let opens_cash = choice.paid_rally_exchange_holders();
 
     let arithmetic = recruit
-        .and_then(|(_, choice)| choice.explanation.lines().next())
-        .unwrap_or("No Available Guerrillas.")
-        .into();
+        .map(|(_, choice)| choice.first_line())
+        .unwrap_or_else(|| "No Available Guerrillas.".into());
     let recovery = match choices.iter().find_map(|(effect, _)| match effect {
         RallyAction::FlipUnderground(n) => Some(*n),
         _ => None,
@@ -633,14 +624,7 @@ pub(super) fn content(
         })
         .collect();
 
-    let cash_step_note = (opens_cash.is_some() && choice.supported).then(|| {
-        choice
-            .explanation
-            .lines()
-            .next()
-            .unwrap_or(&choice.explanation)
-            .to_owned()
-    });
+    let cash_step_note = (opens_cash.is_some() && choice.supported).then(|| choice.first_line());
 
     Some(Card {
         kind: CardKind::PaidRally,
@@ -683,14 +667,7 @@ pub(super) fn content(
             preview: payment_preview(view, place, choice),
             cash_step_note,
             refusal: (!choice.supported && !choice.site.as_ref().is_some_and(|s| s.unpayable))
-                .then(|| {
-                    choice
-                        .explanation
-                        .lines()
-                        .next()
-                        .unwrap_or(&choice.explanation)
-                        .to_owned()
-                }),
+                .then(|| choice.first_line()),
             pending: None,
         }),
     })
@@ -781,9 +758,9 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
         && let Some(carried_note) = preview
             .notes
             .iter()
-            .find(|n| n.contains("Cash moves Underground"))
+            .find(|n| n.kind == NoteKind::CarriedCash)
     {
-        cash_lines.push(carried_note.clone());
+        cash_lines.push(carried_note.text.clone());
     }
     Some(Payment {
         here,

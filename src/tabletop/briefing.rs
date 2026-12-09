@@ -9,7 +9,7 @@
 //! Pass keeps its exact numbers, from the rules authority's preview, since it involves
 //! no space. Current Resources come from the observation; the wording only places them.
 use super::results::{LineKind, OnCommit};
-use crate::game::CARD_17_UNSHADED;
+use crate::game::{CARD_17_UNSHADED, Gist};
 use crate::{
     CARD_17_SHADED, Choice, Faction, Observation, Preview, ResultItem, TERROR_COST, resources,
 };
@@ -98,8 +98,20 @@ fn texts(kind: LineKind, items: Vec<String>) -> Entry {
 /// option's explanation under `label`, a rule note.
 fn option_entries(choice: &Choice, label: &str) -> (Vec<Entry>, String) {
     match on_commit(OnCommit::of(choice)) {
-        None => (vec![entry(label, &choice.explanation)], String::new()),
+        None => (vec![entry(label, said(choice))], String::new()),
         Some(list) => (vec![list], choice.rule_notes.join(" ")),
+    }
+}
+
+/// What the choice says, in the authority's words, without the rule it opens with:
+/// the briefing's header cites that rule (`Choice::rule`, #508). Words after a rule's
+/// colon start lower case, so the body capitalizes its first letter.
+pub(super) fn said(choice: &Choice) -> String {
+    let words = choice.words();
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(first) if first.is_lowercase() => first.to_uppercase().chain(letters).collect(),
+        _ => words,
     }
 }
 
@@ -116,6 +128,10 @@ fn either(options: &[String]) -> String {
         [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
     }
 }
+
+/// The rule of what the 2nd Eligible faction may do next on card 17, which the 26July
+/// opening briefings' NEXT entries cite (not a choice's own rule).
+const NEXT_RULE: &str = "R 2.3.4";
 
 const NOT_IN_TASK: &str =
     "Not in this task: listed so the option set is complete. It cannot be chosen here.";
@@ -144,7 +160,8 @@ fn second_after_event(view: &Observation) -> String {
 /// 26July's Pass: what it is and costs, then what the commit does under ON COMMIT, in
 /// the authority's items, and the notes: what stays unchanged, who decides next, and
 /// the rules.
-fn pass(view: &Observation, m26: u8) -> Briefing {
+fn pass(view: &Observation, m26: u8) -> Option<Briefing> {
+    let rule = crate::game::opening_rule("pass")?;
     let choice = listed(view, "pass");
     let preview: Option<&Preview> = choice.and_then(|c| c.preview.as_ref());
     let next = preview.and_then(|p| p.next.as_ref());
@@ -168,22 +185,23 @@ fn pass(view: &Observation, m26: u8) -> Briefing {
             either(&next.options)
         ));
     }
-    notes.push("Rules: R 2.3.3, R 2.3.4.".into());
+    notes.push(format!("Rules: {rule}, {NEXT_RULE}."));
     let rules = notes.join(" ");
-    Briefing {
+    Some(Briefing {
         option: "pass".into(),
         title: "Pass".into(),
-        rule: "R 2.3.3",
+        rule,
         entries,
         rules,
-    }
+    })
 }
 
-fn terror(view: &Observation, m26: u8) -> Briefing {
-    Briefing {
+fn terror(view: &Observation, m26: u8) -> Option<Briefing> {
+    let rule = crate::game::opening_rule("terror")?;
+    Some(Briefing {
         option: "terror".into(),
         title: "Terror · Operation".into(),
-        rule: "R 3.3.4",
+        rule,
         entries: vec![
             entry(
                 "PURPOSE",
@@ -208,8 +226,10 @@ fn terror(view: &Observation, m26: u8) -> Briefing {
                 ),
             ),
         ],
-        rules: "Rules: R 3.3.4, R 2.3.4. Going back to the action choice before the first effect is local policy.".into(),
-    }
+        rules: format!(
+            "Rules: {rule}, {NEXT_RULE}. Going back to the action choice before the first effect is local policy."
+        ),
+    })
 }
 
 /// Kidnap's result in the rules authority's words (spec #353). Once rolled, a DONE
@@ -236,17 +256,14 @@ fn kidnap_result(view: &Observation) -> Entry {
         return roll_note(stakes);
     }
     if let Some(choice) = listed(view, "kidnap").filter(|c| !c.supported) {
-        // The rules authority's reason, without the space it names: its first sentence
-        // compares the Guerrillas and Police there; its last says whether the Terror
-        // Kidnap accompanies is still guaranteed.
-        let first = choice
-            .explanation
-            .split_inclusive(". ")
-            .next()
-            .unwrap_or_default()
-            .trim();
-        let mut result = format!("Unavailable now. {first}");
-        if !choice.explanation.contains("guaranteed feasible") {
+        // The rules authority's reason, without the space it names: its requirement
+        // compares the Guerrillas and Police there; its guarantee says whether the
+        // Terror Kidnap accompanies is still guaranteed.
+        let mut result = format!(
+            "Unavailable now. {}",
+            choice.part(Gist::Requirement).unwrap_or_default()
+        );
+        if choice.said.guaranteed() != Some(true) {
             result.push_str(
                 " The Terror it accompanies needs an Underground Guerrilla and guaranteed payment.",
             );
@@ -266,7 +283,8 @@ fn roll_note(stakes: &crate::KidnapStakes) -> Entry {
     entry("ROLL", stakes.roll_item().text)
 }
 
-fn kidnap(view: &Observation, m26: u8) -> Briefing {
+fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
+    let rule = crate::game::opening_rule("terror:kidnap")?;
     let mut entries = vec![
         entry(
             "PURPOSE",
@@ -294,13 +312,13 @@ fn kidnap(view: &Observation, m26: u8) -> Briefing {
     if view.action == crate::ActionChoice::Open {
         entries.insert(3, entry("STATUS", "Offered once Terror is chosen."));
     }
-    Briefing {
+    Some(Briefing {
         option: "terror:kidnap".into(),
         title: "Kidnap · Special Activity".into(),
-        rule: "R 4.3.3",
+        rule,
         entries,
-        rules: "Rules: R 4.1, R 4.3.3, R 2.3.4, R 5.2.".into(),
-    }
+        rules: format!("Rules: {rule}, {NEXT_RULE}, R 5.2."),
+    })
 }
 
 /// An option listed but not in this task: what it is for, its cost, its status and
@@ -308,12 +326,12 @@ fn kidnap(view: &Observation, m26: u8) -> Briefing {
 fn absent(
     option: &str,
     title: &str,
-    rule: &'static str,
     purpose: &str,
     cost: String,
     next: String,
-) -> Briefing {
-    Briefing {
+) -> Option<Briefing> {
+    let rule = crate::game::opening_rule(option)?;
+    Some(Briefing {
         option: option.into(),
         title: format!("{title} · not in this task"),
         rule,
@@ -323,24 +341,22 @@ fn absent(
             entry("STATUS", NOT_IN_TASK),
             entry("NEXT", next),
         ],
-        rules: format!("Rules: {rule}, R 2.3.4."),
-    }
+        rules: format!("Rules: {rule}, {NEXT_RULE}."),
+    })
 }
 
 /// Directorio's legal options and the recorded reason the Event is available.
 fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
-    let (title, rule, printed) = match option {
-        "directorio:pass" => ("Pass", "R 2.3.3", None),
-        "directorio:limited-operation" => ("Limited Operation", "R 2.3.5", None),
+    let (title, printed) = match option {
+        "directorio:pass" => ("Pass", None),
+        "directorio:limited-operation" => ("Limited Operation", None),
         "event:unshaded" => (
             "Alberto Bayo · unshaded",
-            "R 5.2",
             Some(("VET TRAINS GUERRILLAS", CARD_17_UNSHADED)),
         ),
         "event:shaded" => (
             "Alberto Bayo · shaded",
-            "R 5.2",
             Some(("MEXICO BLOCKS TRAINING BY CUBAN EXPAT", CARD_17_SHADED)),
         ),
         _ => return None,
@@ -381,20 +397,20 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
         return Some(Briefing {
             option: option.into(),
             title: title.into(),
-            rule: "R 1.8, 2.3.3",
+            rule: choice.rule,
             entries,
             rules,
         });
     }
     if choice.supported {
-        entries.push(entry("COST", &choice.explanation));
+        entries.push(entry("COST", said(choice)));
     } else {
-        entries.push(entry("IN THIS BUILD", &choice.explanation));
+        entries.push(entry("IN THIS BUILD", said(choice)));
     }
     Some(Briefing {
         option: option.into(),
         title: title.into(),
-        rule,
+        rule: choice.rule,
         entries,
         rules: choice.rule_notes.join(" "),
     })
@@ -425,36 +441,14 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     entries.push(if let Some(list) = on_commit(OnCommit::of(choice)) {
         list
     } else if view.profit.as_ref().is_some_and(|profit| profit.mode) {
-        instruction("SELECTION", &choice.explanation)
+        instruction("SELECTION", said(choice))
     } else {
-        entry("OPTION", &choice.explanation)
+        entry("OPTION", said(choice))
     });
     Some(Briefing {
         option: option.into(),
         title: choice.label.clone(),
-        rule: if option == "profit" || option.starts_with("profit:") {
-            "R 4.1, 4.5.1"
-        } else if option == crate::game::VOLUNTARY_CASH_TRANSFER {
-            "R 1.5.1, 4.5.2"
-        } else if option == crate::game::CONSTRUCT_DECLINE_LAUNDER {
-            "R 2.3.6, 2.3.7, 4.5.2"
-        } else if matches!(
-            option,
-            crate::game::CONSTRUCT_LAUNDER_OWN | crate::game::CONSTRUCT_LAUNDER_OTHER
-        ) {
-            "R 2.3.6, 3.3.5, 4.5.2"
-        } else if option == "back-to-choice" {
-            "R 2.3.5 · local policy"
-        } else if option == "end-construct"
-            && !view.construct_paid.is_empty()
-            && choice.on_commit().is_empty()
-        {
-            "R 2.3.6, 3.3.5"
-        } else if view.eligibility.construct_limited() {
-            "R 2.3.5, 3.3.5"
-        } else {
-            "R 2.3.4, 3.3.5"
-        },
+        rule: choice.rule,
         entries,
         rules: choice.rule_notes.join(" "),
     })
@@ -497,136 +491,43 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         return Some(Briefing {
             option: option.into(),
             title: choice.label.clone(),
-            rule: match option {
-                "syndicate:pass"
-                    if choice
-                        .preview
-                        .as_ref()
-                        .is_some_and(|p| p.next_card.is_some()) =>
-                {
-                    "R 1.8, 2.3.3, 2.3.7"
-                }
-                "pass" | "syndicate:pass" | "directorio:pass" => "R 1.8, 2.3.3",
-                "syndicate:limited-operation" => "R 2.3.4–5, 3.3.5",
-                "directorio:limited-operation" => "R 2.3.4–5",
-                "event:unshaded" | "event:shaded" => "R 2.3.4, 5.2",
-                "rally" => "R 3.1, 3.3.1",
-                "paid-rally:finish"
-                    if choice.preview.as_ref().is_some_and(|p| p.next.is_none()) =>
-                {
-                    "R 2.3.6, 3.1, 3.3.1"
-                }
-                "paid-rally:finish" => "R 2.3.4–5, 3.1, 3.3.1",
-                crate::game::DECLINE_LAUNDER => "R 2.3.4–6, 4.5.2",
-                crate::game::LAUNDER_OWN | crate::game::LAUNDER_OTHER => "R 2.3.6, 3.3.5, 4.5.2",
-                crate::game::VOLUNTARY_CASH_TRANSFER => "R 1.5.1, 4.5.2",
-                "paid-rally:exchange:commit"
-                | "paid-rally:exchange:rechoose"
-                | "paid-rally:exchange:cancel" => "R 3.3.1, 4.5.2",
-                "back-to-choice" | "paid-rally:withdraw" => "R 1.5.1 · local policy",
-                "transfer" => "R 1.5.1, 1.8",
-                "remove" | "done-removal" => "R 1.4.1",
-                _ if view.finished => "R 2.3.4–5",
-                _ => "R 2.3.4",
-            },
+            rule: choice.rule,
             entries,
             rules,
         });
     }
     if view.current_card == 21 {
         let choice = listed(view, option)?;
-        if option == crate::game::VOLUNTARY_CASH_TRANSFER {
-            let (entries, rules) = option_entries(choice, "OPTION");
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: "R 1.5.1, 4.5.2",
-                entries,
-                rules,
-            });
-        }
-        if matches!(option, "back-to-choice" | "paid-rally:withdraw") {
-            let (entries, rules) = option_entries(choice, "OPTION");
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: "R 1.5.1 · local policy",
-                entries,
-                rules,
-            });
-        }
-        if option == "transfer"
-            || view.transfer.is_some()
-            || option == "remove"
-            || option == "done-removal"
-            || option.starts_with("remove:")
-        {
-            let (rule, label) = if option == "transfer" || view.transfer.is_some() {
-                ("R 1.5.1, 1.8", "GIVER'S DECISION")
-            } else {
-                ("R 1.4.1", "VOLUNTARY REMOVAL")
-            };
-            let (entries, rules) = option_entries(choice, label);
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule,
-                entries,
-                rules,
-            });
-        }
-        if matches!(
+        // A step beside the card's options: the label its explanation goes under.
+        let label = if matches!(
+            option,
+            crate::game::VOLUNTARY_CASH_TRANSFER | "back-to-choice" | "paid-rally:withdraw"
+        ) {
+            Some("OPTION")
+        } else if option == "transfer" || view.transfer.is_some() {
+            Some("GIVER'S DECISION")
+        } else if option == "remove" || option == "done-removal" || option.starts_with("remove:") {
+            Some("VOLUNTARY REMOVAL")
+        } else if matches!(
             option,
             "paid-rally:exchange:commit"
                 | "paid-rally:exchange:rechoose"
                 | "paid-rally:exchange:cancel"
+                | "paid-rally:finish"
+                | crate::game::DECLINE_LAUNDER
+                | crate::game::LAUNDER_OWN
+                | crate::game::LAUNDER_OTHER
         ) {
-            let (entries, rules) = option_entries(choice, "OPTION");
+            Some("OPTION")
+        } else {
+            None
+        };
+        if let Some(label) = label {
+            let (entries, rules) = option_entries(choice, label);
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
-                rule: "R 3.3.1, 4.5.2",
-                entries,
-                rules,
-            });
-        }
-        if option == "paid-rally:finish" {
-            let (entries, rules) = option_entries(choice, "OPTION");
-            let opens_launder = choice
-                .preview
-                .as_ref()
-                .is_some_and(|preview| preview.next_card.is_none());
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: if opens_launder {
-                    "R 2.3.6, 3.1, 3.3.1"
-                } else {
-                    "R 2.3.7, 3.1, 3.3.1"
-                },
-                entries,
-                rules,
-            });
-        }
-        if option == crate::game::DECLINE_LAUNDER {
-            let (entries, rules) = option_entries(choice, "OPTION");
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: "R 2.3.6, 2.3.7, 4.5.2",
-                entries,
-                rules,
-            });
-        }
-        if matches!(
-            option,
-            crate::game::LAUNDER_OWN | crate::game::LAUNDER_OTHER
-        ) {
-            let (entries, rules) = option_entries(choice, "OPTION");
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: "R 2.3.6, 3.3.5, 4.5.2",
+                rule: choice.rule,
                 entries,
                 rules,
             });
@@ -637,16 +538,12 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             let entries = vec![if let Some(list) = on_commit(OnCommit::of(choice)) {
                 list
             } else {
-                instruction("SELECTION", &choice.explanation)
+                instruction("SELECTION", said(choice))
             }];
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
-                rule: if option == crate::game::fangio_shaded::COMMIT {
-                    "Card 21 · R 1.4.4, 4.5.2, 5.1.3"
-                } else {
-                    "Card 21 · R 5.1"
-                },
+                rule: choice.rule,
                 entries,
                 rules: choice.rule_notes.join(" "),
             });
@@ -665,19 +562,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             } else {
                 choice.label.clone()
             },
-            rule: match option {
-                "government:pass" => "Card 21 · R 1.8, 2.3.3",
-                "directorio:pass" => "Card 21 · R 1.8, 2.3.3, 2.3.7",
-                "directorio:rally" => "Card 21 · R 3.1, 3.3.1",
-                "directorio:march" => "Card 21 · R 3.3.2",
-                "directorio:attack" => "Card 21 · R 3.3.3",
-                "directorio:terror" => "Card 21 · R 3.3.4",
-                "directorio:subvert" => "Card 21 · R 4.1, 4.4.1",
-                "directorio:ambush" => "Card 21 · R 4.1, 4.4.2",
-                "directorio:assassinate" => "Card 21 · R 4.1, 4.4.3",
-                "event:unshaded" | "event:shaded" => "Card 21 · R 2.3.4, 5.2",
-                _ => "Card 21 · R 2.3.4",
-            },
+            rule: choice.rule,
             entries,
             rules,
         });
@@ -688,39 +573,15 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         return Some(Briefing {
             option: option.into(),
             title: choice.label.clone(),
-            rule: if option == "syndicate:pass" {
-                "Card 20 · R 1.8, 2.3.3"
-            } else {
-                "Card 20 · R 2.3.4"
-            },
+            rule: choice.rule,
             entries,
             rules,
         });
     }
     if view.current_card == 19 {
         let choice = listed(view, option)?;
-        let rule = match option {
-            "transfer" => "R 1.5.1, 1.8",
-            "remove" | "done-removal" => "R 1.4.1",
-            "manifesto:decline" => "Card 19 · R 5.1",
-            "directorio:pass" => "R 2.3.3",
-            "directorio:rally" => "R 3.3.1",
-            "paid-rally:exchange:commit"
-            | "paid-rally:exchange:rechoose"
-            | "paid-rally:exchange:cancel" => "R 3.3.1, 4.5.2",
-            "paid-rally:finish" => "R 2.3.7, 3.1, 3.3.1",
-            crate::game::DECLINE_LAUNDER => "R 2.3.6, 2.3.7, 4.5.2",
-            crate::game::LAUNDER_OWN | crate::game::LAUNDER_OTHER => "R 2.3.6, 3.3.5, 4.5.2",
-            _ if choice.event_text().is_some() => "Card 19 · R 2.3.4, 5.1",
-            _ => "R 2.3.4",
-        };
-        let explanation = choice
-            .explanation
-            .strip_prefix(rule)
-            .and_then(|rest| rest.strip_prefix(". "))
-            .unwrap_or(&choice.explanation);
         let (entries, rules) = if choice.on_commit().is_empty() {
-            (vec![entry("OPTION", explanation)], String::new())
+            (vec![entry("OPTION", said(choice))], String::new())
         } else {
             option_entries(choice, "OPTION")
         };
@@ -731,7 +592,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             } else {
                 choice.label.clone()
             },
-            rule,
+            rule: choice.rule,
             entries,
             rules,
         });
@@ -743,7 +604,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
-                rule: "R 1.8, 2.3.3, 2.3.7",
+                rule: choice.rule,
                 entries,
                 rules,
             });
@@ -752,9 +613,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
-                rule: "R 2.3.3–4",
+                rule: choice.rule,
                 entries: vec![
-                    entry("OPTION", &choice.explanation),
+                    entry("OPTION", said(choice)),
                     entry(
                         "WHY SYNDICATE IS FIRST",
                         "Government Passed. Syndicate is the next Eligible faction in card order and inherits the 1st Eligible options.",
@@ -767,9 +628,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
-                rule: "R 2.3.3–5",
+                rule: choice.rule,
                 entries: vec![
-                    entry("OPTION", &choice.explanation),
+                    entry("OPTION", said(choice)),
                     entry(
                         "2ND ELIGIBLE",
                         "Government recorded Operation Only.\nSyndicate may Pass or take a Limited Operation.",
@@ -779,13 +640,13 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             });
         }
         if view.executing == Some(Faction::Government) {
-            let (rule, label) = match option {
-                "end-assault" => ("R 2.3.4", "OPTION"),
-                "transfer" => ("R 1.5.1, 1.8", "GIVER'S DECISION"),
-                "remove" | "done-removal" => ("R 1.4.1", "VOLUNTARY REMOVAL"),
-                _ if view.transfer.is_some() => ("R 1.5.1, 1.8", "GIVER'S DECISION"),
-                _ if option.starts_with("remove:") => ("R 1.4.1", "VOLUNTARY REMOVAL"),
-                _ => ("R 3.1, 3.2.4, 6.3.1", "ASSAULT"),
+            let label = match option {
+                "end-assault" => "OPTION",
+                "transfer" => "GIVER'S DECISION",
+                "remove" | "done-removal" => "VOLUNTARY REMOVAL",
+                _ if view.transfer.is_some() => "GIVER'S DECISION",
+                _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
+                _ => "ASSAULT",
             };
             // Finish Assault repeats each paid space under DONE, as the panel lists it,
             // then what Finish records under ON COMMIT (#360). An Assault plan is no
@@ -802,7 +663,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
-                rule,
+                rule: choice.rule,
                 entries,
                 rules,
             });
@@ -826,7 +687,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             } else {
                 choice.label.clone()
             },
-            rule: "R 2.3.1–4",
+            rule: choice.rule,
             entries,
             rules,
         });
@@ -840,23 +701,23 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         .is_some_and(crate::EventProgress::pending)
     {
         let choice = listed(view, option)?;
-        let (rule, label) = match option {
-            "resolve-shaded" => ("R 5.1, 5.2", "EVENT EFFECT"),
-            "transfer" => ("R 1.5.1", "GIVER'S DECISION"),
+        let label = match option {
+            "resolve-shaded" => "EVENT EFFECT",
+            "transfer" => "GIVER'S DECISION",
             "remove" | "done-removal" if view.executing == Some(Faction::Syndicate) => {
-                ("R 1.4.1, 1.4.5", "PIECE MANAGEMENT")
+                "PIECE MANAGEMENT"
             }
-            "remove" | "done-removal" => ("R 1.4.1", "VOLUNTARY REMOVAL"),
+            "remove" | "done-removal" => "VOLUNTARY REMOVAL",
             _ if matches!(
                 view.event,
                 Some(crate::EventProgress::ChooseRallyBeneficiary)
             ) =>
             {
-                ("R 5.1", "QUALIFYING BASE SPACES")
+                "QUALIFYING BASE SPACES"
             }
-            _ => ("R 3.3.1, 5.5", "PLACEMENT AND COST"),
+            _ => "PLACEMENT AND COST",
         };
-        let mut entries = vec![entry(label, &choice.explanation)];
+        let mut entries = vec![entry(label, said(choice))];
         let mut rules = String::new();
         if let Some(preview) = &choice.preview {
             let (effects, notes) = super::execution::previewed(view, choice, preview);
@@ -866,7 +727,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         return Some(Briefing {
             option: option.into(),
             title: choice.label.clone(),
-            rule,
+            rule: choice.rule,
             entries,
             rules,
         });
@@ -880,21 +741,10 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         } else {
             choice.label.clone()
         };
-        let rule = if is_pass {
-            "Card 17 · R 1.8, 2.3.3"
-        } else {
-            match option {
-                "event:unshaded" | "event:shaded" => "Card 17 · R 2.3.4, 5.2",
-                "directorio:limited-operation"
-                | "government:limited-operation"
-                | "syndicate:limited-operation" => "Card 17 · R 2.3.4–5",
-                _ => "Card 17 · R 2.3.4",
-            }
-        };
         return Some(Briefing {
             option: option.into(),
             title,
-            rule,
+            rule: choice.rule,
             entries,
             rules,
         });
@@ -903,13 +753,13 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     let per_space = format!("1 Resource per space · 26July has {m26}.");
     let free = format!("No Resource beyond its Operation · 26July has {m26}.");
     Some(match option {
-        "pass" => pass(view, m26),
-        "terror" => terror(view, m26),
-        "terror:kidnap" => kidnap(view, m26),
+        "pass" => pass(view, m26)?,
+        "terror" => terror(view, m26)?,
+        "terror:kidnap" => kidnap(view, m26)?,
         "event:unshaded" => Briefing {
             option: option.into(),
             title: "Alberto Bayo · unshaded".into(),
-            rule: "R 5.2",
+            rule: crate::game::opening_rule(option)?,
             entries: vec![
                 entry(
                     "PURPOSE",
@@ -920,9 +770,10 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 entry("COST", format!("None · 26July has {m26}.")),
                 entry("NEXT", second_after_event(view)),
             ],
-            rules: "Rules: R 5.2, R 2.3.4, R 5.5.".into(),
+            rules: format!("Rules: {}, R 5.5.", crate::game::opening_rule(option)?),
         },
         "event:shaded" => {
+            let rule = crate::game::opening_rule(option)?;
             let choice = listed(view, option);
             let mut entries = vec![entry(
                 "PURPOSE",
@@ -930,23 +781,19 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                     "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} Any faction may choose either text."
                 ),
             )];
-            if let Some(c) = choice
-                && !c.on_commit().is_empty()
-            {
-                entries.extend(on_commit(OnCommit::of(c)));
-            }
+            entries.extend(choice.and_then(|c| on_commit(OnCommit::of(c))));
             entries.push(entry("COST", format!("None · 26July has {m26}.")));
             entries.push(entry("NEXT", second_after_event(view)));
             let rules = match choice {
                 Some(c) if !c.rule_notes.is_empty() => {
-                    format!("{} Rules: R 5.2, R 2.3.4.", c.rule_notes.join(" "))
+                    format!("{} Rules: {rule}.", c.rule_notes.join(" "))
                 }
-                _ => "Rules: R 5.2, R 2.3.4.".into(),
+                _ => format!("Rules: {rule}."),
             };
             Briefing {
                 option: option.into(),
                 title: "Alberto Bayo · shaded".into(),
-                rule: "R 5.2",
+                rule,
                 entries,
                 rules,
             }
@@ -954,53 +801,47 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         "rally" => absent(
             option,
             "Rally",
-            "R 3.3.1",
             "Places 26July Guerrillas or a Base, or flips Guerrillas Underground, in Neutral or Opposition spaces.",
             per_space,
             second_after_operation(view),
-        ),
+        )?,
         "rally:infiltrate" => absent(
             option,
             "Infiltrate",
-            "R 4.3.1",
             "Replaces 1 Police or Troops cube with a 26July Guerrilla in a space without Support.",
             free,
             second_after_operation(view),
-        ),
+        )?,
         "march" => absent(
             option,
             "March",
-            "R 3.3.2",
             "Moves 26July Guerrillas into adjacent spaces.",
             format!(
                 "1 Resource per City or Province destination (0 for an economic center) · 26July has {m26}."
             ),
             second_after_operation(view),
-        ),
+        )?,
         "march:infiltrate" => absent(
             option,
             "Infiltrate",
-            "R 4.3.1",
             "Replaces 1 Police or Troops cube with a 26July Guerrilla in a space without Support.",
             free,
             second_after_operation(view),
-        ),
+        )?,
         "attack" => absent(
             option,
             "Attack",
-            "R 3.3.3",
             "Activates 26July Guerrillas in a space and rolls to remove up to 2 enemy pieces there.",
             per_space,
             second_after_operation(view),
-        ),
+        )?,
         "attack:ambush" => absent(
             option,
             "Ambush",
-            "R 4.3.2",
             "Makes one Attack space succeed without a roll, Activating only 1 Underground Guerrilla.",
             free,
             second_after_operation(view),
-        ),
+        )?,
         _ => return None,
     })
 }
@@ -1124,7 +965,7 @@ mod tests {
         );
         assert_eq!(
             pass.rules,
-            "Standings and Control unchanged. Directorio becomes 1st Eligible: Pass, Operation (with or without a Special Activity) or Event. Rules: R 2.3.3, R 2.3.4."
+            "Standings and Control unchanged. Directorio becomes 1st Eligible: Pass, Operation (with or without a Special Activity) or Event. Rules: R 1.8, 2.3.3, R 2.3.4."
         );
         // The next faction is the preview's, not a fixed sentence: changed there, the
         // notes follow; without a preview they name no next faction and list nothing.
@@ -1643,11 +1484,8 @@ mod tests {
     fn no_title_crosses_its_rule_reference() {
         let briefings = played_briefings();
         for (title, rule) in [
-            (
-                "Construct · without a Special Activity",
-                "Card 20 · R 2.3.4",
-            ),
-            ("Construct · with Profit", "Card 20 · R 2.3.4"),
+            ("Construct · without a Special Activity", "R 3.3.5"),
+            ("Construct · with Profit", "R 3.3.5, 4.5.1"),
             ("Kidnap · Santiago · Special Activity", "R 4.3.3"),
         ] {
             assert!(
@@ -1692,6 +1530,54 @@ mod tests {
         );
     }
 
+    /// #508: an option's briefing is headed by the rule its choice carries, and its body
+    /// says the choice's own words without opening on a citation or repeating the
+    /// header's.
+    fn assert_cited_in_the_header_alone(view: &Observation, option: &str, rule: &str) {
+        let choice = listed(view, option).unwrap_or_else(|| panic!("{option} is not offered"));
+        assert_eq!(choice.rule, rule);
+        let briefing = content(view, option).unwrap_or_else(|| panic!("{option} has no briefing"));
+        assert_eq!(briefing.rule, rule);
+        let body = said(choice);
+        assert!(
+            briefing.entries.iter().any(|e| e.text == body),
+            "{option} does not say {body:?}: {:?}",
+            briefing.entries
+        );
+        for text in (briefing.entries.iter()).flat_map(|e| std::iter::once(&e.text).chain(&e.items))
+        {
+            assert!(
+                !text.starts_with("R "),
+                "{option}: {text:?} opens on a citation"
+            );
+            assert!(!text.contains(rule), "{option}: {text:?} repeats {rule}");
+        }
+    }
+
+    /// #508: after 26July's opening Pass, and again on card 21, Directorio's Subvert is
+    /// cited R 4.1, 4.4.1 in its briefing's header alone.
+    #[test]
+    fn directorio_subvert_cites_its_rule_in_the_header_alone() {
+        let mut game = Game::opening();
+        game.submit(Faction::M26, 0, "0:pass").unwrap();
+        assert_cited_in_the_header_alone(&game.observe(), "directorio:subvert", "R 4.1, 4.4.1");
+
+        let mut game = card_20();
+        for action in [
+            "syndicate:construct",
+            "construct:las-villas:place",
+            "end-construct",
+            "advance-card",
+            "event:unshaded",
+            "fangio:shift:havana",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        assert_eq!(view.current_card, 21);
+        assert_cited_in_the_header_alone(&view, "directorio:subvert", "R 4.1, 4.4.1");
+    }
+
     /// #433 spec review: card 21 `directorio:pass` briefing at the 49-Resource cap omits the
     /// unchanged `49 → 49` Resource commit line and includes the R 1.8 cap rule note.
     #[test]
@@ -1709,7 +1595,7 @@ mod tests {
         }
         game.resources[Faction::Directorio.index()] = 49;
         let briefing = content(&game.observe(), "directorio:pass").expect("Pass briefing");
-        assert_eq!(briefing.rule, "Card 21 · R 1.8, 2.3.3, 2.3.7");
+        assert_eq!(briefing.rule, "R 1.8, 2.3.3, 2.3.7");
         let on_commit = briefing
             .entries
             .iter()
@@ -1762,7 +1648,7 @@ mod tests {
         );
 
         let transfer = content(&view, "transfer").expect("transfer briefing");
-        assert_eq!(transfer.rule, "R 1.5.1");
+        assert_eq!(transfer.rule, "R 1.5.1, 1.8");
         assert_eq!(transfer.entries[0].label, "GIVER'S DECISION");
 
         let remove = content(&view, "remove").expect("remove briefing");
@@ -1780,7 +1666,7 @@ mod tests {
         let opening = Game::opening_with_seed(5).observe();
         let unshaded = content(&opening, "event:unshaded").expect("opening unshaded briefing");
         assert_eq!(unshaded.title, "Alberto Bayo · unshaded");
-        assert_eq!(unshaded.rule, "R 5.2");
+        assert_eq!(unshaded.rule, "R 2.3.4, 5.2");
         assert!(
             unshaded.entries.iter().all(|e| e.label != "STATUS"),
             "live unshaded briefing must not carry absent STATUS: {:?}",

@@ -11,6 +11,7 @@ impl Game {
             "remove",
             "Manage own pieces",
             true,
+            "R 1.4.1, 1.4.5",
             "Choose a Syndicate group on the map. Close open Casinos in place or return pieces to Available Forces (R 1.4.1, 1.4.5).",
         )
     }
@@ -19,7 +20,7 @@ impl Game {
     /// and returning any Syndicate piece (including Casinos and Cash holders, R 1.4.1, 4.5.2).
     pub(in crate::game) fn syndicate_management_choices(
         &self,
-        refusal_for: impl Fn(&str) -> Option<String>,
+        refusal_for: impl Fn(&str) -> Option<Said>,
     ) -> Vec<Choice> {
         let mut choices = vec![];
         for space in &self.spaces {
@@ -62,16 +63,15 @@ impl Game {
                         }
                         let action = format!("{prefix}{selection}");
                         let refusal = refusal_for(&action);
-                        choices.push(
-                            self.offer(
-                                &action,
-                                &label,
-                                refusal.is_none(),
-                                refusal.unwrap_or_else(|| {
-                                    format!("{} · {label} ({rule}).", space.name)
-                                }),
-                            ),
-                        );
+                        choices.push(self.offer(
+                            &action,
+                            &label,
+                            refusal.is_none(),
+                            rule,
+                            refusal.unwrap_or_else(|| {
+                                format!("{} · {label} ({rule}).", space.name).into()
+                            }),
+                        ));
                     }
                 }
             }
@@ -86,13 +86,14 @@ impl Game {
             "done-removal",
             "Done",
             true,
+            "R 1.4.1, 1.4.5",
             "Return to Construct. Any Casino changes already made stay in effect.",
         ));
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
 
-    fn management_refusal(&self, action: &str) -> Option<String> {
+    fn management_refusal(&self, action: &str) -> Option<Said> {
         let profit = self.profit_owes_space();
         if !self.construct_payment_owed() && !profit {
             return None;
@@ -103,18 +104,27 @@ impl Game {
             return None;
         }
 
-        let remedy = if self.can_afford_construct_payment(self.construct_balance()) {
-            "Choose Done and pay for a legal space first. Then this action is available."
+        // What is needed, then when the refusal lifts.
+        let (need, until) = if self.can_afford_construct_payment(self.construct_balance()) {
+            (
+                "Choose Done and pay for a legal space first.",
+                "Then this action is available.",
+            )
         } else {
-            "Syndicate needs an affordable legal space. Fund and pay for Construct first to allow this action."
+            (
+                "Syndicate needs an affordable legal space.",
+                "Fund and pay for Construct first to allow this action.",
+            )
         };
-        if profit {
-            return Some(format!("{OWED_POLICY} {remedy}"));
-        }
-        Some(format!(
-            "Unpaid Limited Construct must retain an affordable legal space ({}). {remedy}",
-            self.limited_policy()
-        ))
+        let reason = if profit {
+            Said::words(OWED_POLICY)
+        } else {
+            Said::words(format!(
+                "Unpaid Limited Construct must retain an affordable legal space ({}).",
+                self.limited_policy()
+            ))
+        };
+        Some(reason.then(need).then(until).gist(Gist::Until))
     }
 
     pub(in crate::game) fn apply_construct_management(

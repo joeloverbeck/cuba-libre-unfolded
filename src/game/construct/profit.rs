@@ -20,6 +20,9 @@ const LEAVE: &str = "profit:leave";
 const PROFIT_SPACES: usize = 2;
 /// Each Casino closed and each Cash removed adds 3 Resources (R 4.5.1).
 const CLOSE_GAIN: u8 = 3;
+/// The rules every step of Profit mode falls under: a Special Activity (4.1), Profit
+/// (4.5.1).
+const PROFIT_RULE: &str = "R 4.1, 4.5.1";
 pub(in crate::game) const OWED_POLICY: &str = "Profit is committed, so Construct must still pay for a space: keep a legal space and 5 Resources (local policy).";
 /// Why Profit cannot commit before Construct has paid for a space.
 const EARLY_REFUSAL: &str = "Profit needs Construct in at least one space (R 4.1), and no space could be paid after it. Before Construct's first payment, Profit commits only while a legal space and 5 Resources remain for it (local policy).";
@@ -549,6 +552,7 @@ impl Game {
             CONSTRUCT_PROFIT,
             "Construct · with Profit",
             true,
+            "R 3.3.5, 4.5.1",
             "Construct as an Operation with a Special Activity: pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, and use Profit once, before, between or after the spaces. Profit either places Cash under a Guerrilla or cube in 1 or 2 spaces with an open Casino, or closes open Casinos and removes Syndicate Cash for +3 Resources each, to at most 49. It needs Construct in at least one space (R 2.3.4, 3.3.5, 4.1, 4.5.1).",
         );
         choice.accompanies = Some(format!("{}:{CONSTRUCT_PLAIN}", self.revision));
@@ -765,6 +769,7 @@ impl Game {
             USE,
             "Use Profit",
             refusal.is_none(),
+            PROFIT_RULE,
             refusal.unwrap_or_else(|| {
                 format!(
                     "Open Profit mode: Construct pauses while you choose on the map, then resumes. {}; {}. Profit takes one side or the other (R 4.1, 4.5.1). Leaving Profit mode does nothing.",
@@ -822,6 +827,7 @@ impl Game {
                     &side.action(),
                     self.side_label(side),
                     refusal.is_none(),
+                    PROFIT_RULE,
                     refusal.unwrap_or_else(|| {
                         "Switch Profit to this side. The other side's selection is cleared: Profit takes one side or the other, not both (R 4.5.1).".into()
                     }),
@@ -847,6 +853,7 @@ impl Game {
                                 &placement.action(),
                                 placement.row_label(),
                                 refusal.is_none(),
+                                PROFIT_RULE,
                                 refusal.unwrap_or_else(|| {
                                     format!(
                                         "{} · place 1 Cash {}: {} owns it (R 4.5.1, 4.5.2). Commit Profit in the panel.",
@@ -867,6 +874,7 @@ impl Game {
                         // The selection, removable (×), as frame "B+ Profit mode merged" lists it.
                         format!("{name} · {} ×", placement.under()),
                         true,
+                        PROFIT_RULE,
                         format!(
                             "Remove {name} from Profit's selection. Nothing is placed until the commit."
                         ),
@@ -894,7 +902,7 @@ impl Game {
                             ),
                         )
                     };
-                    choices.push(self.offer(&item.action(), label, true, explanation));
+                    choices.push(self.offer(&item.action(), label, true, PROFIT_RULE, explanation));
                 }
             }
         }
@@ -903,6 +911,7 @@ impl Game {
             LEAVE,
             "Leave Profit mode · nothing done",
             true,
+            PROFIT_RULE,
             "Return to Construct with nothing placed or closed. Profit stays unused.",
         ));
         choices
@@ -966,6 +975,7 @@ impl Game {
                 COMMIT,
                 label,
                 true,
+                PROFIT_RULE,
                 [explanation]
                     .into_iter()
                     .chain(notes.iter().cloned())
@@ -975,7 +985,7 @@ impl Game {
             choice.rule_notes = notes;
             return choice;
         };
-        self.offer(COMMIT, label, false, refusal)
+        self.offer(COMMIT, label, false, PROFIT_RULE, refusal)
     }
 
     /// Each item of `selection`, as the record states it.

@@ -27,7 +27,7 @@ use super::palette::{INK, PAPER, PRIMARY, QUIET, RULE};
 use super::results::{self, LineKind, OnCommit};
 use super::*;
 use crate::{
-    Choice, KIDNAP_SPACE, Observation,
+    Choice, Gist, KIDNAP_SPACE, Lead, NoteKind, Observation,
     targets::{PieceState, PieceTarget, SpaceState},
 };
 use bevy::text::LetterSpacing;
@@ -434,17 +434,13 @@ impl Card {
 }
 const NO_REMEDY: &str = "Nothing in this task can change this, so no remedy is offered.";
 
-/// "R 3.3.4. Cost: …" reads as "Cost: … R 3.3.4", as the layout's reason line does.
-fn reason(explanation: &str) -> String {
-    match explanation.split_once(". ") {
-        Some((rule, rest))
-            if rule.strip_prefix("R ").is_some_and(|n| {
-                !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.')
-            }) =>
-        {
-            format!("{rest} {rule}")
-        }
-        _ => explanation.into(),
+/// An explanation that opens "R 3.3.4. Cost: …" reads as "Cost: … R 3.3.4", as the
+/// layout's reason line does: the choice's words, then its rule (#508). Any other
+/// explanation reads as the authority wrote it.
+fn reason(choice: &Choice) -> String {
+    match choice.said.lead() {
+        Lead::Stop => format!("{} {}", choice.words(), choice.rule),
+        Lead::Words | Lead::Colon => choice.explanation.clone(),
     }
 }
 
@@ -558,15 +554,14 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
     let mut lines: Vec<Line> = on_commit(choice).collect();
     if let Some(stakes) = &preview.kidnap {
         // The requirement, as the authority states it, then the stakes.
-        if let Some((requirement, _)) = choice.explanation.split_once(". ") {
-            lines.push(note(format!("{requirement}.")));
-        }
+        lines.extend(choice.part(Gist::Requirement).map(note));
         lines.push(note(format!(
-            "The roll takes {} from {} (has {}); at least {}. R 4.3.3",
+            "The roll takes {} from {} (has {}); at least {}. {}",
             stakes.range(),
             stakes.target.name(),
             stakes.government,
-            stakes.minimum
+            stakes.minimum,
+            choice.rule
         )));
     }
     if !preview.placement_available_forces.is_empty() {
@@ -597,15 +592,16 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
     if choice.action().starts_with("rally:") {
         lines.push(note(choice.explanation.clone()));
     }
-    for words in &preview.notes {
-        // The procedure and Kidnap's rule are already stated above.
-        if (terror && words.starts_with("R 3.3.4:")) || words.starts_with("R 4.3.3:") {
-            continue;
-        }
-        lines.push(note(words.clone()));
+    // The procedure (Terror's, Kidnap's) is already stated above.
+    for words in preview
+        .notes
+        .iter()
+        .filter(|n| n.kind != NoteKind::Procedure)
+    {
+        lines.push(note(words.text.clone()));
     }
     if terror {
-        lines.push(note("R 3.3.4"));
+        lines.push(note(choice.rule));
     }
     placed(lines)
 }
@@ -793,7 +789,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             chosen: false,
             head: head.replace(" · from Government", ""),
             kind: "not yet".into(),
-            lines: vec![note(reason(&choice.explanation))],
+            lines: vec![note(reason(choice))],
             remedies: choice.remedies.clone(),
             no_remedy: None,
             button: None,
@@ -826,7 +822,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 "unavailable"
             }
             .into(),
-            lines: vec![note(reason(&choice.explanation))],
+            lines: vec![note(reason(choice))],
             remedies: vec![],
             no_remedy: (!done).then(|| NO_REMEDY.into()),
             button: None,
@@ -1179,14 +1175,9 @@ pub(super) fn piece_content(
                 ),
             )
         };
-        let (reason, then) = reason_choice
-            .explanation
-            .rsplit_once(". ")
-            .map_or((reason_choice.explanation.clone(), None), |(r, t)| {
-                (format!("{r}."), Some(t.to_owned()))
-            });
-        let mut lines = vec![note(reason)];
-        lines.extend(then.map(note));
+        // The refusal's reason, then when it lifts, as the authority states each.
+        let mut lines = vec![note(reason_choice.without(Gist::Until))];
+        lines.extend(reason_choice.part(Gist::Until).map(note));
         return Some(Card {
             kind: CardKind::Protected,
             rally: None,

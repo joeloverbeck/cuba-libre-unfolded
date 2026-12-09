@@ -505,7 +505,13 @@ impl Game {
         } else {
             "Choose one Government- or Syndicate-controlled City or Province and pay 5 Resources to open or place a Casino. No Special Activity (R 2.3.4–5, 3.3.5)."
         };
-        self.offer(LIMITED, "Limited Operation · Construct", true, explanation)
+        self.offer(
+            LIMITED,
+            "Limited Operation · Construct",
+            true,
+            "R 2.3.4–5, 3.3.5",
+            explanation,
+        )
     }
 
     pub(super) fn plain_construct_choice(&self) -> Choice {
@@ -514,12 +520,12 @@ impl Game {
             // Activity if desired (R 2.3.4), takes the Operation + Special Activity box
             // (local policy).
             return self.offer(
-                CONSTRUCT_PLAIN, "Construct · without a Special Activity", true,
+                CONSTRUCT_PLAIN, "Construct · without a Special Activity", true, "R 3.3.5",
                 "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, with no Special Activity, as 2nd Eligible after 26July's Event (R 2.3.4, 3.3.5). It is recorded in the Operation + Special Activity box (local policy).",
             );
         }
         self.offer(
-            CONSTRUCT_PLAIN, "Construct · Operation Only", true,
+            CONSTRUCT_PLAIN, "Construct · Operation Only", true, "R 3.3.5",
             "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino. No Special Activity (R 2.3.4, 3.3.5).",
         )
     }
@@ -616,6 +622,7 @@ impl Game {
                 own: LAUNDER_OWN,
                 other: LAUNDER_OTHER,
             },
+            "R 2.3.6, 2.3.7, 4.5.2",
             decline,
         )
     }
@@ -777,6 +784,7 @@ impl Game {
                         &format!("construct:{}:{}", space.id, plan.id()),
                         plan.label(),
                         refusal.is_none(),
+                        "R 3.3.5",
                         explanation,
                     )
                     .at(&space.id, true)
@@ -836,12 +844,22 @@ impl Game {
             FINISH,
             "Finish Construct",
             (!limited || !paid.is_empty()) && !self.profit_owes_space(),
+            // Finish then opens Launder's decision (2.3.6), or ends the Construct a
+            // Limited Operation (2.3.5) or an Operation (2.3.4) is.
+            if limited && launder_opportunity && !paid.is_empty() {
+                "R 2.3.6, 3.3.5"
+            } else if limited {
+                "R 2.3.5, 3.3.5"
+            } else {
+                "R 2.3.4, 3.3.5"
+            },
             explanation,
         ));
         choices.push(self.offer(
             "transfer",
             "Resource transfer",
             true,
+            TRANSFER_RULE,
             "Syndicate may give Resources or ask another faction for Resources. The giver decides how much to transfer (R 1.5.1, 1.8).",
         ));
         choices.push(self.syndicate_manage_choice());
@@ -868,6 +886,7 @@ impl Game {
             BACK,
             "Back to the action choice",
             true,
+            "R 2.3.5 · local policy",
             format!("Leave before committing any effect.{withdrawal}{funding} Syndicate may choose Pass or Limited Construct ({policy})."),
         );
         choice.owner = SYNDICATE;
