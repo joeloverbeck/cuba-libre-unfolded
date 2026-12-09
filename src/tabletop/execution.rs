@@ -1242,6 +1242,7 @@ fn paid_rally_ended(
     rally: &crate::PaidRally,
     card: u8,
     next_card: [crate::CardEndEligibility; 4],
+    record: Option<SequenceBox>,
     subtitle: impl Into<String>,
     extra_notes: impl IntoIterator<Item = (String, String)>,
 ) -> Ended {
@@ -1262,6 +1263,7 @@ fn paid_rally_ended(
             }
             items
         })
+        .chain(record.map(|record| ("box-record".to_owned(), record.recorded().text)))
         .chain(super::eligibility::done(card, next_card));
     let mut notes = vec![];
     if rally.resolutions.is_empty() {
@@ -1289,6 +1291,29 @@ fn paid_rally_ended(
         done,
         notes,
     )
+}
+
+/// The 1st Eligible's action on card 17, as a record of an earlier action (#359's
+/// Exception 1): "26July executed Terror with Kidnap (R 2.3.4)." or "26July executed the
+/// shaded Event (R 2.3.4)."
+fn card_17_first_action_words(view: &Observation) -> String {
+    let Some(first) = view
+        .eligibility
+        .card_actions
+        .iter()
+        .find(|a| !a.kind.is_pass())
+    else {
+        return String::new();
+    };
+    let what = match first.kind.operation_label() {
+        Some(operation) => operation,
+        None => match view.event.as_ref().and_then(crate::EventProgress::outcome) {
+            Some(crate::EventOutcome::Shaded { .. }) => "the shaded Event".into(),
+            Some(crate::EventOutcome::Unshaded(_)) => "the unshaded Event".into(),
+            None => "the Event".into(),
+        },
+    };
+    format!("{} executed {what} (R 2.3.4).", first.faction.name())
 }
 
 /// Build-boundary note for settled card 17 outcomes that do not advance into Pact of Caracas.
@@ -1364,6 +1389,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 rally,
                 card,
                 e.next_card?,
+                None,
                 subtitle,
                 choice::fangio_context_notes(view),
             ));
@@ -1385,6 +1411,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             rally,
             card,
             e.next_card?,
+            None,
             "Card 19 complete · Eligibility adjusted (R 2.3.7)\nThe Twelve remains in preview",
             manifesto_notes,
         ));
@@ -1553,6 +1580,11 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 "no-event",
                 "Card 17 settled without an Event after 26July's Rally and three Passes.",
             ));
+        } else if crate::rally_recorded(&e.card_actions, Faction::Directorio) {
+            notes.push(note(
+                "no-event",
+                "Card 17 settled without an Event after Directorio's Rally; the other three factions Passed.",
+            ));
         } else {
             notes.push(note(
                 "no-event",
@@ -1565,6 +1597,32 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
             Faction::Syndicate,
             done,
+            notes,
+        ));
+    }
+    // Directorio's Rally as 2nd Eligible settles card 17: after 26July's Operation, a
+    // Limited Rally; after its Event, a Rally in the Operation + Special Activity box
+    // (local policy, #523).
+    if view.card_17_complete()
+        && crate::rally_recorded(&e.card_actions, Faction::Directorio)
+        && e.card_actions
+            .iter()
+            .find(|a| !a.kind.is_pass())
+            .is_some_and(|first| first.faction != Faction::Directorio)
+        && let (Some(rally), Some(results)) = (view.paid_rally.as_ref(), e.next_card)
+    {
+        let mut notes = vec![note("earlier-action", card_17_first_action_words(view))];
+        if e.directorio_box == Some(SequenceBox::OperationWithSpecialActivity) {
+            notes.push(note("box", crate::CARD_17_RALLY_BOX));
+        }
+        notes.push(card_17_boundary_note(view, e));
+        return Some(paid_rally_ended(
+            view,
+            rally,
+            card,
+            results,
+            e.directorio_box,
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
             notes,
         ));
     }

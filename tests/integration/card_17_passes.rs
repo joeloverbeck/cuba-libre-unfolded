@@ -113,7 +113,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
             ("directorio:pass", Directorio, true),
             ("event:unshaded", Directorio, true),
             ("event:shaded", Directorio, true),
-            ("directorio:rally", Directorio, false),
+            ("directorio:rally", Directorio, true),
             ("directorio:march", Directorio, false),
             ("directorio:attack", Directorio, false),
             ("directorio:terror", Directorio, false),
@@ -358,7 +358,10 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
             ("directorio:pass", true),
             ("event:unshaded", true),
             ("event:shaded", true),
-            ("directorio:limited-operation", false),
+            ("directorio:limited-operation", true),
+            ("directorio:march", false),
+            ("directorio:attack", false),
+            ("directorio:terror", false),
         ]
     );
 
@@ -488,7 +491,23 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
             .iter()
             .map(|c| (c.action(), c.supported))
             .collect();
-        assert_eq!(offered, [(pass_action, true), (limop_action, false)]);
+        // Directorio's Limited Operation is its playable Limited Rally, beside its other
+        // Limited Operations for inspection (#523); Government's and Syndicate's stay
+        // inspection-only here.
+        if expected_owner == Directorio {
+            assert_eq!(
+                offered,
+                [
+                    (pass_action, true),
+                    (limop_action, true),
+                    ("directorio:march", false),
+                    ("directorio:attack", false),
+                    ("directorio:terror", false),
+                ]
+            );
+        } else {
+            assert_eq!(offered, [(pass_action, true), (limop_action, false)]);
+        }
         // Event is strictly excluded after Operation Only (R 2.3.4).
         assert!(
             !view

@@ -636,7 +636,8 @@ fn the_observation_reports_the_first_effect() {
 }
 
 /// Whether `choice` is a real effect under local policy #58: a Pass's Resource, a
-/// Kidnap roll, a resolved Terror, a returned piece or a nonzero transfer. Opening a
+/// Kidnap roll, a resolved Terror, a paid Rally space, a returned piece or a nonzero
+/// transfer. Opening a
 /// menu, asking, waiting, choosing Terror and going back are not.
 fn effect(choice: &Choice) -> bool {
     let action = choice.action();
@@ -644,6 +645,9 @@ fn effect(choice: &Choice) -> bool {
         ["pass"] | ["kidnap", "roll"] => true,
         ["terror", space] => space != "kidnap",
         ["remove", _, _, n] => n != "0",
+        // A paid Rally space pays its Resource (#523); a Base exchange may wait on
+        // its holders, so only placements and flips are counted.
+        ["paid-rally", _, "place" | "flip", _] => true,
         _ => crate::explore::transfers(choice),
     }
 }
@@ -663,7 +667,11 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
     let mut queue = VecDeque::from([(opening, false, 0)]);
     while let Some((game, effected, since)) = queue.pop_front() {
         let view = game.observe();
-        if view.effected != effected {
+        // While another faction executes its own Operation (Directorio's Rally after
+        // 26July's Pass or Operation, #523), `effected` is that Operation's first
+        // effect, as for Construct; this test follows 26July's.
+        let other_operation = view.executing.is_some_and(|f| f != Faction::M26);
+        if !other_operation && view.effected != effected {
             wrong.push(format!(
                 "revision {} action {:?} resources {:?}: observed {}, decisions say {effected}",
                 view.revision, view.action, view.resources, view.effected
@@ -730,7 +738,10 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
             .collect::<Vec<_>>(),
         [
             ("directorio:pass", true),
-            ("directorio:limited-operation", false),
+            ("directorio:limited-operation", true),
+            ("directorio:march", false),
+            ("directorio:attack", false),
+            ("directorio:terror", false),
         ]
     );
 

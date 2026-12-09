@@ -629,8 +629,9 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
     })
 }
 
-/// Card 20's 2nd Eligible record: the rules name no box for it, so the glossary's name
-/// with its local-policy label.
+/// A 2nd Eligible Operation's record after an Event, on card 20 and for Directorio's Rally
+/// on card 17 (#523): the rules name no box for it, so the glossary's name with its
+/// local-policy label.
 pub const CARD_20_BOX: &str = "Operation + Special Activity (local policy)";
 
 /// The record of `faction`'s action on the Sequence of Play.
@@ -641,13 +642,25 @@ fn recorded(at: &Moment, faction: Faction) -> Option<&'static str> {
         Faction::Syndicate => at.eligibility.syndicate_box,
         Faction::Directorio => at.eligibility.directorio_box,
     }?;
-    Some(
-        if at.card == 20 && record == crate::SequenceBox::OperationWithSpecialActivity {
-            CARD_20_BOX
-        } else {
-            record.name()
-        },
-    )
+    // The box local policy gives a 2nd Eligible Operation after an Event: Construct on
+    // card 20, Directorio's Rally on card 17 (#523), which takes no Special Activity.
+    let local_box = record == crate::SequenceBox::OperationWithSpecialActivity
+        && (at.card == 20
+            || at.eligibility.card_actions.iter().any(|a| {
+                a.faction == faction
+                    && matches!(
+                        a.kind,
+                        crate::CardActionKind::OperationWithSpecialActivity {
+                            special_activity: None,
+                            ..
+                        }
+                    )
+            }));
+    Some(if local_box {
+        CARD_20_BOX
+    } else {
+        record.name()
+    })
 }
 
 fn standings(first: &Moment, last: &Moment) -> Vec<Row> {

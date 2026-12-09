@@ -1243,6 +1243,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 .any(|choice| choice.site.is_some() && choice.supported)
             {
                 "Choose a space on the map or finish Rally.".into()
+            } else if view.operation == crate::game::paid_rally::LIMITED_OPERATION_LINE
+                && !rally.resolutions.is_empty()
+            {
+                "Limited Rally's one space is paid. Finish Rally records the Limited Operation (R 2.3.5)."
+                    .into()
             } else {
                 "No spaces can be paid for now.".into()
             };

@@ -17,9 +17,11 @@
 //! Likewise, after 26July's Terror+Kidnap, replacement 2nd Eligible Events for
 //! Government and Syndicate are pruned from the Terror permutation graph (those
 //! routes are covered on the Pass branches and in `card_17_{shaded,unshaded}`).
-//! Inside an Operation that #521 makes playable on card 17 (26July's paid Rally from
-//! #522), a path follows at most one paid space and no Voluntary removal
-//! (`pruned_in_card_17_operation`); later card-17 Operations follow the same rule.
+//! Inside an Operation that #521 makes playable on card 17 (26July's and Directorio's
+//! paid Rally, #522 and #523), a path follows at most one paid space and no Voluntary
+//! removal (`pruned_in_card_17_operation`). A 2nd Eligible Operation, which follows
+//! every earlier 26July end state, also follows no transfer and only the first paid
+//! space its menu offers (#523).
 //! Card 18 opens a separate Operation. Its seat documentation uses checked
 //! representative paths instead of folding that Operation into this graph.
 //!
@@ -126,7 +128,11 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
 }
 
 /// The pruning rule for the Operations #521 makes playable on card 17 (#522): while
-/// one is open, a path follows at most one paid space and no Voluntary removal.
+/// one is open, a path follows at most one paid space and no Voluntary removal. A 2nd
+/// Eligible Operation (#523), entered from every end state of the 1st Eligible's
+/// action, follows no Resource transfer and only the first paid space offered, so each
+/// end state adds a handful of states; its transfers and other spaces are covered by
+/// integration tests (`card_17_directorio_rally`).
 /// Its other steps (the opening choice, transfers under the one-transfer limit, Back
 /// and Finish) are followed, so each Operation keeps a representative path from its
 /// choice through a funded space and Finish to settlement. More spaces repeat the
@@ -139,7 +145,22 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) else {
         return false;
     };
-    choice.action() == "remove" || (!rally.resolutions.is_empty() && choice.space().is_some())
+    // A 2nd Eligible Rally (#523): another faction's action is already recorded.
+    let second = view
+        .eligibility
+        .card_actions
+        .iter()
+        .any(|a| a.faction != rally.faction && !a.kind.is_pass());
+    // Its one representative paid space: the first the menu offers.
+    let representative = view
+        .choices
+        .iter()
+        .find(|c| c.supported && c.space().is_some())
+        .is_some_and(|first| first.id == choice.id);
+    choice.action() == "remove"
+        || (!rally.resolutions.is_empty() && choice.space().is_some())
+        || (second
+            && (choice.action() == "transfer" || (choice.space().is_some() && !representative)))
 }
 
 /// Whether `choice` makes a Resource transfer: a nonzero give or authorization.
