@@ -112,14 +112,18 @@ fi
 
 times=$out/times.txt
 : >"$times"
-# Runs a step's command, logging to $out/$1.log and timing it in times.txt.
+# Runs a step's command, logging to $out/$1.log, and records in times.txt its elapsed time and
+# how much of it scripts/heavy spent waiting for the shared build lock.
 step() {
-  local name=$1 started status=0
+  local name=$1 started status=0 waited
   shift
   started=$EPOCHREALTIME
   "$@" >"$out/$name.log" 2>&1 || status=$?
-  awk -v name="$name" -v a="$started" -v b="$EPOCHREALTIME" \
-    'BEGIN { printf "%-16s %6.1f s\n", name, b - a }' >>"$times"
+  waited=$(sed -n 's/^scripts\/heavy: acquired the shared build lock after \([0-9]*\) s.*/\1/p' \
+    -- "$out/$name.log" | head -1)
+  awk -v name="$name" -v a="$started" -v b="$EPOCHREALTIME" -v w="${waited:-0}" \
+    'BEGIN { printf "%-16s %6.1f s, %d s of it waiting for the lock\n", name, b - a, w }' \
+    >>"$times"
   return "$status"
 }
 
