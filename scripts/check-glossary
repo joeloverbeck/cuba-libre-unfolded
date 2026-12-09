@@ -35,6 +35,10 @@ mode=repo
 if [[ ${1:-} == --staged ]]; then
   mode=staged
   shift
+  if (($# > 0)); then
+    echo "usage: scripts/check-glossary [--staged | FILE ...]" >&2
+    exit 2
+  fi
 fi
 if (($# > 0)); then
   check_pattern files "$avoid_pattern" "replace the avoided term(s) above with GLOSSARY.md's preferred term" "$@"

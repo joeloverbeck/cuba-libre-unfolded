@@ -67,20 +67,52 @@ flock -n -E "$lock_busy" 9 || {
 printf 'scripts/heavy: acquired the shared build lock after %s s in %s\n' \
   "$lock_wait_seconds" "$checkout" >&2
 
-# With sccache as rustc wrapper, a cargo command that finds no sccache server starts one,
-# and that server inherits the lock descriptor: in the #507 retrospective servers kept the
+# A rustc wrapper such as sccache starts a compiler server when none is listening, and the
+# server inherits the lock descriptor: in the #507 retrospective sccache servers kept the
 # lock and a heavy scope for up to their 10-minute idle timeout after each command ended.
-# Start the server first, without the descriptor, in a scope of its own and with no idle
-# timeout (sccache docs, SCCACHE_IDLE_TIMEOUT), so cargo reuses it. A server already
-# listening is left as it is; this start then exits.
-wrapper=${RUSTC_WRAPPER:-${CARGO_BUILD_RUSTC_WRAPPER:-}}
-if [[ -z $wrapper ]]; then
-  wrapper=$(cat -- "${CARGO_HOME:-$HOME/.cargo}/config.toml" "$checkout/.cargo/config.toml" \
-    2> /dev/null | sed -n 's/^[[:space:]]*rustc-wrapper[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p' |
-    tail -n 1) || true
+# Cargo therefore runs the configured wrapper through scripts/rustc-unlocked, which closes
+# the descriptor first. The wrapper is the one Cargo would use: RUSTC_WRAPPER, then
+# CARGO_BUILD_RUSTC_WRAPPER (set but empty turns it off), then the nearest `.cargo/config`
+# or `config.toml` from this checkout up, then Cargo's home. A form this reading misses,
+# such as `--config`, runs the wrapper as before, with the descriptor.
+rustc_wrapper() {
+  local name dir file
+  for name in RUSTC_WRAPPER CARGO_BUILD_RUSTC_WRAPPER; do
+    if [[ -n ${!name+set} ]]; then
+      printf '%s\n' "${!name}"
+      return
+    fi
+  done
+  dir=$checkout
+  while :; do
+    for file in "$dir/.cargo/config.toml" "$dir/.cargo/config"; do
+      [[ -f $file ]] || continue
+      sed -n -E "s/^[[:space:]]*(build\.)?rustc-wrapper[[:space:]]*=[[:space:]]*[\"']([^\"']*)[\"'].*/\2/p" \
+        "$file" | tail -n 1 | grep . && return
+    done
+    [[ $dir == / ]] && break
+    dir=$(dirname -- "$dir")
+  done
+  for file in "${CARGO_HOME:-$HOME/.cargo}/config.toml" "${CARGO_HOME:-$HOME/.cargo}/config"; do
+    [[ -f $file ]] || continue
+    sed -n -E "s/^[[:space:]]*(build\.)?rustc-wrapper[[:space:]]*=[[:space:]]*[\"']([^\"']*)[\"'].*/\2/p" \
+      "$file" | tail -n 1 | grep . && return
+  done
+  return 0
+}
+unlocked="$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/rustc-unlocked"
+wrapper=$(rustc_wrapper) || true
+if [[ $wrapper == "$unlocked" ]]; then
+  wrapper=${CUBA_RUSTC_WRAPPER:-}
+elif [[ -n $wrapper ]]; then
+  export CUBA_RUSTC_WRAPPER=$wrapper RUSTC_WRAPPER=$unlocked
 fi
+# For sccache, the server also starts here, in a scope of its own and with no idle timeout
+# (sccache docs, SCCACHE_IDLE_TIMEOUT=0: it runs until `sccache --stop-server`), so it does
+# not keep this command's heavy scope open either. A server already listening is reused
+# and this start exits.
 if [[ ${wrapper##*/} == sccache ]] && command -v sccache > /dev/null; then
-  SCCACHE_IDLE_TIMEOUT=0 systemd-run --user --scope --collect -q --unit="cuba-sccache-$$" -- \
+  SCCACHE_IDLE_TIMEOUT=0 systemd-run --user --scope --collect -q --unit="heavy-sccache-$$" -- \
     sccache --start-server 9>&- > /dev/null 2>&1 || true
 fi
 
