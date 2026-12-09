@@ -1,12 +1,12 @@
 # Library tests
 
-Library tests are the `#[test]` functions inside `src/`, run by `scripts/check` with the rest of `cargo test --locked --features tabletop`. Ignored native regressions among them follow [native-tests.md](native-tests.md). This guide covers the ignored library tests that are tools rather than checks.
+Library tests are the `#[test]` functions inside `src/`, run by `scripts/check` with the rest of `cargo test --locked --features tabletop`. Every ignored one is a native regression that `scripts/native` runs ([native-tests.md](native-tests.md)), so a library test that is a tool rather than a check is not ignored: it does nothing unless its environment variable is set. This guide covers those tools.
 
 ## Seat-text parity
 
 A change that promises the text a seat reads stays the same, such as a refactor of how choices, briefings, step tags or popovers are built, cites a comparison of the seat surface over every explored state at the base and at the candidate. The text the change means to alter is listed in the PR; everything else the comparison reports is a defect or an unplanned change to name.
 
-The surface dump is the ignored test `tabletop::surface_dump::dump_seat_surface` (`src/tabletop/surface_dump.rs`). It walks the states of `explore::all_explored()` plus a bounded walk of cards 18–22, and writes one JSON line per state: each choice's label, support, explanation, rule, rule notes and preview notes, the decision panel's briefings, the step tags (held steps included), the space and piece popovers, and the panel and column lines. Revisions inside choice ids are removed, so the same decision reads the same at both revisions. A claim covers only these states: some supported text lies outside them, such as Syndicate executing the card-17 Event and one of Directorio's card-19 Pass explanations. #516 changed both, and no dump shows it. It writes only to the new file `CUBA_SURFACE_DUMP` names. A dump of the 192,475 states at `418b200` is about 150 MB and takes about 2.5 minutes after the build.
+The surface dump is the library test `tabletop::surface_dump::dump_seat_surface` (`src/tabletop/surface_dump.rs`). It walks the states of `explore::all_explored()` plus a bounded walk of cards 18–22, and writes one JSON line per state: each choice's label, support, explanation, rule, rule notes and preview notes, the decision panel's briefings, the step tags (held steps included), the space and piece popovers, and the panel and column lines. Revisions inside choice ids are removed, so the same decision reads the same at both revisions. A claim covers only these states: some supported text lies outside them, such as Syndicate executing the card-17 Event and one of Directorio's card-19 Pass explanations. #516 changed both, and no dump shows it. It writes only to the new file `CUBA_SURFACE_DUMP` names, and does nothing without that variable. A dump of the 192,475 states at `418b200` is about 150 MB and takes about 2.5 minutes after the build.
 
 Produce one dump at each revision, each in its own worktree, and compare them:
 
@@ -15,7 +15,7 @@ out="$(git rev-parse --path-format=absolute --git-common-dir)/../local/verificat
 mkdir -p -- "$out"
 # In the base worktree, then in the candidate worktree with cand.jsonl:
 CUBA_SURFACE_DUMP="$out/base.jsonl" scripts/heavy cargo test --locked --features tabletop --lib -- \
-  --ignored --exact tabletop::surface_dump::dump_seat_surface
+  --exact tabletop::surface_dump::dump_seat_surface
 scripts/heavy cargo run --locked --quiet --features tabletop --bin cuba-tools -- \
   surface-diff "$out/base.jsonl" "$out/cand.jsonl"
 ```

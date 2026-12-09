@@ -21,8 +21,10 @@
 //!
 //! The match's revision is removed throughout (`normalize`), since `explore::key` ignores it.
 //!
-//! The test is ignored, so `scripts/check` skips it. It writes only to the new file that
-//! `CUBA_SURFACE_DUMP` names, and refuses to run without it or over an existing file.
+//! Without `CUBA_SURFACE_DUMP` the test returns at once, so `scripts/check` does no work for
+//! it. It is not `#[ignore]`d: an ignored library test is a native regression to
+//! `scripts/native` and to `scripts/check`'s catalogue check. With the variable set, it writes
+//! only to the new file the variable names, and refuses an empty value or an existing file.
 // The discovery test loads the same file. A copy of its own keeps this file self-contained,
 // so it can be copied onto a revision from before it existed.
 #[allow(clippy::duplicate_mod)]
@@ -341,12 +343,17 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Writes the seat-surface dump to `$CUBA_SURFACE_DUMP` for `cuba-tools surface-diff`, and
+/// does nothing without it.
 #[test]
-#[ignore = "writes the seat-surface dump to $CUBA_SURFACE_DUMP for cuba-tools surface-diff"]
 fn dump_seat_surface() {
-    let path = std::env::var_os(OUTPUT).unwrap_or_else(|| {
-        panic!("{OUTPUT} must name the dump's output file, under local/verification/")
-    });
+    let Some(path) = std::env::var_os(OUTPUT) else {
+        return;
+    };
+    assert!(
+        !path.is_empty(),
+        "{OUTPUT} must name the dump's output file, under local/verification/"
+    );
     let file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
