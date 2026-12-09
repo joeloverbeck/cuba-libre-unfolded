@@ -192,6 +192,10 @@ _Avoid_: Legacy save, older save
 Opening a save by replaying its decisions from the opening position through the rules, and requiring the result to equal the saved position. It converts nothing: a save of another format is refused, never migrated.
 _Avoid_: Replay check, replay validation
 
+**Played route**:
+A named sequence of decisions played from a seeded opening position, shared by the tests and the tools that replay it.
+_Avoid_: Script, fixture, golden path
+
 **Layout**:
 The arrangement of interface areas on a screen or written document: which areas exist, where they sit, their sizes, grouping and spacing, and how they adapt to the display.
 _Avoid_: Graphic, mockup (when referring to the selected arrangement rather than a proposal)
