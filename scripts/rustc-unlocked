@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The rustc wrapper scripts/heavy gives Cargo in place of the configured one
+# ($CUBA_RUSTC_WRAPPER, such as sccache): it runs that wrapper without the shared build
+# lock's descriptor 9. A compiler server the wrapper starts, such as sccache's when none
+# is listening, then cannot keep the lock after the heavy command ends (#507
+# retrospective).
+exec 9>&-
+exec "${CUBA_RUSTC_WRAPPER:?scripts/rustc-unlocked runs only under scripts/heavy}" "$@"
