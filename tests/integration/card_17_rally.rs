@@ -382,3 +382,52 @@ fn the_explored_graph_keeps_a_paid_rally_through_settlement() {
         );
     }
 }
+
+/// Voluntary removal recomputes the legal spaces and procedures (R 1.4.1, 3.3.1): once
+/// 26July removes its Sierra Maestra Base, that space recruits a single Guerrilla, and
+/// the nonzero removal ends going back to the action choice.
+#[test]
+fn removing_the_sierra_maestra_base_recomputes_its_recruitment() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-17-rally-removal.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    act(&mut session, "rally");
+    let place = |n: u8| format!("paid-rally:{SIERRA}:place:{n}");
+    let sierra_ids = |view: &Observation| {
+        view.choices
+            .iter()
+            .filter(|c| c.space() == Some(SIERRA))
+            .map(|c| c.action().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let open = session.observe();
+    assert!(offered(&open, "back-to-choice"));
+    assert!(
+        sierra_ids(&open).contains(&place(4)),
+        "{:?}",
+        sierra_ids(&open)
+    );
+
+    for action in ["remove", "remove:sierra-maestra:base:1", "done-removal"] {
+        act(&mut session, action);
+    }
+    let removed = session.observe();
+    assert_eq!(removed.owner, M26);
+    assert_eq!(removed.resources, open.resources);
+    assert!(!offered(&removed, "back-to-choice"));
+    let ids = sierra_ids(&removed);
+    assert!(ids.contains(&place(1)), "no Base: one Guerrilla, {ids:?}");
+    assert!(!ids.contains(&place(2)), "{ids:?}");
+
+    for action in [
+        "transfer",
+        &format!("ask:{}:1", Syndicate.index()),
+        "authorize:1",
+    ] {
+        act(&mut session, action);
+    }
+    let funded = session.observe();
+    assert_eq!(funded.resources, [6, 1, 5, 14]);
+    assert!(offered(&funded, &place(1)));
+    assert_eq!(Session::open(&path, None).unwrap().observe(), funded);
+}
