@@ -1,10 +1,12 @@
 //! The current card's Sequence of Play (R 2.3): the Eligibility the card opened with and
 //! every faction action completed on it, in play order.
 //!
-//! Roles, recorded boxes, settlement, Pass balances and the R 2.3.7 adjustment are read
-//! from this record alone. An Operation or Event module records its faction's action
-//! when it completes; a Pass records its committed balances. Advancing the card stores
-//! the adjustment as the next card's opening Eligibility and empties the record.
+//! Roles, recorded boxes, settlement and Pass balances are read from this record and
+//! the card's printed faction order; the R 2.3.7 adjustment also takes the card's
+//! Eligibility effect from its Event. An Operation or Event module records its faction's
+//! action when it completes; a Pass records its committed balances. Advancing the card
+//! stores the adjustment as the following card's opening Eligibility and empties the
+//! record.
 use super::{
     CardEndEligibility, EligibilityReason, EventText, Faction, ResourceChange, SequenceBox,
 };
@@ -240,10 +242,18 @@ impl Sequence {
     pub(super) fn roles(&self, order: [Faction; 4]) -> (Faction, Option<Faction>) {
         let mut remaining = self.remaining(order);
         if let Some(first) = self.first_non_pass() {
+            // With nobody left to take 2nd Eligible, the faction that last Passed in that
+            // role keeps it on the settled card.
             let second = self
                 .second_non_pass()
                 .map(|a| a.faction)
-                .or_else(|| remaining.next());
+                .or_else(|| remaining.next())
+                .or_else(|| {
+                    self.actions
+                        .last()
+                        .map(|a| a.faction)
+                        .filter(|&f| f != first.faction)
+                });
             return (first.faction, second);
         }
         match remaining.next() {
@@ -264,7 +274,8 @@ impl Sequence {
     }
 
     /// The box `faction`'s recorded action occupies. A 2nd Eligible Event follows the
-    /// 1st Eligible's Operation + Special Activity and takes no box of its own (R 2.3.4).
+    /// 1st Eligible's Operation + Special Activity; this build's track draws no box for
+    /// it.
     pub(super) fn sequence_box(&self, faction: Faction) -> Option<SequenceBox> {
         let kind = self.action_of(faction)?;
         match kind {
@@ -330,6 +341,30 @@ mod tests {
 
     fn pass(from: u8, to: u8) -> CardActionKind {
         CardActionKind::Pass { from, to }
+    }
+
+    #[test]
+    fn the_last_2nd_eligible_pass_keeps_the_role_on_the_settled_card() {
+        // Card 21's shape: Government and Directorio Eligible; Government's Event, then
+        // Directorio Passes as 2nd Eligible with nobody left (R 2.3.3).
+        let order = [Government, M26, Directorio, Syndicate];
+        let mut sequence = Sequence::new();
+        sequence.set_opening([true, false, true, false]);
+        sequence.record(Government, CardActionKind::Event(Some(EventText::Unshaded)));
+        assert_eq!(sequence.roles(order), (Government, Some(Directorio)));
+        sequence.record(Directorio, pass(4, 5));
+        assert!(sequence.settled(order));
+        assert_eq!(sequence.roles(order), (Government, Some(Directorio)));
+
+        // Card 17: 26July's Operation, then every other faction Passes in turn.
+        let mut sequence = Sequence::new();
+        sequence.record(M26, CardActionKind::OperationOnly(Operation::Terror));
+        sequence.record(Directorio, pass(5, 6));
+        sequence.record(Government, pass(6, 9));
+        assert_eq!(sequence.roles(CARD_17_ORDER), (M26, Some(Syndicate)));
+        sequence.record(Syndicate, pass(15, 16));
+        assert!(sequence.settled(CARD_17_ORDER));
+        assert_eq!(sequence.roles(CARD_17_ORDER), (M26, Some(Syndicate)));
     }
 
     #[test]

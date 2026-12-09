@@ -1,6 +1,7 @@
 //! Matched Santiago positions worked from R 3.1, 3.2.4, 6.3.1 and #130.
 use cuba_libre_unfolded::{
-    AssaultPreview, Choice, Faction, Game, Kind, Observation, SequenceBox, State,
+    AssaultPreview, CardAction, CardActionKind, Choice, Faction, Game, Kind, Observation,
+    Operation, SequenceBox, State,
     reports::Reports,
     targets::{SpaceState, space_targets},
 };
@@ -592,6 +593,22 @@ fn syndicate_pass_finishes_card_18_after_havana_assault() {
     assert_eq!(report.recorded, Some("Pass"));
     assert_eq!(after.resources, [3, 0, 5, 16]);
     assert!(after.passed[Faction::Syndicate.index()]);
+    // #507: Government's Assault and Syndicate's Pass are the card's record, and
+    // Syndicate, which Passed as 2nd Eligible, still holds that role on the settled card.
+    assert_eq!(
+        after.eligibility.card_actions,
+        [
+            CardAction {
+                faction: Faction::Government,
+                kind: CardActionKind::OperationOnly(Operation::Assault),
+            },
+            CardAction {
+                faction: Faction::Syndicate,
+                kind: CardActionKind::Pass { from: 15, to: 16 },
+            },
+        ]
+    );
+    assert_eq!(after.eligibility.second, Some(Faction::Syndicate));
     assert_eq!(after.standings[Faction::Syndicate.index()].score, 2);
     assert_eq!(
         after
@@ -753,6 +770,19 @@ fn operation_only_construct_pays_for_distinct_spaces_in_the_chosen_order() {
             && after.capabilities.is_empty()
     );
     assert_eq!(after.resources, before_finish.resources);
+    assert_eq!(
+        after.eligibility.card_actions,
+        [
+            CardAction {
+                faction: Faction::Government,
+                kind: CardActionKind::Pass { from: 1, to: 4 },
+            },
+            CardAction {
+                faction: Faction::Syndicate,
+                kind: CardActionKind::OperationOnly(Operation::Construct),
+            },
+        ]
+    );
     let report = &reports.all()[0];
     assert_eq!(report.recorded, Some("Operation Only"));
     assert_eq!(
@@ -920,6 +950,13 @@ fn limited_construct_pays_once_and_distinguishes_the_two_havana_plans() {
         assert_eq!(finished.eligible, [false, true, true, false]);
         assert_eq!((finished.current_card, finished.preview_card), (18, 19));
         assert_eq!(finished.resources, paid.resources);
+        assert_eq!(
+            finished.eligibility.card_actions.last(),
+            Some(&CardAction {
+                faction: Faction::Syndicate,
+                kind: CardActionKind::LimitedOperation(Operation::Construct),
+            })
+        );
         assert_eq!(casino_counts(&finished), expected);
         assert!(
             finished.next.is_none()

@@ -584,14 +584,14 @@ pub struct Eligibility {
     pub second: Option<Faction>,
     /// The box 26July's cylinder occupies, once its action is recorded.
     pub m26_box: Option<SequenceBox>,
-    /// The box Government's cylinder occupies on card 17 or 18.
+    /// The box Government's cylinder occupies, once its action is recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub government_box: Option<SequenceBox>,
-    /// The box that records Syndicate's completed action on card 17, 18, 20 or 22.
+    /// The box Syndicate's cylinder occupies, once its action is recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub syndicate_box: Option<SequenceBox>,
-    /// The box that records Directorio's completed Pass on card 17 or 21 (R 2.3.3).
-    /// Paid Rally leaves no box recorded on the track, matching card 19.
+    /// The box Directorio's cylinder occupies, once its action is recorded. The track
+    /// draws none for its paid Rally on card 19 or 21.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub directorio_box: Option<SequenceBox>,
     /// Completed faction actions on the current card in chronological play order (R 2.3).
@@ -1137,8 +1137,8 @@ pub struct Observation {
     /// Terror, a Kidnap roll or a removal. Until then 26July may go back to its action
     /// choice (local policy, #58), so a step that waits says whether it still can.
     pub effected: bool,
-    /// Balances from Passes drawn in the earlier cards' recorded-action panels.
-    /// On Raúl, the committed balance change is in the action report.
+    /// The committed balance change of each Pass recorded on the current card, in play
+    /// order (R 1.8, 2.3.3).
     pub recorded_resources: Vec<ResourceChange>,
     /// The standings those recorded Passes changed through their Resources, such as
     /// Syndicate's margin (R 7.2): what each Pass's ON COMMIT list promised.
@@ -2025,7 +2025,7 @@ impl Game {
             choices,
             next: self.next(),
             operation: match self.action {
-                _ if current_card == 22 && self.action == ActionChoice::Pass => {
+                _ if current_card == 22 && self.sequence.passed(Faction::M26) => {
                     "26July Passed: Syndicate is 1st Eligible on Raúl"
                 }
                 _ if self.card_22_complete() => "Card 22 ended: Eligibility adjusted",
@@ -2286,8 +2286,8 @@ impl Game {
     pub(super) fn syndicate_passed(&self) -> bool {
         self.sequence.passed(Faction::Syndicate)
     }
-    /// Whether the last completed action on card 17 is a Pass by a faction other than
-    /// 26July, whose own Pass has its own status.
+    /// Whether the last completed action on the current card is a Pass by a faction
+    /// other than 26July, whose own Pass has its own status.
     fn non_m26_passed_last(&self) -> bool {
         self.sequence
             .last()
@@ -2318,8 +2318,11 @@ impl Game {
         if let Some(handoff) = self.operation_only_handoff() {
             return Some(handoff);
         }
+        // The record holds completed actions; an action still open (a paid Rally or
+        // Construct) is read from its own module.
+        let first_executed = self.sequence.first_non_pass().is_some();
         if self.current_card == 22 {
-            return (self.action == ActionChoice::Pass).then(|| Next {
+            return self.sequence.passed(Faction::M26).then(|| Next {
                 faction: Faction::Syndicate,
                 role: "1st Eligible".into(),
                 options: Self::first_eligible_options(),
@@ -2329,7 +2332,7 @@ impl Game {
             if self.card_21_complete() || self.paid_rally.is_some() {
                 return None;
             }
-            return (self.fangio_shaded_resolved() || self.fangio_resolved()).then(|| Next {
+            return first_executed.then(|| Next {
                 faction: self
                     .eligibility()
                     .second
@@ -2349,7 +2352,7 @@ impl Game {
             if self.construct.is_some() {
                 return None;
             }
-            return self.the_twelve_resolved().then(|| Next {
+            return first_executed.then(|| Next {
                 faction: self
                     .eligibility()
                     .second
@@ -2365,21 +2368,17 @@ impl Game {
             if self.paid_rally.is_some() {
                 return None;
             }
-            return self
-                .manifesto
-                .as_ref()
-                .filter(|m| m.complete())
-                .map(|_| Next {
-                    faction: self
-                        .eligibility()
-                        .second
-                        .expect("Directorio is 2nd Eligible"),
-                    role: "2nd Eligible".into(),
-                    options: vec![
-                        "Pass (+1 if executed later)".into(),
-                        "Operation (with or without a Special Activity)".into(),
-                    ],
-                });
+            return first_executed.then(|| Next {
+                faction: self
+                    .eligibility()
+                    .second
+                    .expect("Directorio is 2nd Eligible"),
+                role: "2nd Eligible".into(),
+                options: vec![
+                    "Pass (+1 if executed later)".into(),
+                    "Operation (with or without a Special Activity)".into(),
+                ],
+            });
         }
         if self.current_card == 18 {
             if self.syndicate_responded() {
@@ -3253,15 +3252,6 @@ impl Game {
         self.pass_successor(Faction::Syndicate)
     }
 
-    /// The 2nd Eligible faction, or, once a last Eligible faction's Pass has left nobody
-    /// to hold that role, the faction that passed: it still owns the settled card's
-    /// decision (R 2.3.3, 2.3.7).
-    fn second_or_last_to_act(&self) -> Option<Faction> {
-        self.eligibility()
-            .second
-            .or_else(|| self.sequence.last().map(|a| a.faction))
-    }
-
     /// Whether card 17 has settled. Later cards keep card 17 settled.
     pub(crate) fn card_17_settled(&self) -> bool {
         self.current_card > 17 || self.sequence.settled(CARD_17_ORDER)
@@ -3313,8 +3303,8 @@ impl Game {
             m26_box: box_of(Faction::M26),
             government_box: box_of(Faction::Government),
             syndicate_box: box_of(Faction::Syndicate),
-            // A paid Rally on card 19 or 21 leaves no box recorded on the track (local
-            // policy); Directorio's Pass on card 21 does.
+            // The track draws no box for Directorio's paid Rally on card 19 or 21;
+            // Directorio's Pass on card 21 has one.
             directorio_box: box_of(Faction::Directorio)
                 .filter(|&b| !matches!(card, 19 | 21) || b == SequenceBox::Pass),
             card_actions: self.sequence.actions().to_vec(),
@@ -3462,11 +3452,13 @@ impl Game {
                 self.eligibility().first
             }
         } else if self.fangio_resolved() {
-            self.second_or_last_to_act()
+            self.eligibility()
+                .second
                 .expect("Directorio is 2nd Eligible on card 21")
         } else if self.current_card == 21 {
             if self.fangio_shaded_resolved() {
-                self.second_or_last_to_act()
+                self.eligibility()
+                    .second
                     .expect("Directorio is 2nd Eligible on card 21")
             } else {
                 self.eligibility().first
