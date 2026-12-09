@@ -487,10 +487,10 @@ fn fangio_shaded_open(view: &Observation) -> bool {
 const PROFIT_FOOTER: &str = "Chosen here; commit Profit in the panel.";
 const FANGIO_SHADED_FOOTER: &str = "Chosen here; commit Fangio in the panel.";
 
-/// Whether Syndicate executes Construct, on card 18, 20 or 22: the one Operation this
-/// build plays for it.
+/// Whether Syndicate executes Construct, on card 17, 18, 20 or 22: the one Operation
+/// this build plays for it.
 fn construct(view: &Observation) -> bool {
-    matches!(view.current_card, 18 | 20 | 22) && view.executing == Some(Faction::Syndicate)
+    view.syndicate_constructs()
 }
 
 /// A line of a popover row (spec #353): its kind, which decides its place and style,

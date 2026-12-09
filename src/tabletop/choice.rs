@@ -1474,8 +1474,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         );
         return text;
     }
-    if (!matches!(view.current_card, 18 | 20 | 22)
-        || (view.executing != Some(Faction::Syndicate) && !view.construct_launder_pending))
+    if (!view.syndicate_constructs() && !view.construct_launder_pending)
         || view.transfer.is_some()
         || view.removal.is_some()
     {
@@ -2195,14 +2194,12 @@ pub(super) fn panel(
     part(commands, emblem, "choice-heading-emblem");
     let [x, y, w] = fig::HEADING;
     let title = match &view.event {
-        // Syndicate's Construct on card 18, 20 or 22.
+        // Syndicate's Construct on card 17, 18, 20 or 22.
         _ if view.construct_launder_pending => "Syndicate · Launder".into(),
         _ if view.removal.is_some() && view.executing == Some(Faction::Syndicate) => {
             "Syndicate · Manage own pieces".into()
         }
-        _ if matches!(view.current_card, 18 | 20 | 22)
-            && view.executing == Some(Faction::Syndicate) =>
-        {
+        _ if view.syndicate_constructs() => {
             format!("Syndicate · {}", view.eligibility.construct_name())
         }
         _ if view.current_card == 20

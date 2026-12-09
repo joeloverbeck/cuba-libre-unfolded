@@ -359,7 +359,7 @@ fn operations(faction: Faction) -> [Operation; 4] {
             (
                 "Construct",
                 "R 3.3.5",
-                "In Cities and Provinces that the Government or the Syndicate Controls: places a closed Casino or opens a closed one. A closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7). On card 18 after Government Assault and on card 22 after 26July's Rally, Syndicate may take it as a Limited Operation (R 2.3.5); on card 20 after 26July's Event, as an Operation with or without Profit (R 2.3.4, 4.1), recorded in the Operation + Special Activity box (local policy).",
+                "In Cities and Provinces that the Government or the Syndicate Controls: places a closed Casino or opens a closed one. A closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7). On card 18 after Government Assault and on card 22 after 26July's Rally, Syndicate may take it as a Limited Operation (R 2.3.5); on card 20 after 26July's Event, as an Operation with or without Profit (R 2.3.4, 4.1), recorded in the Operation + Special Activity box (local policy). On card 17, Syndicate acts last: as 1st Eligible after the other three Pass, with or without Profit; as 2nd Eligible after the 1st Eligible's Event, with or without Profit, in the Operation + Special Activity box (local policy); after the 1st Eligible's Operation, as a Limited Operation (R 2.3.4–5).",
             ),
         ],
     }

@@ -643,7 +643,9 @@ fn tag_height(terrain: Terrain, reason: bool) -> f32 {
 }
 
 /// Verifies that a space-tag reason fits strictly on one line within `TEXT_WIDTH`
-/// at `TEXT_SIZE` Lato (STATUS.md), using the tabletop's own lettering column.
+/// at `TEXT_SIZE` Lato (STATUS.md), using the tabletop's own lettering column. The row
+/// draws the reason as running text, so faction names are measured as their emblems,
+/// as drawn (STATUS.md: "Faction names in the line are drawn as their emblems").
 #[cfg(test)]
 pub(super) fn check_reason_fits_single_row(reason: &str) -> Result<(), String> {
     use super::{
@@ -654,9 +656,9 @@ pub(super) fn check_reason_fits_single_row(reason: &str) -> Result<(), String> {
     let row = Column {
         size: TEXT_SIZE,
         width: TEXT_WIDTH,
-        naming: Naming::Names,
+        naming: Naming::Emblems,
     };
-    let width = lettering::width(reason, TEXT_SIZE, Naming::Names, &[false; 4]);
+    let width = lettering::width(reason, TEXT_SIZE, Naming::Emblems, &[false; 4]);
     let lines = row.lines(reason, &[false; 4]);
     if lines.len() != 1 {
         return Err(format!(

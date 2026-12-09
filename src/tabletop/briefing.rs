@@ -559,9 +559,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
-    if (matches!(view.current_card, 18 | 20 | 22) && view.executing == Some(Faction::Syndicate))
-        || view.construct_launder_pending
-    {
+    if view.syndicate_constructs() || view.construct_launder_pending {
         return construct_content(view, option);
     }
     if view.current_card == 22 {

@@ -244,8 +244,9 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
             ("syndicate:rally", Syndicate, false),
             ("syndicate:march", Syndicate, false),
             ("syndicate:terror", Syndicate, false),
-            ("syndicate:construct", Syndicate, false),
-            ("syndicate:profit", Syndicate, false),
+            // Playable on card 17 since #525.
+            ("syndicate:construct", Syndicate, true),
+            ("syndicate:construct-profit", Syndicate, true),
             ("syndicate:muscle", Syndicate, false),
             ("syndicate:bribe", Syndicate, false),
         ]
@@ -426,7 +427,11 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
             ("syndicate:pass", true),
             ("event:unshaded", true),
             ("event:shaded", true),
-            ("syndicate:limited-operation", false),
+            ("syndicate:rally", false),
+            ("syndicate:march", false),
+            ("syndicate:terror", false),
+            // Limited Construct, playable on card 17 since #525.
+            ("syndicate:limited-operation", true),
         ]
     );
     assert_eq!(
@@ -499,7 +504,13 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
         (
             Syndicate,
             "syndicate:pass",
-            &[("syndicate:limited-operation", false)][..],
+            // Limited Construct, playable on card 17 since #525.
+            &[
+                ("syndicate:rally", false),
+                ("syndicate:march", false),
+                ("syndicate:terror", false),
+                ("syndicate:limited-operation", true),
+            ][..],
         ),
     ] {
         let view = op_only.game().observe();

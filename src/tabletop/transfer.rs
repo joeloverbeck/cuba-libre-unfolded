@@ -380,9 +380,7 @@ fn limits(terms: &TransferTerms, view: &Observation) -> [(&'static str, String, 
                 )
             } else if terms.recipient == Faction::Syndicate && terms.reserved > 0 {
                 format!("{} already authorized", terms.reserved)
-            } else if matches!(view.current_card, 18 | 20 | 22)
-                && view.executing == Some(Faction::Syndicate)
-            {
+            } else if view.syndicate_constructs() {
                 if terms.reserved > 0 {
                     format!("{} kept for Limited Construct", resources(terms.reserved))
                 } else {
@@ -1111,9 +1109,11 @@ fn executor(view: &Observation) -> Faction {
 /// The Operation, Special Activity or Event whose execution opens the transfer
 /// (R 1.5.1), as the header and the executing account name it.
 fn activity(view: &Observation) -> &'static str {
-    // Syndicate executes only Construct on cards 18, 20 and 22 (the game's `executing`).
+    // Syndicate executes only Construct on cards 18, 20 and 22, and on card 17 while
+    // its Construct is open (the game's `executing`).
     match (view.current_card, &view.event) {
         (18 | 20 | 22, _) if executor(view) == Faction::Syndicate => "Construct",
+        (17, _) if view.construct_box.is_some() => "Construct",
         (21 | 22, _) if view.paid_rally.is_some() => "Rally",
         (17, None) if view.paid_rally.is_some() => "Rally",
         (21, _) => "Fangio",

@@ -1568,6 +1568,52 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             notes,
         ));
     }
+    // Syndicate's Construct settled card 17 (#525): as 1st Eligible, after the 1st
+    // Eligible's Event, or as a Limited Construct after its Operation.
+    if view.card_17_complete()
+        && e.card_actions.last().is_some_and(|last| {
+            last.faction == Faction::Syndicate
+                && last.kind.operation() == Some(crate::Operation::Construct)
+        })
+        && let (Some(recorded), Some(results)) = (e.syndicate_box, e.next_card)
+    {
+        let done = choice::construct_done(view)
+            .chain([("box-record".to_owned(), recorded.recorded().text)])
+            .chain(super::eligibility::done(card, results));
+        let mut notes = vec![];
+        if view.construct_paid.is_empty() {
+            notes.push(note("none-paid", "No spaces paid."));
+        }
+        let after_event = e
+            .card_actions
+            .iter()
+            .find(|a| !a.kind.is_pass())
+            .is_some_and(|first| matches!(first.kind, crate::CardActionKind::Event(_)));
+        if after_event {
+            notes.push(note("box", crate::CARD_20_CONSTRUCT_BOX));
+        }
+        notes.push(note(
+            "left",
+            format!(
+                "Syndicate has {} left.",
+                resources(view.resources[Faction::Syndicate.index()])
+            ),
+        ));
+        if !view
+            .choices
+            .iter()
+            .any(|choice| choice.action() == "advance-card")
+        {
+            notes.push(card_17_boundary_note(view, e));
+        }
+        return Some(Ended::new(
+            format!("Syndicate · {}", e.construct_name()),
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            Faction::Syndicate,
+            done,
+            notes,
+        ));
+    }
     if view.card_17_complete()
         && e.syndicate_box == Some(SequenceBox::Pass)
         && let Some(results) = e.next_card

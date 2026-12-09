@@ -1649,6 +1649,8 @@ mod reader {
         back: Option<Option<Faction>>,
         /// Government went back from card 17's Limited Assault (#524), not 26July.
         government_back: bool,
+        /// Syndicate went back from card 17's Construct (#525), not 26July.
+        syndicate_back: bool,
         passed: Option<[i32; 2]>,
         /// Profit's commit (R 4.5.1): the sentences its selection, seen before the
         /// commit, calls for; the space of each Casino it closes; Syndicate's gain.
@@ -1767,9 +1769,11 @@ mod reader {
                     ("back-to-choice", _) => {
                         let giver = request(seen).map(|(giver, _)| giver);
                         let government = seen.executing == Some(Faction::Government);
+                        let syndicate = seen.executing == Some(Faction::Syndicate);
                         done = Self::default();
                         done.back = continues.then_some(giver);
                         done.government_back = government;
+                        done.syndicate_back = syndicate;
                     }
                     ("end-terror", _) => {
                         if let Some(pair) = request(seen) {
@@ -2292,6 +2296,18 @@ mod reader {
                     .find(|(_, a)| matches!(a.as_str(), "government:assault" | "back-to-choice"))
                     .and_then(|(_, a)| (a == "government:assault").then_some("Assault")),
                 Faction::Syndicate if made("syndicate:pass") => Some("Pass"),
+                // #525: card 17's Construct is Limited when opened from the Limited
+                // Operation option, after the 1st Eligible's Operation.
+                Faction::Syndicate if card == 17 => played.decisions[since..upto]
+                    .iter()
+                    .rev()
+                    .find_map(|(_, a)| match a.as_str() {
+                        "syndicate:limited-operation" => Some("Limited Construct"),
+                        "syndicate:construct" | "syndicate:construct-profit" => Some("Construct"),
+                        "back-to-choice" => Some(""),
+                        _ => None,
+                    })
+                    .filter(|a| !a.is_empty()),
                 Faction::Syndicate
                     if seen.executing == Some(Faction::Syndicate)
                         || seen.construct_launder_pending
@@ -2424,6 +2440,24 @@ mod reader {
             // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
             // with a Special Activity if desired.
             "end-construct" if !complete => None,
+            // #525: card 17's Construct after the 1st Eligible's Operation is Limited;
+            // after its Event, it takes the Operation + Special Activity box (local
+            // policy); as 1st Eligible, its own box, with Profit once committed.
+            "end-construct"
+                if card == 17
+                    && all().any(|a| {
+                        matches!(a, "end-terror" | "paid-rally:finish" | "end-assault")
+                    }) =>
+            {
+                Some("Limited Operation")
+            }
+            "end-construct" if card_17_after_first => {
+                Some("Operation + Special Activity (local policy)")
+            }
+            "end-construct" if card == 17 && all().any(|a| a == "profit:commit") => {
+                Some("Operation with Special Activity")
+            }
+            "end-construct" if card == 17 => Some("Operation Only"),
             "end-construct" if card == 20 => Some("Operation + Special Activity (local policy)"),
             "end-construct" if all().any(|a| a == "government:pass") => Some("Operation Only"),
             "end-construct" | "construct:decline-launder" => Some("Limited Operation"),
@@ -2917,6 +2951,7 @@ mod reader {
         if title == "Back to the action choice" {
             let executor = match after.current_card {
                 _ if done.government_back => Faction::Government,
+                _ if done.syndicate_back => Faction::Syndicate,
                 // 26July from Terror or Rally, Directorio from its Rally (#523).
                 17 => reporter,
                 18 => Faction::Syndicate,

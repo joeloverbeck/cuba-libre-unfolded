@@ -441,7 +441,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
             (
                 "Construct",
                 "R 3.3.5",
-                "on card 18, on card 20 (with or without Profit), and on card 22",
+                "on card 17 (with or without Profit), on card 18, on card 20 (with or without Profit), and on card 22",
             ),
         ],
         [
@@ -449,7 +449,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
                 "Profit",
                 "R 4.5.1",
                 "Rally, March or Construct",
-                "on card 20",
+                "on cards 17 and 20",
             ),
             ("Muscle", "R 4.5.3", "Rally, March or Construct", NOT),
             ("Bribe", "R 4.5.4", "any Operation (R 4.1.1)", NOT),
@@ -1042,7 +1042,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     let construct = brief_action(&syn_brief, "operations", "Construct");
     assert_eq!(
         construct["played"],
-        "on card 18, on card 20 (with or without Profit), and on card 22"
+        "on card 17 (with or without Profit), on card 18, on card 20 (with or without Profit), and on card 22"
     );
     assert!(
         construct["purpose"]
@@ -1053,7 +1053,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     );
     assert_eq!(
         brief_action(&syn_brief, "special_activities", "Profit")["played"],
-        "on card 20"
+        "on cards 17 and 20"
     );
 
     // 3. Card 21 Government opening on Fangio: inspection-only Assault negative control.

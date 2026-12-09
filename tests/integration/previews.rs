@@ -682,12 +682,19 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
             continue;
         }
         // Government's Assault payments are its own Operation's effects, made after
-        // 26July's action ended; `card_17_assault` covers them (#524).
-        for choice in view
-            .choices
-            .iter()
-            .filter(|c| c.supported && !c.action().starts_with("assault:"))
-        {
+        // 26July's action ended; `card_17_assault` covers them (#524). Syndicate's
+        // Construct on card 17 likewise starts after the 1st Eligible's action ended;
+        // `card_17_construct` covers it (#525).
+        for choice in view.choices.iter().filter(|c| {
+            c.supported
+                && !c.action().starts_with("assault:")
+                && !matches!(
+                    c.action(),
+                    "syndicate:construct"
+                        | "syndicate:construct-profit"
+                        | "syndicate:limited-operation"
+                )
+        }) {
             let mut after = game.clone();
             after
                 .submit(choice.owner, view.revision, &choice.id)

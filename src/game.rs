@@ -624,12 +624,20 @@ impl Eligibility {
         construct_name(self.construct_limited())
     }
 
-    /// Whether Syndicate's Construct follows a 1st Eligible Operation Only as a Limited
-    /// Operation of one space (R 2.3.4–5): card 18 after Government's Assault, or
-    /// card 22 after 26July's Rally.
+    /// Whether Syndicate's Construct follows a 1st Eligible Operation as a Limited
+    /// Operation of one space (R 2.3.4–5): card 18 after Government's Assault, card 22
+    /// after 26July's Rally, or card 17 after any other faction's Operation, with or
+    /// without a Special Activity (#525), read from the card's action record.
     pub(crate) fn construct_limited(&self) -> bool {
         self.government_box == Some(SequenceBox::OperationOnly)
             || self.m26_box == Some(SequenceBox::OperationOnly)
+            || self
+                .card_actions
+                .iter()
+                .find(|a| !a.kind.is_pass())
+                .is_some_and(|first| {
+                    first.faction != Faction::Syndicate && first.kind.operation().is_some()
+                })
     }
 
     /// The card 17 continuation opens only after 26July records Terror with Kidnap
@@ -1206,6 +1214,18 @@ impl Observation {
 
     pub(crate) fn card_17_complete(&self) -> bool {
         self.current_card == 17 && self.eligibility.next_card.is_some()
+    }
+
+    /// Whether Syndicate executes Construct: its one executing decision on cards 18,
+    /// 20 and 22, and on card 17 while its Construct is open (#525).
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn syndicate_constructs(&self) -> bool {
+        self.executing == Some(Faction::Syndicate)
+            && match self.current_card {
+                18 | 20 | 22 => true,
+                17 => self.construct_box.is_some(),
+                _ => false,
+            }
     }
 
     pub(crate) fn card_18_complete(&self) -> bool {
@@ -2160,6 +2180,15 @@ impl Game {
                 _ if self.the_twelve_open() => "26July executes the shaded Event of The Twelve",
                 _ if current_card == 20 => "26July is 1st Eligible on card 20",
                 _ if self.card_19_complete() => "Card 19 ended: Eligibility adjusted",
+                // Card 17's Construct names its role from the Sequence of Play, not
+                // from Government's Pass (#525).
+                _ if current_card == 17 && self.construct_is_open() => {
+                    if self.construct_box() == SequenceBox::LimitedOperation {
+                        "Syndicate executes Limited Construct"
+                    } else {
+                        "Syndicate executes Construct"
+                    }
+                }
                 _ if self
                     .paid_rally
                     .as_ref()
@@ -2217,7 +2246,7 @@ impl Game {
             } else {
                 self.assault_paid()
             },
-            construct_paid: if !matches!(current_card, 18 | 20 | 22) {
+            construct_paid: if !matches!(current_card, 17 | 18 | 20 | 22) {
                 vec![]
             } else {
                 self.construct_paid().to_vec()
@@ -2417,7 +2446,10 @@ impl Game {
     fn operation_only_handoff(&self) -> Option<Next> {
         if (self.current_card == 18 && self.syndicate_responded())
             || (self.current_card == 17
-                && (self.event.is_some() || self.card_17_settled() || self.assault_open()))
+                && (self.event.is_some()
+                    || self.card_17_settled()
+                    || self.assault_open()
+                    || self.construct_is_open()))
             || (self.current_card == 22 && (self.construct_is_open() || self.card_22_complete()))
         {
             return None;
@@ -2506,6 +2538,7 @@ impl Game {
             || self.card_17_settled()
             || self.sequence.actions().is_empty()
             || self.assault_open()
+            || self.construct_is_open()
         {
             return None;
         }
@@ -3167,6 +3200,9 @@ impl Game {
                 .as_ref()
                 .is_some_and(|op| !op.finished)
                 .then_some(Faction::Government);
+        }
+        if self.construct_is_open() {
+            return Some(Faction::Syndicate);
         }
         if self.assault_open() {
             return Some(Faction::Government);
@@ -3963,12 +3999,13 @@ impl Game {
             Faction::Government => self
                 .government_first_operations_and_activities(self.assault_opening())
                 .into(),
+            // Construct, with or without Profit, as 1st Eligible or after the 1st
+            // Eligible's Event (R 2.3.4, 4.1; #525).
             Faction::Syndicate => {
                 let mut choices: Vec<Choice> = self
-                    .syndicate_operations(false, self.syndicate_construct_inspection())
+                    .syndicate_operations(false, self.plain_construct_choice())
                     .into();
-                choices
-                    .extend(self.syndicate_special_activities(self.syndicate_profit_inspection()));
+                choices.extend(self.syndicate_special_activities(self.construct_profit_choice()));
                 choices
             }
             Faction::M26 => unreachable!("26July uses opening_choices on card 17"),
@@ -4099,22 +4136,12 @@ impl Game {
             choices.extend(self.government_limited_operations());
             return choices;
         }
-        let (limop_id, limop_note) = match faction {
-            Faction::Directorio => unreachable!("Directorio's menu is directorio_choices"),
-            Faction::Syndicate => (
-                "syndicate:limited-operation",
-                "A Limited Operation is legal in just one space without a Special Activity. March may bring pieces from several spaces to that one destination (R 2.3.5). This build offers inspection only.",
-            ),
-            Faction::Government => unreachable!("Government's Limited Operations are listed above"),
-            Faction::M26 => unreachable!("26July is leftmost on card 17"),
-        };
-        choices.push(self.offer(
-            limop_id,
-            "Limited Operation",
-            false,
-            "R 2.3.4–5",
-            limop_note,
-        ));
+        // 26July is leftmost on card 17, and Directorio's menu is `directorio_choices`.
+        debug_assert_eq!(faction, Faction::Syndicate);
+        // Rally, March and Terror as Limited Operations for inspection, then the
+        // playable Limited Construct, as on Raúl (R 2.3.4–5; #525).
+        choices.extend(self.syndicate_operations(true, self.limited_construct_choice()));
+        choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
 
@@ -4433,6 +4460,9 @@ impl Game {
             } else {
                 vec![]
             };
+        }
+        if self.construct_is_open() {
+            return self.construct_choices();
         }
         if self.assault_open() {
             return self.assault_choices();
