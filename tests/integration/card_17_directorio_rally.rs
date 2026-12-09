@@ -1,0 +1,646 @@
+//! #523: Directorio's paid Rally on *Alberto Bayo* (card 17) in every role its Sequence
+//! of Play allows (R 1.5.1, 2.3.4–2.3.7, 3.1, 3.3.1).
+//!
+//! Independent expectations from the March 2019 Living Rules and the prepared opening:
+//! - Opening Resources (Government, 26July, Directorio, Syndicate): 6, 0, 5, 15.
+//! - R 3.3.1: Directorio Rallies only in Neutral or Passive Cities and Provinces, paying
+//!   1 Resource per space. Without a Base there it places 1 Available Guerrilla.
+//!   Camagüey Province (Passive Opposition, one Directorio Guerrilla, no Base) and
+//!   Matanzas (Passive Opposition, empty) each take one Guerrilla. Havana and Pinar del
+//!   Río (Active Support), Sierra Maestra (Active Opposition) and the Economic Centers
+//!   are excluded.
+//! - R 2.3.4: after the 1st Eligible's Operation the 2nd Eligible may take a Limited
+//!   Operation, and the Event too after an Operation with a Special Activity; after the
+//!   1st Eligible's Event, an Operation. R 2.3.5: a Limited Operation is in just one
+//!   space. R 2.3.7: an executed Operation or Event leaves its faction Ineligible.
+use super::persistence::act;
+use cuba_libre_unfolded::{
+    CardActionKind, EligibilityReason, Faction, Kind, Observation, Operation, SequenceBox, State,
+    reports::Action, save::Session,
+};
+use std::{fs, path::Path};
+use unfolded_record_replacement::previous_path;
+
+use Faction::{Directorio, Government, M26, Syndicate};
+
+const CAMAGUEY: &str = "camaguey-province";
+const MATANZAS: &str = "matanzas";
+const LIMITED: &str = "directorio:limited-operation";
+
+fn refuse(session: &mut Session, path: &Path, faction: Faction, revision: u64, action: &str) {
+    let before = session.observe();
+    let bytes = fs::read(path).unwrap();
+    let previous = fs::read(previous_path(path)).ok();
+    let refused = session.submit(faction, revision, &format!("{revision}:{action}"));
+    assert!(
+        refused.is_err(),
+        "{faction:?} `{action}` at {revision} must be refused"
+    );
+    assert_eq!(session.observe(), before);
+    assert_eq!(fs::read(path).unwrap(), bytes);
+    assert_eq!(fs::read(previous_path(path)).ok(), previous);
+}
+
+fn refusal(session: &mut Session, action: &str) -> String {
+    let view = session.observe();
+    let revision = view.revision;
+    session
+        .submit(view.owner, revision, &format!("{revision}:{action}"))
+        .expect_err("refused")
+        .to_string()
+}
+
+fn choice<'a>(view: &'a Observation, action: &str) -> &'a cuba_libre_unfolded::Choice {
+    view.choices
+        .iter()
+        .find(|c| c.action() == action)
+        .unwrap_or_else(|| panic!("`{action}` not listed"))
+}
+
+fn offered(view: &Observation, action: &str) -> bool {
+    view.choices
+        .iter()
+        .any(|c| c.action() == action && c.supported)
+}
+
+fn guerrillas_in(view: &Observation, space: &str, faction: Faction) -> u8 {
+    view.spaces
+        .iter()
+        .find(|s| s.id == space)
+        .unwrap()
+        .pieces
+        .iter()
+        .filter(|g| g.faction == faction && g.kind == Kind::Guerrilla)
+        .map(|g| g.count)
+        .sum()
+}
+
+fn underground_in(view: &Observation, space: &str, faction: Faction) -> u8 {
+    view.spaces
+        .iter()
+        .find(|s| s.id == space)
+        .unwrap()
+        .pieces
+        .iter()
+        .filter(|g| {
+            g.faction == faction && g.kind == Kind::Guerrilla && g.state == State::Underground
+        })
+        .map(|g| g.count)
+        .sum()
+}
+
+fn reason(view: &Observation, space: &str) -> String {
+    view.space_reasons
+        .iter()
+        .find(|r| r.space == space)
+        .unwrap_or_else(|| panic!("no reason for {space}"))
+        .reason
+        .clone()
+}
+
+fn place(space: &str, n: u8) -> String {
+    format!("paid-rally:{space}:place:{n}")
+}
+
+fn eligible_next(view: &Observation) -> Vec<(Faction, bool)> {
+    view.eligibility
+        .next_card
+        .as_ref()
+        .expect("settled")
+        .iter()
+        .map(|r| (r.faction, r.eligible))
+        .collect()
+}
+
+/// #522's worked case up to Directorio's decision: 26July Rallies in Sierra Maestra,
+/// funded by 1 from Syndicate, and finishes.
+fn after_m26_rally(session: &mut Session) {
+    for action in [
+        "rally",
+        "transfer",
+        &format!("ask:{}:1", Syndicate.index()),
+        "authorize:1",
+        &place("sierra-maestra", 4),
+        "paid-rally:finish",
+    ] {
+        act(session, action);
+    }
+}
+
+/// The spec's second worked case: after 26July's Rally, Directorio's Limited Rally in
+/// Camagüey Province pays 1 (5 → 4) and places one Guerrilla. A second space is
+/// refused without mutation, Finish records Limited Operation, and the card settles
+/// once with 26July and Directorio Ineligible, stopping at the build boundary. Stale
+/// and wrong-seat submissions and reopening run along the way.
+#[test]
+fn limited_rally_in_camaguey_after_m26_rally_settles_at_the_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-17-limited-rally.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    after_m26_rally(&mut session);
+
+    // The 2nd Eligible menu: Pass, the playable Limited Rally and the other Limited
+    // Operations for inspection; no Event after Operation Only.
+    let menu = session.observe();
+    assert_eq!(menu.owner, Directorio);
+    assert_eq!(menu.resources, [6, 0, 5, 14]);
+    let rows: Vec<_> = menu
+        .choices
+        .iter()
+        .map(|c| (c.action(), c.label.as_str(), c.supported))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("directorio:pass", "Pass · +1 Resource (5 → 6)", true),
+            (LIMITED, "Limited Operation · Rally", true),
+            ("directorio:march", "March · Limited Operation", false),
+            ("directorio:attack", "Attack · Limited Operation", false),
+            ("directorio:terror", "Terror · Limited Operation", false),
+        ]
+    );
+    assert!(
+        choice(&menu, "directorio:march")
+            .explanation
+            .contains("Limited to one space (R 2.3.5).")
+    );
+    refuse(&mut session, &path, M26, menu.revision, LIMITED);
+    refuse(&mut session, &path, Directorio, menu.revision - 1, LIMITED);
+    refuse(
+        &mut session,
+        &path,
+        Directorio,
+        menu.revision,
+        "event:shaded",
+    );
+
+    // Choosing Limited Rally commits nothing, and Back returns to the menu.
+    act(&mut session, LIMITED);
+    let open = session.observe();
+    assert_eq!(open.owner, Directorio);
+    assert_eq!(open.executing, Some(Directorio));
+    assert_eq!(open.operation, "Directorio executes Limited Rally");
+    assert_eq!(open.resources, menu.resources);
+    assert!(offered(&open, "back-to-choice"));
+    let finish = choice(&open, "paid-rally:finish");
+    assert!(!finish.supported);
+    assert!(
+        finish
+            .explanation
+            .contains("Pay for one space on the map before finishing Limited Rally")
+    );
+    refuse(
+        &mut session,
+        &path,
+        Directorio,
+        open.revision,
+        "paid-rally:finish",
+    );
+    // Neutral or Passive spaces only, each with its live reason.
+    for (space, why) in [
+        ("havana", "Active Support blocks Rally."),
+        ("sierra-maestra", "Active Opposition blocks Rally."),
+        ("ec-pinar-la-habana", "No Rally in economic centers."),
+        (CAMAGUEY, "Rally costs 1 Resource (R 3.3.1)."),
+        (MATANZAS, "Rally costs 1 Resource (R 3.3.1)."),
+    ] {
+        assert_eq!(reason(&open, space), why, "{space}");
+    }
+    act(&mut session, "back-to-choice");
+    let back = session.observe();
+    let rows_of = |view: &Observation| {
+        view.choices
+            .iter()
+            .map(|c| (c.action().to_owned(), c.label.clone(), c.supported))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows_of(&back), rows_of(&menu));
+    assert_eq!(back.resources, menu.resources);
+    assert_eq!(back.eligibility.card_actions, menu.eligibility.card_actions);
+
+    act(&mut session, LIMITED);
+    let open = session.observe();
+    assert_eq!(Session::open(&path, None).unwrap().observe(), open);
+    let before = guerrillas_in(&open, CAMAGUEY, Directorio);
+    act(&mut session, &place(CAMAGUEY, 1));
+    let paid = session.observe();
+    assert_eq!(paid.resources, [6, 0, 4, 14], "pays 1 (5 → 4)");
+    assert_eq!(guerrillas_in(&paid, CAMAGUEY, Directorio), before + 1);
+    assert_eq!(underground_in(&paid, CAMAGUEY, Directorio), before + 1);
+    assert!(
+        !offered(&paid, "back-to-choice"),
+        "the payment is an effect"
+    );
+    assert!(
+        paid.choices.iter().all(|c| c.space().is_none()),
+        "Limited Rally offers no further space"
+    );
+    assert_eq!(reason(&paid, CAMAGUEY), "Rally paid here (R 3.1).");
+    assert_eq!(reason(&paid, MATANZAS), "Limited Rally: 1 space (R 2.3.5).");
+    let second = refusal(&mut session, &place(MATANZAS, 1));
+    assert!(
+        second.contains("Limited Rally pays in just one space"),
+        "{second}"
+    );
+    refuse(
+        &mut session,
+        &path,
+        Directorio,
+        paid.revision,
+        &place(MATANZAS, 1),
+    );
+    assert_eq!(Session::open(&path, None).unwrap().observe(), paid);
+
+    let finish = choice(&paid, "paid-rally:finish");
+    assert!(finish.supported);
+    assert!(
+        finish
+            .explanation
+            .contains("Record Limited Operation after paying in Camagüey Province")
+    );
+    act(&mut session, "paid-rally:finish");
+    let settled = session.observe();
+    assert_eq!(settled.resources, [6, 0, 4, 14], "no Pass income");
+    let actions: Vec<_> = settled
+        .eligibility
+        .card_actions
+        .iter()
+        .map(|a| (a.faction, a.kind))
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            (M26, CardActionKind::OperationOnly(Operation::Rally)),
+            (
+                Directorio,
+                CardActionKind::LimitedOperation(Operation::Rally)
+            ),
+        ]
+    );
+    assert_eq!(
+        settled.eligibility.directorio_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, true),
+            (M26, false),
+            (Directorio, false),
+            (Syndicate, true)
+        ]
+    );
+    let directorio = settled
+        .eligibility
+        .next_card
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|r| r.faction == Directorio)
+        .unwrap();
+    assert_eq!(directorio.reason, EligibilityReason::ExecutedRally);
+    assert!(
+        settled.choices.is_empty(),
+        "no advance from this settlement"
+    );
+    assert_eq!(settled.operation, "Card 17 ended: Eligibility adjusted");
+    refuse(
+        &mut session,
+        &path,
+        Directorio,
+        settled.revision,
+        "paid-rally:finish",
+    );
+
+    // 26July's completed Rally keeps its attribution beside Directorio's.
+    let reports = session.reports();
+    for faction in [M26, Directorio] {
+        let report = reports.iter().rev().find(|r| r.faction == faction).unwrap();
+        assert_eq!(report.action, Action::PaidRally, "{faction:?}");
+        assert!(report.complete, "{faction:?}");
+    }
+    assert_eq!(
+        reports
+            .iter()
+            .rev()
+            .find(|r| r.faction == Directorio)
+            .unwrap()
+            .recorded,
+        Some("Limited Operation")
+    );
+    assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
+}
+
+/// After 26July Passes, Directorio Rallies as 1st Eligible in two spaces, records
+/// Operation Only and hands Government the 2nd Eligible decision; two Passes settle the
+/// card. A zero-space Finish follows the extended policy.
+#[test]
+fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-17-directorio-first.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    act(&mut session, "pass");
+    let menu = session.observe();
+    assert_eq!(menu.owner, Directorio);
+    assert_eq!(menu.resources, [6, 1, 5, 15]);
+    let rally = choice(&menu, "directorio:rally");
+    assert!(rally.supported, "{}", rally.explanation);
+    assert!(rally.explanation.contains("recorded as Operation Only"));
+    assert!(!offered(&menu, LIMITED));
+
+    act(&mut session, "directorio:rally");
+    let open = session.observe();
+    assert_eq!(open.operation, "Directorio executes Rally");
+    assert!(offered(&open, "back-to-choice"));
+    act(&mut session, &place(CAMAGUEY, 1));
+    let one = session.observe();
+    assert!(
+        offered(&one, &place(MATANZAS, 1)),
+        "a full Rally takes more spaces"
+    );
+    refuse(
+        &mut session,
+        &path,
+        Directorio,
+        one.revision,
+        &place(CAMAGUEY, 1),
+    );
+    act(&mut session, &place(MATANZAS, 1));
+    let two = session.observe();
+    assert_eq!(two.resources, [6, 1, 3, 15]);
+    assert_eq!(guerrillas_in(&two, MATANZAS, Directorio), 1);
+    let finish = choice(&two, "paid-rally:finish");
+    assert!(
+        finish
+            .explanation
+            .contains("Government can Pass or choose a Limited Operation"),
+        "{}",
+        finish.explanation
+    );
+    act(&mut session, "paid-rally:finish");
+    let handoff = session.observe();
+    assert_eq!(handoff.owner, Government);
+    assert_eq!(handoff.operation, "Rally ended: Operation Only recorded");
+    assert_eq!(
+        handoff.eligibility.directorio_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    let next = handoff.next.as_ref().unwrap();
+    assert_eq!(
+        (next.faction, next.role.as_str()),
+        (Government, "2nd Eligible")
+    );
+    assert_eq!(next.options, ["Pass", "Limited Operation"]);
+    assert!(offered(&handoff, "government:pass"));
+    assert!(!offered(&handoff, "event:shaded"));
+    refuse(
+        &mut session,
+        &path,
+        Directorio,
+        handoff.revision,
+        "government:pass",
+    );
+    assert_eq!(Session::open(&path, None).unwrap().observe(), handoff);
+    act(&mut session, "government:pass");
+    act(&mut session, "syndicate:pass");
+    let settled = session.observe();
+    // Government Passes for 3 (R 2.3.3), Syndicate for 1.
+    assert_eq!(settled.resources, [9, 1, 3, 16]);
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, true),
+            (M26, true),
+            (Directorio, false),
+            (Syndicate, true)
+        ]
+    );
+    assert!(settled.choices.is_empty());
+
+    // Zero-space Finish: Operation Only, no Pass income, Government 2nd Eligible.
+    let path = dir.path().join("card-17-directorio-zero.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    act(&mut session, "pass");
+    act(&mut session, "directorio:rally");
+    let open = session.observe();
+    let finish = choice(&open, "paid-rally:finish");
+    assert!(finish.supported);
+    assert!(
+        finish
+            .explanation
+            .contains("Finish without paying for a space")
+            && finish.explanation.contains("#523"),
+        "{}",
+        finish.explanation
+    );
+    act(&mut session, "paid-rally:finish");
+    let done = session.observe();
+    assert_eq!(done.resources, open.resources);
+    assert_eq!(
+        done.eligibility.directorio_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert_eq!(done.owner, Government);
+}
+
+/// After 26July's shaded Event, Directorio's full Rally in two spaces pays 2 (5 → 3),
+/// is recorded in the Operation + Special Activity box under the extended local policy,
+/// and settles the card once.
+#[test]
+fn rally_after_the_event_records_the_box_policy_and_settles_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-17-directorio-after-event.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    act(&mut session, "event:shaded");
+    act(&mut session, "resolve-shaded");
+    let menu = session.observe();
+    assert_eq!(menu.owner, Directorio);
+    let start = menu.resources;
+    assert_eq!(start[Directorio.index()], 5);
+    let rally = choice(&menu, "directorio:rally");
+    assert!(rally.supported);
+    assert!(
+        rally
+            .explanation
+            .contains("Operation + Special Activity box")
+    );
+    assert!(!offered(&menu, "event:unshaded"), "no second Event");
+
+    act(&mut session, "directorio:rally");
+    act(&mut session, &place(CAMAGUEY, 1));
+    act(&mut session, &place(MATANZAS, 1));
+    let paid = session.observe();
+    assert_eq!(paid.resources[Directorio.index()], 3, "pays 2 (5 → 3)");
+    let finish = choice(&paid, "paid-rally:finish");
+    assert!(
+        finish
+            .explanation
+            .contains("Operation + Special Activity box"),
+        "{}",
+        finish.explanation
+    );
+    act(&mut session, "paid-rally:finish");
+    let settled = session.observe();
+    assert_eq!(
+        settled.eligibility.card_actions[1].kind,
+        CardActionKind::OperationWithSpecialActivity {
+            operation: Operation::Rally,
+            special_activity: None,
+        }
+    );
+    assert_eq!(settled.resources[Directorio.index()], 3);
+    let directorio = settled
+        .eligibility
+        .next_card
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|r| r.faction == Directorio)
+        .unwrap();
+    assert!(!directorio.eligible);
+    assert!(settled.choices.is_empty());
+    refuse(
+        &mut session,
+        &path,
+        Government,
+        settled.revision,
+        "government:pass",
+    );
+    assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
+}
+
+/// Limited Rally after 26July's Terror: beside the Event after Terror with Kidnap, alone
+/// after Terror without it.
+#[test]
+fn limited_rally_follows_terror_with_or_without_kidnap() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-17-kidnap.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+    ] {
+        act(&mut session, action);
+    }
+    let menu = session.observe();
+    assert_eq!(menu.owner, Directorio);
+    let ids: Vec<_> = menu
+        .choices
+        .iter()
+        .filter(|c| c.supported)
+        .map(|c| c.action())
+        .collect();
+    assert_eq!(
+        ids,
+        ["directorio:pass", "event:unshaded", "event:shaded", LIMITED]
+    );
+    act(&mut session, LIMITED);
+    act(&mut session, &place(CAMAGUEY, 1));
+    act(&mut session, "paid-rally:finish");
+    let settled = session.observe();
+    assert_eq!(
+        settled.eligibility.directorio_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert!(settled.eligibility.next_card.is_some());
+    assert!(
+        settled.choices.is_empty(),
+        "only Directorio's Event advances"
+    );
+
+    let path = dir.path().join("card-17-zero-terror.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    act(&mut session, "terror");
+    act(&mut session, "end-terror");
+    let menu = session.observe();
+    let ids: Vec<_> = menu
+        .choices
+        .iter()
+        .filter(|c| c.supported)
+        .map(|c| c.action())
+        .collect();
+    assert_eq!(ids, ["directorio:pass", LIMITED]);
+}
+
+/// Limited Construct's policies at a cost of 1: with no Resource, Directorio may go
+/// back or request one; removal waits for the Resource; any nonzero authorization funds
+/// the one payment at once, so nothing is held conditionally; and before paying,
+/// Directorio keeps that Resource when it gives.
+#[test]
+fn limited_rally_funding_back_and_giving_follow_the_limited_construct_policies() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-17-limited-funding.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    // Directorio gives 26July all 5 of its Resources during 26July's Rally.
+    for action in [
+        "rally",
+        "transfer",
+        &format!("ask:{}:5", Directorio.index()),
+        "authorize:5",
+        &place("sierra-maestra", 4),
+        "paid-rally:finish",
+    ] {
+        act(&mut session, action);
+    }
+    act(&mut session, LIMITED);
+    let broke = session.observe();
+    assert_eq!(broke.resources, [6, 4, 0, 15]);
+    assert!(!offered(&broke, &place(CAMAGUEY, 1)));
+    assert_eq!(
+        choice(&broke, &place(CAMAGUEY, 1)).remedies,
+        ["Request a Resource transfer"]
+    );
+    let remove = choice(&broke, "remove");
+    assert!(!remove.supported);
+    assert!(
+        remove
+            .explanation
+            .contains("Limited Rally needs 1 Directorio Resource")
+    );
+    assert!(!offered(&broke, "paid-rally:finish"));
+    assert!(offered(&broke, "back-to-choice"));
+
+    // A request and its decline commit nothing; going back is still open.
+    act(&mut session, "transfer");
+    act(&mut session, &format!("ask:{}:2", Syndicate.index()));
+    act(&mut session, "decline");
+    assert!(offered(&session.observe(), "back-to-choice"));
+    // A partial authorization of 1 of 2 moves at once and funds the payment.
+    act(&mut session, "transfer");
+    act(&mut session, &format!("ask:{}:2", Syndicate.index()));
+    let asked = session.observe();
+    assert!(offered(&asked, "authorize:1"));
+    act(&mut session, "authorize:1");
+    let funded = session.observe();
+    assert_eq!(funded.resources, [6, 4, 1, 14]);
+    assert!(funded.construct_funding.is_none());
+    assert!(!offered(&funded, "back-to-choice"));
+    assert!(offered(&funded, &place(CAMAGUEY, 1)));
+    assert!(offered(&funded, "remove"));
+
+    // Before paying, Directorio keeps its one Resource when it gives.
+    act(&mut session, "transfer");
+    let giving = session.observe();
+    assert!(
+        !giving
+            .choices
+            .iter()
+            .any(|c| c.action() == format!("give:{}:1", Government.index())),
+        "no Resource to spare"
+    );
+    let why = refusal(&mut session, &format!("give:{}:1", Government.index()));
+    assert!(why.contains("Limited Rally needs 1 Resource"), "{why}");
+    act(&mut session, "back");
+    act(&mut session, &place(CAMAGUEY, 1));
+    let paid = session.observe();
+    assert_eq!(paid.resources, [6, 4, 0, 14]);
+    assert_eq!(Session::open(&path, None).unwrap().observe(), paid);
+    act(&mut session, "paid-rally:finish");
+    assert_eq!(
+        session.observe().eligibility.directorio_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+}

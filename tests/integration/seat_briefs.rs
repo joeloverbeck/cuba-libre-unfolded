@@ -379,7 +379,7 @@ const NOT: &str = "not in this build";
 const FREE: &str = "on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 /// Directorio plays ordinary paid Rally on cards 19 and 21 in addition to card 17's
 /// conditional Event grant.
-const DIRECTORIO_RALLY: &str = "on cards 19 and 21 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+const DIRECTORIO_RALLY: &str = "on cards 17, 19 and 21 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 const M26_RALLY: &str = "on cards 17 and 22 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 
 /// A name and its section, with where this build plays it.
@@ -559,7 +559,7 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         profit if profit == "profit" || profit.starts_with("profit:") => {
             vec![(choice.owner, "Profit")]
         }
-        "directorio:rally" => vec![(choice.owner, "Rally")],
+        "directorio:rally" | "directorio:limited-operation" => vec![(choice.owner, "Rally")],
         "paid-rally:finish" => vec![],
         paid if paid.starts_with("paid-rally:") => vec![(choice.owner, "Rally")],
         "government:pass" | "syndicate:pass" | "directorio:pass" | "kidnap:cancel"
@@ -1149,7 +1149,7 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
             ("dealings", "R 1.4.1"),
             (
                 "dealings",
-                "26July executes Terror, an Event, the Event's free Rally, or paid Rally on card 22",
+                "26July executes Terror, an Event, the Event's free Rally, or paid Rally on cards 17 and 22",
             ),
             ("dealings", "Directorio executes the Event"),
             ("dealings", "the Government executes Assault"),

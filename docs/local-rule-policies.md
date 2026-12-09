@@ -45,11 +45,13 @@ Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) exte
 
 The same applies to Syndicate's Construct without a Special Activity as 2nd Eligible on card 20, after 26July's Event: Finish with zero payments records the Operation in the [Operation + Special Activity box](#the-operation--special-activity-box-after-an-event), earns no Pass income and makes Syndicate Ineligible for card 21. Spec [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) applies the existing policy there; [#344](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/344) implements it.
 
-### Zero-space Directorio Rally on cards 19 and 21
+### Zero-space Directorio Rally on cards 17, 19 and 21
 
 **Rules.** R 3.1 and 3.3.1 charge 1 Resource per selected space and specify no minimum for this Rally. R 2.3.7 makes Directorio Ineligible once it executes the Operation.
 
 **Policy.** The owner approved an extension of the zero-space precedent to Directorio's ordinary Rally without a Special Activity on card 19, and spec [#432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432) extends the same policy to Directorio's ordinary Rally on card 21 (*Fangio*). Finish can commit with no paid spaces, costs zero Resources, earns no Pass income, and preserves earlier committed side effects. Paying to recruit zero still costs 1 Resource and uses the selected space. [Owner approval recorded on #285](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/285#issuecomment-7241674058) · [Spec #432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432)
+
+Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) extends it, through [#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523), to Directorio's full Rally on *Alberto Bayo* (card 17): as 1st Eligible after 26July Passes, where it records Operation Only and makes Government 2nd Eligible with Pass or a Limited Operation, and as 2nd Eligible after 26July's Event. A [Limited Rally](#limited-rally-on-alberto-bayo) cannot finish with zero spaces. The owner has not ruled on the card-17 extension.
 
 ### Leaving Limited Construct on card 18
 
@@ -186,7 +188,7 @@ Launder occurrences (performed in [#481](https://github.com/joeloverbeck/cuba-li
 
 ## Specified in a ticket, without a separate owner ruling
 
-The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The last three come from #284, #346 and #301, each cited in its entry. #284 and #301 specify theirs; #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says. The app labels all six as local policy. No owner ruling on them as rules interpretations is recorded.
+The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The two after Directorio's paid Rally come from spec #521 (#523). The last three come from #284, #346 and #301, each cited in its entry. #284 and #301 specify theirs; #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says. The app labels all six as local policy. No owner ruling on them as rules interpretations is recorded.
 
 ### Going back from Terror
 
@@ -221,9 +223,25 @@ stand. Paying to recruit zero still costs 1 Resource and uses that space.
 The next Eligible faction is 2nd Eligible, with Pass or a Limited Operation under
 R 2.3.4–5: Syndicate on *Raúl*, Directorio on *Alberto Bayo*.
 
-### Leaving Directorio’s paid Rally on cards 19 and 21
+### Leaving Directorio’s paid Rally on cards 17, 19 and 21
 
 **Policy:** Before the first paid space, nonzero transfer or voluntary removal, Directorio may go back to the action choice. This also withdraws its pending request. After a committed effect, Directorio can withdraw a later request and continue Rally. The effect stands. [Rally side decisions (#284)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/284) · [Spec #432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432)
+
+Spec #521 extends it, through [#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523), to Directorio's Rally and Limited Rally on *Alberto Bayo* (card 17), where going back returns to Directorio's 1st or 2nd Eligible menu.
+
+### Limited Rally on Alberto Bayo
+
+**Rules:** R 2.3.5 requires a Limited Operation to take place in just 1 space. R 3.3.1 charges 1 Resource for that space. R 1.5.1 lets Directorio give and receive Resources, and R 1.4.1 lets it remove its own pieces, while it executes; the giver decides each amount.
+
+**Policy:** Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) applies [Leaving Limited Construct](#leaving-limited-construct-on-card-18) and [Partial funding for Limited Construct](#partial-funding-for-limited-construct) to Directorio's Limited Rally as 2nd Eligible after 26July's Operation, at a cost of 1 Resource ([#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523)):
+- Before the first committed effect, Directorio may go back to its 2nd Eligible menu, as under [Leaving Directorio’s paid Rally](#leaving-directorios-paid-rally-on-cards-17-19-and-21).
+- **Finish Rally** needs the one paid space. After it, no other space is offered, and a second payment is refused.
+- Before paying, Directorio's outgoing transfers must leave 1 Resource, and it may remove its own pieces only while it holds that Resource. A removal never takes away a legal space, since a Neutral or Passive space stays selectable whatever pieces are in it.
+- Partial funding needs no conditional hold at this cost: Directorio needs at most 1 Resource, so any nonzero authorization funds the payment and moves at once. A request, a decline or an answer of zero commits nothing.
+
+**Narrowing and scope (`EVID-9`):** The policy narrows two of Directorio's choices that the rules leave unconditioned, before its Limited Rally's payment on card 17: giving away its last Resource, and removing pieces while it holds none. Both would leave a committed Limited Rally that cannot finish. Examined: the worked case after 26July's Rally (`card_17_directorio_rally::limited_rally_in_camaguey_after_m26_rally_settles_at_the_boundary`), Limited Rally after Terror with and without Kidnap (`card_17_directorio_rally::limited_rally_follows_terror_with_or_without_kidnap`), and Directorio at 0 Resources funded by a reduced authorization (`card_17_directorio_rally::limited_rally_funding_back_and_giving_follow_the_limited_construct_policies`). In each, after the payment every transfer and removal is open again. Not examined: positions where no faction can give Directorio a Resource; there Directorio can still go back and Pass.
+
+**Decided:** spec #521 extends the Limited Construct policies to Limited Rally; the agent implementing #523 worked out what they mean at a cost of 1. No owner ruling is recorded.
 
 ### Profit before Construct on card 20
 
@@ -269,11 +287,11 @@ The agents implementing #346 and #347 adopted these two while implementing spec 
 
 **Rules:** R 2.3.4 lets the 2nd Eligible faction execute an Operation, "with a Special Activity if desired", after the 1st Eligible faction's Event. R 2.2's record steps place each faction's cylinder "into the Sequence of Play track's appropriate box", and the rules text names no box for this case.
 
-**Policy:** Syndicate's Construct as 2nd Eligible on card 20, after 26July's Event, is recorded in the [Operation + Special Activity](../GLOSSARY.md) box, with or without Profit, including a Construct finished with zero payments. On card 17 (*Alberto Bayo*), an Operation without a Special Activity as 2nd Eligible after the 1st Eligible's Event is recorded in the same box; Government's Assault is the first ([#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524)). The Sequence of Play projection (`Sequence::operation_without_activity`) applies it.
+**Policy:** Syndicate's Construct as 2nd Eligible on card 20, after 26July's Event, is recorded in the [Operation + Special Activity](../GLOSSARY.md) box, with or without Profit, including a Construct finished with zero payments. On card 17 (*Alberto Bayo*), an Operation without a Special Activity as 2nd Eligible after the 1st Eligible's Event is recorded in the same box; Government's Assault ([#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524)) and Directorio's Rally ([#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523)), including a Rally finished with zero payments, take it. The Sequence of Play projection (`Sequence::operation_without_activity`) applies it.
 
 Cards 19 and 21 differ, and the owner may rule on the difference at the playtest. There Directorio's ordinary Rally as 2nd Eligible after the 1st Eligible's Event records Operation Only, with the box not shown. Those cards keep their existing supported text.
 
-**Decided:** the agent implementing [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346) adopted it after spec #343's first review. The agent implementing [#443](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/443) extended it to card 17, which spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521)'s table states and [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) records. No owner ruling on it is recorded.
+**Decided:** the agent implementing [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346) adopted it after spec #343's first review. The agent implementing [#443](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/443) extended it to card 17, which spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521)'s table states (its corrections item 7 flags it again for Directorio's Rally) and [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) and [#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523) record. No owner ruling on it is recorded.
 
 ### An empty Profit Close
 

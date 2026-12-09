@@ -184,7 +184,7 @@ fn pass_gains_one_resource_keeps_26july_eligible_and_makes_directorio_first_elig
             ("1:directorio:pass", true),
             ("1:event:unshaded", true),
             ("1:event:shaded", true),
-            ("1:directorio:rally", false),
+            ("1:directorio:rally", true),
             ("1:directorio:march", false),
             ("1:directorio:attack", false),
             ("1:directorio:terror", false),

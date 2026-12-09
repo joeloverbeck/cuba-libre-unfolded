@@ -17,10 +17,12 @@
 //! Likewise, after 26July's Terror+Kidnap, replacement 2nd Eligible Events for
 //! Government and Syndicate are pruned from the Terror permutation graph (those
 //! routes are covered on the Pass branches and in `card_17_{shaded,unshaded}`).
-//! Inside an Operation that #521 makes playable on card 17 (26July's paid Rally from
-//! #522, Government's Assault from #524), a path follows at most one paid space and no
-//! Voluntary removal (`pruned_in_card_17_operation`); later card-17 Operations follow
-//! the same rule. Government's Assault opens after every Terror permutation, so it also
+//! Inside an Operation that #521 makes playable on card 17 (26July's and Directorio's
+//! paid Rally from #522 and #523, Government's Assault from #524), a path follows at
+//! most one paid space and no Voluntary removal (`pruned_in_card_17_operation`); later
+//! card-17 Operations follow the same rule. A 2nd Eligible Rally, which follows every
+//! earlier card-17 end state, also follows no transfer and only the first paid space
+//! its menu offers (#523). Government's Assault opens after every Terror permutation, so it also
 //! follows a Resource transfer only before a payment while Government can pay for no
 //! space, and only the first payable plan. With every transfer and plan followed, the
 //! two roll starts grew from 59,563 and 73,315 states to 444,001 and 643,761 (before
@@ -133,7 +135,11 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
 }
 
 /// The pruning rule for the Operations #521 makes playable on card 17 (#522): while
-/// one is open, a path follows at most one paid space and no Voluntary removal.
+/// one is open, a path follows at most one paid space and no Voluntary removal. A 2nd
+/// Eligible Operation (#523), entered from every end state of the 1st Eligible's
+/// action, follows no Resource transfer and only the first paid space offered, so each
+/// end state adds a handful of states; its transfers and other spaces are covered by
+/// integration tests (`card_17_directorio_rally`).
 /// Its other steps (the opening choice, transfers under the one-transfer limit, Back
 /// and Finish) are followed, so each Operation keeps a representative path from its
 /// choice through a funded space and Finish to settlement. More spaces repeat the
@@ -143,9 +149,25 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     if view.current_card != 17 || view.removal.is_some() {
         return false;
     }
+    // Its first payable space: the one representative paid space a path follows where
+    // the rule takes only one.
+    let first_payable = view
+        .choices
+        .iter()
+        .find(|c| c.supported && c.space().is_some());
     if let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) {
+        // A 2nd Eligible Rally (#523): another faction's action is already recorded.
+        let second = view
+            .eligibility
+            .card_actions
+            .iter()
+            .any(|a| a.faction != rally.faction && !a.kind.is_pass());
+        let representative = first_payable.is_some_and(|first| first.id == choice.id);
         return choice.action() == "remove"
-            || (!rally.resolutions.is_empty() && choice.space().is_some());
+            || (!rally.resolutions.is_empty() && choice.space().is_some())
+            || (second
+                && (choice.action() == "transfer"
+                    || (choice.space().is_some() && !representative)));
     }
     // Government's open card-17 Assault (#524): no removal, a transfer only while
     // nothing is paid and no space can be paid, and one paid plan, the first payable.
@@ -153,10 +175,6 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
         return false;
     }
     let paid = !view.assault_paid.is_empty();
-    let first_payable = view
-        .choices
-        .iter()
-        .find(|c| c.supported && c.space().is_some());
     choice.action() == "remove"
         || (choice.action() == "transfer" && (paid || first_payable.is_some()))
         || (choice.space().is_some()

@@ -55,6 +55,10 @@ fn record_item(record: SequenceBox) -> ResultItem {
 
 /// Card 20's 2nd Eligible Construct names no box in the rules: the rule note its
 /// Finish and its ended panel state.
+/// Directorio's Rally as 2nd Eligible after 26July's Event on card 17 (#523): the card-20
+/// box policy, extended by spec #521 with no owner ruling.
+pub const CARD_17_RALLY_BOX: &str = "Directorio's Rally after the Event takes the Operation + Special Activity box, without a Special Activity (local policy, #523; R 2.3.4).";
+
 pub const CARD_20_CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit (local policy; R 2.3.4).";
 
 impl SequenceBox {

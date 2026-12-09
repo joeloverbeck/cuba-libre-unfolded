@@ -66,6 +66,15 @@ pub struct CardAction {
     pub kind: CardActionKind,
 }
 
+/// Whether `faction`'s Rally is in `actions`, a card's action record, in any box and with
+/// or without a Special Activity. The record, not the one paid Rally slot, keeps a
+/// completed Rally: a later faction's Rally on the card reuses the slot (#522).
+pub fn rally_recorded(actions: &[CardAction], faction: Faction) -> bool {
+    actions
+        .iter()
+        .any(|a| a.faction == faction && a.kind.operation() == Some(Operation::Rally))
+}
+
 /// What a faction completed (R 2.3.3–2.3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

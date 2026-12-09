@@ -19,6 +19,8 @@ mod assault_map;
 mod assault_side;
 #[path = "native/available_forces.rs"]
 mod available_forces;
+#[path = "native/card_17_directorio_rally.rs"]
+mod card_17_directorio_rally;
 #[path = "native/card_17_rally.rs"]
 mod card_17_rally;
 #[path = "native/card_advance.rs"]
@@ -473,8 +475,10 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     assert_eq!(position["resolved"], json!([{"space":"santiago","paid":1}]));
     app.capture("directorio-handoff");
 
+    // Pass, both Event texts, the playable Limited Rally and March, Attack and Terror
+    // for inspection (#523).
     let choices = position["choices"].as_array().unwrap();
-    assert_eq!(choices.len(), 4);
+    assert_eq!(choices.len(), 7);
     assert!(choices.iter().all(|choice| choice["owner"] == "Directorio"));
     let saved = std::fs::read(&app.save).unwrap();
     for (option, expected) in [
@@ -497,7 +501,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         assert_eq!(std::fs::read(&app.save).unwrap(), saved);
         app.capture(option.replace(':', "-").as_str());
     }
-    app.activate("option:directorio:limited-operation", revision);
+    app.activate("option:directorio:march", revision);
     app.activate("choice-commit", revision);
     assert_eq!(app.table()["observation"], *position);
     let shown = app.point("option:directorio:pass");
@@ -520,11 +524,15 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     );
     let contents = tag_text(&shown["table"]["briefing"]);
     assert!(
-        contents.contains("one space without a Special Activity"),
+        contents.contains("Choose one Neutral or Passive City or Province")
+            && contents.contains("No Special Activity"),
         "{contents}"
     );
+    assert_eq!(shown["observation"], *position);
+    let shown = app.point("option:directorio:march");
+    let contents = tag_text(&shown["table"]["briefing"]);
     assert!(
-        contents.contains("execution is outside this task"),
+        contents.contains("Limited to one space") && contents.contains("inspection only"),
         "{contents}"
     );
     assert_eq!(shown["observation"], *position);
@@ -6858,7 +6866,8 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
     let lim_text = lim_pin["table"]["briefing"].to_string();
     assert!(
         lim_text.contains("Limited Operation")
-            && lim_text.contains("one space without a Special Activity"),
+            && lim_text.contains("Choose one Neutral or Passive City or Province")
+            && lim_text.contains("No Special Activity"),
         "{lim_text}"
     );
     app.quit();
@@ -7567,8 +7576,8 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
             .as_str()
             .unwrap()
             .ends_with(":directorio:limited-operation")
-            && c["supported"] == false),
-        "Directorio Limited Operation must remain inspection-only: {dir_choices:?}"
+            && c["supported"] == true),
+        "Directorio's Limited Rally must be playable (#523): {dir_choices:?}"
     );
     assert!(
         dir_choices.iter().all(|c| {

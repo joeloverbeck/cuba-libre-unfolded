@@ -57,9 +57,9 @@ pub use pile_facts::{
 };
 pub use played::{Played, PlayedOn};
 pub use rally::{Rally, RallyAction, RallyResolution};
-pub use results::{CARD_20_CONSTRUCT_BOX, ResultItem, next_card_item};
+pub use results::{CARD_17_RALLY_BOX, CARD_20_CONSTRUCT_BOX, ResultItem, next_card_item};
 pub use said::{Gist, Lead, Note, NoteKind, Said};
-pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity};
+pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity, rally_recorded};
 use sequence::{EventEligibility, Sequence};
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
@@ -610,6 +610,9 @@ pub struct Eligibility {
     pub next_card: Option<[CardEndEligibility; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_restriction: Option<EligibilityRestriction>,
+    /// Whether the 2nd Eligible's response began: on card 17 its Event or Directorio's
+    /// Rally (#523), which ends the Kidnap handoff's presentation; on card 19 the
+    /// Manifesto.
     #[serde(skip_serializing)]
     event_started: bool,
 }
@@ -967,6 +970,8 @@ pub enum Bound {
     ProfitConstruct,
     /// A giver's existing conditional authorization for Limited Construct.
     ConstructAuthorization,
+    /// The Resource Directorio keeps for its required Limited Rally payment.
+    RallyPayment,
 }
 /// The terms of one transfer direction now: what the giver holds, how much room the
 /// recipient has, what is reserved and how much the giver may authorize. A Construct
@@ -1026,6 +1031,13 @@ impl TransferTerms {
                     "{amount} is more than {}. Limited Construct needs a legal space and 5 Resources. Pay first to give more ({}).",
                     self.limit,
                     construct::limited_policy_for_card(current_card),
+                ));
+            }
+            Bound::RallyPayment => {
+                return Some(format!(
+                    "{amount} is more than {}. Limited Rally needs 1 Resource for its one space. Pay first to give more ({}).",
+                    self.limit,
+                    paid_rally::LIMITED_POLICY,
                 ));
             }
             Bound::AssaultPayment => {
@@ -2100,7 +2112,7 @@ impl Game {
             finished: show_m26_action
                 && (self.m26_action_ended
                     || self.raul_rally_finished()
-                    || self.card_17_m26_rally_recorded()),
+                    || self.card_17_rally_recorded(Faction::M26)),
             choices,
             next: self.next(),
             operation: match self.action {
@@ -2148,6 +2160,13 @@ impl Game {
                 _ if self.the_twelve_open() => "26July executes the shaded Event of The Twelve",
                 _ if current_card == 20 => "26July is 1st Eligible on card 20",
                 _ if self.card_19_complete() => "Card 19 ended: Eligibility adjusted",
+                _ if self
+                    .paid_rally
+                    .as_ref()
+                    .is_some_and(|rally| rally.payment_open() && self.rally_is_limited(rally)) =>
+                {
+                    paid_rally::LIMITED_OPERATION_LINE
+                }
                 _ if let Some(rally) = self
                     .paid_rally
                     .as_ref()
@@ -2175,7 +2194,13 @@ impl Game {
                 _ if matches!(self.event, Some(EventProgress::Rally(_))) => "executing free Rally",
                 _ if self.card_17_settled() => "Card 17 ended: Eligibility adjusted",
                 _ if self.non_m26_passed_last() => "Passed: stays Eligible",
-                _ if self.card_17_m26_rally_recorded() => "Rally ended: Operation Only recorded",
+                // A 1st Eligible Rally on card 17, 26July's or Directorio's, awaiting the
+                // 2nd Eligible decision.
+                _ if self.card_17_rally_recorded(Faction::M26)
+                    || self.card_17_rally_recorded(Faction::Directorio) =>
+                {
+                    "Rally ended: Operation Only recorded"
+                }
                 ActionChoice::Open => "1st Eligible: choose an action",
                 ActionChoice::Pass => "Passed: +1 Resource, stays Eligible",
                 ActionChoice::Terror if self.m26_action_ended && self.kidnap.is_some() => {
@@ -3210,9 +3235,18 @@ impl Game {
 
     /// Records a finished paid Rally, which no Special Activity accompanies in this build
     /// (R 3.2.1, 3.3.1).
+    /// Records a finished paid Rally. On card 17 its box comes from the card's
+    /// Sequence of Play (R 2.3.4–5): Operation Only as 1st Eligible, Limited Operation
+    /// after an Operation, and the Operation + Special Activity box after an Event (the
+    /// card-20 local policy #521 extends). Cards 19 and 21 keep Operation Only for
+    /// Directorio's Rally after an Event, and card 22's Rally is 1st Eligible.
     fn record_paid_rally(&mut self, faction: Faction) {
-        self.sequence
-            .record(faction, CardActionKind::OperationOnly(Operation::Rally));
+        let kind = if self.current_card == 17 {
+            self.sequence.operation_without_activity(Operation::Rally)
+        } else {
+            CardActionKind::OperationOnly(Operation::Rally)
+        };
+        self.sequence.record(faction, kind);
     }
 
     /// Records a completed Event on the current card (R 5.1–5.2).
@@ -3295,13 +3329,9 @@ impl Game {
         self.current_card == 17 && self.card_17_settled()
     }
 
-    /// Whether 26July's paid Rally is in card 17's action record. The record, not the
-    /// one paid Rally slot, keeps it: a later faction's Rally on the card reuses the
-    /// slot (#522).
-    pub(crate) fn card_17_m26_rally_recorded(&self) -> bool {
-        self.current_card == 17
-            && self.sequence.action_of(Faction::M26)
-                == Some(CardActionKind::OperationOnly(Operation::Rally))
+    /// Whether `faction`'s Rally is in card 17's action record ([`rally_recorded`]).
+    pub(crate) fn card_17_rally_recorded(&self, faction: Faction) -> bool {
+        self.current_card == 17 && rally_recorded(self.sequence.actions(), faction)
     }
 
     /// Whether card 17 settled into the Pact of Caracas opening this build continues
@@ -3368,7 +3398,13 @@ impl Game {
             next_card,
             event_restriction,
             event_started: match card {
-                17 => self.event.is_some(),
+                17 => {
+                    self.event.is_some()
+                        || self
+                            .paid_rally
+                            .as_ref()
+                            .is_some_and(|rally| rally.faction == Faction::Directorio)
+                }
                 19 => self.manifesto.is_some(),
                 _ => false,
             },
@@ -3907,12 +3943,20 @@ impl Game {
     fn card_17_operations_and_activities_inspection(&self, faction: Faction) -> Vec<Choice> {
         match faction {
             Faction::Directorio => {
+                // 1st Eligible, or 2nd Eligible after 26July's Event (R 2.3.4): a full
+                // Rally without a Special Activity, which this build does not play.
+                let record = if self.sequence.first_non_pass().is_some() {
+                    "It is recorded in the Operation + Special Activity box (local policy, #523)"
+                } else {
+                    "It is recorded as Operation Only"
+                };
                 let rally = self.offer(
-                    "directorio:rally",
+                    paid_rally::START,
                     "Rally · Operation",
-                    false,
+                    true,
                     "R 3.3.1",
-                    Said::colon("pay 1 Resource per Neutral or Passive City or Province (not Active Support or Active Opposition) to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base. This build offers inspection only."),
+                    Said::colon("pay 1 Resource in each selected Neutral or Passive City or Province (not Active Support or Active Opposition) to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base. No Special Activity.")
+                        .then(format!("{record}. While Directorio executes Rally, Resource transfers are open (R 1.5.1). Going back to this choice is allowed until the first effect (local policy, #284).")),
                 );
                 self.directorio_operations_and_activities(rally).into()
             }
@@ -3952,26 +3996,12 @@ impl Game {
         let inspect = |id: &str, label: &str, rule: &'static str, what: &str| {
             self.offer(id, label, false, rule, Said::colon(what).then(INSPECT))
         };
+        let [march, attack, terror] = self.directorio_other_operations(false);
         [
             rally,
-            inspect(
-                "directorio:march",
-                "March · Operation",
-                "R 3.3.2",
-                "move Directorio Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.",
-            ),
-            inspect(
-                "directorio:attack",
-                "Attack · Operation",
-                "R 3.3.3",
-                "select spaces with a Directorio Guerrilla and an enemy piece; pay 1 Resource per space to Activate all Directorio Guerrillas there and roll to remove or close up to 2 enemy pieces.",
-            ),
-            inspect(
-                "directorio:terror",
-                "Terror · Operation",
-                "R 3.3.4",
-                "select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place a Terror marker and shift toward Neutral (or Sabotage an economic center).",
-            ),
+            march,
+            attack,
+            terror,
             inspect(
                 "directorio:subvert",
                 "Subvert · Special Activity",
@@ -3993,6 +4023,63 @@ impl Game {
         ]
     }
 
+    /// Directorio's March, Attack and Terror, listed for inspection; as Limited
+    /// Operations when `limited` (R 2.3.5).
+    fn directorio_other_operations(&self, limited: bool) -> [Choice; 3] {
+        let inspect = |id: &str, label: &str, rule: &'static str, what: &str| {
+            let (label, restriction) = if limited {
+                (
+                    format!("{label} · Limited Operation"),
+                    "Limited to one space (R 2.3.5).",
+                )
+            } else {
+                (format!("{label} · Operation"), "")
+            };
+            self.offer(
+                id,
+                label,
+                false,
+                rule,
+                Said::colon(what)
+                    .then(restriction)
+                    .then("This build offers inspection only."),
+            )
+        };
+        [
+            inspect(
+                "directorio:march",
+                "March",
+                "R 3.3.2",
+                "move Directorio Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.",
+            ),
+            inspect(
+                "directorio:attack",
+                "Attack",
+                "R 3.3.3",
+                "select spaces with a Directorio Guerrilla and an enemy piece; pay 1 Resource per space to Activate all Directorio Guerrillas there and roll to remove or close up to 2 enemy pieces.",
+            ),
+            inspect(
+                "directorio:terror",
+                "Terror",
+                "R 3.3.4",
+                "select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place a Terror marker and shift toward Neutral (or Sabotage an economic center).",
+            ),
+        ]
+    }
+
+    /// Directorio's playable Limited Rally after 26July's Operation (R 2.3.4–5, 3.3.1).
+    fn limited_rally_choice(&self) -> Choice {
+        self.offer(
+            paid_rally::LIMITED,
+            "Limited Operation · Rally",
+            true,
+            "R 2.3.4–5, 3.3.1",
+            Said::words("Choose one Neutral or Passive City or Province on the map and pay 1 Resource to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base. No Special Activity.")
+                .cites()
+                .then(format!("Finishing records Limited Operation and settles card 17 (R 2.3.7). Going back before the first effect, the one required payment and partial funding follow Limited Construct ({}).", paid_rally::LIMITED_POLICY)),
+        )
+    }
+
     fn card_17_second_choices(&self, faction: Faction, first_kind: CardActionKind) -> Vec<Choice> {
         let next = self.pass_successor(faction);
         if matches!(first_kind, CardActionKind::Event(_)) {
@@ -4001,8 +4088,8 @@ impl Game {
             return choices;
         }
         let allow_event = first_kind.sequence_box() == SequenceBox::OperationWithSpecialActivity;
-        if faction == Faction::Directorio && allow_event {
-            return self.directorio_choices();
+        if faction == Faction::Directorio {
+            return self.directorio_choices(allow_event);
         }
         let mut choices = vec![self.card_17_pass_choice(faction, "2nd Eligible", next)];
         if allow_event {
@@ -4013,10 +4100,7 @@ impl Game {
             return choices;
         }
         let (limop_id, limop_note) = match faction {
-            Faction::Directorio => (
-                "directorio:limited-operation",
-                "A Limited Operation is legal in just one space without a Special Activity. March may bring pieces from several spaces to that one destination (R 2.3.5). Limited Operation execution is outside this task.",
-            ),
+            Faction::Directorio => unreachable!("Directorio's menu is directorio_choices"),
             Faction::Syndicate => (
                 "syndicate:limited-operation",
                 "A Limited Operation is legal in just one space without a Special Activity. March may bring pieces from several spaces to that one destination (R 2.3.5). This build offers inspection only.",
@@ -4034,14 +4118,27 @@ impl Game {
         choices
     }
 
-    fn directorio_choices(&self) -> Vec<Choice> {
+    /// Directorio's menu as 2nd Eligible after 26July's Operation (R 2.3.4–5): Pass,
+    /// the Event when that Operation had a Special Activity, the playable Limited Rally,
+    /// and its other Limited Operations for inspection.
+    pub(super) fn directorio_choices(&self, allow_event: bool) -> Vec<Choice> {
         let mut choices = vec![self.card_17_pass_choice(
             Faction::Directorio,
             "2nd Eligible",
-            Some(Faction::Government),
+            self.pass_successor(Faction::Directorio),
         )];
-        choices.extend(
-            [
+        if allow_event {
+            choices.extend(self.directorio_event_choices());
+        }
+        choices.push(self.limited_rally_choice());
+        choices.extend(self.directorio_other_operations(true));
+        choices
+    }
+
+    /// Directorio's two Event rows after 26July's Operation with a Special Activity
+    /// (R 2.3.4, 5.2).
+    fn directorio_event_choices(&self) -> Vec<Choice> {
+        [
                 (
                     "event:unshaded",
                     "Event · unshaded",
@@ -4056,20 +4153,12 @@ impl Game {
                     "R 2.3.4, 5.2",
                     "0 Resources. Already Active Guerrillas stay Active.",
                 ),
-                (
-                    "directorio:limited-operation",
-                    "Limited Operation",
-                    false,
-                    "R 2.3.4–5",
-                    "A Limited Operation is legal in just one space without a Special Activity. March may bring pieces from several spaces to that one destination (R 2.3.5). Limited Operation execution is outside this task.",
-                ),
             ]
             .into_iter()
             .map(|(id, label, supported, rule, explanation)| {
                 self.offer(id, label, supported, rule, explanation)
-            }),
-        );
-        choices
+            })
+            .collect()
     }
     fn the_twelve_choices(&self) -> Vec<Choice> {
         const INSPECT: &str = "This build offers inspection only.";
@@ -5393,6 +5482,7 @@ impl Game {
                         } else if seen.parse::<u64>() == Ok(revision) {
                             self.construct_refusal(action)
                                 .or_else(|| self.paid_rally_exchange_refusal(action))
+                                .or_else(|| self.paid_rally_refusal(action))
                         } else {
                             None
                         }
@@ -5510,7 +5600,9 @@ impl Game {
                 self.record_event(the_twelve::EXECUTOR, Some(EventText::Shaded));
             }
             MANIFESTO_EVENT => self.manifesto = Some(Manifesto::default()),
-            paid_rally::START => self.paid_rally = Some(PaidRally::new(Faction::Directorio)),
+            paid_rally::START | paid_rally::LIMITED => {
+                self.paid_rally = Some(PaidRally::new(Faction::Directorio));
+            }
             // 26July's paid Rally as 1st Eligible on Alberto Bayo or Raúl (R 2.3.4, 3.3.1).
             "rally" if matches!(self.current_card, 17 | 22) => {
                 self.paid_rally = Some(PaidRally::new(Faction::M26));
@@ -5869,6 +5961,11 @@ impl Game {
             (assault::assault_cost(), Bound::AssaultPayment)
         } else if conditional > 0 {
             (conditional, Bound::ConstructAuthorization)
+        } else if self.limited_rally_payment_owed()
+            && self.paid_rally.as_ref().is_some_and(|r| r.faction == giver)
+        {
+            // Limited Rally keeps its one payment's Resource before paying (#523).
+            (paid_rally::COST, Bound::RallyPayment)
         } else {
             (
                 u8::from(giver == Faction::M26 && self.owes_santiago()),

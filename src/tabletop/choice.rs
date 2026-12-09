@@ -767,9 +767,6 @@ fn twelve_record(view: &Observation) -> Option<String> {
     ))
 }
 
-/// Event execution, card 18+, and card 17 decisions after 26July's opening (other
-/// than Directorio's Kidnap handoff) use rows without section headings.
-/// During Assault the rows follow the map line and the record of paid spaces (#169).
 /// The paid Rally the panel presents: any but 26July's finished Rally on card 17, whose
 /// handoff the card's Sequence of Play presents as after an ended Terror (#522).
 pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
@@ -778,6 +775,9 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
         .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
 }
 
+/// Event execution, card 18+, and card 17 decisions after 26July's opening (other
+/// than Directorio's Kidnap handoff) use rows without section headings.
+/// During Assault the rows follow the map line and the record of paid spaces (#169).
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
         && !view.eligibility.directorio_handoff()
@@ -1240,6 +1240,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 .any(|choice| choice.site.is_some() && choice.supported)
             {
                 "Choose a space on the map or finish Rally.".into()
+            } else if view.operation == crate::game::paid_rally::LIMITED_OPERATION_LINE
+                && !rally.resolutions.is_empty()
+            {
+                "Limited Rally's one space is paid. Finish Rally records the Limited Operation (R 2.3.5)."
+                    .into()
             } else {
                 "No spaces can be paid for now.".into()
             };

@@ -810,7 +810,7 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
         "{dir_choices:?}"
     );
     assert!(
-        dir_choices.contains(&("1:directorio:rally", false)),
+        dir_choices.contains(&("1:directorio:rally", true)),
         "{dir_choices:?}"
     );
     assert!(
@@ -830,7 +830,12 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
     app.decide(&syndicate, "syndicate:pass", "refused");
     let (stale_code, stale_ans) = app.ask(&["choose", &directorio, "0", "0:directorio:pass"]);
     assert_eq!((stale_code, &stale_ans["status"]), (1, &json!("refused")));
-    app.decide(&directorio, "directorio:rally", "refused");
+    // Directorio's Rally is playable here (#523); March is listed for inspection only.
+    assert!(
+        dir_choices.contains(&("1:directorio:march", false)),
+        "{dir_choices:?}"
+    );
+    app.decide(&directorio, "directorio:march", "refused");
     assert_eq!(app.table()["observation"], after_m26["observation"]);
     assert_eq!(app.save_bytes(), saved_at_1);
 
