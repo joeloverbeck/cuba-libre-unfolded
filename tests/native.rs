@@ -3856,8 +3856,9 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
 
         // The action choice (#69): a briefing names each faction in full at its first
         // mention, then by emblem, and an unsupported option's explanation shows on
-        // the notice slip (#174).
-        app.activate("option:rally", 0);
+        // the notice slip (#174). March stays inspection-only; Rally is playable since
+        // #522.
+        app.activate("option:march", 0);
         let open = app.table();
         checked += assert_inline_emblems(&open);
         let briefed: Vec<String> = open["table"]["inline_text"]
@@ -3895,8 +3896,8 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         };
         assert_eq!(refused["table"]["slip"]["text"], notice.as_str());
         assert!(slip(&refused, &notice).contains(&"26July".to_owned()));
-        app.capture("rally-explanation");
-        app.activate("option:rally", 0);
+        app.capture("march-explanation");
+        app.activate("option:march", 0);
         app.choose("terror");
 
         // Panel text and a red primary button.
@@ -4204,8 +4205,9 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     assert!(named(&open, "choice-commit").is_some());
     app.capture("action-choice");
     let saved = std::fs::read(&app.save).unwrap();
-    app.activate("option:rally", 0);
-    assert_eq!(app.table()["table"]["choice"]["pinned"], "rally");
+    // March stays inspection-only; Rally is playable since #522.
+    app.activate("option:march", 0);
+    assert_eq!(app.table()["table"]["choice"]["pinned"], "march");
     app.activate("choice-commit", 0);
     let refused = app.table();
     assert!(
@@ -4216,8 +4218,8 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     );
     assert_eq!(refused["observation"], open["observation"]);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
-    app.capture("rally-not-in-this-task");
-    app.activate("option:rally", 0);
+    app.capture("march-not-in-this-task");
+    app.activate("option:march", 0);
     app.choose("pass");
     let passed = app.table();
     assert_eq!(passed["observation"]["action"], "Pass");
@@ -5324,13 +5326,15 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
             .clone();
         rect_of(&found["bounds"])
     };
-    // #503 and #504 made both opening Alberto Bayo Event texts playable, so the Event
-    // rows no longer draw the historical inspection-only pills from `atlas-action-choice`.
-    const PLAYABLE_EVENT_PILLS: [&str; 4] = [
+    // #503 and #504 made both opening Alberto Bayo Event texts playable, and #522
+    // 26July's Rally, so those rows no longer draw the historical inspection-only pills
+    // from `atlas-action-choice`.
+    const PLAYABLE_EVENT_PILLS: [&str; 5] = [
         "pill:event:unshaded",
         "pill:event:shaded",
         "pill:event:unshaded-label",
         "pill:event:shaded-label",
+        "pill:rally",
     ];
     let has_part = |view: &Value, name: &str| {
         view["table"]["choice_parts"]
@@ -5349,7 +5353,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
             if PLAYABLE_EVENT_PILLS.contains(&name.as_str()) {
                 assert!(
                     !has_part(view, name),
-                    "{name} must be absent now that opening Event texts are playable"
+                    "{name} must be absent now that its opening row is playable"
                 );
                 continue;
             }
@@ -5515,7 +5519,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     for pill in PLAYABLE_EVENT_PILLS {
         assert!(
             !has_part(&pinned, pill),
-            "{pill} must be absent now that opening Event texts are playable"
+            "{pill} must be absent now that its opening row is playable"
         );
     }
     let terror = briefing(&pinned);
