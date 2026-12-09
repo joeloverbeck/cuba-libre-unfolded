@@ -1811,28 +1811,30 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
         && let Some(last) = view.eligibility.card_actions.last()
     {
         return match last.kind {
-            crate::Card17ActionKind::Pass { from } => {
-                let to = view.resources[last.faction.index()];
-                Some(format!(
-                    "{} Passed · +{} ({from} → {to}) (R 2.3.3)",
-                    last.faction.name(),
-                    to.saturating_sub(from),
-                ))
-            }
-            crate::Card17ActionKind::OperationOnly => {
-                Some("26July recorded Operation Only (R 2.3.4)".into())
-            }
-            crate::Card17ActionKind::Event(text) => {
+            // The committed balances, which a later transfer cannot change.
+            crate::CardActionKind::Pass { from, to } => Some(format!(
+                "{} Passed · +{} ({from} → {to}) (R 2.3.3)",
+                last.faction.name(),
+                to.saturating_sub(from),
+            )),
+            kind @ (crate::CardActionKind::OperationOnly(_)
+            | crate::CardActionKind::LimitedOperation(_)) => Some(format!(
+                "{} recorded {} (R 2.3.4)",
+                last.faction.name(),
+                kind.sequence_box().name()
+            )),
+            crate::CardActionKind::Event(text) => {
                 let side = match text {
-                    crate::EventText::Unshaded => "unshaded",
-                    crate::EventText::Shaded => "shaded",
+                    Some(crate::EventText::Unshaded) => "unshaded ",
+                    Some(crate::EventText::Shaded) => "shaded ",
+                    None => "",
                 };
                 Some(format!(
-                    "{} executed the {side} Event (R 2.3.4)",
+                    "{} executed the {side}Event (R 2.3.4)",
                     last.faction.name()
                 ))
             }
-            crate::Card17ActionKind::OperationWithSpecialActivity => None,
+            crate::CardActionKind::OperationWithSpecialActivity { .. } => None,
         };
     }
     if view.current_card != 18 || view.next.is_none() || view.manifesto.is_some() {
@@ -6132,5 +6134,40 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// #507: the card 17 Pass note states the committed balances, so a later change to
+    /// the passer's live balance, such as a Resource transfer while its Pass is still
+    /// the last action, leaves the historical gain as recorded (R 2.3.3).
+    #[test]
+    fn card_17_pass_note_keeps_the_committed_balances() {
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:pass",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let mut view = game.observe();
+        let Some(crate::CardAction {
+            faction: Faction::Government,
+            kind: crate::CardActionKind::Pass { from, to },
+        }) = view.eligibility.card_actions.last().copied()
+        else {
+            panic!("Government's Pass is the last action");
+        };
+        assert_eq!(view.resources[Faction::Government.index()], to);
+        let committed = Some(format!(
+            "Government Passed · +{} ({from} → {to}) (R 2.3.3)",
+            to - from
+        ));
+        assert_eq!(subtitle_note(&view), committed);
+        view.resources[Faction::Government.index()] = to.wrapping_add(5) % 50;
+        assert_eq!(subtitle_note(&view), committed);
     }
 }

@@ -17,6 +17,7 @@ mod played;
 mod rally;
 mod raul;
 mod results;
+mod sequence;
 pub(crate) mod the_twelve;
 mod titles;
 pub use assault::AssaultResolution;
@@ -58,6 +59,8 @@ pub use pile_facts::{
 pub use played::{Played, PlayedOn};
 pub use rally::{Rally, RallyAction, RallyResolution};
 pub use results::{CARD_20_CONSTRUCT_BOX, ResultItem, next_card_item};
+pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity};
+use sequence::{EventEligibility, Sequence};
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
 
@@ -568,33 +571,6 @@ impl SequenceBox {
             .then(|| vec![pass_option.into(), "Limited Operation".into()])
     }
 }
-/// Eligibility from the printed order before the card's adjustment.
-struct SyndicateResponseOrder {
-    order: [Faction; 4],
-    opening: [bool; 4],
-    first: Faction,
-    second: Option<Faction>,
-    pass_successor: Option<Faction>,
-}
-
-/// One completed faction action on card 17, in chronological play order (R 2.3).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Card17Action {
-    pub faction: Faction,
-    pub kind: Card17ActionKind,
-}
-
-/// What a faction completed on card 17 (R 2.3.3–2.3.4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub enum Card17ActionKind {
-    Pass { from: u8 },
-    OperationOnly,
-    OperationWithSpecialActivity,
-    Event(EventText),
-}
-
 /// The current card's Eligibility record (R 2.3).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Eligibility {
@@ -606,21 +582,24 @@ pub struct Eligibility {
     /// The 1st Eligible faction. A Pass gives this role to the next Eligible faction.
     pub first: Faction,
     pub second: Option<Faction>,
-    /// The box 26July's cylinder occupies, once its action is recorded.
+    /// The box 26July's cylinder occupies, once its action is recorded (none for a 2nd
+    /// Eligible Event).
     pub m26_box: Option<SequenceBox>,
-    /// The box Government's cylinder occupies on card 17 or 18.
+    /// The box Government's cylinder occupies, once its action is recorded (none for a
+    /// 2nd Eligible Event).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub government_box: Option<SequenceBox>,
-    /// The box that records Syndicate's completed action on card 17, 18, 20 or 22.
+    /// The box Syndicate's cylinder occupies, once its action is recorded (none for a
+    /// 2nd Eligible Event).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub syndicate_box: Option<SequenceBox>,
-    /// The box that records Directorio's completed Pass on card 17 or 21 (R 2.3.3).
-    /// Paid Rally leaves no box recorded on the track, matching card 19.
+    /// The box Directorio's cylinder occupies, once its action is recorded (none for a
+    /// 2nd Eligible Event or for its paid Rally on card 19 or 21).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub directorio_box: Option<SequenceBox>,
-    /// Completed faction actions on card 17 in chronological play order (R 2.3).
+    /// Completed faction actions on the current card in chronological play order (R 2.3).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub card_actions: Vec<Card17Action>,
+    pub card_actions: Vec<CardAction>,
     /// Whether 26July is Eligible for the next card, once its action is recorded:
     /// a Pass leaves it Eligible (R 2.3.3); an Operation makes it Ineligible when
     /// cylinders are adjusted after the card (R 2.3.7).
@@ -800,15 +779,6 @@ pub enum EventOutcome {
 pub(crate) const MANIFESTO_EVENT: &str = "m26:event";
 pub(crate) const MANIFESTO_DECLINE: &str = "manifesto:decline";
 
-/// The Syndicate decision that ends its action on card 18, 20 or 22. Turning to card
-/// 20, 21 or 22 clears the previous card's completion.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-enum SyndicateCompletion {
-    Pass { from: u8 },
-    Construct,
-}
-
 /// The match's position. A saved position decodes only in this shape: every field is
 /// required, an `Option` included, and an unknown field is refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -822,21 +792,9 @@ pub struct Game {
     pub(crate) random: u64,
     pub(crate) draw_deck: Vec<u8>,
     current_card: u8,
-    /// Eligibility carried into Fangio or Raúl by the advance, indexed by faction.
-    #[serde(deserialize_with = "Option::deserialize")]
-    opening_eligibility: Option<[bool; 4]>,
-    /// The Government balance before its recorded card 18 Pass, which the record of
-    /// its Resources shows.
-    #[serde(deserialize_with = "Option::deserialize")]
-    government_pass_from: Option<u8>,
-    /// Directorio's balance before its recorded card 21 Pass, which the record of
-    /// its Resources shows.
-    #[serde(deserialize_with = "Option::deserialize")]
-    directorio_pass_from: Option<u8>,
-    /// Syndicate's completed action on card 18, 20 or 22: card 19 still reads card 18's
-    /// for its Eligibility, and turning to card 20, 21 or 22 clears it.
-    #[serde(deserialize_with = "Option::deserialize")]
-    syndicate_completion: Option<SyndicateCompletion>,
+    /// The current card's Sequence of Play: its opening Eligibility and completed
+    /// faction actions in play order (R 2.3).
+    sequence: Sequence,
     #[serde(deserialize_with = "Option::deserialize")]
     manifesto: Option<Manifesto>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -877,8 +835,6 @@ pub struct Game {
     /// The spaces where 26July's Terror resolved, in the order resolved (#171): the
     /// execution panel lists them so, which the map's markers cannot tell.
     pub(crate) terror_resolved: Vec<String>,
-    /// Completed faction actions on card 17 in chronological play order (R 2.3).
-    pub(crate) card_17_actions: Vec<Card17Action>,
 }
 
 /// Removal mode (#73): open from "Remove own pieces" until Done. Each decision in it
@@ -1184,8 +1140,8 @@ pub struct Observation {
     /// Terror, a Kidnap roll or a removal. Until then 26July may go back to its action
     /// choice (local policy, #58), so a step that waits says whether it still can.
     pub effected: bool,
-    /// Balances from Passes drawn in the earlier cards' recorded-action panels.
-    /// On Raúl, the committed balance change is in the action report.
+    /// The committed balance change of each Pass recorded on the current card, in play
+    /// order (R 1.8, 2.3.3).
     pub recorded_resources: Vec<ResourceChange>,
     /// The standings those recorded Passes changed through their Resources, such as
     /// Syndicate's margin (R 7.2): what each Pass's ON COMMIT list promised.
@@ -1886,10 +1842,7 @@ impl Game {
             random: seed,
             draw_deck,
             current_card: 17,
-            opening_eligibility: None,
-            government_pass_from: None,
-            directorio_pass_from: None,
-            syndicate_completion: None,
+            sequence: Sequence::new(),
             manifesto: None,
             paid_rally: None,
             transfer: None,
@@ -1906,7 +1859,6 @@ impl Game {
             fangio_shaded: None,
             fangio: None,
             terror_resolved: Vec::new(),
-            card_17_actions: Vec::new(),
             available,
         }
     }
@@ -1992,14 +1944,7 @@ impl Game {
                         .name()
                 )),
                 Some(EventProgress::Complete(_))
-                    if !self.card_17_settled()
-                        && !matches!(
-                            self.card_17_actions.last(),
-                            Some(Card17Action {
-                                faction,
-                                kind: Card17ActionKind::Pass { .. }
-                            }) if *faction != Faction::M26
-                        ) =>
+                    if !self.card_17_settled() && !self.non_m26_passed_last() =>
                 {
                     let executor = self
                         .event_executor
@@ -2066,33 +2011,7 @@ impl Game {
             piles,
             played_pile,
             deck,
-            passed: Faction::ALL.map(|f| {
-                if current_card == 22 {
-                    return match f {
-                        Faction::M26 => self.action == ActionChoice::Pass,
-                        Faction::Syndicate => self.syndicate_passed(),
-                        _ => false,
-                    };
-                }
-                if current_card == 21 {
-                    return f == Faction::Directorio && self.directorio_pass_from.is_some();
-                }
-                if current_card == 20 {
-                    // Only Syndicate can Pass on card 20 in this build (R 2.3.3).
-                    return f == Faction::Syndicate && self.syndicate_passed();
-                }
-                if current_card == 17 {
-                    return self.card_17_actions.iter().any(|a| {
-                        a.faction == f && matches!(a.kind, Card17ActionKind::Pass { .. })
-                    });
-                }
-                !after_card_18
-                    && match f {
-                        Faction::Government => self.government_pass_from.is_some(),
-                        Faction::Syndicate => self.syndicate_passed(),
-                        Faction::M26 | Faction::Directorio => false,
-                    }
-            }),
+            passed: Faction::ALL.map(|f| self.sequence.passed(f)),
             aid: 15,
             alliance: ALLIANCE,
             cash_available: self.cash_available(),
@@ -2109,7 +2028,7 @@ impl Game {
             choices,
             next: self.next(),
             operation: match self.action {
-                _ if current_card == 22 && self.action == ActionChoice::Pass => {
+                _ if current_card == 22 && self.sequence.passed(Faction::M26) => {
                     "26July Passed: Syndicate is 1st Eligible on Raúl"
                 }
                 _ if self.card_22_complete() => "Card 22 ended: Eligibility adjusted",
@@ -2157,12 +2076,14 @@ impl Game {
                 _ if manifesto_ended => "Directorio is 2nd Eligible on card 19",
                 _ if manifesto.is_some() => "26July executes Sierra Maestra Manifesto",
                 _ if current_card == 19 => "26July is 1st Eligible on card 19",
-                _ if self.syndicate_completion.is_some() => "Card 18 ended: Eligibility adjusted",
-                _ if self.construct_is_open() && self.government_pass_from.is_some() => {
+                _ if current_card == 18 && self.sequence.acted(Faction::Syndicate) => {
+                    "Card 18 ended: Eligibility adjusted"
+                }
+                _ if self.construct_is_open() && self.sequence.passed(Faction::Government) => {
                     "Syndicate executes Construct"
                 }
                 _ if self.construct_is_open() => "Syndicate executes Limited Construct",
-                _ if self.government_pass_from.is_some() => {
+                _ if current_card == 18 && self.sequence.passed(Faction::Government) => {
                     "Government Passed: Syndicate is 1st Eligible on card 18"
                 }
                 _ if self.assault_finished() => {
@@ -2173,16 +2094,7 @@ impl Game {
                 _ if let Some(status) = card_17_event_status.as_deref() => status,
                 _ if matches!(self.event, Some(EventProgress::Rally(_))) => "executing free Rally",
                 _ if self.card_17_settled() => "Card 17 ended: Eligibility adjusted",
-                _ if matches!(
-                    self.card_17_actions.last(),
-                    Some(Card17Action {
-                        faction,
-                        kind: Card17ActionKind::Pass { .. }
-                    }) if *faction != Faction::M26
-                ) =>
-                {
-                    "Passed: stays Eligible"
-                }
+                _ if self.non_m26_passed_last() => "Passed: stays Eligible",
                 ActionChoice::Open => "1st Eligible: choose an action",
                 ActionChoice::Pass => "Passed: +1 Resource, stays Eligible",
                 ActionChoice::Terror if self.m26_action_ended && self.kidnap.is_some() => {
@@ -2371,60 +2283,22 @@ impl Game {
     }
     /// Balance changes from Passes recorded on the current card, in play order.
     fn recorded_resources(&self) -> Vec<ResourceChange> {
-        let change = |faction, from| ResourceChange {
-            faction,
-            from,
-            to: Self::pass_balance(faction, from),
-        };
-        if self.current_card == 22 {
-            return match self.syndicate_completion {
-                Some(SyndicateCompletion::Pass { from }) => vec![change(Faction::Syndicate, from)],
-                _ => vec![],
-            };
-        }
-        if self.current_card == 21 {
-            return match self.directorio_pass_from {
-                Some(from) => vec![change(Faction::Directorio, from)],
-                None => vec![],
-            };
-        }
-        if self.current_card == 20 {
-            return match self.syndicate_completion {
-                Some(SyndicateCompletion::Pass { from }) => vec![change(Faction::Syndicate, from)],
-                _ => vec![],
-            };
-        }
-        if self.current_card >= 19 {
-            return vec![];
-        }
-        if self.current_card == 18 {
-            let mut changes = vec![];
-            if let Some(from) = self.government_pass_from {
-                changes.push(change(Faction::Government, from));
-            }
-            if let Some(SyndicateCompletion::Pass { from }) = self.syndicate_completion {
-                changes.push(change(Faction::Syndicate, from));
-            }
-            return changes;
-        }
-        self.card_17_actions
-            .iter()
-            .filter_map(|a| match a.kind {
-                Card17ActionKind::Pass { from } => Some(change(a.faction, from)),
-                _ => None,
-            })
-            .collect()
+        self.sequence.pass_changes()
     }
     /// Whether Syndicate has completed a Pass on the current card.
     pub(super) fn syndicate_passed(&self) -> bool {
-        matches!(
-            self.syndicate_completion,
-            Some(SyndicateCompletion::Pass { .. })
-        )
+        self.sequence.passed(Faction::Syndicate)
+    }
+    /// Whether the last completed action on the current card is a Pass by a faction
+    /// other than 26July, whose own Pass has its own status.
+    fn non_m26_passed_last(&self) -> bool {
+        self.sequence
+            .last()
+            .is_some_and(|a| a.kind.is_pass() && a.faction != Faction::M26)
     }
     /// Whether Syndicate has already started or finished its response on the current card.
     fn syndicate_responded(&self) -> bool {
-        self.syndicate_completion.is_some() || self.construct_is_open()
+        self.sequence.acted(Faction::Syndicate) || self.construct_is_open()
     }
     /// The active 2nd Eligible handoff when the 1st Eligible faction has recorded
     /// Operation Only and a second faction's decision is still due (R 2.3.2–2.3.5).
@@ -2447,8 +2321,11 @@ impl Game {
         if let Some(handoff) = self.operation_only_handoff() {
             return Some(handoff);
         }
+        // The record holds completed actions; an action still open (a paid Rally or
+        // Construct) is read from its own module.
+        let first_executed = self.sequence.first_non_pass().is_some();
         if self.current_card == 22 {
-            return (self.action == ActionChoice::Pass).then(|| Next {
+            return self.sequence.passed(Faction::M26).then(|| Next {
                 faction: Faction::Syndicate,
                 role: "1st Eligible".into(),
                 options: Self::first_eligible_options(),
@@ -2458,7 +2335,7 @@ impl Game {
             if self.card_21_complete() || self.paid_rally.is_some() {
                 return None;
             }
-            return (self.fangio_shaded_resolved() || self.fangio_resolved()).then(|| Next {
+            return first_executed.then(|| Next {
                 faction: self
                     .eligibility()
                     .second
@@ -2478,7 +2355,7 @@ impl Game {
             if self.construct.is_some() {
                 return None;
             }
-            return self.the_twelve_resolved().then(|| Next {
+            return first_executed.then(|| Next {
                 faction: self
                     .eligibility()
                     .second
@@ -2494,55 +2371,48 @@ impl Game {
             if self.paid_rally.is_some() {
                 return None;
             }
-            return self
-                .manifesto
-                .as_ref()
-                .filter(|m| m.complete())
-                .map(|_| Next {
-                    faction: self
-                        .eligibility()
-                        .second
-                        .expect("Directorio is 2nd Eligible"),
-                    role: "2nd Eligible".into(),
-                    options: vec![
-                        "Pass (+1 if executed later)".into(),
-                        "Operation (with or without a Special Activity)".into(),
-                    ],
-                });
+            return first_executed.then(|| Next {
+                faction: self
+                    .eligibility()
+                    .second
+                    .expect("Directorio is 2nd Eligible"),
+                role: "2nd Eligible".into(),
+                options: vec![
+                    "Pass (+1 if executed later)".into(),
+                    "Operation (with or without a Special Activity)".into(),
+                ],
+            });
         }
-        if self.syndicate_responded() {
-            return None;
-        }
-        if self.government_pass_from.is_some() {
-            return Some(Next {
+        if self.current_card == 18 {
+            if self.syndicate_responded() {
+                return None;
+            }
+            return self.sequence.passed(Faction::Government).then(|| Next {
                 faction: self.eligibility().first,
                 role: "1st Eligible".into(),
                 options: Self::first_eligible_options(),
             });
         }
-        if self.current_card == 18 {
-            return None;
-        }
         if self.event.as_ref().is_some_and(EventProgress::pending)
             || self.card_17_settled()
-            || self.card_17_actions.is_empty()
+            || self.sequence.actions().is_empty()
         {
             return None;
         }
         let e = self.eligibility();
-        if let Some(first_act) = self.card_17_first_non_pass() {
-            let options = match first_act.kind {
-                Card17ActionKind::OperationOnly => {
+        if let Some(first_act) = self.sequence.first_non_pass() {
+            let options = match first_act.kind.sequence_box() {
+                SequenceBox::OperationOnly | SequenceBox::LimitedOperation => {
                     vec!["Pass".into(), "Limited Operation".into()]
                 }
-                Card17ActionKind::OperationWithSpecialActivity => {
+                SequenceBox::OperationWithSpecialActivity => {
                     vec!["Pass".into(), "Limited Operation".into(), "Event".into()]
                 }
-                Card17ActionKind::Event(_) => vec![
+                SequenceBox::Event => vec![
                     "Pass".into(),
                     "Operation (with or without a Special Activity)".into(),
                 ],
-                Card17ActionKind::Pass { .. } => unreachable!(),
+                SequenceBox::Pass => unreachable!("a Pass is not the first executed action"),
             };
             Some(Next {
                 faction: e.second?,
@@ -3266,138 +3136,81 @@ impl Game {
                 .then_some(Faction::M26),
         }
     }
-    fn card_18_adjustment(&self) -> Option<[CardEndEligibility; 4]> {
-        let government_passed = self.government_pass_from.is_some();
-        self.syndicate_completion.map(|completion| {
-            Faction::ALL.map(|faction| {
-                let (eligible, reason) = match (faction, completion) {
-                    (Faction::Government, _) if !government_passed => {
-                        (false, EligibilityReason::ExecutedAssault)
-                    }
-                    (Faction::Syndicate, SyndicateCompletion::Construct) => {
-                        (false, EligibilityReason::ExecutedConstruct)
-                    }
-                    (Faction::Government, _)
-                    | (Faction::Syndicate, SyndicateCompletion::Pass { .. }) => {
-                        (true, EligibilityReason::Passed)
-                    }
-                    _ => (true, EligibilityReason::NoOperationOrEvent),
-                };
-                CardEndEligibility {
-                    faction,
-                    eligible,
-                    reason,
-                }
-            })
-        })
+    /// The order the current card prints (R 2.3.2).
+    fn printed_order(&self) -> [Faction; 4] {
+        cards::printed_order(self.current_card)
+    }
+
+    /// How the current card's Event changes the R 2.3.7 adjustment: card 19's Manifesto
+    /// keeps its executor Eligible, and card 17's shaded text keeps 26July Ineligible.
+    fn event_eligibility(&self) -> EventEligibility {
+        match self.current_card {
+            17 if self.card_17_shaded() => EventEligibility::MakesIneligible(Faction::M26),
+            19 => EventEligibility::RetainsExecutor,
+            _ => EventEligibility::Ordinary,
+        }
+    }
+
+    /// Whether card 17's shaded Event has completed.
+    fn card_17_shaded(&self) -> bool {
+        matches!(
+            self.event.as_ref().and_then(EventProgress::outcome),
+            Some(EventOutcome::Shaded { .. })
+        )
+    }
+
+    /// The current card's R 2.3.7 adjustment once its Sequence of Play has settled.
+    fn card_adjustment(&self) -> Option<[CardEndEligibility; 4]> {
+        self.sequence
+            .adjustment(self.printed_order(), self.event_eligibility())
+    }
+
+    /// Whether `card` is current and settled.
+    fn card_complete(&self, card: u8) -> bool {
+        self.current_card == card && self.card_adjustment().is_some()
     }
 
     pub(crate) fn card_19_complete(&self) -> bool {
-        self.current_card == 19 && self.card_19_adjustment().is_some()
-    }
-
-    fn card_19_adjustment(&self) -> Option<[CardEndEligibility; 4]> {
-        self.paid_rally.as_ref().filter(|rally| rally.finished)?;
-        Some(Faction::ALL.map(|faction| CardEndEligibility {
-            faction,
-            eligible: faction != Faction::Directorio,
-            reason: match faction {
-                Faction::M26 => EligibilityReason::EventRetainsEligibility,
-                Faction::Directorio => EligibilityReason::ExecutedRally,
-                _ => EligibilityReason::NoOperationOrEvent,
-            },
-        }))
-    }
-
-    /// Card 20 ends when Syndicate, 2nd Eligible after 26July's Event, finishes
-    /// Construct: both executors become Ineligible, and Directorio, Ineligible on card
-    /// 20, and Government, which did not act, become Eligible (R 2.3.7).
-    fn card_20_adjustment(&self) -> Option<[CardEndEligibility; 4]> {
-        (self.current_card == 20
-            && self.syndicate_completion == Some(SyndicateCompletion::Construct))
-        .then(|| {
-            Faction::ALL.map(|faction| {
-                let reason = match faction {
-                    Faction::M26 => EligibilityReason::ExecutedEvent,
-                    Faction::Syndicate => EligibilityReason::ExecutedConstruct,
-                    _ => EligibilityReason::NoOperationOrEvent,
-                };
-                CardEndEligibility {
-                    faction,
-                    eligible: reason == EligibilityReason::NoOperationOrEvent,
-                    reason,
-                }
-            })
-        })
+        self.card_complete(19)
     }
 
     pub(crate) fn card_20_complete(&self) -> bool {
-        self.card_20_adjustment().is_some()
-    }
-
-    /// Card 21 ends after Government's Event when Directorio, 2nd Eligible and
-    /// rightmost Eligible faction, Passes or finishes Rally (R 2.3.3, 2.3.7).
-    fn card_21_adjustment(&self) -> Option<[CardEndEligibility; 4]> {
-        if self.current_card != 21 {
-            return None;
-        }
-        let directorio = if self.directorio_pass_from.is_some() {
-            (true, EligibilityReason::Passed)
-        } else if self.paid_rally.as_ref().is_some_and(|rally| rally.finished) {
-            (false, EligibilityReason::ExecutedRally)
-        } else {
-            return None;
-        };
-        Some(Faction::ALL.map(|faction| {
-            let (eligible, reason) = match faction {
-                Faction::Government => (false, EligibilityReason::ExecutedEvent),
-                Faction::Directorio => directorio,
-                Faction::M26 | Faction::Syndicate => (true, EligibilityReason::NoOperationOrEvent),
-            };
-            CardEndEligibility {
-                faction,
-                eligible,
-                reason,
-            }
-        }))
+        self.card_complete(20)
     }
 
     pub(crate) fn card_21_complete(&self) -> bool {
-        self.card_21_adjustment().is_some()
-    }
-
-    /// Card 22 ends after 26July's Rally when Syndicate finishes Limited Construct
-    /// (after either Fangio history) or Passes as the last Eligible faction
-    /// (Directorio rallied on Fangio, R 2.3.3, 2.3.7).
-    fn card_22_adjustment(&self) -> Option<[CardEndEligibility; 4]> {
-        if self.current_card != 22 {
-            return None;
-        }
-        let syndicate = match self.syndicate_completion? {
-            SyndicateCompletion::Construct => (false, EligibilityReason::ExecutedConstruct),
-            SyndicateCompletion::Pass { .. } if self.syndicate_pass_successor().is_none() => {
-                (true, EligibilityReason::Passed)
-            }
-            SyndicateCompletion::Pass { .. } => return None,
-        };
-        Some(Faction::ALL.map(|faction| {
-            let (eligible, reason) = match faction {
-                Faction::M26 => (false, EligibilityReason::ExecutedRally),
-                Faction::Syndicate => syndicate,
-                Faction::Government | Faction::Directorio => {
-                    (true, EligibilityReason::NoOperationOrEvent)
-                }
-            };
-            CardEndEligibility {
-                faction,
-                eligible,
-                reason,
-            }
-        }))
+        self.card_complete(21)
     }
 
     pub(crate) fn card_22_complete(&self) -> bool {
-        self.card_22_adjustment().is_some()
+        self.card_complete(22)
+    }
+
+    /// Records a finished paid Rally, which no Special Activity accompanies in this build
+    /// (R 3.2.1, 3.3.1).
+    fn record_paid_rally(&mut self, faction: Faction) {
+        self.sequence
+            .record(faction, CardActionKind::OperationOnly(Operation::Rally));
+    }
+
+    /// Records a completed Event on the current card (R 5.1–5.2).
+    fn record_event(&mut self, faction: Faction, text: Option<EventText>) {
+        self.sequence.record(faction, CardActionKind::Event(text));
+    }
+
+    /// Records 26July's Manifesto once every faction's placement decision is in. The
+    /// card is single-text (R 5.1).
+    fn record_manifesto_if_complete(&mut self) {
+        if self.manifesto.as_ref().is_some_and(Manifesto::complete) {
+            self.record_event(manifesto::EXECUTOR, None);
+        }
+    }
+
+    /// Records a Pass with its committed balances (R 1.8, 2.3.3).
+    fn record_pass(&mut self, faction: Faction, from: u8) {
+        let to = self.resources[faction.index()];
+        self.sequence
+            .record(faction, CardActionKind::Pass { from, to });
     }
 
     pub(super) fn pass_cap_note(&self, faction: Faction) -> Option<String> {
@@ -3419,126 +3232,44 @@ impl Game {
         balance.saturating_add(income).min(RESOURCE_CAP)
     }
 
-    /// The Sequence of Play box Syndicate's completed action takes on card 18, 20 or 22.
-    fn syndicate_box(&self) -> Option<SequenceBox> {
-        self.syndicate_completion
-            .map(|completion| match completion {
-                SyndicateCompletion::Pass { .. } => SequenceBox::Pass,
-                SyndicateCompletion::Construct => self.construct_box(),
-            })
+    /// The faction a Pass by `faction` would hand its role to: the next Eligible
+    /// faction yet to act (R 2.3.3).
+    fn pass_successor(&self, faction: Faction) -> Option<Faction> {
+        self.sequence
+            .remaining(self.printed_order())
+            .find(|&f| f != faction)
     }
 
-    /// The two cards where Syndicate can Pass as 2nd Eligible. A prospective
-    /// Pass uses the same order as a recorded one. Settlement can ask this
+    /// The faction Syndicate's 2nd Eligible Pass on card 20 or 22 hands its role to. A
+    /// prospective Pass reads the same record as a recorded one, so settlement can ask
     /// without going through the Eligibility observation (R 2.3.3).
-    fn syndicate_response_order(&self) -> Option<SyndicateResponseOrder> {
-        let opening = match self.current_card {
-            20 => self.card_19_adjustment()?.map(|r| r.eligible),
-            22 => self.opening_eligibility?,
-            _ => return None,
-        };
-        let order = cards::printed_order(self.current_card);
-        let first_passed = self.current_card == 22 && self.action == ActionChoice::Pass;
-        let mut in_order = order
-            .into_iter()
-            .filter(|f| opening[f.index()] && !(first_passed && *f == Faction::M26));
-        let first = in_order
-            .next()
-            .expect("the card opens with an Eligible faction");
-        let second = in_order.next();
-        let pass_successor = if second == Some(Faction::Syndicate) {
-            in_order.next()
-        } else {
-            None
-        };
-        Some(SyndicateResponseOrder {
-            order,
-            opening,
-            first,
-            second,
-            pass_successor,
-        })
-    }
-
     fn syndicate_pass_successor(&self) -> Option<Faction> {
-        self.syndicate_response_order()?.pass_successor
+        if !matches!(self.current_card, 20 | 22)
+            || !self
+                .sequence
+                .first_non_pass()
+                .is_some_and(|a| a.faction != Faction::Syndicate)
+        {
+            return None;
+        }
+        self.pass_successor(Faction::Syndicate)
     }
 
-    fn card_17_first_non_pass(&self) -> Option<&Card17Action> {
-        self.card_17_actions
-            .iter()
-            .find(|a| !matches!(a.kind, Card17ActionKind::Pass { .. }))
-    }
-
-    fn card_17_second_non_pass(&self) -> Option<&Card17Action> {
-        self.card_17_actions
-            .iter()
-            .filter(|a| !matches!(a.kind, Card17ActionKind::Pass { .. }))
-            .nth(1)
-    }
-
-    fn card_17_acted(&self, faction: Faction) -> bool {
-        self.card_17_actions.iter().any(|a| a.faction == faction)
-    }
-
-    fn card_17_remaining(&self) -> impl Iterator<Item = Faction> + '_ {
-        CARD_17_ORDER
-            .into_iter()
-            .filter(|&f| !self.card_17_acted(f))
-    }
-
-    fn card_17_action_of(&self, faction: Faction) -> Option<Card17ActionKind> {
-        self.card_17_actions
-            .iter()
-            .find(|a| a.faction == faction)
-            .map(|a| a.kind)
-    }
-
+    /// Whether card 17 has settled. Later cards keep card 17 settled.
     pub(crate) fn card_17_settled(&self) -> bool {
-        self.card_17_second_non_pass().is_some() || self.card_17_remaining().next().is_none()
+        self.current_card > 17 || self.sequence.settled(CARD_17_ORDER)
     }
 
     pub(crate) fn card_17_complete(&self) -> bool {
         self.current_card == 17 && self.card_17_settled()
     }
 
-    fn card_17_adjustment(&self) -> Option<[CardEndEligibility; 4]> {
-        if !self.card_17_settled() {
-            return None;
-        }
-        let shaded = matches!(
-            self.event.as_ref().and_then(EventProgress::outcome),
-            Some(EventOutcome::Shaded { .. })
-        );
-        Some(Faction::ALL.map(|faction| {
-            let (eligible, reason) = match self.card_17_action_of(faction) {
-                Some(
-                    Card17ActionKind::OperationOnly
-                    | Card17ActionKind::OperationWithSpecialActivity,
-                ) => (false, EligibilityReason::ExecutedOperation),
-                Some(Card17ActionKind::Event(_)) => (false, EligibilityReason::ExecutedEvent),
-                Some(Card17ActionKind::Pass { .. }) if shaded && faction == Faction::M26 => {
-                    (false, EligibilityReason::EventMakesIneligible)
-                }
-                Some(Card17ActionKind::Pass { .. }) => (true, EligibilityReason::Passed),
-                None if shaded && faction == Faction::M26 => {
-                    (false, EligibilityReason::EventMakesIneligible)
-                }
-                None => (true, EligibilityReason::NoOperationOrEvent),
-            };
-            CardEndEligibility {
-                faction,
-                eligible,
-                reason,
-            }
-        }))
-    }
-
     /// Whether card 17 settled into the Pact of Caracas opening this build continues
     /// into: 26July's Terror with Kidnap followed by Directorio's 2nd Eligible Event
     /// (Government 1st Eligible, Syndicate 2nd Eligible).
     pub(crate) fn card_17_supports_advance(&self) -> bool {
-        self.action == ActionChoice::Terror
+        self.current_card == 17
+            && self.action == ActionChoice::Terror
             && self.kidnap.is_some()
             && self.event_executor == Some(Faction::Directorio)
             && self
@@ -3547,205 +3278,59 @@ impl Game {
                 .and_then(EventProgress::outcome)
                 .is_some()
             && self
-                .card_17_adjustment()
+                .card_adjustment()
                 .is_some_and(|results| results.map(|r| r.eligible) == [true, false, false, true])
     }
 
     pub(crate) fn eligibility(&self) -> Eligibility {
-        if matches!(self.current_card, 20 | 22) {
-            let roles = self
-                .syndicate_response_order()
-                .expect("the card opens with the preceding card's Eligibility adjustment");
-            let (m26_box, m26_next_card, next_card) = if self.current_card == 22 {
-                let passed = self.action == ActionChoice::Pass;
-                (
-                    if passed {
-                        Some(SequenceBox::Pass)
-                    } else {
-                        self.raul_rally_finished()
-                            .then_some(SequenceBox::OperationOnly)
-                    },
-                    passed.then_some(true),
-                    self.card_22_adjustment(),
-                )
-            } else {
-                let resolved = self.the_twelve_resolved();
-                (
-                    resolved.then_some(SequenceBox::Event),
-                    resolved.then_some(false),
-                    self.card_20_adjustment(),
-                )
-            };
-            return Eligibility {
-                order: roles.order,
-                eligible: next_card.map_or(roles.opening, |results| results.map(|r| r.eligible)),
-                first: roles.first,
-                second: if self.syndicate_passed() {
-                    roles.pass_successor
-                } else {
-                    roles.second
-                },
-                m26_box,
-                m26_next_card,
-                government_box: None,
-                syndicate_box: self.syndicate_box(),
-                directorio_box: None,
-                card_actions: vec![],
-                next_card,
-                event_restriction: None,
-                event_started: false,
-            };
-        }
-        if self.current_card == 21 {
-            let eligible = self
-                .opening_eligibility
-                .expect("Fangio opens with the completed card 20 Eligibility adjustment");
-            let mut in_order = CARD_21_ORDER.into_iter().filter(|f| eligible[f.index()]);
-            let first = in_order
-                .next()
-                .expect("Fangio opens with an Eligible faction");
-            let second = in_order.next();
-            let resolved = self.fangio_shaded_resolved() || self.fangio_resolved();
-            let next_card = self.card_21_adjustment();
-            return Eligibility {
-                order: CARD_21_ORDER,
-                eligible: next_card.map_or(eligible, |results| results.map(|r| r.eligible)),
-                first,
-                second,
-                m26_box: None,
-                m26_next_card: None,
-                government_box: resolved.then_some(SequenceBox::Event),
-                syndicate_box: None,
-                directorio_box: self.directorio_pass_from.map(|_| SequenceBox::Pass),
-                card_actions: vec![],
-                next_card,
-                event_restriction: None,
-                event_started: false,
-            };
-        }
-        if self.current_card == 19 {
-            let eligible = self
-                .card_18_adjustment()
-                .expect("card 18 ended")
-                .map(|r| r.eligible);
-            let mut in_order = CARD_19_ORDER.into_iter().filter(|f| eligible[f.index()]);
-            let complete = self.manifesto.as_ref().is_some_and(Manifesto::complete);
-            let next_card = self.card_19_adjustment();
-            return Eligibility {
-                order: CARD_19_ORDER,
-                eligible: next_card.map_or(eligible, |results| results.map(|r| r.eligible)),
-                first: in_order.next().expect("26July remains Eligible"),
-                second: in_order.next(),
-                m26_box: complete.then_some(SequenceBox::Event),
-                m26_next_card: complete.then_some(true),
-                government_box: None,
-                syndicate_box: None,
-                directorio_box: None,
-                card_actions: vec![],
-                next_card,
-                event_restriction: None,
-                event_started: self.manifesto.is_some(),
-            };
-        }
-        let outcome = self.event.as_ref().and_then(EventProgress::outcome);
-        let next_card = self.card_17_adjustment();
-        let event_restriction = matches!(outcome, Some(EventOutcome::Shaded { .. })).then_some(
-            EligibilityRestriction {
-                faction: Faction::M26,
-                through_card: 18,
-            },
-        );
-        let eligible = next_card.map_or([true; 4], |results| results.map(|r| r.eligible));
-        if self.current_card == 18 {
-            // Pact of Caracas has the same printed order as Alberto Bayo
-            // (P p. 33). Skip the factions made Ineligible by R 2.3.7.
-            let opening = self.opening_eligibility.unwrap_or(eligible);
-            let government_passed = self.government_pass_from.is_some();
-            let government_box = if government_passed {
-                Some(SequenceBox::Pass)
-            } else {
-                self.assault_finished()
-                    .then_some(SequenceBox::OperationOnly)
-            };
-            let mut in_order = CARD_17_ORDER.into_iter().filter(|&f| {
-                opening[f.index()] && !(f == Faction::Government && government_passed)
-            });
-            let next_card = self.card_18_adjustment();
-            return Eligibility {
-                order: CARD_17_ORDER,
-                eligible: next_card.map_or(opening, |results| results.map(|r| r.eligible)),
-                first: in_order.next().unwrap_or(Faction::Syndicate),
-                second: in_order.next(),
-                m26_box: None,
-                m26_next_card: None,
-                government_box,
-                syndicate_box: self.syndicate_box(),
-                directorio_box: None,
-                card_actions: vec![],
-                next_card,
-                event_restriction: if next_card.is_none() {
-                    event_restriction
-                } else {
-                    None
-                },
-                event_started: false,
-            };
-        }
-        let first_non_pass = self.card_17_first_non_pass().map(|a| a.faction);
-        let box_of = |faction: Faction| match self.card_17_action_of(faction) {
-            Some(Card17ActionKind::Pass { .. }) => Some(SequenceBox::Pass),
-            Some(Card17ActionKind::OperationOnly) => Some(SequenceBox::OperationOnly),
-            Some(Card17ActionKind::OperationWithSpecialActivity) => {
-                Some(SequenceBox::OperationWithSpecialActivity)
-            }
-            Some(Card17ActionKind::Event(_)) if first_non_pass == Some(faction) => {
-                Some(SequenceBox::Event)
-            }
-            Some(Card17ActionKind::Event(_)) | None => None,
-        };
-        let mut remaining = self.card_17_remaining();
-        let (first, second) = if let Some(first_act) = self.card_17_first_non_pass() {
-            let second = self
-                .card_17_second_non_pass()
-                .map(|a| a.faction)
-                .or_else(|| remaining.next());
-            (first_act.faction, second)
-        } else {
-            match remaining.next() {
-                Some(first) => (first, remaining.next()),
-                None => (
-                    self.card_17_actions
-                        .last()
-                        .map_or(Faction::Syndicate, |a| a.faction),
-                    None,
-                ),
-            }
-        };
+        let card = self.current_card;
+        let order = self.printed_order();
+        let (first, second) = self.sequence.roles(order);
+        let next_card = self.card_adjustment();
+        let event = self.event_eligibility();
+        let box_of = |faction| self.sequence.sequence_box(faction);
+        // Card 17's shaded text keeps 26July Ineligible through card 18 (R 5.2).
+        let event_restriction = (self.card_17_shaded()
+            && (card == 17 || (card == 18 && next_card.is_none())))
+        .then_some(EligibilityRestriction {
+            faction: Faction::M26,
+            through_card: 18,
+        });
         Eligibility {
-            order: CARD_17_ORDER,
-            eligible,
-            next_card,
-            event_restriction,
-            event_started: self.event.is_some(),
+            order,
+            eligible: next_card.map_or(self.sequence.opening(), |results| {
+                results.map(|r| r.eligible)
+            }),
             first,
             second,
+            m26_box: box_of(Faction::M26),
             government_box: box_of(Faction::Government),
             syndicate_box: box_of(Faction::Syndicate),
-            directorio_box: box_of(Faction::Directorio),
-            m26_box: box_of(Faction::M26),
-            card_actions: self.card_17_actions.clone(),
-            m26_next_card: if matches!(outcome, Some(EventOutcome::Shaded { .. })) {
+            // The track draws no box for Directorio's paid Rally on card 19 or 21;
+            // Directorio's Pass on card 21 has one.
+            directorio_box: box_of(Faction::Directorio)
+                .filter(|&b| !matches!(card, 19 | 21) || b == SequenceBox::Pass),
+            card_actions: self.sequence.actions().to_vec(),
+            m26_next_card: if event == EventEligibility::MakesIneligible(Faction::M26) {
                 Some(false)
             } else {
-                match self.card_17_action_of(Faction::M26) {
-                    Some(Card17ActionKind::Pass { .. }) => Some(true),
-                    Some(
-                        Card17ActionKind::OperationOnly
-                        | Card17ActionKind::OperationWithSpecialActivity
-                        | Card17ActionKind::Event(_),
-                    ) => Some(false),
-                    None => None,
-                }
+                self.sequence
+                    .action_of(Faction::M26)
+                    // Raúl's Rally states 26July's Eligibility only in the card-end
+                    // adjustment, which the Action report's wording relies on.
+                    .filter(|kind| card != 22 || kind.is_pass())
+                    .map(|kind| {
+                        kind.is_pass()
+                            || (event == EventEligibility::RetainsExecutor
+                                && kind.sequence_box() == SequenceBox::Event)
+                    })
+            },
+            next_card,
+            event_restriction,
+            event_started: match card {
+                17 => self.event.is_some(),
+                19 => self.manifesto.is_some(),
+                _ => false,
             },
         }
     }
@@ -3911,7 +3496,7 @@ impl Game {
                 .expect("pending card 17 Event has an executor")
         } else {
             let e = self.eligibility();
-            if self.card_17_first_non_pass().is_some() {
+            if self.sequence.first_non_pass().is_some() {
                 e.second.unwrap_or(e.first)
             } else {
                 e.first
@@ -4278,18 +3863,14 @@ impl Game {
         ]
     }
 
-    fn card_17_second_choices(
-        &self,
-        faction: Faction,
-        first_kind: Card17ActionKind,
-    ) -> Vec<Choice> {
-        let next = self.card_17_remaining().find(|&f| f != faction);
-        if matches!(first_kind, Card17ActionKind::Event(_)) {
+    fn card_17_second_choices(&self, faction: Faction, first_kind: CardActionKind) -> Vec<Choice> {
+        let next = self.pass_successor(faction);
+        if matches!(first_kind, CardActionKind::Event(_)) {
             let mut choices = vec![self.card_17_pass_choice(faction, "2nd Eligible", next)];
             choices.extend(self.card_17_operations_and_activities_inspection(faction));
             return choices;
         }
-        let allow_event = matches!(first_kind, Card17ActionKind::OperationWithSpecialActivity);
+        let allow_event = first_kind.sequence_box() == SequenceBox::OperationWithSpecialActivity;
         if faction == Faction::Directorio && allow_event {
             return self.directorio_choices();
         }
@@ -4556,9 +4137,9 @@ impl Game {
         }
         if self.current_card == 20 {
             if self.the_twelve_resolved() {
-                return match self.syndicate_completion {
-                    Some(SyndicateCompletion::Construct) => vec![self.advance_choice()],
-                    Some(SyndicateCompletion::Pass { .. }) => self.twelve_government_choices(),
+                return match self.sequence.action_of(Faction::Syndicate) {
+                    Some(CardActionKind::Pass { .. }) => self.twelve_government_choices(),
+                    Some(_) => vec![self.advance_choice()],
                     None if self.construct_is_open() => self.construct_choices(),
                     None => self.twelve_syndicate_choices(),
                 };
@@ -4581,13 +4162,13 @@ impl Game {
             return self.manifesto_choices();
         }
         if self.current_card == 18 {
-            if self.syndicate_completion.is_some() {
+            if self.sequence.acted(Faction::Syndicate) {
                 return vec![self.advance_choice()];
             }
             if self.construct_is_open() {
                 return self.construct_choices();
             }
-            if self.government_pass_from.is_some() {
+            if self.sequence.passed(Faction::Government) {
                 return self.syndicate_choices();
             }
             if self.assault.is_some() {
@@ -4607,7 +4188,7 @@ impl Game {
         }
         if self.executing().is_none() {
             let e = self.eligibility();
-            return match self.card_17_first_non_pass() {
+            return match self.sequence.first_non_pass() {
                 Some(first_act) => self.card_17_second_choices(
                     e.second
                         .expect("an unsettled 2nd Eligible decision has a faction"),
@@ -5431,9 +5012,11 @@ impl Game {
         let rally_exhausted = self.current_card == 17
             && matches!(&self.event, Some(EventProgress::Rally(rally))
             if self.rally_choices(rally).is_empty());
-        let event_settles = self.card_17_first_non_pass().is_some()
+        let event_settles = self.current_card != 17
+            || self.sequence.first_non_pass().is_some()
             || !self
-                .card_17_remaining()
+                .sequence
+                .remaining(CARD_17_ORDER)
                 .any(|f| Some(f) != self.event_executor);
         choices.push(self.offer(
             "done-removal",
@@ -5543,21 +5126,7 @@ impl Game {
             // Its Resource is the first effect.
             self.effect = true;
         }
-        if self.current_card == 17 {
-            self.card_17_actions.push(Card17Action {
-                faction,
-                kind: Card17ActionKind::Pass { from },
-            });
-        } else {
-            match faction {
-                Faction::M26 => {}
-                Faction::Government => self.government_pass_from = Some(from),
-                Faction::Syndicate => {
-                    self.syndicate_completion = Some(SyndicateCompletion::Pass { from });
-                }
-                Faction::Directorio => self.directorio_pass_from = Some(from),
-            }
-        }
+        self.record_pass(faction, from);
     }
 
     fn apply_decision(
@@ -5579,23 +5148,18 @@ impl Game {
                         next + 1
                     ));
                 }
-                if next == 18 {
-                    let adjustment = self
-                        .card_17_adjustment()
-                        .ok_or("Complete card 17 before advancing to Pact of Caracas.")?;
-                    self.opening_eligibility = Some(adjustment.map(|result| result.eligible));
-                } else if next == 21 {
-                    let adjustment = self
-                        .card_20_adjustment()
-                        .ok_or("Complete card 20 before advancing to Fangio.")?;
-                    self.opening_eligibility = Some(adjustment.map(|result| result.eligible));
-                } else if next == 22 {
-                    let adjustment = self
-                        .card_21_adjustment()
-                        .ok_or("Complete Fangio before advancing to Raúl.")?;
-                    self.opening_eligibility = Some(adjustment.map(|result| result.eligible));
+                let adjustment = self.card_adjustment().ok_or(match next {
+                    18 => "Complete card 17 before advancing to Pact of Caracas.",
+                    19 => "Complete card 18 before advancing to card 19.",
+                    20 => "Complete card 19 before advancing to card 20.",
+                    21 => "Complete card 20 before advancing to Fangio.",
+                    _ => "Complete Fangio before advancing to Raúl.",
+                })?;
+                // The adjustment becomes the opening Eligibility of the card now turned
+                // up, and its action record starts empty (R 2.3.7).
+                self.sequence.advance(adjustment);
+                if next == 22 {
                     self.paid_rally = None;
-                    self.directorio_pass_from = None;
                     self.fangio = None;
                     self.fangio_shaded = None;
                     self.the_twelve = None;
@@ -5606,17 +5170,12 @@ impl Game {
                 self.draw_deck.remove(0);
                 self.current_card = next;
                 if matches!(next, 20..=22) {
-                    // Card 19's Eligibility was the last reader of card 18's Syndicate
-                    // and Government Pass records; turning to card 20+ clears them, and
-                    // turning to card 21/22 clears transient Rally, Construct and Profit
+                    // Turning to card 20, 21 or 22 clears transient Construct and Profit
                     // state so none leaks onto later cards.
-                    self.government_pass_from = None;
-                    self.syndicate_completion = None;
                     self.construct = None;
                 }
                 if next == 21 {
                     self.paid_rally = None;
-                    self.directorio_pass_from = None;
                 }
             }
             // Card 17's shaded Event shares this action; card 20's opens The Twelve;
@@ -5624,7 +5183,12 @@ impl Game {
             "event:shaded" if self.current_card == 21 => {
                 self.fangio_shaded = Some(FangioShaded::default());
             }
-            _ if fangio_shaded::is_action(action) => self.apply_fangio_shaded(action)?,
+            _ if fangio_shaded::is_action(action) => {
+                self.apply_fangio_shaded(action)?;
+                if self.fangio_shaded_resolved() && !self.sequence.acted(fangio_shaded::EXECUTOR) {
+                    self.record_event(fangio_shaded::EXECUTOR, Some(EventText::Shaded));
+                }
+            }
             "event:shaded" if self.current_card == 20 => {
                 self.the_twelve = Some(TheTwelve::default());
             }
@@ -5632,8 +5196,14 @@ impl Game {
             "event:unshaded" if self.current_card == 21 => {
                 self.fangio = Some(Fangio::unshaded());
             }
-            _ if fangio::resolves(action) => self.apply_fangio_shift(action)?,
-            _ if the_twelve::resolves(action) => self.apply_twelve_removal(action)?,
+            _ if fangio::resolves(action) => {
+                self.apply_fangio_shift(action)?;
+                self.record_event(fangio::EXECUTOR, Some(EventText::Unshaded));
+            }
+            _ if the_twelve::resolves(action) => {
+                self.apply_twelve_removal(action)?;
+                self.record_event(the_twelve::EXECUTOR, Some(EventText::Shaded));
+            }
             MANIFESTO_EVENT => self.manifesto = Some(Manifesto::default()),
             paid_rally::START => self.paid_rally = Some(PaidRally::new(Faction::Directorio)),
             "rally" if self.current_card == 22 => {
@@ -5649,6 +5219,8 @@ impl Game {
                     rally.launder_pending = true;
                 } else {
                     rally.finished = true;
+                    let faction = rally.faction;
+                    self.record_paid_rally(faction);
                 }
                 self.transfer = None;
             }
@@ -5659,13 +5231,20 @@ impl Game {
                     .expect("Paid Rally Launder is pending");
                 rally.launder_pending = false;
                 rally.finished = true;
+                let faction = rally.faction;
+                self.record_paid_rally(faction);
             }
-            MANIFESTO_DECLINE => self
-                .manifesto
-                .as_mut()
-                .expect("Manifesto decision")
-                .decline(),
-            _ if manifesto::is_placement(action) => self.apply_manifesto_placement(action)?,
+            MANIFESTO_DECLINE => {
+                self.manifesto
+                    .as_mut()
+                    .expect("Manifesto decision")
+                    .decline();
+                self.record_manifesto_if_complete();
+            }
+            _ if manifesto::is_placement(action) => {
+                self.apply_manifesto_placement(action)?;
+                self.record_manifesto_if_complete();
+            }
             _ if let Some((space, rally_action)) = paid_rally::payment(action) => {
                 self.apply_paid_rally(space, rally_action)?
             }
@@ -5703,14 +5282,17 @@ impl Game {
             "end-terror" => {
                 self.m26_action_ended = true;
                 self.transfer = None;
-                self.card_17_actions.push(Card17Action {
-                    faction: Faction::M26,
-                    kind: if self.kidnap.is_some() {
-                        Card17ActionKind::OperationWithSpecialActivity
+                self.sequence.record(
+                    Faction::M26,
+                    if self.kidnap.is_some() {
+                        CardActionKind::OperationWithSpecialActivity {
+                            operation: Operation::Terror,
+                            special_activity: Some(SpecialActivity::Kidnap),
+                        }
                     } else {
-                        Card17ActionKind::OperationOnly
+                        CardActionKind::OperationOnly(Operation::Terror)
                     },
-                });
+                );
             }
             "event:shaded" => {
                 self.event_executor = Some(self.owner());
@@ -6100,10 +5682,8 @@ impl Game {
         if executor == Faction::M26 {
             self.m26_action_ended = true;
         }
-        self.card_17_actions.push(Card17Action {
-            faction: executor,
-            kind: Card17ActionKind::Event(EventText::Shaded),
-        });
+        self.sequence
+            .record(executor, CardActionKind::Event(Some(EventText::Shaded)));
         self.event = Some(EventProgress::Complete(EventOutcome::Shaded { flips }));
     }
 }
@@ -6327,14 +5907,14 @@ mod pass_tests {
 
     #[test]
     fn card_18_with_unsupported_first_eligible_stops_at_build_boundary_without_panicking() {
-        for (opening_eligibility, expected_first) in [
+        for (opening, expected_first) in [
             ([true, true, true, true], Faction::M26),
             ([true, false, true, true], Faction::Directorio),
         ] {
             let mut game = Game::opening_with_seed(5);
             game.current_card = 18;
             game.draw_deck.remove(0);
-            game.opening_eligibility = Some(opening_eligibility);
+            game.sequence.set_opening(opening);
             let view = game.observe();
             assert_eq!(view.eligibility.first, expected_first);
             assert!(view.choices.is_empty());

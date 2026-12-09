@@ -14,8 +14,8 @@
 use super::persistence::{SPLIT, act, havana_tie};
 use cuba_libre_unfolded::faction_seats::{Brief, Player, Stands, View};
 use cuba_libre_unfolded::{
-    EventStatus, EventText, Faction, HeldCash, Kind, SequenceBox, State, reports::Action,
-    save::Session,
+    CardAction, CardActionKind, EventStatus, EventText, Faction, HeldCash, Kind, SequenceBox,
+    State, reports::Action, save::Session,
 };
 use std::path::Path;
 
@@ -167,6 +167,14 @@ fn mixed_pair_restarts_while_editing_and_after_commit_with_directorio_handoff() 
     assert_eq!(
         committed.eligibility.government_box,
         Some(SequenceBox::Event)
+    );
+    // #507: the commit appends Government's shaded Event to card 21's record, once.
+    assert_eq!(
+        committed.eligibility.card_actions,
+        [CardAction {
+            faction: Government,
+            kind: CardActionKind::Event(Some(EventText::Shaded)),
+        }]
     );
     assert_eq!(
         committed.cards.current.status,

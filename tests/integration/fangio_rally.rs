@@ -614,6 +614,7 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
     assert_eq!(settled.resources[Directorio.index()], 2);
     assert_eq!(settled.eligibility.government_box, Some(SequenceBox::Event));
     assert_eq!(settled.eligibility.directorio_box, None);
+    assert_directorio_rally_recorded(&settled);
     assert_eq!(settled.eligibility.eligible, [false, true, false, true]);
     assert_eq!(
         settled.eligibility.next_card,
@@ -1798,6 +1799,7 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
             .is_some_and(|r| !r.launder_pending)
     );
     assert_eq!(settled.eligibility.directorio_box, None);
+    assert_directorio_rally_recorded(&settled);
     assert_eq!(settled.eligibility.eligible, [false, true, false, true]);
     let next_card = settled.eligibility.next_card.expect("adjusted once");
     assert_eq!(
@@ -2467,5 +2469,22 @@ fn open_paid_rally_dispatch_preserves_state_precedence_and_card_boundaries() {
             .choices
             .iter()
             .all(|c| !c.action().starts_with("paid-rally:"))
+    );
+}
+
+/// #507: Directorio's finished paid Rally on card 21 is the record's last entry, after
+/// Government's Fangio Event, recorded as Operation Only like card 19's.
+fn assert_directorio_rally_recorded(settled: &cuba_libre_unfolded::Observation) {
+    use cuba_libre_unfolded::{CardAction, CardActionKind, Operation};
+    let actions = &settled.eligibility.card_actions;
+    assert_eq!(actions.len(), 2, "{actions:?}");
+    assert_eq!(actions[0].faction, Faction::Government);
+    assert!(matches!(actions[0].kind, CardActionKind::Event(Some(_))));
+    assert_eq!(
+        actions[1],
+        CardAction {
+            faction: Directorio,
+            kind: CardActionKind::OperationOnly(Operation::Rally),
+        }
     );
 }

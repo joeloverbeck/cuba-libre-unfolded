@@ -22,7 +22,7 @@
 //! - Partial execution and handback retain real owners across observations, briefs,
 //!   factual reports and Editions.
 use cuba_libre_unfolded::{
-    Card17ActionKind, CardEndEligibility, EligibilityReason, EventOutcome, EventProgress,
+    CardActionKind, CardEndEligibility, EligibilityReason, EventOutcome, EventProgress,
     EventStatus, EventText, Faction, Game, Kind, Rally, SequenceBox, State,
     editions::Editions,
     faction_seats::{Brief, Host, SeatState, Table},
@@ -633,7 +633,7 @@ fn government_replacement_second_eligible_unshaded_settles_card_17() {
     assert_eq!(settled_a.eligibility.card_actions[2].faction, Government);
     assert_eq!(
         settled_a.eligibility.card_actions[2].kind,
-        Card17ActionKind::Event(EventText::Unshaded)
+        CardActionKind::Event(Some(EventText::Unshaded))
     );
     assert_eq!(
         settled_a.eligibility.next_card,
@@ -865,7 +865,7 @@ fn syndicate_unshaded_first_and_second_eligible_with_casino_management_and_trans
     assert_eq!(settled_b.eligibility.card_actions.len(), 4);
     assert_eq!(
         settled_b.eligibility.card_actions[3].kind,
-        Card17ActionKind::Event(EventText::Unshaded)
+        CardActionKind::Event(Some(EventText::Unshaded))
     );
     assert_eq!(settled_b.eligibility.card_actions[3].faction, Syndicate);
     assert_eq!(

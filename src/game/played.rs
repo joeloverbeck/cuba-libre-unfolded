@@ -35,7 +35,7 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
     card_18_syndicate.push(game.limited_construct_choice());
     let mut card_22 = Game::opening();
     card_22.current_card = 22;
-    card_22.opening_eligibility = Some([false, true, true, true]);
+    card_22.sequence.set_opening([false, true, true, true]);
     vec![
         (Faction::M26, 17, game.opening_choices()),
         (Faction::Directorio, 17, game.directorio_choices()),

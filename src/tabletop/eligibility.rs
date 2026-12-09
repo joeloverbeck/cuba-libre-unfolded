@@ -27,7 +27,10 @@
 use super::lettering::{self, Face};
 use super::palette::{FRAME_RULE, INK, PAPER, QUIET};
 use super::*;
-use crate::{Card17ActionKind, CardEndEligibility, EventText, Observation, SequenceBox, resources};
+use crate::{
+    CardAction, CardActionKind, CardEndEligibility, EventText, Observation, Operation, SequenceBox,
+    SpecialActivity, resources,
+};
 use bevy::text::{Justify, LetterSpacing, LineHeight};
 
 /// Node coordinates in `art/atlas/card-action-record/card-action-record.figcraft`,
@@ -260,10 +263,6 @@ pub(super) struct Shown {
 pub(super) const AFTER_THE_CARD: &str =
     "Nobody becomes Ineligible during this card: Eligibility is adjusted after it (R 2.3.7).";
 
-fn pass_income(faction: Faction) -> u8 {
-    if faction == Faction::Government { 3 } else { 1 }
-}
-
 fn carry_forward(later_pass: bool) -> &'static str {
     if later_pass {
         " Each Pass carried those choices forward."
@@ -296,428 +295,208 @@ fn push_action(
     });
 }
 
-/// Resource income sentence fragment for a Pass from `from` (R 1.8, 2.3.3).
-fn pass_gain_text(faction: Faction, from: u8) -> String {
-    let to = from.saturating_add(pass_income(faction)).min(49);
-    let gained = to.saturating_sub(from);
-    format!("+{}, {from} → {to}", resources(gained))
+/// A committed Pass's income as the record shows it, from the engine's balances
+/// (R 1.8, 2.3.3): "+1 Resource, 3 → 4", "+0 Resources, 49 → 49".
+fn pass_gain_text(from: u8, to: u8) -> String {
+    format!("+{}, {from} → {to}", resources(to.saturating_sub(from)))
 }
 
-fn recorded_pass_gain(view: &Observation, faction: Faction) -> String {
-    view.recorded_resources
+/// The Event side's title and word.
+fn event_side(text: Option<EventText>) -> (&'static str, &'static str) {
+    match text {
+        Some(EventText::Unshaded) => ("Unshaded Event", "unshaded"),
+        Some(EventText::Shaded) => ("Shaded Event", "shaded"),
+        None => ("Event", ""),
+    }
+}
+
+/// What a card 17 action did and allowed next (R 2.3.3–2.3.4, 2.3.7).
+fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> String {
+    let action = actions[index];
+    let earlier_non_pass = actions[..index].iter().find(|a| !a.kind.is_pass());
+    let later_pass = actions[index + 1..].iter().any(|a| a.kind.is_pass());
+    let next_in_order = view
+        .eligibility
+        .order
         .iter()
-        .find(|r| r.faction == faction)
-        .map_or_else(
-            || format!("+{}", resources(pass_income(faction))),
-            |r| {
-                format!(
-                    "+{}, {} → {}",
-                    resources(r.to.saturating_sub(r.from)),
-                    r.from,
-                    r.to
-                )
-            },
-        )
-}
-
-fn card_17_actions(view: &Observation) -> Vec<ActionRow> {
-    let actions = &view.eligibility.card_actions;
-    let order = view.eligibility.order;
-    let mut rows = Vec::with_capacity(actions.len());
-    for (index, action) in actions.iter().enumerate() {
-        let earlier_non_pass = actions[..index]
-            .iter()
-            .find(|a| !matches!(a.kind, Card17ActionKind::Pass { .. }));
-        let later_pass = actions[index + 1..]
-            .iter()
-            .any(|a| matches!(a.kind, Card17ActionKind::Pass { .. }));
-        let next_in_order = order
-            .iter()
-            .copied()
-            .skip_while(|&f| f != action.faction)
-            .nth(1);
-        match action.kind {
-            Card17ActionKind::Pass { from } => {
-                let gain = pass_gain_text(action.faction, from);
-                let detail = if let Some(first_act) = earlier_non_pass {
-                    let allowed = match first_act.kind {
-                        Card17ActionKind::OperationOnly => "Pass or a Limited Operation",
-                        Card17ActionKind::OperationWithSpecialActivity => {
-                            "Pass, a Limited Operation, or the Event"
-                        }
-                        Card17ActionKind::Event(_) => {
-                            "Pass or an Operation (with or without a Special Activity)"
-                        }
-                        Card17ActionKind::Pass { .. } => unreachable!(),
-                    };
-                    if let Some(next) = next_in_order {
-                        format!(
-                            "{} Passed as 2nd Eligible ({gain}) and stayed Eligible. {} became 2nd Eligible with {allowed}.",
-                            action.faction.name(),
-                            next.name(),
-                        )
-                    } else {
-                        format!(
-                            "{} Passed as the last Eligible faction ({gain}) and stayed Eligible. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7).",
-                            action.faction.name(),
-                        )
+        .copied()
+        .skip_while(|&f| f != action.faction)
+        .nth(1);
+    match action.kind {
+        CardActionKind::Pass { from, to } => {
+            let gain = pass_gain_text(from, to);
+            if let Some(first_act) = earlier_non_pass {
+                let allowed = match first_act.kind.sequence_box() {
+                    SequenceBox::OperationWithSpecialActivity => {
+                        "Pass, a Limited Operation, or the Event"
                     }
-                } else if let Some(next) = next_in_order {
+                    SequenceBox::Event => {
+                        "Pass or an Operation (with or without a Special Activity)"
+                    }
+                    _ => "Pass or a Limited Operation",
+                };
+                if let Some(next) = next_in_order {
                     format!(
-                        "{} Passed as 1st Eligible ({gain}) and stayed Eligible. {} became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event.",
+                        "{} Passed as 2nd Eligible ({gain}) and stayed Eligible. {} became 2nd Eligible with {allowed}.",
                         action.faction.name(),
                         next.name(),
                     )
                 } else {
                     format!(
-                        "{} Passed as the last Eligible faction ({gain}). Card 17 settled with no Event; all four factions remain Eligible for card 18 (R 2.3.7).",
+                        "{} Passed as the last Eligible faction ({gain}) and stayed Eligible. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7).",
                         action.faction.name(),
                     )
-                };
-                push_action(
-                    &mut rows,
-                    action.faction,
-                    "Pass",
-                    None,
-                    SequenceBox::Pass,
-                    detail,
-                );
-            }
-            Card17ActionKind::OperationOnly => {
-                let carry = carry_forward(later_pass);
-                let zero_note = if action.faction == Faction::M26 && view.resolved.is_empty() {
-                    " Ending Terror with no space resolved also records Operation Only (local policy)."
-                } else {
-                    ""
-                };
-                let detail = format!(
-                    "Acting without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}{zero_note}"
-                );
-                push_action(
-                    &mut rows,
-                    action.faction,
-                    "Terror",
-                    None,
-                    SequenceBox::OperationOnly,
-                    detail,
-                );
-            }
-            Card17ActionKind::OperationWithSpecialActivity => {
-                let carry = carry_forward(later_pass);
-                let detail = format!(
-                    "Using Kidnap made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation.{carry}"
-                );
-                push_action(
-                    &mut rows,
-                    action.faction,
-                    "Terror with Kidnap",
-                    None,
-                    SequenceBox::OperationWithSpecialActivity,
-                    detail,
-                );
-            }
-            Card17ActionKind::Event(text) => {
-                let (side_title, side_word) = match text {
-                    EventText::Unshaded => ("Unshaded Event", "unshaded"),
-                    EventText::Shaded => ("Shaded Event", "shaded"),
-                };
-                let shaded_note = if text == EventText::Shaded {
-                    " Shaded also keeps 26July Ineligible through card 18."
-                } else {
-                    ""
-                };
-                let detail = if earlier_non_pass.is_none() && next_in_order.is_some() {
-                    let carry = carry_forward(later_pass);
-                    format!(
-                        "Executing the {side_word} Event allowed the 2nd Eligible faction to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.{carry}{shaded_note}"
-                    )
-                } else {
-                    format!(
-                        "Executing the {side_word} Event completed card 17 and adjusted Eligibility for card 18 (R 2.3.7).{shaded_note}"
-                    )
-                };
-                push_action(
-                    &mut rows,
-                    action.faction,
-                    view.cards.current.title,
-                    Some(side_title),
-                    SequenceBox::Event,
-                    detail,
-                );
+                }
+            } else if let Some(next) = next_in_order {
+                format!(
+                    "{} Passed as 1st Eligible ({gain}) and stayed Eligible. {} became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event.",
+                    action.faction.name(),
+                    next.name(),
+                )
+            } else {
+                format!(
+                    "{} Passed as the last Eligible faction ({gain}). Card 17 settled with no Event; all four factions remain Eligible for card 18 (R 2.3.7).",
+                    action.faction.name(),
+                )
             }
         }
+        CardActionKind::Event(text) => {
+            let (_, side_word) = event_side(text);
+            let shaded_note = if text == Some(EventText::Shaded) {
+                " Shaded also keeps 26July Ineligible through card 18."
+            } else {
+                ""
+            };
+            if earlier_non_pass.is_none() && next_in_order.is_some() {
+                let carry = carry_forward(later_pass);
+                format!(
+                    "Executing the {side_word} Event allowed the 2nd Eligible faction to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.{carry}{shaded_note}"
+                )
+            } else {
+                format!(
+                    "Executing the {side_word} Event completed card 17 and adjusted Eligibility for card 18 (R 2.3.7).{shaded_note}"
+                )
+            }
+        }
+        kind if kind.special_activity() == Some(SpecialActivity::Kidnap) => {
+            let carry = carry_forward(later_pass);
+            format!(
+                "Using Kidnap made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation.{carry}"
+            )
+        }
+        _ => {
+            let carry = carry_forward(later_pass);
+            let zero_note = if action.faction == Faction::M26 && view.resolved.is_empty() {
+                " Ending Terror with no space resolved also records Operation Only (local policy)."
+            } else {
+                ""
+            };
+            format!(
+                "Acting without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}{zero_note}"
+            )
+        }
     }
-    rows
 }
 
-/// Chronological completed actions on the current card, formatted from the
-/// rules observation. Empty before any faction completes an action, and empty upon
-/// advancing to a new card.
-fn card_actions(view: &Observation) -> Vec<ActionRow> {
-    if view.current_card == 17 {
-        return card_17_actions(view);
+/// What an action on cards 18–22 did and allowed next (R 2.3.3–2.3.4, 2.3.7).
+fn later_card_detail(view: &Observation, actions: &[CardAction], index: usize) -> String {
+    let action = actions[index];
+    let second = actions[..index].iter().any(|a| !a.kind.is_pass());
+    let later_pass = actions[index + 1..].iter().any(|a| a.kind.is_pass());
+    let card = view.current_card;
+    let name = action.faction.name();
+    match (card, action.kind) {
+        (_, CardActionKind::Pass { from, to }) => {
+            let gain = pass_gain_text(from, to);
+            let role = if second { "2nd" } else { "1st" };
+            let then = match (card, action.faction) {
+                (18, Faction::Syndicate) => {
+                    "Card 18 settled and Eligibility adjusted for card 19 (R 2.3.7).".to_owned()
+                }
+                (20, Faction::Syndicate) => "Government became 2nd Eligible with Pass or an Operation (with or without a Special Activity).".to_owned(),
+                (21, Faction::Directorio) => {
+                    "Card 21 settled and Eligibility adjusted for card 22 (R 2.3.7).".to_owned()
+                }
+                (22, Faction::Syndicate) if view.eligibility.next_card.is_some() => {
+                    "Card 22 settled and Eligibility adjusted for card 23 (R 2.3.7).".to_owned()
+                }
+                (22, Faction::Syndicate) => {
+                    "Directorio became 2nd Eligible with Pass or a Limited Operation.".to_owned()
+                }
+                _ => "Syndicate became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event.".to_owned(),
+            };
+            format!("{name} Passed as {role} Eligible ({gain}) and stayed Eligible. {then}")
+        }
+        (19, CardActionKind::Event(_)) => "Executing Sierra Maestra Manifesto allowed Directorio as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.".into(),
+        (_, CardActionKind::Event(text)) => {
+            let (_, word) = event_side(text);
+            // The 2nd Eligible faction when the Event executed: whoever acted next, or
+            // the faction still holding that role.
+            let next = actions
+                .get(index + 1)
+                .map(|a| a.faction)
+                .or(view.eligibility.second)
+                .map_or("the 2nd Eligible faction", Faction::name);
+            format!(
+                "Executing the {word} Event allowed {next} as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded."
+            )
+        }
+        (18, CardActionKind::OperationOnly(Operation::Assault)) => "Executing Assault without a Special Activity limited Syndicate as 2nd Eligible to Pass or a Limited Operation (Event excluded).".into(),
+        (22, CardActionKind::OperationOnly(Operation::Rally)) => {
+            let carry = carry_forward(later_pass);
+            format!(
+                "Executing Rally without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}"
+            )
+        }
+        (20, kind @ CardActionKind::OperationWithSpecialActivity { .. }) => {
+            let activity = match kind.special_activity() {
+                Some(activity) => format!("with {}", activity.name()),
+                None => "without a Special Activity".into(),
+            };
+            format!(
+                "Syndicate executed Construct {activity} as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card {card} settled and Eligibility adjusted for card {} (R 2.3.7).",
+                card + 1
+            )
+        }
+        (_, kind) => {
+            let label = kind.operation_label().unwrap_or_default();
+            let role = if second { " as 2nd Eligible" } else { "" };
+            format!(
+                "Executing {label}{role} completed card {card} and adjusted Eligibility for card {} (R 2.3.7).",
+                card + 1
+            )
+        }
     }
-    let e = &view.eligibility;
-    let mut rows = Vec::new();
-    match view.current_card {
-        18 => {
-            if let Some(gov) = e.government_box {
-                match gov {
-                    SequenceBox::Pass => {
-                        let gain = recorded_pass_gain(view, Faction::Government);
-                        push_action(
-                            &mut rows,
-                            Faction::Government,
-                            "Pass",
-                            None,
-                            SequenceBox::Pass,
-                            format!(
-                                "Government Passed as 1st Eligible ({gain}) and stayed Eligible. Syndicate became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event."
-                            ),
-                        );
-                    }
-                    SequenceBox::OperationOnly => {
-                        push_action(
-                            &mut rows,
-                            Faction::Government,
-                            "Assault",
-                            None,
-                            SequenceBox::OperationOnly,
-                            "Executing Assault without a Special Activity limited Syndicate as 2nd Eligible to Pass or a Limited Operation (Event excluded).",
-                        );
-                    }
-                    _ => {}
-                }
-            }
-            if let Some(syn) = e.syndicate_box {
-                match syn {
-                    SequenceBox::Pass => {
-                        let gain = recorded_pass_gain(view, Faction::Syndicate);
-                        let role = if e.government_box == Some(SequenceBox::OperationOnly) {
-                            " as 2nd Eligible"
-                        } else {
-                            " as 1st Eligible"
-                        };
-                        push_action(
-                            &mut rows,
-                            Faction::Syndicate,
-                            "Pass",
-                            None,
-                            SequenceBox::Pass,
-                            format!(
-                                "Syndicate Passed{role} ({gain}) and stayed Eligible. Card 18 settled and Eligibility adjusted for card 19 (R 2.3.7)."
-                            ),
-                        );
-                    }
-                    SequenceBox::OperationOnly => {
-                        push_action(
-                            &mut rows,
-                            Faction::Syndicate,
-                            "Construct",
-                            None,
-                            SequenceBox::OperationOnly,
-                            "Executing Construct completed card 18 and adjusted Eligibility for card 19 (R 2.3.7).",
-                        );
-                    }
-                    SequenceBox::LimitedOperation => {
-                        push_action(
-                            &mut rows,
-                            Faction::Syndicate,
-                            "Limited Construct",
-                            None,
-                            SequenceBox::LimitedOperation,
-                            "Executing Limited Construct as 2nd Eligible completed card 18 and adjusted Eligibility for card 19 (R 2.3.7).",
-                        );
-                    }
-                    _ => {}
-                }
-            }
-        }
-        19 => {
-            if e.m26_box == Some(SequenceBox::Event) {
-                push_action(
-                    &mut rows,
-                    Faction::M26,
-                    view.cards.current.title,
-                    Some("Event"),
-                    SequenceBox::Event,
-                    "Executing Sierra Maestra Manifesto allowed Directorio as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.",
-                );
-            }
-            if view.card_19_complete() {
-                push_action(
-                    &mut rows,
-                    Faction::Directorio,
-                    "Rally",
-                    None,
-                    SequenceBox::OperationOnly,
-                    "Executing Rally as 2nd Eligible completed card 19 and adjusted Eligibility for card 20 (R 2.3.7).",
-                );
-            }
-        }
-        20 => {
-            if e.m26_box == Some(SequenceBox::Event) {
-                push_action(
-                    &mut rows,
-                    Faction::M26,
-                    view.cards.current.title,
-                    Some("Shaded Event"),
-                    SequenceBox::Event,
-                    "Executing the shaded Event allowed Syndicate as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.",
-                );
-            }
-            if let Some(syn) = e.syndicate_box {
-                match syn {
-                    SequenceBox::Pass => {
-                        let gain = recorded_pass_gain(view, Faction::Syndicate);
-                        push_action(
-                            &mut rows,
-                            Faction::Syndicate,
-                            "Pass",
-                            None,
-                            SequenceBox::Pass,
-                            format!(
-                                "Syndicate Passed as 2nd Eligible ({gain}) and stayed Eligible. Government became 2nd Eligible with Pass or an Operation (with or without a Special Activity)."
-                            ),
-                        );
-                    }
-                    SequenceBox::OperationWithSpecialActivity => {
-                        let with_profit = view.special_activity.as_deref() == Some("Profit");
-                        let label = if with_profit {
-                            "Construct with Profit"
-                        } else {
-                            "Construct"
-                        };
-                        let activity = if with_profit {
-                            "with Profit"
-                        } else {
-                            "without a Special Activity"
-                        };
-                        push_action(
-                            &mut rows,
-                            Faction::Syndicate,
-                            label,
-                            None,
-                            SequenceBox::OperationWithSpecialActivity,
-                            format!(
-                                "Syndicate executed Construct {activity} as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card 20 settled and Eligibility adjusted for card 21 (R 2.3.7)."
-                            ),
-                        );
-                    }
-                    _ => {}
-                }
-            }
-        }
-        21 => {
-            if e.government_box == Some(SequenceBox::Event) {
-                let (sub, word) = if view.fangio_shaded.is_some() {
-                    ("Shaded Event", "shaded")
-                } else {
-                    ("Unshaded Event", "unshaded")
-                };
-                push_action(
-                    &mut rows,
-                    Faction::Government,
-                    view.cards.current.title,
-                    Some(sub),
-                    SequenceBox::Event,
-                    format!(
-                        "Executing the {word} Event allowed Directorio as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded."
-                    ),
-                );
-            }
-            if e.directorio_box == Some(SequenceBox::Pass) {
-                let gain = recorded_pass_gain(view, Faction::Directorio);
-                push_action(
-                    &mut rows,
-                    Faction::Directorio,
-                    "Pass",
-                    None,
-                    SequenceBox::Pass,
-                    format!(
-                        "Directorio Passed as 2nd Eligible ({gain}) and stayed Eligible. Card 21 settled and Eligibility adjusted for card 22 (R 2.3.7)."
-                    ),
-                );
-            } else if view.card_21_complete() && view.paid_rally.is_some() {
-                push_action(
-                    &mut rows,
-                    Faction::Directorio,
-                    "Rally",
-                    None,
-                    SequenceBox::OperationOnly,
-                    "Executing Rally as 2nd Eligible completed card 21 and adjusted Eligibility for card 22 (R 2.3.7).",
-                );
-            }
-        }
-        22 => {
-            if let Some(m26) = e.m26_box {
-                match m26 {
-                    SequenceBox::Pass => {
-                        let gain = recorded_pass_gain(view, Faction::M26);
-                        push_action(
-                            &mut rows,
-                            Faction::M26,
-                            "Pass",
-                            None,
-                            SequenceBox::Pass,
-                            format!(
-                                "26July Passed as 1st Eligible ({gain}) and stayed Eligible. Syndicate became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event."
-                            ),
-                        );
-                    }
-                    SequenceBox::OperationOnly => {
-                        let carry = carry_forward(e.syndicate_box == Some(SequenceBox::Pass));
-                        push_action(
-                            &mut rows,
-                            Faction::M26,
-                            "Rally",
-                            None,
-                            SequenceBox::OperationOnly,
-                            format!(
-                                "Executing Rally without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}"
-                            ),
-                        );
-                    }
-                    _ => {}
-                }
-            }
-            if let Some(syn) = e.syndicate_box {
-                match syn {
-                    SequenceBox::Pass => {
-                        let gain = recorded_pass_gain(view, Faction::Syndicate);
-                        let detail = if e.next_card.is_some() {
-                            format!(
-                                "Syndicate Passed as 2nd Eligible ({gain}) and stayed Eligible. Card 22 settled and Eligibility adjusted for card 23 (R 2.3.7)."
-                            )
-                        } else {
-                            format!(
-                                "Syndicate Passed as 2nd Eligible ({gain}) and stayed Eligible. Directorio became 2nd Eligible with Pass or a Limited Operation."
-                            )
-                        };
-                        push_action(
-                            &mut rows,
-                            Faction::Syndicate,
-                            "Pass",
-                            None,
-                            SequenceBox::Pass,
-                            detail,
-                        );
-                    }
-                    SequenceBox::LimitedOperation => {
-                        push_action(
-                            &mut rows,
-                            Faction::Syndicate,
-                            "Limited Construct",
-                            None,
-                            SequenceBox::LimitedOperation,
-                            "Executing Limited Construct as 2nd Eligible completed card 22 and adjusted Eligibility for card 23 (R 2.3.7).",
-                        );
-                    }
-                    _ => {}
-                }
-            }
-        }
-        _ => {}
+}
+
+/// Chronological completed actions on the current card, formatted from the rules
+/// observation's action record. Empty before any faction completes an action, and empty
+/// upon advancing to a new card.
+fn card_actions(view: &Observation) -> Vec<ActionRow> {
+    let actions = &view.eligibility.card_actions;
+    let mut rows = Vec::with_capacity(actions.len());
+    for (index, action) in actions.iter().enumerate() {
+        let (label, sublabel) = match action.kind {
+            CardActionKind::Pass { .. } => ("Pass".to_owned(), None),
+            CardActionKind::Event(text) => (
+                view.cards.current.title.to_owned(),
+                Some(event_side(text).0),
+            ),
+            kind => (kind.operation_label().unwrap_or_default(), None),
+        };
+        let detail = if view.current_card == 17 {
+            card_17_detail(view, actions, index)
+        } else {
+            later_card_detail(view, actions, index)
+        };
+        push_action(
+            &mut rows,
+            action.faction,
+            label,
+            sublabel,
+            action.kind.sequence_box(),
+            detail,
+        );
     }
     rows
 }
@@ -1933,6 +1712,47 @@ mod tests {
                 .detail
                 .contains("Directorio became 2nd Eligible")
         );
+    }
+
+    /// #507: 26July's Pass on Raúl shows the engine's committed balances from the action
+    /// record, including the 49-Resource cap, with no income rate of the panel's own
+    /// (R 1.8, 2.3.3).
+    #[test]
+    fn raul_pass_row_shows_the_committed_balances() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS.iter().chain(&[
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "syndicate:construct",
+            "construct:las-villas:place",
+            "end-construct",
+            "advance-card",
+            "event:unshaded",
+            "fangio:shift:havana",
+            "directorio:pass",
+            "advance-card",
+        ]) {
+            submit(&mut game, action);
+        }
+        let opened = game.observe();
+        assert!(track(&opened).actions.is_empty());
+        let from = opened.resources[Faction::M26.index()];
+        submit(&mut game, "pass");
+        let mut passed = game.observe();
+        let row = &track(&passed).actions[0];
+        assert_eq!((row.faction, row.label.as_str()), (Faction::M26, "Pass"));
+        assert!(row.detail.starts_with(&format!(
+            "26July Passed as 1st Eligible (+1 Resource, {from} → {}) and stayed Eligible.",
+            from + 1
+        )));
+
+        // At the cap the record carries 49 → 49; the row reads it rather than an income
+        // rate, even with the recorded Resources list emptied.
+        passed.eligibility.card_actions[0].kind = CardActionKind::Pass { from: 49, to: 49 };
+        passed.recorded_resources.clear();
+        let capped = &track(&passed).actions[0].detail;
+        assert!(capped.contains("(+0 Resources, 49 → 49)"), "{capped}");
+        assert!(!capped.contains("+1 Resource"), "{capped}");
     }
 
     /// Layout heights match `art/atlas/card-action-record/card-action-record.figcraft`

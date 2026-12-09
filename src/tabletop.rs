@@ -1811,17 +1811,18 @@ fn notice(
         "pass" => {
             // The record Pass committed: its Resources, 26July's Eligibility for the
             // next card and the next faction's role.
-            let gained = if after.current_card == 22 {
-                let seat = Faction::M26.index();
-                format!("{} → {} Resources", previous.resources[seat], after.resources[seat])
-            } else {
-                let changes: Vec<_> = after
-                    .recorded_resources
-                    .iter()
-                    .map(|r| format!("+{}", resources(r.to.saturating_sub(r.from))))
-                    .collect();
-                crate::reports::listing(&changes)
-            };
+            let gained = after
+                .recorded_resources
+                .iter()
+                .find(|r| r.faction == Faction::M26)
+                .map_or_else(String::new, |r| {
+                    format!(
+                        "+{} ({} → {})",
+                        resources(r.to.saturating_sub(r.from)),
+                        r.from,
+                        r.to
+                    )
+                });
             let eligibility = match after.eligibility.m26_next_card {
                 Some(true) => " and stays Eligible",
                 Some(false) => " and becomes Ineligible after this card",
@@ -2419,7 +2420,7 @@ mod tests {
         let pass = noticed(&mut Game::opening(), "pass", |_, _| {});
         assert_eq!(
             pass,
-            "26July passed: +1 Resource and stays Eligible. Directorio is 1st Eligible. Saved."
+            "26July passed: +1 Resource (0 → 1) and stays Eligible. Directorio is 1st Eligible. Saved."
         );
         let capped = noticed(&mut Game::opening(), "pass", |_, after| {
             after.recorded_resources[0].from = 49;
@@ -2431,7 +2432,7 @@ mod tests {
         });
         assert_eq!(
             capped,
-            "26July passed: +0 Resources and becomes Ineligible after this card. Government is 2nd Eligible. Saved."
+            "26July passed: +0 Resources (49 → 49) and becomes Ineligible after this card. Government is 2nd Eligible. Saved."
         );
     }
 

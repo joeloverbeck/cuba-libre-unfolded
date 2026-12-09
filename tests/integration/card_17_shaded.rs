@@ -22,8 +22,8 @@
 //!   faction acts, preserving Directorio's supported shaded advance into Pact and showing
 //!   the true upcoming order + build boundary (`Stands::BuildEnds`) for other outcomes.
 use cuba_libre_unfolded::{
-    Card17ActionKind, CardEndEligibility, EligibilityReason, EligibilityRestriction, EventOutcome,
-    EventProgress, EventStatus, EventText, Faction, Game, Kind, State,
+    CardActionKind, CardEndEligibility, EligibilityReason, EligibilityRestriction, EventOutcome,
+    EventProgress, EventStatus, EventText, Faction, Game, Kind, Operation, SpecialActivity, State,
     editions::Editions,
     faction_seats::{Host, SeatState, Stands, Table},
     reports::{Action, Report},
@@ -844,10 +844,16 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
             .map(|a| (a.faction, a.kind))
             .collect::<Vec<_>>(),
         [
-            (M26, Card17ActionKind::OperationWithSpecialActivity),
-            (Directorio, Card17ActionKind::Pass { from: 5 }),
-            (Government, Card17ActionKind::Pass { from: 3 }),
-            (Syndicate, Card17ActionKind::Event(EventText::Shaded)),
+            (
+                M26,
+                CardActionKind::OperationWithSpecialActivity {
+                    operation: Operation::Terror,
+                    special_activity: Some(SpecialActivity::Kidnap),
+                }
+            ),
+            (Directorio, CardActionKind::Pass { from: 5, to: 6 }),
+            (Government, CardActionKind::Pass { from: 3, to: 6 }),
+            (Syndicate, CardActionKind::Event(Some(EventText::Shaded))),
         ]
     );
     // 1 remaining Underground Guerrilla in Santiago + 1 in Oriente flipped Active.
