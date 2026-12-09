@@ -170,13 +170,16 @@ impl Action {
             rule,
             purpose,
             accompanies,
-            played: format_played(Played::of(faction, name)),
+            played: format_played(
+                Played::of(faction, name),
+                &Played::card_17_roles(faction, name),
+            ),
         }
     }
 }
 
-fn format_played(played: Played) -> String {
-    let cards = format_cards(&played.on_cards);
+fn format_played(played: Played, card_17_roles: &[&str]) -> String {
+    let cards = format_cards(&played.on_cards, card_17_roles);
     let free = played.free_rally.map(|card| {
         format!(
             "on card {card}, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there"
@@ -190,19 +193,30 @@ fn format_played(played: Played) -> String {
     }
 }
 
-fn format_cards(on_cards: &[PlayedOn]) -> Option<String> {
+/// The cards on which an action is played; card 17's entry names the roles in which
+/// that card offers it, when `card_17_roles` gives them.
+fn format_cards(on_cards: &[PlayedOn], card_17_roles: &[&str]) -> Option<String> {
     if on_cards.is_empty() {
         return None;
     }
+    let roles = |card: u8| match card_17_roles {
+        _ if card != 17 => String::new(),
+        [] => String::new(),
+        roles => format!(" as {}", roles.join(" or ")),
+    };
     let listed = if on_cards
         .iter()
-        .any(|entry| entry.optional_activity.is_some())
+        .any(|entry| entry.optional_activity.is_some() || !roles(entry.card).is_empty())
     {
         let parts: Vec<String> = on_cards
             .iter()
             .map(|entry| match entry.optional_activity {
-                Some(activity) => format!("on card {} (with or without {activity})", entry.card),
-                None => format!("on card {}", entry.card),
+                Some(activity) => format!(
+                    "on card {} (with or without {activity}){}",
+                    entry.card,
+                    roles(entry.card)
+                ),
+                None => format!("on card {}{}", entry.card, roles(entry.card)),
             })
             .collect();
         match parts.as_slice() {

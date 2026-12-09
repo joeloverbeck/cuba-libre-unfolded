@@ -17,23 +17,29 @@
 //! Likewise, after 26July's Terror+Kidnap, replacement 2nd Eligible Events for
 //! Government and Syndicate are pruned from the Terror permutation graph (those
 //! routes are covered on the Pass branches and in `card_17_{shaded,unshaded}`).
-//! Inside an Operation that #521 makes playable on card 17 (26July's and Directorio's
-//! paid Rally from #522 and #523, Government's Assault from #524, Syndicate's
-//! Construct from #525), a path follows at most one paid space and no Voluntary
-//! removal (`pruned_in_card_17_operation`); later card-17 Operations follow the same
-//! rule. A 2nd Eligible Rally, which follows every earlier card-17 end state, also
-//! follows no transfer and only the first paid space its menu offers (#523).
-//! Government's Assault and Syndicate's Construct also follow a Resource transfer only
-//! before a payment while no space can be paid, and only the first payable plan.
-//! Construct's Profit follows its current side and first selection, and Syndicate's
-//! Limited Construct is not opened after 26July's Terror: it is reached after
-//! Government's Assault and 26July's Rally (`card_17_construct` covers the rest). With
-//! Limited Construct followed after every Terror permutation, the roll-3 start reached
-//! 98,913 states before #523, beside the cap. With every transfer and plan followed, the
-//! two roll starts grew from 59,563 and 73,315 states to 444,001 and 643,761 (before
-//! #522 merged); following every plan that removes a piece, and one quiet plan, they
-//! reached 76,700 and 92,756, too many for the integration tests within the 7 GB
-//! build scope. `card_17_assault` covers the other plans, transfers and removal.
+//! Inside an Operation that #521 makes playable on card 17, the graph keeps one
+//! representative path from its choice through a funded space and Finish to
+//! settlement, and prunes the rest (`pruned_in_card_17_operation` gives the rule for
+//! each: 26July's and Directorio's paid Rally from #522 and #523, Government's Assault
+//! from #524, Syndicate's Construct from #525). The pruning hides every paid space but
+//! the first, every non-first payable plan, Voluntary removal inside these Operations
+//! and, in a 2nd Eligible Rally and once something is payable in Assault or Construct,
+//! the transfer limits. The tests that reach what it hides are named there and in
+//! `card_17_assault`'s module; the rest is unproven by this graph.
+//! Syndicate's Limited Construct is not opened after 26July's Terror: it is reached
+//! after Government's Assault and 26July's Rally, and `card_17_construct` plays it
+//! after Terror.
+//!
+//! At `a13ee39` (spec #521's review fixes) the graph holds 81,194, 97,250 and 28,840
+//! states from the three Terror starts and 1,242 and 28,122 from the two Event starts,
+//! within `explore`'s cap of 100,000 a start; the integration tests ran within
+//! `scripts/heavy`'s 6 GB `MemoryHigh` scope. With every transfer and plan followed,
+//! the two roll starts grew from 59,563 and 73,315 states to 444,001 and 643,761
+//! (before #522 merged). During #524 the integration tests were killed for memory
+//! with two causes changed together: the graph following every plan that removes a
+//! piece (76,700 and 92,756 states), and #522's
+//! `the_explored_graph_keeps_a_paid_rally_through_settlement` holding every node's
+//! observation at once. Which one alone exceeded the scope was not measured.
 //! Card 18 opens a separate Operation. Its seat documentation uses checked
 //! representative paths instead of folding that Operation into this graph.
 //!
@@ -139,17 +145,31 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
         .collect()
 }
 
-/// The pruning rule for the Operations #521 makes playable on card 17 (#522): while
-/// one is open, a path follows at most one paid space and no Voluntary removal. A 2nd
-/// Eligible Operation (#523), entered from every end state of the 1st Eligible's
-/// action, follows no Resource transfer and only the first paid space offered, so each
-/// end state adds a handful of states; its transfers and other spaces are covered by
-/// integration tests (`card_17_directorio_rally`).
-/// Its other steps (the opening choice, transfers under the one-transfer limit, Back
-/// and Finish) are followed, so each Operation keeps a representative path from its
-/// choice through a funded space and Finish to settlement. More spaces repeat the
-/// first space's machinery in another order, and removal repeats Terror's removal
-/// tree; integration tests cover both (`card_17_rally`).
+/// The pruning rule for the Operations #521 makes playable on card 17. Each keeps its
+/// other steps (the opening choice, transfers under the one-transfer limit, Back and
+/// Finish), so it keeps a representative path from its choice through a funded space
+/// and Finish to settlement.
+/// - A paid Rally (26July's from #522, Directorio's from #523) follows at most one
+///   paid space and no Voluntary removal. A 2nd Eligible Rally, entered from every end
+///   state of the 1st Eligible's action, also follows no Resource transfer and only
+///   the first space offered, so each end state adds a handful of states.
+/// - Syndicate's Construct (#525) and Government's Assault (#524) follow no removal or
+///   piece management, a transfer only while nothing is paid and no space can be paid,
+///   and one paid space, the first payable; Construct's Profit mode follows its current
+///   side and first selection. Limited Construct is not opened after 26July's Terror.
+///
+/// What it hides is examined only where a played test reaches it:
+/// - removal in 26July's Rally: `card_17_rally`'s
+///   `removing_the_sierra_maestra_base_recomputes_its_recruitment`; no card-17 test
+///   pays a second space of 26July's Rally, which stays unproven;
+/// - transfers in Directorio's 2nd Eligible Rally: after 26July's Rally in
+///   `card_17_directorio_rally`'s
+///   `limited_rally_funding_back_and_giving_follow_the_limited_construct_policies`;
+///   none after Terror or after the Event;
+/// - Assault's other plans, transfers and short incoming funding: `card_17_assault`
+///   (Voluntary removal in Assault is not played);
+/// - Construct's other spaces, Profit and Limited Construct after Terror:
+///   `card_17_construct`.
 fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     if view.current_card != 17 || view.removal.is_some() {
         return false;

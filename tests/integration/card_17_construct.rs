@@ -862,9 +862,10 @@ fn profit_close_remedies_name_the_items_a_commit_still_needs() {
     }
 }
 
-/// The explored graph's pruning (`tests/support/explore.rs`) keeps a representative path
-/// through each card-17 Construct role it follows, from both opening rolls: a paid
-/// Limited Construct, a committed Profit and a settled card after Syndicate's Construct.
+/// The explored graph's pruning (`tests/support/explore.rs`) keeps, from both opening
+/// rolls, a paid Limited Construct after Government's Assault and after 26July's Rally,
+/// a committed Profit, and a card settled by Syndicate's Construct (not its Event).
+/// It checks no other Construct role.
 #[test]
 fn the_explored_graph_keeps_a_paid_construct_and_profit_through_settlement() {
     for crate::explore::Explored { start, nodes } in &crate::explore::explored()[..2] {
@@ -892,10 +893,10 @@ fn the_explored_graph_keeps_a_paid_construct_and_profit_through_settlement() {
             }
             profit |= v.profit.as_ref().is_some_and(|p| p.committed);
             settled |= v.eligibility.next_card.is_some()
-                && v.eligibility
-                    .card_actions
-                    .last()
-                    .is_some_and(|a| a.faction == Syndicate && !a.kind.is_pass());
+                && v.eligibility.card_actions.last().is_some_and(|a| {
+                    a.faction == Syndicate
+                        && a.kind.operation().is_some_and(|o| o.name() == "Construct")
+                });
             if after.len() >= 2 && profit && settled {
                 break;
             }

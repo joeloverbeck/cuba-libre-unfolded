@@ -69,6 +69,7 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
 fn option_matches_action(option: &Choice, action: &str) -> bool {
     option.action().rsplit(':').next() == Some(action)
         || (action == "construct" && option.action() == construct::LIMITED)
+        || (action == "rally" && option.action() == paid_rally::LIMITED)
         || (action == "profit" && option.action() == construct::CONSTRUCT_PROFIT)
 }
 
@@ -113,6 +114,39 @@ impl Played {
             on_cards,
             free_rally,
         }
+    }
+
+    /// The roles in which card 17 (*Alberto Bayo*) offers `name` to `faction` as
+    /// playable, read from that card's menu for each role (R 2.3.4–5): "1st Eligible",
+    /// "2nd Eligible after an Event" and "a Limited Operation after an Operation". Empty for 26July, which is 1st Eligible on card 17 by the card's
+    /// order.
+    pub fn card_17_roles(faction: Faction, name: &str) -> Vec<&'static str> {
+        if faction == Faction::M26 {
+            return vec![];
+        }
+        let action = name.to_lowercase().replace(' ', "-");
+        let game = Game::opening();
+        let after_operation = CardActionKind::OperationOnly(Operation::Terror);
+        [
+            ("1st Eligible", game.card_17_first_choices(faction)),
+            (
+                "2nd Eligible after an Event",
+                game.card_17_second_choices(faction, CardActionKind::Event(None)),
+            ),
+            (
+                "a Limited Operation after an Operation",
+                game.card_17_second_choices(faction, after_operation),
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, menu)| {
+            menu.iter().any(|option| {
+                option_matches_action(option, &action)
+                    && (option.supported || !option.remedies.is_empty())
+            })
+        })
+        .map(|(role, _)| role)
+        .collect()
     }
 }
 

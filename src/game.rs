@@ -625,9 +625,10 @@ impl Eligibility {
     }
 
     /// Whether Syndicate's Construct follows a 1st Eligible Operation as a Limited
-    /// Operation of one space (R 2.3.4–5): card 18 after Government's Assault, card 22
-    /// after 26July's Rally, or card 17 after any other faction's Operation, with or
-    /// without a Special Activity (#525), read from the card's action record.
+    /// Operation of one space (R 2.3.4–5): after Government's or 26July's Operation Only
+    /// (card 18's Assault, card 22's Rally), or on any card after another faction's
+    /// first recorded Operation, with or without a Special Activity (card 17, #525),
+    /// read from the card's action record.
     pub(crate) fn construct_limited(&self) -> bool {
         self.government_box == Some(SequenceBox::OperationOnly)
             || self.m26_box == Some(SequenceBox::OperationOnly)
