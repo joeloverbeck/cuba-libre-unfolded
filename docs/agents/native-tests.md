@@ -61,6 +61,8 @@ Run affected integration selectors when changing a report article, choice family
 
 When changing how a report receives committed facts, cover the whole action, a continuation starting after a relevant request or reply, and a cancelled attempt when the rules allow one. For a behavior-preserving change, run those assertions against the starting revision before changing the handoff.
 
+A change that promises unchanged seat text cites the surface dump and comparison in [library-tests.md](library-tests.md#seat-text-parity).
+
 When a briefing infers several choices from board state, play a qualifying position and a near miss that shares the premise but fails another required condition. Check each choice's explanation and support status in the match observation before Vulkan. The [#299 wording regression](../../tests/integration/persistence.rs) checks the explanations when Underground Guerrillas in Oriente qualify it for Terror while the space lacks an enemy piece for Ambush and the location required by Kidnap.
 
 ## Evidence for exact review
