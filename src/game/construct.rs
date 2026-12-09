@@ -943,15 +943,25 @@ impl Game {
             ""
         };
         let policy = self.limited_policy();
+        let mut left = self.clone();
+        left.leave_construct();
+        let options = Self::back_options(&left, SYNDICATE);
         let mut choice = self.offer(
             BACK,
             "Back to the action choice",
             true,
             "R 2.3.5 · local policy",
-            format!("Leave before committing any effect.{withdrawal}{funding} Syndicate may choose Pass or Limited Construct ({policy})."),
+            format!("Leave before committing any effect.{withdrawal}{funding} Syndicate may choose {options} ({policy})."),
         );
         choice.owner = SYNDICATE;
         choice
+    }
+
+    /// Back: the Construct, its conditional authorizations and any pending request are
+    /// withdrawn.
+    fn leave_construct(&mut self) {
+        self.construct = None;
+        self.transfer = None;
     }
 
     pub(super) fn is_construct_action(action: &str) -> bool {
@@ -1021,10 +1031,7 @@ impl Game {
             }
             _ if Self::is_profit_action(action) => self.apply_profit(action)?,
             "remove" => self.removal = Some(Removal::Selecting),
-            BACK => {
-                self.construct = None;
-                self.transfer = None;
-            }
+            BACK => self.leave_construct(),
             FINISH => {
                 if self.profit_owes_space() {
                     return Err(format!(

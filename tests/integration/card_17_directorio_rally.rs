@@ -356,7 +356,7 @@ fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision()
     let one = session.observe();
     assert!(
         offered(&one, &place(MATANZAS, 1)),
-        "a full Rally takes more spaces"
+        "a Rally, not a Limited Rally, takes more spaces"
     );
     refuse(
         &mut session,
@@ -443,7 +443,7 @@ fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision()
     assert_eq!(done.owner, Government);
 }
 
-/// After 26July's shaded Event, Directorio's full Rally in two spaces pays 2 (5 → 3),
+/// After 26July's shaded Event, Directorio's Rally (not Limited Rally) in two spaces pays 2 (5 → 3),
 /// is recorded in the Operation + Special Activity box under the extended local policy,
 /// and settles the card once.
 #[test]

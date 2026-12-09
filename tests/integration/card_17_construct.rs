@@ -995,3 +995,55 @@ fn a_pending_request_during_construct_reopens_and_waits_on_the_giver() {
     assert_eq!(settled.resources, [6, 1, 6, 13]);
     assert_eq!(reopen(&path).game().observe(), settled);
 }
+
+/// After Terror with Kidnap (Operation + Special Activity), Directorio's and
+/// Government's Passes, Syndicate's menu offers Pass, either Event text and Limited
+/// Construct (R 2.3.4), so Back's explanation names all of them and Back returns to
+/// exactly that menu.
+#[test]
+fn back_from_a_limited_construct_after_kidnap_names_the_event_texts_it_returns_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kidnap-back.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "directorio:pass",
+        "government:pass",
+    ] {
+        act(&mut session, action);
+    }
+    let menu = session.game().observe();
+    assert_eq!(menu.owner, Syndicate);
+    let supported = |view: &Observation| -> Vec<String> {
+        view.choices
+            .iter()
+            .filter(|c| c.supported)
+            .map(|c| c.action().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        supported(&menu),
+        [
+            "syndicate:pass",
+            "event:unshaded",
+            "event:shaded",
+            "syndicate:limited-operation"
+        ]
+    );
+    act(&mut session, "syndicate:limited-operation");
+    let back = offered(&session.game().observe(), "back-to-choice").clone();
+    assert!(
+        back.explanation
+            .contains("Syndicate may choose Pass, either Event text or Limited Construct"),
+        "{}",
+        back.explanation
+    );
+    act(&mut session, "back-to-choice");
+    let returned = session.game().observe();
+    assert_eq!(supported(&returned), supported(&menu));
+    assert_eq!(returned.owner, Syndicate);
+}

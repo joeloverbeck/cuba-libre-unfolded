@@ -4377,6 +4377,47 @@ impl Game {
         choices
     }
 
+    /// What `faction` may choose at the action choice that a Limited Operation's Back
+    /// returns it to, from the choices offered there: "Pass, either Event text or Limited
+    /// Assault" after Terror with Kidnap (R 2.3.4), "Pass or Limited Construct" after an
+    /// Operation Only. `left` is the match as Back leaves it.
+    pub(super) fn back_options(left: &Game, faction: Faction) -> String {
+        let offered: Vec<String> = left
+            .choices()
+            .into_iter()
+            .filter(|c| c.owner == faction && c.supported)
+            .map(|c| c.action().to_owned())
+            .collect();
+        let has = |action: &str| offered.iter().any(|offer| offer == action);
+        let mut options = vec![];
+        if offered
+            .iter()
+            .any(|offer| Faction::from_pass_action(offer).is_some())
+        {
+            options.push("Pass".to_owned());
+        }
+        match (has("event:unshaded"), has("event:shaded")) {
+            (true, true) => options.push("either Event text".into()),
+            (true, false) => options.push("the unshaded Event".into()),
+            (false, true) => options.push("the shaded Event".into()),
+            (false, false) => {}
+        }
+        for (action, name) in [
+            (assault::OPEN, "Limited Assault"),
+            (construct::LIMITED, "Limited Construct"),
+            (paid_rally::LIMITED, "Limited Rally"),
+        ] {
+            if has(action) {
+                options.push(name.into());
+            }
+        }
+        match options.as_slice() {
+            [] => String::new(),
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+        }
+    }
+
     pub(crate) fn choices(&self) -> Vec<Choice> {
         if self.current_card == 22 {
             return self.raul_choices();

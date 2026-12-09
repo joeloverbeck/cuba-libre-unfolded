@@ -896,15 +896,24 @@ impl Game {
         } else {
             ""
         };
+        let mut left = self.clone();
+        left.leave_assault();
+        let options = Self::back_options(&left, Faction::Government);
         let mut choice = self.offer(
             BACK,
             "Back to the action choice",
             true,
             "R 2.3.5 · local policy",
-            format!("Leave before committing any effect.{withdrawal} Government may choose Pass or Limited Assault ({LIMITED_POLICY})."),
+            format!("Leave before committing any effect.{withdrawal} Government may choose {options} ({LIMITED_POLICY})."),
         );
         choice.owner = Faction::Government;
         choice
+    }
+
+    /// Back: the Assault and any pending request are withdrawn.
+    fn leave_assault(&mut self) {
+        self.assault = None;
+        self.transfer = None;
     }
 
     pub(crate) fn assault_payment_space(action: &str) -> Option<&str> {
@@ -931,10 +940,7 @@ impl Game {
             // Back is offered only before the first committed effect, so no Resource
             // has moved and no piece was removed; it withdraws a pending request (local
             // policy).
-            BACK => {
-                self.assault = None;
-                self.transfer = None;
-            }
+            BACK => self.leave_assault(),
             _ if self.transfer.is_some()
                 || self.removal.is_some()
                 || matches!(action, "transfer" | "remove") =>
