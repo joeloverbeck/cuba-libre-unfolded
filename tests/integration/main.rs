@@ -22,7 +22,7 @@ mod routes;
 mod terror_chosen;
 // Not unused: `explore`, `longest` and `terror_chosen` take these from their includer,
 // through `super::`.
-use cuba_libre_unfolded::{Choice, Faction, Game, TransferChoice};
+use cuba_libre_unfolded::{Choice, Faction, Game, Observation, TransferChoice};
 use terror_chosen::terror_chosen;
 /// The longest actions' seed: its Kidnap die is a 3.
 const SEED: u64 = 5;
@@ -33,6 +33,7 @@ mod assault;
 mod assault_side;
 mod available_forces;
 mod card_17_passes;
+mod card_17_rally;
 mod card_17_shaded;
 mod card_17_unshaded;
 mod card_facts;

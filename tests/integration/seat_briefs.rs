@@ -380,7 +380,7 @@ const FREE: &str = "on card 17, if the Event executor plays the unshaded Event a
 /// Directorio plays ordinary paid Rally on cards 19 and 21 in addition to card 17's
 /// conditional Event grant.
 const DIRECTORIO_RALLY: &str = "on cards 19 and 21 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
-const M26_RALLY: &str = "on card 22 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+const M26_RALLY: &str = "on cards 17 and 22 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 
 /// A name and its section, with where this build plays it.
 type Operation = (&'static str, &'static str, &'static str);

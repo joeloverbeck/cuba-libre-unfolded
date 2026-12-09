@@ -17,13 +17,16 @@
 //! Likewise, after 26July's Terror+Kidnap, replacement 2nd Eligible Events for
 //! Government and Syndicate are pruned from the Terror permutation graph (those
 //! routes are covered on the Pass branches and in `card_17_{shaded,unshaded}`).
+//! Inside an Operation that #521 makes playable on card 17 (26July's paid Rally from
+//! #522), a path follows at most one paid space and no Voluntary removal
+//! (`pruned_in_card_17_operation`); later card-17 Operations follow the same rule.
 //! Card 18 opens a separate Operation. Its seat documentation uses checked
 //! representative paths instead of folding that Operation into this graph.
 //!
 //! Exploring dominates these tests, so a test process explores each start once, in
 //! parallel (`explored`, `all_explored`), and the tests read the same graphs.
 #![allow(dead_code)]
-use super::{Choice, Faction, Game, TransferChoice};
+use super::{Choice, Faction, Game, Observation, TransferChoice};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -122,6 +125,23 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
         .collect()
 }
 
+/// The pruning rule for the Operations #521 makes playable on card 17 (#522): while
+/// one is open, a path follows at most one paid space and no Voluntary removal.
+/// Its other steps (the opening choice, transfers under the one-transfer limit, Back
+/// and Finish) are followed, so each Operation keeps a representative path from its
+/// choice through a funded space and Finish to settlement. More spaces repeat the
+/// first space's machinery in another order, and removal repeats Terror's removal
+/// tree; integration tests cover both (`card_17_rally`).
+fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
+    if view.current_card != 17 || view.removal.is_some() {
+        return false;
+    }
+    let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) else {
+        return false;
+    };
+    choice.action() == "remove" || (!rally.resolutions.is_empty() && choice.space().is_some())
+}
+
 /// Whether `choice` makes a Resource transfer: a nonzero give or authorization.
 pub fn transfers(choice: &Choice) -> bool {
     matches!(
@@ -192,6 +212,9 @@ fn explore(start: Game) -> Vec<Node> {
                     continue;
                 }
                 if *transferred && transfers(choice) {
+                    continue;
+                }
+                if pruned_in_card_17_operation(&view, choice) {
                     continue;
                 }
                 let mut after = game.clone();

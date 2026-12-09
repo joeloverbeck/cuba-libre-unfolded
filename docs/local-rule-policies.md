@@ -200,16 +200,20 @@ The first three were specified in [#61](https://github.com/joeloverbeck/cuba-lib
 
 **Policy:** Going back or ending Terror withdraws a pending Transfer request. 26July may do either while the giver is still deciding.
 
-### 26July’s zero-space Rally on Raúl
+### 26July’s zero-space Rally on Alberto Bayo and Raúl
 
 [#451](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/451) extends
-the zero-space and return-to-choice precedents to 26July’s ordinary paid Rally.
+the zero-space and return-to-choice precedents to 26July’s ordinary paid Rally on
+*Raúl* (card 22). [#522](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/522),
+under spec #521, extends the same policy to 26July’s Rally as 1st Eligible on
+*Alberto Bayo* (card 17).
 **Policy.** Before the first paid space, nonzero transfer or voluntary
 removal, 26July may
 return to its action choice and withdraw a pending request. Finishing with zero
 payments records Operation Only and earns no Pass income. Earlier side effects
 stand. Paying to recruit zero still costs 1 Resource and uses that space.
-Syndicate is 2nd Eligible, with Pass or a Limited Operation under R 2.3.4–5.
+The next Eligible faction is 2nd Eligible, with Pass or a Limited Operation under
+R 2.3.4–5: Syndicate on *Raúl*, Directorio on *Alberto Bayo*.
 
 ### Leaving Directorio’s paid Rally on cards 19 and 21
 
