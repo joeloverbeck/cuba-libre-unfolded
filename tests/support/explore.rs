@@ -22,10 +22,11 @@
 //! Voluntary removal (`pruned_in_card_17_operation`); later card-17 Operations follow
 //! the same rule. Government's Assault opens after every Terror permutation, so it also
 //! follows a Resource transfer only before a payment while Government can pay for no
-//! space, and of the spaces where Assault would remove nothing only the first offered.
-//! With every transfer and quiet space followed, the two roll starts grew from 59,563
-//! and 73,315 states to 444,001 and 643,761 (before #522 merged). With the rule, the
-//! three Terror starts reach 76,700, 92,756 and 27,060 states.
+//! space, and only the first payable plan. With every transfer and plan followed, the
+//! two roll starts grew from 59,563 and 73,315 states to 444,001 and 643,761 (before
+//! #522 merged); following every plan that removes a piece, and one quiet plan, they
+//! reached 76,700 and 92,756, too many for the integration tests within the 7 GB
+//! build scope. `card_17_assault` covers the other plans, transfers and removal.
 //! Card 18 opens a separate Operation. Its seat documentation uses checked
 //! representative paths instead of folding that Operation into this graph.
 //!
@@ -146,22 +147,20 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
         return choice.action() == "remove"
             || (!rally.resolutions.is_empty() && choice.space().is_some());
     }
-    // Government's open card-17 Assault (#524): one paid space, no removal, a transfer
-    // only while nothing is paid and no space can be paid, one quiet plan.
+    // Government's open card-17 Assault (#524): no removal, a transfer only while
+    // nothing is paid and no space can be paid, and one paid plan, the first payable.
     if !view.choices.iter().any(|c| c.action() == "end-assault") {
         return false;
     }
     let paid = !view.assault_paid.is_empty();
-    let payable = view
+    let first_payable = view
         .choices
         .iter()
-        .any(|c| c.supported && c.space().is_some());
-    let quiet = |c: &Choice| c.site.as_ref().is_some_and(|site| !site.effect);
-    let first_quiet = view.choices.iter().find(|c| quiet(c));
+        .find(|c| c.supported && c.space().is_some());
     choice.action() == "remove"
-        || (choice.action() == "transfer" && (paid || payable))
+        || (choice.action() == "transfer" && (paid || first_payable.is_some()))
         || (choice.space().is_some()
-            && (paid || (quiet(choice) && first_quiet.is_some_and(|q| q.id != choice.id))))
+            && (paid || first_payable.is_some_and(|first| first.id != choice.id)))
 }
 
 /// Whether `choice` makes a Resource transfer: a nonzero give or authorization.
