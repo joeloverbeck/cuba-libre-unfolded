@@ -11,14 +11,16 @@
 //! length by element; anything else that differs is one change at its JSON path. Changes are
 //! grouped by path, with array indices as `[*]`, and counted in records. Standard output stays
 //! bounded whatever the dumps' size: per-field totals, the most frequent paths with up to three
-//! examples each, and the keys found on one side only. The complete list of distinct changes is
-//! written to FILE, by default CAND with `.diff.txt` appended. Exits 0 when nothing differs, 1
-//! when something does, and 2 on any error.
+//! examples each, and the keys found on one side only, in a bounded number of lines, with each
+//! key, label, field, path and value cut to a bounded length. The complete list of distinct
+//! changes is written to FILE, by default CAND with `.diff.txt` appended; a FILE that resolves
+//! to either dump is refused. Exits 0 when nothing differs, 1 when something does, and 2 on any
+//! error.
 
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fmt::Write as _,
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
@@ -30,28 +32,34 @@ pub const EXAMPLES: usize = 3;
 /// Paths and fields printed on standard output; the rest are only in the list.
 pub const PRINTED: usize = 40;
 /// Keys printed for each side's unpaired keys.
-const UNPAIRED_SHOWN: usize = 3;
-/// Characters of a value printed on standard output, and in the list.
-const SHOWN: usize = 160;
-const LISTED: usize = 2000;
+const UNPAIRED_PRINTED: usize = 3;
+/// Characters of each key, label, field, path and value printed on standard output.
+const PRINTED_CHARS: usize = 160;
+/// Characters of each value in the list, which keeps keys, labels and paths whole.
+const LISTED_CHARS: usize = 2000;
 
 /// One dump: its keys in file order and their records, each distinct record held once.
 pub struct Dump {
     entries: Vec<Entry>,
     index: HashMap<String, usize>,
+    /// Each distinct record's text, once: two entries share an id exactly when their records
+    /// are equal.
+    records: Vec<Arc<str>>,
 }
 
 struct Entry {
     key: String,
     label: String,
-    record: Arc<str>,
+    /// The record's id, its index in `Dump::records`.
+    record: usize,
 }
 
 impl Dump {
     pub fn read(input: impl BufRead) -> Result<Self> {
         let mut entries: Vec<Entry> = vec![];
         let mut index: HashMap<String, usize> = HashMap::new();
-        let mut distinct: HashSet<Arc<str>> = HashSet::new();
+        let mut records: Vec<Arc<str>> = vec![];
+        let mut ids: HashMap<Arc<str>, usize> = HashMap::new();
         for (n, line) in input.lines().enumerate() {
             let line = line.with_context(|| format!("line {}", n + 1))?;
             if line.trim().is_empty() {
@@ -72,16 +80,13 @@ impl Dump {
                 let record = match (fields.remove("record"), fields.remove("same_as")) {
                     (Some(record), None) => {
                         let text: Arc<str> = record.to_string().into();
-                        match distinct.get(&text) {
-                            Some(held) => Arc::clone(held),
-                            None => {
-                                distinct.insert(Arc::clone(&text));
-                                text
-                            }
-                        }
+                        *ids.entry(Arc::clone(&text)).or_insert_with(|| {
+                            records.push(text);
+                            records.len() - 1
+                        })
                     }
                     (None, Some(Value::String(earlier))) => match index.get(&earlier) {
-                        Some(&i) => Arc::clone(&entries[i].record),
+                        Some(&i) => entries[i].record,
                         None => bail!("\"same_as\" names {earlier:?}, which no earlier line has"),
                     },
                     (None, Some(_)) => bail!("\"same_as\" is not a string"),
@@ -99,7 +104,11 @@ impl Dump {
             index.insert(entry.key.clone(), entries.len());
             entries.push(entry);
         }
-        Ok(Self { entries, index })
+        Ok(Self {
+            entries,
+            index,
+            records,
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -196,16 +205,22 @@ fn diff(path: &mut Vec<Segment>, old: Option<&Value>, new: Option<&Value>, out: 
     }
 }
 
-fn shown(value: &Option<Value>, limit: usize) -> String {
+/// `text` cut to `limit` characters, marked with `…` when cut.
+fn cut(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        text.to_string()
+    } else {
+        let kept: String = text.chars().take(limit).collect();
+        format!("{kept}…")
+    }
+}
+
+/// A changed value as JSON, cut to `limit` characters.
+fn cut_value(value: &Option<Value>, limit: usize) -> String {
     let text = value
         .as_ref()
         .map_or_else(|| "(absent)".to_string(), Value::to_string);
-    if text.chars().count() <= limit {
-        text
-    } else {
-        let cut: String = text.chars().take(limit).collect();
-        format!("{cut}…")
-    }
+    cut(&text, limit)
 }
 
 struct Example {
@@ -238,8 +253,9 @@ pub struct Comparison {
 impl Comparison {
     pub fn new(base: &Dump, candidate: &Dump) -> Self {
         // Each distinct pair of differing records is compared once, for all keys sharing it.
-        let mut pairs: Vec<(Arc<str>, Arc<str>, Vec<usize>)> = vec![];
-        let mut pair_index: HashMap<(*const u8, *const u8), usize> = HashMap::new();
+        // A pair of record ids names a pair of distinct records (`Dump::records`).
+        let mut pairs: Vec<(usize, usize, Vec<usize>)> = vec![];
+        let mut pair_index: HashMap<(usize, usize), usize> = HashMap::new();
         let mut paired = 0;
         let mut base_only = vec![];
         for (i, entry) in base.entries.iter().enumerate() {
@@ -248,13 +264,12 @@ impl Comparison {
                 continue;
             };
             paired += 1;
-            let (old, new) = (&entry.record, &candidate.entries[j].record);
-            if old == new {
+            let (old, new) = (entry.record, candidate.entries[j].record);
+            if base.records[old] == candidate.records[new] {
                 continue;
             }
-            let id = (old.as_ptr(), new.as_ptr());
-            let n = *pair_index.entry(id).or_insert_with(|| {
-                pairs.push((Arc::clone(old), Arc::clone(new), vec![]));
+            let n = *pair_index.entry((old, new)).or_insert_with(|| {
+                pairs.push((old, new, vec![]));
                 pairs.len() - 1
             });
             pairs[n].2.push(i);
@@ -277,8 +292,8 @@ impl Comparison {
             paths: BTreeMap::new(),
         };
         for (old, new, keys) in pairs {
-            let old: Value = serde_json::from_str(&old).expect("read as JSON");
-            let new: Value = serde_json::from_str(&new).expect("read as JSON");
+            let old: Value = serde_json::from_str(&base.records[old]).expect("read as JSON");
+            let new: Value = serde_json::from_str(&candidate.records[new]).expect("read as JSON");
             let mut changes = vec![];
             diff(&mut vec![], Some(&old), Some(&new), &mut changes);
             if changes.is_empty() {
@@ -299,17 +314,17 @@ impl Comparison {
                 }
                 let listed = (
                     path.clone(),
-                    shown(&change.old, LISTED),
-                    shown(&change.new, LISTED),
+                    cut_value(&change.old, LISTED_CHARS),
+                    cut_value(&change.new, LISTED_CHARS),
                 );
                 group.distinct.entry(listed).or_insert((0, label.clone())).0 += records;
                 // Examples show different changes: the same change in other records adds
                 // nothing a reader needs.
-                let shown_already = group
+                let already_an_example = group
                     .examples
                     .iter()
                     .any(|e| e.old == change.old && e.new == change.new);
-                if group.examples.len() < EXAMPLES && !shown_already {
+                if group.examples.len() < EXAMPLES && !already_an_example {
                     group.examples.push(Example {
                         label: label.clone(),
                         path,
@@ -359,8 +374,13 @@ impl Comparison {
                 continue;
             }
             let _ = writeln!(out, "only in {side}: {}", keys.len());
-            for (key, label) in keys.iter().take(UNPAIRED_SHOWN) {
-                let _ = writeln!(out, "  {label} [{key}]");
+            for (key, label) in keys.iter().take(UNPAIRED_PRINTED) {
+                let _ = writeln!(
+                    out,
+                    "  {} [{}]",
+                    cut(label, PRINTED_CHARS),
+                    cut(key, PRINTED_CHARS)
+                );
             }
         }
         if !self.fields.is_empty() {
@@ -369,7 +389,7 @@ impl Comparison {
                 .into_iter()
                 .take(PRINTED)
             {
-                let _ = writeln!(out, "{records:>8}  {field}");
+                let _ = writeln!(out, "{records:>8}  {}", cut(field, PRINTED_CHARS));
             }
             if self.fields.len() > PRINTED {
                 let _ = writeln!(
@@ -384,15 +404,15 @@ impl Comparison {
             );
             let paths = Self::by_count(&self.paths, |g| g.records);
             for (pattern, group) in paths.iter().take(PRINTED) {
-                let _ = writeln!(out, "{:>8}  {pattern}", group.records);
+                let _ = writeln!(out, "{:>8}  {}", group.records, cut(pattern, PRINTED_CHARS));
                 for example in &group.examples {
                     let _ = writeln!(
                         out,
                         "          {} · {}: {} → {}",
-                        example.label,
-                        example.path,
-                        shown(&example.old, SHOWN),
-                        shown(&example.new, SHOWN)
+                        cut(&example.label, PRINTED_CHARS),
+                        cut(&example.path, PRINTED_CHARS),
+                        cut_value(&example.old, PRINTED_CHARS),
+                        cut_value(&example.new, PRINTED_CHARS)
                     );
                 }
             }
@@ -448,6 +468,22 @@ fn read(path: &Path) -> Result<Dump> {
     Dump::read(BufReader::new(file)).with_context(|| format!("{}", path.display()))
 }
 
+/// The file `path` names, whatever its spelling: canonical when it exists, else its canonical
+/// directory and its name, so `./cand.jsonl`, `sub/../cand.jsonl` and a link to it are one file.
+fn resolved(path: &Path) -> PathBuf {
+    if let Ok(path) = path.canonicalize() {
+        return path;
+    }
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    match (parent.canonicalize(), path.file_name()) {
+        (Ok(parent), Some(name)) => parent.join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
 fn compare(args: &[String]) -> Result<u8> {
     let (base, candidate, list) = match args {
         [base, candidate] => (base, candidate, None),
@@ -463,7 +499,8 @@ fn compare(args: &[String]) -> Result<u8> {
         },
         PathBuf::from,
     );
-    if list == base || list == candidate {
+    let target = resolved(&list);
+    if target == resolved(&base) || target == resolved(&candidate) {
         bail!("the list {} would replace a dump", list.display());
     }
     let comparison = Comparison::new(&read(&base)?, &read(&candidate)?);
