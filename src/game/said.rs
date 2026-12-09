@@ -217,10 +217,12 @@ impl From<&String> for Said {
 }
 
 /// What a preview's note tells, which decides where a surface places it: a labelled
-/// entry of its own, or the rules line.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// entry of its own, or the rule note. Seats read it in `preview.note_kinds`, such as
+/// `no-event`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum NoteKind {
-    /// A rule the step follows or a fact it keeps, for the rules line.
+    /// A rule the step follows or a fact it keeps, for the rule note.
     #[default]
     Rule,
     /// The procedure the step's own surface already states: Terror's in its space
@@ -242,7 +244,8 @@ pub enum NoteKind {
 }
 
 /// One of a preview's notes: a fact with its rule references, and what it tells. It
-/// serializes as its words alone, so seats read the notes as before.
+/// serializes as its words alone, so seats read the notes as before; the preview gives
+/// their kinds beside them ([`notes_with_kinds`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
     pub kind: NoteKind,
@@ -326,9 +329,44 @@ impl Serialize for Note {
     }
 }
 
+/// A preview's notes as `notes`, their words, and `note_kinds`, what each tells, in the
+/// same order (#508).
+pub(crate) fn notes_with_kinds<S: Serializer>(
+    notes: &[Note],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    let kinds: Vec<NoteKind> = notes.iter().map(|note| note.kind).collect();
+    let mut map = serializer.serialize_map(Some(2))?;
+    map.serialize_entry("notes", notes)?;
+    map.serialize_entry("note_kinds", &kinds)?;
+    map.end()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #508: a seat reads each note's kind beside its words, in the same order.
+    #[test]
+    fn a_preview_gives_each_note_s_kind_beside_its_words() {
+        let preview = crate::game::Preview {
+            notes: vec![
+                Note::of(NoteKind::NoEvent, "No Event for Directorio (R 2.3.4)."),
+                "26July is at the 49-Resource cap (R 1.8).".into(),
+            ],
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&preview).unwrap();
+        assert_eq!(
+            json["notes"],
+            serde_json::json!([
+                "No Event for Directorio (R 2.3.4).",
+                "26July is at the 49-Resource cap (R 1.8)."
+            ])
+        );
+        assert_eq!(json["note_kinds"], serde_json::json!(["no-event", "rule"]));
+    }
 
     #[test]
     fn an_explanation_opens_with_its_rule_as_its_lead_says() {

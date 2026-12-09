@@ -4176,7 +4176,7 @@ fn native_manifesto_declines_wake_held_syndicate_and_resume_in_order() {
         (
             "directorio:pass",
             "Pass",
-            "R 2.3.3",
+            "R 1.8, 2.3.3",
             "stay Eligible and gain 1 Resource",
         ),
         (

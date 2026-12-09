@@ -405,7 +405,7 @@ impl Game {
             "directorio:pass",
             "Pass",
             true,
-            "R 1.8, 2.3.3, 2.3.7",
+            Self::pass_rule(true),
             Said::words(format!(
                 "Directorio gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. Finish card 21 and adjust Eligibility for card 22."
             ))

@@ -115,6 +115,12 @@ pub(super) fn said(choice: &Choice) -> String {
     }
 }
 
+/// The rule of 26July's card-17 opening row `option`: the listed choice's own, or the
+/// same rule from `game` once the row has left the menu while 26July executes it.
+fn row_rule(view: &Observation, option: &str) -> Option<&'static str> {
+    (listed(view, option).map(|c| c.rule)).or_else(|| crate::game::opening_rule(option))
+}
+
 /// The choice listed now whose id ends with `:{action}`.
 fn listed<'a>(view: &'a Observation, action: &str) -> Option<&'a Choice> {
     view.choices.iter().find(|c| c.action() == action)
@@ -161,7 +167,7 @@ fn second_after_event(view: &Observation) -> String {
 /// the authority's items, and the notes: what stays unchanged, who decides next, and
 /// the rules.
 fn pass(view: &Observation, m26: u8) -> Option<Briefing> {
-    let rule = crate::game::opening_rule("pass")?;
+    let rule = row_rule(view, "pass")?;
     let choice = listed(view, "pass");
     let preview: Option<&Preview> = choice.and_then(|c| c.preview.as_ref());
     let next = preview.and_then(|p| p.next.as_ref());
@@ -197,7 +203,7 @@ fn pass(view: &Observation, m26: u8) -> Option<Briefing> {
 }
 
 fn terror(view: &Observation, m26: u8) -> Option<Briefing> {
-    let rule = crate::game::opening_rule("terror")?;
+    let rule = row_rule(view, "terror")?;
     Some(Briefing {
         option: "terror".into(),
         title: "Terror · Operation".into(),
@@ -284,7 +290,7 @@ fn roll_note(stakes: &crate::KidnapStakes) -> Entry {
 }
 
 fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
-    let rule = crate::game::opening_rule("terror:kidnap")?;
+    let rule = row_rule(view, "terror:kidnap")?;
     let mut entries = vec![
         entry(
             "PURPOSE",
@@ -324,13 +330,14 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
 /// An option listed but not in this task: what it is for, its cost, its status and
 /// what Directorio could do after it.
 fn absent(
+    view: &Observation,
     option: &str,
     title: &str,
     purpose: &str,
     cost: String,
     next: String,
 ) -> Option<Briefing> {
-    let rule = crate::game::opening_rule(option)?;
+    let rule = row_rule(view, option)?;
     Some(Briefing {
         option: option.into(),
         title: format!("{title} · not in this task"),
@@ -759,7 +766,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         "event:unshaded" => Briefing {
             option: option.into(),
             title: "Alberto Bayo · unshaded".into(),
-            rule: crate::game::opening_rule(option)?,
+            rule: row_rule(view, option)?,
             entries: vec![
                 entry(
                     "PURPOSE",
@@ -770,10 +777,10 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 entry("COST", format!("None · 26July has {m26}.")),
                 entry("NEXT", second_after_event(view)),
             ],
-            rules: format!("Rules: {}, R 5.5.", crate::game::opening_rule(option)?),
+            rules: format!("Rules: {}, R 5.5.", row_rule(view, option)?),
         },
         "event:shaded" => {
-            let rule = crate::game::opening_rule(option)?;
+            let rule = row_rule(view, option)?;
             let choice = listed(view, option);
             let mut entries = vec![entry(
                 "PURPOSE",
@@ -799,6 +806,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             }
         }
         "rally" => absent(
+            view,
             option,
             "Rally",
             "Places 26July Guerrillas or a Base, or flips Guerrillas Underground, in Neutral or Opposition spaces.",
@@ -806,6 +814,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             second_after_operation(view),
         )?,
         "rally:infiltrate" => absent(
+            view,
             option,
             "Infiltrate",
             "Replaces 1 Police or Troops cube with a 26July Guerrilla in a space without Support.",
@@ -813,6 +822,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             second_after_operation(view),
         )?,
         "march" => absent(
+            view,
             option,
             "March",
             "Moves 26July Guerrillas into adjacent spaces.",
@@ -822,6 +832,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             second_after_operation(view),
         )?,
         "march:infiltrate" => absent(
+            view,
             option,
             "Infiltrate",
             "Replaces 1 Police or Troops cube with a 26July Guerrilla in a space without Support.",
@@ -829,6 +840,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             second_after_operation(view),
         )?,
         "attack" => absent(
+            view,
             option,
             "Attack",
             "Activates 26July Guerrillas in a space and rolls to remove up to 2 enemy pieces there.",
@@ -836,6 +848,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             second_after_operation(view),
         )?,
         "attack:ambush" => absent(
+            view,
             option,
             "Ambush",
             "Makes one Attack space succeed without a roll, Activating only 1 Underground Guerrilla.",
@@ -1428,8 +1441,9 @@ mod tests {
     }
 
     /// Every briefing of every option listed in played positions: 26July's opening
-    /// choice, its Terror execution tag and tabs, card 20's decision, and Syndicate's
-    /// Construct with Profit, before and in Profit mode.
+    /// choice, its Terror execution tag and tabs, card 20's decision, Syndicate's
+    /// Construct with Profit, before and in Profit mode, and card 21's shaded Fangio
+    /// commit.
     fn played_briefings() -> Vec<Briefing> {
         let mut views = vec![Game::opening().observe()];
         let mut game = Game::opening();
@@ -1445,6 +1459,19 @@ mod tests {
             play(&mut game, action);
             views.push(game.observe());
         }
+        let mut game = card_20();
+        for action in [
+            "syndicate:construct",
+            "construct:las-villas:place",
+            "end-construct",
+            "advance-card",
+            "event:shaded",
+            "fangio:shaded:open:las-villas",
+            "fangio:shaded:cash:havana:directorio:underground",
+        ] {
+            play(&mut game, action);
+        }
+        views.push(game.observe());
         let ui = super::super::Interface::default();
         let mut out = vec![];
         for view in &views {
@@ -1486,7 +1513,7 @@ mod tests {
         for (title, rule) in [
             ("Construct · without a Special Activity", "R 3.3.5"),
             ("Construct · with Profit", "R 3.3.5, 4.5.1"),
-            ("Kidnap · Santiago · Special Activity", "R 4.3.3"),
+            ("Kidnap · Santiago · Special Activity", "R 4.1, 4.3.3"),
         ] {
             assert!(
                 (briefings.iter()).any(|b| b.title == title && b.rule == rule),
@@ -1509,6 +1536,20 @@ mod tests {
             let whole: Vec<_> = lines.iter().map(|(line, _)| line.as_str()).collect();
             assert_eq!(whole.join(" "), b.title);
         }
+    }
+
+    /// #355, the example in `art/atlas/CHOICE.md`: card 21's shaded Fangio commit wraps
+    /// its title beside its rule, with two words or more on each line.
+    #[test]
+    fn the_fangio_commit_title_wraps_beside_its_rule() {
+        let briefings = played_briefings();
+        let title = "Fangio · Open 1 Casino, Place 1 Cash";
+        let fangio = (briefings.iter().find(|b| b.title == title)).expect("the commit is briefed");
+        assert_eq!(fangio.rule, "R 1.4.4, 4.5.2, 5.1.3");
+        let lines: Vec<_> = (title_lines(fangio).into_iter())
+            .map(|(line, _)| line)
+            .collect();
+        assert_eq!(lines, ["Fangio · Open 1 Casino,", "Place 1 Cash"]);
     }
 
     /// #355: a title as wide as the tag wraps onto further lines, each with two words

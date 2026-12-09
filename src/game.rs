@@ -1529,7 +1529,8 @@ pub struct Preview {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub on_commit: Vec<ResultItem>,
     /// Facts with rule references, such as the zero-space warning, each with what it
-    /// tells (#508).
+    /// tells. They serialize as `notes`, their words, and `note_kinds` (#508).
+    #[serde(flatten, serialize_with = "said::notes_with_kinds")]
     pub notes: Vec<Note>,
 }
 
@@ -2951,8 +2952,7 @@ impl Game {
                 ));
             } else {
                 notes.push(
-                    "The Event costs 0 Resources. After eligibility is adjusted (R 2.3.7), card 18 stays in preview."
-                        ,
+                    "The Event costs 0 Resources. After eligibility is adjusted (R 2.3.7), card 18 stays in preview.",
                 );
             }
         } else if action.starts_with("rally:") {
@@ -2992,8 +2992,7 @@ impl Game {
                 .is_some_and(|rally| rally.launder_pending)
         {
             notes.push(
-                "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision."
-                    ,
+                "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision.",
             );
         } else if action == paid_rally::DECLINE_LAUNDER {
             notes.push(self.paid_rally_decline_note());
@@ -3016,8 +3015,7 @@ impl Game {
             notes.extend(self.fangio_removal_notes(after));
         } else if self.current_card == 21 && action == "directorio:pass" {
             notes.push(
-                "Directorio stays Eligible. Card 21 ends after Eligibility is adjusted. Raúl stays in preview (R 1.8, 2.3.3, 2.3.7)."
-                    ,
+                "Directorio stays Eligible. Card 21 ends after Eligibility is adjusted. Raúl stays in preview (R 1.8, 2.3.3, 2.3.7).",
             );
             notes.extend(self.pass_cap_note(Faction::Directorio));
         } else if self.current_card == 21 {
@@ -3051,8 +3049,7 @@ impl Game {
             }
         } else if self.current_card == 17 && action.starts_with("close-casino:") {
             notes.push(
-                "R 1.4.1, 1.4.5: the open Casino closes in place and no longer counts for Control or Syndicate's open Casinos."
-                    ,
+                "R 1.4.1, 1.4.5: the open Casino closes in place and no longer counts for Control or Syndicate's open Casinos.",
             );
         } else if self.current_card == 17 && self.event.is_some() && action.starts_with("remove:") {
             notes.push("R 1.4.1: the returned pieces go to Available Forces.");
@@ -3281,6 +3278,24 @@ impl Game {
         })
     }
 
+    /// A Pass's rule: its income up to the Resource cap (R 1.8, 2.3.3), and the card's
+    /// end when no faction follows (R 2.3.7).
+    pub(crate) const fn pass_rule(ends_card: bool) -> &'static str {
+        if ends_card {
+            "R 1.8, 2.3.3, 2.3.7"
+        } else {
+            "R 1.8, 2.3.3"
+        }
+    }
+    /// The rule of `faction` removing its own pieces (R 1.4.1). The Syndicate's include
+    /// open Casinos, which close in place (R 1.4.5).
+    fn removal_rule(faction: Faction) -> &'static str {
+        if faction == Faction::Syndicate {
+            "R 1.4.1, 1.4.5"
+        } else {
+            "R 1.4.1"
+        }
+    }
     /// The balance after Pass income and the Resource cap (R 2.3.3, 1.8).
     fn pass_balance(faction: Faction, balance: u8) -> u8 {
         let income = if faction == Faction::Government {
@@ -3648,15 +3663,15 @@ const M26_FIRST_ACTIONS: [(M26FirstAction, &str, &str, Option<&str>); 8] = [
 /// The rule of each of 26July's rows as 1st Eligible on card 17. The table cites it
 /// beside the row offered, and while 26July executes the row it chose (#508).
 const OPENING_RULES: [(&str, &str); 11] = [
-    ("pass", "R 1.8, 2.3.3"),
+    ("pass", Game::pass_rule(false)),
     ("event:unshaded", "R 2.3.4, 5.2"),
     ("event:shaded", "R 2.3.4, 5.2"),
     ("rally", "R 3.3.1"),
-    ("rally:infiltrate", "R 4.3.1"),
+    ("rally:infiltrate", "R 4.1, 4.3.1"),
     ("march", "R 3.3.2"),
-    ("march:infiltrate", "R 4.3.1"),
+    ("march:infiltrate", "R 4.1, 4.3.1"),
     ("attack", "R 3.3.3"),
-    ("attack:ambush", "R 4.3.2"),
+    ("attack:ambush", "R 4.1, 4.3.2"),
     ("terror", "R 3.3.4"),
     ("terror:kidnap", "R 4.1, 4.3.3"),
 ];
@@ -3797,7 +3812,7 @@ impl Game {
                     resources(after_pass - balance)
                 ),
                 false,
-                "R 1.8, 2.3.3",
+                Self::pass_rule(false),
                 Said::words(
                     "26July would gain 1 Resource up to the cap of 49 and remain Eligible.",
                 )
@@ -3819,7 +3834,7 @@ impl Game {
                     Said::colon("Rally places or flips 26July Guerrillas or a Base.").then(ABSENT),
                 ),
                 M26FirstAction::RallyInfiltrate | M26FirstAction::MarchInfiltrate => (
-                    "R 4.3.1",
+                    "R 4.1, 4.3.1",
                     Said::colon("Infiltrate accompanies Rally or March.").then(ABSENT),
                 ),
                 M26FirstAction::March => (
@@ -3831,11 +3846,15 @@ impl Game {
                     Said::colon("Attack rolls to remove enemy pieces.").then(ABSENT),
                 ),
                 M26FirstAction::AttackAmbush => (
-                    "R 4.3.2",
+                    "R 4.1, 4.3.2",
                     Said::colon("Ambush accompanies Attack.").then(ABSENT),
                 ),
-                M26FirstAction::Terror | M26FirstAction::TerrorKidnap => (
-                    "R 3.3.4, 4.3.3",
+                M26FirstAction::Terror => (
+                    "R 3.3.4",
+                    Said::colon("Terror and its accompanying Special Activity Kidnap are outside this continuation."),
+                ),
+                M26FirstAction::TerrorKidnap => (
+                    "R 4.1, 4.3.3",
                     Said::colon("Terror and its accompanying Special Activity Kidnap are outside this continuation."),
                 ),
             };
@@ -3876,11 +3895,7 @@ impl Game {
                 resources(after_pass - balance)
             ),
             true,
-            if next.is_some() {
-                "R 1.8, 2.3.3"
-            } else {
-                "R 1.8, 2.3.3, 2.3.7"
-            },
+            Self::pass_rule(next.is_none()),
             Said::words(format!(
                 "{} gains {gain} up to the cap of {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. {then}",
                 faction.name()
@@ -4135,7 +4150,7 @@ impl Game {
                 "pass",
                 "Pass",
                 false,
-                "R 2.3.3",
+                Self::pass_rule(false),
                 Said::colon("26July gains 1 Resource, up to the limit, and stays Eligible.")
                     .then(INSPECT),
             ),
@@ -4166,7 +4181,7 @@ impl Game {
                     "",
                 ),
                 M26FirstAction::MarchInfiltrate => (
-                    "R 4.3.1",
+                    "R 4.1, 4.3.1",
                     "Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla.",
                     if has_underground {
                         ""
@@ -4180,7 +4195,7 @@ impl Game {
                     "",
                 ),
                 M26FirstAction::AttackAmbush => (
-                    "R 4.3.2",
+                    "R 4.1, 4.3.2",
                     "Ambush needs an Underground 26July Guerrilla in an Attack space before the Attack there resolves.",
                     if ambush_space {
                         ""
@@ -4198,7 +4213,7 @@ impl Game {
                     },
                 ),
                 M26FirstAction::TerrorKidnap => (
-                    "R 4.3.3",
+                    "R 4.1, 4.3.3",
                     "select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.",
                     if kidnap_space {
                         ""
@@ -4260,12 +4275,7 @@ impl Game {
                     (
                         "remove",
                         "Remove own pieces",
-                        // Syndicate's own pieces include open Casinos, which close in place.
-                        if executor == Faction::Syndicate {
-                            "R 1.4.1, 1.4.5"
-                        } else {
-                            "R 1.4.1"
-                        },
+                        Self::removal_rule(executor),
                         Said::words(format!("{name} executes the Event and may return its own pieces to Available Forces.")).cites(),
                     ),
                 ]
@@ -4565,7 +4575,7 @@ impl Game {
             self.government_inspection(
                 "government:pass",
                 "Pass",
-                "R 1.8, 2.3.3",
+                Self::pass_rule(false),
                 Said::words(format!(
                     "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Directorio becomes 1st Eligible.",
                     resources(balance)
@@ -4603,7 +4613,7 @@ impl Game {
                 "government:pass",
                 format!("Pass · +{} ({balance} → {after_pass})", resources(after_pass - balance)),
                 true,
-                "R 1.8, 2.3.3",
+                Self::pass_rule(false),
                 Said::words(format!(
                     "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Syndicate becomes 1st Eligible.",
                     resources(balance)
@@ -4636,11 +4646,7 @@ impl Game {
             "syndicate:pass",
             "Pass",
             true,
-            if self.syndicate_pass_successor().is_some() {
-                "R 1.8, 2.3.3"
-            } else {
-                "R 1.8, 2.3.3, 2.3.7"
-            },
+            Self::pass_rule(self.syndicate_pass_successor().is_none()),
             Said::words(format!(
                 "Syndicate gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. {then}"
             ))
@@ -4771,7 +4777,7 @@ impl Game {
             vec![self.syndicate_inspection(
                 "pass",
                 "Pass",
-                "R 1.8, 2.3.3",
+                Self::pass_rule(false),
                 Said::words("Syndicate would gain 1 Resource up to 49 and stay Eligible.").cites(),
                 false,
             )]
@@ -5046,7 +5052,7 @@ impl Game {
             "kidnap",
             "Kidnap · Santiago · Government",
             guerrillas > police && feasible,
-            "R 4.3.3",
+            "R 4.1, 4.3.3",
             Said::words(format!("{counted} vs {police} Police; must outnumber."))
                 .gist(Gist::Requirement)
                 .then(format!(
@@ -5280,12 +5286,7 @@ impl Game {
                 "Done · leave removal mode"
             },
             true,
-            // Syndicate's own pieces include open Casinos, which close in place.
-            if self.executing() == Some(Faction::Syndicate) {
-                "R 1.4.1, 1.4.5"
-            } else {
-                "R 1.4.1"
-            },
+            self.executing().map_or("R 1.4.1", Self::removal_rule),
             if rally_exhausted && event_settles {
                 "No legal Rally choices remain. The removed pieces stay in Available and card 18's eligibility is recorded (R 2.3.7, 5.1.3)."
             } else if rally_exhausted {

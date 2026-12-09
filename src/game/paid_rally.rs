@@ -1070,7 +1070,7 @@ impl Game {
                 "back-to-choice",
                 "Back to the action choice",
                 true,
-                "R 1.5.1 · local policy",
+                WITHDRAW_RULE,
                 "Reconsider the action before Rally commits an effect (local policy, #284).",
             ));
         }

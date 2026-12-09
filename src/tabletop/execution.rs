@@ -2381,13 +2381,14 @@ mod tests {
         let view = game.observe();
         assert_eq!(held(&view), Some("kidnap"));
         let b = tag_of(&game, "kidnap");
+        assert_eq!(b.rule, "R 4.1, 4.3.3");
         let all = words(&b);
         for fact in [
             "TARGET: Government in Santiago de Cuba, which has 6 Resources",
             "ON COMMIT: 26July takes 1–6 Resources from Government by the die, at least 1; 1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
             "OWES SANTIAGO'S TERROR: Rolling before Santiago's Terror owes it",
             "EVENT FOR DIRECTORIO",
-            "R 4.3.3",
+            "R 4.3.3: roll a die",
         ] {
             assert!(all.contains(fact), "{fact}: {all}");
         }

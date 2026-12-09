@@ -321,7 +321,7 @@ impl Game {
                 "directorio:pass",
                 "Pass",
                 false,
-                "R 2.3.3",
+                Self::pass_rule(false),
                 Said::stop("Directorio would stay Eligible and gain 1 Resource.")
                     .line("Executing Pass is outside this continuation."),
             ),

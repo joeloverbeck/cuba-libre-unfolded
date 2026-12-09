@@ -385,7 +385,7 @@ impl Game {
             (
                 "government:pass",
                 "Pass",
-                "R 2.3.3",
+                Self::pass_rule(false),
                 format!(
                     "Government gains {GOVERNMENT_PASS_INCOME} Resources up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible."
                 ),
