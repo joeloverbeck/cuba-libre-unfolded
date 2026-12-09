@@ -7,9 +7,9 @@
 # branch, its commit and each path that differs from that commit, and after the command, or after
 # it fails, it reports a switch away from main, a commit on main that origin/main lacks, and each
 # path that differs newly or with new content. It cannot tell whose change it is, and a command
-# started in the background is compared when it starts. In the #521 retrospective a triage session had
-# left a glossary entry uncommitted in the main checkout, for a later session to find and carry
-# through a pull request.
+# started in the background is compared when it starts. In the #521 retrospective a triage
+# session had left a glossary entry uncommitted in the main checkout, for a later session to find
+# and carry through a pull request.
 # Cases: .claude/hooks/main-checkout-cases.sh, run by scripts/check. There CUBA_MAIN_RECORDS
 # holds the records.
 set -uo pipefail

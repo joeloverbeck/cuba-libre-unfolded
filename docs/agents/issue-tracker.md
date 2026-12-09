@@ -39,7 +39,7 @@ GitHub issues and PRs share a number space. Resolve a bare number before acting,
 
 ## Selecting work
 
-Take the next gameplay work from the open GitHub milestone unless the owner selects another priority. It names the playable milestone that foundation 1 chooses gameplay increments against, and holds the issues that milestone needs: `gh api repos/joeloverbeck/cuba-libre-unfolded/milestones --jq '.[] | {title, description}'`, then `gh issue list --milestone "<title>" --state open --json number,title,labels`. On 2026-12-09 that listing showed seven of ten issues just assigned; `gh issue view <number> --json milestone` reads one issue's milestone directly.
+Take the next gameplay work from the GitHub milestone that names the current playable milestone, unless the owner selects another priority. Foundation 1 chooses gameplay increments against that milestone, and its GitHub milestone holds the issues it needs: `gh api repos/joeloverbeck/cuba-libre-unfolded/milestones --jq '.[] | {title, description}'`, then `gh issue list --milestone "<title>" --state open --json number,title,labels`. On 2026-12-09 that listing showed seven of ten issues just assigned; `gh issue view <number> --json milestone` reads one issue's milestone directly.
 
 ## Checking WORK-3
 
