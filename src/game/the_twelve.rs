@@ -1249,6 +1249,27 @@ mod tests {
         game
     }
 
+    /// #510, defect 2: Syndicate's 2nd Eligible Pass on card 20 states the cap first in
+    /// its rule notes, as every Pass does, then its income and handoff; its preview
+    /// states the cap in the same words (R 1.8, 2.3.3).
+    #[test]
+    fn a_card_20_syndicate_pass_states_the_cap_in_its_rule_and_preview_notes() {
+        let mut game = syndicate_decision();
+        game.resources[Faction::Syndicate.index()] = RESOURCE_CAP;
+        let pass = choice(&game, "syndicate:pass");
+        let cap =
+            "Syndicate is already at the 49-Resource cap, so its balance stays at 49 (R 1.8).";
+        assert_eq!(
+            pass.rule_notes,
+            [
+                cap,
+                "Pass gains 1 Resource, up to 49. Government becomes 2nd Eligible (R 1.8, 2.3.3)."
+            ]
+        );
+        let notes = &pass.preview.as_ref().unwrap().notes;
+        assert!(notes.iter().any(|n| n.text == cap), "{notes:?}");
+    }
+
     /// Rule fixture: the played route leaves Syndicate 16 Resources, so the cap of 49
     /// (R 1.8) is set here.
     #[test]

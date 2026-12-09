@@ -486,15 +486,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     }
     if view.current_card == 22 {
         let choice = listed(view, option)?;
-        let (entries, mut rules) = option_entries(choice, "OPTION");
-        if option == "pass"
-            && let Some(next) = choice
-                .preview
-                .as_ref()
-                .and_then(|preview| preview.next.as_ref())
-        {
-            rules = format!("{} becomes {} (R 2.3.3).", next.faction.name(), next.role);
-        }
+        let (entries, rules) = option_entries(choice, "OPTION");
         return Some(Briefing {
             option: option.into(),
             title: choice.label.clone(),
@@ -1426,6 +1418,28 @@ mod tests {
         let owner = (view.choices.iter().find(|c| c.id == id)).map_or(view.owner, |c| c.owner);
         game.submit(owner, view.revision, &id)
             .unwrap_or_else(|e| panic!("{id}: {e}"));
+    }
+
+    /// #510, defect 2: Raúl's Pass briefing keeps the Pass's own rule notes: its
+    /// income and handoff (R 1.8, 2.3.3) and, at 49 Resources, the cap first.
+    #[test]
+    fn raul_pass_briefing_states_its_income_and_the_cap() {
+        let mut game = Game::raul_fixture();
+        let rules = |game: &Game| {
+            content(&game.observe(), "pass")
+                .expect("Raúl's Pass briefing")
+                .rules
+        };
+        let income =
+            "Pass gains 1 Resource, up to 49. Syndicate becomes 1st Eligible (R 1.8, 2.3.3).";
+        assert_eq!(rules(&game), income);
+        game.resources[Faction::M26.index()] = 49;
+        assert_eq!(
+            rules(&game),
+            format!(
+                "26July is already at the 49-Resource cap, so its balance stays at 49 (R 1.8). {income}"
+            )
+        );
     }
 
     /// Card 20's decision: Syndicate, 2nd Eligible after The Twelve's Havana tie.

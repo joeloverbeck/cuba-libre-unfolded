@@ -128,16 +128,87 @@ impl Game {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Group, Kind, SequenceBox, State};
-
-    fn at_raul() -> Game {
-        let mut game = Game::opening_with_seed(19);
+impl Game {
+    /// Raúl's opening as a rule fixture: 26July 1st Eligible, Government Ineligible.
+    pub(crate) fn raul_fixture() -> Self {
+        let mut game = Self::opening_with_seed(19);
         game.current_card = 22;
         game.draw_deck.drain(..5);
         game.sequence.set_opening([false, true, true, true]);
         game
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::paid_rally;
+    use crate::{Group, Kind, SequenceBox, State};
+
+    fn at_raul() -> Game {
+        Game::raul_fixture()
+    }
+
+    /// The preview notes of `action`, offered now.
+    fn preview_notes(game: &Game, action: &str) -> Vec<String> {
+        let view = game.observe();
+        let choice = view
+            .choices
+            .iter()
+            .find(|c| c.action() == action)
+            .unwrap_or_else(|| panic!("{action} offered"));
+        let preview = choice.preview.as_ref().expect("previewed");
+        preview.notes.iter().map(|n| n.text.clone()).collect()
+    }
+
+    /// #510, defect 1: a Finish on Raúl that opens no Launder states paid Rally's own
+    /// notes, never card 17's Terror removal note: the zero-space policy when no space
+    /// is paid (local policy, #285), and nothing after a paid space.
+    #[test]
+    fn raul_rally_finish_states_rallys_notes_not_card_17_removal() {
+        let mut game = at_raul();
+        game.resources[Faction::M26.index()] = 3;
+        game.apply("rally").unwrap();
+        assert_eq!(
+            preview_notes(&game, paid_rally::FINISH),
+            [paid_rally::EMPTY_FINISH_POLICY]
+        );
+        let view = game.observe();
+        let pay = view
+            .choices
+            .iter()
+            .find(|c| c.supported && paid_rally::payment(c.action()).is_some())
+            .expect("a payable Rally space")
+            .action()
+            .to_owned();
+        game.apply(&pay).unwrap();
+        let paid = preview_notes(&game, paid_rally::FINISH);
+        assert!(paid.is_empty(), "{pay}: {paid:?}");
+    }
+
+    /// #510, defect 2: 26July's Pass on Raúl has rule notes from the one Pass source,
+    /// and its preview states the cap in the same words (R 1.8, 2.3.3).
+    #[test]
+    fn m26_pass_on_raul_states_its_income_handoff_and_cap() {
+        let mut game = at_raul();
+        let rule_notes = |game: &Game| {
+            let view = game.observe();
+            let pass = view.choices.iter().find(|c| c.action() == "pass").unwrap();
+            pass.rule_notes.clone()
+        };
+        let income =
+            "Pass gains 1 Resource, up to 49. Syndicate becomes 1st Eligible (R 1.8, 2.3.3).";
+        assert_eq!(rule_notes(&game), [income]);
+        game.resources[Faction::M26.index()] = RESOURCE_CAP;
+        let cap = "26July is already at the 49-Resource cap, so its balance stays at 49 (R 1.8).";
+        assert_eq!(rule_notes(&game), [cap, income]);
+        assert_eq!(
+            preview_notes(&game, "pass"),
+            [
+                "26July stays Eligible for the next card. Syndicate becomes 1st Eligible on Raúl (R 2.3.3).",
+                cap
+            ]
+        );
     }
 
     #[test]
