@@ -326,11 +326,13 @@ fn payment(action: &str) -> Option<(&str, ConstructPlan)> {
 }
 
 impl Game {
-    /// Syndicate's Construct is open on card 18, 20 or 22 until Syndicate's action is
-    /// recorded. Card 18's Construct state stays through card 19, where it is closed.
+    /// Syndicate's Construct is open on card 17, 18, 20 or 22 until Syndicate's action
+    /// is recorded. Card 18's Construct state stays through card 19, where it is closed.
+    /// Card 17's never reaches card 18: Syndicate acts last there, and no supported
+    /// advance follows its Construct (#525).
     pub(super) fn construct_is_open(&self) -> bool {
         self.construct.is_some()
-            && matches!(self.current_card, 18 | 20 | 22)
+            && matches!(self.current_card, 17 | 18 | 20 | 22)
             && !self.sequence.acted(Faction::Syndicate)
     }
 
@@ -519,6 +521,28 @@ impl Game {
     }
 
     pub(super) fn plain_construct_choice(&self) -> Choice {
+        if self.current_card == 17
+            && let Some(first) = self.sequence.first_non_pass()
+        {
+            // Card 17, 2nd Eligible after the 1st Eligible's Event: as on card 20 (#525).
+            return self.offer(
+                CONSTRUCT_PLAIN,
+                "Construct · without a Special Activity",
+                true,
+                "R 3.3.5",
+                format!(
+                    "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, with no Special Activity, as 2nd Eligible after {}'s Event (R 2.3.4, 3.3.5). It is recorded in the Operation + Special Activity box (local policy). Finishing settles card 17 (R 2.3.7).",
+                    first.faction.name()
+                ),
+            );
+        }
+        if self.current_card == 17 {
+            // Card 17, 1st Eligible after the other three factions Pass (#525).
+            return self.offer(
+                CONSTRUCT_PLAIN, "Construct · Operation Only", true, "R 3.3.5",
+                "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino. No Special Activity (R 2.3.4, 3.3.5). No faction follows Syndicate on card 17, so finishing settles the card (R 2.3.7).",
+            );
+        }
         if self.current_card == 20 {
             // After the 1st Eligible's Event, the 2nd Eligible's Operation, a Special
             // Activity if desired (R 2.3.4), takes the Operation + Special Activity box
@@ -539,7 +563,22 @@ impl Game {
     /// Card 20's 2nd Eligible Construct after 26July's Event takes the Operation +
     /// Special Activity box, with or without Profit (local policy; R 2.3.4 names none).
     /// Card 22's 2nd Eligible Construct after 26July's Rally is a Limited Operation (R 2.3.4–5).
+    /// Card 17's box follows its Sequence of Play (#525): as 1st Eligible, Operation +
+    /// Special Activity once Profit is committed and Operation Only otherwise (R 2.3.4);
+    /// after the 1st Eligible's Event, the Operation + Special Activity box (local
+    /// policy); after its Operation, a Limited Operation (R 2.3.4–5).
     pub(super) fn construct_box(&self) -> SequenceBox {
+        if self.current_card == 17 {
+            return match self
+                .sequence
+                .operation_without_activity(Operation::Construct)
+            {
+                CardActionKind::OperationOnly(_) if self.profit_committed() => {
+                    SequenceBox::OperationWithSpecialActivity
+                }
+                kind => kind.sequence_box(),
+            };
+        }
         if self.current_card == 20 {
             SequenceBox::OperationWithSpecialActivity
         } else if self.current_card == 18 && self.sequence.passed(Faction::Government) {
@@ -547,6 +586,14 @@ impl Game {
         } else {
             SequenceBox::LimitedOperation
         }
+    }
+
+    /// Whether this Construct is the 2nd Eligible's Operation after the 1st Eligible's
+    /// Event, the case whose box the rules do not name (cards 20 and 17).
+    pub(super) fn construct_follows_event(&self) -> bool {
+        self.sequence.first_non_pass().is_some_and(|first| {
+            first.faction != SYNDICATE && matches!(first.kind, CardActionKind::Event(_))
+        })
     }
 
     /// Whether R 2.3.6 offers a Launder opportunity at Finish Construct: on Raúl (card 22),
@@ -844,10 +891,16 @@ impl Game {
             }
         };
         choices.extend(self.use_profit_choice());
-        choices.push(self.offer(
+        // A Finish that waits for a payment names it when some space can be paid now
+        // or after a Resource transfer (honest hints, #525; as Assault's, #524).
+        let owes = (limited && paid.is_empty()) || self.profit_owes_space();
+        let payable = choices.iter().any(|c| {
+            c.action().starts_with("construct:") && (c.supported || !c.remedies.is_empty())
+        });
+        let mut finish = self.offer(
             FINISH,
             "Finish Construct",
-            (!limited || !paid.is_empty()) && !self.profit_owes_space(),
+            !owes,
             // Finish then opens Launder's decision (2.3.6), or ends the Construct a
             // Limited Operation (2.3.5) or an Operation (2.3.4) is.
             if limited && launder_opportunity && !paid.is_empty() {
@@ -858,7 +911,11 @@ impl Game {
                 "R 2.3.4, 3.3.5"
             },
             explanation,
-        ));
+        );
+        if owes && payable {
+            finish.remedies.push("Pay for one space".to_owned());
+        }
+        choices.push(finish);
         choices.push(self.offer(
             "transfer",
             "Resource transfer",

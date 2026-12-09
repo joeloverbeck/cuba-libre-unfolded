@@ -178,6 +178,11 @@ mod tests {
             Played::of(Faction::Syndicate, "Construct"),
             Played {
                 on_cards: vec![
+                    // Card 17's 1st Eligible menu (#525).
+                    PlayedOn {
+                        card: 17,
+                        optional_activity: Some("Profit"),
+                    },
                     PlayedOn {
                         card: 18,
                         optional_activity: None,
@@ -197,10 +202,16 @@ mod tests {
         assert_eq!(
             Played::of(Faction::Syndicate, "Profit"),
             Played {
-                on_cards: vec![PlayedOn {
-                    card: 20,
-                    optional_activity: None,
-                }],
+                on_cards: vec![
+                    PlayedOn {
+                        card: 17,
+                        optional_activity: None,
+                    },
+                    PlayedOn {
+                        card: 20,
+                        optional_activity: None,
+                    },
+                ],
                 free_rally: None,
             }
         );

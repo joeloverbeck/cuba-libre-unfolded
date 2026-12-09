@@ -94,13 +94,18 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         "Choose Terror" => vec![vec!["terror".into()]],
         "Resolve Santiago's Terror" => vec![vec!["terror:santiago".into()]],
         // #524: a Limited Assault's Finish waits for its one paid space, funded first
-        // by a Resource transfer when Government cannot pay.
+        // by a Resource transfer when Government cannot pay. #525: so does a Limited
+        // Construct's, and a Construct's after Profit is committed.
         "Pay for one space" => {
+            let pays = |c: &Choice| {
+                c.supported
+                    && (c.action().starts_with("assault:") || c.action().starts_with("construct:"))
+            };
             let paid: Vec<Vec<String>> = game
                 .observe()
                 .choices
                 .iter()
-                .filter(|c| c.supported && c.action().starts_with("assault:"))
+                .filter(|c| pays(c))
                 .map(|c| vec![c.action().to_owned()])
                 .collect();
             if !paid.is_empty() {
@@ -109,11 +114,26 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             performances(game, "Request a Resource transfer")
                 .into_iter()
                 .map(|mut funded| {
-                    funded.push("assault:havana:none".into());
+                    let mut after = game.clone();
+                    for decision in &funded {
+                        if !choice_offered(&after, decision) {
+                            return funded;
+                        }
+                        choose(&mut after, decision);
+                    }
+                    let first = after.observe().choices.into_iter().find(|c| pays(c));
+                    funded.push(
+                        first.map_or("assault:havana:none".into(), |c| c.action().to_owned()),
+                    );
                     funded
                 })
                 .collect()
         }
+        // #525: Profit mode's selection. Each selected space's removal is an
+        // alternative, as is each selectable item for an empty commit.
+        "Remove a space from Profit's selection" => offered_with(game, "profit:unselect:"),
+        "Choose a piece to hold the Cash" => offered_with(game, "profit:place:"),
+        "Choose a Casino or Cash to close" => offered_with(game, "profit:close:"),
         "Kidnap here first" => vec![vec!["kidnap".into(), "kidnap:roll".into()]],
         "Request a Resource transfer" => {
             if !choice_offered(game, "transfer") {
@@ -144,6 +164,16 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         }
         other => panic!("no performance is known for the remedy {other:?}"),
     }
+}
+
+/// Each supported choice whose action starts with `prefix`, as one decision.
+fn offered_with(game: &Game, prefix: &str) -> Vec<Vec<String>> {
+    game.observe()
+        .choices
+        .iter()
+        .filter(|c| c.supported && c.action().starts_with(prefix))
+        .map(|c| vec![c.action().to_owned()])
+        .collect()
 }
 
 /// Whether some performance of `remedy` makes `wanted` supported, each decision

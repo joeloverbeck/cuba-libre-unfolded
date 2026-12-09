@@ -314,7 +314,11 @@ impl Game {
         } else if let Some(rally) = self.paid_rally_rule_notes(action) {
             notes = rally;
         } else if action == construct::FINISH {
-            if preview.records == Some(SequenceBox::OperationWithSpecialActivity) {
+            // The box note is the 2nd Eligible's after an Event (cards 20 and 17), not
+            // a 1st Eligible Construct with Profit on card 17 (#525).
+            if preview.records == Some(SequenceBox::OperationWithSpecialActivity)
+                && self.construct_follows_event()
+            {
                 notes.push(CARD_20_CONSTRUCT_BOX.into());
             }
             if self.construct_paid().is_empty() {

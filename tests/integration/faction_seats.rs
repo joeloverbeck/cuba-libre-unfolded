@@ -334,6 +334,8 @@ const TOLD: &[&str] = &[
     "arithmetic",
     "articles",
     "assault",
+    // Construct funding and held Cash, first explored on card 17 (#525).
+    "authorizations",
     "available",
     "balance",
     "beneficiary",
@@ -352,6 +354,7 @@ const TOLD: &[&str] = &[
     "choices",
     "commits_santiago",
     "complete",
+    "construct_funding",
     "construct_paid",
     "continues",
     "contributions",
@@ -389,6 +392,7 @@ const TOLD: &[&str] = &[
     "government_box",
     "headline",
     "held",
+    "holder",
     "id",
     "in_effect",
     "kidnap",
@@ -422,6 +426,7 @@ const TOLD: &[&str] = &[
     "options",
     "order",
     "owed_terror",
+    "owner",
     "paid",
     "passed",
     "pieces",
@@ -460,6 +465,7 @@ const TOLD: &[&str] = &[
     "score_from",
     "score_to",
     "second",
+    "shortfall",
     "site",
     "space",
     "space_reasons",
@@ -662,7 +668,16 @@ fn no_view_depends_on_what_is_hidden_and_together_they_carry_every_choice() {
             let view = View::of(&seen, told_of.clone(), &[], faction, PLAYERS);
             for choice in &view.choices {
                 let whole = seen.choices.iter().find(|c| c.id == choice.id).unwrap();
-                assert_eq!(whole.owner, faction);
+                // The Voluntary Cash transfer is also shown to each faction holding
+                // Cash, such as Government after Profit on card 17 (#525).
+                let holds_cash = seen
+                    .spaces
+                    .iter()
+                    .flat_map(|space| &space.cash)
+                    .any(|held| held.faction == faction);
+                if !(whole.action() == "cash-transfer" && holds_cash) {
+                    assert_eq!(whole.owner, faction);
+                }
                 assert_eq!(choice.supported, whole.supported);
                 assert_eq!(choice.explanation, whole.explanation);
                 assert!(!whole.explanation.is_empty());
@@ -726,11 +741,14 @@ const BRIEFED: &[&str] = &[
     "extra",
     "faction",
     "held",
+    // A held Cash marker (`HeldCash`), first explored on card 17 (#525).
+    "holder",
     "kind",
     "margin",
     "margin_rule",
     "name",
     "operations",
+    "owner",
     "pieces",
     "played",
     "purpose",

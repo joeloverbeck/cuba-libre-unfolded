@@ -33,6 +33,7 @@ mod assault;
 mod assault_side;
 mod available_forces;
 mod card_17_assault;
+mod card_17_construct;
 mod card_17_passes;
 mod card_17_rally;
 mod card_17_shaded;

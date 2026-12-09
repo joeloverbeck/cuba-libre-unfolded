@@ -18,11 +18,16 @@
 //! Government and Syndicate are pruned from the Terror permutation graph (those
 //! routes are covered on the Pass branches and in `card_17_{shaded,unshaded}`).
 //! Inside an Operation that #521 makes playable on card 17 (26July's paid Rally from
-//! #522, Government's Assault from #524), a path follows at most one paid space and no
-//! Voluntary removal (`pruned_in_card_17_operation`); later card-17 Operations follow
-//! the same rule. Government's Assault opens after every Terror permutation, so it also
-//! follows a Resource transfer only before a payment while Government can pay for no
-//! space, and only the first payable plan. With every transfer and plan followed, the
+//! #522, Government's Assault from #524, Syndicate's Construct from #525), a path
+//! follows at most one paid space and no Voluntary removal
+//! (`pruned_in_card_17_operation`); later card-17 Operations follow the same rule.
+//! Government's Assault and Syndicate's Limited Construct open after every Terror
+//! permutation, so they also follow a Resource transfer only before a payment while no
+//! space can be paid, and only the first payable plan. Construct's Profit follows its
+//! current side and first selection, and Syndicate's Limited Construct is not opened
+//! after 26July's Terror: it is reached after Government's Assault and 26July's Rally
+//! (`card_17_construct` covers the rest). With Limited Construct followed after every
+//! Terror permutation, the roll-3 start reached 98,913 states, beside the cap. With every transfer and plan followed, the
 //! two roll starts grew from 59,563 and 73,315 states to 444,001 and 643,761 (before
 //! #522 merged); following every plan that removes a piece, and one quiet plan, they
 //! reached 76,700 and 92,756, too many for the integration tests within the 7 GB
@@ -146,6 +151,35 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     if let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) {
         return choice.action() == "remove"
             || (!rally.resolutions.is_empty() && choice.space().is_some());
+    }
+    // Syndicate's Limited Construct after 26July's Terror (#525) is not opened: every
+    // Terror permutation would add its paths. The graph reaches it after Government's
+    // 1st Eligible Assault and after 26July's Rally; `card_17_construct` plays it
+    // after Terror.
+    if choice.action() == "syndicate:limited-operation"
+        && view.eligibility.card_actions.iter().any(|a| {
+            a.faction == Faction::M26 && a.kind.operation().is_some_and(|o| o.name() == "Terror")
+        })
+    {
+        return true;
+    }
+    // Syndicate's open card-17 Construct (#525), as Assault below: no piece
+    // management, a transfer only while nothing is paid and no space can be paid, and
+    // one paid space, the first payable. In Profit mode, Profit's current side and its
+    // first offered selection only.
+    if view.construct_box.is_some() {
+        let first = view
+            .choices
+            .iter()
+            .find(|c| c.supported && c.space().is_some());
+        if view.profit.as_ref().is_some_and(|p| p.mode) {
+            return choice.action().starts_with("profit:side:")
+                || (choice.space().is_some() && first.is_some_and(|f| f.id != choice.id));
+        }
+        let paid = !view.construct_paid.is_empty();
+        return choice.action() == "remove"
+            || (choice.action() == "transfer" && (paid || first.is_some()))
+            || (choice.space().is_some() && (paid || first.is_some_and(|f| f.id != choice.id)));
     }
     // Government's open card-17 Assault (#524): no removal, a transfer only while
     // nothing is paid and no space can be paid, and one paid plan, the first payable.

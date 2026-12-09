@@ -18,6 +18,13 @@ pub(in crate::game) const COMMIT: &str = "profit:commit";
 const LEAVE: &str = "profit:leave";
 /// Profit places Cash in 1 or 2 spaces (R 4.5.1).
 const PROFIT_SPACES: usize = 2;
+/// The remedy for a refused Cash row or commit while something is selected: removing
+/// a selected space frees its row, a space and Cash Available (#525, honest hints).
+const UNSELECT_REMEDY: &str = "Remove a space from Profit's selection";
+/// The remedy for an empty Place selection's commit.
+const PLACE_REMEDY: &str = "Choose a piece to hold the Cash";
+/// The remedy for an empty Close selection's commit.
+const CLOSE_REMEDY: &str = "Choose a Casino or Cash to close";
 /// Each Casino closed and each Cash removed adds 3 Resources (R 4.5.1).
 const CLOSE_GAIN: u8 = 3;
 /// The rules every step of Profit mode falls under: a Special Activity (4.1), Profit
@@ -850,7 +857,8 @@ impl Game {
                 for space in self.profit_reach() {
                     for placement in cash_holders(space) {
                         let refusal = self.place_choice_refusal(&placement);
-                        choices.push(
+                        let remedy = refusal.is_some() && !placements.is_empty();
+                        let mut row =
                             self.offer(
                                 &placement.action(),
                                 placement.row_label(),
@@ -865,8 +873,11 @@ impl Game {
                                     )
                                 }),
                             )
-                            .at(&space.id, true),
-                        );
+                            .at(&space.id, true);
+                        if remedy {
+                            row.remedies.push(UNSELECT_REMEDY.to_owned());
+                        }
+                        choices.push(row);
                     }
                 }
                 for placement in placements {
@@ -987,7 +998,17 @@ impl Game {
             choice.rule_notes = notes;
             return choice;
         };
-        self.offer(COMMIT, label, false, PROFIT_RULE, refusal)
+        let mut choice = self.offer(COMMIT, label, false, PROFIT_RULE, refusal);
+        if selection.is_empty() {
+            choice.remedies.push(
+                match selection.side() {
+                    ProfitSide::Place => PLACE_REMEDY,
+                    ProfitSide::Close => CLOSE_REMEDY,
+                }
+                .to_owned(),
+            );
+        }
+        choice
     }
 
     /// Each item of `selection`, as the record states it.

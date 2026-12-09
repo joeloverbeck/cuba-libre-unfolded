@@ -534,8 +534,9 @@ fn government_shaded_after_two_passes_overrides_26july_pass_and_hands_to_syndica
             ("syndicate:rally", Syndicate, false),
             ("syndicate:march", Syndicate, false),
             ("syndicate:terror", Syndicate, false),
-            ("syndicate:construct", Syndicate, false),
-            ("syndicate:profit", Syndicate, false),
+            // Playable on card 17 since #525.
+            ("syndicate:construct", Syndicate, true),
+            ("syndicate:construct-profit", Syndicate, true),
             ("syndicate:muscle", Syndicate, false),
             ("syndicate:bribe", Syndicate, false),
         ]
@@ -827,7 +828,11 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
             ("syndicate:pass", true),
             ("event:unshaded", true),
             ("event:shaded", true),
-            ("syndicate:limited-operation", false),
+            ("syndicate:rally", false),
+            ("syndicate:march", false),
+            ("syndicate:terror", false),
+            // Limited Construct, playable on card 17 since #525.
+            ("syndicate:limited-operation", true),
         ]
     );
     act(&mut s_a, "event:shaded");
