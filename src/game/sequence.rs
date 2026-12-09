@@ -268,6 +268,22 @@ impl Sequence {
         }
     }
 
+    /// What an Operation executed now without a Special Activity records (R 2.3.4–5):
+    /// Operation Only for the 1st Eligible faction; after the 1st Eligible's Operation,
+    /// a Limited Operation; after its Event, the Operation + Special Activity box, the
+    /// local policy card 20 adopted and spec #521 extends to card 17. Cards 19 and 21's
+    /// paid Rally keep their own Operation Only record.
+    pub(super) fn operation_without_activity(&self, operation: Operation) -> CardActionKind {
+        match self.first_non_pass().map(|first| first.kind) {
+            None => CardActionKind::OperationOnly(operation),
+            Some(CardActionKind::Event(_)) => CardActionKind::OperationWithSpecialActivity {
+                operation,
+                special_activity: None,
+            },
+            Some(_) => CardActionKind::LimitedOperation(operation),
+        }
+    }
+
     /// The card is settled once two factions executed an Operation or Event, or every
     /// Eligible faction has acted (R 2.3.2, 2.3.7).
     pub(super) fn settled(&self, order: [Faction; 4]) -> bool {
@@ -457,6 +473,46 @@ mod tests {
         assert_eq!(
             restricted[M26.index()].reason,
             EligibilityReason::ExecutedEvent
+        );
+    }
+
+    /// R 2.3.4–5 on card 17's order: the 1st Eligible faction's Operation without a
+    /// Special Activity is Operation Only; after the 1st Eligible's Operation the 2nd
+    /// Eligible takes a Limited Operation; after its Event, an Operation (the Operation
+    /// + Special Activity box, local policy). Passes before it give no role.
+    #[test]
+    fn an_operation_without_a_special_activity_takes_its_role_s_box() {
+        let assault = Operation::Assault;
+        let mut sequence = Sequence::new();
+        sequence.record(M26, pass(0, 1));
+        sequence.record(Directorio, pass(5, 6));
+        assert_eq!(
+            sequence.operation_without_activity(assault),
+            CardActionKind::OperationOnly(assault)
+        );
+        for first in [
+            CardActionKind::OperationOnly(Operation::Terror),
+            CardActionKind::OperationWithSpecialActivity {
+                operation: Operation::Terror,
+                special_activity: Some(SpecialActivity::Kidnap),
+            },
+        ] {
+            let mut sequence = Sequence::new();
+            sequence.record(M26, first);
+            sequence.record(Directorio, pass(5, 6));
+            assert_eq!(
+                sequence.operation_without_activity(assault),
+                CardActionKind::LimitedOperation(assault)
+            );
+        }
+        let mut sequence = Sequence::new();
+        sequence.record(M26, CardActionKind::Event(Some(EventText::Shaded)));
+        assert_eq!(
+            sequence.operation_without_activity(assault),
+            CardActionKind::OperationWithSpecialActivity {
+                operation: assault,
+                special_activity: None,
+            }
         );
     }
 

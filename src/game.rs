@@ -1961,6 +1961,7 @@ impl Game {
         } else {
             self.kidnap.clone()
         };
+        let assault_handoff_status = self.assault_handoff_status();
         let syndicate_handoff_status = if matches!(current_card, 20 | 22) && self.syndicate_passed()
         {
             eligibility.second.map(|faction| {
@@ -2134,10 +2135,8 @@ impl Game {
                 _ if current_card == 18 && self.sequence.passed(Faction::Government) => {
                     "Government Passed: Syndicate is 1st Eligible on card 18"
                 }
-                _ if self.assault_finished() => {
-                    "Operation Only recorded. Syndicate is 2nd Eligible"
-                }
-                _ if self.assault.is_some() => "Government executes Assault",
+                _ if let Some(status) = assault_handoff_status.as_deref() => status,
+                _ if self.assault_open() => "Government executes Assault",
                 _ if self.current_card == 18 => "Government is 1st Eligible on card 18",
                 _ if let Some(status) = card_17_event_status.as_deref() => status,
                 _ if matches!(self.event, Some(EventProgress::Rally(_))) => "executing free Rally",
@@ -4275,8 +4274,11 @@ impl Game {
             if self.sequence.passed(Faction::Government) {
                 return self.syndicate_choices();
             }
-            if self.assault.is_some() {
+            if self.assault_open() {
                 return self.assault_choices();
+            }
+            if let Some(handoff) = self.operation_only_handoff() {
+                return self.card_18_second_choices(&handoff);
             }
             if self.eligibility().first != Faction::Government {
                 return vec![];
@@ -4566,6 +4568,25 @@ impl Game {
             ))
             .cites(),
         )
+    }
+
+    /// Card 18's 2nd Eligible menu after the 1st Eligible's Operation Only: each of the
+    /// handoff's options this build plays, in the handoff's order (R 2.3.4–5). The
+    /// rules' Limited Operation is Syndicate's Limited Construct; no other faction has a
+    /// playable 2nd Eligible response on card 18.
+    fn card_18_second_choices(&self, handoff: &Next) -> Vec<Choice> {
+        if handoff.faction != Faction::Syndicate {
+            return vec![];
+        }
+        handoff
+            .options
+            .iter()
+            .filter_map(|option| match option.as_str() {
+                "Pass" => Some(self.syndicate_pass_choice()),
+                "Limited Operation" => Some(self.limited_construct_choice()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Syndicate's 1st Eligible options after Government's Pass (R 2.3.3–4).
