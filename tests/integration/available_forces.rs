@@ -118,20 +118,9 @@ fn every_reached_position_keeps_each_inventory() {
     }
     assert!(positions > 100, "{positions}");
 
-    let mut game = crate::terror_chosen(Game::opening_with_seed(2));
-    for action in [
-        "kidnap",
-        "kidnap:roll",
-        "terror:santiago",
-        "transfer",
-        "give:0:4",
-        "end-terror",
-        "event:shaded",
-        "resolve-shaded",
-        "advance-card",
-        "government:assault",
-        "assault:havana:syndicate",
-    ] {
+    let route = &crate::routes::CARD_18_ASSAULT;
+    let mut game = Game::opening_with_seed(route.seed);
+    for action in route.through("assault:havana:syndicate") {
         crate::explore::choose(&mut game, action);
         assert_inventories_hold(&game, action);
     }
