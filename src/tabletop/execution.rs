@@ -1548,9 +1548,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 "no-event",
                 "Card 17 settled without an Event after 26July's Terror and three Passes.",
             ));
-        } else if e.card_actions.iter().any(|a| {
-            a.faction == Faction::M26 && a.kind.operation() == Some(crate::Operation::Rally)
-        }) {
+        } else if crate::rally_recorded(&e.card_actions, Faction::M26) {
             notes.push(note(
                 "no-event",
                 "Card 17 settled without an Event after 26July's Rally and three Passes.",

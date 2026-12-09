@@ -59,7 +59,7 @@ pub use played::{Played, PlayedOn};
 pub use rally::{Rally, RallyAction, RallyResolution};
 pub use results::{CARD_20_CONSTRUCT_BOX, ResultItem, next_card_item};
 pub use said::{Gist, Lead, Note, NoteKind, Said};
-pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity};
+pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity, rally_recorded};
 use sequence::{EventEligibility, Sequence};
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
@@ -2077,7 +2077,7 @@ impl Game {
             finished: show_m26_action
                 && (self.m26_action_ended
                     || self.raul_rally_finished()
-                    || self.card_17_m26_rally_recorded()),
+                    || self.card_17_rally_recorded(Faction::M26)),
             choices,
             next: self.next(),
             operation: match self.action {
@@ -2152,7 +2152,9 @@ impl Game {
                 _ if matches!(self.event, Some(EventProgress::Rally(_))) => "executing free Rally",
                 _ if self.card_17_settled() => "Card 17 ended: Eligibility adjusted",
                 _ if self.non_m26_passed_last() => "Passed: stays Eligible",
-                _ if self.card_17_m26_rally_recorded() => "Rally ended: Operation Only recorded",
+                _ if self.card_17_rally_recorded(Faction::M26) => {
+                    "Rally ended: Operation Only recorded"
+                }
                 ActionChoice::Open => "1st Eligible: choose an action",
                 ActionChoice::Pass => "Passed: +1 Resource, stays Eligible",
                 ActionChoice::Terror if self.m26_action_ended && self.kidnap.is_some() => {
@@ -3265,13 +3267,9 @@ impl Game {
         self.current_card == 17 && self.card_17_settled()
     }
 
-    /// Whether 26July's paid Rally is in card 17's action record. The record, not the
-    /// one paid Rally slot, keeps it: a later faction's Rally on the card reuses the
-    /// slot (#522).
-    pub(crate) fn card_17_m26_rally_recorded(&self) -> bool {
-        self.current_card == 17
-            && self.sequence.action_of(Faction::M26)
-                == Some(CardActionKind::OperationOnly(Operation::Rally))
+    /// Whether `faction`'s Rally is in card 17's action record ([`rally_recorded`]).
+    pub(crate) fn card_17_rally_recorded(&self, faction: Faction) -> bool {
+        self.current_card == 17 && rally_recorded(self.sequence.actions(), faction)
     }
 
     /// Whether card 17 settled into the Pact of Caracas opening this build continues

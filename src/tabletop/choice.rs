@@ -767,9 +767,6 @@ fn twelve_record(view: &Observation) -> Option<String> {
     ))
 }
 
-/// Event execution, card 18+, and card 17 decisions after 26July's opening (other
-/// than Directorio's Kidnap handoff) use rows without section headings.
-/// During Assault the rows follow the map line and the record of paid spaces (#169).
 /// The paid Rally the panel presents: any but 26July's finished Rally on card 17, whose
 /// handoff the card's Sequence of Play presents as after an ended Terror (#522).
 pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
@@ -778,6 +775,9 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
         .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
 }
 
+/// Event execution, card 18+, and card 17 decisions after 26July's opening (other
+/// than Directorio's Kidnap handoff) use rows without section headings.
+/// During Assault the rows follow the map line and the record of paid spaces (#169).
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
         && !view.eligibility.directorio_handoff()

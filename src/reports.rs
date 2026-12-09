@@ -331,12 +331,8 @@ impl Moment {
                 Some(_) => Action::EventUnshaded,
             };
         }
-        // A completed Rally is read from the card's action record, which keeps it when a
-        // later faction's Rally reuses the one paid Rally slot (#522).
-        let recorded_rally =
-            self.eligibility.card_actions.iter().any(|a| {
-                a.faction == faction && a.kind.operation() == Some(crate::Operation::Rally)
-            });
+        // A completed Rally is read from the card's action record (#522).
+        let recorded_rally = crate::rally_recorded(&self.eligibility.card_actions, faction);
         match faction {
             _ if recorded_rally => Action::PaidRally,
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,
