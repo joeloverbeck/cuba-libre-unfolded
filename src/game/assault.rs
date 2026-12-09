@@ -1390,8 +1390,8 @@ mod record_tests {
 }
 
 /// The handoff after Finish Assault comes from the current card's Sequence of Play, not
-/// from Pact of Caracas (#443). Card 17 does not yet offer Assault (#524), so these
-/// open it through the Assault handler directly, after real card-17 decisions.
+/// from Pact of Caracas (#443). Each opens and finishes Assault through the offered,
+/// checked card-17 choices (#524).
 #[cfg(test)]
 mod handoff_tests {
     use super::*;
@@ -1411,7 +1411,7 @@ mod handoff_tests {
         for action in actions {
             choose(&mut game, action);
         }
-        game.apply_assault(OPEN, game.revision + 1).unwrap();
+        choose(&mut game, OPEN);
         game
     }
 
@@ -1429,7 +1429,7 @@ mod handoff_tests {
     }
 
     fn finish(game: &mut Game) {
-        game.apply_assault(FINISH, game.revision + 1).unwrap();
+        choose(game, FINISH);
     }
 
     /// 26July and Directorio Pass, so Government is 1st Eligible and Syndicate 2nd
@@ -1475,8 +1475,8 @@ mod handoff_tests {
     }
 
     /// 26July's zero-space Terror is Operation Only and Directorio Passes, so Government
-    /// is 2nd Eligible: its Assault is a Limited Operation (R 2.3.4–5), and Finish
-    /// settles the card with nobody to hand over to (R 2.3.7).
+    /// is 2nd Eligible: its Assault is a Limited Operation (R 2.3.4–5) in exactly one
+    /// paid space, and Finish settles the card with nobody to hand over to (R 2.3.7).
     #[test]
     fn a_2nd_eligible_assault_records_a_limited_operation_and_settles_the_card() {
         let mut game = card_17_after(&["terror", "end-terror", "directorio:pass"]);
@@ -1493,6 +1493,28 @@ mod handoff_tests {
             ),
             "{finish_text}"
         );
+        // Finish waits for the one space (#443 review E2): pay it, after which no other
+        // space is offered and Finish is playable.
+        let supported = |game: &Game, action: &str| {
+            game.assault_choices()
+                .iter()
+                .any(|c| c.action() == action && c.supported)
+        };
+        assert!(!supported(&game, FINISH));
+        let plan = game
+            .assault_choices()
+            .into_iter()
+            .find(|c| c.supported && c.space().is_some())
+            .expect("a payable plan")
+            .action()
+            .to_owned();
+        choose(&mut game, &plan);
+        assert_eq!(game.assault.as_ref().unwrap().paid.len(), 1);
+        assert!(
+            game.assault_choices().iter().all(|c| c.space().is_none()),
+            "a Limited Assault offers no second space"
+        );
+        assert!(supported(&game, FINISH));
         finish(&mut game);
         assert_eq!(
             game.sequence.action_of(Faction::Government),

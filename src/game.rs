@@ -540,10 +540,11 @@ impl SequenceBox {
             other => other.name(),
         }
     }
-    /// What a Finish records, as its text says: "Operation Only", or, for card 20's
-    /// 2nd Eligible Construct, "it in the Operation + Special Activity box (local
-    /// policy)", since the rules name no box there and the Operation may have no
-    /// Special Activity.
+    /// What a Finish records, as its text says: "Operation Only", "Limited Operation",
+    /// or, for a 2nd Eligible Operation after the 1st Eligible's Event (card 20's
+    /// Construct, card 17's Assault), "it in the Operation + Special Activity box
+    /// (local policy)", since the rules name no box there and the Operation may have
+    /// no Special Activity.
     pub fn record_words(self) -> String {
         match self {
             Self::OperationWithSpecialActivity => {

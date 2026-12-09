@@ -111,7 +111,7 @@ You can save and resume while the Rally or a transfer is pending. After the last
 Government can Assault on card 17 in three roles ([#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524)). Spaces are chosen on the map as on [Pact of Caracas](#advancing-to-pact-of-caracas), at 2 Resources each.
 
 - **1st Eligible**, after 26July and Directorio Pass: **Assault · Operation Only**. Pay for any spaces you can afford, or none ([local policy](local-rule-policies.md#zero-space-government-assault-on-card-18)). Finish records Operation Only, and Syndicate becomes 2nd Eligible with Pass or a Limited Operation.
-- **2nd Eligible after the 1st Eligible's Event:** **Assault · without a Special Activity**, a full Assault. Finish records it in the Operation + Special Activity box ([local policy](local-rule-policies.md#the-operation--special-activity-box-on-card-20)) and settles the card.
+- **2nd Eligible after the 1st Eligible's Event:** **Assault · without a Special Activity**, a full Assault. Finish records it in the Operation + Special Activity box ([local policy](local-rule-policies.md#the-operation--special-activity-box-after-an-event)) and settles the card.
 - **2nd Eligible after the 1st Eligible's Operation**, such as 26July's Terror: **Limited Operation · Assault**. Pay for exactly one space; no other space is then offered. Finish waits for that payment. Until Government pays, gives Resources, receives enough to pay, or removes a piece, **Back to the action choice** returns to Pass or Limited Assault ([local policy](local-rule-policies.md#leaving-limited-construct-on-card-18)). Finish settles the card.
 
 The other Government Operations are listed for inspection only.
@@ -202,7 +202,7 @@ Syndicate's panel then recalls the return as a rule note and shows Syndicate as 
 
 ### Syndicate's Pass or Construct on card 20
 
-Syndicate may Pass, Construct without a Special Activity, or Construct with Profit. As 2nd Eligible after 26July's Event, its Construct is recorded in the Operation + Special Activity box either way ([local policy](local-rule-policies.md#the-operation--special-activity-box-on-card-20)). Rally, March, Terror, Muscle and Bribe have inspection briefings only.
+Syndicate may Pass, Construct without a Special Activity, or Construct with Profit. As 2nd Eligible after 26July's Event, its Construct is recorded in the Operation + Special Activity box either way ([local policy](local-rule-policies.md#the-operation--special-activity-box-after-an-event)). Rally, March, Terror, Muscle and Bribe have inspection briefings only.
 
 Pin **Pass** to see the gain, 1 Resource up to 49, then select its confirmation. Syndicate stays Eligible, its cylinder goes to the Pass box, and Government becomes 2nd Eligible with its options for inspection. This build ends at Government's decision.
 

@@ -438,6 +438,24 @@ fn pact_of_caracas_first_eligible_options_allow_a_zero_space_assault_without_fun
     let next = handoff.next.unwrap();
     assert_eq!(next.role, "2nd Eligible");
     assert_eq!(next.options, ["Pass", "Limited Operation"]);
+    // Syndicate is offered exactly its Pass and Limited Construct, in that order, both
+    // playable (#443 review E6).
+    let offered: Vec<_> = handoff
+        .choices
+        .iter()
+        .map(|c| (c.action(), c.label.as_str(), c.supported))
+        .collect();
+    assert_eq!(
+        offered,
+        [
+            ("syndicate:pass", "Pass", true),
+            (
+                "syndicate:limited-operation",
+                "Limited Operation · Construct",
+                true
+            ),
+        ]
+    );
 }
 
 /// Menu steps are decisions: after loops through Assault's transfer and removal

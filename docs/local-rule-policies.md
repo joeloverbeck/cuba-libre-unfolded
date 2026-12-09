@@ -35,7 +35,7 @@ The owner's [acceptance of the rules baseline and tactical scenario](https://git
 
 Syndicate becomes 2nd Eligible and may Pass or choose a Limited Operation under R 2.3.4.
 
-Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) extends the same policy to Government's Assault on card 17 (*Alberto Bayo*): as 1st Eligible, after 26July and Directorio Pass, and as 2nd Eligible after the 1st Eligible's Event; [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) applies it. A zero-space Finish as 1st Eligible records Operation Only and makes Syndicate 2nd Eligible with Pass or a Limited Operation. After an Event it records the Operation in the [Operation + Special Activity box](#the-operation--special-activity-box-on-card-20) and settles the card. A Limited Assault has no zero-space Finish: it owes its one space and may instead go back (next entries).
+Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) extends the same policy to Government's Assault on card 17 (*Alberto Bayo*): as 1st Eligible, after 26July and Directorio Pass, and as 2nd Eligible after the 1st Eligible's Event; [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) applies it. A zero-space Finish as 1st Eligible records Operation Only and makes Syndicate 2nd Eligible with Pass or a Limited Operation. After an Event it records the Operation in the [Operation + Special Activity box](#the-operation--special-activity-box-after-an-event) and settles the card. A Limited Assault has no zero-space Finish: it owes its one space and may instead go back (next entries).
 
 ### Zero-space Syndicate Construct on cards 18 and 20
 
@@ -43,7 +43,7 @@ Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) exte
 
 **Policy:** After Government Passes, Syndicate may finish Construct with zero payments. It records Operation Only, earns no Pass income, and keeps any side effects already committed. Syndicate becomes Ineligible and Government stays Eligible for card 19 (R 2.3.7). [Spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215)
 
-The same applies to Syndicate's Construct without a Special Activity as 2nd Eligible on card 20, after 26July's Event: Finish with zero payments records the Operation in the [Operation + Special Activity box](#the-operation--special-activity-box-on-card-20), earns no Pass income and makes Syndicate Ineligible for card 21. Spec [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) applies the existing policy there; [#344](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/344) implements it.
+The same applies to Syndicate's Construct without a Special Activity as 2nd Eligible on card 20, after 26July's Event: Finish with zero payments records the Operation in the [Operation + Special Activity box](#the-operation--special-activity-box-after-an-event), earns no Pass income and makes Syndicate Ineligible for card 21. Spec [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) applies the existing policy there; [#344](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/344) implements it.
 
 ### Zero-space Directorio Rally on cards 19 and 21
 
@@ -261,13 +261,15 @@ Not examined: the native regressions themselves and the owner's saves.
 
 The agents implementing #346 and #347 adopted these two while implementing spec #343; no ticket specifies them and no owner ruling on them is recorded. The app labels both as local policy.
 
-### The Operation + Special Activity box on card 20
+### The Operation + Special Activity box after an Event
 
 **Rules:** R 2.3.4 lets the 2nd Eligible faction execute an Operation, "with a Special Activity if desired", after the 1st Eligible faction's Event. R 2.2's record steps place each faction's cylinder "into the Sequence of Play track's appropriate box", and the rules text names no box for this case.
 
-**Policy:** Syndicate's Construct as 2nd Eligible on card 20, after 26July's Event, is recorded in the [Operation + Special Activity](../GLOSSARY.md) box, with or without Profit, including a Construct finished with zero payments.
+**Policy:** Syndicate's Construct as 2nd Eligible on card 20, after 26July's Event, is recorded in the [Operation + Special Activity](../GLOSSARY.md) box, with or without Profit, including a Construct finished with zero payments. On card 17 (*Alberto Bayo*), an Operation without a Special Activity as 2nd Eligible after the 1st Eligible's Event is recorded in the same box; Government's Assault is the first ([#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524)). The Sequence of Play projection (`Sequence::operation_without_activity`) applies it.
 
-**Decided:** the agent implementing [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346) adopted it after spec #343's first review. No owner ruling on it is recorded.
+Cards 19 and 21 differ, and the owner may rule on the difference at the playtest. There Directorio's ordinary Rally as 2nd Eligible after the 1st Eligible's Event records Operation Only, with the box not shown. Those cards keep their existing supported text.
+
+**Decided:** the agent implementing [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346) adopted it after spec #343's first review. The agent implementing [#443](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/443) extended it to card 17, which spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521)'s table states and [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) records. No owner ruling on it is recorded.
 
 ### An empty Profit Close
 
