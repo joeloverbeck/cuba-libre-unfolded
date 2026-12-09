@@ -19,6 +19,10 @@ For authorized issue comments on this repository, start with `gh` through the ap
 - List: `gh issue list --state open --json number,title,body,labels`.
 - Comment: `gh issue comment <number> --body-file <file>`.
 - Label: `gh issue edit <number> --add-label "..."` or `--remove-label "..."`.
+- Sub-issue: `gh api -X POST repos/joeloverbeck/cuba-libre-unfolded/issues/<parent>/sub_issues -F sub_issue_id=<id>`.
+- Blocking: `gh api -X POST repos/joeloverbeck/cuba-libre-unfolded/issues/<blocked>/dependencies/blocked_by -F issue_id=<id>`, where `<id>` belongs to the blocker.
+
+  Each `<id>` is an issue's internal id, from `gh api repos/joeloverbeck/cuba-libre-unfolded/issues/<number> --jq .id`, not its number. Each response describes the parent or the blocked issue, not the issue added. Read the links back with `gh api repos/joeloverbeck/cuba-libre-unfolded/issues/<number>/sub_issues --jq '[.[].number]'` and the same path ending `dependencies/blocked_by`.
 - Close: post the explanation first, then `gh issue close <number>`.
 - Merge: first run the `code-review` skill against the PR's merge-base. Fix each finding, or record in the PR why it stays (a linked ticket or a stated reason). The review must cover the head you merge: review commits pushed after it with `code-review` from the last reviewed commit.
 
@@ -32,6 +36,10 @@ Write multiline bodies to a file and use `--body-file`. When a skill says to pub
 Prefer native sub-issues and blocking dependencies when supported by the installed CLI and repository. Otherwise use `Part of #<parent>` and `Blocked by: #<number>` lines with a parent task list. Closed blockers alone do not authorize activation; verify their accepted outcomes and the dependent issue's readiness.
 
 GitHub issues and PRs share a number space. Resolve a bare number before acting, using `gh pr view` and then `gh issue view` if it is not a PR.
+
+## Selecting work
+
+Foundation 1 chooses gameplay increments against a named playable milestone. Its GitHub milestone, created when the owner names it, describes it and holds the issues it needs: `gh api repos/joeloverbeck/cuba-libre-unfolded/milestones --jq '.[] | {title, description}'`, then `gh issue list --milestone "<title>" --state open --json number,title,labels`. A milestone's issue listing can lag an assignment by a minute; `gh issue view <number> --json milestone` reads one issue's directly.
 
 ## Checking WORK-3
 

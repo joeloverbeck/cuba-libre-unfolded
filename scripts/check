@@ -165,6 +165,8 @@ scripts/check-glossary
 .claude/hooks/heavy-cargo-cases.sh
 # The Claude Code hook that reports a shell change to a checkout a run reads (#508 retro).
 .claude/hooks/checkout-in-use-shell-cases.sh
+# The Claude Code hook that keeps the main checkout on main and clean (#521 retro).
+.claude/hooks/main-checkout-cases.sh
 # A step that grows slower shows in the timings (#187), also when a later one fails.
 timings=
 trap 'echo "timings: ${timings:-none}; everything $SECONDS s"' EXIT

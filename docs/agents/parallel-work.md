@@ -4,7 +4,7 @@ Several agents can share this machine at once: implementers in their own worktre
 
 ## Checkouts
 
-The main checkout stays on `main`. Commit, switch branches and edit tracked files only in a worktree under `local/worktrees/<branch>`.
+The main checkout stays on `main`. Commit, switch branches and edit tracked files only in a worktree under `local/worktrees/<branch>`. In Claude Code, `.claude/hooks/main-checkout.sh` refuses an edit to a path there that Git does not ignore, and reports a shell command's change to one.
 
 For a claim about a commit, read the file at that revision with `git show <sha>:<path>` (for example, `git show bbc49c1:README.md`). For a claim about working files, set the command’s working directory to the assigned worktree, including for reads before or after a check. Enter a worktree with a relative `cd local/worktrees/<branch> && scripts/heavy ...` prefix rather than an absolute checkout path so prefix-matched command approvals do not pause unattended runs. If the sandbox blocks `.git` writes (`git worktree`, `git commit`, `git branch`, `git pull`), request host execution for that command and reuse host execution for later `.git` writes in that session.
 
