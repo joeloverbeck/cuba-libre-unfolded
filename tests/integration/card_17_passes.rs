@@ -198,7 +198,8 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
             ("government:train", Government, false),
             ("government:garrison", Government, false),
             ("government:sweep", Government, false),
-            ("government:assault", Government, false),
+            // #524: Assault as 1st Eligible, Operation Only.
+            ("government:assault", Government, true),
             ("government:transport", Government, false),
             ("government:air-strike", Government, false),
             ("government:reprisal", Government, false),
@@ -387,7 +388,11 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
             ("government:pass", true),
             ("event:unshaded", true),
             ("event:shaded", true),
-            ("government:limited-operation", false),
+            // #524: the playable Limited Assault after the other Limited Operations.
+            ("government:train", false),
+            ("government:garrison", false),
+            ("government:sweep", false),
+            ("government:assault", true),
         ]
     );
     assert_eq!(reopen(&kidnap_path).game().observe(), at_gov);
@@ -466,18 +471,26 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
     act(&mut op_only, "terror");
     act(&mut op_only, "end-terror");
 
-    for (expected_owner, pass_action, limop_action) in [
+    // #524: Government's Limited Operations are its playable Limited Assault after
+    // the other Limited Operations, listed for inspection.
+    let government_limited: &[(&str, bool)] = &[
+        ("government:train", false),
+        ("government:garrison", false),
+        ("government:sweep", false),
+        ("government:assault", true),
+    ];
+    for (expected_owner, pass_action, limited) in [
         (
             Directorio,
             "directorio:pass",
-            "directorio:limited-operation",
+            &[("directorio:limited-operation", false)][..],
         ),
+        (Government, "government:pass", government_limited),
         (
-            Government,
-            "government:pass",
-            "government:limited-operation",
+            Syndicate,
+            "syndicate:pass",
+            &[("syndicate:limited-operation", false)][..],
         ),
-        (Syndicate, "syndicate:pass", "syndicate:limited-operation"),
     ] {
         let view = op_only.game().observe();
         assert_eq!(view.owner, expected_owner);
@@ -488,7 +501,8 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
             .iter()
             .map(|c| (c.action(), c.supported))
             .collect();
-        assert_eq!(offered, [(pass_action, true), (limop_action, false)]);
+        assert_eq!(offered[0], (pass_action, true));
+        assert_eq!(offered[1..], *limited);
         // Event is strictly excluded after Operation Only (R 2.3.4).
         assert!(
             !view

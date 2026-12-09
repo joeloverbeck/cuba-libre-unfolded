@@ -396,7 +396,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
             ("Train", "R 3.2.1", NOT),
             ("Garrison", "R 3.2.2", NOT),
             ("Sweep", "R 3.2.3", NOT),
-            ("Assault", "R 3.2.4", "on card 18"),
+            ("Assault", "R 3.2.4", "on cards 17 and 18"),
         ],
         [
             ("Transport", "R 4.2.1", "any Operation (R 4.1.1)", NOT),
@@ -1072,7 +1072,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     );
     assert_eq!(
         brief_action(&govt_brief, "operations", "Assault")["played"],
-        "on card 18",
+        "on cards 17 and 18",
         "inspection-only Assault on card 21 must not mark Assault played on card 21"
     );
 

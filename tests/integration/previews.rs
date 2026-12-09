@@ -673,7 +673,13 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
         if since > 1 {
             continue;
         }
-        for choice in view.choices.iter().filter(|c| c.supported) {
+        // Government's Assault payments are its own Operation's effects, made after
+        // 26July's action ended; `card_17_assault` covers them (#524).
+        for choice in view
+            .choices
+            .iter()
+            .filter(|c| c.supported && !c.action().starts_with("assault:"))
+        {
             let mut after = game.clone();
             after
                 .submit(choice.owner, view.revision, &choice.id)

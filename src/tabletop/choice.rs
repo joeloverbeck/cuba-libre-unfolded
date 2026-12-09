@@ -892,10 +892,7 @@ pub(super) fn panel_extents(view: &Observation, ui: &Interface) -> PanelExtents 
 /// Whether the panel shows Assault's own steps: Government executes it, and neither
 /// a Resource transfer nor removal mode holds the panel.
 fn assault_open(view: &Observation) -> bool {
-    view.current_card == 18
-        && view.executing == Some(Faction::Government)
-        && view.transfer.is_none()
-        && view.removal.is_none()
+    view.government_assaults() && view.transfer.is_none() && view.removal.is_none()
 }
 
 /// A line the decision panel draws above its rows: a map instruction, a line of the
@@ -2233,9 +2230,7 @@ pub(super) fn panel(
             None => view.cards.current.title.into(),
         },
         _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
-        _ if card_18 && view.executing == Some(Faction::Government) => {
-            "Government · Assault".into()
-        }
+        _ if view.government_assaults() => "Government · Assault".into(),
         _ if card_18 => format!("{}'s decision", view.owner.name()),
         Some(EventProgress::ExecuteShaded) => {
             format!("{} · Shaded Event", executor.name())

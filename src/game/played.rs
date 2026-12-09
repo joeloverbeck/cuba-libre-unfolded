@@ -198,14 +198,21 @@ mod tests {
                 free_rally: None,
             }
         );
-        // Negative control: Fangio (card 21) lists Government Assault as inspection-only.
+        // Card 17 (#524) and card 18 play Government's Assault. Negative control: Fangio
+        // (card 21) lists it as inspection-only.
         assert_eq!(
             Played::of(Faction::Government, "Assault"),
             Played {
-                on_cards: vec![PlayedOn {
-                    card: 18,
-                    optional_activity: None,
-                }],
+                on_cards: vec![
+                    PlayedOn {
+                        card: 17,
+                        optional_activity: None,
+                    },
+                    PlayedOn {
+                        card: 18,
+                        optional_activity: None,
+                    },
+                ],
                 free_rally: None,
             }
         );

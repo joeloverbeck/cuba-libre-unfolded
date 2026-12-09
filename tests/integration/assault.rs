@@ -1019,11 +1019,12 @@ fn an_open_assault_offers_every_unpaid_space_s_plans_at_once_and_no_menu() {
         assert_eq!(probe, game);
     }
     // The match stores no browse position: an open Assault records only what was
-    // paid and whether it finished.
+    // paid, whether it finished, and whether a side decision committed an effect
+    // (which ends a Limited Assault's Back, #524).
     let saved = serde_json::to_value(&game).unwrap();
     assert_eq!(
         saved["assault"],
-        serde_json::json!({ "paid": [], "finished": false })
+        serde_json::json!({ "paid": [], "finished": false, "side_effect_committed": false })
     );
 }
 

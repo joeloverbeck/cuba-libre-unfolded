@@ -35,6 +35,8 @@ The owner's [acceptance of the rules baseline and tactical scenario](https://git
 
 Syndicate becomes 2nd Eligible and may Pass or choose a Limited Operation under R 2.3.4.
 
+Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) extends the same policy to Government's Assault on card 17 (*Alberto Bayo*): as 1st Eligible, after 26July and Directorio Pass, and as 2nd Eligible after the 1st Eligible's Event; [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) applies it. A zero-space Finish as 1st Eligible records Operation Only and makes Syndicate 2nd Eligible with Pass or a Limited Operation. After an Event it records the Operation in the [Operation + Special Activity box](#the-operation--special-activity-box-on-card-20) and settles the card. A Limited Assault has no zero-space Finish: it owes its one space and may instead go back (next entries).
+
 ### Zero-space Syndicate Construct on cards 18 and 20
 
 **Rules:** R 3.1 and 3.3.5 allow selection of qualifying spaces and require payment in each selected space. They state no minimum for Operation Only.
@@ -57,6 +59,8 @@ The same applies to Syndicate's Construct without a Special Activity as 2nd Elig
 
 Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) extends the same local policy to Syndicate's 2nd Eligible Limited Construct on card 22 (*Raúl*); [#479](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/479) and [#480](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/480) apply it there (including Back withdrawal, decline and zero replies, outgoing transfer limits, and Casino management before and after payment).
 
+Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) extends the same local policy to Government's Limited Assault on card 17 (*Alberto Bayo*), as 2nd Eligible after the 1st Eligible's Operation, at Assault's cost of 2 Resources per space under Firm US Alliance; [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) applies it. Before the first committed effect (a paid space, a nonzero Resource transfer or a removal), Government may choose **Back to the action choice**, which withdraws any pending request. Finish is refused until the one space is paid, and no second space is offered. While the space is owed, Government's outgoing transfers leave it 2 Resources, and removing its own pieces waits until Government holds 2 Resources. Every space has a plan Assault may pay for, the one that removes nothing included (R 3.2.4), so a legal plan always remains while 2 Resources do.
+
 ### Partial funding for Limited Construct
 
 **Rules:** R 1.5.1 gives the giver control of the actual amount. R 1.8 caps the recipient at 49 Resources, and R 2.3.5 and 3.3.5 require one paid space in Limited Construct.
@@ -64,6 +68,8 @@ Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) exte
 **Policy:** While an uncommitted Limited Construct needs Resources for its first legal payment, an insufficient authorization holds its amount conditionally. It uses the giver's uncommitted balance and reserves that much room under Syndicate's cap. As soon as the actual authorizations can fund a legal plan, every held amount and the final reply move together. Syndicate then chooses where to pay and keeps any excess. Leaving Limited Construct releases every unspent authorization. [Spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215)
 
 Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) extends the same partial-funding local policy to Syndicate's 2nd Eligible Limited Construct on card 22 (*Raúl*); [#480](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/480) applies it there.
+
+Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) also promises this policy for Government's Limited Assault on card 17. [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) has not applied it: Government's incoming authorizations there move as authorized, without a conditional hold. Instead, an incoming transfer commits the Limited Assault only once Government holds the 2 Resources its one space costs, so an authorization too small to pay leaves Government free to go back.
 
 ### Next Propaganda assumes equal piles
 
