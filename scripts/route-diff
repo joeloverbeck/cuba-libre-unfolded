@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Compares what seats observe along the named played routes at two revisions (#513): a change
+# detector for behaviour-preserving refactors, never a rules oracle. docs/agents/native-tests.md,
+# "Before Vulkan", says when to run it and what to do with each listed difference.
+#
+#   scripts/route-diff BASE [CANDIDATE] [--out DIR]
+#
+# BASE is a revision. CANDIDATE is a revision or, when omitted, this checkout with its
+# uncommitted edits. Each revision is checked out in a worktree of its own,
+# local/worktrees/route-diff/{base,candidate}, and built in a target of its own,
+# local/target-route-diff-{base,candidate}, both kept for the next run; this checkout uses its
+# usual target. Every build and run goes through scripts/heavy.
+#
+# The dumper (tests/route_dump.rs) and the routes (tests/support/routes.rs) are the candidate's:
+# the candidate revision's when it has both, otherwise this checkout's. They are copied into
+# each revision's worktree, so a revision from before them can be compared. A revision whose
+# public API the dumper cannot use fails to build, and that is reported; no revision is patched.
+#
+# Each side writes one JSON line per route step (the full Observation), and
+# `cuba-tools surface-diff` compares them. Standard output is its summary; the dumps, the
+# complete list (list.txt), the logs and the timings (times.txt) stay in DIR, by default a new
+# directory under local/verification/route-diff/. Exits 0 when nothing differs, 1 when
+# something does and 2 on any error.
+set -euo pipefail
+
+usage() {
+  echo "usage: scripts/route-diff BASE [CANDIDATE] [--out DIR]" >&2
+  exit 2
+}
+fail() {
+  echo "route-diff: $*" >&2
+  exit 2
+}
+
+positional=()
+out=
+while (($#)); do
+  case $1 in
+    --out)
+      (($# >= 2)) || usage
+      out=$2
+      shift 2
+      ;;
+    -h | --help) usage ;;
+    -*) usage ;;
+    *)
+      positional+=("$1")
+      shift
+      ;;
+  esac
+done
+((${#positional[@]} == 1 || ${#positional[@]} == 2)) || usage
+
+here=$(git rev-parse --show-toplevel)
+main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+heavy=$here/scripts/heavy
+files=(tests/route_dump.rs tests/support/routes.rs)
+
+resolve() {
+  git rev-parse --verify --quiet "$1^{commit}" || fail "$1 is not a revision"
+}
+base=$(resolve "${positional[0]}")
+candidate=
+if ((${#positional[@]} == 2)); then
+  candidate=$(resolve "${positional[1]}")
+fi
+
+if [[ -z $out ]]; then
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  out=$main/local/verification/route-diff/$stamp-${base:0:12}-${candidate:0:12}
+  [[ -n $candidate ]] || out+=checkout
+fi
+mkdir -p -- "$out"
+out=$(realpath -- "$out")
+[[ -z $(ls -A -- "$out") ]] || fail "$out is not empty"
+
+# The dumper and routes to copy: the candidate revision's when it has both.
+source_files=$out/dumper
+mkdir -p -- "$source_files/tests/support"
+if [[ -n $candidate ]] && git cat-file -e "$candidate:${files[0]}" 2>/dev/null &&
+  git cat-file -e "$candidate:${files[1]}" 2>/dev/null; then
+  dumper_from="candidate ${candidate:0:12}"
+  for file in "${files[@]}"; do
+    git show "$candidate:$file" >"$source_files/$file"
+  done
+else
+  dumper_from="checkout $here"
+  for file in "${files[@]}"; do
+    [[ -f $here/$file ]] || fail "$here has no $file"
+    cp -- "$here/$file" "$source_files/$file"
+  done
+fi
+
+# The two worktrees and targets are shared by every checkout's runs: one run at a time.
+mkdir -p -- "$main/local/worktrees/route-diff"
+exec 8>"$main/local/route-diff.lock"
+if ! flock -n 8; then
+  echo "route-diff: waiting for another run to end" >&2
+  flock 8
+fi
+
+{
+  echo "base: $base"
+  if [[ -n $candidate ]]; then
+    echo "candidate: $candidate"
+  else
+    echo "candidate: checkout $here at $(git -C "$here" rev-parse HEAD)"
+    git -C "$here" status --porcelain --untracked-files=normal | sed 's/^/  uncommitted: /'
+  fi
+  echo "dumper and routes from: $dumper_from"
+} >"$out/run.txt"
+
+times=$out/times.txt
+: >"$times"
+# Runs a step's command, logging to $out/$1.log and timing it in times.txt.
+step() {
+  local name=$1 started status=0
+  shift
+  started=$EPOCHREALTIME
+  "$@" >"$out/$name.log" 2>&1 || status=$?
+  awk -v name="$name" -v a="$started" -v b="$EPOCHREALTIME" \
+    'BEGIN { printf "%-16s %6.1f s\n", name, b - a }' >>"$times"
+  return "$status"
+}
+
+# Checks out `revision` in the role's worktree, with the dumper copied in.
+prepare() {
+  local revision=$2 tree=$main/local/worktrees/route-diff/$1
+  git worktree prune
+  if [[ -d $tree ]]; then
+    git -C "$tree" reset -q --hard
+    git -C "$tree" clean -fdq
+    git -C "$tree" checkout -q --detach "$revision"
+  else
+    git worktree add -q --detach "$tree" "$revision"
+  fi
+  for file in "${files[@]}"; do
+    mkdir -p -- "$(dirname -- "$tree/$file")"
+    cp -- "$source_files/$file" "$tree/$file"
+  done
+}
+
+# Builds and runs the dumper for one side, in `tree` with `target` (empty: the checkout's own).
+dump() (
+  local side=$1 tree=$2 target=$3 label=$4
+  cd -- "$tree"
+  if [[ -n $target ]]; then
+    export CARGO_TARGET_DIR=$target
+  fi
+  echo "route-diff: building the dumper at $label" >&2
+  step "$side-build" "$heavy" cargo test --locked --test route_dump --no-run ||
+    fail "$label does not build the dumper; see $out/$side-build.log"
+  echo "route-diff: dumping the played routes at $label" >&2
+  CUBA_ROUTE_DUMP=$out/$side.jsonl step "$side-dump" "$heavy" cargo test --locked \
+    --test route_dump -- --ignored --exact dump_played_routes ||
+    fail "the dump failed at $label; see $out/$side-dump.log"
+)
+
+prepare base "$base"
+dump base "$main/local/worktrees/route-diff/base" "$main/local/target-route-diff-base" \
+  "base ${base:0:12}"
+if [[ -n $candidate ]]; then
+  prepare candidate "$candidate"
+  dump candidate "$main/local/worktrees/route-diff/candidate" \
+    "$main/local/target-route-diff-candidate" "candidate ${candidate:0:12}"
+else
+  dump candidate "$here" "" "this checkout"
+fi
+
+echo "route-diff: comparing" >&2
+status=0
+(cd -- "$here" && step diff "$heavy" cargo run --locked --quiet --features tabletop \
+  --bin cuba-tools -- surface-diff "$out/base.jsonl" "$out/candidate.jsonl" \
+  --list "$out/list.txt") || status=$?
+if ((status > 1)); then
+  fail "the comparison failed; see $out/diff.log"
+fi
+# The summary is everything surface-diff printed; heavy's lock lines go to stderr in the log.
+grep -v '^scripts/heavy: ' -- "$out/diff.log" || true
+echo "route-diff: evidence in $out" >&2
+exit "$status"

@@ -1081,7 +1081,7 @@ fn settled_cards_never_leave_event_open_or_build_ends_seat_state() {
     let mut cards_seen = std::collections::BTreeSet::new();
     // Deterministic played chain reaching settled states across cards 18, 19, 20, 21 and 22.
     let mut played = Match::opening(6_976_242_631_109_477_033);
-    for action in super::persistence::HAVANA_TIE_DECISIONS {
+    for action in crate::routes::HAVANA_TIE_DECISIONS {
         played.play(&[action]);
         check_game(
             &format!("havana-tie:{action}"),

@@ -647,7 +647,7 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
     let mut game = Game::opening_with_seed(Session::KIDNAP_ROLLS_1);
     // Walk HAVANA_TIE_DECISIONS up to card 19 Directorio handoff (index 16) and open paid
     // Rally (index 17), then finish card 19 and enter card 20.
-    for (step, action) in crate::persistence::HAVANA_TIE_DECISIONS.iter().enumerate() {
+    for (step, action) in crate::routes::HAVANA_TIE_DECISIONS.iter().enumerate() {
         if step == 16 {
             assert_eq!(game.observe().current_card, 19);
             assert_eq!(game.observe().owner, Directorio);
