@@ -243,16 +243,6 @@ Spec #521 extends it, through [#523](https://github.com/joeloverbeck/cuba-libre-
 
 **Decided:** spec #521 extends the Limited Construct policies to Limited Rally; the agent implementing #523 worked out what they mean at a cost of 1. No owner ruling is recorded.
 
-### The Operation + Special Activity box for Directorio's Rally on Alberto Bayo
-
-**Rules:** as for [the box on card 20](#the-operation--special-activity-box-on-card-20): R 2.3.4 lets the 2nd Eligible faction execute an Operation, "with a Special Activity if desired", after the 1st Eligible faction's Event, and names no box for it.
-
-**Policy:** Directorio's Rally as 2nd Eligible on *Alberto Bayo* (card 17), after 26July's Event, is recorded in the Operation + Special Activity box without a Special Activity, including a Rally finished with zero payments. Spec #521 extends the card-20 policy to card 17 and flags it again ([#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523)).
-
-**Divergence:** on cards 19 and 21 Directorio's Rally after 26July's or Government's Event still records Operation Only, the accepted behaviour those cards keep. The owner may rule on both at the playtest.
-
-**Decided:** spec #521 proposes the extension by precedent. No owner ruling is recorded.
-
 ### Profit before Construct on card 20
 
 **Rules:** R 4.1 allows a Special Activity only with an Operation executed in at least 1 space, at any one time immediately before, during or immediately after it. R 4.5.1 lets Profit accompany Construct, and R 3.3.5 costs Construct 5 Resources per space in a City or Province that Government or Syndicate Controls. While executing, Syndicate may transfer Resources (R 1.5.1) and remove its own pieces, Casinos included (R 1.4.1), and Control changes with that removal (R 1.7).
@@ -297,11 +287,11 @@ The agents implementing #346 and #347 adopted these two while implementing spec 
 
 **Rules:** R 2.3.4 lets the 2nd Eligible faction execute an Operation, "with a Special Activity if desired", after the 1st Eligible faction's Event. R 2.2's record steps place each faction's cylinder "into the Sequence of Play track's appropriate box", and the rules text names no box for this case.
 
-**Policy:** Syndicate's Construct as 2nd Eligible on card 20, after 26July's Event, is recorded in the [Operation + Special Activity](../GLOSSARY.md) box, with or without Profit, including a Construct finished with zero payments. On card 17 (*Alberto Bayo*), an Operation without a Special Activity as 2nd Eligible after the 1st Eligible's Event is recorded in the same box; Government's Assault is the first ([#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524)). The Sequence of Play projection (`Sequence::operation_without_activity`) applies it.
+**Policy:** Syndicate's Construct as 2nd Eligible on card 20, after 26July's Event, is recorded in the [Operation + Special Activity](../GLOSSARY.md) box, with or without Profit, including a Construct finished with zero payments. On card 17 (*Alberto Bayo*), an Operation without a Special Activity as 2nd Eligible after the 1st Eligible's Event is recorded in the same box; Government's Assault ([#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524)) and Directorio's Rally ([#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523)), including a Rally finished with zero payments, take it. The Sequence of Play projection (`Sequence::operation_without_activity`) applies it.
 
 Cards 19 and 21 differ, and the owner may rule on the difference at the playtest. There Directorio's ordinary Rally as 2nd Eligible after the 1st Eligible's Event records Operation Only, with the box not shown. Those cards keep their existing supported text.
 
-**Decided:** the agent implementing [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346) adopted it after spec #343's first review. The agent implementing [#443](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/443) extended it to card 17, which spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521)'s table states and [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) records. No owner ruling on it is recorded.
+**Decided:** the agent implementing [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346) adopted it after spec #343's first review. The agent implementing [#443](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/443) extended it to card 17, which spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521)'s table states (its corrections item 7 flags it again for Directorio's Rally) and [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) and [#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523) record. No owner ruling on it is recorded.
 
 ### An empty Profit Close
 
