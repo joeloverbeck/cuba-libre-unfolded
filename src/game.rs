@@ -994,7 +994,7 @@ pub enum Bound {
 /// The part of the transfer terms that sets the maximum.
 #[cfg(feature = "tabletop")]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TransferLimitRow {
+pub(crate) enum TransferLimitKind {
     Balance,
     Cap,
     Reserve,
@@ -1021,17 +1021,17 @@ pub struct TransferTerms {
     pub bound: Bound,
 }
 impl TransferTerms {
-    /// Which row of the tabletop's limits strip represents the binding reason.
+    /// Which part of the transfer terms accounts for the binding reason.
     #[cfg(feature = "tabletop")]
-    pub(crate) fn binding_row(&self) -> TransferLimitRow {
+    pub(crate) fn binding_kind(&self) -> TransferLimitKind {
         match self.bound {
-            Bound::Balance => TransferLimitRow::Balance,
-            Bound::Cap => TransferLimitRow::Cap,
+            Bound::Balance => TransferLimitKind::Balance,
+            Bound::Cap => TransferLimitKind::Cap,
             Bound::Reserve
             | Bound::ConstructPayment
             | Bound::AssaultPayment
             | Bound::ProfitConstruct
-            | Bound::RallyPayment => TransferLimitRow::Reserve,
+            | Bound::RallyPayment => TransferLimitKind::Reserve,
         }
     }
 

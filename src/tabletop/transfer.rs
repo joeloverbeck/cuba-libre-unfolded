@@ -25,7 +25,7 @@
 use super::emblems;
 use super::palette::{INK, PAPER, PRIMARY, QUIET};
 use super::*;
-use crate::{Bound, Observation, Transfer, TransferLimitRow, TransferTerms};
+use crate::{Bound, Observation, Transfer, TransferLimitKind, TransferTerms};
 use bevy::text::{Justify, LetterSpacing, TextLayoutInfo};
 use bevy::ui::widget::NodeImageMode;
 use bevy::ui_widgets::{
@@ -316,78 +316,76 @@ pub(super) fn content(view: &Observation, state: &State) -> Shown {
 /// The visible limits strip, with the binding row in bold.
 fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, String, bool)> {
     let (g, r) = (terms.giver.name(), terms.recipient.name());
-    let binding_row = terms.binding_row();
-    let binding = |row| binding_row == row;
-    [
+    let binding = terms.binding_kind();
+    let balance_binds = binding == TransferLimitKind::Balance;
+    let cap_binds = binding == TransferLimitKind::Cap;
+    let reserve_binds = binding == TransferLimitKind::Reserve;
+    let mut rows = Vec::with_capacity(3);
+    rows.extend([
         (
             "balance",
-            if binding(TransferLimitRow::Balance) {
+            if balance_binds {
                 format!("Limit {}: {g}'s balance", terms.limit)
             } else {
                 format!("{g}'s balance: {}", terms.balance)
             },
-            binding(TransferLimitRow::Balance),
+            balance_binds,
         ),
         (
             "cap",
-            if binding(TransferLimitRow::Cap) {
+            if cap_binds {
                 format!("Limit {}: {r} holds at most 49", terms.limit)
             } else if terms.recipient == Faction::M26 {
                 format!("{r} holds at most 49")
             } else {
                 format!("{r} has room for {}", terms.room)
             },
-            binding(TransferLimitRow::Cap),
+            cap_binds,
         ),
-        (
-            "reserve",
-            match terms.bound {
-                Bound::ConstructPayment => format!(
-                    "Limit {}: pay for Limited Construct first to give more",
-                    terms.limit
-                ),
-                Bound::RallyPayment => format!(
-                    "Limit {}: pay for Limited Rally first to give more",
-                    terms.limit
-                ),
-                Bound::AssaultPayment => format!(
-                    "Limit {}: pay for Limited Assault first to give more",
-                    terms.limit
-                ),
-                Bound::ProfitConstruct => format!(
-                    "Limit {}: {} kept for Construct (Profit committed)",
-                    terms.limit,
-                    resources(terms.reserved)
-                ),
-                Bound::Reserve => format!(
-                    "Limit {}: {} reserved for owed Terror",
-                    terms.limit, terms.reserved
-                ),
-                Bound::Balance | Bound::Cap => {
-                    if view.syndicate_constructs() {
-                        if terms.reserved > 0 {
-                            format!("{} kept for Limited Construct", resources(terms.reserved))
-                        } else {
-                            "No Resources held for Construct".into()
-                        }
-                    } else if terms.giver == Faction::M26 || terms.reserved == 0 {
-                        "No Terror owed: nothing reserved".into()
+    ]);
+    if reserve_binds
+        || view.current_card == 17
+        || (view.executing == Some(Faction::Syndicate) && terms.reserved > 0)
+    {
+        let caption = match terms.bound {
+            Bound::ConstructPayment => format!(
+                "Limit {}: pay for Limited Construct first to give more",
+                terms.limit
+            ),
+            Bound::RallyPayment => format!(
+                "Limit {}: pay for Limited Rally first to give more",
+                terms.limit
+            ),
+            Bound::AssaultPayment => format!(
+                "Limit {}: pay for Limited Assault first to give more",
+                terms.limit
+            ),
+            Bound::ProfitConstruct => format!(
+                "Limit {}: {} kept for Construct (Profit committed)",
+                terms.limit,
+                resources(terms.reserved)
+            ),
+            Bound::Reserve => format!(
+                "Limit {}: {} reserved for owed Terror",
+                terms.limit, terms.reserved
+            ),
+            Bound::Balance | Bound::Cap => {
+                if view.syndicate_constructs() {
+                    if terms.reserved > 0 {
+                        format!("{} kept for Limited Construct", resources(terms.reserved))
                     } else {
-                        "Nothing reserved from this giver".into()
+                        "No Resources held for Construct".into()
                     }
+                } else if terms.giver == Faction::M26 || terms.reserved == 0 {
+                    "No Terror owed: nothing reserved".into()
+                } else {
+                    "Nothing reserved from this giver".into()
                 }
-            },
-            binding(TransferLimitRow::Reserve),
-        ),
-    ]
-    .into_iter()
-    .filter(|(icon, _, binding)| {
-        *binding
-            || *icon != "reserve"
-            || view.current_card == 17
-            || (view.executing == Some(Faction::Syndicate) && terms.reserved > 0)
-    })
-    .collect()
+            }
+        };
+        rows.push(("reserve", caption, reserve_binds));
+    }
+    rows
 }
 
 /// Applies a modal control to the modal's state. Nothing here changes the match.
