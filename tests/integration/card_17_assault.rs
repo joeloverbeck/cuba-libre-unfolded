@@ -561,7 +561,7 @@ fn a_short_limited_assault_keeps_directorios_transfer_and_passes_for_four() {
     assert!(back.supported);
     assert!(
         back.explanation
-            .contains("Resource transfers already made stay (R 1.5.1; #530)"),
+            .contains("Resource transfers already made stay (R 1.5.1; #530, #531)"),
         "{}",
         back.explanation
     );

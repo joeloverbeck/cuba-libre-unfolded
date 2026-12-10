@@ -18,7 +18,7 @@ The owner's [acceptance of the rules baseline and tactical scenario](https://git
 - While that Terror is owed, only the last Santiago Underground Guerrilla is protected from removal. Unrelated removal remains legal.
 - Before any Terror is owed, nothing is protected: removal can defeat strict outnumbering or remove every piece.
 - After the Terror resolves, End Terror is always possible, even after every remaining piece is removed or every Resource is given away.
-- A transfer already received counts in the balance the guarantee reads; one not yet made is not assumed. The Kidnap roll, not a transfer, commits 26July: before the roll a transfer owes nothing and 26July may still go back ([Going back from Terror](#going-back-from-terror), #531); after it Back is closed and the reserve above holds 26July's outgoing transfers.
+- A transfer already received counts in the balance the guarantee reads; one not yet made is not assumed. The Kidnap roll, not a transfer, commits 26July: before the roll a transfer owes nothing, and 26July may still go back until its first effect, a resolved Terror, the Kidnap roll or a removal ([Going back from Terror](#going-back-from-terror), #531); after the roll Back is closed and the reserve above holds 26July's outgoing transfers.
 
 ### Zero-space Operation Only
 

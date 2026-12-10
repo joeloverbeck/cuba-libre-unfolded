@@ -613,7 +613,7 @@ fn a_short_limited_construct_keeps_a_partial_transfer_and_goes_back_to_pass() {
     assert!(back.supported);
     assert!(
         back.explanation
-            .contains("Resource transfers already made stay (R 1.5.1; #530)"),
+            .contains("Resource transfers already made stay (R 1.5.1; #530, #531)"),
         "{}",
         back.explanation
     );

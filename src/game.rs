@@ -741,7 +741,7 @@ const TRANSFER_REMEDY: &str = "Request a Resource transfer";
 pub(crate) const TRANSFER_RULE: &str = "R 1.5.1, 1.8";
 /// What an Operation's Back says of transfers made before it: they moved and stay
 /// moved; nothing is refunded (R 1.5.1; owner's decisions of 2026-12-10, #530, #531).
-const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #530).";
+const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #530, #531).";
 /// The remedy of Santiago's Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
 /// What would open a space blocked with `remedies`, as one line of its tag (#170).

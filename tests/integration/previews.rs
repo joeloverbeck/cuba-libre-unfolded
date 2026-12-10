@@ -716,9 +716,8 @@ const OPENINGS: [&str; 6] = [
 fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
     use std::collections::{HashMap, VecDeque};
     /// 26July's first effect, and the other executing faction's with its own.
-    /// The other faction's Operation is (executor, effected, limited, transferred in
-    /// it).
-    type Flags = (bool, Option<(Faction, bool, bool, bool)>);
+    /// The other faction's Operation is (executor, effected, transferred in it).
+    type Flags = (bool, Option<(Faction, bool, bool)>);
     let mut wrong = vec![];
     let mut seen: HashMap<String, Flags> = HashMap::new();
     let mut after_effect = 0;
@@ -804,21 +803,12 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                 }
             }
             let other = match (executing, other) {
-                // A Limited Operation is one its opening offers as such (R 2.3.5).
-                (Some(f), _) if OPENINGS.contains(&choice.action()) => Some((
+                (Some(f), _) if OPENINGS.contains(&choice.action()) => Some((f, false, false)),
+                (Some(f), Some((executor, effected, transferred))) if f == executor => Some((
                     f,
-                    false,
-                    choice.label.starts_with("Limited Operation"),
-                    false,
+                    effected || operation_effect(choice),
+                    transferred || crate::explore::transfers(choice),
                 )),
-                (Some(f), Some((executor, effected, limited, transferred))) if f == executor => {
-                    Some((
-                        f,
-                        effected || operation_effect(choice),
-                        limited,
-                        transferred || crate::explore::transfers(choice),
-                    ))
-                }
                 // Back returns to an action choice between Operations, which is not
                 // compared; after a transfer (#530, #531) it is a new one.
                 (_, other) => other,
@@ -833,7 +823,7 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
             if let Some(known) = seen.get(&key) {
                 // Whether a path transferred only limits the search, so it is not
                 // compared.
-                let decided = |(m26, other): Flags| (m26, other.map(|(f, e, l, _)| (f, e, l)));
+                let decided = |(m26, other): Flags| (m26, other.map(|(f, e, _)| (f, e)));
                 assert_eq!(
                     decided(*known),
                     decided(flags),

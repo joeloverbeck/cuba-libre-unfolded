@@ -666,10 +666,10 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         && after.executing.is_none()
         && after.eligibility.card_actions.len() == before.eligibility.card_actions.len();
     if left_terror || left_construct || left_rally || left_assault {
-        // Back is offered only before the first Operation effect. A Limited
-        // Operation's transfers are not one, so a Resource that moved stays told: a
-        // Resource transfer is never erased (R 1.5.1; #530). Requests that moved nothing are undone
-        // with the rest.
+        // Back is offered only before the first Operation effect. No Operation's
+        // transfer is one (#530, #531), so a Resource that moved stays told: a
+        // Resource transfer is never erased (R 1.5.1). Requests that moved nothing are
+        // undone with the rest.
         items.retain_mut(|item| match item {
             Item::Transfers(told) if told.moves > 0 => {
                 told.pending = None;

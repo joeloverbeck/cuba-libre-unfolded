@@ -7,7 +7,7 @@
 //! Independent expectations, from the March 2019 Living Rules and the prepared opening
 //! (Government, 26July, Directorio, Syndicate: 6, 0, 5, 15):
 //! - R 1.5.1: Resources move "at any time that the giving or receiving Faction is
-//!   executing an Operation", and "the rules do not bind players to agreements". A
+//!   executing an Operation…", and "the rules do not bind players to agreements". A
 //!   transfer is never refunded. The owner decided on 2026-12-10 that a transfer does
 //!   not commit an Operation that is not Limited either (#531).
 //! - R 2.3.3: a faction that Passes receives +1 Resource (+3 for Government) and stays
@@ -21,7 +21,7 @@ use std::path::Path;
 use Faction::{Directorio, Government, M26, Syndicate};
 
 /// What every Back explanation says of transfers made before it (R 1.5.1).
-const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #530).";
+const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #530, #531).";
 
 fn offered(view: &Observation, action: &str) -> bool {
     view.choices
