@@ -12,6 +12,13 @@ If a sandboxed GitHub read or fetch fails at DNS, auth or API connectivity, retr
 
 For authorized issue comments on this repository, start with `gh` through the approved host execution route while the connector lacks issue-comment permission ([#418](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/418#issuecomment-7392582860)). For other authorized writes, use host `gh` when the connector lacks the needed write capability or sandboxed GitHub connectivity has failed. After a connector permission refusal and a successful host `gh` write, use host `gh` for the batch's remaining authorized writes to that repository. Read the affected issue or PR to confirm the batch's intended effects before reporting it complete. If the outcome of an earlier write is unclear, look up its intended effect on the issue or PR. For a create without a returned number, search the repository by the intended title or head branch. Retry only when readback confirms the effect is absent. Leave the write pending if the readback remains inconclusive.
 
+To verify a comment posted with `--body-file`, use the numeric `issuecomment-` suffix from its URL and compare the decoded API body with the original file.
+
+```bash
+gh api "repos/joeloverbeck/cuba-libre-unfolded/issues/comments/$comment_id" |
+  jq -e --rawfile expected "$body_file" '.body == $expected'
+```
+
 ## Operations
 
 - Create: `gh issue create --title "..." --body-file <file>`.

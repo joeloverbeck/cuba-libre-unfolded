@@ -201,7 +201,7 @@ echo 'native scope: outside scripts/heavy the runner reruns itself there before 
 # inheriting FD 9 (`local/heavy.lock`), refreshes outside the scope if it expired during
 # a lock wait, and stays off when `RUSTC_WRAPPER=` disables the wrapper.
 check_heavy_sccache() (
-  local scratch fixture uds spawns pid fd target
+  local scratch fixture uds spawns pid fd target caller_target
   scratch=$(mktemp -d)
   uds=$scratch/server.sock
   spawns=$scratch/spawns
@@ -291,7 +291,7 @@ BASH
 
   run_heavy() (
     cd -- "$fixture"
-    env -u RUSTC_WRAPPER -u CARGO_BUILD_RUSTC_WRAPPER -u SCCACHE_SERVER_UDS -u SCCACHE_DIR \
+    env -u CARGO_TARGET_DIR -u RUSTC_WRAPPER -u CARGO_BUILD_RUSTC_WRAPPER -u SCCACHE_SERVER_UDS -u SCCACHE_DIR \
       PATH="$scratch/bin:$PATH" \
       CUBA_FIXTURE_ROOT="$fixture" \
       CUBA_EXPECTED_SCCACHE_UDS="$uds" \
@@ -312,10 +312,17 @@ BASH
   }
 
   # 1. Uncontended run: sccache pre-starts outside systemd-run --scope without FD 9,
-  # resolving Cargo `[env]` `relative = true` paths.
-  if ! run_heavy ./scripts/heavy cargo test > "$scratch/stdout" 2> "$scratch/stderr"; then
+  # resolving Cargo `[env]` `relative = true` paths. Model a caller's warm target.
+  caller_target=$scratch/caller-target
+  mkdir -- "$caller_target"
+  printf '%s\n' "$PWD" > "$caller_target/.heavy-checkout"
+  if ! CARGO_TARGET_DIR="$caller_target" run_heavy ./scripts/heavy cargo test > "$scratch/stdout" 2> "$scratch/stderr"; then
     echo 'heavy sccache check: uncontended cargo test failed' >&2
     cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  if [[ $(<"$caller_target/.heavy-checkout") != "$PWD" ]]; then
+    echo 'heavy sccache check: fixture overwrote the caller Cargo target stamp' >&2
     return 1
   fi
   if [[ $(wc -l < "$spawns") != 1 ]] || [[ $(cut -d: -f2 "$spawns") != 0 ]]; then
@@ -388,7 +395,7 @@ BASH
   fi
 )
 check_heavy_sccache
-echo 'heavy sccache: Cargo-configured server starts without holding local/heavy.lock'
+echo 'heavy sccache: Cargo-configured server starts without holding local/heavy.lock and the caller target stamp is preserved'
 
 # `--changed-since` hands the runner's listings and the changed paths to `cuba-tools
 # native-changes`, here a fake that names regressions from CUBA_FIXTURE_CHANGES and prints a
