@@ -26,7 +26,7 @@ Read the project's domain glossary (`GLOSSARY.md`) and any ADRs in the area you'
 
 Before ranking duplicated arithmetic, search by its inputs and operations as well as its function names. Trace matches to their consumers, including previews and player-facing explanations.
 
-When a candidate claims that player guidance is misleading, read the originating requirement and the complete entry the player receives. Compare it with the choices the rules offer that player in one reachable position. Base the recommendation on the discrepancy you observe. If you cannot reach the position, report the claim as unverified.
+When a candidate claims that player guidance is misleading, read the originating requirement and the complete entry the player receives. Compare it with the choices the rules offer that player in one reachable position. For a table display, use an existing played route with [`cuba-tools replay-save`](../../../docs/agents/seat.md#native-owner-handoff), then [open that save in the development seat](../../../docs/agents/seat.md#launch-and-connect) and compare the drawn entry with the offered choices. Base the recommendation on the discrepancy you observe. If you cannot reach the position, report the claim as unverified.
 
 Before using a duplication scan to estimate prevalence, pick a known duplicated pair in production code. Verify that the scan includes both sites and detects the pair. Inspect the files and regions its filters excluded. If coverage is uncertain, report the verified examples and withhold the estimate.
 
@@ -67,7 +67,9 @@ Do NOT propose interfaces yet. After the file is written, ask the user: "Which o
 
 ### 3. Follow up on a candidate
 
-**Delegated investigation.** For “explore this and file a ticket if warranted,” trace the current callers, identify the shared behaviour and what each caller must preserve, and run the smallest relevant checks. Search the tracker for existing work. Link an issue that already covers the change, file a focused ticket if the evidence warrants new work, or explain why the candidate falls short. When filing or editing a ticket, follow [issue-tracker.md](../../../docs/agents/issue-tracker.md) and [triage-labels.md](../../../docs/agents/triage-labels.md), and validate the draft with `.claude/skills/to-tickets/scripts/check-source-links <draft-file>` and `scripts/check-glossary <draft-file>`. Ask the user only if a remaining design decision needs their judgment.
+**Delegated investigation.** For “explore this and file a ticket if warranted,” trace the current callers, identify the shared behaviour and what each caller must preserve, and run the smallest relevant checks. Search the tracker for existing work. Link an issue that already covers the change, file a focused ticket if the evidence warrants new work, or explain why the candidate falls short. When filing or editing a ticket, follow [issue-tracker.md](../../../docs/agents/issue-tracker.md) and [triage-labels.md](../../../docs/agents/triage-labels.md), and validate the draft with `.claude/skills/to-tickets/scripts/check-source-links <draft-file>` and `scripts/check-glossary <draft-file>`.
+
+If the issue includes a replay command, run the final command block with the setup stated in the draft and a fresh output path. Confirm it reaches the named position before publishing. Ask the user only if a remaining design decision needs their judgment.
 
 **Design discussion.** When the user picks a candidate to work through together, trace its constraints and dependencies. Discuss where the seam belongs, what the module should own and which tests should survive. Start with the decisions that affect later choices.
 

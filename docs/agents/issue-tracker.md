@@ -6,7 +6,7 @@ Use `gh` from this clone. Before creating an issue, verify the target with `gh r
 
 To inspect this repository's GitHub source citations in one or more ticket drafts, run `.claude/skills/to-tickets/scripts/check-source-links BODY.md [BODY.md ...]`. It reads full-commit `/blob/` links from local Git, checks the file and any `#L12` or `#L12-L15` range, and prints each unique cited range per file. Compare each excerpt with the claim before publishing.
 
-For GitHub connector discovery, filter by the tool names needed for the current operation before printing schemas. For a ticket, fetch the issue first. Fetch its comments when checking activation or other recorded decisions.
+For GitHub connector discovery, filter by the tool names needed for the current operation before printing schemas. For a ticket, fetch the issue first. Fetch its comments when checking activation or other recorded decisions. When checking whether an issue already covers a change, select its scope section and the latest triage decision first. If either is missing or inconclusive, read the relevant acceptance criteria and discussion before deciding.
 
 If a sandboxed GitHub read or fetch fails at DNS, auth or API connectivity, retry the same lookup through the approved host execution route and reuse host execution for subsequent GitHub reads and fetches in that session. This applies to tracker lookups, sibling fetches for foundation 3, `scripts/check-pr-base`, and the PR reads that precede CI verification.
 
