@@ -435,7 +435,9 @@ enum Item {
         face: Option<u8>,
         strength: u8,
         activated: u8,
-        placed: u8,
+    },
+    AttackGoods {
+        space: String,
     },
     AttackTarget {
         space: String,
@@ -745,8 +747,6 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
                     face,
                     strength,
                     activated: active(after) - active(before),
-                    placed: crate::game::total(&before.available, Faction::M26, Kind::Guerrilla)
-                        - crate::game::total(&after.available, Faction::M26, Kind::Guerrilla),
                 });
             }
             (Some(crate::Attack::Resolved { .. }), Some(crate::Attack::Resolved { .. })) => {
@@ -761,6 +761,11 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
                 }
             }
             _ => {}
+        }
+        if crate::game::total(&after.available, Faction::M26, Kind::Guerrilla)
+            < crate::game::total(&before.available, Faction::M26, Kind::Guerrilla)
+        {
+            items.push(Item::AttackGoods { space: name(city) });
         }
     }
     for resolved in after.resolved.iter().skip(before.resolved.len()) {
@@ -1114,6 +1119,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
         let here: Vec<&String> = match item {
             Item::AttackPayment { space }
             | Item::AttackResolution { space, .. }
+            | Item::AttackGoods { space }
             | Item::AttackTarget { space, .. }
             | Item::Kidnap { space, .. }
             | Item::Terror { space, .. }

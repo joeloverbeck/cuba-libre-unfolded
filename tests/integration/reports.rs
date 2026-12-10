@@ -1641,7 +1641,8 @@ mod reader {
         fangio_shift: Option<(String, i8, i8, bool)>,
         kidnapped: bool,
         attack_paid: bool,
-        attack_resolution: Option<(Option<u8>, i32, bool)>,
+        attack_resolution: Option<(Option<u8>, i32)>,
+        attack_goods: bool,
         attack_targets: Vec<Kind>,
         shaded: bool,
         granted: Option<Faction>,
@@ -1804,17 +1805,20 @@ mod reader {
                                     })
                                     .map(|g| i32::from(g.count))
                                     .sum();
-                                let supplied = seen.available.iter().any(|g| {
-                                    g.faction == Faction::M26
-                                        && g.kind == Kind::Guerrilla
-                                        && g.count > 0
-                                });
-                                done.attack_resolution = Some((face, n, supplied));
+                                done.attack_resolution = Some((face, n));
                             }
                             "troop" => done.attack_targets.push(Kind::Troops),
                             "police" => done.attack_targets.push(Kind::Police),
                             step => panic!("unexpected Attack step {step}"),
                         }
+                        let supply = |view: &Observation| {
+                            view.available
+                                .iter()
+                                .filter(|g| g.faction == Faction::M26 && g.kind == Kind::Guerrilla)
+                                .map(|g| g.count)
+                                .sum::<u8>()
+                        };
+                        done.attack_goods |= supply(next) < supply(seen);
                     }
                     ("terror", _) if parts.len() == 2 => {
                         done.at(&name(parts[1]));
@@ -2722,7 +2726,7 @@ mod reader {
         if done.back.is_some() {
             due.push("Back to the action choice".into());
         }
-        if let Some((face, _, _)) = done.attack_resolution {
+        if let Some((face, _)) = done.attack_resolution {
             due.push(
                 if face.is_some() {
                     "Attack in Santiago de Cuba"
@@ -2737,6 +2741,9 @@ mod reader {
                 .iter()
                 .map(|_| "Target removed".to_owned()),
         );
+        if done.attack_goods {
+            due.push("Captured goods in Santiago de Cuba".into());
+        }
         for (pair, told) in &done.transfers {
             if told.moves.len() as i32 + told.unmet + told.withdrawn > 0 {
                 due.push(title_of(*pair, told, short_refusal));
@@ -2973,7 +2980,7 @@ mod reader {
             title,
             "Attack in Santiago de Cuba" | "Ambush in Santiago de Cuba"
         ) {
-            let (face, strength, supplied) = done.attack_resolution.ok_or("no resolution")?;
+            let (face, strength) = done.attack_resolution.ok_or("no resolution")?;
             same("face", &article.die, &face)?;
             let n = if face.is_some() { strength } else { 1 };
             let mut sentences = vec![format!(
@@ -2992,11 +2999,17 @@ mod reader {
                 ),
                 None => "Succeeded without rolling.".into(),
             });
-            if supplied && face.is_none_or(|die| die == 1) {
-                sentences.push("Captured goods placed one Available Guerrilla Underground.".into());
-                position.add(city, Faction::M26, Kind::Guerrilla, State::Underground, 1);
-            }
             return same("sentences", &article.lines, &sentences);
+        }
+        if title == "Captured goods in Santiago de Cuba" {
+            same("die", &article.die, &None)?;
+            same(
+                "placement",
+                &lines,
+                &vec!["26July placed one Available Guerrilla Underground."],
+            )?;
+            position.add(city, Faction::M26, Kind::Guerrilla, State::Underground, 1);
+            return Ok(());
         }
         if title == "Target removed" {
             let kind = match lines.as_slice() {

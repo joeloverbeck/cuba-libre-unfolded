@@ -73,12 +73,12 @@ impl Game {
             Attack::Paid => {
                 let strength = total(&space.pieces, Faction::M26, Kind::Guerrilla);
                 choices.push(self.offer("attack:roll", "Roll for Attack", true, RULE,
-                    format!("Activate all {strength} Guerrillas. A roll of {strength} or less removes up to two enemy pieces. A 1 also places an Available Guerrilla.")));
+                    format!("Activate all {strength} Guerrillas. A roll of {strength} or less removes up to two enemy pieces. After removals, a 1 places an Available Guerrilla.")));
                 if space.pieces.iter().any(|g| {
                     g.piece() == (Faction::M26, Kind::Guerrilla, State::Underground) && g.count > 0
                 }) {
                     choices.push(self.offer("attack:ambush", "Ambush", true, AMBUSH,
-                        "Activate one Underground Guerrilla. Succeed without rolling, remove up to two enemy pieces and place one Available Guerrilla."));
+                        "Activate one Underground Guerrilla. Succeed without rolling, remove two eligible Government cubes, then place one Available Guerrilla."));
                 }
             }
             Attack::Resolved { remaining, .. } => {
@@ -93,22 +93,22 @@ impl Game {
                         }
                     }
                 }
-                let second_required = remaining == 1 && !choices.is_empty();
+                let removals_due = remaining > 0;
                 let mut finish = self.offer(
                     "attack:finish",
                     "Finish Attack",
-                    !second_required,
+                    !removals_due,
                     "R 1.4.1, 3.1, 3.3.3",
-                    if second_required {
-                        "Once Government is targeted, remove a second eligible cube."
+                    if removals_due {
+                        "Remove the remaining Government cubes in Santiago."
                     } else {
                         "Finish removals and give Directorio its earned choice."
                     },
                 );
-                if second_required {
+                if removals_due {
                     finish
                         .remedies
-                        .push("Remove the second Government cube".into());
+                        .push("Remove the remaining Government cubes".into());
                 }
                 choices.push(finish);
             }
@@ -153,26 +153,11 @@ impl Game {
                         i16::from(activated),
                     )?;
                 }
-                if face.is_none_or(|die| die == 1) {
-                    let supply = self
-                        .available
-                        .iter_mut()
-                        .find(|g| g.faction == Faction::M26 && g.kind == Kind::Guerrilla)
-                        .expect("26July Guerrilla supply");
-                    if supply.count > 0 {
-                        supply.count -= 1;
-                        rally::adjust(
-                            &mut space.pieces,
-                            Faction::M26,
-                            Kind::Guerrilla,
-                            State::Underground,
-                            1,
-                        )?;
-                    }
-                }
                 space.pieces.retain(|p| p.count > 0);
                 let remaining = if face.is_none_or(|die| die <= strength) {
-                    2
+                    (total(&space.pieces, Faction::Government, Kind::Troops)
+                        + total(&space.pieces, Faction::Government, Kind::Police))
+                    .min(2)
                 } else {
                     0
                 };
@@ -182,8 +167,18 @@ impl Game {
                     revision,
                     remaining,
                 });
+                if remaining == 0 {
+                    self.place_attack_goods(face)?;
+                }
             }
-            (Some(Attack::Resolved { remaining: 1.., .. }), "attack:troop" | "attack:police") => {
+            (
+                Some(Attack::Resolved {
+                    face,
+                    remaining: 1..,
+                    ..
+                }),
+                "attack:troop" | "attack:police",
+            ) => {
                 let selection = if action == "attack:troop" {
                     "santiago:troops:1"
                 } else {
@@ -192,6 +187,9 @@ impl Game {
                 self.return_own_pieces(Faction::Government, selection)?;
                 if let Some(Attack::Resolved { remaining, .. }) = &mut self.attack {
                     *remaining -= 1;
+                    if *remaining == 0 {
+                        self.place_attack_goods(face)?;
+                    }
                 }
             }
             (Some(Attack::Resolved { face, .. }), "attack:finish") => {
@@ -211,6 +209,33 @@ impl Game {
                 self.transfer = None;
             }
             _ => return Err("Unknown Attack choice.".into()),
+        }
+        Ok(())
+    }
+
+    fn place_attack_goods(&mut self, face: Option<u8>) -> Result<(), String> {
+        if face.is_some_and(|die| die != 1) {
+            return Ok(());
+        }
+        let supply = self
+            .available
+            .iter_mut()
+            .find(|g| g.faction == Faction::M26 && g.kind == Kind::Guerrilla)
+            .expect("26July Guerrilla supply");
+        if supply.count > 0 {
+            supply.count -= 1;
+            let city = self
+                .spaces
+                .iter_mut()
+                .find(|space| space.id == CITY)
+                .expect("prepared Santiago");
+            rally::adjust(
+                &mut city.pieces,
+                Faction::M26,
+                Kind::Guerrilla,
+                State::Underground,
+                1,
+            )?;
         }
         Ok(())
     }

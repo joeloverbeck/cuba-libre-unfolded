@@ -287,9 +287,11 @@ impl Presented<'_> {
                 face: 1,
                 strength: 0,
             } => "Attack fails · captured goods".into(),
-            Self::Attack { face: 1, .. } => "Attack succeeds · captured goods".into(),
+            Self::Attack { face: 1, .. } => {
+                "Attack succeeds · captured goods after removals".into()
+            }
             Self::Attack { face, strength } if face <= strength => {
-                "Attack succeeds · choose up to two targets".into()
+                "Attack succeeds · choose Government cubes".into()
             }
             Self::Attack { .. } => "Attack fails · no pieces removed".into(),
         }

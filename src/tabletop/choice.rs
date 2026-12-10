@@ -1204,13 +1204,13 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     && die > strength
                 {
                     format!("Attack rolled {die} and failed. Finish the Operation.")
-                } else if remaining == 1 {
-                    "Remove the second Government cube in Santiago.".into()
                 } else {
-                    format!(
-                        "{} succeeded. Up to {remaining} more enemy pieces may be removed.",
-                        if face.is_none() { "Ambush" } else { "Attack" }
-                    )
+                    match remaining {
+                        2 => "Choose two Government cubes to remove in Santiago.",
+                        1 => "Remove the remaining Government cube in Santiago.",
+                        _ => "Removals are complete. Finish Attack.",
+                    }
+                    .into()
                 }
             }
         };

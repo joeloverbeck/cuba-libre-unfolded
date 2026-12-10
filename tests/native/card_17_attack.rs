@@ -56,16 +56,33 @@ fn native_santiago_attack_and_ambush_handoff() {
         }
         let paid = app.table();
         assert_eq!(paid["observation"]["resources"], json!([5, 0, 5, 15]));
+        for space in ["santiago", "oriente"] {
+            let inspection = app.point(&format!("space:{space}"));
+            assert_eq!(inspection["table"]["status"]["space"], space);
+            assert!(inspection["table"]["status"]["reason"].is_null());
+            assert!(inspection["table"]["map_targets"].is_null());
+            assert_eq!(inspection["observation"], paid["observation"]);
+        }
         if ambush {
             let player = app.seat_agent(M26, "26july");
             app.settle_for_agents();
-            app.decide(&player, "attack:ambush", "applied");
+            let (code, before) = app.ask(&["observe", &player]);
+            assert_eq!(code, 0);
+            let (code, left) = app.ask(&["leave", &player]);
+            assert_eq!((code, &left["status"]), (0, &json!("left")));
+            let (code, joined) = app.ask(&["join", "26july"]);
+            assert_eq!((code, &joined["status"]), (0, &json!("joined")));
+            for field in ["revision", "decision", "state"] {
+                assert_eq!(joined["view"][field], before["view"][field], "{field}");
+            }
+            let player = joined["player"].as_str().unwrap();
+            app.decide(player, "attack:ambush", "applied");
             app.settle_for_agents();
-            app.decide(&player, "attack:police", "applied");
+            app.decide(player, "attack:police", "applied");
             app.settle_for_agents();
-            app.decide(&player, "attack:troop", "applied");
+            app.decide(player, "attack:troop", "applied");
             app.settle_for_agents();
-            app.decide(&player, "attack:finish", "applied");
+            app.decide(player, "attack:finish", "applied");
             app.settle_for_agents();
         } else {
             choose_row(&mut app, "attack:roll");
@@ -135,6 +152,18 @@ fn native_santiago_attack_and_ambush_handoff() {
                     .unwrap()
                     .contains(&json!("Succeeded without rolling."))
             );
+            let titles: Vec<_> = report["articles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|article| article["title"].as_str().unwrap())
+                .collect();
+            assert!(titles.windows(3).any(|titles| titles
+                == [
+                    "Target removed",
+                    "Target removed",
+                    "Captured goods in Santiago de Cuba"
+                ]));
             assert_eq!(handoff["table"]["die"], Value::Null);
             assert!(
                 handoff["table"]["choice_parts"]

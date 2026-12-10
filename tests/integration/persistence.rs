@@ -5778,7 +5778,7 @@ fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
         );
         assert_eq!(
             count(&resolved, Faction::M26, Kind::Guerrilla, State::Underground),
-            2 - active + u8::from(captured)
+            2 - active
         );
         assert_eq!(resolved.resources, [5, 0, 5, 15]);
         let random_after = session.game().random_state();
@@ -5795,13 +5795,38 @@ fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
         };
         assert_eq!(offered(&session, "attack:police"), success);
         assert!(!offered(&session, "attack:roll") && !offered(&session, "attack:ambush"));
+        let refuse_finish = |s: &mut Session| {
+            let before = s.observe();
+            let id = format!("{}:attack:finish", before.revision);
+            assert!(s.submit(Faction::M26, before.revision, &id).is_err());
+            assert_eq!(s.observe(), before);
+            assert_eq!(Session::open(&path, None).unwrap().observe(), before);
+        };
         if success {
+            refuse_finish(&mut session);
             act(&mut session, "attack:police");
             assert!(!offered(&session, "attack:police"));
-            assert!(!offered(&session, "attack:finish"));
+            refuse_finish(&mut session);
+            assert_eq!(
+                count(
+                    &session.observe(),
+                    Faction::M26,
+                    Kind::Guerrilla,
+                    State::Underground
+                ),
+                2 - active
+            );
+            drop(session);
+            session = Session::open(&path, None).unwrap();
             act(&mut session, "attack:troop");
             assert!(!offered(&session, "attack:troop"));
         }
+        let complete = session.observe();
+        assert_eq!(
+            count(&complete, Faction::M26, Kind::Guerrilla, State::Underground),
+            2 - active + u8::from(captured)
+        );
+        assert_eq!(Session::open(&path, None).unwrap().observe(), complete);
         act(&mut session, "attack:finish");
         let done = session.observe();
         assert_eq!(done.owner, Faction::Directorio);

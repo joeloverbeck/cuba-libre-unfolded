@@ -91,10 +91,18 @@ fn timing(remedy: &str) -> (&str, Option<&str>) {
 /// limit, which it authorizes in full.
 fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
     match remedy {
-        "Remove the second Government cube" => ["attack:police", "attack:troop"]
-            .into_iter()
-            .map(|action| vec![action.into()])
-            .collect(),
+        "Remove the remaining Government cubes" => {
+            let mut resolving = game.clone();
+            let mut removals = vec![];
+            while let Some(action) = ["attack:police", "attack:troop"]
+                .into_iter()
+                .find(|action| choice_offered(&resolving, action))
+            {
+                choose(&mut resolving, action);
+                removals.push(action.into());
+            }
+            vec![removals]
+        }
         "Choose Attack and pay for Santiago" => {
             let mut opened = game.clone();
             choose(&mut opened, "attack");
