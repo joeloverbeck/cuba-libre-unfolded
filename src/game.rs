@@ -2372,8 +2372,10 @@ impl Game {
                             } else {
                                 "Attack · 1 Resource"
                             }
+                        } else if total(&space.pieces, Faction::M26, Kind::Guerrilla) == 0 {
+                            "No 26July Guerrilla"
                         } else {
-                            "Attack needs a 26July Guerrilla and an enemy piece"
+                            "No enemy piece"
                         }
                         .into(),
                     )

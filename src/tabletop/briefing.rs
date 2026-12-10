@@ -563,11 +563,8 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if view.attack.is_some()
-        || (view.current_card == 17
-            && view.owner == Faction::M26
-            && matches!(option, "attack" | "attack:ambush"))
+        && let Some(choice) = listed(view, option)
     {
-        let choice = listed(view, option)?;
         let (entries, rules) = option_entries(choice, "OPTION");
         return Some(Briefing {
             option: option.into(),
@@ -887,6 +884,35 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 rule,
                 entries,
                 rules,
+            }
+        }
+        "attack" | "attack:ambush" => {
+            let rule = row_rule(view, option)?;
+            let (title, effect, cost) = if option == "attack" {
+                (
+                    "Attack",
+                    "Activate all 26July Guerrillas in each selected space and roll. A success allows up to two enemy removals. A 1 also places an Available Guerrilla.",
+                    format!(
+                        "1 Resource per space · 26July has {m26}. A transfer can fund the Operation."
+                    ),
+                )
+            } else {
+                (
+                    "Ambush",
+                    "During a paid Attack, activate one Underground Guerrilla. The Attack succeeds without a roll and places an Available Guerrilla.",
+                    free,
+                )
+            };
+            Briefing {
+                option: option.into(),
+                title: title.into(),
+                rule,
+                entries: vec![
+                    entry("PURPOSE", effect),
+                    entry("COST", cost),
+                    entry("NEXT", second_after_operation(view)),
+                ],
+                rules: format!("Rules: {rule}, {NEXT_RULE}."),
             }
         }
         "rally" => rally(view, m26)?,

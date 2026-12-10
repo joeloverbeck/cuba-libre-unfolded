@@ -14,7 +14,25 @@ fn native_santiago_attack_and_ambush_handoff() {
             available_forces::unlaunched(if ambush { "ambush-" } else { "attack-" }, "issue-543");
         app.launch_size("3840x2160");
         app.settle();
-        choose_row(&mut app, "attack");
+        let opening = app.revision();
+        app.activate("option:attack", opening);
+        app.capture("opening-attack-briefing");
+        app.choose("attack");
+        if !ambush {
+            for (space, state, reason) in [
+                ("santiago", "blocked", "Attack costs 1 Resource"),
+                ("havana", "not-involved", "No 26July Guerrilla"),
+                ("oriente", "not-involved", "No enemy piece"),
+            ] {
+                super::space_reason::hover(
+                    &mut app,
+                    space,
+                    state,
+                    Some(reason),
+                    &format!("before-payment-{space}"),
+                );
+            }
+        }
         choose_row(&mut app, "transfer");
         app.choose("ask:0:1");
         app.choose("authorize:1");
@@ -23,6 +41,13 @@ fn native_santiago_attack_and_ambush_handoff() {
             app.activate("space:santiago", at);
             app.activate("popover:commit", at);
         } else {
+            super::space_reason::hover(
+                &mut app,
+                "santiago",
+                "selectable",
+                Some("Attack · 1 Resource"),
+                "funded-santiago",
+            );
             tab_to(&mut app, "space:santiago");
             press(&mut app, "Enter", "space:santiago");
             app.capture("pay-for-santiago");
