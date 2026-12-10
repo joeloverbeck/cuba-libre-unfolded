@@ -711,3 +711,27 @@ fn construct_reports_follow_only_saved_replies_in_live_play_and_replay() {
     assert_eq!(reopened.reports(), session.reports());
     assert_eq!(reopened.reports_since(before.revision), since);
 }
+
+/// #525 review K7: on card 18, Syndicate's unpaid Limited Construct at 3 Resources
+/// cannot pay a 5-Resource space now, but a Resource transfer could fund one (R 1.5.1,
+/// 3.3.5), so Finish is refused (R 2.3.5: one space) and names "Pay for one space".
+#[test]
+fn an_unpaid_limited_construct_finish_names_its_remedy_on_card_18() {
+    let game = underfunded_construct();
+    let view = game.observe();
+    assert_eq!(view.resources[SYNDICATE.index()], 3);
+    let finish = view
+        .choices
+        .iter()
+        .find(|c| c.action() == "end-construct")
+        .expect("Finish is listed");
+    assert!(!finish.supported);
+    assert!(
+        finish
+            .explanation
+            .contains("Pay for one space on the map before finishing Limited Construct (R 2.3.5)."),
+        "{}",
+        finish.explanation
+    );
+    assert_eq!(finish.remedies, ["Pay for one space"]);
+}
