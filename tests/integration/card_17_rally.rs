@@ -429,5 +429,199 @@ fn removing_the_sierra_maestra_base_recomputes_its_recruitment() {
     let funded = session.observe();
     assert_eq!(funded.resources, [6, 1, 5, 14]);
     assert!(offered(&funded, &place(1)));
+    // The recomputed preview: one Guerrilla from Available, 1 Resource paid (R 3.3.1).
+    let preview = choice(&funded, &place(1))
+        .preview
+        .as_ref()
+        .expect("a preview");
+    assert!(
+        preview
+            .resources
+            .iter()
+            .any(|r| r.faction == M26 && (r.from, r.to) == (1, 0)),
+        "{:?}",
+        preview.resources
+    );
+    let placed: u8 = preview
+        .placement_available_forces
+        .iter()
+        .filter(|c| c.piece.faction == M26 && c.piece.kind == Kind::Guerrilla)
+        .map(|c| c.from - c.to)
+        .sum();
+    assert_eq!(placed, 1);
     assert_eq!(Session::open(&path, None).unwrap().observe(), funded);
+}
+
+fn pieces(view: &Observation, space: &str, faction: Faction, kind: Kind) -> u8 {
+    view.spaces
+        .iter()
+        .find(|s| s.id == space)
+        .unwrap()
+        .pieces
+        .iter()
+        .filter(|p| p.faction == faction && p.kind == kind)
+        .map(|p| p.count)
+        .sum()
+}
+
+/// Range boundaries of 26July's card-17 Rally (#522 review G4, G5), from R 3.1 and
+/// 3.3.1 and the zero-space policy's "paying to recruit zero still costs 1 Resource and
+/// uses the selected space":
+/// - Sierra Maestra `place:0` costs 1 (3 → 2), places nothing and uses the space; a
+///   second payment there is refused while 26July still holds 2 (each space once,
+///   R 3.1);
+/// - Santiago de Cuba (Neutral, two Underground 26July Guerrillas, no Base) exchanges
+///   both Guerrillas for a Base for 1 (2 → 1): Guerrillas return to Available, a Base
+///   leaves it;
+/// - after Finish, Sierra Maestra still holds its Base;
+/// - on a second match, `flip:0` (no Active Guerrilla there) costs 1 and changes no
+///   piece.
+#[test]
+fn place_zero_flip_zero_and_the_santiago_base_exchange_each_pay_for_one_space() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-17-rally-bounds.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    for action in [
+        "rally",
+        "transfer",
+        &format!("ask:{}:3", Syndicate.index()),
+        "authorize:3",
+    ] {
+        act(&mut session, action);
+    }
+    let funded = session.observe();
+    assert_eq!(funded.resources, [6, 3, 5, 12]);
+    let santiago = funded.spaces.iter().find(|s| s.id == "santiago").unwrap();
+    assert_eq!(santiago.support, 0, "Santiago starts Neutral");
+    assert_eq!(underground_in(&funded, "santiago", M26), 2);
+    let sierra_base = pieces(&funded, SIERRA, M26, Kind::Base);
+    assert_eq!(sierra_base, 1);
+    let sierra_guerrillas = pieces(&funded, SIERRA, M26, Kind::Guerrilla);
+
+    act(&mut session, &format!("paid-rally:{SIERRA}:place:0"));
+    let zero = session.observe();
+    assert_eq!(zero.resources, [6, 2, 5, 12]);
+    assert_eq!(
+        pieces(&zero, SIERRA, M26, Kind::Guerrilla),
+        sierra_guerrillas
+    );
+    assert_eq!(available_guerrillas(&zero, M26), 12);
+    assert_eq!(reason(&zero, SIERRA), "Rally paid here (R 3.1).");
+    assert!(
+        zero.choices
+            .iter()
+            .filter(|c| c.space() == Some(SIERRA))
+            .all(|c| !c.supported),
+        "Sierra Maestra was paid once"
+    );
+    refuse(
+        &mut session,
+        &path,
+        M26,
+        zero.revision,
+        &format!("paid-rally:{SIERRA}:place:1"),
+    );
+
+    let exchange = "paid-rally:santiago:base:2";
+    assert!(offered(&zero, exchange), "{:?}", choice(&zero, exchange));
+    act(&mut session, exchange);
+    let based = session.observe();
+    assert_eq!(based.resources, [6, 1, 5, 12]);
+    assert_eq!(pieces(&based, "santiago", M26, Kind::Guerrilla), 0);
+    assert_eq!(pieces(&based, "santiago", M26, Kind::Base), 1);
+    assert_eq!(available_guerrillas(&based, M26), 14);
+    assert_eq!(reason(&based, "santiago"), "Rally paid here (R 3.1).");
+    assert_eq!(Session::open(&path, None).unwrap().observe(), based);
+
+    act(&mut session, "paid-rally:finish");
+    let finished = session.observe();
+    assert_eq!(pieces(&finished, SIERRA, M26, Kind::Base), sierra_base);
+    assert_eq!(pieces(&finished, "santiago", M26, Kind::Base), 1);
+    assert_eq!(
+        finished.eligibility.m26_box,
+        Some(SequenceBox::OperationOnly)
+    );
+
+    let flip_path = dir.path().join("card-17-rally-flip.json");
+    let mut flipping = Session::create_seeded(&flip_path, 5).unwrap();
+    for action in [
+        "rally",
+        "transfer",
+        &format!("ask:{}:1", Syndicate.index()),
+        "authorize:1",
+    ] {
+        act(&mut flipping, action);
+    }
+    let before = flipping.observe();
+    let flip = format!("paid-rally:{SIERRA}:flip:0");
+    assert!(offered(&before, &flip), "{:?}", choice(&before, &flip));
+    act(&mut flipping, &flip);
+    let flipped = flipping.observe();
+    assert_eq!(flipped.resources, [6, 0, 5, 14]);
+    let sierra = |v: &Observation| {
+        v.spaces
+            .iter()
+            .find(|s| s.id == SIERRA)
+            .unwrap()
+            .pieces
+            .clone()
+    };
+    assert_eq!(sierra(&flipped), sierra(&before));
+    assert_eq!(reason(&flipped, SIERRA), "Rally paid here (R 3.1).");
+}
+
+/// An agent's Rally reaches the human through an Edition (#522 review G6): the human
+/// plays Directorio, 26July (an agent) Rallies in Sierra Maestra with a transfer from
+/// Syndicate, and Directorio's due Edition reports that Rally.
+#[test]
+fn an_edition_reports_26july_s_rally_to_the_human_playing_directorio() {
+    use cuba_libre_unfolded::editions::Editions;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-17-rally-edition.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    // Faction order: Government, 26July, Directorio, Syndicate.
+    let plays = [false, false, true, false];
+    let mut editions = Editions::from(&session.observe());
+    for action in [
+        "rally",
+        "transfer",
+        &format!("ask:{}:1", Syndicate.index()),
+        "authorize:1",
+        &format!("paid-rally:{SIERRA}:place:4"),
+        "paid-rally:finish",
+    ] {
+        let submitted = act(&mut session, action);
+        editions.decided(
+            &session.observe(),
+            submitted.owner,
+            |revision| session.reports_since(revision),
+            plays,
+        );
+    }
+    assert_eq!(session.observe().owner, Directorio);
+    assert!(editions.due(), "Directorio's Edition is due");
+    while editions.due() {
+        editions.open_next();
+        editions.put_away();
+    }
+    let edition = editions
+        .latest_first()
+        .find(|e| e.report.faction == M26)
+        .expect("an Edition of 26July's action");
+    assert_eq!(edition.report.action, Action::PaidRally);
+    assert_eq!(edition.report.recorded, Some("Operation Only"));
+    let titles: Vec<&str> = edition
+        .report
+        .articles
+        .iter()
+        .map(|a| a.title.as_str())
+        .collect();
+    assert!(
+        titles.contains(&"Syndicate gives 26July 1 Resource"),
+        "{titles:?}"
+    );
+    assert!(
+        titles.iter().any(|t| t.contains("Sierra Maestra")),
+        "{titles:?}"
+    );
 }

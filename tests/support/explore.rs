@@ -165,8 +165,9 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
 ///
 /// What it hides is examined only where a played test reaches it:
 /// - removal in 26July's Rally: `card_17_rally`'s
-///   `removing_the_sierra_maestra_base_recomputes_its_recruitment`; no card-17 test
-///   pays a second space of 26July's Rally, which stays unproven;
+///   `removing_the_sierra_maestra_base_recomputes_its_recruitment`; a second paid
+///   space, `place:0`, `flip:0` and the Santiago Base exchange: its
+///   `place_zero_flip_zero_and_the_santiago_base_exchange_each_pay_for_one_space`;
 /// - transfers in Directorio's 2nd Eligible Rally: after 26July's Rally in
 ///   `card_17_directorio_rally`'s
 ///   `limited_rally_funding_back_and_giving_follow_the_limited_construct_policies`;
