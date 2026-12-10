@@ -990,6 +990,16 @@ pub enum Bound {
     /// committed.
     RallyPayment,
 }
+
+/// The part of the transfer terms that sets the maximum.
+#[cfg(feature = "tabletop")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TransferLimitKind {
+    Balance,
+    Cap,
+    Reserve,
+}
+
 /// The terms of one transfer direction now: what the giver holds, how much room the
 /// recipient has, what is reserved and how much the giver may authorize. An
 /// authorized amount moves at once (R 1.5.1).
@@ -1011,6 +1021,20 @@ pub struct TransferTerms {
     pub bound: Bound,
 }
 impl TransferTerms {
+    /// Which part of the transfer terms accounts for the binding reason.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn binding_kind(&self) -> TransferLimitKind {
+        match self.bound {
+            Bound::Balance => TransferLimitKind::Balance,
+            Bound::Cap => TransferLimitKind::Cap,
+            Bound::Reserve
+            | Bound::ConstructPayment
+            | Bound::AssaultPayment
+            | Bound::ProfitConstruct
+            | Bound::RallyPayment => TransferLimitKind::Reserve,
+        }
+    }
+
     /// Why the giver cannot authorize `amount`, or `None` when the amount is allowed.
     /// The rules authority refuses with the same words.
     pub fn refusal(&self, amount: u8, current_card: u8) -> Option<String> {
