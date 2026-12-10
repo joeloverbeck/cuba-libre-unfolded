@@ -2154,6 +2154,104 @@ pub(super) fn panel_subtitle(
     format!("{position}\n{instruction}")
 }
 
+/// The name of `faction`'s Rally or Assault in a panel heading: "Limited Rally" or
+/// "Limited Assault" when it follows another faction's 1st Eligible Operation on card 17
+/// (R 2.3.4–5), as Syndicate's heading names "Limited Construct". Card 17 is the only
+/// card of this build with a Limited Rally or Limited Assault.
+pub(super) fn operation_heading(view: &Observation, faction: Faction, operation: &str) -> String {
+    if view.current_card == 17 && view.eligibility.follows_first_operation(faction) {
+        format!("Limited {operation}")
+    } else {
+        operation.to_owned()
+    }
+}
+
+/// The decision panel's heading: the faction and what it is doing. `agent` is whether an
+/// agent's faction decides (#206).
+pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
+    let directorio = view.eligibility.directorio_handoff();
+    let card_18 = view.current_card == 18;
+    let executor = view.executing.unwrap_or(view.owner);
+    match &view.event {
+        // Syndicate's Construct on card 17, 18, 20 or 22.
+        _ if view.construct_launder_pending => "Syndicate · Launder".into(),
+        _ if view.removal.is_some() && view.executing == Some(Faction::Syndicate) => {
+            "Syndicate · Manage own pieces".into()
+        }
+        _ if view.syndicate_constructs() => {
+            format!("Syndicate · {}", view.eligibility.construct_name())
+        }
+        _ if view.current_card == 20
+            && view
+                .the_twelve
+                .as_ref()
+                .is_some_and(|e| e.removal.is_some()) =>
+        {
+            let second = view.eligibility.second.unwrap_or(view.owner);
+            format!("{} · 2nd Eligible", second.name())
+        }
+        _ if let Some(rally) = view
+            .paid_rally
+            .as_ref()
+            .filter(|rally| rally.launder_pending) =>
+        {
+            format!("{} · Launder", rally.faction.name())
+        }
+        _ if view.current_card == 22 && view.finished && view.paid_rally.is_some() => {
+            let second = view.eligibility.second.unwrap_or(view.owner);
+            format!("{} · 2nd Eligible", second.name())
+        }
+        _ if let Some(rally) = shown_rally(view) => {
+            format!(
+                "{} · {}",
+                rally.faction.name(),
+                operation_heading(view, rally.faction, "Rally")
+            )
+        }
+        _ if view.current_card == 21
+            && (view.fangio_shaded.as_ref().is_some_and(|e| e.committed)
+                || view
+                    .fangio
+                    .as_ref()
+                    .is_some_and(crate::FangioView::is_resolved)) =>
+        {
+            let second = view.eligibility.second.unwrap_or(view.owner);
+            format!("{} · 2nd Eligible", second.name())
+        }
+        _ if view.current_card == 21 && view.removal.is_some() => {
+            "Government · Voluntary removal".into()
+        }
+        _ if view.current_card == 21 => "Government · Fangio".into(),
+        _ if view.current_card == 22 => format!("{} · 1st Eligible", view.owner.name()),
+        _ if view.current_card == 20 => "26July · The Twelve".into(),
+        _ if view.manifesto.is_some() => match &view.next {
+            Some(next) => format!("{} · {}", next.faction.name(), next.role),
+            None => view.cards.current.title.into(),
+        },
+        _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
+        _ if view.government_assaults() => format!(
+            "Government · {}",
+            operation_heading(view, Faction::Government, "Assault")
+        ),
+        _ if card_18 => format!("{}'s decision", view.owner.name()),
+        Some(EventProgress::ExecuteShaded) => {
+            format!("{} · Shaded Event", executor.name())
+        }
+        Some(EventProgress::ChooseRallyBeneficiary) => "Choose who Rallies".into(),
+        Some(EventProgress::Rally(rally)) => format!("{} · Free Rally", rally.beneficiary.name()),
+        _ if directorio => "Directorio's options".into(),
+        _ if view.current_card == 17 && view.owner != Faction::M26 => {
+            let role = view
+                .next
+                .as_ref()
+                .map_or("1st Eligible", |n| n.role.as_str());
+            format!("{} · {role}", view.owner.name())
+        }
+        _ if agent => "26July's options".into(),
+        _ => "Choose 26July's action".into(),
+    }
+}
+
 /// The action choice inside the operation panel: heading, every listed option and
 /// the commit. `offset` is the right-anchored letterbox offset.
 pub(super) fn panel(
@@ -2191,77 +2289,7 @@ pub(super) fn panel(
     );
     part(commands, emblem, "choice-heading-emblem");
     let [x, y, w] = fig::HEADING;
-    let title = match &view.event {
-        // Syndicate's Construct on card 17, 18, 20 or 22.
-        _ if view.construct_launder_pending => "Syndicate · Launder".into(),
-        _ if view.removal.is_some() && view.executing == Some(Faction::Syndicate) => {
-            "Syndicate · Manage own pieces".into()
-        }
-        _ if view.syndicate_constructs() => {
-            format!("Syndicate · {}", view.eligibility.construct_name())
-        }
-        _ if view.current_card == 20
-            && view
-                .the_twelve
-                .as_ref()
-                .is_some_and(|e| e.removal.is_some()) =>
-        {
-            let second = view.eligibility.second.unwrap_or(view.owner);
-            format!("{} · 2nd Eligible", second.name())
-        }
-        _ if let Some(rally) = view
-            .paid_rally
-            .as_ref()
-            .filter(|rally| rally.launder_pending) =>
-        {
-            format!("{} · Launder", rally.faction.name())
-        }
-        _ if view.current_card == 22 && view.finished && view.paid_rally.is_some() => {
-            let second = view.eligibility.second.unwrap_or(view.owner);
-            format!("{} · 2nd Eligible", second.name())
-        }
-        _ if let Some(rally) = shown_rally(view) => {
-            format!("{} · Rally", rally.faction.name())
-        }
-        _ if view.current_card == 21
-            && (view.fangio_shaded.as_ref().is_some_and(|e| e.committed)
-                || view
-                    .fangio
-                    .as_ref()
-                    .is_some_and(crate::FangioView::is_resolved)) =>
-        {
-            let second = view.eligibility.second.unwrap_or(view.owner);
-            format!("{} · 2nd Eligible", second.name())
-        }
-        _ if view.current_card == 21 && view.removal.is_some() => {
-            "Government · Voluntary removal".into()
-        }
-        _ if view.current_card == 21 => "Government · Fangio".into(),
-        _ if view.current_card == 22 => format!("{} · 1st Eligible", view.owner.name()),
-        _ if view.current_card == 20 => "26July · The Twelve".into(),
-        _ if view.manifesto.is_some() => match &view.next {
-            Some(next) => format!("{} · {}", next.faction.name(), next.role),
-            None => view.cards.current.title.into(),
-        },
-        _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
-        _ if view.government_assaults() => "Government · Assault".into(),
-        _ if card_18 => format!("{}'s decision", view.owner.name()),
-        Some(EventProgress::ExecuteShaded) => {
-            format!("{} · Shaded Event", executor.name())
-        }
-        Some(EventProgress::ChooseRallyBeneficiary) => "Choose who Rallies".into(),
-        Some(EventProgress::Rally(rally)) => format!("{} · Free Rally", rally.beneficiary.name()),
-        _ if directorio => "Directorio's options".into(),
-        _ if view.current_card == 17 && view.owner != Faction::M26 => {
-            let role = view
-                .next
-                .as_ref()
-                .map_or("1st Eligible", |n| n.role.as_str());
-            format!("{} · {role}", view.owner.name())
-        }
-        _ if agent => "26July's options".into(),
-        _ => "Choose 26July's action".into(),
-    };
+    let title = panel_title(view, agent);
     let heading = text(
         commands,
         art,
@@ -3846,6 +3874,51 @@ mod tests {
         let tag = rx(fig::PANEL[0] - fig::TAG_GAP - fig::TAG_W);
         assert!((tag - 904.).abs() < 0.01, "{tag}");
         assert!((rs(fig::TAG_W) - 468.).abs() < 0.01);
+    }
+
+    /// Card 17's heading names a Limited Rally and a Limited Assault, as Syndicate's names
+    /// a Limited Construct (R 2.3.4–5; repair C of #521). A Rally as 1st Eligible and an
+    /// Assault after the Event keep their names.
+    #[test]
+    fn card_17_headings_name_limited_rally_and_limited_assault() {
+        let title = |actions: &[&str]| {
+            let mut game = Game::opening();
+            for action in actions {
+                let view = game.observe();
+                let id = format!("{}:{action}", view.revision);
+                let owner = view
+                    .choices
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map_or(view.owner, |c| c.owner);
+                game.submit(owner, view.revision, &id)
+                    .unwrap_or_else(|e| panic!("{action}: {e}"));
+            }
+            panel_title(&game.observe(), false)
+        };
+        assert_eq!(
+            title(&["terror", "end-terror", "directorio:limited-operation"]),
+            "Directorio · Limited Rally"
+        );
+        assert_eq!(title(&["pass", "directorio:rally"]), "Directorio · Rally");
+        assert_eq!(
+            title(&[
+                "terror",
+                "end-terror",
+                "directorio:pass",
+                "government:assault"
+            ]),
+            "Government · Limited Assault"
+        );
+        assert_eq!(
+            title(&[
+                "event:shaded",
+                "resolve-shaded",
+                "directorio:pass",
+                "government:assault"
+            ]),
+            "Government · Assault"
+        );
     }
 
     #[test]

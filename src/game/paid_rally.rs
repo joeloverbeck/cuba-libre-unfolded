@@ -1310,9 +1310,7 @@ impl Game {
     /// (R 2.3.4–5). Read from the card's action record, as its box is.
     pub(super) fn rally_is_limited(&self, rally: &PaidRally) -> bool {
         self.current_card == 17
-            && self.sequence.first_non_pass().is_some_and(|first| {
-                first.faction != rally.faction && !matches!(first.kind, CardActionKind::Event(_))
-            })
+            && super::sequence::follows_first_operation(self.sequence.actions(), rally.faction)
     }
 
     /// Whether the open paid Rally is a Limited Rally that still owes its one payment.

@@ -631,13 +631,14 @@ impl Eligibility {
     pub(crate) fn construct_limited(&self) -> bool {
         self.government_box == Some(SequenceBox::OperationOnly)
             || self.m26_box == Some(SequenceBox::OperationOnly)
-            || self
-                .card_actions
-                .iter()
-                .find(|a| !a.kind.is_pass())
-                .is_some_and(|first| {
-                    first.faction != Faction::Syndicate && first.kind.operation().is_some()
-                })
+            || self.follows_first_operation(Faction::Syndicate)
+    }
+
+    /// Whether `faction`'s Operation on this card follows another faction's 1st
+    /// Eligible Operation, and so is a Limited Operation (R 2.3.4–5), read from the
+    /// card's action record.
+    pub(crate) fn follows_first_operation(&self, faction: Faction) -> bool {
+        sequence::follows_first_operation(&self.card_actions, faction)
     }
 
     /// The card 17 continuation opens only after 26July records Terror with Kidnap
