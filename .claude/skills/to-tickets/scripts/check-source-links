@@ -78,16 +78,17 @@ check_link() {
 
 status=0
 multiple=$(( $# > 1 ))
+draft=0
 for file in "$@"; do
   if (( multiple )); then
-    echo "=== $file ==="
+    ((draft += 1))
+    echo "=== Draft $draft: $file ==="
   fi
   if [[ ! -r $file ]]; then
     echo "cannot read $file" >&2
     status=1
     continue
   fi
-  seen=()
   count=0
   while IFS= read -r line || [[ -n $line ]]; do
     while [[ $line == *"$prefix"* ]]; do
