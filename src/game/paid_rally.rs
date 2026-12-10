@@ -3418,6 +3418,45 @@ pub(crate) mod tests {
             game.paid_rally_exchange_cash_items(&committed, EXCHANGE_COMMIT)
                 .is_empty()
         );
+
+        // A Voluntary removal of an Active holder marks the first slot's Active
+        // recipient while the second slot is unassigned.
+        let (mut marked, _) = camaguey_rally_with_cash(2, &[1, 1]);
+        let active = (FACTION, Kind::Guerrilla, State::Active);
+        crate::game::cash::fixture::hold(&mut marked, CAMAGUEY, active, 1);
+        crate::game::cash::fixture::hold(&mut marked, CAMAGUEY, active, 1);
+        for action in [
+            OPEN,
+            "paid-rally:exchange:cash:1:directorio:active:1",
+            "remove",
+            "remove:camaguey-province:active:1:holder:2:cash:available",
+            "done-removal",
+        ] {
+            marked.apply(action).unwrap();
+        }
+        let pending = marked
+            .paid_rally
+            .as_ref()
+            .unwrap()
+            .pending_exchange
+            .as_ref()
+            .unwrap();
+        assert!(pending.holders[0].destination_obsolete);
+        assert_eq!(pending.next_unassigned(), Some(1));
+        let commit = commit_choice(&marked).unwrap();
+        assert!(!commit.supported);
+        assert!(commit.explanation.contains(&format!(
+            "{space_name}: the chosen Cash destination for the 1st returned holder is no longer legal after a board change."
+        )));
+        assert_eq!(space_reason(&marked), "Cash destination obsolete.");
+        let first_marked = format!(
+            "{space_name}: the chosen Cash destination for the 1st returned holder is obsolete after a board change. Change Cash destinations or cancel (R 4.5.2)."
+        );
+        assert_eq!(
+            submit(&marked, "paid-rally:exchange:cash:2:available"),
+            Err(first_marked.clone())
+        );
+        assert_eq!(confirm(&marked), Err(first_marked));
     }
 
     /// Rule-fixture verification of all 6 R 2.3.6 Launder evaluation matrix cases at Finish Rally:
