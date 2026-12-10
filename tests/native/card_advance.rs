@@ -5808,34 +5808,16 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     app.choose("give:0:1");
 
     let after_give = app.table()["observation"].clone();
-    choose_row(&mut app, "transfer");
-    app.choose("ask:0:1");
-    let pending = app.table();
-    assert_eq!(pending["observation"]["owner"], "Government");
-    assert_eq!(pending["observation"]["effected"], true);
-    assert_eq!(pending["table"]["transfer"]["state"]["pending"], true);
-    assert_eq!(pending["observation"]["resources"], after_give["resources"]);
-    let old_revision = app.revision();
-    app.capture("rally-committed-pending-withdrawal");
-    app.choose("paid-rally:withdraw");
-    let after_withdrawal = app.table()["observation"].clone();
-    assert_eq!(after_withdrawal["resources"], json!([7, 5, 1, 16]));
-    assert_eq!(after_withdrawal["paid_rally"], after_give["paid_rally"]);
-    assert!(after_withdrawal["transfer"].is_null());
-    let (status, stale) = app.ask(&[
-        "choose",
-        &government,
-        &old_revision.to_string(),
-        &format!("{old_revision}:authorize:1"),
-    ]);
-    assert_eq!(
-        (status, &stale["status"]),
-        (1, &json!("refused")),
-        "{stale}"
+    // A transfer commits no Rally (R 1.5.1; owner's decision of 2026-12-10, #531):
+    // Back stays offered, and the removal below commits the Rally instead.
+    assert_eq!(after_give["effected"], false);
+    assert!(
+        after_give["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"].as_str().unwrap().ends_with(":back-to-choice"))
     );
-    assert!(stale["error"].as_str().unwrap().contains("Stale"));
-    assert_eq!(app.table()["observation"], after_withdrawal);
-
     choose_row(&mut app, "remove");
     assert_removal_map_agrees(&app.table());
     let at = app.revision();
@@ -5858,6 +5840,40 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
         super::available_forces::drawn_count(&returned, "directorio-base"),
         "4"
     );
+
+    choose_row(&mut app, "transfer");
+    app.choose("ask:0:1");
+    let pending = app.table();
+    assert_eq!(pending["observation"]["owner"], "Government");
+    assert_eq!(pending["observation"]["effected"], true);
+    assert_eq!(pending["table"]["transfer"]["state"]["pending"], true);
+    assert_eq!(
+        pending["observation"]["resources"],
+        returned["observation"]["resources"]
+    );
+    let old_revision = app.revision();
+    app.capture("rally-committed-pending-withdrawal");
+    app.choose("paid-rally:withdraw");
+    let after_withdrawal = app.table()["observation"].clone();
+    assert_eq!(after_withdrawal["resources"], json!([7, 5, 1, 16]));
+    assert_eq!(
+        after_withdrawal["paid_rally"],
+        returned["observation"]["paid_rally"]
+    );
+    assert!(after_withdrawal["transfer"].is_null());
+    let (status, stale) = app.ask(&[
+        "choose",
+        &government,
+        &old_revision.to_string(),
+        &format!("{old_revision}:authorize:1"),
+    ]);
+    assert_eq!(
+        (status, &stale["status"]),
+        (1, &json!("refused")),
+        "{stale}"
+    );
+    assert!(stale["error"].as_str().unwrap().contains("Stale"));
+    assert_eq!(app.table()["observation"], after_withdrawal);
     let directorio = app.seat_agent(DIRECTORIO, "directorio");
     let (status, refused) = app.ask(&[
         "choose",
@@ -5870,7 +5886,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
         (1, &json!("refused")),
         "{refused}"
     );
-    assert_eq!(app.table()["observation"], returned["observation"]);
+    assert_eq!(app.table()["observation"], after_withdrawal);
 
     let (status, reply) = app.ask(&["observe", &directorio]);
     assert_eq!(status, 0, "{reply}");
