@@ -3477,7 +3477,7 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
     let dir = tempfile::tempdir().unwrap();
     let now = Instant::now();
 
-    // Route A: Directorio Passed on Fangio; multi-giver conditional funding through held seats,
+    // Route A: Directorio Passed on Fangio; funding from several givers through held seats,
     // pre-payment outgoing transfer & Casino management, payment, reopen, post-payment
     // management & outgoing transfer, and Cash-free settlement.
     let path_a = dir.path().join("raul-funded-a.json");
@@ -3558,11 +3558,6 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
         now,
     );
     assert_eq!(dr_obs[0].1["view"]["decision"]["yours"], true);
-    assert!(
-        dr_obs[0].1["view"]["state"]
-            .get("construct_funding")
-            .is_none()
-    );
 
     let dr_reply = host.receive(
         &format!(
@@ -3634,7 +3629,7 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
         "give:1:3",
     );
     assert!(
-        over_err.contains("Pay first") && over_err.contains("(local policy, #215, #477)."),
+        over_err.contains("Pay first") && over_err.contains("(local policy, #215, #477, #530)."),
         "{over_err}"
     );
     act(&mut session, "give:1:1");
@@ -4185,4 +4180,34 @@ fn raul_wake_rejoin_takeover_proclamations_briefs_and_unavailable_labels() {
         None,
         false,
     );
+}
+
+/// #530's review (X5): on *Raúl*, Syndicate's Limited Construct gives 26July 2 of its
+/// 3 Resources before any Operation effect. Back stays offered; reopened, Syndicate
+/// goes back and Passes for 1 + 1 = 2 (R 2.3.3), and 26July keeps the 2.
+#[test]
+fn raul_limited_construct_goes_back_after_an_outgoing_transfer_and_passes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("raul-limited-give.json");
+    let mut session = played_underfunded_no_cash_raul(&path, true);
+    let handoff = session.observe();
+    let [g, m, d, s] = handoff.resources;
+    assert_eq!(s, 3);
+    act(&mut session, "syndicate:limited-operation");
+    act(&mut session, "transfer");
+    act(&mut session, &format!("give:{}:2", Faction::M26.index()));
+    let given = session.observe();
+    assert_eq!(given.resources, [g, m + 2, d, 1]);
+    assert!(!given.effected);
+    assert!(
+        given
+            .choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.supported)
+    );
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), given);
+    act(&mut session, "back-to-choice");
+    act(&mut session, "syndicate:pass");
+    assert_eq!(session.observe().resources, [g, m + 2, d, 2]);
 }

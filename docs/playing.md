@@ -106,7 +106,7 @@ The Resource transfer step opens the transfer modal ([TRANSFER.md](../art/atlas/
 
 Repeated transfers are allowed, and zero is a deliberate non-transfer. A transfer can fund either Terror target without Kidnap, or make Kidnap possible during or after Terror. 26July can transfer Resources once it chooses Terror. Going back or ending Terror withdraws a pending request. During the Event and the free Rally, the executing faction can transfer Resources. They are made by whoever plays the faction. [Transfer timing](local-rule-policies.md#transfers-open-once-terror-is-chosen) · [Withdrawing pending requests](local-rule-policies.md#a-pending-transfer-request-is-withdrawn)
 
-Syndicate can transfer Resources while Construct is open. Every authorized amount moves at once, even one short of what Limited Construct needs, and stays with Syndicate if it goes back. Ask the same or another giver, or use **Back to the action choice** before the first paid space or Casino management. With a request pending, select **Wait** if the giver's modal is open, then select **Syndicate withdraws · back to action choice** in the decision panel to leave. Once Casino management has committed Limited Construct, Syndicate's gifts must leave the 5 Resources its space needs. [Partial funding](local-rule-policies.md#partial-funding-for-limited-construct) · [Limited Construct commitment](local-rule-policies.md#leaving-limited-construct-on-card-18)
+Syndicate can transfer Resources while Construct is open. Every authorized amount moves at once, even one short of what Limited Construct needs, and stays with Syndicate if it goes back. Ask the same or another giver, or use **Back to the action choice** before the first paid space or Casino management. With a request pending, select **Wait** if the giver's modal is open, then select **Syndicate withdraws · back to action choice** in the decision panel to leave. Once Casino management has committed Limited Construct, Syndicate's outgoing Resource transfers must leave the 5 Resources its space needs. [Partial funding](local-rule-policies.md#partial-funding-for-limited-construct) · [Limited Construct commitment](local-rule-policies.md#leaving-limited-construct-on-card-18)
 
 ## Writing a proclamation
 
@@ -317,7 +317,7 @@ other-faction Cash Launder options (and **Transfer Cash** for inspection) and
 explicitly choose **Finish without laundering**, leaving every Cash marker with
 its current holder before adjusting Eligibility for card 23. In every outcome
 *Raúl* stays current and *Radio Rebelde* remains in preview. Restarting resumes
-the saved Rally, handoff, pending funding, paid Construct or settled position.
+the saved Rally, handoff, pending request, paid Construct or settled position.
 
 ## Handing a faction to an agent
 

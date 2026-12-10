@@ -558,7 +558,7 @@ fn a_limited_construct_after_terror_pays_one_space_and_settles_the_card() {
 /// 3.3.5), with no reserve; Directorio's 1 of the 2 asked moves at once and leaves it 4,
 /// still short. Back stays offered through both, and the save reopens mid-request and
 /// after the reply. Syndicate goes back and Passes for +1 (R 2.3.3): 4 + 1 = 5, and
-/// neither gift returns: Government 9 + 11 = 20, Directorio 6 − 1 = 5.
+/// neither Resource transfer returns: Government 9 + 11 = 20, Directorio 6 − 1 = 5.
 #[test]
 fn a_short_limited_construct_keeps_a_partial_transfer_and_goes_back_to_pass() {
     let dir = tempfile::tempdir().unwrap();
@@ -613,7 +613,7 @@ fn a_short_limited_construct_keeps_a_partial_transfer_and_goes_back_to_pass() {
     assert!(back.supported);
     assert!(
         back.explanation
-            .contains("Resource transfers already made stay (R 1.5.1)"),
+            .contains("Resource transfers already made stay (R 1.5.1; #530)"),
         "{}",
         back.explanation
     );
@@ -632,11 +632,14 @@ fn a_short_limited_construct_keeps_a_partial_transfer_and_goes_back_to_pass() {
         .iter()
         .flat_map(|r| r.articles.iter().map(|a| a.title.clone()))
         .collect();
-    for gift in [
+    for transfer in [
         "Syndicate gives Government 11 Resources",
         "Directorio gives Syndicate 1 Resource",
     ] {
-        assert!(told.iter().any(|t| t == gift), "{gift} erased: {told:?}");
+        assert!(
+            told.iter().any(|t| t == transfer),
+            "{transfer} erased: {told:?}"
+        );
     }
     assert_eq!(reopen(&path).game().observe(), passed);
 }
@@ -1159,4 +1162,123 @@ fn back_from_a_limited_construct_after_kidnap_names_the_event_texts_it_returns_t
     let returned = session.game().observe();
     assert_eq!(supported(&returned), supported(&menu));
     assert_eq!(returned.owner, Syndicate);
+}
+
+/// #530's review (X4, X6): after 26July's Terror with Kidnap (seed 5 rolls 3:
+/// Government 6 → 3, 26July 0 → 3, then 3 → 2 for Santiago's Terror), Directorio and
+/// Government Pass (6 and 6, R 2.3.3). Syndicate opens Limited Construct and
+/// Government authorizes 2 (Government 6 → 4, Syndicate 15 → 17). Syndicate goes
+/// back; the transfer stays.
+/// - Passing gives Syndicate 17 + 1 = 18 and settles the card: 26July executed and is
+///   Ineligible for card 18, the three that Passed are Eligible (R 2.3.3, 2.3.7). The
+///   agents' Edition of Syndicate's action, and Government's seat view, tell the
+///   transfer.
+/// - Taking the shaded Event instead, from a reopened copy, keeps the 17.
+#[test]
+fn back_from_a_limited_construct_keeps_a_received_transfer_for_pass_or_the_event() {
+    use cuba_libre_unfolded::{
+        editions::Editions,
+        faction_seats::{Player, View},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("limited-construct-back.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    // The human plays 26July only; the other three are agents' (Editions tell them).
+    let plays = [false, true, false, false];
+    let mut editions = Editions::from(&session.game().observe());
+    let mut decide = |session: &mut Session, action: &str| {
+        let view = session.game().observe();
+        let id = format!("{}:{action}", view.revision);
+        let owner = view.choices.iter().find(|c| c.id == id).unwrap().owner;
+        act(session, action);
+        editions.decided(
+            &session.game().observe(),
+            owner,
+            |revision| session.reports_since(revision),
+            plays,
+        );
+    };
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:limited-operation",
+        "transfer",
+        &format!("ask:{}:2", Government.index()),
+        "authorize:2",
+    ] {
+        decide(&mut session, action);
+    }
+    let funded = session.game().observe();
+    assert_eq!(funded.resources, [4, 2, 6, 17]);
+    assert!(ids(&funded).contains(&"back-to-choice".to_owned()));
+
+    let copy = dir.path().join("limited-construct-event.json");
+    std::fs::copy(&path, &copy).unwrap();
+
+    decide(&mut session, "back-to-choice");
+    let back = session.game().observe();
+    assert_eq!(back.resources, [4, 2, 6, 17]);
+    assert_eq!(back.owner, Syndicate);
+    let seat = serde_json::to_string(&View::of(
+        &back,
+        session.reports_since(0),
+        &[],
+        Government,
+        [Player::Human; 4],
+    ))
+    .unwrap();
+    assert!(
+        seat.contains("Government gives Syndicate 2 Resources"),
+        "Government's seat view after Back"
+    );
+    decide(&mut session, "syndicate:pass");
+    let settled = session.game().observe();
+    assert_eq!(settled.resources, [4, 2, 6, 18]);
+    let next: Vec<_> = settled
+        .eligibility
+        .next_card
+        .as_ref()
+        .expect("card 17 settles")
+        .iter()
+        .map(|r| (r.faction, r.eligible))
+        .collect();
+    assert_eq!(
+        next,
+        [
+            (Government, true),
+            (M26, false),
+            (Directorio, true),
+            (Syndicate, true)
+        ]
+    );
+    // The human reads each due Edition in turn.
+    while editions.due() {
+        editions.open_next();
+        editions.put_away();
+    }
+    let edition = editions
+        .latest_first()
+        .find(|e| e.report.faction == Syndicate)
+        .expect("an Edition of Syndicate's action");
+    assert!(
+        edition
+            .report
+            .articles
+            .iter()
+            .any(|a| a.title == "Government gives Syndicate 2 Resources"),
+        "{:?}",
+        edition.report.articles
+    );
+
+    let mut event = Session::open(&copy, None).unwrap();
+    act(&mut event, "back-to-choice");
+    act(&mut event, "event:shaded");
+    let shaded = event.game().observe();
+    assert_eq!(shaded.resources[Syndicate.index()], 17);
+    assert_eq!(shaded.resources[Government.index()], 4);
 }

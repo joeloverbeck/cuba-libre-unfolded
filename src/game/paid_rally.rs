@@ -10,7 +10,7 @@ pub(crate) const LIMITED: &str = "directorio:limited-operation";
 /// The local policies that Limited Rally inherits from Limited Construct (#215), extended
 /// by #523: Back before the first committed effect, its one required payment, and
 /// partial funding.
-pub(super) const LIMITED_POLICY: &str = "local policy, #215, #523";
+pub(super) const LIMITED_POLICY: &str = "local policy, #215, #523, #530";
 pub(super) const FINISH: &str = "paid-rally:finish";
 pub(crate) const DECLINE_LAUNDER: &str = "paid-rally:decline-launder";
 pub(crate) const LAUNDER_OWN: &str = "paid-rally:launder:own";
@@ -1363,7 +1363,14 @@ impl Game {
                 format!("{} withdraws · back to action choice", faction.name()),
                 true,
                 WITHDRAW_RULE,
-                format!("Withdraw the request and reconsider the action while Rally has no committed effects (local policy, #284). {TRANSFERS_STAND}"),
+                format!(
+                    "Withdraw the request and reconsider the action while Rally has no committed effects ({}). {TRANSFERS_STAND}",
+                    if self.rally_is_limited(rally) {
+                        LIMITED_POLICY
+                    } else {
+                        "local policy, #284"
+                    }
+                ),
             )
         };
         choice.owner = faction;

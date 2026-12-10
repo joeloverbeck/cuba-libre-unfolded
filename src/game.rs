@@ -741,7 +741,7 @@ const TRANSFER_REMEDY: &str = "Request a Resource transfer";
 pub(crate) const TRANSFER_RULE: &str = "R 1.5.1, 1.8";
 /// What an Operation's Back says of transfers made before it: they moved and stay
 /// moved; nothing is refunded (R 1.5.1; owner's decisions of 2026-12-10, #530, #531).
-const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1).";
+const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #530).";
 /// The remedy of Santiago's Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
 /// What would open a space blocked with `remedies`, as one line of its tag (#170).
@@ -5091,7 +5091,7 @@ impl Game {
                 // with the recipient if it does (R 1.5.1; #530, #531).
                 let stays = if self.operation_may_go_back() {
                     format!(
-                        " It stays with {} if {} goes back to its action choice (R 1.5.1).",
+                        " It stays with {} if {} goes back to its action choice.",
                         recipient.name(),
                         recipient.name()
                     )
@@ -5105,16 +5105,16 @@ impl Game {
                             format!("{} authorizes {n}", giver.name()),
                             true,
                             TRANSFER_RULE,
-                            if self.construct_is_open() {
-                                if n == 0 {
-                                    "Authorize 0. No Resources move (R 1.5.1).".into()
-                                } else {
-                                    format!("{} {} from {} to {} on authorization (R 1.5.1).{stays}", resources(n), if n == 1 { "moves" } else { "move" }, giver.name(), recipient.name())
-                                }
-                            } else if n > 0 && !stays.is_empty() {
-                                format!("{} {} from {} to {} on authorization.{stays}", resources(n), if n == 1 { "moves" } else { "move" }, giver.name(), recipient.name())
+                            if n == 0 {
+                                "Authorize 0. No Resources move (R 1.5.1).".into()
                             } else {
-                                "Only the giver decides the actual amount, from 0 to its limit; it moves on authorization (R 1.5.1).".into()
+                                format!(
+                                    "{} {} from {} to {} on authorization (R 1.5.1).{stays}",
+                                    resources(n),
+                                    if n == 1 { "moves" } else { "move" },
+                                    giver.name(),
+                                    recipient.name()
+                                )
                             },
                         )
                     })
@@ -5509,8 +5509,7 @@ impl Game {
                 .iter()
                 .any(|s| s.id == "santiago" && s.terror == 0)
     }
-    /// Checks and applies the offered choice. A nonzero conditional Construct
-    /// authorization also returns the facts of this reply.
+    /// Checks and applies the offered choice.
     pub fn submit(&mut self, owner: Faction, revision: u64, choice: &str) -> Result<(), String> {
         if revision != self.revision {
             return Err("Stale match revision; observe again.".into());
@@ -5969,7 +5968,7 @@ impl Game {
         let owed = if self.profit_owes_space() {
             Some(Bound::ProfitConstruct)
         } else {
-            self.construct_payment_committed()
+            self.construct_owes_committed_payment()
                 .then_some(Bound::ConstructPayment)
         };
         let (reserve, reserve_bound) = if giver == Faction::Syndicate

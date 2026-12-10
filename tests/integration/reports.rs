@@ -1728,7 +1728,7 @@ mod reader {
                     ("back-to-choice", _) => {
                         // Back is offered only before the first Operation effect. A
                         // transfer is not one in a Limited Operation, and what moved
-                        // stays told: a gift is never erased (R 1.5.1; #530).
+                        // stays told: a Resource transfer is never erased (R 1.5.1; #530).
                         let giver = request(seen).map(|(giver, _)| giver);
                         let government = seen.executing == Some(Faction::Government);
                         let syndicate = seen.executing == Some(Faction::Syndicate);

@@ -687,9 +687,18 @@ const OPENINGS: [&str; 6] = [
 ];
 
 /// #84 and #150: the observation reports the first effect exactly when a decision on
-/// the way made one, 26July's Pass included. Every supported decision is followed,
-/// at every amount, from the opening until a path's first effect; the position each
-/// first effect reaches and the positions one decision after it are checked too.
+/// the way made one, 26July's Pass included. From seed 5's opening, supported
+/// decisions are followed until a path's first effect; the position each first
+/// effect reaches and the positions one decision after it are checked too. It is a
+/// sample, not every path:
+/// - transfer amounts are followed up to 2 (`ask`, `give` and `authorize`);
+/// - a path makes at most one transfer in 26July's action and one in each other
+///   faction's Operation, since a transfer is no effect (#530, #531) and transfers
+///   would chain without end;
+/// - each other faction's Operation is followed from the first two positions at which
+///   a given opening decision opens it with a given balance of its executor;
+/// - Back to an action choice not yet found (after a transfer) is checked but not
+///   followed.
 ///
 /// Once another faction executes its own Operation (Directorio's Rally, Government's
 /// Assault, Syndicate's Construct on card 17), `effected` is that Operation's first

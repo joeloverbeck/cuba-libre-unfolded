@@ -11,7 +11,7 @@ const BACK: &str = "back-to-choice";
 const NOTHING: &str = "none";
 /// The citation of the Limited Construct Back and partial-funding policies that spec
 /// #521 extends to Limited Assault.
-pub(super) const LIMITED_POLICY: &str = "local policy, #215, #521";
+pub(super) const LIMITED_POLICY: &str = "local policy, #215, #521, #530";
 const ENEMIES: [Faction; 3] = [Faction::M26, Faction::Directorio, Faction::Syndicate];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

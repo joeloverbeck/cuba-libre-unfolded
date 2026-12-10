@@ -509,7 +509,7 @@ fn a_limited_assault_goes_back_until_its_first_operation_effect() {
 /// Government goes back and Passes: 1 + 3 = 4 (R 2.3.3), and Directorio's Resources stay
 /// reduced by 1. The save reopens while the request waits and after the reply.
 #[test]
-fn a_short_limited_assault_keeps_directorios_gift_and_passes_for_four() {
+fn a_short_limited_assault_keeps_directorios_transfer_and_passes_for_four() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("short.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
@@ -561,7 +561,7 @@ fn a_short_limited_assault_keeps_directorios_gift_and_passes_for_four() {
     assert!(back.supported);
     assert!(
         back.explanation
-            .contains("Resource transfers already made stay (R 1.5.1)"),
+            .contains("Resource transfers already made stay (R 1.5.1; #530)"),
         "{}",
         back.explanation
     );
@@ -584,7 +584,7 @@ fn a_short_limited_assault_keeps_directorios_gift_and_passes_for_four() {
     assert!(
         told.iter()
             .any(|t| t == "Directorio gives Government 1 Resource"),
-        "the gift is erased: {told:?}"
+        "the Resource transfer is erased: {told:?}"
     );
     assert_eq!(reopen(&path).game().observe(), passed);
 }

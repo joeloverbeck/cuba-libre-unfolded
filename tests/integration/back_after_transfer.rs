@@ -21,7 +21,7 @@ use std::path::Path;
 use Faction::{Directorio, Government, M26, Syndicate};
 
 /// What every Back explanation says of transfers made before it (R 1.5.1).
-const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1).";
+const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #530).";
 
 fn offered(view: &Observation, action: &str) -> bool {
     view.choices
@@ -83,7 +83,7 @@ fn terror_keeps_back_after_a_transfer_and_26july_passes_or_takes_the_event() {
     let asked = session.observe();
     assert!(
         explanation(&asked, "authorize:1")
-            .contains("It stays with 26July if 26July goes back to its action choice (R 1.5.1)."),
+            .contains("1 Resource moves from Directorio to 26July on authorization (R 1.5.1). It stays with 26July if 26July goes back to its action choice."),
         "{}",
         explanation(&asked, "authorize:1")
     );
@@ -123,7 +123,7 @@ fn terror_keeps_back_after_a_transfer_and_26july_passes_or_takes_the_event() {
     assert_eq!(passed.owner, Directorio, "Directorio is now 1st Eligible");
     assert!(
         reported(&pass, "Directorio gives 26July 1 Resource"),
-        "a gift made before Back is never erased"
+        "a Resource transfer made before Back is never erased"
     );
     assert_eq!(
         Session::open(&path.with_file_name("terror-back-pass.json"), None)
