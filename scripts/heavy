@@ -157,11 +157,16 @@ start_sccache() (
   "$wrapper" "$rustc_bin" -vV >/dev/null 2>&1 || true
 )
 
+# Scope sizes, MemoryHigh and MemoryMax: every scope opens at the base size; the larger
+# one needs the owner's conditions (see raise_scope).
+base_high=6G base_max=7G big_high=10G big_max=12G
+base="$base_high/$base_max" big="$big_high/$big_max"
+
 # The scope opens before the wait, so it also holds a command that waits for the lock.
 if [[ $1 != --in-scope ]]; then
   start_sccache
   exec systemd-run --user --scope --collect -q --unit="$unit-$$" \
-    -p MemoryHigh=6G -p MemoryMax=7G -p MemorySwapMax=1G -- \
+    -p MemoryHigh="$base_high" -p MemoryMax="$base_max" -p MemorySwapMax=1G -- \
     "$(realpath -- "${BASH_SOURCE[0]}")" --in-scope "$@"
 fi
 shift
@@ -193,25 +198,33 @@ flock -n -E "$lock_busy" 9 || {
 printf 'scripts/heavy: acquired the shared build lock after %s s in %s\n' \
   "$lock_wait_seconds" "$checkout" >&2
 
-# Jon's ruling of 2026-11-18 allows a heavy scope of 10G/12G while no other cargo or
-# rustc runs on the machine and at least 16 GB are available. The scope opens at 6G/7G
-# before the wait; with the lock held, both conditions are checked once and the scope
-# is raised when they hold. A build that starts elsewhere later does not lower it.
+# The owner's ruling of 2026-11-18 allows a heavy scope of 10G/12G while no other cargo
+# or rustc runs on the machine and at least 16 GB are available. The scope opens at the
+# base size before the wait; with the lock held, both conditions are checked and the
+# scope is raised when they hold. A build that starts elsewhere later does not lower it.
+# Sibling heavy commands waiting for the lock run a brief `cargo config get` first
+# (start_sccache), so a found cargo or rustc is looked for again for up to 3 seconds.
 raise_scope() {
-  local scope others avail
+  local scope others avail tries=0 why='' refusal
   scope=$(awk -F/ 'END { print $NF }' /proc/self/cgroup)
-  [[ $scope == "$unit"-*.scope ]] || return 0
-  others=$({ pgrep -x cargo || true; pgrep -x rustc || true; } | head -1)
+  if [[ $scope != "$unit"-*.scope ]]; then
+    echo "scripts/heavy: memory scope unchanged: not running in a heavy scope ($scope)" >&2
+    return 0
+  fi
+  while others=$({ pgrep -a -x cargo || true; pgrep -a -x rustc || true; } | head -3) &&
+    [[ -n $others ]] && ((tries++ < 3)); do
+    sleep 1
+  done
   avail=$(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)
-  if [[ -n $others ]]; then
-    echo "scripts/heavy: memory scope 6G/7G: another cargo or rustc runs on the machine" >&2
-  elif ((avail < 16)); then
-    echo "scripts/heavy: memory scope 6G/7G: $avail GB available, 10G/12G needs 16" >&2
-  elif systemctl --user set-property --runtime "$scope" MemoryHigh=10G MemoryMax=12G \
-    2>/dev/null; then
-    echo "scripts/heavy: memory scope 10G/12G: $avail GB available and no other build" >&2
+  [[ -n $others ]] && why="another cargo or rustc runs on the machine: ${others//$'\n'/; }"
+  ((avail < 16)) && why="${why:+$why; }$avail GB available, $big needs 16"
+  if [[ -n $why ]]; then
+    echo "scripts/heavy: memory scope $base: $why" >&2
+  elif refusal=$(systemctl --user set-property --runtime "$scope" \
+    MemoryHigh="$big_high" MemoryMax="$big_max" 2>&1); then
+    echo "scripts/heavy: memory scope $big: $avail GB available and no other build" >&2
   else
-    echo "scripts/heavy: memory scope 6G/7G: systemd refused to raise $scope" >&2
+    echo "scripts/heavy: memory scope $base: systemd refused to raise $scope: $refusal" >&2
   fi
 }
 raise_scope 9>&-
