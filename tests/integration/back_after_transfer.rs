@@ -309,3 +309,149 @@ fn directorio_s_rally_on_card_21_keeps_back_after_giving_everything() {
     assert_eq!(pass_record(&passed, Directorio), (0, 1));
     assert!(reported(&back, "Directorio gives Government 4 Resources"));
 }
+
+/// Plays `actions`, telling `editions` of each decision; the human plays Government.
+fn decide_all(
+    session: &mut Session,
+    editions: &mut cuba_libre_unfolded::editions::Editions,
+    actions: &[&str],
+) {
+    const GOVERNMENT_HUMAN: [bool; 4] = [true, false, false, false];
+    for action in actions {
+        let submitted = act(session, action);
+        editions.decided(
+            &session.observe(),
+            submitted.owner,
+            |revision| session.reports_since(revision),
+            GOVERNMENT_HUMAN,
+        );
+    }
+}
+
+/// Government's seat view, serialized, as the seat reads it.
+fn government_seat(session: &Session) -> String {
+    use cuba_libre_unfolded::faction_seats::{Player, View};
+    serde_json::to_string(&View::of(
+        &session.observe(),
+        session.reports_since(0),
+        &[],
+        Government,
+        [Player::Human; 4],
+    ))
+    .unwrap()
+}
+
+/// The titles of the latest Edition of `faction`'s action, after the human reads every
+/// due Edition.
+fn edition_titles(
+    editions: &mut cuba_libre_unfolded::editions::Editions,
+    faction: Faction,
+) -> Vec<String> {
+    while editions.due() {
+        editions.open_next();
+        editions.put_away();
+    }
+    editions
+        .latest_first()
+        .find(|e| e.report.faction == faction)
+        .unwrap_or_else(|| panic!("an Edition of {faction:?}'s action"))
+        .report
+        .articles
+        .iter()
+        .map(|a| a.title.clone())
+        .collect()
+}
+
+/// #531 review M2 and M3: after 26July's Terror Back with 1 Resource received from
+/// Directorio (5 → 4, 26July 0 → 1), Government's seat view and the Edition of
+/// 26July's Pass report the transfer. From copies of the save at the Back, 26July
+/// reopens Terror and resolves it in Santiago for its 1 Resource (R 3.3.4), or Rallies
+/// in Sierra Maestra for it (R 3.3.1) and finishes.
+#[test]
+fn after_a_terror_back_26july_plays_terror_or_rally_with_the_received_resource() {
+    use cuba_libre_unfolded::editions::Editions;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("terror-back-reopen.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    let mut editions = Editions::from(&session.observe());
+    let ask = format!("ask:{}:2", Directorio.index());
+    decide_all(
+        &mut session,
+        &mut editions,
+        &["terror", "transfer", &ask, "authorize:1", "back-to-choice"],
+    );
+    let back = session.observe();
+    assert_eq!(back.resources, [6, 1, 4, 15]);
+    assert_eq!(back.owner, M26);
+    assert!(
+        government_seat(&session).contains("Directorio gives 26July 1 Resource"),
+        "Government's seat view after Back"
+    );
+    let mut terror = reopened_copy(&path, "terror-again.json");
+    let mut rally = reopened_copy(&path, "rally-after-back.json");
+
+    decide_all(&mut session, &mut editions, &["pass"]);
+    let titles = edition_titles(&mut editions, M26);
+    assert!(
+        titles
+            .iter()
+            .any(|t| t == "Directorio gives 26July 1 Resource"),
+        "{titles:?}"
+    );
+
+    act(&mut terror, "terror");
+    act(&mut terror, "terror:santiago");
+    let resolved = terror.observe();
+    assert_eq!(resolved.resources, [6, 0, 4, 15]);
+    assert!(resolved.effected);
+
+    act(&mut rally, "rally");
+    act(&mut rally, "paid-rally:sierra-maestra:place:4");
+    act(&mut rally, "paid-rally:finish");
+    let finished = rally.observe();
+    assert_eq!(finished.resources, [6, 0, 4, 15]);
+    assert_eq!(finished.owner, Directorio);
+    assert_eq!(
+        finished.eligibility.card_actions[0].kind,
+        CardActionKind::OperationOnly(cuba_libre_unfolded::Operation::Rally)
+    );
+}
+
+/// #531 review M3: after Directorio's Rally (not Limited) on card 17 gives Government
+/// 2 and goes back (Directorio 5 → 3, Government 6 → 8), Government's seat view reports
+/// the transfer, and after Directorio's Pass (3 → 4) the Edition of Directorio's action
+/// does too.
+#[test]
+fn a_rally_back_after_a_transfer_reaches_the_seat_view_and_the_edition() {
+    use cuba_libre_unfolded::editions::Editions;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rally-back-edition.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    let mut editions = Editions::from(&session.observe());
+    let give = format!("give:{}:2", Government.index());
+    decide_all(
+        &mut session,
+        &mut editions,
+        &[
+            "pass",
+            "directorio:rally",
+            "transfer",
+            &give,
+            "back-to-choice",
+        ],
+    );
+    assert_eq!(session.observe().resources, [8, 1, 3, 15]);
+    assert!(
+        government_seat(&session).contains("Directorio gives Government 2 Resources"),
+        "Government's seat view after Back"
+    );
+    decide_all(&mut session, &mut editions, &["directorio:pass"]);
+    assert_eq!(session.observe().resources, [8, 1, 4, 15]);
+    let titles = edition_titles(&mut editions, Directorio);
+    assert!(
+        titles
+            .iter()
+            .any(|t| t == "Directorio gives Government 2 Resources"),
+        "{titles:?}"
+    );
+}
