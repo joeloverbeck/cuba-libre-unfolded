@@ -187,10 +187,10 @@ fn native_save_quit_and_the_notice_slip_match_layout_and_resume_the_save() {
     assert_eq!(rest["table"]["slip"]["shown"], false);
     corner(&mut app, "rest");
 
-    // A refusal: March is not in this task (Rally has been playable at the opening since
-    // #522). The slip shows the reported notice word for word, as a refusal, above the
-    // plate with their right edges aligned.
-    app.activate("option:march", 0);
+    // A refusal: the inspection-only option is not in this task. The slip shows the
+    // reported notice word for word, as a refusal, above the plate with their right
+    // edges aligned.
+    super::activate_inspection_only(&mut app);
     app.activate("choice-commit", 0);
     let refused = app.table();
     assert_eq!(refused["observation"]["revision"], 0);

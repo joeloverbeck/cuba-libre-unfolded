@@ -22,7 +22,37 @@ use cuba_libre_unfolded::{
     ActionChoice, EventOutcome, EventProgress, Faction, Game, RallyAction, SequenceBox,
 };
 
+use crate::inspection_only::INSPECTION_ONLY;
+
 const INITIAL: [u8; 4] = [6, 0, 5, 15];
+
+/// The native regressions' refused option (`tests/support/inspection_only.rs`) is offered
+/// to 26July at the opening, and every choice of it is unsupported and refused as not in
+/// this task. When a change makes it playable, this fails here, in `scripts/check`: change
+/// the constant, and `scripts/native --changed-since` selects the regressions that use it.
+#[test]
+fn the_inspection_only_option_is_offered_and_refused_at_the_opening() {
+    let mut game = Game::opening();
+    let view = game.observe();
+    let choices: Vec<_> = view
+        .choices
+        .iter()
+        .filter(|c| c.action().split(':').next() == Some(INSPECTION_ONLY))
+        .collect();
+    assert!(!choices.is_empty(), "{INSPECTION_ONLY} is not offered");
+    for choice in &choices {
+        assert!(
+            !choice.supported,
+            "{} is playable: change `tests/support/inspection_only.rs`",
+            choice.action()
+        );
+    }
+    let refusal = game
+        .submit(Faction::M26, 0, &format!("0:{INSPECTION_ONLY}"))
+        .unwrap_err();
+    assert!(refusal.contains("not in this task"), "{refusal}");
+    assert_eq!(game, Game::opening());
+}
 
 fn choose(game: &mut Game, action: &str) {
     let view = game.observe();
@@ -158,9 +188,8 @@ fn unsupported_options_and_execution_choices_are_refused_without_effect() {
     refused(&mut game, Faction::Directorio, &["pass", "terror"]);
     assert!(game.submit(Faction::M26, 1, "1:pass").is_err());
     assert_eq!(game, Game::opening());
-    // The refusal names the reason rather than only rejecting the identity.
-    let refusal = game.submit(Faction::M26, 0, "0:march").unwrap_err();
-    assert!(refusal.contains("not in this task"), "{refusal}");
+    // The refusal names the reason rather than only rejecting the identity:
+    // `the_inspection_only_option_is_offered_and_refused_at_the_opening`.
 }
 
 #[test]

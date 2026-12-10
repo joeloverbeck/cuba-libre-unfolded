@@ -218,7 +218,7 @@ fn native_the_slip_and_save_quits_tag_clear_the_seat_cards() {
                 }
                 app.press(&format!("seat:{seat}:hand-over"));
                 app.press(&format!("seat:{seat}:copy"));
-                app.activate("option:march", 0);
+                super::activate_inspection_only(&mut app);
                 app.activate("choice-commit", 0);
                 let view = app.settled_table();
                 let [left, _, _, foot] = rect_of(&view["table"]["slip"]["bounds"]);
@@ -275,9 +275,8 @@ fn native_the_seat_controls_match_the_selected_layout() {
         );
     }
     app.capture("every-faction-the-humans");
-    // A refusal's slip opens above the cards: March is inspection-only, since #522
-    // made Rally playable.
-    app.activate("option:march", 0);
+    // A refusal's slip, here the inspection-only option's, opens above the cards.
+    super::activate_inspection_only(&mut app);
     app.activate("choice-commit", 0);
     let view = app.settled_table();
     clear_of_the_cards(&view, "slip", rect_of(&view["table"]["slip"]["bounds"]));

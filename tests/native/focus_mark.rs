@@ -76,28 +76,6 @@ pub(super) fn assert_marked(app: &mut Native, control: &str, capture: &str) -> V
     view
 }
 
-/// The option `stop` (`option:<action>`) is offered only for inspection: every choice of
-/// its action is unsupported. Without this, the capture would keep passing on a row that
-/// became playable, as Rally's did after #522.
-fn assert_unsupported(app: &mut Native, stop: &str) {
-    let action = stop.strip_prefix("option:").expect("an option stop");
-    let table = app.table();
-    let offered: Vec<bool> = table["observation"]["choices"]
-        .as_array()
-        .expect("choices")
-        .iter()
-        .filter(|c| {
-            c["id"]
-                .as_str()
-                .and_then(|id| id.split_once(':'))
-                .is_some_and(|(_, a)| a == action)
-        })
-        .map(|c| c["supported"] == true)
-        .collect();
-    assert!(!offered.is_empty(), "{stop} is not offered");
-    assert!(offered.iter().all(|s| !s), "{stop} became playable");
-}
-
 /// Nothing carries the mark.
 fn assert_unmarked(app: &mut Native, when: &str) {
     assert_eq!(marks(&app.table()), [], "{when}");
@@ -191,15 +169,15 @@ fn native_focus_mark_is_on_what_enter_presses() {
     // commit, and Save · quit.
     let order = assert_round(app, "action choice");
     assert!(order.iter().any(|n| n == "option:pass") && order.iter().any(|n| n == "quit"));
+    let unsupported = super::inspection_only_option();
     for (stop, capture) in [
         ("option:terror", "option"),
-        // Rally is playable at the opening since #522; March stays inspection-only.
-        ("option:march", "option-unsupported"),
+        (unsupported.as_str(), "option-unsupported"),
         ("choice-commit", "commit-disabled"),
         ("quit", "save-quit"),
     ] {
         if capture == "option-unsupported" {
-            assert_unsupported(app, stop);
+            super::assert_inspection_only(app);
         }
         map_keys::tab_to(app, stop);
         assert_marked(app, stop, capture);
