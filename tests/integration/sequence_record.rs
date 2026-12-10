@@ -4,29 +4,12 @@
 //! appends exactly one chronological entry, each committed Pass carries the engine's
 //! balances into both the record and `recorded_resources`, the record empties on every
 //! card advance, and the save reopens by exact replay after every decision.
-use super::persistence::{HAVANA_TIE_DECISIONS, SPLIT, act};
+use super::persistence::act;
+use crate::routes::CARDS_17_TO_22;
 use cuba_libre_unfolded::{
     CardAction, CardActionKind, EventText, Faction, Operation, ResourceChange, SpecialActivity,
     save::Session,
 };
-
-/// After the Havana tie (card 20's 1st Eligible): The Twelve, Construct, Fangio, Directorio's
-/// Pass, Raúl's Rally and Syndicate's 2nd Eligible Pass.
-const LATER: &[&str] = &[
-    "event:shaded",
-    SPLIT,
-    "syndicate:construct",
-    "construct:las-villas:place",
-    "end-construct",
-    "advance-card",
-    "event:unshaded",
-    "fangio:shift:havana",
-    "directorio:pass",
-    "advance-card",
-    "rally",
-    "paid-rally:finish",
-    "syndicate:pass",
-];
 
 /// Pass income from the rules, independent of the engine: Government gains 3 and the
 /// Insurgents 1, never above 49 (R 1.8, 2.3.3).
@@ -42,10 +25,10 @@ fn the_action_record_follows_cards_17_to_22_and_reopens_after_every_decision() {
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sequence.json");
-    let mut session = Session::create_seeded(&path, Session::KIDNAP_ROLLS_1).unwrap();
+    let mut session = Session::create_seeded(&path, CARDS_17_TO_22.seed).unwrap();
     assert!(session.observe().eligibility.card_actions.is_empty());
     let mut recorded = vec![];
-    for action in HAVANA_TIE_DECISIONS.iter().chain(LATER) {
+    for action in CARDS_17_TO_22.decisions {
         let before = session.observe();
         act(&mut session, action);
         let after = session.observe();

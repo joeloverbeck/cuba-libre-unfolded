@@ -216,7 +216,7 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
             }
         }
     }
-    // Unfunded Limited Construct exercises `observation.construct_funding`.
+    // An unfunded Limited Construct: Syndicate holds less than its one space costs.
     let mut unfunded = assault.clone();
     for action in [
         "transfer",
@@ -267,9 +267,12 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
         explore::choose(&mut construct, action);
         observe(&construct);
     }
-    // Card 20 (#300): The Twelve's shaded Event, its mixes and Syndicate's options.
+    // A transfer commits no Rally (#531), so the request is withdrawn by going back,
+    // and Directorio opens Rally again. Card 20 (#300): The Twelve's shaded Event, its
+    // mixes and Syndicate's options.
     for action in [
-        "paid-rally:withdraw",
+        "back-to-choice",
+        "directorio:rally",
         "paid-rally:finish",
         "advance-card",
         "event:shaded",

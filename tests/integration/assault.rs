@@ -560,9 +560,13 @@ const RALLY: [&str; 3] = [
 
 #[test]
 fn syndicate_pass_finishes_card_18_after_havana_assault() {
-    let mut game = assault_after(4, &SHADED);
-    choose(&mut game, "assault:havana:syndicate");
-    choose(&mut game, "end-assault");
+    let route = &crate::routes::CARD_18_ASSAULT;
+    let (last, played) = route.decisions.split_last().unwrap();
+    assert_eq!(*last, "syndicate:pass");
+    let mut game = Game::opening_with_seed(route.seed);
+    for action in played {
+        choose(&mut game, action);
+    }
     let before = game.observe();
     assert_eq!(before.owner, Faction::Syndicate);
     assert_eq!(before.next.as_ref().unwrap().role, "2nd Eligible");
@@ -584,7 +588,7 @@ fn syndicate_pass_finishes_card_18_after_havana_assault() {
     choose(&mut game, pass.action());
 
     let after = game.observe();
-    reports.record(&after, None);
+    reports.record(&after);
     let reports = reports.all();
     assert_eq!(reports.len(), 1);
     let report = &reports[0];
@@ -664,7 +668,7 @@ fn operation_only_construct_pays_for_distinct_spaces_in_the_chosen_order() {
     assert_eq!(before.resources, [4, 4, 5, 15]);
     let mut reports = Reports::new(&before);
     choose(&mut game, "syndicate:construct");
-    reports.record(&game.observe(), None);
+    reports.record(&game.observe());
 
     let refuse = |game: &mut Game, action: &str, reason: &str| {
         let before = game.observe();
@@ -704,7 +708,7 @@ fn operation_only_construct_pays_for_distinct_spaces_in_the_chosen_order() {
         );
         choose(&mut game, &action);
         let paid = game.observe();
-        reports.record(&paid, None);
+        reports.record(&paid);
         assert_eq!(paid.resources[3], to);
         assert_eq!(paid.standings[3].score, 3);
         let here = paid.spaces.iter().find(|s| s.id == space).unwrap();
@@ -762,7 +766,7 @@ fn operation_only_construct_pays_for_distinct_spaces_in_the_chosen_order() {
 
     choose(&mut game, "end-construct");
     let after = game.observe();
-    reports.record(&after, None);
+    reports.record(&after);
     assert_eq!(after.eligible, [true, true, true, false]);
     assert_eq!((after.current_card, after.preview_card), (18, 19));
     assert!(
@@ -820,7 +824,7 @@ fn operation_only_construct_can_finish_without_a_payment_or_pass_income() {
         let mut reports = Reports::new(&before);
         choose(&mut game, "syndicate:construct");
         let open = game.observe();
-        reports.record(&open, None);
+        reports.record(&open);
         let finish = open
             .choices
             .iter()
@@ -836,7 +840,7 @@ fn operation_only_construct_can_finish_without_a_payment_or_pass_income() {
         assert_eq!(eligibility.map(|r| r.eligible), [true, true, true, false]);
         choose(&mut game, "end-construct");
         let after = game.observe();
-        reports.record(&after, None);
+        reports.record(&after);
         assert_eq!(after.eligible, [true, true, true, false]);
         assert_eq!(after.resources, before.resources);
         assert_eq!(after.spaces, before.spaces);
@@ -1015,11 +1019,12 @@ fn an_open_assault_offers_every_unpaid_space_s_plans_at_once_and_no_menu() {
         assert_eq!(probe, game);
     }
     // The match stores no browse position: an open Assault records only what was
-    // paid and whether it finished.
+    // paid, whether it finished, and whether a side decision committed an effect
+    // (which ends a Limited Assault's Back, #524).
     let saved = serde_json::to_value(&game).unwrap();
     assert_eq!(
         saved["assault"],
-        serde_json::json!({ "paid": [], "finished": false })
+        serde_json::json!({ "paid": [], "finished": false, "side_effect_committed": false })
     );
 }
 
@@ -1540,20 +1545,20 @@ fn operation_only_can_manage_casinos_after_spending_its_last_resource() {
         "remove",
     ] {
         choose(&mut game, action);
-        reports.record(&game.observe(), None);
+        reports.record(&game.observe());
     }
     let before = game.observe();
     assert_eq!(before.resources[3], 0);
     assert_eq!(before.construct_paid.len(), 3);
     choose(&mut game, "close-casino:pinar-del-rio:open-casino:1");
     let changed = game.observe();
-    reports.record(&changed, None);
+    reports.record(&changed);
     assert_eq!(changed.resources[3], 0);
     assert_eq!(changed.construct_paid, before.construct_paid);
     assert_eq!(changed.standings[3].score, 2);
     for action in ["done-removal", "end-construct"] {
         choose(&mut game, action);
-        reports.record(&game.observe(), None);
+        reports.record(&game.observe());
     }
     let report = &reports.all()[0];
     assert_eq!(report.recorded, Some("Operation Only"));

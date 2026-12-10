@@ -378,9 +378,14 @@ const NOT: &str = "not in this build";
 /// has a Base, as if Neutral; the executing faction selects which (R 5.1).
 const FREE: &str = "on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 /// Directorio plays ordinary paid Rally on cards 19 and 21 in addition to card 17's
-/// conditional Event grant.
-const DIRECTORIO_RALLY: &str = "on cards 19 and 21 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
-const M26_RALLY: &str = "on card 22 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+/// conditional Event grant. Card 17 offers its paid Rally as 1st Eligible after 26July's
+/// Pass, after 26July's Event, and as a Limited Rally after its Operation (#523).
+const DIRECTORIO_RALLY: &str = "on card 17 as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation, on card 19, and on card 21 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+/// R 2.3.4–5 and #524: card 17 offers Government's Assault as 1st Eligible after two
+/// Passes, as 2nd Eligible after the 1st Eligible's Event, and as a Limited Assault after
+/// its Operation; card 18 after 26July's Pass.
+const GOVERNMENT_ASSAULT: &str = "on card 17 as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation, and on card 18";
+const M26_RALLY: &str = "on cards 17 and 22 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 
 /// A name and its section, with where this build plays it.
 type Operation = (&'static str, &'static str, &'static str);
@@ -396,7 +401,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
             ("Train", "R 3.2.1", NOT),
             ("Garrison", "R 3.2.2", NOT),
             ("Sweep", "R 3.2.3", NOT),
-            ("Assault", "R 3.2.4", "on card 18"),
+            ("Assault", "R 3.2.4", GOVERNMENT_ASSAULT),
         ],
         [
             ("Transport", "R 4.2.1", "any Operation (R 4.1.1)", NOT),
@@ -441,7 +446,9 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
             (
                 "Construct",
                 "R 3.3.5",
-                "on card 18, on card 20 (with or without Profit), and on card 22",
+                // Card 17 (#525): after three Passes, after the 1st Eligible's Event, and as
+                // a Limited Construct after its Operation, which takes no Profit (R 2.3.5).
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event (with or without Profit) or a Limited Operation after an Operation (without Profit), on card 18, on card 20 (with or without Profit), and on card 22",
             ),
         ],
         [
@@ -449,7 +456,8 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
                 "Profit",
                 "R 4.5.1",
                 "Rally, March or Construct",
-                "on card 20",
+                // Not with a Limited Construct (R 2.3.5).
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event, and on card 20",
             ),
             ("Muscle", "R 4.5.3", "Rally, March or Construct", NOT),
             ("Bribe", "R 4.5.4", "any Operation (R 4.1.1)", NOT),
@@ -559,7 +567,7 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         profit if profit == "profit" || profit.starts_with("profit:") => {
             vec![(choice.owner, "Profit")]
         }
-        "directorio:rally" => vec![(choice.owner, "Rally")],
+        "directorio:rally" | "directorio:limited-operation" => vec![(choice.owner, "Rally")],
         "paid-rally:finish" => vec![],
         paid if paid.starts_with("paid-rally:") => vec![(choice.owner, "Rally")],
         "government:pass" | "syndicate:pass" | "directorio:pass" | "kidnap:cancel"
@@ -616,7 +624,25 @@ fn parse_played(played: &str) -> (BTreeSet<u8>, BTreeMap<u8, BTreeSet<String>>, 
             let rest = clause
                 .strip_prefix("on card ")
                 .unwrap_or_else(|| panic!("unexpected clause {clause:?} in {played}"));
-            if let Some((card, activity)) = rest.split_once(" (with or without ") {
+            // Card 17's roles, "as 1st Eligible or …", follow its number; an optional
+            // activity there goes with the roles that allow it (R 2.3.5).
+            let (rest, roles) = rest
+                .find(" as ")
+                .map_or((rest, ""), |at| (&rest[..at], &rest[at..]));
+            if let Some((_, activity)) = roles.split_once(" (with or without ") {
+                let card = rest
+                    .parse::<u8>()
+                    .unwrap_or_else(|_| panic!("unexpected card {rest:?} in {played}"));
+                let activity = activity
+                    .split_once(')')
+                    .unwrap_or_else(|| panic!("unclosed optional activity in {played}"))
+                    .0;
+                cards.insert(card);
+                optional
+                    .entry(card)
+                    .or_default()
+                    .insert(activity.to_owned());
+            } else if let Some((card, activity)) = rest.split_once(" (with or without ") {
                 let card = card
                     .parse::<u8>()
                     .unwrap_or_else(|_| panic!("unexpected card {card:?} in {played}"));
@@ -647,7 +673,7 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
     let mut game = Game::opening_with_seed(Session::KIDNAP_ROLLS_1);
     // Walk HAVANA_TIE_DECISIONS up to card 19 Directorio handoff (index 16) and open paid
     // Rally (index 17), then finish card 19 and enter card 20.
-    for (step, action) in crate::persistence::HAVANA_TIE_DECISIONS.iter().enumerate() {
+    for (step, action) in crate::routes::HAVANA_TIE_DECISIONS.iter().enumerate() {
         if step == 16 {
             assert_eq!(game.observe().current_card, 19);
             assert_eq!(game.observe().owner, Directorio);
@@ -1042,7 +1068,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     let construct = brief_action(&syn_brief, "operations", "Construct");
     assert_eq!(
         construct["played"],
-        "on card 18, on card 20 (with or without Profit), and on card 22"
+        "on card 17 as 1st Eligible or 2nd Eligible after an Event (with or without Profit) or a Limited Operation after an Operation (without Profit), on card 18, on card 20 (with or without Profit), and on card 22"
     );
     assert!(
         construct["purpose"]
@@ -1053,7 +1079,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     );
     assert_eq!(
         brief_action(&syn_brief, "special_activities", "Profit")["played"],
-        "on card 20"
+        "on card 17 as 1st Eligible or 2nd Eligible after an Event, and on card 20"
     );
 
     // 3. Card 21 Government opening on Fangio: inspection-only Assault negative control.
@@ -1072,7 +1098,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     );
     assert_eq!(
         brief_action(&govt_brief, "operations", "Assault")["played"],
-        "on card 18",
+        GOVERNMENT_ASSAULT,
         "inspection-only Assault on card 21 must not mark Assault played on card 21"
     );
 
@@ -1149,10 +1175,17 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
             ("dealings", "R 1.4.1"),
             (
                 "dealings",
-                "26July executes Terror, an Event, the Event's free Rally, or paid Rally on card 22",
+                "26July executes Terror, an Event, the Event's free Rally, or paid Rally on cards 17 and 22",
             ),
             ("dealings", "Directorio executes the Event"),
             ("dealings", "the Government executes Assault"),
+            // #530: a giver learns that a transfer is not refunded.
+            (
+                "dealings",
+                "a Resource transfer is not refunded if the receiver goes back",
+            ),
+            // #531: in an Operation that is not Limited too.
+            ("dealings", "it commits no Operation, and a faction"),
             ("ranking", "no Propaganda Round"),
             ("ranking", "a standing and not a result"),
         ] {

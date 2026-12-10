@@ -519,14 +519,21 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
     let revision = app.revision();
     app.activate("transfer:tab:26july", revision);
     app.activate("transfer:direction:give", revision);
-    app.type_amount("2");
+    // Before its first Operation effect a transfer commits nothing, so no reserve keeps
+    // the 5 for the space: Syndicate may give all 6 it holds, and only a 7th is refused
+    // (R 1.5.1; #530).
+    app.type_amount("7");
     let blocked = app.table();
     let state = &blocked["table"]["transfer"]["state"];
-    assert_eq!(state["limit"], 1);
+    assert_eq!(state["limit"], 6);
     assert_eq!(state["commit"], Value::Null);
-    assert!(state["refusal"].as_str().unwrap().contains("Pay first"));
+    let refusal = state["refusal"].as_str().unwrap();
+    assert!(
+        refusal.contains("Syndicate has 6 Resources") && !refusal.contains("Pay first"),
+        "{refusal}"
+    );
     assert_eq!(blocked["observation"]["resources"], json!([11, 1, 5, 6]));
-    app.capture("outgoing-transfer-refused-until-payment");
+    app.capture("outgoing-transfer-limited-to-the-balance");
     app.key("Escape");
 
     let payment = app.press_by_keyboard("space:havana");
@@ -632,17 +639,22 @@ fn client_applies(app: &mut Native, player: &str, action: &str) -> Value {
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; exercise withdrawal from the pending native panel"]
 fn native_syndicate_withdraws_its_pending_limited_construct_request() {
-    for held in [false, true] {
+    for given in [false, true] {
         let mut app = super::available_forces::unlaunched("withdraw-construct-", "issue-215");
         underfunded_handoff(&mut app);
         choose_row(&mut app, "syndicate:limited-operation");
-        if held {
+        // 26July's short authorization moves at once and stays through the
+        // withdrawal (R 1.5.1; #530).
+        let balances = if given {
             choose_row(&mut app, "transfer");
             app.choose("ask:1:2");
             app.choose("authorize:1");
-        }
+            json!([11, 3, 5, 4])
+        } else {
+            json!([11, 4, 5, 3])
+        };
 
-        let directorio = held.then(|| app.seat_agent(faction_seats::DIRECTORIO, "directorio"));
+        let directorio = given.then(|| app.seat_agent(faction_seats::DIRECTORIO, "directorio"));
         choose_row(&mut app, "transfer");
         app.choose("ask:2:5");
         if directorio.is_none() {
@@ -651,7 +663,7 @@ fn native_syndicate_withdraws_its_pending_limited_construct_request() {
         let pending = app.table();
         assert_eq!(pending["table"]["transfer"]["state"]["pending"], true);
         assert_eq!(pending["observation"]["owner"], "Directorio");
-        assert_eq!(pending["observation"]["resources"], json!([11, 4, 5, 3]));
+        assert_eq!(pending["observation"]["resources"], balances);
         let pending_revision = app.revision();
         if let Some(player) = &directorio {
             let (code, seen) = app.ask(&["observe", player]);
@@ -673,12 +685,12 @@ fn native_syndicate_withdraws_its_pending_limited_construct_request() {
                 .any(|c| c["name"] == withdraw),
             "Syndicate needs a native withdrawal control"
         );
-        app.capture(if held {
-            "held-pending-withdrawal"
+        app.capture(if given {
+            "given-pending-withdrawal"
         } else {
             "pending-withdrawal"
         });
-        if held {
+        if given {
             app.press_by_keyboard(&withdraw);
         } else {
             app.request(
@@ -691,8 +703,7 @@ fn native_syndicate_withdraws_its_pending_limited_construct_request() {
         assert_eq!(withdrew["observation"]["owner"], "Syndicate");
         assert!(withdrew["observation"]["executing"].is_null());
         assert!(withdrew["observation"]["transfer"].is_null());
-        assert!(withdrew["observation"]["construct_funding"].is_null());
-        assert_eq!(withdrew["observation"]["resources"], json!([11, 4, 5, 3]));
+        assert_eq!(withdrew["observation"]["resources"], balances);
         let saved = app.save_bytes();
         if let Some(player) = &directorio {
             let (code, reply) = app.ask(&[
@@ -708,343 +719,15 @@ fn native_syndicate_withdraws_its_pending_limited_construct_request() {
         app.capture("syndicate-choice-restored");
         choose_row(&mut app, "syndicate:limited-operation");
         choose_row(&mut app, "transfer");
-        app.choose("ask:1:4");
-        assert_eq!(app.table()["observation"]["transfer_terms"][0]["limit"], 4);
+        // 26July may be asked for all it holds: 4, or 3 after its Resource transfer.
+        let m26 = if given { 3 } else { 4 };
+        app.choose(&format!("ask:1:{m26}"));
+        assert_eq!(
+            app.table()["observation"]["transfer_terms"][0]["limit"],
+            m26
+        );
         app.quit();
     }
-}
-
-#[test]
-#[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect pending funding and settlement"]
-fn native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_recovery() {
-    let evidence = std::env::var_os("CUBA_NATIVE_EVIDENCE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("local/verification/issue-221"));
-    fs::create_dir_all(&evidence).unwrap();
-    let root = tempfile::Builder::new()
-        .prefix("partial-funding-")
-        .tempdir_in(evidence.canonicalize().unwrap())
-        .unwrap()
-        .keep();
-    let socket = tempfile::tempdir().unwrap();
-    let mut app = NativeRun {
-        app: Native {
-            cards: std::env::var_os("CUBA_TEST_CARDS").unwrap().into(),
-            save: root.join("task.json"),
-            socket: socket.path().join("seat.sock"),
-            root,
-            step: 0,
-            settled: None,
-        },
-        _socket: socket,
-    };
-    eprintln!("Partial Construct funding evidence: {}", app.root.display());
-    underfunded_handoff(&mut app);
-    choose_row(&mut app, "syndicate:limited-operation");
-    choose_row(&mut app, "transfer");
-    let revision = app.revision();
-    app.activate("transfer:tab:26july", revision);
-    app.activate("transfer:direction:ask", revision);
-    app.type_amount("2");
-    let draft = app.table();
-    let condition = "Resources move only when authorizations fund a legal payment.";
-    let modal_condition = "Resources move if authorizations fund a legal\u{a0}payment.";
-    assert!(transfer_part(&draft, "construct-funding").contains(modal_condition));
-    assert!(
-        transfer_part(&draft, "construct-funding")
-            .contains("0 conditionally authorized · 2 still needed")
-    );
-    app.capture("syndicate-conditional-request");
-    app.choose("ask:1:2");
-    app.type_amount("1");
-    let first = app.table();
-    assert_eq!(first["observation"]["owner"], "M26");
-    assert_eq!(
-        first["table"]["transfer"]["state"]["label"],
-        "26July authorizes 1"
-    );
-    assert_eq!(
-        transfer_part(&first, "construct-funding"),
-        transfer_part(&draft, "construct-funding")
-    );
-    app.capture("26july-previews-one");
-    app.choose("authorize:1");
-    let held = app.table();
-    assert_eq!(held["observation"]["resources"], json!([11, 4, 5, 3]));
-    assert_eq!(held["observation"]["owner"], "Syndicate");
-    assert_eq!(
-        held["table"]["notice"],
-        "26July conditionally authorized 1 Resource for Syndicate. Syndicate still needs 1 Resource. Saved."
-    );
-    assert_eq!(
-        held["observation"]["construct_funding"],
-        json!({
-            "authorizations": [{"giver": "M26", "asked": 2, "amount": 1}],
-            "shortfall": 1
-        })
-    );
-    assert!(
-        held["table"]["choice_parts"]
-            .to_string()
-            .contains("1 conditionally authorized · 1 still needed")
-    );
-    app.capture("unspent-authorization");
-
-    let syndicate = app.seat_agent(faction_seats::SYNDICATE, "syndicate");
-    let (code, seen) = app.ask(&["observe", &syndicate]);
-    assert_eq!(code, 0, "{seen}");
-    assert_eq!(
-        seen["view"]["state"]["construct_funding"],
-        held["observation"]["construct_funding"]
-    );
-    let held_report = seen["view"]["results"].as_array().unwrap().last().unwrap();
-    assert_eq!(held_report["articles"], json!([]));
-    assert_eq!(
-        held_report["summary"],
-        format!("1 conditionally authorized · 1 still needed. {condition}")
-    );
-
-    client_applies(&mut app, &syndicate, "transfer");
-    client_applies(&mut app, &syndicate, "ask:1:3");
-    let refusing = app.table();
-    assert_eq!(refusing["observation"]["transfer_terms"][0]["limit"], 3);
-    app.key("Escape"); // Close the interrupted edition and answer as 26July.
-    app.type_amount("5");
-    let refused = app.table();
-    let transfer = &refused["table"]["transfer"]["state"];
-    assert!(transfer["commit"].is_null());
-    assert_eq!(refused["observation"]["owner"], "M26");
-    assert!(
-        transfer["refusal"]
-            .as_str()
-            .unwrap()
-            .contains("already conditionally authorized 1 Resource")
-    );
-    let title = drawn_transfer_part(&refused, "title");
-    assert_eq!(title["text"], "26JULY DECIDES");
-    let label = drawn_transfer_part(&refused, "primary-label");
-    assert_eq!(label["text"], "Authorize 5");
-    assert_eq!(label["lines"], 1);
-    let status = drawn_transfer_part(&refused, "construct-funding");
-    assert_eq!(
-        status["text"],
-        format!("1 conditionally authorized · 1 still needed\n{modal_condition}")
-    );
-    assert_eq!(status["lines"], 2);
-    let primary = drawn_transfer_part(&refused, "button:primary");
-    let wait = drawn_transfer_part(&refused, "button:wait");
-    let modal = drawn_transfer_part(&refused, "transfer-modal");
-    let [l, t, r, b] = rect_of(&label["bounds"]);
-    let [pl, pt, pr, pb] = rect_of(&primary["bounds"]);
-    assert!(l > pl && t > pt && r < pr && b < pb, "{label} in {primary}");
-    let [l, _, r, b] = rect_of(&status["bounds"]);
-    let [ml, _, _, mb] = rect_of(&modal["bounds"]);
-    let [wl, ..] = rect_of(&wait["bounds"]);
-    assert!(
-        l > ml && r < wl && b < mb,
-        "{status} beside {wait} in {modal}"
-    );
-    fs::write(
-        app.root.join("same-giver-copy-bounds.json"),
-        serde_json::to_vec_pretty(&json!([title, modal, wait, primary, label, status])).unwrap(),
-    )
-    .unwrap();
-    app.capture("same-giver-signed-refusal");
-    app.choose("decline");
-    assert_eq!(
-        app.table()["observation"]["resources"],
-        json!([11, 4, 5, 3])
-    );
-    app.key("Escape");
-
-    client_applies(&mut app, &syndicate, "transfer");
-    client_applies(&mut app, &syndicate, "ask:2:5");
-    let edition = app.table()["table"]["newspaper"].clone();
-    let interrupted = &edition["open"];
-    assert_eq!(interrupted["report"]["faction"], "Syndicate");
-    let summary = interrupted["report"]["summary"].as_str().unwrap();
-    assert!(summary.contains("Directorio decides"));
-    assert!(summary.contains("1 conditionally authorized · 1 still needed"));
-    assert!(summary.contains(condition));
-    assert!(
-        !interrupted["report"]["articles"]
-            .to_string()
-            .contains("gives Syndicate 1 Resource")
-    );
-    let parts = edition["parts"].as_array().unwrap();
-    let part = |name| parts.iter().find(|p| p["part"] == name).unwrap();
-    let title = part("edition-block-0-title");
-    let count = part("edition-block-0-text-0");
-    fs::write(
-        app.root.join("interruption-copy-bounds.json"),
-        serde_json::to_vec_pretty(&json!([title, count])).unwrap(),
-    )
-    .unwrap();
-    app.capture("edition-pending-directorio");
-    assert_eq!(title["text"], "No Resources moved");
-    assert_eq!(count["text"], "26July answered 1 request.");
-    for part in [title, count] {
-        assert_eq!(part["lines"], 1, "{part}");
-        let [l, _, r, _] = rect_of(&part["ink"]);
-        let [bl, _, br, _] = rect_of(&part["bounds"]);
-        assert!(l >= bl - 0.5 && r <= br + 0.5, "{part}");
-    }
-    app.key("Escape");
-    app.choose("wait");
-    let pending = app.table();
-    assert_eq!(pending["observation"]["owner"], "Directorio");
-    let withdraw = format!("{}:back-to-choice", app.revision());
-    assert!(
-        !pending["table"]["controls"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|control| control["name"] == withdraw),
-        "the human giver cannot withdraw on behalf of the Syndicate agent"
-    );
-    assert_eq!(
-        transfer_part(&pending, "pending-construct-funding"),
-        "1 held · +1 moves all"
-    );
-    assert_eq!(
-        transfer_part(&pending, "pending-construct-giver"),
-        "Directorio decides · 5 requested"
-    );
-    let bounds = |name| {
-        let part = drawn_transfer_part(&pending, name);
-        let limits = part["bounds"].as_array().unwrap();
-        std::array::from_fn::<_, 4, _>(|i| limits[i].as_f64().unwrap())
-    };
-    let [left, top, right, bottom] = bounds("pending-tab");
-    for name in ["pending-construct-funding", "pending-construct-giver"] {
-        let [l, t, r, b] = bounds(name);
-        assert!(l > left && t > top && r < right && b < bottom, "{name}");
-    }
-    app.capture("wait-on-directorio");
-    let pending_bytes = app.save_bytes();
-    fs::write(app.root.join("pending-before-restart.json"), &pending_bytes).unwrap();
-    app.quit();
-
-    app.launch_size("3840x2160");
-    assert_eq!(app.save_bytes(), pending_bytes);
-    assert_eq!(app.observe()["observation"], pending["observation"]);
-    let directorio = app.seat_agent(faction_seats::DIRECTORIO, "directorio");
-    let (code, seen) = app.ask(&["observe", &directorio]);
-    assert_eq!(code, 0, "{seen}");
-    let decision = &seen["view"]["decision"];
-    assert_eq!(decision["faction"], "Directorio");
-    assert_eq!(decision["yours"], true);
-    assert!(decision["note"].as_str().unwrap().contains(condition));
-    assert_eq!(
-        seen["view"]["state"]["construct_funding"],
-        held["observation"]["construct_funding"]
-    );
-    let revision = app.revision().to_string();
-    let previous_choice = format!("{revision}:authorize:2");
-    let reply = client_applies(&mut app, &directorio, "authorize:2");
-    fs::write(
-        app.root.join("directorio-client-settlement.json"),
-        serde_json::to_vec_pretty(&reply).unwrap(),
-    )
-    .unwrap();
-    let settled = app.table();
-    assert_eq!(settled["observation"]["resources"], json!([11, 3, 3, 6]));
-    assert_eq!(
-        settled["table"]["notice"],
-        "Directorio authorized 2 Resources. Syndicate received 3 Resources from the combined authorizations. Saved."
-    );
-    assert_eq!(settled["observation"]["owner"], "Syndicate");
-    assert_eq!(settled["observation"]["construct_funding"], Value::Null);
-    assert_eq!(settled["observation"]["construct_paid"], json!([]));
-    let settled_bytes = app.save_bytes();
-    let (code, stale) = app.ask(&["choose", &directorio, &revision, &previous_choice]);
-    assert_eq!(code, 1, "{stale}");
-    assert!(stale["error"].as_str().unwrap().contains("Stale"));
-    app.decide(&directorio, "authorize:2", "refused");
-    assert_eq!(app.save_bytes(), settled_bytes);
-    app.key("Escape");
-
-    let payment = app.press_by_keyboard("space:havana");
-    assert!(
-        payment["table"]["popover"]["card"]["rows"][0]["lines"]
-            .to_string()
-            .contains("Syndicate Resources 6 → 1")
-    );
-    app.capture("settled-funding-havana-preview");
-    app.press_by_keyboard("popover:commit");
-    let paid = app.table()["observation"].clone();
-    assert_eq!(paid["resources"], json!([11, 3, 3, 1]));
-    assert_eq!(paid["construct_paid"][0]["space"], "havana");
-    assert_eq!(paid["construct_paid"][0]["plan"], "Open");
-    let paid_bytes = app.save_bytes();
-    app.quit();
-
-    app.launch_size("3840x2160");
-    assert_eq!(app.observe()["observation"], paid);
-    assert_eq!(app.save_bytes(), paid_bytes);
-    choose_row(&mut app, "transfer");
-    app.choose("give:1:1");
-    let before_finish = app.table()["observation"].clone();
-    assert_eq!(before_finish["resources"], json!([11, 4, 3, 0]));
-    let previous = app.save_bytes();
-    fs::write(app.root.join("before-finish.json"), &previous).unwrap();
-    let syndicate = app.seat_agent(faction_seats::SYNDICATE, "syndicate");
-    client_applies(&mut app, &syndicate, "end-construct");
-    let (code, told) = app.ask(&["observe", &syndicate]);
-    assert_eq!(code, 0, "{told}");
-    let report = told["view"]["results"].as_array().unwrap().last().unwrap();
-    assert_eq!(report["recorded"], "Limited Operation");
-    let articles = report["articles"].as_array().unwrap();
-    assert_eq!(articles[0]["title"], "No Resources moved");
-    assert_eq!(articles[1]["title"], "26July gives Syndicate 1 Resource");
-    assert_eq!(articles[1]["lines"][1], "26July 4 → 3, Syndicate 3 → 4.");
-    assert_eq!(
-        articles[2]["title"],
-        "Directorio gives Syndicate 2 Resources"
-    );
-    assert_eq!(
-        articles[2]["lines"][1],
-        "Directorio 5 → 3, Syndicate 4 → 6."
-    );
-    assert_eq!(articles[3]["title"], "Construct in Havana");
-    assert_eq!(
-        articles[3]["lines"][0],
-        "Syndicate pays 5 Resources, 6 → 1."
-    );
-    assert_eq!(articles[4]["title"], "Syndicate gives 26July 1 Resource");
-    fs::write(
-        app.root.join("syndicate-client-after-finish.json"),
-        serde_json::to_vec_pretty(&told).unwrap(),
-    )
-    .unwrap();
-    let finished = app.table();
-    assert_eq!(
-        finished["observation"]["eligible"],
-        json!([false, true, true, false])
-    );
-    assert_eq!(finished["observation"]["resources"], json!([11, 4, 3, 0]));
-    assert_eq!(
-        finished["table"]["newspaper"]["open"]["report"]["complete"],
-        true
-    );
-    app.capture("partial-funding-finish-edition");
-    let terminal = app.save_bytes();
-    assert_eq!(fs::read(previous_path(&app.save)).unwrap(), previous);
-    app.quit();
-
-    app.launch_size("3840x2160");
-    assert_eq!(app.observe()["observation"], finished["observation"]);
-    assert_eq!(app.save_bytes(), terminal);
-    app.quit();
-    let source = launch_recovered(&mut app, "recovered.json");
-    assert_eq!(app.save_bytes(), previous);
-    assert_eq!(app.observe()["observation"], before_finish);
-    choose_row(&mut app, "end-construct");
-    assert_eq!(app.save_bytes(), terminal);
-    assert_eq!(fs::read(previous_path(&app.save)).unwrap(), previous);
-    assert_eq!(fs::read(previous_path(&source)).unwrap(), previous);
-    assert_eq!(fs::read(source).unwrap(), terminal);
-    app.quit();
 }
 
 pub(super) fn underfunded_handoff(app: &mut Native) {
@@ -1121,14 +804,13 @@ pub(super) fn launch_recovered(app: &mut Native, destination: &str) -> PathBuf {
     source
 }
 
-/// Plays a checked Cash-free history through cards 17–22 leaving Syndicate at 3 Resources
-/// (shortfall 2) at its 2nd Eligible decision on Raúl after 26July's paid Rally, with
-/// closed Casinos in Las Villas and Camagüey City and open Casinos in Havana, La Habana
-/// and Pinar del Río.
-fn setup_underfunded_no_cash_raul_handoff(save: &Path) {
-    use cuba_libre_unfolded::save::Session;
-
-    let mut session = Session::create_seeded(save, 6_976_242_631_109_477_033).unwrap();
+/// Plays a checked Cash-free history through cards 17–21 to *Raúl* (card 22)'s opening,
+/// 26July 1st Eligible. After 26July's Rally Syndicate holds 3 Resources at its 2nd
+/// Eligible decision, with closed Casinos in Las Villas and Camagüey City and open
+/// Casinos in Havana, La Habana and Pinar del Río (the history #480's native used).
+fn setup_no_cash_raul_opening(save: &Path) {
+    let mut session =
+        cuba_libre_unfolded::save::Session::create_seeded(save, 6_976_242_631_109_477_033).unwrap();
     submit_setup(
         &mut session,
         &[
@@ -1165,334 +847,112 @@ fn setup_underfunded_no_cash_raul_handoff(save: &Path) {
             "fangio:shift:havana",
             "directorio:pass",
             "advance-card",
-            "rally",
-            "paid-rally:sierra-maestra:place:2",
-            "paid-rally:finish",
         ],
     );
 }
 
+/// #510 review D4 and #530 review X9 (replacing #480's removed 4K checks). On *Raúl*:
+/// 26July's Pass briefing and its Rally's Finish briefing (notes and ON COMMIT) are
+/// drawn on the lines they were broken into. Syndicate's Limited Construct at 3
+/// Resources: Las Villas's hover tag fits; Directorio's authorization of 2 moves at once
+/// (Syndicate 5); Las Villas is paid by the keyboard (5 → 0) and its opened Casino is
+/// returned through removal mode by the keyboard, Las Villas staying paid.
 #[test]
-#[ignore = "requires CUBA_TEST_CARDS and Vulkan; exercises underfunded Raúl Limited Construct funding, withdrawal, management and settlement at 4K"]
-fn native_raul_limited_construct_funding_withdrawal_and_management_at_4k() {
-    use faction_seats::{DIRECTORIO, M26, SYNDICATE};
-
-    let mut app = super::available_forces::unlaunched("raul-construct-funding-", "issue-480");
-    setup_underfunded_no_cash_raul_handoff(&app.save);
-
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; Raúl's briefings, Las Villas hover and keyboard Casino management at 4K"]
+fn native_raul_briefings_hover_and_keyboard_casino_management_at_4k() {
+    let mut app = super::available_forces::unlaunched("raul-keys-", "issue-521");
+    setup_no_cash_raul_opening(&app.save);
     app.launch_size("3840x2160");
-    let handoff = app.settle()["observation"].clone();
-    assert_eq!(handoff["current_card"], 22);
-    assert_eq!(handoff["preview_card"], 23);
-    assert_eq!(handoff["cash_available"], 4);
-    assert_eq!(handoff["owner"], "Syndicate");
-    let start_resources: Vec<u64> = handoff["resources"]
+    let opening = app.settle()["observation"].clone();
+    assert_eq!(opening["current_card"], 22);
+    assert_eq!(opening["owner"], "M26");
+
+    let pass = app.press_by_keyboard("option:pass");
+    assert_eq!(pass["table"]["choice"]["pinned"], "pass");
+    assert_briefing_lines_fit(&pass);
+    app.capture("raul-pass-briefing");
+    app.key("Escape");
+
+    choose_row(&mut app, "rally");
+    let before = app.table()["observation"]["resources"][1].as_u64().unwrap();
+    app.press_by_keyboard("space:sierra-maestra");
+    app.press_by_keyboard("popover:quantity:2");
+    app.press_by_keyboard("popover:commit");
+    assert_eq!(app.table()["observation"]["resources"][1], before - 1);
+    let finish = app.press_by_keyboard("option:paid-rally:finish");
+    assert_eq!(finish["table"]["choice"]["pinned"], "paid-rally:finish");
+    assert_briefing_lines_fit(&finish);
+    app.capture("raul-finish-briefing");
+    let revision = app.revision();
+    app.press_by_keyboard(&format!("{revision}:paid-rally:finish"));
+    let handoff = app.table();
+    assert_eq!(handoff["observation"]["owner"], "Syndicate");
+    assert_eq!(handoff["observation"]["resources"][3], 3);
+
+    choose_row(&mut app, "syndicate:limited-operation");
+    let open = app.table();
+    let target = open["table"]["map_targets"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|v| v.as_u64().unwrap())
-        .collect();
-    assert_eq!(start_resources[3], 3);
-    let (gov_start, m26_start, dr_start) =
-        (start_resources[0], start_resources[1], start_resources[2]);
-
-    // --- Route 1: Conditional funding, proclamation, Wait, reopen, and Back withdrawal ---
-    choose_row(&mut app, "syndicate:limited-operation");
-    let opened = app.table();
-    assert_eq!(opened["observation"]["construct_funding"]["shortfall"], 2);
-    assert!(
-        opened["table"]["choice_parts"]
-            .to_string()
-            .contains("0 conditionally authorized · 2 still needed")
-    );
+        .find(|t| t["space"] == "las-villas")
+        .unwrap()["state"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let reason = open["observation"]["space_reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["space"] == "las-villas")
+        .map(|r| r["reason"].as_str().unwrap().to_owned());
     super::space_reason::hover(
         &mut app,
         "las-villas",
-        "blocked",
-        Some("A Resource transfer opens it"),
-        "raul-construct-las-villas-blocked",
+        &target,
+        reason.as_deref(),
+        "raul-construct-las-villas-hover",
     );
-
-    choose_row(&mut app, "transfer");
-    let revision = app.revision();
-    app.activate("transfer:tab:26july", revision);
-    app.activate("transfer:direction:ask", revision);
-    app.type_amount("2");
-    let draft = app.table();
-    assert!(
-        transfer_part(&draft, "construct-funding")
-            .contains("0 conditionally authorized · 2 still needed")
-    );
-    assert!(
-        draft["table"]["transfer"]["parts"]
-            .to_string()
-            .contains("Construct"),
-        "transfer header must name Construct on Raúl: {}",
-        draft["table"]["transfer"]["parts"]
-    );
-    app.choose("ask:1:2");
-
-    // 26July's own seat publishes a proclamation (no balance change), then authorizes 1 (held).
-    let m26 = app.seat_agent(M26, "26july");
-    let (code, m26_seen) = app.ask(&["observe", &m26]);
-    assert_eq!(code, 0, "{m26_seen}");
-    assert_eq!(m26_seen["view"]["decision"]["faction"], "M26");
-    assert_eq!(m26_seen["view"]["decision"]["yours"], true);
-    assert_eq!(
-        m26_seen["view"]["state"]["construct_funding"]["shortfall"],
-        2
-    );
-    let m26_rev = m26_seen["view"]["revision"].as_u64().unwrap();
-    let _ = published(
-        &mut app,
-        &m26,
-        m26_rev,
-        22,
-        "26July offers Syndicate two Resources on Raúl.",
-    );
-    assert_eq!(
-        app.settle_for_agents()["observation"]["resources"],
-        handoff["resources"]
-    );
-    // Dismiss the proclamation sheet so the giver's choice can land cleanly.
-    app.key("Escape");
-
-    client_applies(&mut app, &m26, "authorize:1");
-    let held = app.table();
-    assert_eq!(held["observation"]["resources"], handoff["resources"]);
-    assert_eq!(held["observation"]["owner"], "Syndicate");
-    assert_eq!(held["observation"]["construct_funding"]["shortfall"], 1);
-    assert_eq!(
-        held["table"]["notice"],
-        "26July conditionally authorized 1 Resource for Syndicate. Syndicate still needs 1 Resource. Saved."
-    );
-    assert!(
-        held["table"]["choice_parts"]
-            .to_string()
-            .contains("1 conditionally authorized · 1 still needed")
-    );
-    // Dismiss agent edition before capturing held-funding panel at 4K.
-    if !held["table"]["newspaper"]["open"].is_null() {
-        app.key("Escape");
-    }
-    app.capture("raul-construct-held-funding-4k");
-
-    // Ask Directorio for 2, Directorio sets it aside with Wait, then reopen mid-funding.
-    choose_row(&mut app, "transfer");
-    app.choose("ask:2:2");
-    app.choose("wait");
-    let waited = app.table();
-    assert_eq!(waited["observation"]["owner"], "Directorio");
-    assert_eq!(
-        transfer_part(&waited, "pending-construct-funding"),
-        "1 held · +1 moves all"
-    );
-    assert_eq!(
-        transfer_part(&waited, "pending-construct-giver"),
-        "Directorio decides · 2 requested"
-    );
-    app.capture("raul-construct-pending-wait-4k");
-    let waited_obs = waited["observation"].clone();
-    let waited_bytes = app.save_bytes();
-    app.quit();
-
-    // Same-build reopen during pending conditional funding preserves state and proclamation.
-    app.launch_size("3840x2160");
-    assert_eq!(app.save_bytes(), waited_bytes);
-    let reopened = app.settle();
-    assert_eq!(reopened["observation"], waited_obs);
-    let waited_rev = reopened["observation"]["revision"].as_u64().unwrap();
-    let directorio = app.seat_agent(DIRECTORIO, "directorio");
-    let (code, dr_seen) = app.ask(&["observe", &directorio]);
-    assert_eq!(code, 0, "{dr_seen}");
-    assert_eq!(dr_seen["view"]["decision"]["faction"], "Directorio");
-    assert_eq!(dr_seen["view"]["decision"]["yours"], true);
-    assert_eq!(
-        dr_seen["view"]["proclamations"]["published"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
-
-    // Wrong-seat refusal: Directorio cannot submit Syndicate's Back withdrawal.
-    app.decide(&directorio, "back-to-choice", "refused");
-    assert_eq!(app.save_bytes(), waited_bytes);
-
-    // Human Syndicate withdraws the pending request and releases 26July's conditional hold.
-    app.choose("back-to-choice");
-    let withdrawn = app.table();
-    assert_eq!(withdrawn["observation"]["owner"], "Syndicate");
-    assert_eq!(withdrawn["observation"]["executing"], Value::Null);
-    assert_eq!(withdrawn["observation"]["construct_funding"], Value::Null);
-    assert_eq!(withdrawn["observation"]["resources"], handoff["resources"]);
-    let withdrawn_bytes = app.save_bytes();
-
-    // Stale Directorio reply is refused without mutating the save.
-    let (code, stale) = app.ask(&[
-        "choose",
-        &directorio,
-        &waited_rev.to_string(),
-        &format!("{waited_rev}:authorize:2"),
-    ]);
-    assert_eq!(code, 1, "{stale}");
-    assert!(
-        stale["error"].as_str().unwrap().contains("Stale"),
-        "{stale}"
-    );
-    assert_eq!(app.save_bytes(), withdrawn_bytes);
-
-    // --- Route 2: Successful multi-giver funding, management, transfers, reopen & settlement ---
-    let m26 = app.seat_agent(M26, "26july");
-    choose_row(&mut app, "syndicate:limited-operation");
-    choose_row(&mut app, "transfer");
-    app.choose("ask:1:2");
-    client_applies(&mut app, &m26, "authorize:1");
-    if !app.table()["table"]["newspaper"]["open"].is_null() {
-        app.key("Escape");
-    }
 
     choose_row(&mut app, "transfer");
     app.choose("ask:2:2");
-    client_applies(&mut app, &directorio, "authorize:3");
-    let settled_funding = app.table();
-    assert_eq!(
-        settled_funding["observation"]["resources"],
-        json!([gov_start, m26_start - 1, dr_start - 3, 7])
-    );
-    assert_eq!(
-        settled_funding["table"]["notice"],
-        "Directorio authorized 3 Resources. Syndicate received 4 Resources from the combined authorizations. Saved."
-    );
-    assert_eq!(
-        settled_funding["observation"]["construct_funding"],
-        Value::Null
-    );
-    assert_eq!(settled_funding["observation"]["effected"], true);
-    if !settled_funding["table"]["newspaper"]["open"].is_null() {
-        app.key("Escape");
-    }
-    assert!(
-        !app.table()["observation"]["choices"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["id"].as_str().unwrap().ends_with(":back-to-choice")),
-        "Back must not be offered once conditional authorizations have settled"
-    );
-    let funded_bytes = app.save_bytes();
-    let syndicate = app.seat_agent(SYNDICATE, "syndicate");
-    let back_refused = app.decide(&syndicate, "back-to-choice", "refused");
-    assert!(
-        back_refused["error"]
-            .as_str()
-            .unwrap()
-            .contains("(local policy, #215, #477)."),
-        "{back_refused}"
-    );
-    assert_eq!(app.save_bytes(), funded_bytes);
-    assert_eq!(app.table()["observation"], settled_funding["observation"]);
-    app.key(SYNDICATE);
+    assert_eq!(app.table()["observation"]["owner"], "Directorio");
+    app.choose("authorize:2");
+    let funded = app.table();
+    assert_eq!(funded["observation"]["owner"], "Syndicate");
+    assert_eq!(funded["observation"]["resources"][3], 5);
 
-    // Outgoing transfer BEFORE payment (Syndicate 7 -> 6; leaving 5 is legal, 4 is refused).
-    choose_row(&mut app, "transfer");
-    let before_give = app.table();
-    let give_rev = app.revision();
-    app.activate("transfer:tab:26july", give_rev);
-    app.activate("transfer:direction:give", give_rev);
-    app.type_amount("3");
-    let over_limit = app.table();
-    let over_refusal = over_limit["table"]["transfer"]["state"]["refusal"]
-        .as_str()
-        .unwrap();
-    assert!(
-        over_refusal.contains("Pay first") && over_refusal.contains("(local policy, #215, #477)."),
-        "{}",
-        over_limit["table"]["transfer"]["state"]
-    );
-    assert_eq!(over_limit["observation"], before_give["observation"]);
-    app.choose("give:1:1");
-    assert_eq!(app.table()["observation"]["resources"][3], 6);
-
-    // Casino management BEFORE payment: close Pinar del Río's open Casino in place (pointer).
-    choose_row(&mut app, "remove");
-    let rev = app.revision();
-    app.activate("piece:pinar-del-rio Syndicate Casino Open", rev);
-    app.activate("popover:casino-close", rev);
-    choose_row(&mut app, "done-removal");
-
-    // Pay 5 in Las Villas (open closed Casino) by keyboard -> Syndicate 6 -> 1.
     app.press_by_keyboard("space:las-villas");
     app.press_by_keyboard("popover:commit");
     let paid = app.table()["observation"].clone();
-    assert_eq!(paid["resources"][3], 1);
+    assert_eq!(paid["resources"][3], 0);
     assert_eq!(paid["construct_paid"][0]["space"], "las-villas");
-    assert_eq!(paid["construct_paid"][0]["plan"], "Open");
-    let paid_bytes = app.save_bytes();
-    app.quit();
 
-    // Same-build reopen AFTER payment preserves authority, balances, paid space and choices.
-    app.launch_size("3840x2160");
-    assert_eq!(app.save_bytes(), paid_bytes);
-    assert_eq!(app.settle()["observation"], paid);
-
-    // Casino management AFTER payment: return Las Villas's opened Casino to Available Forces
-    // (keyboard); must keep Las Villas marked paid and never reopen the paid-space allowance.
     choose_row(&mut app, "remove");
     let rev = app.revision();
     app.press_by_keyboard("own-piece:las-villas:open-casino");
+    let popover = app.table();
     assert!(
-        app.table()["table"]["popover"]["card"]["rows"][0]["lines"]
+        popover["table"]["popover"]["card"]["rows"][0]["lines"]
             .to_string()
-            .contains("stays a paid space")
+            .contains("stays a paid space"),
+        "{}",
+        popover["table"]["popover"]
     );
+    app.capture("raul-construct-casino-return-popover");
     app.activate("popover:casino-return", rev);
     choose_row(&mut app, "done-removal");
-    let after_mgmt = app.table();
-    assert!(
-        after_mgmt["table"]["choice_parts"]
-            .to_string()
-            .contains("One space paid. Finish to record the Limited Operation.")
-    );
-    assert!(
-        after_mgmt["observation"]["choices"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|c| !c["id"].as_str().unwrap().contains(":construct:"))
-    );
-
-    // Outgoing transfer AFTER payment: ordinary transfer limits apply (Syndicate 1 -> 0).
-    choose_row(&mut app, "transfer");
-    app.choose("give:0:1");
+    let managed = app.table();
     assert_eq!(
-        app.table()["observation"]["resources"],
-        json!([gov_start + 1, m26_start, dr_start - 3, 0])
+        managed["observation"]["construct_paid"][0]["space"],
+        "las-villas"
     );
-
-    // Finish Cash-free Construct and settle Raúl once.
     choose_row(&mut app, "end-construct");
-    let finished = app.table();
-    let settled_obs = finished["observation"].clone();
-    assert_eq!(settled_obs["current_card"], 22);
-    assert_eq!(settled_obs["preview_card"], 23);
-    assert_eq!(settled_obs["resources"][3], 0);
+    let settled = app.table();
     assert_eq!(
-        settled_obs["eligibility"]["syndicate_box"],
+        settled["observation"]["eligibility"]["syndicate_box"],
         "LimitedOperation"
     );
-    assert_eq!(
-        settled_obs["eligibility"]["eligible"],
-        json!([true, false, true, false])
-    );
-    assert_eq!(settled_obs["choices"], json!([]));
-    app.capture("raul-construct-funded-settled-4k");
-    let terminal_bytes = app.save_bytes();
-    app.quit();
-
-    // Same-build reopen after settlement.
-    app.launch_size("3840x2160");
-    assert_eq!(app.save_bytes(), terminal_bytes);
-    assert_eq!(app.settle()["observation"], settled_obs);
+    app.capture("raul-construct-settled");
     app.quit();
 }

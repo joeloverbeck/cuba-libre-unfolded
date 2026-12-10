@@ -37,12 +37,11 @@ impl Table {
                 .iter()
                 .find(|choice| choice.action() == *action)
                 .expect("An offered choice");
-            let reply = self
-                .game
+            self.game
                 .submit(choice.owner, before.revision, &choice.id)
                 .unwrap_or_else(|error| panic!("{action}: {error}"));
             let seen = self.game.observe();
-            self.reports.record(&seen, reply);
+            self.reports.record(&seen);
             let reports = &self.reports;
             self.editions
                 .decided(&seen, choice.owner, |told| reports.since(told), self.plays);

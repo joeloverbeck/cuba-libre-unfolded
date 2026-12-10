@@ -1,11 +1,12 @@
 use super::{
     fangio_pass::{SessionTable, advance_to_fangio},
     fangio_rally::{open_card_21_with_government_cash, two_casino_no_cash_shaded_handoff},
-    persistence::{HAVANA_TIE_DECISIONS, act},
+    persistence::act,
+    routes::HAVANA_TIE_DECISIONS,
 };
 use cuba_libre_unfolded::{
-    CardAction, CardActionKind, ConstructFundingReply, EventStatus, Faction, Game, HeldCash, Kind,
-    LastingEffect, Observation, Operation, ResourceChange, Role, SequenceBox, State, Transfer,
+    CardAction, CardActionKind, EventStatus, Faction, Game, HeldCash, Kind, LastingEffect,
+    Observation, Operation, ResourceChange, Role, SequenceBox, State, Transfer,
     editions::Editions,
     faction_seats::{Host, Player, SeatState, View},
     reports::Reports,
@@ -290,7 +291,26 @@ fn raul_paid_rally_reopens_and_hands_syndicate_the_limited_decision() {
     }
     let open = session.observe();
     assert_eq!(open.resources[Faction::M26.index()], 3);
-    assert!(!open.choices.iter().any(|c| c.action() == "back-to-choice"));
+    // A transfer commits no Rally (R 1.5.1; owner's decision of 2026-12-10, #531):
+    // from a reopened copy 26July goes back, keeps Government's 3 and Passes for
+    // 3 + 1 = 4 (R 2.3.3); Government stays 3 lower.
+    assert!(
+        open.choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.supported)
+    );
+    let copy = dir.path().join("raul-rally-back.json");
+    std::fs::copy(&path, &copy).unwrap();
+    let mut back = Session::open(&copy, None).unwrap();
+    assert_eq!(back.observe(), open);
+    act(&mut back, "back-to-choice");
+    act(&mut back, "pass");
+    let passed = back.observe();
+    assert_eq!(passed.resources[Faction::M26.index()], 4);
+    assert_eq!(
+        passed.resources[Faction::Government.index()],
+        open.resources[Faction::Government.index()]
+    );
     for n in 0..=4 {
         assert!(
             open.choices
@@ -955,8 +975,8 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
                 .find(|c| c.action() == action)
                 .unwrap_or_else(|| panic!("missing offered choice {action}"));
             let owner = choice.owner;
-            let reply = game.submit(owner, before.revision, &choice.id).unwrap();
-            (owner, reply)
+            game.submit(owner, before.revision, &choice.id).unwrap();
+            (owner, ())
         };
         for action in HAVANA_TIE_DECISIONS {
             submit(&mut game, action);
@@ -983,9 +1003,9 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
         let plays = [true, m26_is_human, true, true];
         let mut due_editions = Vec::new();
         for action in actions {
-            let (owner, reply) = submit(&mut game, action);
+            let (owner, ()) = submit(&mut game, action);
             let seen = game.observe();
-            reports.record(&seen, reply);
+            reports.record(&seen);
             editions.decided(&seen, owner, |told| reports.since(told), plays);
             while editions.due() {
                 editions.open_next();
@@ -1547,7 +1567,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
         let mut human_editions = Editions::from(&before);
         act(&mut session, "syndicate:pass");
         let after = session.observe();
-        agent_reports.record(&after, None);
+        agent_reports.record(&after);
         agent_editions.decided(
             &after,
             Faction::Syndicate,
@@ -1768,7 +1788,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
         act(&mut session, "syndicate:pass");
         let after = session.observe();
         let reports = session.reports();
-        agent_reports.record(&after, None);
+        agent_reports.record(&after);
         agent_editions.decided(
             &after,
             Faction::Syndicate,
@@ -2316,7 +2336,7 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
         assert_eq!(submitted[0].1["status"], "applied", "{submitted:?}");
 
         let settled = session.observe();
-        agent_reports.record(&settled, None);
+        agent_reports.record(&settled);
         let after_reports = session.reports();
         editions.decided(
             &settled,
@@ -2525,7 +2545,7 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_zero_space_rally
     let step =
         |session: &mut Session, reports: &mut Reports, editions: &mut Editions, action: &str| {
             let view = session.observe();
-            let reply = session
+            session
                 .submit(
                     view.owner,
                     view.revision,
@@ -2533,7 +2553,7 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_zero_space_rally
                 )
                 .unwrap();
             let after = session.observe();
-            reports.record(&after, reply);
+            reports.record(&after);
             editions.decided(&after, view.owner, |told| reports.since(told), plays);
         };
 
@@ -3156,12 +3176,6 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
     assert_eq!(opened.owner, Faction::Syndicate);
     assert_eq!(opened.executing, Some(Faction::Syndicate));
     assert!(!opened.effected);
-    let funding = opened
-        .construct_funding
-        .as_ref()
-        .expect("underfunded shortfall");
-    assert_eq!(funding.shortfall, 2);
-    assert!(funding.authorizations.is_empty());
 
     // Payment choices are offered unsupported with the transfer remedy; Finish is refused.
     for action in ["construct:las-villas:open", "construct:las-villas:place"] {
@@ -3201,7 +3215,8 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
         back.explanation
     );
 
-    // Outgoing transfer while underfunded is refused without mutation.
+    // Before its first Operation effect, a transfer commits nothing, so Syndicate may
+    // give away what it holds and nothing is held conditionally (R 1.5.1; #530).
     act(&mut session, "transfer");
     let selecting = session.observe();
     let ask_m26 = selecting
@@ -3210,22 +3225,16 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
         .find(|c| c.action() == "ask:1:2")
         .expect("ask:1:2 offered");
     assert!(
-        ask_m26.explanation.contains("(local policy, #215, #477).")
-            && ask_m26.explanation.contains("2 still needed"),
+        !ask_m26.explanation.contains("still needed"),
         "{}",
         ask_m26.explanation
     );
-    let err = refuse(
-        &mut session,
-        &path,
-        Faction::Syndicate,
-        selecting.revision,
-        "give:1:1",
-    );
-    assert!(
-        err.contains("Pay first") && err.contains("(local policy, #215, #477)."),
-        "{err}"
-    );
+    let give = selecting
+        .transfer_terms
+        .iter()
+        .find(|t| t.giver == Faction::Syndicate && t.recipient == Faction::M26)
+        .expect("Syndicate may give to 26July");
+    assert_eq!((give.reserved, give.limit), (0, 3));
     act(&mut session, "back");
 
     // Casino management before funding is refused because no affordable legal plan exists.
@@ -3287,7 +3296,6 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
         assert_eq!(back_view.owner, Faction::Syndicate);
         assert_eq!(back_view.executing, None);
         assert_eq!(back_view.resources, asked.resources);
-        assert!(back_view.construct_funding.is_none());
     }
 
     // Public proclamation alone changes no balance; giver still controls the amount.
@@ -3310,7 +3318,6 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
     assert_eq!(published[0].1["status"], "published", "{published:?}");
     assert_eq!(session.observe().resources, asked.resources);
     assert_eq!(session.observe().owner, Faction::M26);
-    assert_eq!(session.observe().construct_funding, asked.construct_funding);
     assert!(
         session
             .proclamations()
@@ -3334,15 +3341,21 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
         "authorize:2",
     );
 
-    // 26July authorizes only 1 (held conditionally: shortfall 1, balances unchanged).
+    // 26July authorizes only 1, short of the 2 Syndicate needs: it moves at once and
+    // stays if Syndicate goes back (R 1.5.1; #530).
     let auth1 = asked
         .choices
         .iter()
         .find(|c| c.action() == "authorize:1")
         .expect("authorize:1 offered");
+    assert!(auth1.supported);
     assert!(
-        auth1.explanation.contains("Hold 1 Resource conditionally")
-            && auth1.explanation.contains("local policy, #215, #477"),
+        auth1
+            .explanation
+            .contains("1 Resource moves from 26July to Syndicate")
+            && auth1
+                .explanation
+                .contains("It stays with Syndicate if Syndicate goes back"),
         "{}",
         auth1.explanation
     );
@@ -3355,21 +3368,22 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
 
     let held = session.observe();
     assert_eq!(held.owner, Faction::Syndicate);
-    assert_eq!(held.resources, asked.resources);
+    let mut moved = asked.resources;
+    moved[Faction::M26.index()] -= 1;
+    moved[Faction::Syndicate.index()] += 1;
+    assert_eq!(held.resources, moved);
+    assert_eq!(held.resources[Faction::Syndicate.index()], 4);
+    // A transfer is not an Operation effect: Back stays offered.
     assert!(!held.effected);
-    let held_funding = held.construct_funding.as_ref().expect("still underfunded");
-    assert_eq!(held_funding.shortfall, 1);
-    assert_eq!(held_funding.authorizations.len(), 1);
-    assert_eq!(held_funding.authorizations[0].giver, Faction::M26);
-    assert_eq!(held_funding.authorizations[0].amount, 1);
-    let report = session.reports().pop().expect("held funding report");
     assert!(
-        report
-            .summary
-            .as_deref()
-            .is_some_and(|s| s.contains("1 conditionally authorized · 1 still needed")),
-        "{:?}",
-        report.summary
+        held.choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.supported)
+    );
+    let report = session.reports().pop().expect("transfer report");
+    assert_eq!(
+        report.articles[0].title,
+        "26July gives Syndicate 1 Resource"
     );
 
     // Ask Directorio for 2, Directorio sets it aside (Wait), and reopen mid-funding.
@@ -3383,15 +3397,15 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
         .limit;
     assert_eq!(
         m26_limit_with_hold,
-        held.resources[Faction::M26.index()] - 1,
-        "26July's uncommitted balance excludes its 1 conditionally authorized Resource"
+        held.resources[Faction::M26.index()],
+        "nothing of 26July's is held back: its Resource has moved"
     );
     act(&mut session, "ask:2:2");
     act(&mut session, "wait");
     let waited = session.observe();
     assert_eq!(waited.owner, Faction::Directorio);
     assert_eq!(waited.executing, Some(Faction::Syndicate));
-    assert_eq!(waited.construct_funding, held.construct_funding);
+    assert_eq!(waited.resources, held.resources);
     assert_eq!(
         waited.transfer,
         Some(Transfer::Authorizing {
@@ -3423,7 +3437,8 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
         "authorize:2",
     );
 
-    // Syndicate withdraws with Back: pending request withdrawn, conditional authorization released.
+    // Syndicate withdraws with Back: the pending request is withdrawn, and 26July's
+    // Resource stays with Syndicate (R 1.5.1; #530).
     let withdraw_id = format!("{}:back-to-choice", waited.revision);
     session
         .submit(Faction::Syndicate, waited.revision, &withdraw_id)
@@ -3432,8 +3447,8 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
     assert_eq!(withdrawn.owner, Faction::Syndicate);
     assert_eq!(withdrawn.executing, None);
     assert_eq!(withdrawn.transfer, None);
-    assert_eq!(withdrawn.construct_funding, None);
-    assert_eq!(withdrawn.resources, handoff.resources);
+    assert_eq!(withdrawn.resources, held.resources);
+    assert_ne!(withdrawn.resources, handoff.resources);
     assert_eq!(withdrawn.next, handoff.next);
 
     // Stale giver reply after withdrawal is refused without mutation.
@@ -3446,6 +3461,15 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
     );
     assert!(stale_err.contains("Stale"), "{stale_err}");
     assert_eq!(Session::open(&path, None).unwrap().observe(), withdrawn);
+
+    // Syndicate Passes with 26July's Resource kept: 4 + 1 (R 2.3.3).
+    act(&mut session, "syndicate:pass");
+    let passed = session.observe();
+    assert_eq!(passed.resources[Faction::Syndicate.index()], 4 + 1);
+    assert_eq!(
+        passed.resources[Faction::M26.index()],
+        handoff.resources[Faction::M26.index()] - 1
+    );
 }
 
 #[test]
@@ -3453,7 +3477,7 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
     let dir = tempfile::tempdir().unwrap();
     let now = Instant::now();
 
-    // Route A: Directorio Passed on Fangio; multi-giver conditional funding through held seats,
+    // Route A: Directorio Passed on Fangio; funding from several givers through held seats,
     // pre-payment outgoing transfer & Casino management, payment, reopen, post-payment
     // management & outgoing transfer, and Cash-free settlement.
     let path_a = dir.path().join("raul-funded-a.json");
@@ -3492,7 +3516,7 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
     let m26_player = m26_join[0].1["player"].as_str().unwrap().to_owned();
     let dr_player = dr_join[0].1["player"].as_str().unwrap().to_owned();
 
-    // 26July seat authorizes 1 (held conditionally).
+    // 26July's seat authorizes 1, short of the 2 asked: it moves at once (R 1.5.1; #530).
     let ask_m26_rev = session.observe().revision;
     let m26_reply = host.receive(
         &format!(
@@ -3503,7 +3527,11 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
         now,
     );
     assert_eq!(m26_reply[0].1["status"], "applied", "{m26_reply:?}");
-    assert_eq!(session.observe().resources, start.resources);
+    assert_eq!(session.observe().resources[Faction::Syndicate.index()], 4);
+    assert_eq!(
+        session.observe().resources[Faction::M26.index()],
+        m26_start - 1
+    );
 
     // Syndicate asks Directorio for 2; Directorio's seat chooses to authorize 3 (giver controls amount).
     act(&mut session, "transfer");
@@ -3518,12 +3546,11 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
     assert!(
         auth3
             .explanation
-            .contains("Move 4 Resources now, including all conditional authorizations")
-            && auth3.explanation.contains("local policy, #215, #477"),
+            .contains("3 Resources move from Directorio to Syndicate on authorization"),
         "{}",
         auth3.explanation
     );
-    // Check Directorio's seat view exposes the funding shortfall and condition.
+    // Directorio's seat view gives it the decision; no held funding remains to show.
     let dr_obs = host.receive(
         &format!(r#"{{"op":"observe","player":"{dr_player}"}}"#),
         2,
@@ -3531,10 +3558,6 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
         now,
     );
     assert_eq!(dr_obs[0].1["view"]["decision"]["yours"], true);
-    assert_eq!(
-        dr_obs[0].1["view"]["state"]["construct_funding"]["shortfall"],
-        1
-    );
 
     let dr_reply = host.receive(
         &format!(
@@ -3547,16 +3570,15 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
     );
     assert_eq!(dr_reply[0].1["status"], "applied", "{dr_reply:?}");
 
-    // Atomic settlement: 26July -1, Directorio -3, Syndicate 3 -> 7; attempt is now committed.
+    // 26July -1, Directorio -3, Syndicate 3 -> 7. The transfers commit nothing (#530).
     let funded = session.observe();
     assert_eq!(funded.owner, Faction::Syndicate);
     assert_eq!(funded.resources[Faction::M26.index()], m26_start - 1);
     assert_eq!(funded.resources[Faction::Directorio.index()], dr_start - 3);
     assert_eq!(funded.resources[Faction::Syndicate.index()], 7);
-    assert!(funded.construct_funding.is_none());
-    assert!(funded.effected);
+    assert!(!funded.effected);
 
-    // Stale Directorio reply and Back are refused without mutation.
+    // A stale Directorio reply is refused without mutation; Back is still offered.
     let stale_dr = host.receive(
         &format!(
             r#"{{"op":"choose","player":"{dr_player}","revision":{},"id":"{}:authorize:3"}}"#,
@@ -3567,33 +3589,15 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
         now,
     );
     assert_eq!(stale_dr[0].1["status"], "refused");
-    let back_err = refuse(
-        &mut session,
-        &path_a,
-        Faction::Syndicate,
-        funded.revision,
-        "back-to-choice",
-    );
-    assert!(back_err.contains("local policy, #215, #477"), "{back_err}");
-
-    // Outgoing transfer BEFORE payment: Syndicate has 7 -> can give at most 2 (must leave 5).
-    act(&mut session, "transfer");
-    let pre_transfer = session.observe();
-    let over_err = refuse(
-        &mut session,
-        &path_a,
-        Faction::Syndicate,
-        pre_transfer.revision,
-        "give:1:3",
-    );
     assert!(
-        over_err.contains("Pay first") && over_err.contains("(local policy, #215, #477)."),
-        "{over_err}"
+        funded
+            .choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.supported)
     );
-    act(&mut session, "give:1:1");
-    assert_eq!(session.observe().resources[Faction::Syndicate.index()], 6);
 
-    // Casino management BEFORE payment: closing Pinar del Río leaves other affordable legal spaces.
+    // Casino management BEFORE payment commits the Limited Construct: closing Pinar del Río
+    // leaves other affordable legal spaces.
     let open_casinos_before_close = session
         .observe()
         .standings
@@ -3605,6 +3609,32 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
     act(&mut session, "close-casino:pinar-del-rio:open-casino:1");
     act(&mut session, "done-removal");
     let after_pre_mgmt = session.observe();
+    assert!(after_pre_mgmt.effected);
+    assert!(
+        after_pre_mgmt
+            .choices
+            .iter()
+            .all(|c| c.action() != "back-to-choice")
+    );
+
+    // Outgoing transfer after that effect, BEFORE payment: Syndicate has 7 -> can give at
+    // most 2 (must leave 5 for the space it now owes).
+    act(&mut session, "transfer");
+    let pre_transfer = session.observe();
+    let over_err = refuse(
+        &mut session,
+        &path_a,
+        Faction::Syndicate,
+        pre_transfer.revision,
+        "give:1:3",
+    );
+    assert!(
+        over_err.contains("Pay first") && over_err.contains("(local policy, #215, #477, #530)."),
+        "{over_err}"
+    );
+    act(&mut session, "give:1:1");
+    assert_eq!(session.observe().resources[Faction::Syndicate.index()], 6);
+
     assert_eq!(
         after_pre_mgmt
             .standings
@@ -3710,8 +3740,8 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
         [
             "26July gives Syndicate 1 Resource",
             "Directorio gives Syndicate 3 Resources",
-            "Syndicate gives 26July 1 Resource",
             "Casino management in Pinar del Río",
+            "Syndicate gives 26July 1 Resource",
             "Construct in Las Villas",
             "Casino management in Las Villas",
             "Syndicate gives Government 1 Resource",
@@ -3737,23 +3767,18 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
         "authorize:1",
     ] {
         let view = session_b.observe();
-        let reply = session_b
+        session_b
             .submit(
                 view.owner,
                 view.revision,
                 &format!("{}:{action}", view.revision),
             )
             .unwrap();
-        if action == "authorize:1" && view.owner == Faction::M26 {
-            assert!(matches!(
-                reply,
-                Some(ConstructFundingReply::Held { shortfall: 1, .. })
-            ));
+        // Each authorization moves at once, short of the 5 or not (R 1.5.1; #530).
+        if action == "authorize:1" {
+            assert_ne!(session_b.observe().resources, view.resources);
         }
-        if action == "authorize:1" && view.owner == Faction::Government {
-            assert!(matches!(reply, Some(ConstructFundingReply::Settled(_))));
-        }
-        reports_b.record(&session_b.observe(), reply);
+        reports_b.record(&session_b.observe());
     }
     assert_eq!(session_b.observe().resources[Faction::Syndicate.index()], 5);
     act(&mut session_b, "construct:las-villas:place");
@@ -4155,4 +4180,66 @@ fn raul_wake_rejoin_takeover_proclamations_briefs_and_unavailable_labels() {
         None,
         false,
     );
+}
+
+/// #530's review (X5): on *Raúl*, Syndicate's Limited Construct gives 26July 2 of its
+/// 3 Resources before any Operation effect. Back stays offered; reopened, Syndicate
+/// goes back and Passes for 1 + 1 = 2 (R 2.3.3), and 26July keeps the 2.
+#[test]
+fn raul_limited_construct_goes_back_after_an_outgoing_transfer_and_passes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("raul-limited-give.json");
+    let mut session = played_underfunded_no_cash_raul(&path, true);
+    let handoff = session.observe();
+    let [g, m, d, s] = handoff.resources;
+    assert_eq!(s, 3);
+    act(&mut session, "syndicate:limited-operation");
+    act(&mut session, "transfer");
+    act(&mut session, &format!("give:{}:2", Faction::M26.index()));
+    let given = session.observe();
+    assert_eq!(given.resources, [g, m + 2, d, 1]);
+    assert!(!given.effected);
+    assert!(
+        given
+            .choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.supported)
+    );
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), given);
+    act(&mut session, "back-to-choice");
+    act(&mut session, "syndicate:pass");
+    assert_eq!(session.observe().resources, [g, m + 2, d, 2]);
+}
+
+/// #525 review K7: on card 22, Syndicate's unpaid Limited Construct can pay Las Villas
+/// now, so Finish is refused (R 2.3.5) with "Pay for one space"; once the space is
+/// paid, Finish is offered with no remedy.
+#[test]
+fn raul_unpaid_limited_construct_finish_names_its_remedy_until_the_space_is_paid() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("k7.json");
+    let mut session = played_no_cash_raul_with_closed_las_villas(&path, true, true);
+    act(&mut session, "syndicate:limited-operation");
+    let finish = |view: &Observation| {
+        view.choices
+            .iter()
+            .find(|c| c.action() == "end-construct")
+            .expect("Finish is listed")
+            .clone()
+    };
+    let unpaid = finish(&session.observe());
+    assert!(!unpaid.supported);
+    assert!(
+        unpaid
+            .explanation
+            .contains("Pay for one space on the map before finishing Limited Construct (R 2.3.5)."),
+        "{}",
+        unpaid.explanation
+    );
+    assert_eq!(unpaid.remedies, ["Pay for one space"]);
+    act(&mut session, "construct:las-villas:place");
+    let paid = finish(&session.observe());
+    assert!(paid.supported, "{}", paid.explanation);
+    assert!(paid.remedies.is_empty());
 }

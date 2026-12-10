@@ -17,13 +17,41 @@
 //! Likewise, after 26July's Terror+Kidnap, replacement 2nd Eligible Events for
 //! Government and Syndicate are pruned from the Terror permutation graph (those
 //! routes are covered on the Pass branches and in `card_17_{shaded,unshaded}`).
+//! Inside an Operation that #521 makes playable on card 17, the graph keeps one
+//! representative path from its choice through a funded space and Finish to
+//! settlement, and prunes the rest (`pruned_in_card_17_operation` gives the rule for
+//! each: 26July's and Directorio's paid Rally from #522 and #523, Government's Assault
+//! from #524, Syndicate's Construct from #525). The pruning hides every paid space but
+//! the first, every non-first payable plan, Voluntary removal inside these Operations
+//! and, in a 2nd Eligible Rally and once something is payable in Assault or Construct,
+//! the transfer limits. The tests that reach what it hides are named there and in
+//! `card_17_assault`'s module; the rest is unproven by this graph.
+//! Syndicate's Limited Construct is not opened after 26July's Terror: it is reached
+//! after Government's Assault and 26July's Rally, and `card_17_construct` plays it
+//! after Terror.
+//!
+//! At `a13ee39` (spec #521's review fixes) the graph held 81,194, 97,250 and 28,840
+//! states from the three Terror starts and 1,242 and 28,122 from the two Event starts;
+//! with #530's transfers that commit no Limited Operation and Back after one followed
+//! only to a known state, it holds 80,200, 96,256, 28,816, 1,242 and 28,122 (#530's
+//! merge, `0d69def`). #531's transfers that commit no Operation, with Back from every
+//! Operation followed only to a known state, leave the five counts unchanged
+//! (measured by a temporary count on #531's tests before its commit), within
+//! `explore`'s cap of 100,000 a start; the integration tests ran within
+//! `scripts/heavy`'s 6 GB `MemoryHigh` scope. With every transfer and plan followed,
+//! the two roll starts grew from 59,563 and 73,315 states to 444,001 and 643,761
+//! (before #522 merged). During #524 the integration tests were killed for memory
+//! with two causes changed together: the graph following every plan that removes a
+//! piece (76,700 and 92,756 states), and #522's
+//! `the_explored_graph_keeps_a_paid_rally_through_settlement` holding every node's
+//! observation at once. Which one alone exceeded the scope was not measured.
 //! Card 18 opens a separate Operation. Its seat documentation uses checked
 //! representative paths instead of folding that Operation into this graph.
 //!
 //! Exploring dominates these tests, so a test process explores each start once, in
 //! parallel (`explored`, `all_explored`), and the tests read the same graphs.
 #![allow(dead_code)]
-use super::{Choice, Faction, Game, TransferChoice};
+use super::{Choice, Faction, Game, Observation, TransferChoice};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -122,6 +150,99 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
         .collect()
 }
 
+/// The pruning rule for the Operations #521 makes playable on card 17. Each keeps its
+/// opening choice, Back and Finish, and the transfers its bullet below allows, so it
+/// keeps a representative path from its choice through a funded space and Finish to
+/// settlement.
+/// - A paid Rally (26July's from #522, Directorio's from #523) follows at most one
+///   paid space and no Voluntary removal. A 2nd Eligible Rally, entered from every end
+///   state of the 1st Eligible's action, also follows no Resource transfer and only
+///   the first space offered, so each end state adds a handful of states.
+/// - Syndicate's Construct (#525) and Government's Assault (#524) follow no removal or
+///   piece management, a transfer only while nothing is paid and no space can be paid,
+///   and one paid space, the first payable; Construct's Profit mode follows its current
+///   side and first selection. Limited Construct is not opened after 26July's Terror.
+///
+/// What it hides is examined only where a played test reaches it:
+/// - removal in 26July's Rally: `card_17_rally`'s
+///   `removing_the_sierra_maestra_base_recomputes_its_recruitment`; a second paid
+///   space, `place:0`, `flip:0` and the Santiago Base exchange: its
+///   `place_zero_flip_zero_and_the_santiago_base_exchange_each_pay_for_one_space`;
+/// - transfers in Directorio's 2nd Eligible Rally: after 26July's Rally in
+///   `card_17_directorio_rally`'s
+///   `limited_rally_funding_back_and_giving_follow_the_limited_construct_policies`;
+///   after the Event in its
+///   `back_from_the_rally_after_the_event_keeps_a_transfer_and_passes`; none after
+///   Terror;
+/// - Assault's other plans, transfers, short incoming funding, a Voluntary removal
+///   and every role's Assault: `card_17_assault`;
+/// - Construct's other spaces, Profit and Limited Construct after Terror:
+///   `card_17_construct`.
+fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
+    if view.current_card != 17 || view.removal.is_some() {
+        return false;
+    }
+    // Its first payable space: the one representative paid space a path follows where
+    // the rule takes only one.
+    let first_payable = view
+        .choices
+        .iter()
+        .find(|c| c.supported && c.space().is_some());
+    if let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) {
+        // A 2nd Eligible Rally (#523): another faction's action is already recorded.
+        let second = view
+            .eligibility
+            .card_actions
+            .iter()
+            .any(|a| a.faction != rally.faction && !a.kind.is_pass());
+        let representative = first_payable.is_some_and(|first| first.id == choice.id);
+        return choice.action() == "remove"
+            || (!rally.resolutions.is_empty() && choice.space().is_some())
+            || (second
+                && (choice.action() == "transfer"
+                    || (choice.space().is_some() && !representative)));
+    }
+    // Syndicate's Limited Construct after 26July's Terror (#525) is not opened: every
+    // Terror permutation would add its paths. The graph reaches it after Government's
+    // 1st Eligible Assault and after 26July's Rally; `card_17_construct` plays it
+    // after Terror.
+    if choice.action() == "syndicate:limited-operation"
+        && view.eligibility.card_actions.iter().any(|a| {
+            a.faction == Faction::M26 && a.kind.operation().is_some_and(|o| o.name() == "Terror")
+        })
+    {
+        return true;
+    }
+    // Syndicate's open card-17 Construct (#525), as Assault below: no piece
+    // management, a transfer only while nothing is paid and no space can be paid, and
+    // one paid space, the first payable. In Profit mode, Profit's current side and its
+    // first offered selection only.
+    if view.construct_box.is_some() {
+        let first = view
+            .choices
+            .iter()
+            .find(|c| c.supported && c.space().is_some());
+        if view.profit.as_ref().is_some_and(|p| p.mode) {
+            return choice.action().starts_with("profit:side:")
+                || (choice.space().is_some() && first.is_some_and(|f| f.id != choice.id));
+        }
+        let paid = !view.construct_paid.is_empty();
+        return choice.action() == "remove"
+            || (choice.action() == "transfer" && (paid || first.is_some()))
+            || (choice.space().is_some() && (paid || first.is_some_and(|f| f.id != choice.id)));
+    }
+    // Government's open card-17 Assault (#524): no removal, a transfer only while
+    // nothing is paid and no space can be paid, and one paid plan, the first payable.
+    if !view.choices.iter().any(|c| c.action() == "end-assault") {
+        return false;
+    }
+    let paid = !view.assault_paid.is_empty();
+    choice.action() == "remove"
+        || (choice.action() == "transfer" && (paid || first_payable.is_some()))
+        || (choice.space().is_some()
+            && (paid || first_payable.is_some_and(|first| first.id != choice.id)))
+}
+
 /// Whether `choice` makes a Resource transfer: a nonzero give or authorization.
 pub fn transfers(choice: &Choice) -> bool {
     matches!(
@@ -194,11 +315,23 @@ fn explore(start: Game) -> Vec<Node> {
                 if *transferred && transfers(choice) {
                     continue;
                 }
+                if pruned_in_card_17_operation(&view, choice) {
+                    continue;
+                }
                 let mut after = game.clone();
                 after
                     .submit(choice.owner, view.revision, &choice.id)
                     .unwrap_or_else(|e| panic!("{}: {e}", choice.id));
                 let id = state_id(&after, *transferred || transfers(choice));
+                // Back from an Operation is followed only to a state already found:
+                // the action choice it opened from. A transfer leaves Back offered
+                // (#530, #531), and the action choice it returns to after one, with
+                // Resources moved, would open every card-17 branch again.
+                // `back_after_transfer`, `card_17_assault`, `card_17_construct` and
+                // `card_17_directorio_rally` play Back after a transfer.
+                if choice.action() == "back-to-choice" && !index.contains_key(&id) {
+                    continue;
+                }
                 next.push(match index.get(&id) {
                     Some(&at) => Next::Known(at),
                     None => Next::Found(id, Box::new(after)),

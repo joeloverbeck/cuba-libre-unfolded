@@ -89,7 +89,7 @@ The record that the 1st Eligible faction executed an Operation without a Special
 _Avoid_: Plain Operation
 
 **Operation + Special Activity**:
-The Sequence of Play box, and the record in it, for a 1st Eligible faction's Operation with a Special Activity, the rules' "Op & Special Activity" (R 2.3.4). It also allows the 2nd Eligible faction the Event. This build also records there a 2nd Eligible Operation that follows the 1st Eligible faction's Event, with or without a Special Activity, as a [local policy](docs/local-rule-policies.md#the-operation--special-activity-box-on-card-20): the rules text names no box for it.
+The Sequence of Play box, and the record in it, for a 1st Eligible faction's Operation with a Special Activity, the rules' "Op & Special Activity" (R 2.3.4). It also allows the 2nd Eligible faction the Event. This build also records there a 2nd Eligible Operation that follows the 1st Eligible faction's Event, with or without a Special Activity, as a [local policy](docs/local-rule-policies.md#the-operation--special-activity-box-after-an-event): the rules text names no box for it.
 _Avoid_: Operation and Special Activity box, Operation with Special Activity (as the box's name)
 
 **Eligible faction**:

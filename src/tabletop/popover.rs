@@ -454,7 +454,7 @@ fn plural(n: u8, one: &str) -> String {
 
 /// Whether Government executes Assault: the space popover then lists a space's plans.
 fn assault(view: &Observation) -> bool {
-    view.current_card == 18 && view.executing == Some(Faction::Government)
+    view.government_assaults()
 }
 
 /// Whether The Twelve's shaded Event is open; after it, card 20's Construct uses the
@@ -487,10 +487,10 @@ fn fangio_shaded_open(view: &Observation) -> bool {
 const PROFIT_FOOTER: &str = "Chosen here; commit Profit in the panel.";
 const FANGIO_SHADED_FOOTER: &str = "Chosen here; commit Fangio in the panel.";
 
-/// Whether Syndicate executes Construct, on card 18, 20 or 22: the one Operation this
-/// build plays for it.
+/// Whether Syndicate executes Construct, on card 17, 18, 20 or 22: the one Operation
+/// this build plays for it.
 fn construct(view: &Observation) -> bool {
-    matches!(view.current_card, 18 | 20 | 22) && view.executing == Some(Faction::Syndicate)
+    view.syndicate_constructs()
 }
 
 /// A line of a popover row (spec #353): its kind, which decides its place and style,
@@ -3049,10 +3049,16 @@ mod tests {
                 "26July 7 → 8 (margin -8 → -7)",
             ]
         );
-        // Paying the last Resource leaves Oriente's Terror unpaid.
+        // Paying the last Resource leaves Oriente's Terror unpaid. The transfer was no
+        // effect (R 1.5.1; #531), so this Terror is the first and ends Back.
         assert_eq!(
             of(row, LineKind::RuleNote),
-            ["Then unavailable: Terror · Oriente.", "R 3.3.4"]
+            [
+                "Then unavailable: Terror · Oriente.",
+                "Then unavailable: Back to the action choice.",
+                "This is the first effect: going back to the action choice ends (local policy, #58).",
+                "R 3.3.4"
+            ]
         );
         assert_eq!(
             row.button.as_deref(),

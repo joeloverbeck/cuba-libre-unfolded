@@ -249,7 +249,7 @@ mod tests {
             "advance-card",
             "government:assault",
             "assault:havana:syndicate",
-            "end-assault",
+            assault::FINISH,
             "syndicate:limited-operation",
         ] {
             game.apply(action).unwrap();

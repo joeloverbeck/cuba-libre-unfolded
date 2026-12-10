@@ -1,11 +1,17 @@
-//! Government's Operation Only Assault on Pact of Caracas (R 2.3.4, 3.1, 3.2.4).
+//! Government's Assault (R 3.1, 3.2.4): its spaces, payments, removals and Finish. The
+//! current card's Sequence of Play gives the box Finish records and the decision it
+//! hands over (R 2.3.4–5); Pact of Caracas offers it as 1st Eligible.
 use super::counts::divisions;
 use super::*;
 
-const OPEN: &str = "government:assault";
-const FINISH: &str = "end-assault";
+pub(super) const OPEN: &str = "government:assault";
+pub(super) const FINISH: &str = "end-assault";
+const BACK: &str = "back-to-choice";
 /// The plan id of the one plan that removes nothing: `assault:<space>:none`.
 const NOTHING: &str = "none";
+/// The citation of the Limited Construct Back and partial-funding policies that spec
+/// #521 extends to Limited Assault.
+pub(super) const LIMITED_POLICY: &str = "local policy, #215, #521, #530";
 const ENEMIES: [Faction; 3] = [Faction::M26, Faction::Directorio, Faction::Syndicate];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +22,11 @@ pub(super) struct Assault {
     /// space offers no plan. Where the player looks on the map is not recorded (#169).
     paid: Vec<AssaultResolution>,
     pub(super) finished: bool,
+    /// Whether a side decision has committed an effect: a removal. A Resource transfer
+    /// commits no Assault, and a Limited Assault may go back to the action choice until
+    /// its first Operation effect (R 1.5.1; local policy, "Leaving Limited Construct"
+    /// extended; owner's decisions of 2026-12-10, #530, #531).
+    side_effect_committed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -468,7 +479,7 @@ fn payment_action(action: &str) -> Option<&str> {
 
 /// What Assault costs Government in each space: the US Alliance level's COIN cost
 /// (R 6.3.1).
-fn assault_cost() -> u8 {
+pub(super) fn assault_cost() -> u8 {
     ALLIANCE.coin_cost()
 }
 
@@ -489,6 +500,9 @@ impl Game {
         let assault = self.assault.as_ref()?;
         if let Some(paid) = assault.paid.iter().find(|paid| paid.space == space.id) {
             return Some(format!("Assaulted · paid {}", resources(paid.paid)));
+        }
+        if !assault.paid.is_empty() && self.assault_limited() {
+            return Some("One space paid · Finish Assault".into());
         }
         let effective: Vec<_> = here
             .iter()
@@ -555,6 +569,90 @@ impl Game {
         self.assault.as_ref().is_some_and(|op| op.finished)
     }
 
+    /// Whether Government's Assault is open: chosen and not yet finished.
+    pub(super) fn assault_open(&self) -> bool {
+        self.assault.as_ref().is_some_and(|op| !op.finished)
+    }
+
+    /// Whether the open Assault is a Limited Operation: Government is 2nd Eligible
+    /// after the 1st Eligible's Operation, so it pays in exactly one space and takes no
+    /// Special Activity (R 2.3.4–5).
+    pub(super) fn assault_limited(&self) -> bool {
+        self.assault_open()
+            && matches!(
+                self.sequence.operation_without_activity(Operation::Assault),
+                CardActionKind::LimitedOperation(_)
+            )
+    }
+
+    /// Whether the open Assault has committed an effect: a paid space or a removal. A
+    /// Resource transfer is not one (R 1.5.1; #530, #531). It is the observation's
+    /// `effected` while the Assault is open.
+    pub(super) fn assault_committed(&self) -> bool {
+        self.assault
+            .as_ref()
+            .is_some_and(|op| !op.paid.is_empty() || op.side_effect_committed)
+    }
+
+    /// Whether Government may leave its Limited Assault for the action choice: before
+    /// the first committed effect (local policy, extended from Limited Construct).
+    pub(super) fn assault_may_go_back(&self) -> bool {
+        self.assault_limited() && !self.assault_committed()
+    }
+
+    /// Whether the open Limited Assault still owes its one paid space (R 2.3.5).
+    pub(super) fn assault_payment_owed(&self) -> bool {
+        self.assault_limited() && self.assault_paid().is_empty()
+    }
+
+    /// Marks a side decision's committed effect on the open Assault. It ends a Limited
+    /// Assault's Back.
+    pub(super) fn mark_assault_side_effect(&mut self) {
+        if self.assault_open() {
+            self.assault.as_mut().unwrap().side_effect_committed = true;
+        }
+    }
+
+    /// The match as Finish Assault would leave it, read before Finish: the Assault
+    /// finished and Government's Operation recorded where the current card's Sequence of
+    /// Play puts it. Its [`Game::next`] is the decision the Finish hands over.
+    fn as_finished(&self) -> Game {
+        let mut after = self.clone();
+        after
+            .assault
+            .get_or_insert_with(|| Assault {
+                paid: vec![],
+                finished: false,
+                side_effect_committed: false,
+            })
+            .finished = true;
+        after.record_assault();
+        after
+    }
+
+    /// Records Government's finished Assault in the box its role on the current card
+    /// gives an Operation without a Special Activity (R 2.3.4–5).
+    fn record_assault(&mut self) {
+        let kind = self.sequence.operation_without_activity(Operation::Assault);
+        self.sequence.record(Faction::Government, kind);
+    }
+
+    /// The status once Assault is finished and the Sequence of Play hands a decision to
+    /// another faction: "Operation Only recorded. Syndicate is 2nd Eligible" on card 18.
+    pub(super) fn assault_handoff_status(&self) -> Option<String> {
+        if !self.assault_finished() {
+            return None;
+        }
+        let recorded = self.sequence.action_of(Faction::Government)?.sequence_box();
+        let next = self.next()?;
+        Some(format!(
+            "{} recorded. {} is {}",
+            recorded.term(),
+            next.faction.name(),
+            next.role
+        ))
+    }
+
     pub(super) fn assault_opening(&self) -> Choice {
         let alliance = ALLIANCE;
         let balance = self.resources[Faction::Government.index()];
@@ -565,27 +663,59 @@ impl Game {
             resources(cost),
             resources(balance)
         );
-        let affordability = if balance >= cost {
-            ". Choose each space on the map; its popover shows the plans before paying."
-        } else {
-            " and cannot pay for a space. Look at the map or finish without paying."
+        let recorded = self
+            .sequence
+            .operation_without_activity(Operation::Assault)
+            .sequence_box();
+        let limited = recorded == SequenceBox::LimitedOperation;
+        let affordability = match (limited, balance >= cost) {
+            (false, true) => {
+                ". Choose each space on the map; its popover shows the plans before paying."
+            }
+            (false, false) => {
+                " and cannot pay for a space. Look at the map or finish without paying."
+            }
+            (true, true) => {
+                ". Choose one space on the map (R 2.3.5); its popover shows the plans before paying."
+            }
+            (true, false) => " and needs a Resource transfer to pay for its one space (R 2.3.5).",
+        };
+        // A Limited Assault owes its one space, so it has no zero-space Finish: it may
+        // go back to the action choice instead (local policy).
+        let policy = match recorded {
+            SequenceBox::LimitedOperation => format!(
+                "Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {LIMITED_POLICY})."
+            ),
+            SequenceBox::OperationWithSpecialActivity => "A zero-space Assault earns no Resources (local policy). Without a Special Activity, it is recorded in the Operation + Special Activity box (local policy).".into(),
+            _ => "A zero-space Assault earns no Resources (local policy).".into(),
+        };
+        let label = match recorded {
+            SequenceBox::LimitedOperation => "Limited Operation · Assault".to_owned(),
+            SequenceBox::OperationWithSpecialActivity => {
+                "Assault · without a Special Activity".to_owned()
+            }
+            other => format!("Assault · {}", other.term()),
+        };
+        let then = match self.as_finished().next() {
+            Some(next) => format!(
+                "{} then decides as {} (R 2.3.4).",
+                next.faction.name(),
+                next.role
+            ),
+            None => "Finishing it settles the card (R 2.3.7).".into(),
         };
         self.offer(
             OPEN,
-            "Assault · Operation Only",
+            label,
             true,
-            "R 3.2.4",
-            format!("{cost_line}{affordability} A zero-space Assault earns no Resources (local policy). Syndicate then decides as 2nd Eligible (R 2.3.4)."),
+            if limited { "R 2.3.5, 3.2.4" } else { "R 3.2.4" },
+            format!("{cost_line}{affordability} {policy} {then}"),
         )
     }
 
+    /// The open Assault's decisions. Once it is finished, the current card's Sequence of
+    /// Play offers the next faction's responses.
     pub(super) fn assault_choices(&self) -> Vec<Choice> {
-        if self.assault_finished() {
-            return vec![
-                self.syndicate_pass_choice(),
-                self.limited_construct_choice(),
-            ];
-        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
@@ -604,6 +734,10 @@ impl Game {
     /// Resource transfer that would open it, as a Terror target does.
     fn assault_plans(&self) -> Vec<Choice> {
         let assault = self.assault.as_ref().unwrap();
+        // A Limited Assault pays in just one space (R 2.3.5).
+        if !assault.paid.is_empty() && self.assault_limited() {
+            return vec![];
+        }
         let balance = self.resources[Faction::Government.index()];
         let cost = assault_cost();
         let funded = balance >= cost;
@@ -653,7 +787,12 @@ impl Game {
     fn assault_steps(&self) -> Vec<Choice> {
         let assault = self.assault.as_ref().unwrap();
         let balance = self.resources[Faction::Government.index()];
-        let result = if assault.paid.is_empty() {
+        // A Limited Assault is an Operation in just one space, so it cannot finish
+        // without its paid space (R 2.3.5, 3.1; #530).
+        let owed = self.assault_payment_owed();
+        let result = if owed {
+            "Pay for one space on the map before finishing Limited Assault (R 2.3.5).".to_owned()
+        } else if assault.paid.is_empty() {
             "No spaces selected. A zero-space Assault costs nothing and earns no Pass Resources (local policy).".to_owned()
         } else {
             format!(
@@ -667,10 +806,59 @@ impl Game {
                 resources(balance),
             )
         };
-        vec![
-            self.offer(FINISH, "Finish Assault", true, "R 2.3.4", format!(
-                "{result} Finish to record Operation Only and give Syndicate Pass or Limited Operation as 2nd Eligible (R 2.3.4)."
-            )),
+        let after = self.as_finished();
+        let recorded = after
+            .sequence
+            .action_of(Faction::Government)
+            .expect("Finish records Government's Assault")
+            .sequence_box();
+        let record = recorded.record_words();
+        let rule = recorded.rule();
+        let handoff = match after.next() {
+            Some(next) => format!(
+                "Finish to record {record} and give {} {} as {} ({rule}).",
+                next.faction.name(),
+                next.options.join(" or "),
+                next.role
+            ),
+            None => format!("Finish to record {record}; the card then settles ({rule}, 2.3.7)."),
+        };
+        let mut finish = self.offer(
+            FINISH,
+            "Finish Assault",
+            !owed,
+            rule,
+            format!("{result} {handoff}"),
+        );
+        let cost = assault_cost();
+        let fundable = self.balance_after_transfers(Faction::Government) >= cost;
+        if owed && (balance >= cost || fundable) {
+            finish.remedies.push("Pay for one space".to_owned());
+        }
+        // Removing pieces commits a Limited Assault, so before its first committed
+        // effect it waits until Government can pay for the one space it owes.
+        let unpaid = owed && balance < cost;
+        let mut remove = self.offer(
+            "remove",
+            "Remove own pieces",
+            !unpaid,
+            "R 1.4.1",
+            if unpaid {
+                Said::words(format!(
+                    "Limited Assault needs {} for its one space before Government removes pieces ({LIMITED_POLICY}).",
+                    resources(cost)
+                ))
+            } else {
+                Said::words("Choose Government pieces on the map to return to Available Forces.")
+                    .cites()
+                    .then("Assault uses the remaining cubes.")
+            },
+        );
+        if unpaid && fundable {
+            remove.remedies.push(TRANSFER_REMEDY.to_owned());
+        }
+        let mut steps = vec![
+            finish,
             self.offer(
                 "transfer",
                 "Resource transfer",
@@ -678,42 +866,64 @@ impl Game {
                 TRANSFER_RULE,
                 Said::words("Government may give Resources or ask another faction for Resources. The giver decides how much to transfer.").cites(),
             ),
-            self.offer(
-                "remove",
-                "Remove own pieces",
-                true,
-                "R 1.4.1",
-                Said::words("Choose Government pieces on the map to return to Available Forces.")
-                    .cites()
-                    .then("Assault uses the remaining cubes."),
-            ),
-        ]
+            remove,
+        ];
+        if self.assault_may_go_back() {
+            steps.push(self.assault_back_choice());
+        }
+        steps
+    }
+
+    /// Leaving a Limited Assault before its first committed effect (local policy,
+    /// extended from Limited Construct). Offered to Government also while its request
+    /// awaits the giver, which it withdraws.
+    pub(super) fn assault_back_choice(&self) -> Choice {
+        let withdrawal = if self.transfer.is_some() {
+            " Withdraw the pending request."
+        } else {
+            ""
+        };
+        let mut left = self.clone();
+        left.leave_assault();
+        let options = Self::back_options(&left, Faction::Government);
+        let mut choice = self.offer(
+            BACK,
+            "Back to the action choice",
+            true,
+            LIMITED_BACK_RULE,
+            format!("Leave before the first Operation effect.{withdrawal} {TRANSFERS_STAND} Government may choose {options} ({LIMITED_POLICY})."),
+        );
+        choice.owner = Faction::Government;
+        choice
+    }
+
+    /// Back: the Assault and any pending request are withdrawn.
+    fn leave_assault(&mut self) {
+        self.assault = None;
+        self.transfer = None;
     }
 
     pub(crate) fn assault_payment_space(action: &str) -> Option<&str> {
         payment_action(action)
     }
 
-    pub(super) fn apply_assault(
-        &mut self,
-        action: &str,
-        next_revision: u64,
-    ) -> Result<Option<ConstructFundingReply>, String> {
+    pub(super) fn apply_assault(&mut self, action: &str, next_revision: u64) -> Result<(), String> {
         match action {
             OPEN => {
                 self.assault = Some(Assault {
                     paid: vec![],
                     finished: false,
+                    side_effect_committed: false,
                 });
             }
             FINISH => {
                 self.assault.as_mut().unwrap().finished = true;
-                // Government's Assault is 1st Eligible without a Special Activity (R 2.3.4).
-                self.sequence.record(
-                    Faction::Government,
-                    CardActionKind::OperationOnly(Operation::Assault),
-                );
+                self.record_assault();
             }
+            // Back is offered only before the first Operation effect, so no space was
+            // paid and no piece was removed; it withdraws a pending request, and
+            // transfers already made stay (R 1.5.1; local policy, #530).
+            BACK => self.leave_assault(),
             _ if self.transfer.is_some()
                 || self.removal.is_some()
                 || matches!(action, "transfer" | "remove") =>
@@ -722,7 +932,7 @@ impl Game {
             }
             _ => self.resolve_assault(action)?,
         }
-        Ok(None)
+        Ok(())
     }
 
     fn resolve_assault(&mut self, action: &str) -> Result<(), String> {
@@ -772,12 +982,80 @@ impl Game {
     }
 }
 
+/// A next decision's options as what its faction may do: "Pass or choose a Limited
+/// Operation".
+fn may(options: &[String]) -> String {
+    options
+        .iter()
+        .map(|option| match option.as_str() {
+            "Pass" => option.clone(),
+            _ if option.starts_with(['A', 'E', 'I', 'O', 'U']) => format!("choose an {option}"),
+            _ => format!("choose a {option}"),
+        })
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
 fn count(space: &Space, faction: Faction, kind: Kind, state: State) -> u8 {
     space
         .pieces
         .iter()
         .find(|p| p.faction == faction && p.kind == kind && p.state == state)
         .map_or(0, |p| p.count)
+}
+
+impl Game {
+    /// What an Assault step's preview states besides its computed changes, on any card:
+    /// a payment's shortfall, the box its Finish records and the 2nd Eligible decision
+    /// it hands over (R 2.3.4–5), and a removal before Assault (R 1.4.1). `None` for
+    /// another step.
+    pub(super) fn assault_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
+        if Self::assault_payment_space(action).is_some() {
+            return Some(Self::assault_preview_notes(after));
+        }
+        if action == FINISH {
+            let recorded = after
+                .sequence
+                .action_of(Faction::Government)
+                .expect("Finish records Government's Assault")
+                .sequence_box();
+            let term = recorded.term();
+            return Some(match after.next() {
+                Some(next) => vec![format!(
+                    "Records {term}. {} may {} as {} (R 2.3.4–5).",
+                    next.faction.name(),
+                    may(&next.options),
+                    next.role
+                )],
+                None => vec![format!("Records {term} ({}).", recorded.rule())],
+            });
+        }
+        (self.assault_open() && action.starts_with("remove:"))
+            .then(|| vec!["R 1.4.1: after Done, Assault uses the remaining cubes.".into()])
+    }
+
+    /// The rule notes under Finish Assault's ON COMMIT list: what is left or the
+    /// zero-space policy, then the decision it hands over (R 2.3.4).
+    pub(super) fn assault_rule_notes(&self, preview: &Preview) -> Vec<String> {
+        let mut notes = vec![];
+        if self.assault_paid().is_empty() {
+            notes.push("No spaces selected. A zero-space Assault costs nothing and earns no Pass Resources (local policy).".into());
+        } else {
+            notes.push(format!(
+                "Government has {} left.",
+                resources(self.resources[Faction::Government.index()])
+            ));
+        }
+        if let Some(next) = &preview.next {
+            notes.push(format!(
+                "{} then has {} as {} (R 2.3.4).",
+                next.faction.name(),
+                next.options.join(" or "),
+                next.role
+            ));
+        }
+        notes
+    }
 }
 
 #[cfg(test)]
@@ -1116,5 +1394,147 @@ mod record_tests {
             nothing.finished(),
             "Havana · paid 2 Resources. No pieces affected"
         );
+    }
+}
+
+/// The handoff after Finish Assault comes from the current card's Sequence of Play, not
+/// from Pact of Caracas (#443). Each opens and finishes Assault through the offered,
+/// checked card-17 choices (#524).
+#[cfg(test)]
+mod handoff_tests {
+    use super::*;
+
+    fn choose(game: &mut Game, action: &str) {
+        let view = game.observe();
+        game.submit(
+            view.owner,
+            view.revision,
+            &format!("{}:{action}", view.revision),
+        )
+        .unwrap_or_else(|e| panic!("{action}: {e}"));
+    }
+
+    fn card_17_after(actions: &[&str]) -> Game {
+        let mut game = Game::opening_with_seed(2);
+        for action in actions {
+            choose(&mut game, action);
+        }
+        choose(&mut game, OPEN);
+        game
+    }
+
+    fn explanation(game: &Game, action: &str) -> String {
+        let choices = if action == OPEN {
+            vec![game.assault_opening()]
+        } else {
+            game.assault_choices()
+        };
+        choices
+            .into_iter()
+            .find(|c| c.action() == action)
+            .unwrap_or_else(|| panic!("{action} is offered"))
+            .explanation
+    }
+
+    fn finish(game: &mut Game) {
+        choose(game, FINISH);
+    }
+
+    /// 26July and Directorio Pass, so Government is 1st Eligible and Syndicate 2nd
+    /// (R 2.3.2–2.3.4). Finish records Operation Only and gives Syndicate card 17's own
+    /// 2nd Eligible menu: its Pass and the Limited Operation row, not Pact's playable
+    /// Limited Construct.
+    #[test]
+    fn a_1st_eligible_assault_on_card_17_hands_over_through_card_17_s_menu() {
+        let mut game = card_17_after(&["pass", "directorio:pass"]);
+        assert!(
+            explanation(&game, FINISH)
+                .contains("Finish to record Operation Only and give Syndicate Pass or Limited Operation as 2nd Eligible (R 2.3.4).")
+        );
+        finish(&mut game);
+        assert_eq!(
+            game.sequence.action_of(Faction::Government),
+            Some(CardActionKind::OperationOnly(Operation::Assault))
+        );
+        let next = game.next().expect("Syndicate decides next");
+        assert_eq!(
+            (next.faction, next.role.as_str(), next.options),
+            (
+                Faction::Syndicate,
+                "2nd Eligible",
+                vec!["Pass".to_owned(), "Limited Operation".to_owned()]
+            )
+        );
+        assert_eq!(game.owner(), Faction::Syndicate);
+        assert_eq!(
+            game.choices()
+                .iter()
+                .map(|c| (c.action().to_owned(), c.supported))
+                .collect::<Vec<_>>(),
+            // Syndicate's Limited Construct is playable on card 17 (#525); its other
+            // Limited Operations are for inspection.
+            [
+                ("syndicate:pass".to_owned(), true),
+                ("syndicate:rally".to_owned(), false),
+                ("syndicate:march".to_owned(), false),
+                ("syndicate:terror".to_owned(), false),
+                ("syndicate:limited-operation".to_owned(), true),
+            ]
+        );
+        assert_eq!(
+            game.observe().operation,
+            "Operation Only recorded. Syndicate is 2nd Eligible"
+        );
+    }
+
+    /// 26July's zero-space Terror is Operation Only and Directorio Passes, so Government
+    /// is 2nd Eligible: its Assault is a Limited Operation (R 2.3.4–5) in exactly one
+    /// paid space, and Finish settles the card with nobody to hand over to (R 2.3.7).
+    #[test]
+    fn a_2nd_eligible_assault_records_a_limited_operation_and_settles_the_card() {
+        let mut game = card_17_after(&["terror", "end-terror", "directorio:pass"]);
+        let opening = explanation(&game, OPEN);
+        assert!(!opening.contains("Syndicate"), "{opening}");
+        assert!(
+            opening.ends_with("Finishing it settles the card (R 2.3.7)."),
+            "{opening}"
+        );
+        let finish_text = explanation(&game, FINISH);
+        assert!(
+            finish_text.ends_with(
+                "Finish to record Limited Operation; the card then settles (R 2.3.4–5, 2.3.7)."
+            ),
+            "{finish_text}"
+        );
+        // Finish waits for the one space (#443 review E2): pay it, after which no other
+        // space is offered and Finish is playable.
+        let supported = |game: &Game, action: &str| {
+            game.assault_choices()
+                .iter()
+                .any(|c| c.action() == action && c.supported)
+        };
+        assert!(!supported(&game, FINISH));
+        let plan = game
+            .assault_choices()
+            .into_iter()
+            .find(|c| c.supported && c.space().is_some())
+            .expect("a payable plan")
+            .action()
+            .to_owned();
+        choose(&mut game, &plan);
+        assert_eq!(game.assault.as_ref().unwrap().paid.len(), 1);
+        assert!(
+            game.assault_choices().iter().all(|c| c.space().is_none()),
+            "a Limited Assault offers no second space"
+        );
+        assert!(supported(&game, FINISH));
+        finish(&mut game);
+        assert_eq!(
+            game.sequence.action_of(Faction::Government),
+            Some(CardActionKind::LimitedOperation(Operation::Assault))
+        );
+        assert_eq!(game.next(), None);
+        assert!(game.card_17_settled());
+        assert!(!game.observe().operation.contains("Syndicate"));
     }
 }

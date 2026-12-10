@@ -80,7 +80,7 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
             ("0:pass", true, None),
             ("0:event:unshaded", true, None),
             ("0:event:shaded", true, None),
-            ("0:rally", false, None),
+            ("0:rally", true, None),
             ("0:rally:infiltrate", false, Some("0:rally")),
             ("0:march", false, None),
             ("0:march:infiltrate", false, Some("0:march")),
@@ -98,8 +98,9 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
     };
     assert!(label("0:event:unshaded").contains("free Rallies in each space it has a Base"));
     assert!(label("0:event:shaded").contains("All 26July Guerrillas Active"));
+    // Rally is playable (#522); Infiltrate with it stays inspection-only.
+    assert!(!label("0:rally").contains("not in this task"));
     for id in [
-        "0:rally",
         "0:rally:infiltrate",
         "0:march",
         "0:march:infiltrate",
@@ -136,7 +137,6 @@ fn unsupported_options_and_execution_choices_are_refused_without_effect() {
         &mut game,
         Faction::M26,
         &[
-            "rally",
             "rally:infiltrate",
             "march",
             "march:infiltrate",
@@ -159,7 +159,7 @@ fn unsupported_options_and_execution_choices_are_refused_without_effect() {
     assert!(game.submit(Faction::M26, 1, "1:pass").is_err());
     assert_eq!(game, Game::opening());
     // The refusal names the reason rather than only rejecting the identity.
-    let refusal = game.submit(Faction::M26, 0, "0:rally").unwrap_err();
+    let refusal = game.submit(Faction::M26, 0, "0:march").unwrap_err();
     assert!(refusal.contains("not in this task"), "{refusal}");
 }
 
@@ -184,7 +184,7 @@ fn pass_gains_one_resource_keeps_26july_eligible_and_makes_directorio_first_elig
             ("1:directorio:pass", true),
             ("1:event:unshaded", true),
             ("1:event:shaded", true),
-            ("1:directorio:rally", false),
+            ("1:directorio:rally", true),
             ("1:directorio:march", false),
             ("1:directorio:attack", false),
             ("1:directorio:terror", false),
@@ -449,18 +449,19 @@ fn going_back_is_refused_after_each_kind_of_effect() {
         assert!(!offered(game, "back-to-choice"));
         refused(game, Faction::M26, &["back-to-choice"]);
     };
-    // An authorized transfer, even one later returned in full.
+    // An authorized transfer, or one returned in full, is no effect (R 1.5.1; owner's
+    // decision of 2026-12-10, #531): going back is still offered.
     let mut game = terror();
     choose(&mut game, "transfer");
     choose(&mut game, "ask:0:1");
     choose(&mut game, "authorize:1");
-    back_refused(&mut game);
+    assert!(offered(&game, "back-to-choice"));
     choose(&mut game, "transfer");
     choose(&mut game, "give:0:1");
     assert_eq!(game.observe().resources, INITIAL);
-    back_refused(&mut game);
+    assert!(offered(&game, "back-to-choice"));
     // A resolved Terror (its payment needs Resources, so it follows a transfer here)
-    // keeps going back refused once the transfer is returned.
+    // refuses going back.
     choose(&mut game, "transfer");
     choose(&mut game, "ask:2:1");
     choose(&mut game, "authorize:1");

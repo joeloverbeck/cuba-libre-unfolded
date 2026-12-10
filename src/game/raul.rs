@@ -128,16 +128,89 @@ impl Game {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Group, Kind, SequenceBox, State};
-
-    fn at_raul() -> Game {
-        let mut game = Game::opening_with_seed(19);
+impl Game {
+    /// Raúl's opening as a rule fixture: 26July 1st Eligible, Government Ineligible.
+    pub(crate) fn raul_fixture() -> Self {
+        let mut game = Self::opening_with_seed(19);
         game.current_card = 22;
         game.draw_deck.drain(..5);
         game.sequence.set_opening([false, true, true, true]);
         game
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::paid_rally;
+    use crate::{Group, Kind, SequenceBox, State};
+
+    fn at_raul() -> Game {
+        Game::raul_fixture()
+    }
+
+    /// The preview notes of `action`, offered now.
+    fn preview_notes(game: &Game, action: &str) -> Vec<String> {
+        let view = game.observe();
+        let choice = view
+            .choices
+            .iter()
+            .find(|c| c.action() == action)
+            .unwrap_or_else(|| panic!("{action} offered"));
+        let preview = choice.preview.as_ref().expect("previewed");
+        preview.notes.iter().map(|n| n.text.clone()).collect()
+    }
+
+    /// #510, defect 1: a Finish on Raúl that opens no Launder states paid Rally's own
+    /// notes, never card 17's Terror removal note: the zero-space policy when no space
+    /// is paid (local policy, #451, as recorded for Raúl), and nothing after a paid space.
+    #[test]
+    fn raul_rally_finish_states_rallys_notes_not_card_17_removal() {
+        let mut game = at_raul();
+        game.resources[Faction::M26.index()] = 3;
+        game.apply("rally").unwrap();
+        assert_eq!(
+            preview_notes(&game, paid_rally::FINISH),
+            [
+                "Finish without paying for a space. Earns no Pass income; committed side effects stand (local policy, #451)."
+            ]
+        );
+        let view = game.observe();
+        let pay = view
+            .choices
+            .iter()
+            .find(|c| c.supported && paid_rally::payment(c.action()).is_some())
+            .expect("a payable Rally space")
+            .action()
+            .to_owned();
+        game.apply(&pay).unwrap();
+        let paid = preview_notes(&game, paid_rally::FINISH);
+        assert!(paid.is_empty(), "{pay}: {paid:?}");
+    }
+
+    /// #510, defect 2: 26July's Pass on Raúl has rule notes from the one Pass source,
+    /// and its preview states the cap in the same words (R 1.8, 2.3.3).
+    #[test]
+    fn m26_pass_on_raul_states_its_income_handoff_and_cap() {
+        let mut game = at_raul();
+        let rule_notes = |game: &Game| {
+            let view = game.observe();
+            let pass = view.choices.iter().find(|c| c.action() == "pass").unwrap();
+            pass.rule_notes.clone()
+        };
+        let income =
+            "Pass gains 1 Resource, up to 49. Syndicate becomes 1st Eligible (R 1.8, 2.3.3).";
+        assert_eq!(rule_notes(&game), [income]);
+        game.resources[Faction::M26.index()] = RESOURCE_CAP;
+        let cap = "26July is already at the 49-Resource cap, so its balance stays at 49 (R 1.8).";
+        assert_eq!(rule_notes(&game), [cap, income]);
+        assert_eq!(
+            preview_notes(&game, "pass"),
+            [
+                "26July stays Eligible for the next card. Syndicate becomes 1st Eligible on Raúl (R 2.3.3).",
+                cap
+            ]
+        );
     }
 
     #[test]
@@ -661,13 +734,13 @@ mod tests {
 
     /// Prepared unit rule fixtures (distinct from played routes) for card 22 Limited
     /// Construct boundary cases:
-    /// 1. 49-Resource cap with a held conditional authorization reserving cap room (R 1.8).
+    /// 1. 49-Resource cap after a short authorization has moved (R 1.5.1, 1.8; #530).
     /// 2. Before-payment Casino management that would remove the last legal space is
     ///    refused until paid, while management after payment succeeds without reopening
     ///    the one-space allowance (R 1.4.1, 1.4.5, 2.3.5, local policy #215/#477).
     #[test]
     fn syndicate_limited_construct_funding_cap_and_last_legal_space_fixtures() {
-        // 1. Cap boundary with conditional authorization on card 22.
+        // 1. Cap boundary after a short authorization on card 22.
         let mut cap = at_raul();
         for action in ["rally", "paid-rally:finish", "syndicate:limited-operation"] {
             cap.apply(action).unwrap();
@@ -676,11 +749,12 @@ mod tests {
         for action in ["transfer", "ask:1:2", "authorize:1", "transfer", "ask:0:45"] {
             cap.apply(action).unwrap();
         }
+        // Government's short authorization moved at once (R 1.5.1; #530), so the cap
+        // counts it as held.
         let pending = cap.observe();
         assert_eq!(pending.current_card, 22);
         assert_eq!(pending.owner, Faction::Government);
-        assert_eq!(pending.resources, [49, 4, 5, 3]);
-        assert_eq!(pending.construct_funding.as_ref().unwrap().shortfall, 1);
+        assert_eq!(pending.resources, [49, 3, 5, 4]);
         assert_eq!(pending.transfer_terms[0].limit, 45);
         let refused = cap
             .submit(
@@ -690,33 +764,21 @@ mod tests {
             )
             .unwrap_err();
         assert!(
-            refused.contains("1 Resource conditionally authorized toward that cap"),
+            refused.contains("Syndicate holds 4 of at most 49 Resources"),
             "{refused}"
         );
         assert_eq!(cap.observe(), pending);
-        let combined = pending
-            .choices
-            .iter()
-            .find(|c| c.action() == "authorize:45")
-            .unwrap();
-        assert!(
-            combined.explanation.contains("local policy, #215, #477"),
-            "{}",
-            combined.explanation
-        );
         cap.apply("authorize:45").unwrap();
-        let settled_funding = cap.observe();
-        assert_eq!(settled_funding.resources, [4, 3, 5, 49]);
-        assert!(settled_funding.construct_funding.is_none());
-        assert!(settled_funding.effected);
-        let err = cap
-            .submit(
-                Faction::Syndicate,
-                settled_funding.revision,
-                &format!("{}:back-to-choice", settled_funding.revision),
-            )
-            .unwrap_err();
-        assert!(err.contains("local policy, #215, #477"), "{err}");
+        let funded = cap.observe();
+        assert_eq!(funded.resources, [4, 3, 5, 49]);
+        // Transfers commit no Limited Construct: Back stays offered.
+        assert!(!funded.effected);
+        assert!(
+            funded
+                .choices
+                .iter()
+                .any(|c| c.action() == "back-to-choice" && c.supported)
+        );
 
         // 2. Last legal space blocks pre-payment management; post-payment management
         //    succeeds and cannot reopen the paid-space allowance.

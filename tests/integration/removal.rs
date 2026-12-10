@@ -259,7 +259,8 @@ fn owed_terror_protects_only_last_santiago_underground_and_nothing_once_it_resol
 fn removal_previews_control_kidnap_terror_and_the_standing() {
     let mut game = crate::terror_chosen(Game::opening());
     // Syndicate gives 26July 2 Resources first, so both Terror targets are offered
-    // and their loss shows; this transfer is already the first effect.
+    // and their loss shows. The transfer is no effect (R 1.5.1; #531), so each removal
+    // is the first and also ends going back.
     choose(&mut game, "transfer");
     choose(&mut game, "ask:3:2");
     choose(&mut game, "authorize:2");
@@ -285,15 +286,18 @@ fn removal_previews_control_kidnap_terror_and_the_standing() {
     );
     assert!(one.control.is_empty());
     assert!(one.standings.is_empty());
-    assert_eq!(unavailable(&one), ["kidnap"]);
+    assert_eq!(unavailable(&one), ["back-to-choice", "kidnap"]);
     // Both: no Underground Guerrilla is left, so Terror there goes too (R 3.3.4).
     let two = preview("remove:santiago:underground:2");
     assert_eq!(two.removed[0].count, 2);
     assert!(two.control.is_empty());
-    assert_eq!(unavailable(&two), ["kidnap", "terror:santiago"]);
+    assert_eq!(
+        unavailable(&two),
+        ["back-to-choice", "kidnap", "terror:santiago"]
+    );
     // Oriente's only Guerrilla: Oriente's Terror goes.
     let oriente = preview("remove:oriente:underground:1");
-    assert_eq!(unavailable(&oriente), ["terror:oriente"]);
+    assert_eq!(unavailable(&oriente), ["back-to-choice", "terror:oriente"]);
     // The Base: 26July loses Sierra Maestra (1 of 1 pieces) and 1 point, 7 → 6, so
     // its margin to 15 goes −8 → −9.
     let base = preview("remove:sierra-maestra:base:1");
@@ -318,7 +322,7 @@ fn removal_previews_control_kidnap_terror_and_the_standing() {
         ),
         (Faction::M26, 7, 6, -8, -9)
     );
-    assert!(unavailable(&base).is_empty());
+    assert_eq!(unavailable(&base), ["back-to-choice"]);
     for p in [&one, &two, &oriente, &base] {
         assert!(
             p.notes.iter().any(|n| n.starts_with("R 1.4.1")),

@@ -98,6 +98,8 @@ mod seat_cards;
 mod settled;
 mod status;
 mod supply;
+#[cfg(test)]
+mod surface_dump;
 mod top;
 mod transfer;
 mod victory;
@@ -1569,7 +1571,7 @@ fn submit(
     let previous = play.game().observe();
     let previous_game = play.game();
     let session = play.session.as_mut().unwrap();
-    let reply = session.submit(owner, rev, name)?;
+    session.submit(owner, rev, name)?;
     let after = session.observe();
     ui.marker_travel.committed(&previous, &after);
     ui.cash.committed(&previous_game, session.game());
@@ -1591,7 +1593,7 @@ fn submit(
     // A played card is saved before it moves; the tray shows it cross from
     // this frame's clock (piles::follow).
     ui.played = piles::Played::between(&previous, &after);
-    ui.notice = notice::Notice::success(notice(&previous, &after, owner, name, reply.as_ref()));
+    ui.notice = notice::Notice::success(notice(&previous, &after, owner, name));
     Ok(after)
 }
 /// A plate drawn in nine slices, its corners `slice` frame units at `unit` window pixels
@@ -1606,47 +1608,8 @@ fn sliced(slice: f32, unit: f32) -> NodeImageMode {
 /// The notice for the committed decision `name`, a success: the seat reads it and no
 /// slip draws it (#174). Every rules fact it states is the authority's (foundation 2,
 /// "Engine authority"): the decision's own id, read through `Choice`'s accessors; the
-/// preview the authority showed for it, from `previous`; the record in `after`; or the
-/// committed funding reply.
-fn notice(
-    previous: &Observation,
-    after: &Observation,
-    owner: Faction,
-    name: &str,
-    reply: Option<&crate::ConstructFundingReply>,
-) -> String {
-    use crate::ConstructFundingReply::{Held, Settled};
-    match reply {
-        Some(Held {
-            authorization,
-            shortfall,
-        }) => {
-            return format!(
-                "{} conditionally authorized {} for Syndicate. Syndicate still needs {}. Saved.",
-                authorization.giver.name(),
-                resources(authorization.amount),
-                resources(*shortfall),
-            );
-        }
-        Some(Settled(settlement)) if !settlement.earlier.is_empty() => {
-            let final_reply = settlement.final_reply.authorization;
-            return format!(
-                "{} authorized {}. Syndicate received {} from the combined authorizations. Saved.",
-                final_reply.giver.name(),
-                resources(final_reply.amount),
-                resources(settlement.total()),
-            );
-        }
-        Some(Settled(settlement)) => {
-            let final_reply = settlement.final_reply.authorization;
-            return format!(
-                "{} gave {} to Syndicate. Saved.",
-                final_reply.giver.name(),
-                final_reply.amount,
-            );
-        }
-        None => {}
-    }
+/// preview the authority showed for it, from `previous`; or the record in `after`.
+fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &str) -> String {
     let choice = previous.choices.iter().find(|c| c.id == name);
     let action = name.split_once(':').map_or(name, |(_, a)| a);
     let place = |id: &str| {
@@ -1666,17 +1629,6 @@ fn notice(
                 )
             }
             TransferChoice::Ask { .. } => match after.transfer {
-                Some(Transfer::Authorizing {
-                    giver,
-                    recipient,
-                    amount,
-                    ..
-                }) if after.construct_funding.is_some() => format!(
-                    "Transfer request saved. {} asks {} for {amount}. {}",
-                    recipient.name(),
-                    giver.name(),
-                    crate::ConstructFunding::CONDITION
-                ),
                 Some(Transfer::Authorizing {
                     giver,
                     recipient,
@@ -1866,12 +1818,8 @@ fn notice(
             }
             None => "Terror chosen. Saved.".into(),
         },
-        "back-to-choice"
-            if previous.construct_funding.as_ref().is_some_and(|funding| funding.authorized() > 0) =>
-        {
-            "Back at the action choice. Pending requests and conditional authorizations are cleared. Saved.".into()
-        }
-        "back-to-choice" => "Back at the action choice. Nothing had happened; any pending request is withdrawn. Saved.".into(),
+        // An Operation's Back: a transfer made before it stays (R 1.5.1; #530, #531).
+        "back-to-choice" => "Back at the action choice. No Operation effect had happened; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into(),
         "end-terror" => match after.eligibility.m26_box {
             Some(record) => format!("Terror ended: {} recorded. Saved.", record.term()),
             None => "Terror ended. Saved.".into(),
@@ -1916,7 +1864,7 @@ fn notice(
             after.eligibility.first.name(),
         ),
         "government:assault" => "Assault chosen. Choose a space on the map. Saved.".into(),
-        "end-assault" => "Operation Only recorded. Syndicate is 2nd Eligible. Saved.".into(),
+        "end-assault" => format!("{}. Saved.", after.operation),
         "end-construct" if after.construct_launder_pending => {
             "Construct payments closed. Inspect Launder (R 2.3.6) or finish without laundering. Saved.".into()
         }
@@ -2405,10 +2353,10 @@ mod tests {
         let mut previous = game.observe();
         let id = format!("{}:{action}", previous.revision);
         let owner = previous.choices.iter().find(|c| c.id == id).unwrap().owner;
-        let reply = game.submit(owner, previous.revision, &id).unwrap();
+        game.submit(owner, previous.revision, &id).unwrap();
         let mut after = game.observe();
         tamper(&mut previous, &mut after);
-        notice(&previous, &after, owner, &id, reply.as_ref())
+        notice(&previous, &after, owner, &id)
     }
 
     /// Foundation 2, "Engine authority": the notices state the record the decision

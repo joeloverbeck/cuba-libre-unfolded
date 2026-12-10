@@ -191,7 +191,9 @@ run_tests_with_summary() (
   local log summary
   log=$(mktemp)
   trap 'rm -f -- "$log"' EXIT
-  cargo test --locked --features tabletop 2>&1 | tee "$log"
+  # An exported CUBA_SURFACE_DUMP would run the surface dump, a tool rather than a check
+  # (docs/agents/library-tests.md), and fail when its file exists.
+  env -u CUBA_SURFACE_DUMP cargo test --locked --features tabletop 2>&1 | tee "$log"
   summary=$(awk '
     /^[[:space:]]*Running / {
       if ($0 ~ /unittests src\/lib\.rs/) suite = "lib"
@@ -200,6 +202,7 @@ run_tests_with_summary() (
       else if ($0 ~ /unittests src\/bin\/cuba-libre\.rs/) suite = "cuba-libre"
       else if ($0 ~ /tests\/integration\/main\.rs/) suite = "integration"
       else if ($0 ~ /tests\/native\.rs/) suite = "native"
+      else if ($0 ~ /tests\/route_dump\.rs/) suite = "route-dump"
       else suite = "other"
       next
     }

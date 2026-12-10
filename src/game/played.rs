@@ -33,12 +33,15 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
     let game = Game::opening();
     let mut card_18_syndicate = game.syndicate_choices();
     card_18_syndicate.push(game.limited_construct_choice());
+    // Directorio's card-17 roles: 1st Eligible, and 2nd Eligible after Kidnap (#523).
+    let mut card_17_directorio = game.card_17_first_choices(Faction::Directorio);
+    card_17_directorio.extend(game.directorio_choices(true));
     let mut card_22 = Game::opening();
     card_22.current_card = 22;
     card_22.sequence.set_opening([false, true, true, true]);
     vec![
         (Faction::M26, 17, game.opening_choices()),
-        (Faction::Directorio, 17, game.directorio_choices()),
+        (Faction::Directorio, 17, card_17_directorio),
         (
             Faction::Government,
             17,
@@ -66,6 +69,7 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
 fn option_matches_action(option: &Choice, action: &str) -> bool {
     option.action().rsplit(':').next() == Some(action)
         || (action == "construct" && option.action() == construct::LIMITED)
+        || (action == "rally" && option.action() == paid_rally::LIMITED)
         || (action == "profit" && option.action() == construct::CONSTRUCT_PROFIT)
 }
 
@@ -111,6 +115,41 @@ impl Played {
             free_rally,
         }
     }
+
+    /// The roles in which card 17 (*Alberto Bayo*) offers `name` to `faction`, read from
+    /// that card's menu for each role at the opening (R 2.3.4–5): "1st Eligible", "2nd
+    /// Eligible after an Event" and "a Limited Operation after an Operation". An option
+    /// counts when it is supported there or refused with a remedy that can make it so,
+    /// such as a Resource transfer. Empty for 26July, which is 1st Eligible on card 17
+    /// by the card's order.
+    pub fn card_17_roles(faction: Faction, name: &str) -> Vec<&'static str> {
+        if faction == Faction::M26 {
+            return vec![];
+        }
+        let action = name.to_lowercase().replace(' ', "-");
+        let game = Game::opening();
+        let after_operation = CardActionKind::OperationOnly(Operation::Terror);
+        [
+            ("1st Eligible", game.card_17_first_choices(faction)),
+            (
+                "2nd Eligible after an Event",
+                game.card_17_second_choices(faction, CardActionKind::Event(None)),
+            ),
+            (
+                "a Limited Operation after an Operation",
+                game.card_17_second_choices(faction, after_operation),
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, menu)| {
+            menu.iter().any(|option| {
+                option_matches_action(option, &action)
+                    && (option.supported || !option.remedies.is_empty())
+            })
+        })
+        .map(|(role, _)| role)
+        .collect()
+    }
 }
 
 /// The factions that may execute `text` of the Event of `card` in this build.
@@ -147,6 +186,10 @@ mod tests {
             Played {
                 on_cards: vec![
                     PlayedOn {
+                        card: 17,
+                        optional_activity: None,
+                    },
+                    PlayedOn {
                         card: 19,
                         optional_activity: None,
                     },
@@ -161,10 +204,16 @@ mod tests {
         assert_eq!(
             Played::of(Faction::M26, "Rally"),
             Played {
-                on_cards: vec![PlayedOn {
-                    card: 22,
-                    optional_activity: None,
-                }],
+                on_cards: vec![
+                    PlayedOn {
+                        card: 17,
+                        optional_activity: None,
+                    },
+                    PlayedOn {
+                        card: 22,
+                        optional_activity: None,
+                    },
+                ],
                 free_rally: Some(17),
             }
         );
@@ -172,6 +221,11 @@ mod tests {
             Played::of(Faction::Syndicate, "Construct"),
             Played {
                 on_cards: vec![
+                    // Card 17's 1st Eligible menu (#525).
+                    PlayedOn {
+                        card: 17,
+                        optional_activity: Some("Profit"),
+                    },
                     PlayedOn {
                         card: 18,
                         optional_activity: None,
@@ -191,21 +245,34 @@ mod tests {
         assert_eq!(
             Played::of(Faction::Syndicate, "Profit"),
             Played {
-                on_cards: vec![PlayedOn {
-                    card: 20,
-                    optional_activity: None,
-                }],
+                on_cards: vec![
+                    PlayedOn {
+                        card: 17,
+                        optional_activity: None,
+                    },
+                    PlayedOn {
+                        card: 20,
+                        optional_activity: None,
+                    },
+                ],
                 free_rally: None,
             }
         );
-        // Negative control: Fangio (card 21) lists Government Assault as inspection-only.
+        // Card 17 (#524) and card 18 play Government's Assault. Negative control: Fangio
+        // (card 21) lists it as inspection-only.
         assert_eq!(
             Played::of(Faction::Government, "Assault"),
             Played {
-                on_cards: vec![PlayedOn {
-                    card: 18,
-                    optional_activity: None,
-                }],
+                on_cards: vec![
+                    PlayedOn {
+                        card: 17,
+                        optional_activity: None,
+                    },
+                    PlayedOn {
+                        card: 18,
+                        optional_activity: None,
+                    },
+                ],
                 free_rally: None,
             }
         );

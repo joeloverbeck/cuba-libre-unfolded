@@ -4,6 +4,13 @@ use super::*;
 use crate::game::pile_facts::ordinal;
 
 pub(super) const START: &str = "directorio:rally";
+/// Directorio's one-space Limited Rally as 2nd Eligible on card 17 after 26July's
+/// Operation (R 2.3.4–5, 3.3.1). It opens the same paid Rally as [`START`].
+pub(crate) const LIMITED: &str = "directorio:limited-operation";
+/// The local policies that Limited Rally inherits from Limited Construct (#215), extended
+/// by #523: Back before the first committed effect, its one required payment, and
+/// partial funding.
+pub(super) const LIMITED_POLICY: &str = "local policy, #215, #523, #530";
 pub(super) const FINISH: &str = "paid-rally:finish";
 pub(crate) const DECLINE_LAUNDER: &str = "paid-rally:decline-launder";
 pub(crate) const LAUNDER_OWN: &str = "paid-rally:launder:own";
@@ -14,13 +21,20 @@ pub(crate) const EXCHANGE_COMMIT: &str = "paid-rally:exchange:commit";
 /// The rules every step of a pending Base exchange falls under: Rally's Base (3.3.1)
 /// and the returned holders' Cash (4.5.2).
 const EXCHANGE_RULE: &str = "R 3.3.1, 4.5.2";
-/// The rule a withdrawn transfer request falls under, by local policy (#284).
+/// The rule a withdrawn transfer request, and Back from a Rally that is not Limited, fall
+/// under: a transfer is not an effect, and those made stay (R 1.5.1; local policy, #284).
+/// A Limited Rally's Back, with or without a pending request, cites `LIMITED_BACK_RULE`,
+/// as Limited Assault's and Limited Construct's do.
 const WITHDRAW_RULE: &str = "R 1.5.1 · local policy";
 pub(crate) const EXCHANGE_RECHOOSE: &str = "paid-rally:exchange:rechoose";
 pub(crate) const EXCHANGE_CANCEL: &str = "paid-rally:exchange:cancel";
 const PAYMENT: &str = "paid-rally:";
 const HOLDERS: &str = ":holders:";
-const COST: u8 = 1;
+pub(super) const COST: u8 = 1;
+/// The status line while Directorio's Limited Rally is open on card 17 (#523).
+pub(crate) const LIMITED_OPERATION_LINE: &str = "Directorio executes Limited Rally";
+/// The remedy of a Limited Rally's Finish before its one payment (#523).
+const LIMITED_REMEDY: &str = "Pay for one Rally space";
 
 /// Status line for an open paid Rally or its pending R 2.3.6 Launder decision.
 pub(super) fn status(rally: &PaidRally) -> &'static str {
@@ -802,8 +816,10 @@ impl Game {
             format!("R 3.3.1. Needs 1 {name} Resource.")
         };
         let mut choices = Vec::new();
+        // A Limited Rally stops offering spaces after its one paid space (R 2.3.5).
+        let limited_paid = self.limited_rally_paid(rally);
         for space in &self.spaces {
-            if rally.used(space) || exclusion(space, faction).is_some() {
+            if limited_paid || rally.used(space) || exclusion(space, faction).is_some() {
                 continue;
             }
             let bases = total(&space.pieces, faction, Kind::Base);
@@ -1046,6 +1062,15 @@ impl Game {
                 );
             }
         }
+        // On card 17 an unaffordable space opens once another faction authorizes a
+        // transfer, while any of them has a Resource to give (R 1.5.1), so the map marks
+        // it blocked with that remedy, as Terror's spaces (#522). Cards 19, 21 and 22
+        // keep their accepted unpayable state.
+        if self.current_card == 17 && !can_pay && self.balance_after_transfers(faction) >= COST {
+            for payment in &mut choices {
+                payment.remedies.push(TRANSFER_REMEDY.to_owned());
+            }
+        }
         choices.push(self.offer(
             "transfer",
             "Resource transfer",
@@ -1053,57 +1078,154 @@ impl Game {
             TRANSFER_RULE,
             format!("{name} may give or ask for Resources. Only their giver can authorize them (R 1.5.1)."),
         ));
+        // Before a Limited Rally's one payment, a removal commits the attempt, so it
+        // must leave the Resource that payment needs (Limited Construct's policy).
+        let removal_blocked = self.limited_rally_payment_owed() && !can_pay;
         choices.push(
             self.offer(
                 "remove",
                 "Remove own pieces",
-                true,
+                !removal_blocked,
                 "R 1.4.1",
-                Said::words(format!(
-                    "{name} may return its own pieces to Available Forces during Rally."
-                ))
-                .cites(),
+                if removal_blocked {
+                    Said::words(format!(
+                        "Limited Rally needs 1 {name} Resource for its one space before {name} removes pieces ({LIMITED_POLICY})."
+                    ))
+                } else {
+                    Said::words(format!(
+                        "{name} may return its own pieces to Available Forces during Rally."
+                    ))
+                    .cites()
+                },
             ),
         );
         if !rally.committed() {
+            let explanation = if self.rally_is_limited(rally) {
+                format!(
+                    "Reconsider the action before Limited Rally's first Operation effect. {TRANSFERS_STAND} {name} may choose Pass or another option ({LIMITED_POLICY})."
+                )
+            } else {
+                format!(
+                    "Reconsider the action before Rally's first effect, a paid space or a removal; a Resource transfer is not one (local policy, #284; owner's decision of 2026-12-10, #531). {TRANSFERS_STAND}"
+                )
+            };
+            let rule = if self.rally_is_limited(rally) {
+                LIMITED_BACK_RULE
+            } else {
+                WITHDRAW_RULE
+            };
             choices.push(self.offer(
                 "back-to-choice",
                 "Back to the action choice",
                 true,
-                WITHDRAW_RULE,
-                "Reconsider the action before Rally commits an effect (local policy, #284).",
+                rule,
+                explanation,
             ));
         }
+        if self.rally_is_limited(rally) {
+            let finish = self.limited_rally_finish(rally, &choices);
+            choices.push(finish);
+            return choices;
+        }
         let launder_opportunity = self.paid_rally_launder_opportunity(rally);
-        let raul_handoff = self.ends_in_raul_handoff();
-        // Finish opens Launder's decision (2.3.6), hands Raúl to Syndicate (2.3.4–5) or
-        // ends the card (2.3.7), after the Rally's payments (3.1, 3.3.1).
+        let handoff = self.paid_rally_handoff();
+        // Finish opens Launder's decision (2.3.6), hands the card to the 2nd Eligible
+        // faction (2.3.4–5) or ends the card (2.3.7), after the Rally's payments (3.1, 3.3.1).
         let finish_rule = if launder_opportunity {
             "R 2.3.6, 3.1, 3.3.1"
-        } else if raul_handoff {
+        } else if handoff.is_some() {
             "R 2.3.4–5, 3.1, 3.3.1"
         } else {
             "R 2.3.7, 3.1, 3.3.1"
         };
-        let explanation = if launder_opportunity && raul_handoff {
-            "Close Rally's payment step and inspect R 2.3.6 Launder options before handing play to Syndicate. Cash is held on the map after a paid Rally space.".into()
+        let explanation = if launder_opportunity && let Some(next) = handoff {
+            format!(
+                "Close Rally's payment step and inspect R 2.3.6 Launder options before handing play to {}. Cash is held on the map after a paid Rally space.",
+                next.name()
+            )
         } else if launder_opportunity {
             "Close Rally's payment step and inspect R 2.3.6 Launder options before Eligibility adjusts (Cash is held on the map after a paid Rally space).".into()
-        } else if raul_handoff {
+        } else if let Some(next) = handoff {
+            let next = next.name();
             if rally.resolutions.is_empty() {
-                "Finish without paying for a space. Earns no Pass income. Earlier side effects stand. Records Operation Only and gives Syndicate the 2nd Eligible decision (local policy, #451; R 2.3.4).".into()
+                format!(
+                    "Finish without paying for a space. Earns no Pass income. Earlier side effects stand. Records Operation Only and gives {next} the 2nd Eligible decision (local policy, {}; R 2.3.4).",
+                    self.zero_space_policy_issue()
+                )
             } else {
-                "Record Operation Only. Syndicate can Pass or choose a Limited Operation as 2nd Eligible. Raúl remains open (R 2.3.4–5).".into()
+                format!(
+                    "Record Operation Only. {next} can Pass or choose a Limited Operation as 2nd Eligible. {} remains open (R 2.3.4–5).",
+                    super::titles::title(self.current_card)
+                )
             }
         } else if rally.resolutions.is_empty() {
             format!(
-                "Finish without paying for a space. Earns no Pass income; committed side effects stand. {name} becomes Ineligible (local policy, #285; R 2.3.7)."
+                "Finish without paying for a space. Earns no Pass income; committed side effects stand. {name} becomes Ineligible (local policy, {}; R 2.3.7).{}",
+                self.zero_space_policy_issue(),
+                self.card_17_rally_box_note()
             )
         } else {
-            format!("Finish Rally and adjust Eligibility. {name} becomes Ineligible (R 2.3.7).")
+            format!(
+                "Finish Rally and adjust Eligibility. {name} becomes Ineligible (R 2.3.7).{}",
+                self.card_17_rally_box_note()
+            )
         };
         choices.push(self.offer(FINISH, "Finish Rally", true, finish_rule, explanation));
         choices
+    }
+
+    /// On card 17, a 2nd Eligible Rally after 26July's Event is recorded in the
+    /// Operation + Special Activity box, the card-20 local policy #521 extends; cards 19
+    /// and 21 keep their Operation Only record.
+    fn card_17_rally_box_note(&self) -> &'static str {
+        if self.current_card == 17
+            && matches!(
+                self.sequence.first_non_pass().map(|first| first.kind),
+                Some(CardActionKind::Event(_))
+            )
+        {
+            " Records the Operation + Special Activity box, without a Special Activity (local policy, #523)."
+        } else {
+            ""
+        }
+    }
+
+    /// Limited Rally's Finish: it needs the one paid space, records Limited Operation
+    /// and settles card 17 (R 2.3.5, 2.3.7).
+    /// Before the payment its remedy is that payment, while one of `offered`'s spaces
+    /// is payable now or after a transfer (#523).
+    fn limited_rally_finish(&self, rally: &PaidRally, offered: &[Choice]) -> Choice {
+        let name = rally.faction.name();
+        let (supported, explanation) = match rally.resolutions.first() {
+            None => (
+                false,
+                format!(
+                    "Pay for one space on the map before finishing Limited Rally (R 2.3.5; {LIMITED_POLICY})."
+                ),
+            ),
+            Some(step) => (
+                true,
+                format!(
+                    "Record Limited Operation after paying in {}. {name} becomes Ineligible, and card 17 settles (R 2.3.5, 2.3.7).",
+                    self.space_named(&step.space).name
+                ),
+            ),
+        };
+        let mut finish = self.offer(
+            FINISH,
+            "Finish Rally",
+            supported,
+            "R 2.3.5, 2.3.7, 3.3.1",
+            explanation,
+        );
+        let payable = offered
+            .iter()
+            .filter(|c| c.action().starts_with(PAYMENT))
+            .any(|c| c.supported || !c.remedies.is_empty());
+        if !supported && payable {
+            finish.remedies.push(LIMITED_REMEDY.to_owned());
+        }
+        finish
     }
 
     /// Whether R 2.3.6 offers a Launder opportunity at Finish Rally: the faction paid
@@ -1117,7 +1239,7 @@ impl Game {
     /// closing Rally's payment step: **Finish without laundering** plus the applicable
     /// own-faction and/or other-faction Cash Launder inspection options.
     fn paid_rally_launder_choices(&self, rally: &PaidRally) -> Vec<Choice> {
-        let decline = if self.ends_in_raul_handoff() {
+        let decline = if self.paid_rally_handoff().is_some() {
             self.paid_rally_decline_note()
         } else {
             format!(
@@ -1133,7 +1255,7 @@ impl Game {
                 own: LAUNDER_OWN,
                 other: LAUNDER_OTHER,
             },
-            if self.ends_in_raul_handoff() {
+            if self.paid_rally_handoff().is_some() {
                 "R 2.3.4–6, 4.5.2"
             } else {
                 "R 2.3.6, 2.3.7, 4.5.2"
@@ -1142,13 +1264,87 @@ impl Game {
         )
     }
 
-    fn ends_in_raul_handoff(&self) -> bool {
-        self.current_card == 22
+    /// The faction that becomes 2nd Eligible when this paid Rally finishes: the next
+    /// Eligible faction yet to act, when the Rally is the card's 1st Eligible action
+    /// (R 2.3.4–5). `None` when the Rally is the 2nd Eligible action and so ends the
+    /// card (R 2.3.7).
+    pub(super) fn paid_rally_handoff(&self) -> Option<Faction> {
+        let rally = self.paid_rally.as_ref()?;
+        if self
+            .sequence
+            .first_non_pass()
+            .is_some_and(|first| first.faction != rally.faction)
+        {
+            return None;
+        }
+        self.pass_successor(rally.faction)
+    }
+
+    /// The issues `docs/local-rule-policies.md` records for this Rally's zero-space
+    /// Finish: #285 for Directorio on card 19 and #432 on card 21; #451 for 26July on
+    /// Raúl; on Alberto Bayo #522 for 26July and #523 for Directorio, with #285's
+    /// Directorio precedent.
+    fn zero_space_policy_issue(&self) -> &'static str {
+        match (
+            self.current_card,
+            self.paid_rally.as_ref().map(|r| r.faction),
+        ) {
+            (17, Some(Faction::Directorio)) => "#285, #523",
+            (17, _) => "#522",
+            (19, _) => "#285",
+            (21, _) => "#432",
+            _ => "#451",
+        }
+    }
+
+    /// The zero-space Finish's policy note, citing the issues recorded for this card.
+    pub(super) fn empty_finish_policy(&self) -> String {
+        format!(
+            "Finish without paying for a space. Earns no Pass income; committed side effects stand (local policy, {}).",
+            self.zero_space_policy_issue()
+        )
+    }
+
+    /// Whether `rally` is a Limited Rally: on card 17, a Rally after the 1st Eligible
+    /// faction's Operation, so in just one space and without a Special Activity
+    /// (R 2.3.4–5). Read from the card's action record, as its box is.
+    pub(super) fn rally_is_limited(&self, rally: &PaidRally) -> bool {
+        self.current_card == 17
+            && super::sequence::follows_first_operation(self.sequence.actions(), rally.faction)
+    }
+
+    /// Whether the open paid Rally is a Limited Rally that still owes its one payment.
+    pub(super) fn limited_rally_payment_owed(&self) -> bool {
+        self.paid_rally.as_ref().is_some_and(|rally| {
+            rally.payment_open() && rally.resolutions.is_empty() && self.rally_is_limited(rally)
+        })
+    }
+
+    /// Whether the open paid Rally is a Limited Rally that has paid for its one space.
+    fn limited_rally_paid(&self, rally: &PaidRally) -> bool {
+        !rally.resolutions.is_empty() && self.rally_is_limited(rally)
+    }
+
+    /// Why a paid Rally step is refused that the menu does not list: a second space of
+    /// a Limited Rally (R 2.3.5). `None` for any other step.
+    pub(super) fn paid_rally_refusal(&self, action: &str) -> Option<String> {
+        let rally = self.paid_rally.as_ref().filter(|r| r.payment_open())?;
+        (payment(action).is_some() && self.limited_rally_paid(rally) && rally.pending_exchange.is_none())
+            .then(|| {
+                format!(
+                    "Limited Rally pays in just one space, and {} is paid. Finish Rally to record the Limited Operation (R 2.3.5).",
+                    self.space_named(&rally.resolutions[0].space).name
+                )
+            })
     }
 
     pub(super) fn paid_rally_decline_note(&self) -> String {
-        if self.ends_in_raul_handoff() {
-            return "Cash stays with its current holders (R 4.5.2). Syndicate can Pass or choose a Limited Operation as 2nd Eligible. Raúl remains open (R 2.3.4–5).".into();
+        if let Some(next) = self.paid_rally_handoff() {
+            return format!(
+                "Cash stays with its current holders (R 4.5.2). {} can Pass or choose a Limited Operation as 2nd Eligible. {} remains open (R 2.3.4–5).",
+                next.name(),
+                super::titles::title(self.current_card)
+            );
         }
         format!(
             "Cash stays with its current holders (R 4.5.2). Card {} ends after Eligibility is adjusted; {} remains in preview (R 2.3.7).",
@@ -1168,12 +1364,19 @@ impl Game {
                 "The request closes without moving Resources. Earlier Rally effects stand (local policy, #284).",
             )
         } else {
+            let (rule, policy) = if self.rally_is_limited(rally) {
+                (LIMITED_BACK_RULE, LIMITED_POLICY)
+            } else {
+                (WITHDRAW_RULE, "local policy, #284")
+            };
             self.offer(
                 "back-to-choice",
                 format!("{} withdraws · back to action choice", faction.name()),
                 true,
-                WITHDRAW_RULE,
-                "Withdraw the request and reconsider the action while Rally has no committed effects (local policy, #284).",
+                rule,
+                format!(
+                    "Withdraw the request and reconsider the action while Rally has no committed effects ({policy}). {TRANSFERS_STAND}"
+                ),
             )
         };
         choice.owner = faction;
@@ -1215,6 +1418,8 @@ impl Game {
             "Rally paid here (R 3.1).".into()
         } else if let Some(reason) = exclusion(space, faction) {
             reason.into()
+        } else if self.limited_rally_paid(rally) {
+            "Limited Rally: 1 space (R 2.3.5).".into()
         } else if here.is_empty() {
             "No Guerrillas in Available Forces.".into()
         } else if self.resources[faction.index()] < COST {
@@ -1662,6 +1867,79 @@ impl Game {
             from: total(&self.available, faction, kind),
             to: total(&after.available, faction, kind),
         }]
+    }
+}
+
+impl Game {
+    /// What a paid Rally step's preview states besides its computed changes, on any
+    /// card: a payment's cost and the Cash its flipped Guerrillas carry (R 3.3.1, 4.5.2),
+    /// an exchange, the Finish that opens Launder or pays for no space, the declined
+    /// Launder, and a removal before Rally (R 1.4.1). `None` for another step.
+    pub(super) fn paid_rally_notes(&self, after: &Game, action: &str) -> Option<Vec<Note>> {
+        let mut notes = said::Notes::default();
+        if let Some((space_id, rally_action)) = payment(action) {
+            notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).");
+            if let Some(rally) = &self.paid_rally
+                && let RallyAction::FlipUnderground(n) = rally_action
+                && n > 0
+            {
+                let faction = rally.faction;
+                let faction_name = faction.name();
+                let carried = active_carried_cash(self.space_named(space_id), faction);
+                if carried > 0 {
+                    notes.push(Note::of(
+                        NoteKind::CarriedCash,
+                        format!(
+                            "{carried} Cash moves Underground with {faction_name}'s {} and stays {faction_name}'s (R 4.5.2).",
+                            if n == 1 { "Guerrilla" } else { "Guerrillas" }
+                        ),
+                    ));
+                }
+            }
+        } else if action == EXCHANGE_COMMIT {
+            notes.extend(self.paid_rally_exchange_notes());
+        } else if action == FINISH {
+            if after
+                .paid_rally
+                .as_ref()
+                .is_some_and(|rally| rally.launder_pending)
+            {
+                notes.push(
+                    "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision.",
+                );
+            } else if self.paid_rally_unpaid() {
+                notes.push(self.empty_finish_policy());
+            }
+        } else if action == DECLINE_LAUNDER {
+            notes.push(self.paid_rally_decline_note());
+        } else if self.paid_rally.as_ref().is_some_and(|r| !r.finished)
+            && action.starts_with("remove:")
+        {
+            notes.push("R 1.4.1: after Done, Rally uses the remaining pieces.");
+            notes.extend(self.holder_return_notes(action));
+            notes.extend(self.paid_rally_removal_notes(after));
+        } else {
+            return None;
+        }
+        Some(notes.into_vec())
+    }
+
+    /// The rule notes under a paid Rally commit's ON COMMIT list: a Finish with no paid
+    /// space, an exchange and a declined Launder. `None` for another step.
+    pub(super) fn paid_rally_rule_notes(&self, action: &str) -> Option<Vec<String>> {
+        Some(match action {
+            FINISH if self.paid_rally_unpaid() => vec![self.empty_finish_policy()],
+            EXCHANGE_COMMIT => self.paid_rally_exchange_notes(),
+            DECLINE_LAUNDER => vec![self.paid_rally_decline_note()],
+            _ => return None,
+        })
+    }
+
+    /// Whether the open paid Rally has paid for no space.
+    fn paid_rally_unpaid(&self) -> bool {
+        self.paid_rally
+            .as_ref()
+            .is_some_and(|r| r.resolutions.is_empty())
     }
 }
 
@@ -2385,7 +2663,7 @@ pub(crate) mod tests {
         // flipped Underground Guerrillas, and EVID-9 cash-transfer stays inspection-only
         // for Directorio (deciding + owner) and absent for non-owners.
         let mut reports = crate::reports::Reports::new(&view);
-        reports.record_decision(&after, None, "paid-rally:camaguey-province:flip:2");
+        reports.record_decision(&after, "paid-rally:camaguey-province:flip:2");
         let built = reports.all();
         assert!(
             built.last().unwrap().articles.iter().any(|a| {
@@ -2651,7 +2929,7 @@ pub(crate) mod tests {
         // Reports and every seat brief account for both returned holders' stacked Cash,
         // and EVID-9 cash-transfer is visible to Directorio (deciding) and Government (new owner).
         let mut two_reports = crate::reports::Reports::new(&ready);
-        two_reports.record_decision(&after_two, None, EXCHANGE_COMMIT);
+        two_reports.record_decision(&after_two, EXCHANGE_COMMIT);
         let two_built = two_reports.all();
         assert!(
             two_built.last().unwrap().articles.iter().any(|a| {
@@ -3128,7 +3406,7 @@ pub(crate) mod tests {
         let paid = game.observe();
         assert_eq!(paid.resources[Faction::M26.index()], 2);
         assert_eq!(paid.resources[Faction::Directorio.index()], 0);
-        reports.record(&paid, None);
+        reports.record(&paid);
         let all_reports = reports.all();
         let report = all_reports
             .iter()

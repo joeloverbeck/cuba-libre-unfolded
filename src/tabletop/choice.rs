@@ -314,7 +314,7 @@ fn listing(action: &str) -> (&'static str, Option<&'static str>) {
         "pass" => ("Pass", None),
         "event:unshaded" => ("Event · unshaded", None),
         "event:shaded" => ("Event · shaded", None),
-        "rally" => ("Rally", Some("NOT IN THIS TASK")),
+        "rally" => ("Rally", None),
         "rally:infiltrate" => ("Infiltrate · with Rally", Some("NOT IN THIS TASK")),
         "march" => ("March", Some("NOT IN THIS TASK")),
         "march:infiltrate" => ("Infiltrate · with March", Some("NOT IN THIS TASK")),
@@ -395,6 +395,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                         }
                     }),
                 "terror" => "Choose Terror".into(),
+                "rally" if view.current_card == 17 => "Choose Rally".into(),
                 "event:shaded" => "Choose shaded Event".into(),
                 "event:unshaded" => "Choose unshaded Event".into(),
                 crate::game::MANIFESTO_EVENT => "Choose Event".into(),
@@ -766,6 +767,14 @@ fn twelve_record(view: &Observation) -> Option<String> {
     ))
 }
 
+/// The paid Rally the panel presents: any but 26July's finished Rally on card 17, whose
+/// handoff the card's Sequence of Play presents as after an ended Terror (#522).
+pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
+    view.paid_rally
+        .as_ref()
+        .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
+}
+
 /// Event execution, card 18+, and card 17 decisions after 26July's opening (other
 /// than Directorio's Kidnap handoff) use rows without section headings.
 /// During Assault the rows follow the map line and the record of paid spaces (#169).
@@ -794,6 +803,7 @@ pub(super) fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f
         || view.fangio_shaded.is_some()
         || view.fangio.is_some()
         || (view.current_card == 22 && view.paid_rally.is_some())
+        || (view.current_card == 17 && shown_rally(view).is_some())
         || view.event.as_ref().is_some_and(EventProgress::pending)
         || card_17_compact_rows(view)
     {
@@ -892,10 +902,7 @@ pub(super) fn panel_extents(view: &Observation, ui: &Interface) -> PanelExtents 
 /// Whether the panel shows Assault's own steps: Government executes it, and neither
 /// a Resource transfer nor removal mode holds the panel.
 fn assault_open(view: &Observation) -> bool {
-    view.current_card == 18
-        && view.executing == Some(Faction::Government)
-        && view.transfer.is_none()
-        && view.removal.is_none()
+    view.government_assaults() && view.transfer.is_none() && view.removal.is_none()
 }
 
 /// A line the decision panel draws above its rows: a map instruction, a line of the
@@ -1169,7 +1176,7 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
-    if let Some(rally) = &view.paid_rally
+    if let Some(rally) = shown_rally(view)
         && view.executing != Some(Faction::Syndicate)
         && !view.construct_launder_pending
     {
@@ -1233,6 +1240,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 .any(|choice| choice.site.is_some() && choice.supported)
             {
                 "Choose a space on the map or finish Rally.".into()
+            } else if view.operation == crate::game::paid_rally::LIMITED_OPERATION_LINE
+                && !rally.resolutions.is_empty()
+            {
+                "Limited Rally's one space is paid. Finish Rally records the Limited Operation (R 2.3.5)."
+                    .into()
             } else {
                 "No spaces can be paid for now.".into()
             };
@@ -1462,8 +1474,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         );
         return text;
     }
-    if (!matches!(view.current_card, 18 | 20 | 22)
-        || (view.executing != Some(Faction::Syndicate) && !view.construct_launder_pending))
+    if (!view.syndicate_constructs() && !view.construct_launder_pending)
         || view.transfer.is_some()
         || view.removal.is_some()
     {
@@ -1505,9 +1516,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
     }
     let mut text = PanelText::instructed(
         "construct-map-line",
-        if let Some(funding) = &view.construct_funding {
-            funding.summary()
-        } else if view.construct_paid.is_empty() {
+        if view.construct_paid.is_empty() {
             super::execution::MAP_LINE.into()
         } else if !view.eligibility.construct_limited() {
             if view
@@ -1934,7 +1943,7 @@ pub(super) fn panel_subtitle(
             "Shaded Event · remove half, rounded up: {quota}\nEvery faction's Guerrillas count, both faces"
         );
     }
-    if let Some(rally) = &view.paid_rally {
+    if let Some(rally) = shown_rally(view) {
         let faction = rally.faction;
         if rally.launder_pending {
             return format!(
@@ -2101,10 +2110,14 @@ pub(super) fn panel_subtitle(
         }
         _ if directorio => "2nd Eligible on card 17 · Kidnap opened the Event (R 2.3.4)".into(),
         _ if view.current_card == 17 && view.owner != Faction::M26 => {
-            let role = view
-                .next
-                .as_ref()
-                .map_or("1st Eligible", |n| n.role.as_str());
+            // While Government's Assault is open no handoff is pending (#524): the
+            // role is the one it holds on the track.
+            let held = if view.eligibility.first == view.owner {
+                "1st Eligible"
+            } else {
+                "2nd Eligible"
+            };
+            let role = view.next.as_ref().map_or(held, |n| n.role.as_str());
             format!(
                 "{role} on card 17 · {} has {}",
                 view.owner.name(),
@@ -2139,6 +2152,104 @@ pub(super) fn panel_subtitle(
         None => "Hover or focus an option for its briefing · click to pin it".into(),
     };
     format!("{position}\n{instruction}")
+}
+
+/// The name of `faction`'s Rally or Assault in a panel heading: "Limited Rally" or
+/// "Limited Assault" when it follows another faction's 1st Eligible Operation on card 17
+/// (R 2.3.4–5), as Syndicate's heading names "Limited Construct". Card 17 is the only
+/// card of this build with a Limited Rally or Limited Assault.
+pub(super) fn operation_heading(view: &Observation, faction: Faction, operation: &str) -> String {
+    if view.current_card == 17 && view.eligibility.follows_first_operation(faction) {
+        format!("Limited {operation}")
+    } else {
+        operation.to_owned()
+    }
+}
+
+/// The decision panel's heading: the faction and what it is doing. `agent` is whether an
+/// agent's faction decides (#206).
+pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
+    let directorio = view.eligibility.directorio_handoff();
+    let card_18 = view.current_card == 18;
+    let executor = view.executing.unwrap_or(view.owner);
+    match &view.event {
+        // Syndicate's Construct on card 17, 18, 20 or 22.
+        _ if view.construct_launder_pending => "Syndicate · Launder".into(),
+        _ if view.removal.is_some() && view.executing == Some(Faction::Syndicate) => {
+            "Syndicate · Manage own pieces".into()
+        }
+        _ if view.syndicate_constructs() => {
+            format!("Syndicate · {}", view.eligibility.construct_name())
+        }
+        _ if view.current_card == 20
+            && view
+                .the_twelve
+                .as_ref()
+                .is_some_and(|e| e.removal.is_some()) =>
+        {
+            let second = view.eligibility.second.unwrap_or(view.owner);
+            format!("{} · 2nd Eligible", second.name())
+        }
+        _ if let Some(rally) = view
+            .paid_rally
+            .as_ref()
+            .filter(|rally| rally.launder_pending) =>
+        {
+            format!("{} · Launder", rally.faction.name())
+        }
+        _ if view.current_card == 22 && view.finished && view.paid_rally.is_some() => {
+            let second = view.eligibility.second.unwrap_or(view.owner);
+            format!("{} · 2nd Eligible", second.name())
+        }
+        _ if let Some(rally) = shown_rally(view) => {
+            format!(
+                "{} · {}",
+                rally.faction.name(),
+                operation_heading(view, rally.faction, "Rally")
+            )
+        }
+        _ if view.current_card == 21
+            && (view.fangio_shaded.as_ref().is_some_and(|e| e.committed)
+                || view
+                    .fangio
+                    .as_ref()
+                    .is_some_and(crate::FangioView::is_resolved)) =>
+        {
+            let second = view.eligibility.second.unwrap_or(view.owner);
+            format!("{} · 2nd Eligible", second.name())
+        }
+        _ if view.current_card == 21 && view.removal.is_some() => {
+            "Government · Voluntary removal".into()
+        }
+        _ if view.current_card == 21 => "Government · Fangio".into(),
+        _ if view.current_card == 22 => format!("{} · 1st Eligible", view.owner.name()),
+        _ if view.current_card == 20 => "26July · The Twelve".into(),
+        _ if view.manifesto.is_some() => match &view.next {
+            Some(next) => format!("{} · {}", next.faction.name(), next.role),
+            None => view.cards.current.title.into(),
+        },
+        _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
+        _ if view.government_assaults() => format!(
+            "Government · {}",
+            operation_heading(view, Faction::Government, "Assault")
+        ),
+        _ if card_18 => format!("{}'s decision", view.owner.name()),
+        Some(EventProgress::ExecuteShaded) => {
+            format!("{} · Shaded Event", executor.name())
+        }
+        Some(EventProgress::ChooseRallyBeneficiary) => "Choose who Rallies".into(),
+        Some(EventProgress::Rally(rally)) => format!("{} · Free Rally", rally.beneficiary.name()),
+        _ if directorio => "Directorio's options".into(),
+        _ if view.current_card == 17 && view.owner != Faction::M26 => {
+            let role = view
+                .next
+                .as_ref()
+                .map_or("1st Eligible", |n| n.role.as_str());
+            format!("{} · {role}", view.owner.name())
+        }
+        _ if agent => "26July's options".into(),
+        _ => "Choose 26July's action".into(),
+    }
 }
 
 /// The action choice inside the operation panel: heading, every listed option and
@@ -2178,81 +2289,7 @@ pub(super) fn panel(
     );
     part(commands, emblem, "choice-heading-emblem");
     let [x, y, w] = fig::HEADING;
-    let title = match &view.event {
-        // Syndicate's Construct on card 18, 20 or 22.
-        _ if view.construct_launder_pending => "Syndicate · Launder".into(),
-        _ if view.removal.is_some() && view.executing == Some(Faction::Syndicate) => {
-            "Syndicate · Manage own pieces".into()
-        }
-        _ if matches!(view.current_card, 18 | 20 | 22)
-            && view.executing == Some(Faction::Syndicate) =>
-        {
-            format!("Syndicate · {}", view.eligibility.construct_name())
-        }
-        _ if view.current_card == 20
-            && view
-                .the_twelve
-                .as_ref()
-                .is_some_and(|e| e.removal.is_some()) =>
-        {
-            let second = view.eligibility.second.unwrap_or(view.owner);
-            format!("{} · 2nd Eligible", second.name())
-        }
-        _ if let Some(rally) = view
-            .paid_rally
-            .as_ref()
-            .filter(|rally| rally.launder_pending) =>
-        {
-            format!("{} · Launder", rally.faction.name())
-        }
-        _ if view.current_card == 22 && view.finished && view.paid_rally.is_some() => {
-            let second = view.eligibility.second.unwrap_or(view.owner);
-            format!("{} · 2nd Eligible", second.name())
-        }
-        _ if let Some(rally) = &view.paid_rally => {
-            format!("{} · Rally", rally.faction.name())
-        }
-        _ if view.current_card == 21
-            && (view.fangio_shaded.as_ref().is_some_and(|e| e.committed)
-                || view
-                    .fangio
-                    .as_ref()
-                    .is_some_and(crate::FangioView::is_resolved)) =>
-        {
-            let second = view.eligibility.second.unwrap_or(view.owner);
-            format!("{} · 2nd Eligible", second.name())
-        }
-        _ if view.current_card == 21 && view.removal.is_some() => {
-            "Government · Voluntary removal".into()
-        }
-        _ if view.current_card == 21 => "Government · Fangio".into(),
-        _ if view.current_card == 22 => format!("{} · 1st Eligible", view.owner.name()),
-        _ if view.current_card == 20 => "26July · The Twelve".into(),
-        _ if view.manifesto.is_some() => match &view.next {
-            Some(next) => format!("{} · {}", next.faction.name(), next.role),
-            None => view.cards.current.title.into(),
-        },
-        _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
-        _ if card_18 && view.executing == Some(Faction::Government) => {
-            "Government · Assault".into()
-        }
-        _ if card_18 => format!("{}'s decision", view.owner.name()),
-        Some(EventProgress::ExecuteShaded) => {
-            format!("{} · Shaded Event", executor.name())
-        }
-        Some(EventProgress::ChooseRallyBeneficiary) => "Choose who Rallies".into(),
-        Some(EventProgress::Rally(rally)) => format!("{} · Free Rally", rally.beneficiary.name()),
-        _ if directorio => "Directorio's options".into(),
-        _ if view.current_card == 17 && view.owner != Faction::M26 => {
-            let role = view
-                .next
-                .as_ref()
-                .map_or("1st Eligible", |n| n.role.as_str());
-            format!("{} · {role}", view.owner.name())
-        }
-        _ if agent => "26July's options".into(),
-        _ => "Choose 26July's action".into(),
-    };
+    let title = panel_title(view, agent);
     let heading = text(
         commands,
         art,
@@ -2325,6 +2362,7 @@ pub(super) fn panel(
             && !card_18
             && !card_17_compact_rows(view)
             && !(view.current_card == 22 && view.paid_rally.is_some())
+            && !(view.current_card == 17 && shown_rally(view).is_some())
             && view.manifesto.is_none()
             && view.the_twelve.is_none()
             && view.fangio_shaded.is_none()
@@ -2485,6 +2523,13 @@ pub(super) fn panel(
                 choice.label.as_str()
             };
             (label, (!choice.supported).then_some("INSPECT"))
+        } else if view.current_card == 17 && shown_rally(view).is_some() {
+            // 26July's paid Rally lists its procedure rows by their own labels, as on
+            // Raúl (#522).
+            (
+                choice.label.as_str(),
+                (!choice.supported).then_some("INSPECT"),
+            )
         } else {
             listing(act)
         };
@@ -3831,6 +3876,51 @@ mod tests {
         assert!((rs(fig::TAG_W) - 468.).abs() < 0.01);
     }
 
+    /// Card 17's heading names a Limited Rally and a Limited Assault, as Syndicate's names
+    /// a Limited Construct (R 2.3.4–5; repair C of #521). A Rally as 1st Eligible and an
+    /// Assault after the Event keep their names.
+    #[test]
+    fn card_17_headings_name_limited_rally_and_limited_assault() {
+        let title = |actions: &[&str]| {
+            let mut game = Game::opening();
+            for action in actions {
+                let view = game.observe();
+                let id = format!("{}:{action}", view.revision);
+                let owner = view
+                    .choices
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map_or(view.owner, |c| c.owner);
+                game.submit(owner, view.revision, &id)
+                    .unwrap_or_else(|e| panic!("{action}: {e}"));
+            }
+            panel_title(&game.observe(), false)
+        };
+        assert_eq!(
+            title(&["terror", "end-terror", "directorio:limited-operation"]),
+            "Directorio · Limited Rally"
+        );
+        assert_eq!(title(&["pass", "directorio:rally"]), "Directorio · Rally");
+        assert_eq!(
+            title(&[
+                "terror",
+                "end-terror",
+                "directorio:pass",
+                "government:assault"
+            ]),
+            "Government · Limited Assault"
+        );
+        assert_eq!(
+            title(&[
+                "event:shaded",
+                "resolve-shaded",
+                "directorio:pass",
+                "government:assault"
+            ]),
+            "Government · Assault"
+        );
+    }
+
     #[test]
     fn every_listed_option_has_a_row_label() {
         let view = Game::opening().observe();
@@ -3876,10 +3966,16 @@ mod tests {
         );
         ui.choice.pinned = Some("rally".into());
         let rally = commit(&view, &ui);
-        assert!(!rally.enabled);
-        assert_eq!(rally.label, "Rally is not in this task");
-        let Action::Unsupported(reason) = rally.action else {
-            panic!("Rally commits nothing")
+        assert_eq!(
+            (rally.name.as_str(), rally.label.as_str()),
+            ("0:rally", "Choose Rally")
+        );
+        ui.choice.pinned = Some("march".into());
+        let march = commit(&view, &ui);
+        assert!(!march.enabled);
+        assert_eq!(march.label, "March is not in this task");
+        let Action::Unsupported(reason) = march.action else {
+            panic!("March commits nothing")
         };
         assert!(reason.contains("not in this task"), "{reason}");
         ui.choice.pinned = Some("terror:kidnap".into());

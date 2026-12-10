@@ -334,6 +334,7 @@ const TOLD: &[&str] = &[
     "arithmetic",
     "articles",
     "assault",
+    // Construct funding and held Cash, first explored on card 17 (#525).
     "available",
     "balance",
     "beneficiary",
@@ -389,6 +390,7 @@ const TOLD: &[&str] = &[
     "government_box",
     "headline",
     "held",
+    "holder",
     "id",
     "in_effect",
     "kidnap",
@@ -422,6 +424,7 @@ const TOLD: &[&str] = &[
     "options",
     "order",
     "owed_terror",
+    "owner",
     "paid",
     "passed",
     "pieces",
@@ -493,6 +496,18 @@ const TOLD: &[&str] = &[
     "waited",
     "words",
     "yours",
+    // 26July's paid Rally on card 17 (#522): the open Rally and its step previews.
+    "FlipUnderground",
+    "ReplaceWithBase",
+    "active",
+    "committed_side_effect",
+    "finished",
+    "launder_pending",
+    "paid_rally",
+    "pending_exchange",
+    "piece",
+    "placement_available_forces",
+    "underground",
 ];
 
 fn keys(value: &Value, found: &mut BTreeSet<String>) {
@@ -625,7 +640,7 @@ fn positions() -> Vec<History> {
 fn reports(history: &[Game]) -> Vec<Report> {
     let mut reports = Reports::new(&history[0].observe());
     for game in &history[1..] {
-        reports.record(&game.observe(), None);
+        reports.record(&game.observe());
     }
     reports.all()
 }
@@ -650,7 +665,16 @@ fn no_view_depends_on_what_is_hidden_and_together_they_carry_every_choice() {
             let view = View::of(&seen, told_of.clone(), &[], faction, PLAYERS);
             for choice in &view.choices {
                 let whole = seen.choices.iter().find(|c| c.id == choice.id).unwrap();
-                assert_eq!(whole.owner, faction);
+                // The Voluntary Cash transfer is also shown to each faction holding
+                // Cash, such as Government after Profit on card 17 (#525).
+                let holds_cash = seen
+                    .spaces
+                    .iter()
+                    .flat_map(|space| &space.cash)
+                    .any(|held| held.faction == faction);
+                if !(whole.action() == "cash-transfer" && holds_cash) {
+                    assert_eq!(whole.owner, faction);
+                }
                 assert_eq!(choice.supported, whole.supported);
                 assert_eq!(choice.explanation, whole.explanation);
                 assert!(!whole.explanation.is_empty());
@@ -714,11 +738,14 @@ const BRIEFED: &[&str] = &[
     "extra",
     "faction",
     "held",
+    // A held Cash marker (`HeldCash`), first explored on card 17 (#525).
+    "holder",
     "kind",
     "margin",
     "margin_rule",
     "name",
     "operations",
+    "owner",
     "pieces",
     "played",
     "purpose",
@@ -851,37 +878,13 @@ fn a_restart_returns_every_faction_to_the_human() {
     s.refused(json!({"op":"join","faction":"M26","player":player}));
 }
 
-/// The played route of seed 19 from the opening to The Twelve's Havana tie (#300).
-const TO_THE_TWELVE: [&str; 20] = [
-    "terror",
-    "kidnap",
-    "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
-    "event:shaded",
-    "resolve-shaded",
-    "advance-card",
-    "government:pass",
-    "syndicate:pass",
-    "advance-card",
-    "m26:event",
-    "manifesto:decline",
-    "manifesto:place:camaguey-province:guerrilla-base",
-    "manifesto:place:havana:guerrilla-guerrilla",
-    "manifesto:decline",
-    "directorio:rally",
-    "paid-rally:camaguey-province:place:2",
-    "paid-rally:finish",
-    "advance-card",
-];
-
 /// While held 26July executes The Twelve's shaded Event, its request wakes the held
 /// giver, revision and owner guards hold, and a request pending across a restart is
 /// answered once before 26July resumes the Event (#302).
 #[test]
 fn a_held_executors_request_during_the_twelve_goes_to_its_giver_and_survives_restart() {
     let mut s = Sitting::seeded(Session::KIDNAP_ROLLS_1);
-    for action in TO_THE_TWELVE {
+    for action in crate::routes::HAVANA_TIE_DECISIONS {
         s.human(action);
     }
     let m26 = s.seat(M26);
@@ -975,8 +978,8 @@ fn a_choice_that_is_not_the_sessions_to_make_is_refused_and_changes_nothing() {
     s.refused(choose(&player, 5, "4:event:shaded"));
     // Not offered, offered but not played by this build, and no session.
     s.refused(choose(&player, 5, "5:terror"));
-    let answer = s.refused(choose(&player, 5, "5:directorio:limited-operation"));
-    assert!(error(&answer).contains("outside this task"), "{answer}");
+    let answer = s.refused(choose(&player, 5, "5:directorio:march"));
+    assert!(error(&answer).contains("inspection only"), "{answer}");
     s.refused(choose("nobody", 5, "5:event:shaded"));
     // No request at all.
     let sent = s.send_line("choose please");
@@ -1565,7 +1568,7 @@ fn an_illegal_choice_is_refused_while_the_table_moves() {
     s.room.settled = false;
     assert_eq!(s.choose(&player, "event:shaded")["status"], "held");
     for (who, action) in [
-        (&player, "directorio:limited-operation"),
+        (&player, "directorio:march"),
         (&player, "terror"),
         (&government, "event:shaded"),
     ] {
@@ -1773,7 +1776,7 @@ fn a_submission_that_waits_is_answered_with_what_comes_next() {
     let mut s = Sitting::at_the_handoff();
     let player = s.seat(Directorio);
     // A refusal is answered at once, and so is a decision of its own that follows.
-    let sent = s.choose_and_wait(&player, "directorio:limited-operation");
+    let sent = s.choose_and_wait(&player, "directorio:march");
     assert_eq!(s.answer(sent).unwrap()["status"], "refused");
     let sent = s.choose_and_wait(&player, "event:unshaded");
     let answer = s.answer(sent).unwrap();

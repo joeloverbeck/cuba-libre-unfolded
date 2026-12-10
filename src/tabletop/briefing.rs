@@ -126,6 +126,37 @@ fn listed<'a>(view: &'a Observation, action: &str) -> Option<&'a Choice> {
     view.choices.iter().find(|c| c.action() == action)
 }
 
+/// The briefing of a step while Government executes Assault, on card 17 or 18.
+fn assault_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
+    let label = match option {
+        "end-assault" | "back-to-choice" => "OPTION",
+        "transfer" => "GIVER'S DECISION",
+        "remove" | "done-removal" => "VOLUNTARY REMOVAL",
+        _ if view.transfer.is_some() => "GIVER'S DECISION",
+        _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
+        _ => "ASSAULT",
+    };
+    // Finish Assault repeats each paid space under DONE, as the panel lists it, then
+    // what Finish records under ON COMMIT (#360). An Assault plan is no panel option:
+    // its space's popover previews it (#169).
+    let mut entries = vec![];
+    if option == "end-assault" && !choice.on_commit().is_empty() {
+        let done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
+        if !done.is_empty() {
+            entries.push(texts(LineKind::DoneResult, done));
+        }
+    }
+    let (commit, rules) = option_entries(choice, label);
+    entries.extend(commit);
+    Briefing {
+        option: option.into(),
+        title: choice.label.clone(),
+        rule: choice.rule,
+        entries,
+        rules,
+    }
+}
+
 /// "A, B or C".
 fn either(options: &[String]) -> String {
     match options {
@@ -228,6 +259,43 @@ fn terror(view: &Observation, m26: u8) -> Option<Briefing> {
                 "NEXT",
                 format!(
                     "{}, 2nd Eligible: Pass or a Limited Operation; after Kidnap, also card 17's Event (R 2.3.4).",
+                    card_17_second(view).name()
+                ),
+            ),
+        ],
+        rules: format!(
+            "Rules: {rule}, {NEXT_RULE}. Going back to the action choice before the first effect is local policy."
+        ),
+    })
+}
+
+/// 26July's paid Rally at the card-17 opening (#522): what it does and costs, its
+/// steps, and who decides next (R 2.3.4, 3.3.1).
+fn rally(view: &Observation, m26: u8) -> Option<Briefing> {
+    let rule = row_rule(view, "rally")?;
+    Some(Briefing {
+        option: "rally".into(),
+        title: "Rally".into(),
+        rule,
+        entries: vec![
+            entry(
+                "PURPOSE",
+                "Places 26July Guerrillas or a Base, or flips Guerrillas Underground, in Neutral or Opposition Cities and Provinces.",
+            ),
+            entry(
+                "COST",
+                format!(
+                    "1 Resource per space · 26July has {m26}. While 26July executes Rally, a Resource transfer can add Resources."
+                ),
+            ),
+            entry(
+                "STEPS",
+                "Select spaces on the map, each once. In each: pay, then place a Guerrilla or replace 2 Guerrillas with a Base; where 26July has a Base, place up to twice its Bases plus twice the Population, or flip every Guerrilla Underground. Finish records Operation Only.",
+            ),
+            entry(
+                "NEXT",
+                format!(
+                    "{}, 2nd Eligible: Pass or a Limited Operation (R 2.3.4).",
                     card_17_second(view).name()
                 ),
             ),
@@ -357,7 +425,19 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
     let (title, printed) = match option {
         "directorio:pass" => ("Pass", None),
-        "directorio:limited-operation" => ("Limited Operation", None),
+        // Limited Rally (#523), under its own label.
+        "directorio:limited-operation" => (choice.label.as_str(), None),
+        // The other Limited Operations, listed for inspection (#523).
+        "directorio:march" | "directorio:attack" | "directorio:terror" => {
+            let (entries, rules) = option_entries(choice, "IN THIS BUILD");
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: choice.rule,
+                entries,
+                rules,
+            });
+        }
         "event:unshaded" => (
             "Alberto Bayo · unshaded",
             Some(("VET TRAINS GUERRILLAS", CARD_17_UNSHADED)),
@@ -479,22 +559,12 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
-    if (matches!(view.current_card, 18 | 20 | 22) && view.executing == Some(Faction::Syndicate))
-        || view.construct_launder_pending
-    {
+    if view.syndicate_constructs() || view.construct_launder_pending {
         return construct_content(view, option);
     }
     if view.current_card == 22 {
         let choice = listed(view, option)?;
-        let (entries, mut rules) = option_entries(choice, "OPTION");
-        if option == "pass"
-            && let Some(next) = choice
-                .preview
-                .as_ref()
-                .and_then(|preview| preview.next.as_ref())
-        {
-            rules = format!("{} becomes {} (R 2.3.3).", next.faction.name(), next.role);
-        }
+        let (entries, rules) = option_entries(choice, "OPTION");
         return Some(Briefing {
             option: option.into(),
             title: choice.label.clone(),
@@ -646,34 +716,8 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 rules: String::new(),
             });
         }
-        if view.executing == Some(Faction::Government) {
-            let label = match option {
-                "end-assault" => "OPTION",
-                "transfer" => "GIVER'S DECISION",
-                "remove" | "done-removal" => "VOLUNTARY REMOVAL",
-                _ if view.transfer.is_some() => "GIVER'S DECISION",
-                _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
-                _ => "ASSAULT",
-            };
-            // Finish Assault repeats each paid space under DONE, as the panel lists it,
-            // then what Finish records under ON COMMIT (#360). An Assault plan is no
-            // panel option: its space's popover previews it (#169).
-            let mut entries = vec![];
-            if option == "end-assault" && !choice.on_commit().is_empty() {
-                let done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
-                if !done.is_empty() {
-                    entries.push(texts(LineKind::DoneResult, done));
-                }
-            }
-            let (commit, rules) = option_entries(choice, label);
-            entries.extend(commit);
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: choice.rule,
-                entries,
-                rules,
-            });
+        if view.government_assaults() {
+            return Some(assault_briefing(view, option, choice));
         }
         let role = if view.eligibility.event_restriction.is_some() {
             "26July is Ineligible through card 18 under the shaded Event. Directorio executed the Event."
@@ -698,6 +742,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             entries,
             rules,
         });
+    }
+    if view.government_assaults() {
+        return Some(assault_briefing(view, option, listed(view, option)?));
     }
     if view.eligibility.directorio_handoff() {
         return directorio(view, option);
@@ -731,6 +778,26 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             entries.extend(effects);
             rules = notes.join(" ");
         }
+        return Some(Briefing {
+            option: option.into(),
+            title: choice.label.clone(),
+            rule: choice.rule,
+            entries,
+            rules,
+        });
+    }
+    // 26July's open paid Rally on card 17 (#522): each step under its own label, as on
+    // card 21.
+    if view.current_card == 17 && view.paid_rally.as_ref().is_some_and(|r| r.payment_open()) {
+        let choice = listed(view, option)?;
+        let label = if option == "transfer" || view.transfer.is_some() {
+            "GIVER'S DECISION"
+        } else if option == "remove" || option == "done-removal" || option.starts_with("remove:") {
+            "VOLUNTARY REMOVAL"
+        } else {
+            "OPTION"
+        };
+        let (entries, rules) = option_entries(choice, label);
         return Some(Briefing {
             option: option.into(),
             title: choice.label.clone(),
@@ -805,14 +872,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 rules,
             }
         }
-        "rally" => absent(
-            view,
-            option,
-            "Rally",
-            "Places 26July Guerrillas or a Base, or flips Guerrillas Underground, in Neutral or Opposition spaces.",
-            per_space,
-            second_after_operation(view),
-        )?,
+        "rally" => rally(view, m26)?,
         "rally:infiltrate" => absent(
             view,
             option,
@@ -1426,6 +1486,28 @@ mod tests {
         let owner = (view.choices.iter().find(|c| c.id == id)).map_or(view.owner, |c| c.owner);
         game.submit(owner, view.revision, &id)
             .unwrap_or_else(|e| panic!("{id}: {e}"));
+    }
+
+    /// #510, defect 2: Raúl's Pass briefing keeps the Pass's own rule notes: its
+    /// income and handoff (R 1.8, 2.3.3) and, at 49 Resources, the cap first.
+    #[test]
+    fn raul_pass_briefing_states_its_income_and_the_cap() {
+        let mut game = Game::raul_fixture();
+        let rules = |game: &Game| {
+            content(&game.observe(), "pass")
+                .expect("Raúl's Pass briefing")
+                .rules
+        };
+        let income =
+            "Pass gains 1 Resource, up to 49. Syndicate becomes 1st Eligible (R 1.8, 2.3.3).";
+        assert_eq!(rules(&game), income);
+        game.resources[Faction::M26.index()] = 49;
+        assert_eq!(
+            rules(&game),
+            format!(
+                "26July is already at the 49-Resource cap, so its balance stays at 49 (R 1.8). {income}"
+            )
+        );
     }
 
     /// Card 20's decision: Syndicate, 2nd Eligible after The Twelve's Havana tie.

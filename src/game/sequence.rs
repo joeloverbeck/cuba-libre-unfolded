@@ -66,6 +66,25 @@ pub struct CardAction {
     pub kind: CardActionKind,
 }
 
+/// Whether `faction`'s Rally is in `actions`, a card's action record, in any box and with
+/// or without a Special Activity. The record, not the one paid Rally slot, keeps a
+/// completed Rally: a later faction's Rally on the card reuses the slot (#522).
+pub fn rally_recorded(actions: &[CardAction], faction: Faction) -> bool {
+    actions
+        .iter()
+        .any(|a| a.faction == faction && a.kind.operation() == Some(Operation::Rally))
+}
+
+/// Whether `faction`'s Operation follows another faction's 1st Eligible Operation in
+/// `actions`, a card's action record, and so is a Limited Operation (R 2.3.4–5): the
+/// first action that is not a Pass is another faction's, and is not the Event.
+pub(crate) fn follows_first_operation(actions: &[CardAction], faction: Faction) -> bool {
+    actions
+        .iter()
+        .find(|a| !a.kind.is_pass())
+        .is_some_and(|first| first.faction != faction && first.kind.operation().is_some())
+}
+
 /// What a faction completed (R 2.3.3–2.3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -268,6 +287,24 @@ impl Sequence {
         }
     }
 
+    /// What an Operation executed now without a Special Activity records (R 2.3.4–5):
+    /// Operation Only for the 1st Eligible faction; after the 1st Eligible's Operation,
+    /// a Limited Operation; after its Event, the Operation + Special Activity box, the
+    /// local policy card 20 adopted and spec #521 extends to card 17
+    /// (`docs/local-rule-policies.md`, "The Operation + Special Activity box after an
+    /// Event", which also names the cards 19 and 21 divergence: their paid Rally keeps
+    /// its own Operation Only record).
+    pub(super) fn operation_without_activity(&self, operation: Operation) -> CardActionKind {
+        match self.first_non_pass().map(|first| first.kind) {
+            None => CardActionKind::OperationOnly(operation),
+            Some(CardActionKind::Event(_)) => CardActionKind::OperationWithSpecialActivity {
+                operation,
+                special_activity: None,
+            },
+            Some(_) => CardActionKind::LimitedOperation(operation),
+        }
+    }
+
     /// The card is settled once two factions executed an Operation or Event, or every
     /// Eligible faction has acted (R 2.3.2, 2.3.7).
     pub(super) fn settled(&self, order: [Faction; 4]) -> bool {
@@ -457,6 +494,46 @@ mod tests {
         assert_eq!(
             restricted[M26.index()].reason,
             EligibilityReason::ExecutedEvent
+        );
+    }
+
+    /// R 2.3.4–5 on card 17's order: the 1st Eligible faction's Operation without a
+    /// Special Activity is Operation Only; after the 1st Eligible's Operation the 2nd
+    /// Eligible takes a Limited Operation; after its Event, an Operation (the Operation
+    /// + Special Activity box, local policy). Passes before it give no role.
+    #[test]
+    fn an_operation_without_a_special_activity_takes_its_role_s_box() {
+        let assault = Operation::Assault;
+        let mut sequence = Sequence::new();
+        sequence.record(M26, pass(0, 1));
+        sequence.record(Directorio, pass(5, 6));
+        assert_eq!(
+            sequence.operation_without_activity(assault),
+            CardActionKind::OperationOnly(assault)
+        );
+        for first in [
+            CardActionKind::OperationOnly(Operation::Terror),
+            CardActionKind::OperationWithSpecialActivity {
+                operation: Operation::Terror,
+                special_activity: Some(SpecialActivity::Kidnap),
+            },
+        ] {
+            let mut sequence = Sequence::new();
+            sequence.record(M26, first);
+            sequence.record(Directorio, pass(5, 6));
+            assert_eq!(
+                sequence.operation_without_activity(assault),
+                CardActionKind::LimitedOperation(assault)
+            );
+        }
+        let mut sequence = Sequence::new();
+        sequence.record(M26, CardActionKind::Event(Some(EventText::Shaded)));
+        assert_eq!(
+            sequence.operation_without_activity(assault),
+            CardActionKind::OperationWithSpecialActivity {
+                operation: assault,
+                special_activity: None,
+            }
         );
     }
 

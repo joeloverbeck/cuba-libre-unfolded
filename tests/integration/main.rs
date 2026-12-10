@@ -13,11 +13,16 @@ mod explore;
 /// The longest actions, which the native tests play too.
 #[path = "../support/longest.rs"]
 mod longest;
+/// The named played routes, which the played-route dump (`tests/route_dump.rs`) replays too.
+/// The dump reads every route's name; these tests play some routes and decisions.
+#[allow(dead_code)]
+#[path = "../support/routes.rs"]
+mod routes;
 #[path = "../support/terror_chosen.rs"]
 mod terror_chosen;
 // Not unused: `explore`, `longest` and `terror_chosen` take these from their includer,
 // through `super::`.
-use cuba_libre_unfolded::{Choice, Faction, Game, TransferChoice};
+use cuba_libre_unfolded::{Choice, Faction, Game, Observation, TransferChoice};
 use terror_chosen::terror_chosen;
 /// The longest actions' seed: its Kidnap die is a 3.
 const SEED: u64 = 5;
@@ -27,7 +32,13 @@ mod admission;
 mod assault;
 mod assault_side;
 mod available_forces;
+mod back_after_transfer;
+mod card_17_assault;
+mod card_17_construct;
+mod card_17_directorio_rally;
 mod card_17_passes;
+mod card_17_rally;
+mod card_17_seats;
 mod card_17_shaded;
 mod card_17_unshaded;
 mod card_facts;

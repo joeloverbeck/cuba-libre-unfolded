@@ -218,7 +218,7 @@ fn native_the_slip_and_save_quits_tag_clear_the_seat_cards() {
                 }
                 app.press(&format!("seat:{seat}:hand-over"));
                 app.press(&format!("seat:{seat}:copy"));
-                app.activate("option:rally", 0);
+                app.activate("option:march", 0);
                 app.activate("choice-commit", 0);
                 let view = app.settled_table();
                 let [left, _, _, foot] = rect_of(&view["table"]["slip"]["bounds"]);
@@ -275,8 +275,9 @@ fn native_the_seat_controls_match_the_selected_layout() {
         );
     }
     app.capture("every-faction-the-humans");
-    // A refusal's slip opens above the cards.
-    app.activate("option:rally", 0);
+    // A refusal's slip opens above the cards: March is inspection-only, since #522
+    // made Rally playable.
+    app.activate("option:march", 0);
     app.activate("choice-commit", 0);
     let view = app.settled_table();
     clear_of_the_cards(&view, "slip", rect_of(&view["table"]["slip"]["bounds"]));
@@ -384,6 +385,12 @@ fn native_the_seat_controls_match_the_selected_layout() {
             )
         })
         .collect();
+    // #523 made Directorio's Limited Operation its playable Limited Rally, so its row
+    // draws no inspection-only pill, and the layout record no longer holds one.
+    assert!(
+        !kept.contains_key("pill:directorio:limited-operation"),
+        "Limited Rally is now playable"
+    );
     for (name, rect) in rects("panel") {
         // #501 made Directorio's Pass playable on card 17, so the Pass row shows its +1
         // Resource value instead of the historical inspection-only pill from #206.

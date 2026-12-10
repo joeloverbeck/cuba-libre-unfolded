@@ -536,28 +536,7 @@ impl Game {
 /// The played Havana tie (#300) from the opening of `Session::KIDNAP_ROLLS_1`: the base
 /// every rule fixture below edits.
 #[cfg(test)]
-pub(crate) const HAVANA_TIE_ACTIONS: &[&str] = &[
-    "terror",
-    "kidnap",
-    "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
-    "event:shaded",
-    "resolve-shaded",
-    "advance-card",
-    "government:pass",
-    "syndicate:pass",
-    "advance-card",
-    "m26:event",
-    "manifesto:decline",
-    "manifesto:place:camaguey-province:guerrilla-base",
-    "manifesto:place:havana:guerrilla-guerrilla",
-    "manifesto:decline",
-    "directorio:rally",
-    "paid-rally:camaguey-province:place:2",
-    "paid-rally:finish",
-    "advance-card",
-];
+pub(crate) const HAVANA_TIE_ACTIONS: &[&str] = &crate::routes::HAVANA_TIE_DECISIONS;
 
 /// Rule fixtures (#301): positions prepared in memory from the played card 20 board,
 /// for rule cases the played routes do not set up. Each moves pieces between the map
@@ -1247,6 +1226,27 @@ mod tests {
             game.apply(action).unwrap();
         }
         game
+    }
+
+    /// #510, defect 2: Syndicate's 2nd Eligible Pass on card 20 states the cap first in
+    /// its rule notes, as every Pass does, then its income and handoff; its preview
+    /// states the cap in the same words (R 1.8, 2.3.3).
+    #[test]
+    fn a_card_20_syndicate_pass_states_the_cap_in_its_rule_and_preview_notes() {
+        let mut game = syndicate_decision();
+        game.resources[Faction::Syndicate.index()] = RESOURCE_CAP;
+        let pass = choice(&game, "syndicate:pass");
+        let cap =
+            "Syndicate is already at the 49-Resource cap, so its balance stays at 49 (R 1.8).";
+        assert_eq!(
+            pass.rule_notes,
+            [
+                cap,
+                "Pass gains 1 Resource, up to 49. Government becomes 2nd Eligible (R 1.8, 2.3.3)."
+            ]
+        );
+        let notes = &pass.preview.as_ref().unwrap().notes;
+        assert!(notes.iter().any(|n| n.text == cap), "{notes:?}");
     }
 
     /// Rule fixture: the played route leaves Syndicate 16 Resources, so the cap of 49

@@ -1,7 +1,5 @@
 //! R 1.5.1, 1.8, 2.3.5 and 3.3.5. A willing giver can fund the one required payment.
-use cuba_libre_unfolded::{
-    ConstructFundingReply, Faction, Game, Transfer, reports::Reports, save::Session,
-};
+use cuba_libre_unfolded::{Faction, Game, Transfer, reports::Reports, save::Session};
 
 const SYNDICATE: Faction = Faction::Syndicate;
 const M26: Faction = Faction::M26;
@@ -27,7 +25,7 @@ const UNDERFUNDED: &[&str] = &[
     "syndicate:limited-operation",
 ];
 
-fn choose(game: &mut Game, action: &str) -> Option<ConstructFundingReply> {
+fn choose(game: &mut Game, action: &str) {
     let view = game.observe();
     game.submit(
         view.owner,
@@ -66,7 +64,7 @@ fn underfunded_construct() -> Game {
 #[test]
 fn government_pass_and_pact_status_remain_accurate_during_construct() {
     let mut game = Game::opening_with_seed(2);
-    // Bring Government from 1 to 5 before Pass. A later gift must not rewrite
+    // Bring Government from 1 to 5 before Pass. A later Resource transfer must not rewrite
     // that 5 → 8 Pass or make it look like a loss of Resources.
     for action in [
         "terror",
@@ -159,12 +157,15 @@ fn construct_uses_the_amount_the_giver_authorizes() {
         assert!(terms.giver == SYNDICATE || terms.recipient == SYNDICATE);
     }
     refuse(&mut game, Faction::Government, "give:1:1");
-    let card18_pay_first = refuse(&mut game, SYNDICATE, "give:1:1");
-    assert!(
-        card18_pay_first.contains("Pay first")
-            && card18_pay_first.contains("(local policy, #215)."),
-        "{card18_pay_first}"
-    );
+    // Before its first Operation effect, a transfer commits nothing, so no reserve
+    // keeps Syndicate's 3 for the space (#530).
+    let to_m26 = game
+        .observe()
+        .transfer_terms
+        .into_iter()
+        .find(|t| t.giver == SYNDICATE && t.recipient == M26)
+        .unwrap();
+    assert_eq!((to_m26.reserved, to_m26.limit), (0, 3));
     assert!(!game.observe().effected);
     choose(&mut game, "ask:1:2");
     let pending = game.observe();
@@ -212,7 +213,14 @@ fn construct_uses_the_amount_the_giver_authorizes() {
         choose(&mut funded, &format!("authorize:{amount}"));
         assert_eq!(funded.observe().owner, SYNDICATE);
         assert_eq!(funded.observe().resources, authorized);
-        refuse(&mut funded, SYNDICATE, "back-to-choice");
+        // The transfer stands and commits nothing: Back is still offered (#530).
+        assert!(
+            funded
+                .observe()
+                .choices
+                .iter()
+                .any(|c| c.action() == "back-to-choice" && c.supported)
+        );
         assert!(
             funded
                 .submit(
@@ -225,11 +233,17 @@ fn construct_uses_the_amount_the_giver_authorizes() {
         );
         refuse(&mut funded, M26, &format!("authorize:{amount}"));
         choose(&mut funded, "transfer");
-        // A give that leaves exactly 5 is legal; one more would prevent payment.
+        // A give that leaves exactly 5 still pays. One more is allowed too, since it
+        // commits nothing; it leaves Syndicate unable to pay, and free to go back (#530).
         let spare = authorized[3] - 5;
-        assert!(
-            refuse(&mut funded, SYNDICATE, &format!("give:1:{}", spare + 1)).contains("Pay first")
-        );
+        let mut short = funded.clone();
+        choose(&mut short, &format!("give:1:{}", spare + 1));
+        assert_eq!(short.observe().resources[3], 4);
+        refuse(&mut short, SYNDICATE, "construct:havana:open");
+        refuse(&mut short, SYNDICATE, "end-construct");
+        choose(&mut short, "back-to-choice");
+        assert_eq!(short.observe().executing, None);
+        assert_eq!(short.observe().resources[3], 4);
         let mut exact = funded.clone();
         choose(&mut exact, &format!("give:1:{spare}"));
         assert_eq!(exact.observe().resources[3], 5);
@@ -253,8 +267,8 @@ fn construct_reports_transfers_in_order_even_when_the_same_giver_replies_twice()
     let mut game = underfunded_construct();
     let mut reports = Reports::new(&game.observe());
     for action in ["transfer", "ask:1:2"] {
-        let reply = choose(&mut game, action);
-        reports.record(&game.observe(), reply);
+        choose(&mut game, action);
+        reports.record(&game.observe());
     }
     let after_ask = game.observe().revision;
     for action in [
@@ -267,8 +281,8 @@ fn construct_reports_transfers_in_order_even_when_the_same_giver_replies_twice()
         "give:1:2",
         "end-construct",
     ] {
-        let reply = choose(&mut game, action);
-        reports.record(&game.observe(), reply);
+        choose(&mut game, action);
+        reports.record(&game.observe());
     }
     let whole = reports.all();
     let report = whole.last().unwrap();
@@ -320,21 +334,21 @@ fn construct_reports_each_open_casino_change_even_when_the_total_returns_to_two(
     assert_eq!(start.standings[3].score, 2);
     let mut reports = Reports::new(&start);
     for action in ["transfer", "ask:1:2", "authorize:2"] {
-        let reply = choose(&mut game, action);
-        reports.record(&game.observe(), reply);
+        choose(&mut game, action);
+        reports.record(&game.observe());
     }
     let before_payment = game.observe().revision;
     choose(&mut game, "construct:havana:open");
     assert_eq!(game.observe().standings[3].score, 3);
-    reports.record(&game.observe(), None);
+    reports.record(&game.observe());
     for action in [
         "remove",
         "close-casino:pinar-del-rio:open-casino:1",
         "done-removal",
         "end-construct",
     ] {
-        let reply = choose(&mut game, action);
-        reports.record(&game.observe(), reply);
+        choose(&mut game, action);
+        reports.record(&game.observe());
     }
     let end = game.observe();
     assert_eq!(end.standings[3].score, 2);
@@ -373,58 +387,118 @@ fn construct_reports_each_open_casino_change_even_when_the_total_returns_to_two(
     }
 }
 
+/// Card 18's Limited Construct, Syndicate short of the 5 it costs: a short authorization
+/// moves at once and commits nothing, so Syndicate may still go back and Pass, keeping
+/// the Resource transfer (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decision of 2026-12-10, #530). Expected
+/// balances are derived from the opening position [Government 11, 26July 4, Directorio
+/// 5, Syndicate 3], a Pass's +1 for an Insurgent (R 2.3.3) and Construct's 5 (R 3.3.5).
 #[test]
-fn limited_construct_holds_insufficient_authorizations_until_they_can_fund_a_payment() {
+fn limited_construct_moves_a_short_authorization_at_once_and_may_still_go_back() {
     let mut game = underfunded_construct();
+    assert_eq!(game.observe().resources, [11, 4, 5, 3]);
     let mut reports = Reports::new(&game.observe());
     for action in ["transfer", "ask:1:2"] {
-        let reply = choose(&mut game, action);
-        reports.record(&game.observe(), reply);
+        choose(&mut game, action);
+        reports.record(&game.observe());
     }
     let pending = game.observe();
-    let funding = pending.construct_funding.as_ref().unwrap();
-    assert_eq!(funding.shortfall, 2);
-    assert!(funding.authorizations.is_empty());
-    let reply = choose(&mut game, "authorize:1");
-    reports.record(&game.observe(), reply);
-    assert_eq!(game.observe().resources, [11, 4, 5, 3]);
-    assert_eq!(game.observe().owner, SYNDICATE);
-    let funding = game.observe().construct_funding.unwrap();
-    assert_eq!(funding.shortfall, 1);
-    assert_eq!(funding.authorizations[0].giver, M26);
-    assert_eq!(funding.authorizations[0].amount, 1);
-    for pages in [reports.all(), reports.since(pending.revision)] {
-        let report = pages.last().expect("the held reply has a report");
-        assert!(report.articles.is_empty());
-        assert_eq!(
-            report.summary.as_deref(),
-            Some(
-                "1 conditionally authorized · 1 still needed. Resources move only when authorizations fund a legal payment."
-            )
-        );
-        assert!(
-            report
-                .standings
-                .iter()
-                .all(|row| row.resources.from == row.resources.to)
-        );
-    }
+    choose(&mut game, "authorize:1");
+    reports.record(&game.observe());
+    let given = game.observe();
+    // 26July 4 → 3, Syndicate 3 → 4: still short of 5.
+    assert_eq!(given.resources, [11, 3, 5, 4]);
+    assert_eq!(given.owner, SYNDICATE);
+    assert!(!given.effected);
+    assert!(
+        given
+            .choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.supported)
+    );
+    let whole = reports.all();
+    let report = whole.last().expect("the moved reply has a report");
+    assert_eq!(
+        report.articles[0].title,
+        "26July gives Syndicate 1 Resource"
+    );
+    assert_eq!(
+        report.articles[0].lines,
+        [
+            "Syndicate asked for 2 Resources.",
+            "26July 4 → 3, Syndicate 3 → 4.",
+        ]
+    );
+    // The report continued from the request tells only what followed it.
+    let since = reports.since(pending.revision);
+    assert_eq!(
+        since.last().unwrap().articles[0].lines,
+        ["26July 4 → 3, Syndicate 3 → 4."]
+    );
     refuse(&mut game, SYNDICATE, "construct:havana:open");
+    refuse(&mut game, SYNDICATE, "end-construct");
+
+    // Back: the Resource transfer stays, and the report still tells it; then Pass's +1 (R 2.3.3).
     let mut abandoned = game.clone();
     let mut abandoned_reports = reports.clone();
-    let reply = choose(&mut abandoned, "back-to-choice");
-    abandoned_reports.record(&abandoned.observe(), reply);
-    assert!(abandoned_reports.all().is_empty());
+    choose(&mut abandoned, "back-to-choice");
+    abandoned_reports.record(&abandoned.observe());
+    assert_eq!(abandoned.observe().executing, None);
+    assert_eq!(abandoned.observe().resources, [11, 3, 5, 4]);
+    let told = abandoned_reports.all();
+    assert!(
+        told.iter()
+            .flat_map(|r| &r.articles)
+            .any(|a| a.title == "26July gives Syndicate 1 Resource"),
+        "{told:?}"
+    );
+    choose(&mut abandoned, "syndicate:pass");
+    abandoned_reports.record(&abandoned.observe());
+    assert_eq!(abandoned.observe().resources, [11, 3, 5, 5]);
+    assert!(
+        abandoned_reports
+            .all()
+            .iter()
+            .flat_map(|r| &r.articles)
+            .any(|a| a.title == "26July gives Syndicate 1 Resource"),
+        "a Resource transfer is never erased"
+    );
+
+    // The same steps in a saved match, reopened after the Resource transfer and after Back.
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("match.json");
+    let mut session = Session::create_seeded(&path, 2).unwrap();
+    let play = |session: &mut Session, action: &str| {
+        let seen = session.observe();
+        let offered = seen
+            .choices
+            .iter()
+            .find(|choice| choice.action() == action)
+            .unwrap_or_else(|| panic!("{action} is offered"));
+        session
+            .submit(offered.owner, seen.revision, &offered.id)
+            .unwrap();
+    };
+    for action in CARD_17
+        .iter()
+        .chain(UNDERFUNDED)
+        .chain(&["transfer", "ask:1:2", "authorize:1"])
+    {
+        play(&mut session, action);
+    }
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), given);
+    play(&mut session, "back-to-choice");
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe().resources, [11, 3, 5, 4]);
+    play(&mut session, "syndicate:pass");
+    assert_eq!(session.observe().resources, [11, 3, 5, 5]);
 
     let mut management = game.clone();
     choose(&mut management, "remove");
     let close = "close-casino:pinar-del-rio:open-casino:1";
     assert!(refuse(&mut management, SYNDICATE, close).contains("Fund and pay for Construct first"));
     choose(&mut management, "done-removal");
-    assert_eq!(
-        management.observe().construct_funding,
-        game.observe().construct_funding
-    );
+    assert_eq!(management.observe().resources, game.observe().resources);
     for action in [
         "transfer",
         "ask:2:1",
@@ -452,18 +526,18 @@ fn limited_construct_holds_insufficient_authorizations_until_they_can_fund_a_pay
 
     let mut same_giver = game.clone();
     let mut same_giver_reports = reports.clone();
-    let reply = choose(&mut same_giver, "transfer");
-    same_giver_reports.record(&same_giver.observe(), reply);
+    choose(&mut same_giver, "transfer");
+    same_giver_reports.record(&same_giver.observe());
     assert!(refuse(&mut same_giver, SYNDICATE, "ask:1:4").contains("more than 3"));
-    let reply = choose(&mut same_giver, "ask:1:3");
-    same_giver_reports.record(&same_giver.observe(), reply);
+    choose(&mut same_giver, "ask:1:3");
+    same_giver_reports.record(&same_giver.observe());
     assert_eq!(same_giver.observe().transfer_terms[0].limit, 3);
     refuse(&mut same_giver, M26, "authorize:4");
     let mut maximum = same_giver.clone();
     choose(&mut maximum, "authorize:3");
     assert_eq!(maximum.observe().resources, [11, 0, 5, 7]);
-    let reply = choose(&mut same_giver, "authorize:1");
-    same_giver_reports.record(&same_giver.observe(), reply);
+    choose(&mut same_giver, "authorize:1");
+    same_giver_reports.record(&same_giver.observe());
     assert_eq!(same_giver.observe().resources, [11, 2, 5, 5]);
     let same_giver_report = same_giver_reports.all().pop().unwrap();
     assert_eq!(same_giver_report.articles.len(), 2);
@@ -495,8 +569,7 @@ fn limited_construct_holds_insufficient_authorizations_until_they_can_fund_a_pay
         )
         .unwrap();
     assert_eq!(withdrawn.observe().executing, None);
-    assert_eq!(withdrawn.observe().resources, [11, 4, 5, 3]);
-    assert!(withdrawn.observe().construct_funding.is_none());
+    assert_eq!(withdrawn.observe().resources, [11, 3, 5, 4]);
     assert!(
         withdrawn
             .submit(
@@ -513,14 +586,14 @@ fn limited_construct_holds_insufficient_authorizations_until_they_can_fund_a_pay
         for action in ["transfer", "ask:2:5", answer] {
             choose(&mut abandoned, action);
         }
-        assert_eq!(abandoned.observe().resources, [11, 4, 5, 3]);
+        assert_eq!(abandoned.observe().resources, [11, 3, 5, 4]);
         choose(&mut abandoned, "back-to-choice");
         assert_eq!(abandoned.observe().executing, None);
-        assert_eq!(abandoned.observe().resources, [11, 4, 5, 3]);
+        assert_eq!(abandoned.observe().resources, [11, 3, 5, 4]);
         choose(&mut abandoned, "syndicate:limited-operation");
         choose(&mut abandoned, "transfer");
-        choose(&mut abandoned, "ask:1:4");
-        assert_eq!(abandoned.observe().transfer_terms[0].limit, 4);
+        choose(&mut abandoned, "ask:1:3");
+        assert_eq!(abandoned.observe().transfer_terms[0].limit, 3);
     }
 
     for action in [
@@ -531,32 +604,40 @@ fn limited_construct_holds_insufficient_authorizations_until_they_can_fund_a_pay
         "ask:2:5",
         "authorize:2",
     ] {
-        let reply = choose(&mut game, action);
-        reports.record(&game.observe(), reply);
+        choose(&mut game, action);
+        reports.record(&game.observe());
     }
     assert_eq!(game.observe().resources, [11, 3, 3, 6]);
     assert!(game.observe().construct_paid.is_empty());
-    refuse(&mut game, SYNDICATE, "back-to-choice");
+    // Transfers alone commit nothing: Back is still offered (#530).
+    assert!(
+        game.observe()
+            .choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.supported)
+    );
     for action in ["construct:havana:open", "end-construct"] {
-        let reply = choose(&mut game, action);
-        reports.record(&game.observe(), reply);
+        choose(&mut game, action);
+        reports.record(&game.observe());
     }
     assert_eq!(game.observe().resources, [11, 3, 3, 1]);
     let whole = reports.all();
     let articles = &whole.last().unwrap().articles;
-    assert_eq!(articles[0].title, "No Resources moved");
-    assert!(
-        articles[0]
-            .lines
-            .contains(&"Directorio answered 1 request.".to_owned())
-    );
-    assert_eq!(articles[1].title, "26July gives Syndicate 1 Resource");
+    // In the order they happened: 26July's short authorization moved at once (#530),
+    // then Directorio declined one request and answered the next.
+    assert_eq!(articles[0].title, "26July gives Syndicate 1 Resource");
     assert_eq!(
-        articles[1].lines,
+        articles[0].lines,
         [
             "Syndicate asked for 2 Resources.",
             "26July 4 → 3, Syndicate 3 → 4."
         ]
+    );
+    assert_eq!(articles[1].title, "No Resources moved");
+    assert!(
+        articles[1]
+            .lines
+            .contains(&"Directorio answered 1 request.".to_owned())
     );
     assert_eq!(articles[2].title, "Directorio gives Syndicate 2 Resources");
     assert_eq!(
@@ -570,7 +651,7 @@ fn limited_construct_holds_insufficient_authorizations_until_they_can_fund_a_pay
 }
 
 #[test]
-fn construct_settlement_reports_follow_only_saved_replies_in_live_play_and_replay() {
+fn construct_reports_follow_only_saved_replies_in_live_play_and_replay() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("match.json");
     let mut session = Session::create_seeded(&path, 2).unwrap();
@@ -619,22 +700,38 @@ fn construct_settlement_reports_follow_only_saved_replies_in_live_play_and_repla
     let since = session.reports_since(before.revision);
     let report = since.last().unwrap();
     assert_eq!(report.from_revision, before.revision);
-    assert_eq!(report.articles.len(), 2);
+    // 26July's short authorization moved before `before` (#530), so the report
+    // continued from there tells only Directorio's saved reply.
+    assert_eq!(report.articles.len(), 1);
     assert_eq!(
         report.articles[0].lines,
-        [
-            "Syndicate asked for 2 Resources.",
-            "26July 4 → 3, Syndicate 3 → 4.",
-        ]
-    );
-    assert_eq!(
-        report.articles[1].lines,
-        [
-            "Syndicate asked for 5 Resources.",
-            "Directorio 5 → 3, Syndicate 4 → 6.",
-        ]
+        ["Directorio 5 → 3, Syndicate 4 → 6."]
     );
     let reopened = Session::open(&path, None).unwrap();
     assert_eq!(reopened.reports(), session.reports());
     assert_eq!(reopened.reports_since(before.revision), since);
+}
+
+/// #525 review K7: on card 18, Syndicate's unpaid Limited Construct at 3 Resources
+/// cannot pay a 5-Resource space now, but a Resource transfer could fund one (R 1.5.1,
+/// 3.3.5), so Finish is refused (R 2.3.5: one space) and names "Pay for one space".
+#[test]
+fn an_unpaid_limited_construct_finish_names_its_remedy_on_card_18() {
+    let game = underfunded_construct();
+    let view = game.observe();
+    assert_eq!(view.resources[SYNDICATE.index()], 3);
+    let finish = view
+        .choices
+        .iter()
+        .find(|c| c.action() == "end-construct")
+        .expect("Finish is listed");
+    assert!(!finish.supported);
+    assert!(
+        finish
+            .explanation
+            .contains("Pay for one space on the map before finishing Limited Construct (R 2.3.5)."),
+        "{}",
+        finish.explanation
+    );
+    assert_eq!(finish.remedies, ["Pay for one space"]);
 }

@@ -810,7 +810,7 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
         "{dir_choices:?}"
     );
     assert!(
-        dir_choices.contains(&("1:directorio:rally", false)),
+        dir_choices.contains(&("1:directorio:rally", true)),
         "{dir_choices:?}"
     );
     assert!(
@@ -830,7 +830,12 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
     app.decide(&syndicate, "syndicate:pass", "refused");
     let (stale_code, stale_ans) = app.ask(&["choose", &directorio, "0", "0:directorio:pass"]);
     assert_eq!((stale_code, &stale_ans["status"]), (1, &json!("refused")));
-    app.decide(&directorio, "directorio:rally", "refused");
+    // Directorio's Rally is playable here (#523); March is listed for inspection only.
+    assert!(
+        dir_choices.contains(&("1:directorio:march", false)),
+        "{dir_choices:?}"
+    );
+    app.decide(&directorio, "directorio:march", "refused");
     assert_eq!(app.table()["observation"], after_m26["observation"]);
     assert_eq!(app.save_bytes(), saved_at_1);
 
@@ -1051,7 +1056,10 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
             ("6:government:pass", true),
             ("6:event:unshaded", true),
             ("6:event:shaded", true),
-            ("6:government:limited-operation", false),
+            ("6:government:train", false),
+            ("6:government:garrison", false),
+            ("6:government:sweep", false),
+            ("6:government:assault", true),
         ]
     );
 
@@ -1094,7 +1102,11 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
             ("7:syndicate:pass", true),
             ("7:event:unshaded", true),
             ("7:event:shaded", true),
-            ("7:syndicate:limited-operation", false),
+            ("7:syndicate:rally", false),
+            ("7:syndicate:march", false),
+            ("7:syndicate:terror", false),
+            // Limited Construct, playable on card 17 since #525.
+            ("7:syndicate:limited-operation", true),
         ]
     );
     app.capture("second-eligible-syndicate-handoff");

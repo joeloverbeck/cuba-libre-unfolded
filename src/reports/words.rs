@@ -731,8 +731,8 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
         } else if recorded == crate::SequenceBox::LimitedOperation.name() {
             // R 2.3.4–5: Limited Operation has no box on the Sequence of Play track.
             format!("{} recorded Limited Operation.", faction.name())
-        } else if recorded == super::CARD_20_BOX {
-            // Card 20's 2nd Eligible Operation: the rules name no box (local policy).
+        } else if recorded == super::AFTER_EVENT_BOX {
+            // A 2nd Eligible Operation after an Event: the rules name no box (local policy).
             format!(
                 "{} is in the Operation + Special Activity box (local policy).",
                 faction.name()

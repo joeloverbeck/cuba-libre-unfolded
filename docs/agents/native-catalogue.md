@@ -72,6 +72,12 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   Eligible with Pass, Limited Operation and Event legal. Direct-run evidence
   goes to `local/verification/issue-501/`.
 
+- `native_raul_briefings_hover_and_keyboard_casino_management_at_4k` (#510, #530)
+  replaces #480's removed 4K checks on Raúl: 26July's Pass and Finish Rally
+  briefings fit, Las Villas's hover tag fits at Syndicate's 3 Resources,
+  Directorio's authorization of 2 moves at once, and Las Villas is paid and its
+  opened Casino returned through removal mode by keyboard while it stays paid.
+
 - `native_raul_limited_construct_pays_reopens_and_settles_at_4k` (#479, #481, #482)
   exercises Syndicate's 2nd Eligible Limited Construct on Raúl at 3840×2160. On
   the Cash-free unshaded Fangio / Directorio Pass route with a closed Casino in
@@ -144,6 +150,55 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   fixture after a paid flip. It confirms the table and deciding seat offer
   26July Cash for inspection and that the table refuses commitment.
 
+- `native_card_17_funded_sierra_maestra_rally_hands_off_and_settles_at_4k` (#522)
+  plays 26July's paid Rally from the untouched card-17 opening at 3840×2160.
+  It pins and commits **Choose Rally** with nothing committed, checks the
+  unaffordable Sierra Maestra and the Passive Support exclusion in La Habana,
+  wakes Syndicate's real faction socket with a Transfer request, refuses
+  Directorio's authorization, reopens with the request pending and withdraws it
+  by going back. A second request is authorized over Syndicate's socket; Sierra
+  Maestra is paid by keyboard for four Guerrillas (26July 0 → 1 → 0, Syndicate
+  15 → 14, Available 12 → 8) and the save reopens after the payment. **Finish
+  Rally** wakes Directorio's socket as 2nd Eligible with Pass and no Event, its
+  report recording Operation Only; three Passes settle the card with 26July
+  Ineligible and no advance, and the settled save reopens exactly.
+
+- `native_card_17_directorio_first_eligible_rally_hands_government_the_decision_at_4k`
+  (#523) plays Directorio's Rally as 1st Eligible after 26July's Pass at
+  3840×2160. It pins the Rally row, checks Camagüey Province's cost reason and
+  Sierra Maestra's Active Opposition exclusion by hover, pays Camagüey Province
+  and Matanzas by pointer (Directorio 5 → 3) and reopens the save mid-Rally.
+  **Finish Rally** records Operation Only and wakes Government's real faction
+  socket as 2nd Eligible with Pass or a Limited Operation, its report recording
+  Operation Only.
+
+- `native_card_17_directorio_limited_rally_settles_at_the_boundary_at_4k` (#523)
+  funds 26July's Sierra Maestra Rally by keyboard with Syndicate's Resource, then
+  wakes Directorio's real faction socket as 2nd Eligible with Limited Rally
+  supported. Over the socket Directorio pays Camagüey Province (5 → 4, one
+  Guerrilla); its second space is refused and the map marks Matanzas "Limited
+  Rally: 1 space". The save reopens with the payment; **Finish Rally** settles
+  the card with 26July and Directorio Ineligible, the ended panel recalls
+  26July's Rally and the build boundary, and the settled save reopens exactly.
+
+- `native_card_17_limited_assault_back_and_transfer_texts_fit_by_keyboard_at_4k`
+  (#530, #524) opens Government's Limited Assault after Terror and Directorio's
+  Pass by keyboard, checks Back's briefing (transfers already made stay) fits,
+  asks Directorio for 2, which Directorio authorizes from the modal (the modal
+  names Assault), goes Back with the transfer standing and Passes for 8 → 11.
+
+- `native_card_17_limited_rally_back_transfer_and_ended_panels_at_4k` (#530,
+  #523) opens Directorio's Limited Rally after Terror by keyboard, reads Back's
+  briefing, gets Syndicate's authorization of 1, removes a piece, finds the give
+  modal capped with "pay for Limited Rally first to give more", pays Camagüey
+  Province and finishes; a second save checks the after-Event Rally's ended
+  panel box note.
+
+- `native_card_17_limited_construct_back_transfer_and_ended_panel_at_4k` (#530,
+  #525) opens Syndicate's Limited Construct after two Passes, gets Government's
+  authorization of 2, goes Back with the transfer standing; a second save checks
+  the after-Event Construct's ended panel box note.
+
 - `native_raul_paid_rally_without_cash_reopens_and_hands_off` (#453) starts
   from the two-Casino shaded Fangio route and Advances at 3840×2160. It checks
   unaffordable, excluded and paid spaces, both pending-request withdrawals,
@@ -194,7 +249,7 @@ The [seat reference](seat.md) has the seat's requests, its component ids, what t
 - `native_manifesto_side_decisions_refresh_the_map_and_resume_the_placement` (#243) removes Oriente's only qualifying piece, compares the refreshed map and client choices, and plays Resource requests during Directorio's placement decision. It verifies the held placement hint while human 26July can choose a transfer. It covers a saved giver request, authorization, refusal and factual editions at 3840×2160. Evidence goes to `local/verification/issue-243/` when run directly.
 
 - `native_havana_numeric_request_and_public_bargain` (#233) compares a silent and an explained request from the same Havana decision through all four real client views. It branches at the giver's answer, checks the transfer and separate five-Resource payment, and resumes the recovered and completed positions. Evidence goes to `local/verification/issue-233/` when run directly.
-- `native_havana_draft_resumes_after_consecutive_proclamations` (#233) interrupts a selected draft with two faction publications at the Havana giver decision. It exercises both dismissal inputs, quiet delivery and held authorizations before and after a seat takeover. It opens a legally replayed Havana handoff and makes the Resource request live. Evidence goes to `local/verification/issue-233/` when run directly.
+- `native_havana_draft_resumes_after_consecutive_proclamations` (#233) interrupts a selected draft with two faction publications at the Havana giver decision. It exercises both dismissal inputs, quiet delivery and authorizations queued by a held seat before and after a seat takeover. It opens a legally replayed Havana handoff and makes the Resource request live. Evidence goes to `local/verification/issue-233/` when run directly.
 
 - `native_resume_and_recovery_preserve_proclamations_and_the_pending_giver` (#232) uses Save · quit with a read offer, an unread document and Syndicate's two-Resource decision pending. It checks the reopened text, seat reset, faction allowances and exact request, rereads the offer and authorizes the transfer once. It recovers both an earlier record with one document still unread and the exact pre-authorization record, then repeats the authorization from that copy and compares the saved result byte for byte. Evidence goes to `local/verification/issue-232/` when run directly.
 
@@ -206,12 +261,7 @@ The [seat reference](seat.md) has the seat's requests, its component ids, what t
 
 - `native_public_proclamations_preserve_the_givers_decision` (#229) runs four real faction clients. It checks the same 400-character Syndicate proclamation in every view, Directorio's eventual decision, refused writes and retries, and the allowance after seat takeover and card advance. At the card 18 Havana request, it checks the pending choice, balances, closed Casino and factual reports around 26July's publication and a same-build restart. It then authorizes two Resources and pays separately to open the Casino. Evidence goes to `local/verification/issue-229/` when run directly.
 
-- `native_partial_construct_funding_survives_a_pending_reply_and_finishes_from_recovery` (#221) authorizes one Resource in the modal, reads its held status in the action report, requests more through the real Syndicate client, and saves while Directorio decides. It checks the pending condition fits the tab and that Directorio's client settles both authorizations after restart. It also checks refusal, stale and repeat replies, Havana's payment, a second restart, committed transfers in the report, and exact pre-Finish recovery. Evidence goes to `local/verification/issue-221/` when run directly.
-- `native_raul_limited_construct_funding_withdrawal_and_management_at_4k` (#480) plays an underfunded Cash-free *Raúl* (card 22) history at 3840×2160 (Syndicate at 3 Resources, shortfall 2). Evidence goes to `local/verification/issue-480/` when run directly.
-  - Route 1 checks the blocked Las Villas hover reason, the transfer modal's Construct header and funding shortfall, 26July's held seat publishing a proclamation with no balance change and conditionally authorizing 1, Directorio setting a second request aside with Wait, same-build reopen during funding, wrong-seat refusal, human Syndicate Back withdrawal releasing the conditional authorization, and stale giver reply refusal.
-  - Route 2 reopens Limited Construct, settles combined conditional authorizations from 26July and Directorio's held seats, checks Back is refused, exercises outgoing transfers and Casino management before and after paying Las Villas by keyboard (confirming post-payment management keeps the paid space and never reopens the one-space allowance), reopens after payment, and finishes Cash-free Limited Construct to settle card 22 Eligibility (`[true, false, true, false]`) with same-build reopen.
-
-- `native_syndicate_withdraws_its_pending_limited_construct_request` uses the native withdrawal row by pointer and keyboard, with a human and then a faction-client giver. It checks release of a held authorization, retention of earlier transfers and refusal of the stale giver reply. Evidence goes to `local/verification/issue-215/` when run directly.
+- `native_syndicate_withdraws_its_pending_limited_construct_request` uses the native withdrawal row by pointer and keyboard, with a human and then a faction-client giver. It checks that an earlier authorization's transfer stays through the withdrawal (#530) and that the stale giver reply is refused. Evidence goes to `local/verification/issue-215/` when run directly.
 - `native_construct_inspects_pass_pact_and_unavailable_plan` checks the Government Pass and Pact tags and matches Havana's displayed plan refusal to the faction client and checked choice. Evidence goes to `local/verification/issue-215/` when run directly.
 
 - `native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order` (#218) pays in Camagüey City by keyboard, restarts, then uses the faction client to pay in Havana and finish. It checks the map, ordered record, report, adjusted Eligibility and exact pre-Finish recovery. Evidence goes to `local/verification/issue-218/` when run directly.
@@ -225,7 +275,7 @@ The [seat reference](seat.md) has the seat's requests, its component ids, what t
 - `native_manifesto_records_four_placements_and_restores_the_result` (#238) places four mixes in Santiago de Cuba and Camagüey Province and checks the four outcomes in order and Directorio’s options at 3840×2160, at completion and after restart. Since #360 the outcomes are rule notes, no list is drawn, and the panel matches the layout record's `manifesto` section within 2 px.
 - `native_paid_rally_previews_and_pays_for_camaguey_on_both_routes` (#282) checks pointer and keyboard map choices, the refined B quantity and Pay controls, paid recruitment of two and zero, same-build replay, and a held Directorio client. The hover reasons fit their pills for economic centers, both Active alignments, and a paid space.
 - `native_paid_rally_exchanges_and_recovers_in_camaguey` (#283) compares the fixed Pay control while previewing recruitment, exchange and recovery after a played Manifesto at 3840×2160. It checks both directions of exchange travel, the settled Available Forces, exchange and zero-flip recovery with a held Directorio client, and restart after each payment.
-- `native_paid_rally_resumes_funding_and_refreshes_after_base_removal` (#284) plays an unaffordable Rally, sets a request aside and withdraws, then reconnects to a new request after restarting. It checks giver ownership, a public proclamation, single application of the authorized effect, ordinary Base removal, stale recruitment refusal and a newly affordable held-seat payment at 3840×2160.
+- `native_paid_rally_resumes_funding_and_refreshes_after_base_removal` (#284) plays an unaffordable Rally, sets a request aside and withdraws, then reconnects to a new request after restarting. It checks giver ownership, a public proclamation, single application of the authorized effect, ordinary Base removal, stale recruitment refusal and a newly affordable held-seat payment at 3840×2160. Since #531 an outgoing transfer keeps Back, so the Base removal commits the Rally before the request whose committed withdrawal it checks.
 - `native_paid_rally_recruits_in_both_orders_and_finishes_card_19` (#285) plays Camagüey City and Province in both orders at 3840×2160 through pointer, keyboard and held Directorio controls. It restarts between payments and inspects the held faction's completion edition before dismissal. It compares the completed observation and drawn action history, Manifesto and Eligibility after reopening. A funded route checks the last paid space's map reason before Finish.
   - #360: the pointer route checks the DONE list of both paid spaces, each line's kind and the layout record's `rally` section within 2 px, then pins Finish Rally and checks card 20's Eligibility under ON COMMIT (captures `rally-two-spaces-paid`, `rally-finish-briefing`).
 - `native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat` (#299) checks the played Havana tie through the card turn, board and Eligibility comparison, both Event briefings, held faction view, and replay. It also probes missing and changed Fangio faces and repeated and stale choices. On the way, while the Manifesto is in progress, it checks Directorio's placement under DONE and 26July's decline as a rule note, compares the panel with the `manifesto_progress` layout section within 2 px and captures `manifesto-in-progress` (spec #353, final review).
@@ -265,8 +315,10 @@ The [seat reference](seat.md) has the seat's requests, its component ids, what t
   - It compares the panel with [the layout record](../../art/atlas/atlas-action-choice.layout.json)'s Assault frame within 2 px, with its DONE list and each line's kind (#360), restarts, pins Finish Assault and checks its DONE and ON COMMIT lists (capture `10-finish-briefing`), finishes, and reads Government's Operation Only as Syndicate's subtitle note. Evidence: `local/verification/issue-169/assault-map-*`, each capture with a 1:1 crop of the panel and of the map.
 - `native_space_tags_say_why_each_space_is_in_its_state` (#170) hovers one space of each state at 3840×2160, during Terror (blocked, selectable, not involved on a Province and on an Economic center, owed after Kidnap, resolved, and refused after a removal) and during Assault (blocked, no effect on two Provinces (La Habana among them), a Mountain and an Economic center, selectable after a transfer, paid, and unpayable (#180): that space's popover opens by a click and by Tab and Enter, lists its plans without a button, and leaves the save as it was). At 3:2 and 21:9 it checks that four spaces' tags keep off every area, region and piece. It reads `table.status.reason` against `observation.space_reasons` and the expected line, checks that the drawn line lies inside its row and that the tag keeps off every area, and keeps each capture with a 1:1 crop of the tag (`*-tag.png`). Evidence: `local/verification/issue-170/space-reason-*`.
 - `native_funded_santiago_assault_carries_each_event_and_restarts` plays both Event texts and the funded Santiago Assault. It checks the payment, removal, process restarts, duplicate refusal and Syndicate's 2nd Eligible options. It funds the match through checked decisions in a save seeded so the Kidnap die rolls 5. Evidence goes to `local/verification/issue-130/`.
+- `native_card_17_havana_and_limited_santiago_assaults_hand_off_and_settle_at_4k` (#524) plays Government's Assault on card 17 in two roles, each chosen on the map from a save seeded through checked decisions. As 1st Eligible after 26July and Directorio Pass, Havana pays 6 → 4, closes the Casino, and Finish records Operation Only and hands Syndicate Pass or a Limited Operation. As 2nd Eligible after 26July's Terror in Santiago, the Limited Assault pays for Santiago, removes the Activated Guerrilla and leaves the Underground one, then offers no second space and no Back; Finish records Limited Operation and settles the card. Each route restarts after its payment. Evidence goes to `local/verification/issue-524/`.
+- `native_card_17_construct_with_profit_and_limited_construct_settle_at_4k` (#525) plays Syndicate's Construct on card 17 in two roles, chosen on the map from saves seeded through checked decisions. As 1st Eligible after three Passes, Construct with Profit pays Havana (15 → 10), Profit mode marks Havana alone, Cash goes under a Government Police cube while a held Government client's commit is refused, Transfer Cash is listed, a restart resumes the commit, and Finish records Operation with Special Activity and settles the card with no Launder. After Government's Havana Assault, Limited Construct reopens Havana's Casino (15 → 10), then offers no second space and no Back, and settles the card. Evidence goes to `local/verification/issue-525/`.
 - `native_assault_resumes_giver_and_government_side_decisions` checks a transfer authorization and a voluntary Troop removal across restart, recalculated payment and removal capacity, and Syndicate's 2nd Eligible handoff. It funds the match through checked decisions in the same seeded save, and keeps evidence under `local/verification/issue-132/`.
-- `native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending` first checks the underfunded Havana hover reason fits its row at 3840×2160. It requests Resources in the modal, checks an agent's request interrupts Construct with an edition, restarts at the giver and uses `cuba-player` to authorize 3 after a request for 2. It checks stale refusal, the reserve before paying, Havana's payment, a restart after payment, the outgoing transfer after paying, and exact pre-Finish recovery. Retained frames and client replies accompany the native result.
+- `native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending` first checks the underfunded Havana hover reason fits its row at 3840×2160. It requests Resources in the modal, checks an agent's request interrupts Construct with an edition, restarts at the giver and uses `cuba-player` to authorize 3 after a request for 2. It checks stale refusal, that before paying the outgoing transfer is limited only by Syndicate's balance (no reserve, #530), Havana's payment, a restart after payment, the outgoing transfer after paying, and exact pre-Finish recovery. Retained frames and client replies accompany the native result.
 
 - `native_main_view_fills_the_window_and_matches_its_layout`: the main view at 3840×2160. The session panel is gone (#174): no part is drawn under its names, no drawn text states the saved revision or repeats the marker supply's count, no notice slip is drawn at rest, and the capture shows sea in its place. Evidence: `local/verification/issue-142/main-view-*`.
   - The map camera draws the whole window, and the capture shows sea where the desk, the "CUBA" title, the terrain key and the adjacency line were.

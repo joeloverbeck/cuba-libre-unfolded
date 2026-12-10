@@ -1242,6 +1242,7 @@ fn paid_rally_ended(
     rally: &crate::PaidRally,
     card: u8,
     next_card: [crate::CardEndEligibility; 4],
+    record: Option<SequenceBox>,
     subtitle: impl Into<String>,
     extra_notes: impl IntoIterator<Item = (String, String)>,
 ) -> Ended {
@@ -1262,6 +1263,7 @@ fn paid_rally_ended(
             }
             items
         })
+        .chain(record.map(|record| ("box-record".to_owned(), record.recorded().text)))
         .chain(super::eligibility::done(card, next_card));
     let mut notes = vec![];
     if rally.resolutions.is_empty() {
@@ -1283,12 +1285,39 @@ fn paid_rally_ended(
     ));
     notes.extend(extra_notes);
     Ended::new(
-        format!("{} · Rally finished", faction.name()),
+        format!(
+            "{} · {} finished",
+            faction.name(),
+            choice::operation_heading(view, faction, "Rally")
+        ),
         subtitle,
         faction,
         done,
         notes,
     )
+}
+
+/// The 1st Eligible's action on card 17, as a record of an earlier action (#359's
+/// Exception 1): "26July executed Terror with Kidnap (R 2.3.4)." or "26July executed the
+/// shaded Event (R 2.3.4)."
+fn card_17_first_action_words(view: &Observation) -> String {
+    let Some(first) = view
+        .eligibility
+        .card_actions
+        .iter()
+        .find(|a| !a.kind.is_pass())
+    else {
+        return String::new();
+    };
+    let what = match first.kind.operation_label() {
+        Some(operation) => operation,
+        None => match view.event.as_ref().and_then(crate::EventProgress::outcome) {
+            Some(crate::EventOutcome::Shaded { .. }) => "the shaded Event".into(),
+            Some(crate::EventOutcome::Unshaded(_)) => "the unshaded Event".into(),
+            None => "the Event".into(),
+        },
+    };
+    format!("{} executed {what} (R 2.3.4).", first.faction.name())
 }
 
 /// Build-boundary note for settled card 17 outcomes that do not advance into Pact of Caracas.
@@ -1364,6 +1393,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 rally,
                 card,
                 e.next_card?,
+                None,
                 subtitle,
                 choice::fangio_context_notes(view),
             ));
@@ -1385,6 +1415,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             rally,
             card,
             e.next_card?,
+            None,
             "Card 19 complete · Eligibility adjusted (R 2.3.7)\nThe Twelve remains in preview",
             manifesto_notes,
         ));
@@ -1487,6 +1518,109 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             notes,
         ));
     }
+    // Government's 2nd Eligible Assault settled card 17 (#524): a Limited Assault, or
+    // after the 1st Eligible's Event the Operation + Special Activity box.
+    if view.card_17_complete()
+        && e.card_actions.last().is_some_and(|last| {
+            last.faction == Faction::Government
+                && last.kind.operation() == Some(crate::Operation::Assault)
+        })
+        && let Some(results) = e.next_card
+    {
+        let done = view
+            .assault_paid
+            .iter()
+            .map(|paid| (format!("assault-record:{}", paid.space), paid.summary()))
+            .chain(
+                e.government_box
+                    .map(|record| ("box-record".to_owned(), record.recorded().text)),
+            )
+            .chain(super::eligibility::done(card, results));
+        let mut notes = vec![];
+        if let Some(outcome) = view.event.as_ref().and_then(crate::EventProgress::outcome) {
+            let executor = view.event_executor.unwrap_or(Faction::M26);
+            let text = match outcome {
+                crate::EventOutcome::Shaded { .. } => "shaded",
+                crate::EventOutcome::Unshaded(_) => "unshaded",
+            };
+            notes.push(note(
+                "earlier-event",
+                format!(
+                    "{} executed the {text} Event on card 17 (R 2.3.4).",
+                    executor.name()
+                ),
+            ));
+        }
+        if view.assault_paid.is_empty() {
+            notes.push(note(
+                "no-space",
+                "Government finished Assault without paying for a space (local policy).",
+            ));
+        }
+        if !view
+            .choices
+            .iter()
+            .any(|choice| choice.action() == "advance-card")
+        {
+            notes.push(card_17_boundary_note(view, e));
+        }
+        return Some(Ended::new(
+            format!(
+                "Government · {} ended",
+                choice::operation_heading(view, Faction::Government, "Assault")
+            ),
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            Faction::Government,
+            done,
+            notes,
+        ));
+    }
+    // Syndicate's Construct settled card 17 (#525): as 1st Eligible, after the 1st
+    // Eligible's Event, or as a Limited Construct after its Operation.
+    if view.card_17_complete()
+        && e.card_actions.last().is_some_and(|last| {
+            last.faction == Faction::Syndicate
+                && last.kind.operation() == Some(crate::Operation::Construct)
+        })
+        && let (Some(recorded), Some(results)) = (e.syndicate_box, e.next_card)
+    {
+        let done = choice::construct_done(view)
+            .chain([("box-record".to_owned(), recorded.recorded().text)])
+            .chain(super::eligibility::done(card, results));
+        let mut notes = vec![];
+        if view.construct_paid.is_empty() {
+            notes.push(note("none-paid", "No spaces paid."));
+        }
+        let after_event = e
+            .card_actions
+            .iter()
+            .find(|a| !a.kind.is_pass())
+            .is_some_and(|first| matches!(first.kind, crate::CardActionKind::Event(_)));
+        if after_event {
+            notes.push(note("box", crate::CARD_20_CONSTRUCT_BOX));
+        }
+        notes.push(note(
+            "left",
+            format!(
+                "Syndicate has {} left.",
+                resources(view.resources[Faction::Syndicate.index()])
+            ),
+        ));
+        if !view
+            .choices
+            .iter()
+            .any(|choice| choice.action() == "advance-card")
+        {
+            notes.push(card_17_boundary_note(view, e));
+        }
+        return Some(Ended::new(
+            format!("Syndicate · {}", e.construct_name()),
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            Faction::Syndicate,
+            done,
+            notes,
+        ));
+    }
     if view.card_17_complete()
         && e.syndicate_box == Some(SequenceBox::Pass)
         && let Some(results) = e.next_card
@@ -1548,6 +1682,16 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 "no-event",
                 "Card 17 settled without an Event after 26July's Terror and three Passes.",
             ));
+        } else if crate::rally_recorded(&e.card_actions, Faction::M26) {
+            notes.push(note(
+                "no-event",
+                "Card 17 settled without an Event after 26July's Rally and three Passes.",
+            ));
+        } else if crate::rally_recorded(&e.card_actions, Faction::Directorio) {
+            notes.push(note(
+                "no-event",
+                "Card 17 settled without an Event after Directorio's Rally; the other three factions Passed.",
+            ));
         } else {
             notes.push(note(
                 "no-event",
@@ -1560,6 +1704,32 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
             Faction::Syndicate,
             done,
+            notes,
+        ));
+    }
+    // Directorio's Rally as 2nd Eligible settles card 17: after 26July's Operation, a
+    // Limited Rally; after its Event, a Rally in the Operation + Special Activity box
+    // (local policy, #523).
+    if view.card_17_complete()
+        && crate::rally_recorded(&e.card_actions, Faction::Directorio)
+        && e.card_actions
+            .iter()
+            .find(|a| !a.kind.is_pass())
+            .is_some_and(|first| first.faction != Faction::Directorio)
+        && let (Some(rally), Some(results)) = (view.paid_rally.as_ref(), e.next_card)
+    {
+        let mut notes = vec![note("earlier-action", card_17_first_action_words(view))];
+        if e.directorio_box == Some(SequenceBox::OperationWithSpecialActivity) {
+            notes.push(note("box", crate::CARD_17_RALLY_BOX));
+        }
+        notes.push(card_17_boundary_note(view, e));
+        return Some(paid_rally_ended(
+            view,
+            rally,
+            card,
+            results,
+            e.directorio_box,
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
             notes,
         ));
     }
@@ -3086,6 +3256,83 @@ mod tests {
                 assert!(listed(&view, "back-to-choice").is_none());
             }
         }
+    }
+
+    /// Card 17 settled by a Limited Rally names it: Directorio's one paid space after
+    /// 26July's Terror heads "Directorio · Limited Rally finished" (R 2.3.4–5; repair C
+    /// of #521), as a Limited Construct's ended panel does.
+    #[test]
+    fn a_settling_card_17_limited_rally_is_named_limited() {
+        let mut game = Game::opening();
+        for action in [
+            "terror",
+            "end-terror",
+            "directorio:limited-operation",
+            "paid-rally:camaguey-province:place:1",
+            "paid-rally:finish",
+        ] {
+            game.apply(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        let ended = ending(&game.observe()).expect("card 17 settled");
+        assert_eq!(ended.heading, "Directorio · Limited Rally finished");
+        assert_eq!(ended.faction, Faction::Directorio);
+    }
+
+    /// Card 17 settled by Government's 2nd Eligible Assault shows that Assault, whatever
+    /// the 1st Eligible did (#524): a Limited Assault after 26July's Terror, named
+    /// Limited in the heading (repair C of #521), and a full Assault in the Operation +
+    /// Special Activity box after the Event.
+    #[test]
+    fn a_settling_card_17_assault_shows_government_s_assault() {
+        let settled = |heading: &str, actions: &[&str]| {
+            let mut game = Game::opening();
+            for action in actions {
+                let view = game.observe();
+                game.submit(
+                    view.owner,
+                    view.revision,
+                    &format!("{}:{action}", view.revision),
+                )
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+            }
+            let view = game.observe();
+            let ended = ending(&view).expect("card 17 settled");
+            assert_eq!(ended.heading, heading);
+            assert_eq!(ended.faction, Faction::Government);
+            format!("{:?}", read(&ended))
+        };
+        let limited = settled(
+            "Government · Limited Assault ended",
+            &[
+                "terror",
+                "end-terror",
+                "directorio:pass",
+                "government:assault",
+                "assault:havana:syndicate",
+                "end-assault",
+            ],
+        );
+        assert!(limited.contains("Recorded Limited Operation"), "{limited}");
+        assert!(limited.contains("Havana"), "{limited}");
+        let after_event = settled(
+            "Government · Assault ended",
+            &[
+                "event:shaded",
+                "resolve-shaded",
+                "directorio:pass",
+                "government:assault",
+                "end-assault",
+            ],
+        );
+        assert!(
+            after_event.contains("Recorded Operation + Special Activity"),
+            "{after_event}"
+        );
+        assert!(
+            after_event.contains("26July executed the shaded Event"),
+            "{after_event}"
+        );
     }
 
     /// The ended panel words the authority's record, not presentation's guesses: the

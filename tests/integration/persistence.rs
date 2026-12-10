@@ -2,6 +2,7 @@
 //! order and their position, and opens only by exact replay (ADR 0003). Each test
 //! opens a save, submits decisions, drops the session, reopens the file and compares
 //! what a player or the seat observes. Every match starts at the opening position.
+use crate::routes::HAVANA_TIE_DECISIONS;
 use cuba_libre_unfolded::{
     ActionChoice, Faction, Game, Kind, Observation, State, Transfer, save::Session,
 };
@@ -437,6 +438,24 @@ fn pact_of_caracas_first_eligible_options_allow_a_zero_space_assault_without_fun
     let next = handoff.next.unwrap();
     assert_eq!(next.role, "2nd Eligible");
     assert_eq!(next.options, ["Pass", "Limited Operation"]);
+    // Syndicate is offered exactly its Pass and Limited Construct, in that order, both
+    // playable (#443 review E6).
+    let offered: Vec<_> = handoff
+        .choices
+        .iter()
+        .map(|c| (c.action(), c.label.as_str(), c.supported))
+        .collect();
+    assert_eq!(
+        offered,
+        [
+            ("syndicate:pass", "Pass", true),
+            (
+                "syndicate:limited-operation",
+                "Limited Operation · Construct",
+                true
+            ),
+        ]
+    );
 }
 
 /// Menu steps are decisions: after loops through Assault's transfer and removal
@@ -855,7 +874,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "30", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "32", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -898,7 +917,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "30",
+        saved["identity"]["format"], "32",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     let format = saved["identity"]["format"]
@@ -1330,7 +1349,7 @@ fn save_format_matches_all_persisted_type_shapes() {
     let _session = Session::create_seeded(&path, 5).unwrap();
     let saved = record(&path);
     assert_eq!(
-        saved["identity"]["format"], "30",
+        saved["identity"]["format"], "32",
         "Bump FORMAT in src/save.rs and update the expected persisted type shapes below together (ADR 0003)."
     );
 
@@ -1357,12 +1376,11 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game.rs::State = Active | Closed | Open | Ordinary | Underground",
         "src/game.rs::Terrain = City | EconomicCenter | Forest | Grassland | Mountain",
         "src/game.rs::Transfer #[serde(deny_unknown_fields)] = Authorizing { amount: u8, giver: Faction, recipient: Faction, waited: bool } | Selecting",
-        "src/game/assault.rs::Assault #[serde(deny_unknown_fields)] { finished: bool, paid: Vec < AssaultResolution > }",
+        "src/game/assault.rs::Assault #[serde(deny_unknown_fields)] { finished: bool, paid: Vec < AssaultResolution >, side_effect_committed: bool }",
         "src/game/assault.rs::AssaultDetail #[serde(deny_unknown_fields)] { closed: u8, removed: Vec < Group >, space: String }",
         "src/game/assault.rs::AssaultResolution #[serde(deny_unknown_fields)] { detail: AssaultDetail, paid: u8, returned: u8, space: String }",
         "src/game/cards.rs::EventText = Shaded | Unshaded",
-        "src/game/construct.rs::Construct #[serde(deny_unknown_fields)] { authorizations: Vec < ConstructAuthorization >, launder_pending: bool, paid: Vec < ConstructResolution >, side_effect_committed: bool, special: Special }",
-        "src/game/construct.rs::ConstructAuthorization #[serde(deny_unknown_fields)] { amount: u8, asked: u8, giver: Faction }",
+        "src/game/construct.rs::Construct #[serde(deny_unknown_fields)] { launder_pending: bool, paid: Vec < ConstructResolution >, side_effect_committed: bool, special: Special }",
         "src/game/construct.rs::ConstructPlan = Open | Place",
         "src/game/construct.rs::ConstructResolution #[serde(deny_unknown_fields)] { paid: u8, plan: ConstructPlan, space: String }",
         "src/game/construct.rs::Special = None | Profit(ProfitState)",
@@ -2020,7 +2038,7 @@ fn a_save_written_in_the_middle_of_an_assault_resumes_with_its_paid_spaces() {
     let stored = &record(&path)["payload"]["position"]["assault"];
     assert_eq!(
         stored.as_object().unwrap().keys().collect::<Vec<_>>(),
-        ["finished", "paid"]
+        ["finished", "paid", "side_effect_committed"]
     );
 
     let mut session = Session::open(&path, None).unwrap();
@@ -2103,7 +2121,7 @@ fn a_save_an_earlier_build_wrote_in_an_assault_is_refused_with_every_file_unchan
     let previous = std::fs::read(previous_path(&path)).unwrap();
     assert_eq!(
         valid["payload"]["position"]["assault"],
-        serde_json::json!({ "paid": [], "finished": false })
+        serde_json::json!({ "paid": [], "finished": false, "side_effect_committed": false })
     );
 
     // The earlier build's open Assault: the paid spaces' ids, the latest result and
@@ -4078,7 +4096,8 @@ fn an_unaffordable_paid_rally_can_resume_the_givers_request_and_recruit() {
     let funded = session.observe();
     assert_eq!(funded.owner, Directorio);
     assert_eq!(funded.resources, [6, 5, 2, 16]);
-    assert!(funded.effected);
+    // A transfer commits no Rally (R 1.5.1; owner's decision of 2026-12-10, #531).
+    assert!(!funded.effected);
     assert!(
         funded
             .choices
@@ -4098,7 +4117,7 @@ fn an_unaffordable_paid_rally_can_resume_the_givers_request_and_recruit() {
     std::fs::copy(&path, &zero_space).unwrap();
     let mut departed = Session::open(&zero_space, None).unwrap();
     assert!(
-        !funded
+        funded
             .choices
             .iter()
             .any(|c| c.action() == "back-to-choice")
@@ -4193,7 +4212,22 @@ fn paid_rally_withdrawal_keeps_committed_transfers_and_removal_refreshes_the_pla
     );
     assert_eq!(session.observe(), selecting);
     act(&mut session, "give:0:1");
-    assert_eq!(session.observe().resources, [9, 0, 4, 16]);
+    let given = session.observe();
+    assert_eq!(given.resources, [9, 0, 4, 16]);
+    // A transfer commits no Rally (R 1.5.1; owner's decision of 2026-12-10, #531):
+    // going back is still offered, and the removal below commits it instead.
+    assert!(!given.effected);
+    assert!(given.choices.iter().any(|c| c.action() == "back-to-choice"));
+    let before_removal = given;
+    let payment = before_removal
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:camaguey-province:place:2")
+        .unwrap();
+    assert!(payment.supported);
+    assert_eq!(act(&mut session, "remove").owner, Directorio);
+    act(&mut session, "remove:camaguey-province:base:1");
+    act(&mut session, "done-removal");
     assert!(session.observe().effected);
     act(&mut session, "transfer");
     act(&mut session, "ask:0:2");
@@ -4205,20 +4239,10 @@ fn paid_rally_withdrawal_keeps_committed_transfers_and_removal_refreshes_the_pla
             .all(|c| c.action() != "back-to-choice")
     );
     assert_eq!(act(&mut session, "paid-rally:withdraw").owner, Directorio);
-    let before_removal = session.observe();
-    assert!(before_removal.transfer.is_none());
-    assert_eq!(before_removal.resources, [9, 0, 4, 16]);
-    let payment = before_removal
-        .choices
-        .iter()
-        .find(|c| c.action() == "paid-rally:camaguey-province:place:2")
-        .unwrap();
-    assert!(payment.supported);
-    assert_eq!(act(&mut session, "remove").owner, Directorio);
-    act(&mut session, "remove:camaguey-province:base:1");
-    act(&mut session, "done-removal");
 
     let after = session.observe();
+    assert!(after.transfer.is_none());
+    assert_eq!(after.resources, [9, 0, 4, 16]);
     let province = after
         .spaces
         .iter()
@@ -4706,9 +4730,8 @@ fn the_twelve_distinguishes_an_oriente_terror_space_from_ambush_and_kidnap() {
     assert!(explanation("terror:kidnap").contains("No Terror space meets all Kidnap conditions."));
 }
 
-/// The played Havana tie (#300): Directorio's Manifesto Base and Guerrilla and its paid
-/// Rally of two make four Underground Directorio Guerrillas in Camagüey Province, and
-/// Syndicate's two Manifesto Guerrillas join Directorio's two in Havana.
+/// The played Havana tie (#300), [`crate::routes::HAVANA_TIE`], whose first 12 decisions
+/// are [`open_manifesto`]'s.
 pub(super) fn havana_tie(path: &Path) -> Session {
     let mut session = open_manifesto(path);
     for action in &HAVANA_TIE_DECISIONS[12..] {
@@ -4717,33 +4740,13 @@ pub(super) fn havana_tie(path: &Path) -> Session {
     session
 }
 
-/// The decisions [`havana_tie`] plays, the first 12 of them [`open_manifesto`]'s, also
-/// for a test that plays them on a `Game`.
-pub(super) const HAVANA_TIE_DECISIONS: [&str; 20] = [
-    "terror",
-    "kidnap",
-    "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
-    "event:shaded",
-    "resolve-shaded",
-    "advance-card",
-    "government:pass",
-    "syndicate:pass",
-    "advance-card",
-    "m26:event",
-    "manifesto:decline",
-    "manifesto:place:camaguey-province:guerrilla-base",
-    "manifesto:place:havana:guerrilla-guerrilla",
-    "manifesto:decline",
-    "directorio:rally",
-    "paid-rally:camaguey-province:place:2",
-    "paid-rally:finish",
-    "advance-card",
-];
+pub(super) use crate::routes::SPLIT;
 
-pub(super) const SPLIT: &str =
-    "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
+#[test]
+fn the_havana_tie_routes_open_on_the_kidnap_seed() {
+    // `routes.rs` names nothing from its includer, so it states the seed as a literal.
+    assert_eq!(crate::routes::KIDNAP_ROLLS_1, Session::KIDNAP_ROLLS_1);
+}
 /// After [`havana_tie`], the played holder route (spec #343): The Twelve returns `mix`,
 /// Syndicate pays for Las Villas, places Profit's Cash under its Guerrilla in Havana,
 /// then manages its own pieces.

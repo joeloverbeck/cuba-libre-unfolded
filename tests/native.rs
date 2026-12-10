@@ -19,6 +19,14 @@ mod assault_map;
 mod assault_side;
 #[path = "native/available_forces.rs"]
 mod available_forces;
+#[path = "native/card_17_construct.rs"]
+mod card_17_construct;
+#[path = "native/card_17_directorio_rally.rs"]
+mod card_17_directorio_rally;
+#[path = "native/card_17_limited.rs"]
+mod card_17_limited;
+#[path = "native/card_17_rally.rs"]
+mod card_17_rally;
 #[path = "native/card_advance.rs"]
 mod card_advance;
 #[path = "native/card_piles.rs"]
@@ -471,8 +479,10 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     assert_eq!(position["resolved"], json!([{"space":"santiago","paid":1}]));
     app.capture("directorio-handoff");
 
+    // Pass, both Event texts, the playable Limited Rally and March, Attack and Terror
+    // for inspection (#523).
     let choices = position["choices"].as_array().unwrap();
-    assert_eq!(choices.len(), 4);
+    assert_eq!(choices.len(), 7);
     assert!(choices.iter().all(|choice| choice["owner"] == "Directorio"));
     let saved = std::fs::read(&app.save).unwrap();
     for (option, expected) in [
@@ -495,7 +505,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         assert_eq!(std::fs::read(&app.save).unwrap(), saved);
         app.capture(option.replace(':', "-").as_str());
     }
-    app.activate("option:directorio:limited-operation", revision);
+    app.activate("option:directorio:march", revision);
     app.activate("choice-commit", revision);
     assert_eq!(app.table()["observation"], *position);
     let shown = app.point("option:directorio:pass");
@@ -518,11 +528,15 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     );
     let contents = tag_text(&shown["table"]["briefing"]);
     assert!(
-        contents.contains("one space without a Special Activity"),
+        contents.contains("Choose one Neutral or Passive City or Province")
+            && contents.contains("No Special Activity"),
         "{contents}"
     );
+    assert_eq!(shown["observation"], *position);
+    let shown = app.point("option:directorio:march");
+    let contents = tag_text(&shown["table"]["briefing"]);
     assert!(
-        contents.contains("execution is outside this task"),
+        contents.contains("Limited to one space") && contents.contains("inspection only"),
         "{contents}"
     );
     assert_eq!(shown["observation"], *position);
@@ -3844,8 +3858,9 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
 
         // The action choice (#69): a briefing names each faction in full at its first
         // mention, then by emblem, and an unsupported option's explanation shows on
-        // the notice slip (#174).
-        app.activate("option:rally", 0);
+        // the notice slip (#174). March stays inspection-only; Rally is playable since
+        // #522.
+        app.activate("option:march", 0);
         let open = app.table();
         checked += assert_inline_emblems(&open);
         let briefed: Vec<String> = open["table"]["inline_text"]
@@ -3883,8 +3898,8 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         };
         assert_eq!(refused["table"]["slip"]["text"], notice.as_str());
         assert!(slip(&refused, &notice).contains(&"26July".to_owned()));
-        app.capture("rally-explanation");
-        app.activate("option:rally", 0);
+        app.capture("march-explanation");
+        app.activate("option:march", 0);
         app.choose("terror");
 
         // Panel text and a red primary button.
@@ -4192,8 +4207,9 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     assert!(named(&open, "choice-commit").is_some());
     app.capture("action-choice");
     let saved = std::fs::read(&app.save).unwrap();
-    app.activate("option:rally", 0);
-    assert_eq!(app.table()["table"]["choice"]["pinned"], "rally");
+    // March stays inspection-only; Rally is playable since #522.
+    app.activate("option:march", 0);
+    assert_eq!(app.table()["table"]["choice"]["pinned"], "march");
     app.activate("choice-commit", 0);
     let refused = app.table();
     assert!(
@@ -4204,8 +4220,8 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     );
     assert_eq!(refused["observation"], open["observation"]);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
-    app.capture("rally-not-in-this-task");
-    app.activate("option:rally", 0);
+    app.capture("march-not-in-this-task");
+    app.activate("option:march", 0);
     app.choose("pass");
     let passed = app.table();
     assert_eq!(passed["observation"]["action"], "Pass");
@@ -5312,13 +5328,15 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
             .clone();
         rect_of(&found["bounds"])
     };
-    // #503 and #504 made both opening Alberto Bayo Event texts playable, so the Event
-    // rows no longer draw the historical inspection-only pills from `atlas-action-choice`.
-    const PLAYABLE_EVENT_PILLS: [&str; 4] = [
+    // #503 and #504 made both opening Alberto Bayo Event texts playable, and #522
+    // 26July's Rally, so those rows no longer draw the historical inspection-only pills
+    // from `atlas-action-choice`.
+    const PLAYABLE_EVENT_PILLS: [&str; 5] = [
         "pill:event:unshaded",
         "pill:event:shaded",
         "pill:event:unshaded-label",
         "pill:event:shaded-label",
+        "pill:rally",
     ];
     let has_part = |view: &Value, name: &str| {
         view["table"]["choice_parts"]
@@ -5337,7 +5355,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
             if PLAYABLE_EVENT_PILLS.contains(&name.as_str()) {
                 assert!(
                     !has_part(view, name),
-                    "{name} must be absent now that opening Event texts are playable"
+                    "{name} must be absent now that its opening row is playable"
                 );
                 continue;
             }
@@ -5503,7 +5521,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     for pill in PLAYABLE_EVENT_PILLS {
         assert!(
             !has_part(&pinned, pill),
-            "{pill} must be absent now that opening Event texts are playable"
+            "{pill} must be absent now that its opening row is playable"
         );
     }
     let terror = briefing(&pinned);
@@ -6856,7 +6874,8 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
     let lim_text = lim_pin["table"]["briefing"].to_string();
     assert!(
         lim_text.contains("Limited Operation")
-            && lim_text.contains("one space without a Special Activity"),
+            && lim_text.contains("Choose one Neutral or Passive City or Province")
+            && lim_text.contains("No Special Activity"),
         "{lim_text}"
     );
     app.quit();
@@ -7565,8 +7584,8 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
             .as_str()
             .unwrap()
             .ends_with(":directorio:limited-operation")
-            && c["supported"] == false),
-        "Directorio Limited Operation must remain inspection-only: {dir_choices:?}"
+            && c["supported"] == true),
+        "Directorio's Limited Rally must be playable (#523): {dir_choices:?}"
     );
     assert!(
         dir_choices.iter().all(|c| {

@@ -129,8 +129,6 @@ pub struct State {
     pub removal: Option<Removal>,
     pub transfer: Option<Transfer>,
     pub transfer_terms: Vec<TransferTerms>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub construct_funding: Option<crate::ConstructFunding>,
     /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub construct_launder_pending: bool,
@@ -449,13 +447,6 @@ impl Decision {
         {
             note.push_str(" Government’s Fangio Event remains open during this decision.");
         }
-        if let Some(funding) = &seen.construct_funding {
-            note.push_str(&format!(
-                " {}. {}",
-                funding.summary(),
-                crate::ConstructFunding::CONDITION
-            ));
-        }
         Self {
             faction: (!(seen.card_17_complete() && stands == Stands::BuildEnds)
                 && !seen.card_21_complete()
@@ -493,7 +484,6 @@ impl State {
             removal: seen.removal.clone(),
             transfer: seen.transfer.clone(),
             transfer_terms: seen.transfer_terms.clone(),
-            construct_funding: seen.construct_funding.clone(),
             construct_launder_pending: seen.construct_launder_pending,
             resources: seen.resources,
             standings: seen.standings.clone(),

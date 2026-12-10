@@ -110,7 +110,8 @@ fn native_havana_numeric_request_and_public_bargain() {
     assert_eq!(refused_report["articles"][0]["title"], "No Resources moved");
     assert_eq!(refused_report["articles"].as_array().unwrap().len(), 1);
     let blocked = app.table()["observation"].clone();
-    assert_eq!(blocked["construct_funding"]["shortfall"], 2);
+    // Syndicate still holds 3 of the 5 Construct needs; nothing is held for it (#530).
+    assert_eq!(blocked["resources"][3], 3);
     for action in ["construct:havana:open", "end-construct"] {
         let choice = blocked["choices"]
             .as_array()
