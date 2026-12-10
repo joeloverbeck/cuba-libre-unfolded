@@ -890,7 +890,7 @@ impl Game {
             BACK,
             "Back to the action choice",
             true,
-            "R 2.3.5 · local policy",
+            LIMITED_BACK_RULE,
             format!("Leave before the first Operation effect.{withdrawal} {TRANSFERS_STAND} Government may choose {options} ({LIMITED_POLICY})."),
         );
         choice.owner = Faction::Government;

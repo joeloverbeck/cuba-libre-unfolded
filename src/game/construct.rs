@@ -727,7 +727,7 @@ impl Game {
             BACK,
             "Back to the action choice",
             true,
-            "R 2.3.5 · local policy",
+            LIMITED_BACK_RULE,
             format!("Leave before the first Operation effect.{withdrawal} {} Syndicate may choose {options} ({policy}).", TRANSFERS_STAND),
         );
         choice.owner = SYNDICATE;

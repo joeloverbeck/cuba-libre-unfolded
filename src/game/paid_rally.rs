@@ -21,7 +21,10 @@ pub(crate) const EXCHANGE_COMMIT: &str = "paid-rally:exchange:commit";
 /// The rules every step of a pending Base exchange falls under: Rally's Base (3.3.1)
 /// and the returned holders' Cash (4.5.2).
 const EXCHANGE_RULE: &str = "R 3.3.1, 4.5.2";
-/// The rule a withdrawn transfer request falls under, by local policy (#284).
+/// The rule a withdrawn transfer request, and Back from a Rally that is not Limited, fall
+/// under: a transfer is not an effect, and those made stay (R 1.5.1; local policy, #284).
+/// A Limited Rally's Back, with or without a pending request, cites `LIMITED_BACK_RULE`,
+/// as Limited Assault's and Limited Construct's do.
 const WITHDRAW_RULE: &str = "R 1.5.1 · local policy";
 pub(crate) const EXCHANGE_RECHOOSE: &str = "paid-rally:exchange:rechoose";
 pub(crate) const EXCHANGE_CANCEL: &str = "paid-rally:exchange:cancel";
@@ -1106,11 +1109,16 @@ impl Game {
                     "Reconsider the action before Rally's first effect, a paid space or a removal; a Resource transfer is not one (local policy, #284; owner's decision of 2026-12-10, #531). {TRANSFERS_STAND}"
                 )
             };
+            let rule = if self.rally_is_limited(rally) {
+                LIMITED_BACK_RULE
+            } else {
+                WITHDRAW_RULE
+            };
             choices.push(self.offer(
                 "back-to-choice",
                 "Back to the action choice",
                 true,
-                WITHDRAW_RULE,
+                rule,
                 explanation,
             ));
         }
@@ -1358,18 +1366,18 @@ impl Game {
                 "The request closes without moving Resources. Earlier Rally effects stand (local policy, #284).",
             )
         } else {
+            let (rule, policy) = if self.rally_is_limited(rally) {
+                (LIMITED_BACK_RULE, LIMITED_POLICY)
+            } else {
+                (WITHDRAW_RULE, "local policy, #284")
+            };
             self.offer(
                 "back-to-choice",
                 format!("{} withdraws · back to action choice", faction.name()),
                 true,
-                WITHDRAW_RULE,
+                rule,
                 format!(
-                    "Withdraw the request and reconsider the action while Rally has no committed effects ({}). {TRANSFERS_STAND}",
-                    if self.rally_is_limited(rally) {
-                        LIMITED_POLICY
-                    } else {
-                        "local policy, #284"
-                    }
+                    "Withdraw the request and reconsider the action while Rally has no committed effects ({policy}). {TRANSFERS_STAND}"
                 ),
             )
         };

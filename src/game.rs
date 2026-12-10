@@ -742,6 +742,10 @@ pub(crate) const TRANSFER_RULE: &str = "R 1.5.1, 1.8";
 /// What an Operation's Back says of transfers made before it: they moved and stay
 /// moved; nothing is refunded (R 1.5.1; owner's decisions of 2026-12-10, #530, #531).
 const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #530, #531).";
+/// The rule Back from a Limited Operation falls under: leaving it before its first effect,
+/// by the local policy of Leaving Limited Construct extended to Limited Assault and
+/// Limited Rally (R 2.3.5; #215, #530).
+const LIMITED_BACK_RULE: &str = "R 2.3.5 · local policy";
 /// The remedy of Santiago's Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
 /// What would open a space blocked with `remedies`, as one line of its tag (#170).
