@@ -705,3 +705,245 @@ fn limited_rally_goes_back_after_an_outgoing_transfer_and_passes() {
             .any(|a| a.title == "Directorio gives Government 2 Resources")
     );
 }
+
+fn played(path: &Path, actions: &[&str]) -> Session {
+    let mut session = Session::create_seeded(path, 5).unwrap();
+    for action in actions {
+        act(&mut session, action);
+    }
+    session
+}
+
+fn supported(view: &Observation) -> Vec<String> {
+    view.choices
+        .iter()
+        .filter(|c| c.supported)
+        .map(|c| c.action().to_owned())
+        .collect()
+}
+
+/// J8: after 26July's Terror in Santiago without Kidnap (Operation Only, funded by 1
+/// from Syndicate), Directorio
+/// may Pass or take Limited Rally (R 2.3.4); Limited Rally in Camagüey Province pays 1
+/// (5 → 4), places one Guerrilla and settles the card with 26July and Directorio
+/// Ineligible (R 2.3.7).
+#[test]
+fn limited_rally_after_terror_without_kidnap_pays_one_space_and_settles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("terror-limited-rally.json");
+    let ask = format!("ask:{}:1", Syndicate.index());
+    let mut session = played(
+        &path,
+        &[
+            "terror",
+            "transfer",
+            &ask,
+            "authorize:1",
+            "terror:santiago",
+            "end-terror",
+        ],
+    );
+    let menu = session.observe();
+    assert_eq!(menu.owner, Directorio);
+    assert_eq!(supported(&menu), ["directorio:pass", LIMITED]);
+    let before = guerrillas_in(&menu, CAMAGUEY, Directorio);
+    act(&mut session, LIMITED);
+    act(&mut session, &place(CAMAGUEY, 1));
+    let paid = session.observe();
+    assert_eq!(paid.resources[Directorio.index()], 4);
+    assert_eq!(guerrillas_in(&paid, CAMAGUEY, Directorio), before + 1);
+    act(&mut session, "paid-rally:finish");
+    let settled = session.observe();
+    assert_eq!(
+        settled.eligibility.directorio_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, true),
+            (M26, false),
+            (Directorio, false),
+            (Syndicate, true)
+        ]
+    );
+    assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
+}
+
+/// J8 (either Event text): after 26July's unshaded Event (its free Rally in Sierra
+/// Maestra), Directorio's Rally is not Limited: two spaces pay 2 (5 → 3), the
+/// Operation + Special Activity box is recorded (local policy) and the card settles
+/// with 26July and Directorio Ineligible.
+#[test]
+fn rally_after_the_unshaded_event_pays_two_spaces_and_settles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("unshaded-rally.json");
+    let mut session = played(
+        &path,
+        &[
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:4",
+        ],
+    );
+    let menu = session.observe();
+    assert_eq!(menu.owner, Directorio);
+    assert!(offered(&menu, "directorio:rally"));
+    act(&mut session, "directorio:rally");
+    act(&mut session, &place(CAMAGUEY, 1));
+    act(&mut session, &place(MATANZAS, 1));
+    assert_eq!(session.observe().resources[Directorio.index()], 3);
+    act(&mut session, "paid-rally:finish");
+    let settled = session.observe();
+    assert_eq!(
+        settled.eligibility.directorio_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, true),
+            (M26, false),
+            (Directorio, false),
+            (Syndicate, true)
+        ]
+    );
+}
+
+/// J8: after 26July's shaded Event, Directorio's Rally may finish with no space
+/// (zero-space policy extended by #523): no cost, no Pass income, the Operation +
+/// Special Activity box, and the card settles.
+#[test]
+fn a_zero_space_rally_after_the_event_settles_without_pass_income() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("zero-after-event.json");
+    let mut session = played(
+        &path,
+        &["event:shaded", "resolve-shaded", "directorio:rally"],
+    );
+    let open = session.observe();
+    assert!(offered(&open, "paid-rally:finish"));
+    act(&mut session, "paid-rally:finish");
+    let settled = session.observe();
+    assert_eq!(settled.resources, open.resources);
+    assert_eq!(
+        settled.eligibility.directorio_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    assert!(settled.eligibility.next_card.is_some());
+}
+
+/// J8 (Back taken): from Directorio's 1st Eligible Rally, Back returns to the same
+/// menu with nothing changed.
+#[test]
+fn back_from_the_1st_eligible_rally_returns_to_the_same_menu() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("first-back.json");
+    let mut session = played(&path, &["pass"]);
+    let menu = session.observe();
+    act(&mut session, "directorio:rally");
+    act(&mut session, "back-to-choice");
+    let back = session.observe();
+    assert_eq!(back.owner, Directorio);
+    assert_eq!(back.resources, menu.resources);
+    assert_eq!(back.spaces, menu.spaces);
+    assert_eq!(supported(&back), supported(&menu));
+}
+
+/// J8 and #531's M4: Directorio's Rally as 2nd Eligible after 26July's shaded Event,
+/// with an outgoing transfer of 2 to Government and then Back: the transfer stays
+/// (R 1.5.1; #531), the menu returns, and Directorio's Pass gives +1 (3 → 4, R 2.3.3)
+/// and hands the 2nd Eligible role to Government.
+#[test]
+fn back_from_the_rally_after_the_event_keeps_a_transfer_and_passes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("after-event-back.json");
+    let mut session = played(&path, &["event:shaded", "resolve-shaded"]);
+    let menu = session.observe();
+    assert_eq!(menu.owner, Directorio);
+    assert_eq!(menu.resources[Directorio.index()], 5);
+    let government = menu.resources[Government.index()];
+    act(&mut session, "directorio:rally");
+    act(&mut session, "transfer");
+    act(&mut session, &format!("give:{}:2", Government.index()));
+    let given = session.observe();
+    assert_eq!(given.resources[Directorio.index()], 3);
+    assert_eq!(given.resources[Government.index()], government + 2);
+    assert!(offered(&given, "back-to-choice"));
+    assert_eq!(Session::open(&path, None).unwrap().observe(), given);
+    act(&mut session, "back-to-choice");
+    let back = session.observe();
+    assert_eq!(back.resources, given.resources);
+    assert_eq!(back.owner, Directorio);
+    assert_eq!(supported(&back), supported(&menu));
+    act(&mut session, "directorio:pass");
+    let passed = session.observe();
+    assert_eq!(passed.resources[Directorio.index()], 4);
+    assert_eq!(passed.owner, Government);
+    assert_eq!(passed.eligibility.second, Some(Government));
+}
+
+/// J8: a request pending on Syndicate survives a reopen; going back withdraws it and
+/// moves nothing. On a copy saved while it waits, Syndicate authorizes after a reopen
+/// and Directorio receives 1 (5 → 6).
+#[test]
+fn a_pending_request_reopens_and_back_withdraws_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pending.json");
+    let ask = format!("ask:{}:1", Syndicate.index());
+    let mut session = played(&path, &["pass", "directorio:rally", "transfer", &ask]);
+    let pending = session.observe();
+    assert_eq!(pending.owner, Syndicate);
+    let copy = dir.path().join("pending-copy.json");
+    fs::copy(&path, &copy).unwrap();
+    let mut session_again = Session::open(&path, None).unwrap();
+    assert_eq!(session_again.observe(), pending);
+    drop(session_again);
+
+    let back = choice(&pending, "back-to-choice");
+    assert_eq!(back.owner, Directorio);
+    act(&mut session, "back-to-choice");
+    let withdrawn = session.observe();
+    assert_eq!(withdrawn.transfer, None);
+    assert_eq!(withdrawn.resources, pending.resources);
+    assert_eq!(withdrawn.owner, Directorio);
+
+    session_again = Session::open(&copy, None).unwrap();
+    act(&mut session_again, "authorize:1");
+    let funded = session_again.observe();
+    assert_eq!(funded.owner, Directorio);
+    assert_eq!(funded.resources[Directorio.index()], 6);
+    assert_eq!(funded.resources[Syndicate.index()], 14);
+}
+
+/// J8 and #531's M1: no card-17 position in the explored graph offers Directorio a
+/// Base exchange or a flip in its Rally. Derivation: a flip needs a Directorio Base in
+/// the space and the opening has none; an exchange needs two Directorio Guerrillas in a
+/// Neutral or Passive space (R 3.3.1), and only Havana (Active Support) holds two. No
+/// card-17 decision before Directorio's Rally places a Directorio Guerrilla (its free
+/// Rally from the unshaded Event needs a Base) or shifts Havana. The graph is pruned
+/// (see `explore.rs`), so this checks the derivation on the positions it holds.
+#[test]
+fn no_card_17_position_offers_directorio_a_base_exchange_or_flip() {
+    let mut rallies = 0;
+    for crate::explore::Explored { start, nodes } in crate::explore::explored().iter() {
+        for node in nodes {
+            let v = node.game.observe();
+            if v.current_card != 17 || v.executing != Some(Directorio) {
+                continue;
+            }
+            for c in &v.choices {
+                let a = c.action();
+                if let Some(rest) = a.strip_prefix("paid-rally:") {
+                    rallies += 1;
+                    let parts: Vec<_> = rest.split(':').collect();
+                    assert!(
+                        !matches!(parts.get(1), Some(&"base" | &"flip")),
+                        "{start}: Directorio offered `{a}`"
+                    );
+                }
+            }
+        }
+    }
+    assert!(rallies > 0, "the graph reaches Directorio's Rally");
+}

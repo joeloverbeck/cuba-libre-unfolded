@@ -171,7 +171,9 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
 /// - transfers in Directorio's 2nd Eligible Rally: after 26July's Rally in
 ///   `card_17_directorio_rally`'s
 ///   `limited_rally_funding_back_and_giving_follow_the_limited_construct_policies`;
-///   none after Terror or after the Event;
+///   after the Event in its
+///   `back_from_the_rally_after_the_event_keeps_a_transfer_and_passes`; none after
+///   Terror;
 /// - Assault's other plans, transfers, short incoming funding, a Voluntary removal
 ///   and every role's Assault: `card_17_assault`;
 /// - Construct's other spaces, Profit and Limited Construct after Terror:
