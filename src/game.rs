@@ -3891,7 +3891,7 @@ impl Game {
                     label: label.to_owned(),
                     supported: true,
                     rule: opening_row_rule("attack"),
-                    said: Said::stop("Pay 1 Resource for Santiago. Roll for Attack or choose Ambush. On success, remove two Government cubes. Funding is available during execution."),
+                    said: Said::stop("Pay 1 Resource per selected space. Roll for Attack or choose Ambush. On success, remove or close two targeted enemy pieces if possible. Funding is available during execution."),
                     remedies: vec![],
                 },
                 M26FirstAction::AttackAmbush => M26FirstRow {
