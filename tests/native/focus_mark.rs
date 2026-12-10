@@ -171,7 +171,8 @@ fn native_focus_mark_is_on_what_enter_presses() {
     assert!(order.iter().any(|n| n == "option:pass") && order.iter().any(|n| n == "quit"));
     for (stop, capture) in [
         ("option:terror", "option"),
-        ("option:rally", "option-unsupported"),
+        // Rally is playable at the opening since #522; March stays inspection-only.
+        ("option:march", "option-unsupported"),
         ("choice-commit", "commit-disabled"),
         ("quit", "save-quit"),
     ] {
