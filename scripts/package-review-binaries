@@ -6,6 +6,19 @@ if (($# != 1)); then
   exit 2
 fi
 
+# The package names the revision it is built from, and its REVIEW.md, when it has one, names
+# that revision too. In #526 the binaries were rebuilt at 3d3e2d0 under a REVIEW.md header
+# that still named af9b0c2. Both checks run before anything is built or installed.
+revision=$(git rev-parse HEAD)
+if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
+  echo "Commit or set aside the changes to tracked files first: the package names one revision ($revision)." >&2
+  exit 1
+fi
+if [[ -f $1/REVIEW.md ]] && ! grep -qF -- "${revision:0:7}" "$1/REVIEW.md"; then
+  echo "$1/REVIEW.md does not name the revision being packaged, ${revision:0:7} ($revision)." >&2
+  exit 1
+fi
+
 # Use Cargo's actual executable paths even with a private target or target triple.
 artifacts=$(cargo build --locked --features tabletop --bin cuba-libre --bin cuba-tools --bin cuba-player \
   --message-format=json-render-diagnostics |
@@ -19,3 +32,4 @@ if ((${#bins[@]} != 3)); then
 fi
 mkdir -p -- "$1"
 install -m 755 -- "${bins[@]}" "$1/"
+printf '%s\n' "$revision" > "$1/revision"
