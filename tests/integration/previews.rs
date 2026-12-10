@@ -647,17 +647,22 @@ fn effect(choice: &Choice) -> bool {
         ["pass"] | ["kidnap", "roll"] => true,
         ["terror", space] => space != "kidnap",
         ["remove", _, _, n] => n != "0",
-        // A paid Rally space pays its Resource (#523). A Base exchange may wait on
-        // its Cash holders, but no Cash is on the map while 26July acts first on card
-        // 17, so its exchange pays at once.
-        ["paid-rally", _, "place" | "flip" | "base", _] => true,
+        // A paid Rally space pays its Resource (#523). A Base exchange of Guerrillas
+        // holding no Cash (`base:<n>`) pays at once; one naming Cash holders
+        // (`base:<n>:holders:…`) opens a pending exchange that pays at its commit.
+        ["paid-rally", _, "place" | "flip" | "base", _] | ["paid-rally", "exchange", "commit"] => {
+            true
+        }
         _ => false,
     }
 }
 
 /// Whether `choice` commits the Operation another faction is executing: Government's
 /// paid Assault space (#524), Syndicate's paid Construct space, Profit commit or Casino
-/// management (#525), Directorio's paid Rally space (#523) or a returned piece. A
+/// management (#525), Directorio's paid Rally space (#523), its Base exchange as
+/// 26July's is counted in `effect` (no card-17 position offers Directorio one:
+/// `card_17_directorio_rally::no_card_17_position_offers_directorio_a_base_exchange_or_flip`)
+/// or a returned piece. A
 /// transfer commits no Operation (R 1.5.1; owner's decisions of 2026-12-10, #530 for
 /// Limited Operations, #531 for the others). Each such Operation's Back closes at its
 /// first one.
@@ -668,7 +673,9 @@ fn operation_effect(choice: &Choice) -> bool {
         ["construct", "launder", _] => false,
         ["construct", _, _] => true,
         ["profit", "commit"] | ["close-casino", ..] => true,
-        ["paid-rally", _, "place" | "flip", _] => true,
+        ["paid-rally", _, "place" | "flip" | "base", _] | ["paid-rally", "exchange", "commit"] => {
+            true
+        }
         ["remove", _, _, n] => n != "0",
         _ => false,
     }
