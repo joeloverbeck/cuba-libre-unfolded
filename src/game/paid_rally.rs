@@ -3254,6 +3254,179 @@ pub(crate) mod tests {
         assert!(pending.holders[1].destination_obsolete);
     }
 
+    /// Each stage of a pending two-holder exchange reads the same way in the menu,
+    /// destination submission, confirmation and the space explanation (#535).
+    #[test]
+    fn pending_exchange_stages_agree_across_menu_submission_and_confirmation() {
+        const OPEN: &str =
+            "paid-rally:camaguey-province:base:2:holders:underground:1,underground:2";
+        let (mut game, _) = camaguey_rally_with_cash(2, &[1, 1, 2]);
+        let space_name = game.space_named(CAMAGUEY).name.clone();
+        game.apply(OPEN).unwrap();
+        let actions = |game: &Game| -> Vec<String> {
+            game.observe()
+                .choices
+                .iter()
+                .map(|c| c.action().to_owned())
+                .collect()
+        };
+        let commit_choice = |game: &Game| {
+            game.observe()
+                .choices
+                .into_iter()
+                .find(|c| c.action() == EXCHANGE_COMMIT)
+        };
+        let space_reason = |game: &Game| {
+            game.observe()
+                .space_reasons
+                .into_iter()
+                .find(|r| r.space == CAMAGUEY)
+                .map(|r| r.reason)
+                .unwrap()
+        };
+        // Destination submission and confirmation behind the offered-choice check.
+        let submit =
+            |game: &Game, action: &str| game.clone().apply_paid_rally_exchange_cash(action);
+        let confirm = |game: &Game| game.clone().apply_paid_rally_exchange_commit();
+
+        // Unassigned first slot: only its destinations are offered.
+        let offered = actions(&game);
+        assert!(offered.contains(&"paid-rally:exchange:cash:1:directorio:active".to_owned()));
+        assert!(
+            !offered
+                .iter()
+                .any(|a| a.starts_with("paid-rally:exchange:cash:2:"))
+        );
+        assert!(!offered.contains(&EXCHANGE_RECHOOSE.to_owned()));
+        assert!(commit_choice(&game).is_none());
+        assert_eq!(space_reason(&game), "Choose Cash destination.");
+        assert_eq!(
+            submit(&game, "paid-rally:exchange:cash:2:available"),
+            Err("Choose the earlier holder's Cash destination first (R 4.5.2).".into())
+        );
+        let unassigned =
+            "Choose a Cash destination for every returned holder before confirming (R 4.5.2).";
+        assert_eq!(confirm(&game), Err(unassigned.into()));
+        assert_eq!(
+            game.paid_rally_exchange_refusal(EXCHANGE_COMMIT),
+            Some(unassigned.into())
+        );
+
+        // The first returned holder's Cash makes a free Active Guerrilla a holder,
+        // and the second slot is offered that new holder.
+        game.apply("paid-rally:exchange:cash:1:directorio:active")
+            .unwrap();
+        let offered = actions(&game);
+        assert!(offered.contains(&"paid-rally:exchange:cash:2:directorio:active:1".to_owned()));
+        assert!(offered.contains(&EXCHANGE_RECHOOSE.to_owned()));
+        assert!(commit_choice(&game).is_none());
+        assert_eq!(space_reason(&game), "Choose Cash destination.");
+
+        // Removing both free Active Guerrillas leaves the first destination missing
+        // from the space without marking it, while the second slot is unassigned.
+        let mut missing = game.clone();
+        for action in [
+            "remove",
+            "remove:camaguey-province:active:2",
+            "done-removal",
+        ] {
+            missing.apply(action).unwrap();
+        }
+        assert!(
+            missing
+                .paid_rally
+                .as_ref()
+                .unwrap()
+                .pending_exchange
+                .as_ref()
+                .unwrap()
+                .holders
+                .iter()
+                .all(|h| !h.destination_obsolete)
+        );
+        let offered = actions(&missing);
+        assert!(
+            !offered
+                .iter()
+                .any(|a| a.starts_with("paid-rally:exchange:cash:"))
+        );
+        assert!(offered.contains(&EXCHANGE_RECHOOSE.to_owned()));
+        let commit = commit_choice(&missing).unwrap();
+        assert!(!commit.supported);
+        assert!(commit.explanation.contains(&format!(
+            "{space_name}: the chosen Cash destination for the 1st returned holder is no longer legal after a board change."
+        )));
+        assert_eq!(space_reason(&missing), "Cash destination obsolete.");
+        let gone = format!(
+            "{space_name}: the chosen Cash destination is no longer in the space. Change Cash destinations or cancel (R 4.5.2)."
+        );
+        assert_eq!(
+            submit(&missing, "paid-rally:exchange:cash:2:available"),
+            Err(gone.clone())
+        );
+        assert_eq!(confirm(&missing), Err(gone.clone()));
+        assert_eq!(
+            missing.paid_rally_exchange_refusal(EXCHANGE_COMMIT),
+            Some(gone)
+        );
+        assert!(submit(&missing, "paid-rally:exchange:cash:1:available").is_ok());
+
+        // Fully assigned: confirmation is offered with every Cash movement.
+        game.apply("paid-rally:exchange:cash:2:directorio:active:1")
+            .unwrap();
+        let commit = commit_choice(&game).unwrap();
+        assert!(commit.supported);
+        assert_eq!(space_reason(&game), "Confirm Base exchange.");
+        assert_eq!(game.paid_rally_exchange_refusal(EXCHANGE_COMMIT), None);
+        let mut committed = game.clone();
+        committed.apply(EXCHANGE_COMMIT).unwrap();
+        let items: Vec<String> = game
+            .paid_rally_exchange_cash_items(&committed, EXCHANGE_COMMIT)
+            .into_iter()
+            .map(|item| item.text)
+            .collect();
+        assert_eq!(
+            items,
+            [
+                format!(
+                    "{space_name}: 1 Cash goes under Directorio's Guerrilla, Directorio owns it"
+                ),
+                format!(
+                    "{space_name}: 1 Cash goes under Directorio's Guerrilla holding Cash, Directorio owns it"
+                ),
+            ]
+        );
+
+        // A Voluntary removal that appends a holder marks the second destination.
+        for action in [
+            "remove",
+            "remove:camaguey-province:underground:1:holder:3:cash:directorio:active",
+            "done-removal",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let commit = commit_choice(&game).unwrap();
+        assert!(!commit.supported);
+        assert!(commit.explanation.contains(&format!(
+            "{space_name}: the chosen Cash destination for the 2nd returned holder is no longer legal after a board change."
+        )));
+        assert_eq!(space_reason(&game), "Cash destination obsolete.");
+        let marked = format!(
+            "{space_name}: the chosen Cash destination for the 2nd returned holder is obsolete after a board change. Change Cash destinations or cancel (R 4.5.2)."
+        );
+        assert_eq!(confirm(&game), Err(marked.clone()));
+        assert_eq!(
+            game.paid_rally_exchange_refusal(EXCHANGE_COMMIT),
+            Some(marked)
+        );
+        // The second slot walks only the first, still-valid destination.
+        assert!(submit(&game, "paid-rally:exchange:cash:2:directorio:active:2").is_ok());
+        assert!(
+            game.paid_rally_exchange_cash_items(&committed, EXCHANGE_COMMIT)
+                .is_empty()
+        );
+    }
+
     /// Rule-fixture verification of all 6 R 2.3.6 Launder evaluation matrix cases at Finish Rally:
     /// 1. Own-faction Cash only -> pending Launder with own inspection option only
     /// 2. Other-faction Cash only -> pending Launder with other inspection option only
