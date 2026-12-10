@@ -72,8 +72,14 @@ impl Game {
             }
             Attack::Paid => {
                 let strength = total(&space.pieces, Faction::M26, Kind::Guerrilla);
-                choices.push(self.offer("attack:roll", "Roll for Attack", true, RULE,
-                    format!("Activate all {strength} Guerrillas. A roll of {strength} or less removes up to two enemy pieces. After removals, a 1 places an Available Guerrilla.")));
+                let outcome = if strength == 0 {
+                    "No attackers remain. Every roll fails. A 1 still places an Available Guerrilla.".to_owned()
+                } else {
+                    format!(
+                        "Activate every 26July Guerrilla. A roll of {strength} or less removes two eligible Government cubes. After removals, a 1 places an Available Guerrilla."
+                    )
+                };
+                choices.push(self.offer("attack:roll", "Roll for Attack", true, RULE, outcome));
                 if space.pieces.iter().any(|g| {
                     g.piece() == (Faction::M26, Kind::Guerrilla, State::Underground) && g.count > 0
                 }) {

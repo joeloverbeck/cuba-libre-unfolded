@@ -5678,7 +5678,6 @@ fn santiago_attack_can_be_funded_and_replayed_before_resolution() {
 #[test]
 fn santiago_attack_voluntary_removal_preserves_its_owed_space() {
     let dir = tempfile::tempdir().unwrap();
-    let mut session = Session::create_seeded(&dir.path().join("attack.json"), 0).unwrap();
     let allowed = |session: &Session, action: &str| {
         session
             .observe()
@@ -5686,30 +5685,60 @@ fn santiago_attack_voluntary_removal_preserves_its_owed_space() {
             .iter()
             .any(|c| c.supported && c.action() == action)
     };
-    act(&mut session, "attack");
-    assert!(!allowed(&session, "remove"));
-    for action in ["transfer", "ask:0:1", "authorize:1", "remove"] {
-        act(&mut session, action);
+    for (seed, face) in [(19, 1), (0, 2)] {
+        let path = dir.path().join(format!("attack-{face}.json"));
+        let mut session = Session::create_seeded(&path, seed).unwrap();
+        act(&mut session, "attack");
+        assert!(!allowed(&session, "remove"));
+        for action in ["transfer", "ask:0:1", "authorize:1", "remove"] {
+            act(&mut session, action);
+        }
+        assert!(!allowed(&session, "remove:santiago:underground:2"));
+        act(&mut session, "remove:santiago:underground:1");
+        act(&mut session, "done-removal");
+        assert!(!allowed(&session, "back-to-choice"));
+        act(&mut session, "transfer");
+        assert!(!allowed(&session, "give:0:1"));
+        act(&mut session, "back");
+        for action in [
+            "attack:santiago",
+            "remove",
+            "remove:santiago:underground:1",
+            "done-removal",
+        ] {
+            act(&mut session, action);
+        }
+        assert!(!allowed(&session, "attack:ambush"));
+        act(&mut session, "attack:roll");
+        let rolled = session.observe();
+        assert!(
+            matches!(rolled.attack, Some(cuba_libre_unfolded::Attack::Resolved {
+        face: Some(die), strength: 0, remaining: 0, ..
+    }) if die == face)
+        );
+        let city = rolled
+            .spaces
+            .iter()
+            .find(|space| space.id == "santiago")
+            .unwrap();
+        let count = |faction, kind, state| {
+            city.pieces
+                .iter()
+                .filter(|g| g.piece() == (faction, kind, state))
+                .map(|g| g.count)
+                .sum::<u8>()
+        };
+        assert_eq!(count(Faction::Government, Kind::Troops, State::Ordinary), 2);
+        assert_eq!(count(Faction::Government, Kind::Police, State::Ordinary), 1);
+        assert_eq!(
+            count(Faction::M26, Kind::Guerrilla, State::Underground),
+            u8::from(face == 1)
+        );
+        assert!(!allowed(&session, "attack:troop"));
+        assert_eq!(Session::open(&path, None).unwrap().observe(), rolled);
+        act(&mut session, "attack:finish");
+        assert_eq!(session.observe().owner, Faction::Directorio);
     }
-    assert!(!allowed(&session, "remove:santiago:underground:2"));
-    act(&mut session, "remove:santiago:underground:1");
-    act(&mut session, "done-removal");
-    assert!(!allowed(&session, "back-to-choice"));
-    act(&mut session, "transfer");
-    assert!(!allowed(&session, "give:0:1"));
-    act(&mut session, "back");
-    for action in [
-        "attack:santiago",
-        "remove",
-        "remove:santiago:underground:1",
-        "done-removal",
-    ] {
-        act(&mut session, action);
-    }
-    assert!(!allowed(&session, "attack:ambush"));
-    act(&mut session, "attack:roll");
-    act(&mut session, "attack:finish");
-    assert_eq!(session.observe().owner, Faction::Directorio);
 }
 
 /// R 3.3.3 and 4.3.2 against the two Guerrillas, two Troops and one Police at
