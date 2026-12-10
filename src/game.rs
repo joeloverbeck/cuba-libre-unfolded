@@ -5544,7 +5544,7 @@ impl Game {
             .revision
             .checked_add(1)
             .ok_or("Match revision exhausted.")?;
-        let reply = self.apply_decision(offered.action(), next_revision)?;
+        self.apply_decision(offered.action(), next_revision)?;
         self.revision = next_revision;
         // Every test that plays a route, the seat-reference explorer's included, checks
         // the recorded Cash holders against `cash_violation`'s conditions: at most four
@@ -5553,7 +5553,7 @@ impl Game {
         // behind by reading the code; this catches such a Cash once its group has no piece
         // left to hold it.
         debug_assert_eq!(self.cash_violation(), None, "after {choice}");
-        Ok(reply)
+        Ok(())
     }
 
     fn apply_pass(&mut self, faction: Faction) {
