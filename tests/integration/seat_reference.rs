@@ -216,7 +216,7 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
             }
         }
     }
-    // Unfunded Limited Construct exercises `observation.construct_funding`.
+    // An unfunded Limited Construct: Syndicate holds less than its one space costs.
     let mut unfunded = assault.clone();
     for action in [
         "transfer",

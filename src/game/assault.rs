@@ -22,10 +22,11 @@ pub(super) struct Assault {
     /// space offers no plan. Where the player looks on the map is not recorded (#169).
     paid: Vec<AssaultResolution>,
     pub(super) finished: bool,
-    /// Whether a side decision has committed an effect: a nonzero Resource transfer in
-    /// either direction or a removal. A Limited Assault may go back to the action choice
-    /// only before its first committed effect (local policy, "Leaving Limited
-    /// Construct" extended).
+    /// Whether a side decision has committed an effect: a removal, or a nonzero
+    /// Resource transfer in either direction during a full Assault. A transfer does not
+    /// commit a Limited Assault, which may go back to the action choice until its first
+    /// Operation effect (R 1.5.1; local policy, "Leaving Limited Construct" extended;
+    /// owner's decision of 2026-12-10, #530).
     side_effect_committed: bool,
 }
 
@@ -585,8 +586,8 @@ impl Game {
             )
     }
 
-    /// Whether the open Assault has committed an effect: a paid space, a nonzero
-    /// Resource transfer or a removal. It is the observation's
+    /// Whether the open Assault has committed an effect: a paid space, a removal, or in
+    /// a full Assault a nonzero Resource transfer. It is the observation's
     /// `effected` while the Assault is open.
     pub(super) fn assault_committed(&self) -> bool {
         self.assault
@@ -603,15 +604,6 @@ impl Game {
     /// Whether the open Limited Assault still owes its one paid space (R 2.3.5).
     pub(super) fn assault_payment_owed(&self) -> bool {
         self.assault_limited() && self.assault_paid().is_empty()
-    }
-
-    /// Whether a committed effect has left the open Limited Assault unable to pay for
-    /// its one space: a nonzero transfer stands, so Back is closed, and Government holds
-    /// less than a space costs. Its exit is a zero-space Finish (local policy).
-    fn assault_short_after_commit(&self) -> bool {
-        self.assault_payment_owed()
-            && self.assault_committed()
-            && self.resources[Faction::Government.index()] < assault_cost()
     }
 
     /// Marks a side decision's committed effect on the open Assault. It ends a Limited
@@ -693,7 +685,7 @@ impl Game {
         // go back to the action choice instead (local policy).
         let policy = match recorded {
             SequenceBox::LimitedOperation => format!(
-                "Before its first committed effect, Government may go back to the action choice ({LIMITED_POLICY})."
+                "Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {LIMITED_POLICY})."
             ),
             SequenceBox::OperationWithSpecialActivity => "A zero-space Assault earns no Resources (local policy). Without a Special Activity, it is recorded in the Operation + Special Activity box (local policy).".into(),
             _ => "A zero-space Assault earns no Resources (local policy).".into(),
@@ -796,15 +788,11 @@ impl Game {
     fn assault_steps(&self) -> Vec<Choice> {
         let assault = self.assault.as_ref().unwrap();
         let balance = self.resources[Faction::Government.index()];
-        let short = self.assault_short_after_commit();
-        let owed = self.assault_payment_owed() && !short;
+        // A Limited Assault is an Operation in just one space, so it cannot finish
+        // without its paid space (R 2.3.5, 3.1; #530).
+        let owed = self.assault_payment_owed();
         let result = if owed {
             "Pay for one space on the map before finishing Limited Assault (R 2.3.5).".to_owned()
-        } else if short {
-            format!(
-                "Government cannot pay {} for a space, and its committed effect stands. It may finish with no space: a zero-space Assault costs nothing and earns no Pass Resources ({LIMITED_POLICY}).",
-                resources(assault_cost())
-            )
         } else if assault.paid.is_empty() {
             "No spaces selected. A zero-space Assault costs nothing and earns no Pass Resources (local policy).".to_owned()
         } else {
@@ -904,7 +892,7 @@ impl Game {
             "Back to the action choice",
             true,
             "R 2.3.5 · local policy",
-            format!("Leave before committing any effect.{withdrawal} Government may choose {options} ({LIMITED_POLICY})."),
+            format!("Leave before the first Operation effect.{withdrawal} {TRANSFERS_STAND} Government may choose {options} ({LIMITED_POLICY})."),
         );
         choice.owner = Faction::Government;
         choice
@@ -920,11 +908,7 @@ impl Game {
         payment_action(action)
     }
 
-    pub(super) fn apply_assault(
-        &mut self,
-        action: &str,
-        next_revision: u64,
-    ) -> Result<Option<ConstructFundingReply>, String> {
+    pub(super) fn apply_assault(&mut self, action: &str, next_revision: u64) -> Result<(), String> {
         match action {
             OPEN => {
                 self.assault = Some(Assault {
@@ -937,9 +921,9 @@ impl Game {
                 self.assault.as_mut().unwrap().finished = true;
                 self.record_assault();
             }
-            // Back is offered only before the first committed effect, so no Resource
-            // has moved and no piece was removed; it withdraws a pending request (local
-            // policy).
+            // Back is offered only before the first Operation effect, so no space was
+            // paid and no piece was removed; it withdraws a pending request, and
+            // transfers already made stay (R 1.5.1; local policy, #530).
             BACK => self.leave_assault(),
             _ if self.transfer.is_some()
                 || self.removal.is_some()
@@ -949,7 +933,7 @@ impl Game {
             }
             _ => self.resolve_assault(action)?,
         }
-        Ok(None)
+        Ok(())
     }
 
     fn resolve_assault(&mut self, action: &str) -> Result<(), String> {

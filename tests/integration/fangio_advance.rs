@@ -59,7 +59,6 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
     // Card 20 transient state does not leak onto card 21.
     assert!(after.construct_paid.is_empty());
     assert_eq!(after.construct_box, None);
-    assert_eq!(after.construct_funding, None);
     assert_eq!(after.special_activity, None);
     assert_eq!(after.profit, None);
     assert_eq!(after.the_twelve, None);

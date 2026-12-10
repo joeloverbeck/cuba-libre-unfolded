@@ -35,9 +35,8 @@ pub use cards::{
 pub(crate) use construct::DECLINE_LAUNDER as CONSTRUCT_DECLINE_LAUNDER;
 pub(crate) use construct::construct_name;
 pub use construct::{
-    CONSTRUCT_COST, CashPlacement, CloseItem, CloseTag, CloseTarget, ConstructAuthorization,
-    ConstructFunding, ConstructFundingReply, ConstructPlan, ConstructResolution, HolderRow,
-    ProfitSide, ProfitView, Selection,
+    CONSTRUCT_COST, CashPlacement, CloseItem, CloseTag, CloseTarget, ConstructPlan,
+    ConstructResolution, HolderRow, ProfitSide, ProfitView, Selection,
 };
 pub use construct::{CashDestination, ReturnedCash};
 pub(crate) use construct::{VOLUNTARY_CASH_TRANSFER, returned_cash};
@@ -740,6 +739,9 @@ const TRANSFER_REMEDY: &str = "Request a Resource transfer";
 /// The rules a Resource transfer falls under, whoever executes it: a negotiated
 /// transfer (1.5.1) only to or from a faction executing (1.8).
 pub(crate) const TRANSFER_RULE: &str = "R 1.5.1, 1.8";
+/// What a Limited Operation's Back says of transfers made before it: they moved and
+/// stay moved; nothing is refunded (R 1.5.1; owner's decision of 2026-12-10, #530).
+const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1).";
 /// The remedy of Santiago's Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
 /// What would open a space blocked with `remedies`, as one line of its tag (#170).
@@ -971,20 +973,21 @@ pub enum Bound {
     /// The Resource 26July keeps for an owed Santiago Terror (accepted commitment
     /// policy, local).
     Reserve,
-    /// The Resources Syndicate keeps for its required Limited Construct payment.
+    /// The Resources Syndicate keeps for the Limited Construct payment that managing
+    /// its pieces committed.
     ConstructPayment,
-    /// The Resources Government keeps for its required Limited Assault payment.
+    /// The Resources Government keeps for the Limited Assault payment that a removal
+    /// committed.
     AssaultPayment,
     /// A committed Profit waits for Construct's first paid space (local policy).
     ProfitConstruct,
-    /// A giver's existing conditional authorization for Limited Construct.
-    ConstructAuthorization,
-    /// The Resource Directorio keeps for its required Limited Rally payment.
+    /// The Resource Directorio keeps for the Limited Rally payment that a removal
+    /// committed.
     RallyPayment,
 }
 /// The terms of one transfer direction now: what the giver holds, how much room the
-/// recipient has, what is reserved and how much the giver may authorize. A Construct
-/// authorization can remain conditional without changing either balance.
+/// recipient has, what is reserved and how much the giver may authorize. An
+/// authorized amount moves at once (R 1.5.1).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TransferTerms {
     pub giver: Faction,
@@ -993,9 +996,9 @@ pub struct TransferTerms {
     pub balance: u8,
     /// The recipient's Resources.
     pub held: u8,
-    /// What the recipient can receive before it holds 49, allowing for conditional authorizations (R 1.8).
+    /// What the recipient can receive before it holds 49 (R 1.8).
     pub room: u8,
-    /// Kept by the giver for a required payment or already conditionally authorized.
+    /// Kept by the giver for a payment a committed effect owes.
     pub reserved: u8,
     /// The largest amount the giver can authorize given the balance, reserve and recipient cap.
     pub limit: u8,
@@ -1011,25 +1014,11 @@ impl TransferTerms {
         }
         let why = match self.bound {
             Bound::Balance => format!("{} has {}", self.giver.name(), resources(self.balance)),
-            Bound::Cap => {
-                let authorized = RESOURCE_CAP
-                    .saturating_sub(self.held)
-                    .saturating_sub(self.room);
-                if authorized > 0 {
-                    format!(
-                        "{} holds {} of at most {RESOURCE_CAP} Resources, with {} conditionally authorized toward that cap",
-                        self.recipient.name(),
-                        self.held,
-                        resources(authorized)
-                    )
-                } else {
-                    format!(
-                        "{} holds {} of at most {RESOURCE_CAP} Resources",
-                        self.recipient.name(),
-                        self.held
-                    )
-                }
-            }
+            Bound::Cap => format!(
+                "{} holds {} of at most {RESOURCE_CAP} Resources",
+                self.recipient.name(),
+                self.held
+            ),
             Bound::Reserve => format!(
                 "the owed Santiago Terror needs {} of 26July's {}",
                 self.reserved,
@@ -1037,21 +1026,21 @@ impl TransferTerms {
             ),
             Bound::ConstructPayment => {
                 return Some(format!(
-                    "{amount} is more than {}. Limited Construct needs a legal space and 5 Resources. Pay first to give more ({}).",
+                    "{amount} is more than {}. Managing its pieces committed this Limited Construct, which needs a legal space and 5 Resources. Pay first to give more ({}).",
                     self.limit,
                     construct::limited_policy_for_card(current_card),
                 ));
             }
             Bound::RallyPayment => {
                 return Some(format!(
-                    "{amount} is more than {}. Limited Rally needs 1 Resource for its one space. Pay first to give more ({}).",
+                    "{amount} is more than {}. A removal committed this Limited Rally, which needs 1 Resource for its one space. Pay first to give more ({}).",
                     self.limit,
                     paid_rally::LIMITED_POLICY,
                 ));
             }
             Bound::AssaultPayment => {
                 return Some(format!(
-                    "{amount} is more than {}. Limited Assault needs {} for its one space. Pay first to give more ({}).",
+                    "{amount} is more than {}. A removal committed this Limited Assault, which needs {} for its one space. Pay first to give more ({}).",
                     self.limit,
                     resources(self.reserved),
                     assault::LIMITED_POLICY,
@@ -1064,11 +1053,6 @@ impl TransferTerms {
                     construct::OWED_POLICY
                 ));
             }
-            Bound::ConstructAuthorization => format!(
-                "{} already conditionally authorized {} for Syndicate",
-                self.giver.name(),
-                resources(self.reserved)
-            ),
         };
         Some(format!("{amount} is more than {}: {why}.", self.limit))
     }
@@ -1156,8 +1140,6 @@ pub struct Observation {
     /// The Sequence of Play box Construct's Finish records, while Construct is open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub construct_box: Option<SequenceBox>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub construct_funding: Option<ConstructFunding>,
     /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub construct_launder_pending: bool,
@@ -2253,7 +2235,6 @@ impl Game {
                 self.construct_paid().to_vec()
             },
             construct_box: self.construct_is_open().then(|| self.construct_box()),
-            construct_funding: self.construct_funding(),
             construct_launder_pending: self.construct_launder_pending(),
             special_activity: if self.profit_committed() {
                 Some("Profit".into())
@@ -2585,7 +2566,7 @@ impl Game {
     /// Submits `action` as the faction the game offers it to, at the current match
     /// revision, through the checked submission play uses. A save replays its
     /// decisions this way (`crate::save`).
-    pub(crate) fn apply(&mut self, action: &str) -> Result<Option<ConstructFundingReply>, String> {
+    pub(crate) fn apply(&mut self, action: &str) -> Result<(), String> {
         let id = format!("{}:{action}", self.revision);
         let owner = self
             .choices()
@@ -5061,7 +5042,6 @@ impl Game {
             // "Ask from" creates a Transfer request that moves nothing (R 1.5.1).
             Some(Transfer::Selecting) => {
                 let mut choices = vec![];
-                let funding = self.construct_funding();
                 for terms in self.transfer_terms() {
                     let (verb, other) = if terms.giver == executor {
                         ("give", terms.recipient)
@@ -5084,15 +5064,7 @@ impl Game {
                                 format!("Ask {} for {n}", other.name()),
                                 true,
                                 TRANSFER_RULE,
-                                match &funding {
-                                    Some(funding) => format!(
-                                        "{explanation} {}. {} ({}).",
-                                        funding.summary(),
-                                        ConstructFunding::CONDITION.trim_end_matches('.'),
-                                        self.limited_policy()
-                                    ),
-                                    None => explanation,
-                                },
+                                explanation,
                             )
                         });
                     }
@@ -5109,35 +5081,39 @@ impl Game {
             Some(Transfer::Authorizing {
                 giver,
                 recipient,
-                amount: asked,
                 waited,
+                ..
             }) => {
                 let terms = self.terms(giver, recipient);
-                let funding = self.construct_funding();
+                // A Limited Operation that may still go back: what the giver authorizes
+                // stays with the recipient if it does (R 1.5.1; #530).
+                let stays = if self.limited_may_go_back() {
+                    format!(
+                        " It stays with {} if {} goes back to its action choice (R 1.5.1).",
+                        recipient.name(),
+                        recipient.name()
+                    )
+                } else {
+                    String::new()
+                };
                 let mut choices: Vec<_> = (0..=terms.limit)
                     .map(|n| {
-                        let refusal = self.construct_authorization_refusal(n);
                         self.offer(
                             &format!("authorize:{n}"),
                             format!("{} authorizes {n}", giver.name()),
-                            refusal.is_none(),
+                            true,
                             TRANSFER_RULE,
-                            refusal.unwrap_or_else(|| {
-                                if let Some(condition) = funding.as_ref().and_then(|funding| {
-                                    self.construct_authorization_condition(funding, &terms, asked, n)
-                                }) {
-                                    return condition;
-                                }
-                                if self.construct_is_open() {
-                                    if n == 0 {
-                                        "Authorize 0. No Resources move (R 1.5.1).".into()
-                                    } else {
-                                        format!("{} moves from {} to {} on authorization (R 1.5.1).", resources(n), giver.name(), recipient.name())
-                                    }
+                            if self.construct_is_open() {
+                                if n == 0 {
+                                    "Authorize 0. No Resources move (R 1.5.1).".into()
                                 } else {
-                                    "Only the giver decides the actual amount, from 0 to its limit; it moves on authorization (R 1.5.1).".into()
+                                    format!("{} {} from {} to {} on authorization (R 1.5.1).{stays}", resources(n), if n == 1 { "moves" } else { "move" }, giver.name(), recipient.name())
                                 }
-                            }),
+                            } else if n > 0 && !stays.is_empty() {
+                                format!("{} {} from {} to {} on authorization.{stays}", resources(n), if n == 1 { "moves" } else { "move" }, giver.name(), recipient.name())
+                            } else {
+                                "Only the giver decides the actual amount, from 0 to its limit; it moves on authorization (R 1.5.1).".into()
+                            },
                         )
                     })
                     .collect();
@@ -5533,12 +5509,7 @@ impl Game {
     }
     /// Checks and applies the offered choice. A nonzero conditional Construct
     /// authorization also returns the facts of this reply.
-    pub fn submit(
-        &mut self,
-        owner: Faction,
-        revision: u64,
-        choice: &str,
-    ) -> Result<Option<ConstructFundingReply>, String> {
+    pub fn submit(&mut self, owner: Faction, revision: u64, choice: &str) -> Result<(), String> {
         if revision != self.revision {
             return Err("Stale match revision; observe again.".into());
         }
@@ -5598,15 +5569,11 @@ impl Game {
         self.record_pass(faction, from);
     }
 
-    fn apply_decision(
-        &mut self,
-        action: &str,
-        next_revision: u64,
-    ) -> Result<Option<ConstructFundingReply>, String> {
+    fn apply_decision(&mut self, action: &str, next_revision: u64) -> Result<(), String> {
         // R 2.3.3. Only offered at the action choice.
         if let Some(faction) = Faction::from_pass_action(action) {
             self.apply_pass(faction);
-            return Ok(None);
+            return Ok(());
         }
         match action {
             ADVANCE_CARD => {
@@ -5790,14 +5757,10 @@ impl Game {
             }
             _ => return self.execute(action, next_revision),
         }
-        Ok(None)
+        Ok(())
     }
     /// Side decisions during execution, plus the original Terror and Kidnap steps.
-    fn execute(
-        &mut self,
-        action: &str,
-        next_revision: u64,
-    ) -> Result<Option<ConstructFundingReply>, String> {
+    fn execute(&mut self, action: &str, next_revision: u64) -> Result<(), String> {
         // Removal mode: only its own choices are offered, so `submit` has already
         // bound the space, group and quantity to a supported removal.
         let executor = self.executing().ok_or("No faction is executing.")?;
@@ -5821,7 +5784,7 @@ impl Game {
                 }
                 self.mark_assault_side_effect();
             }
-            return Ok(None);
+            return Ok(());
         }
         match self.transfer.clone() {
             None if action == "remove" => self.removal = Some(Removal::Selecting),
@@ -5890,21 +5853,16 @@ impl Game {
                 }
             }
             Some(Transfer::Authorizing {
-                giver,
-                recipient,
-                amount: asked,
-                ..
+                giver, recipient, ..
             }) => {
+                // The authorized amount moves at once and stays moved, whatever the
+                // recipient then does (R 1.5.1).
                 let amount = action.strip_prefix("authorize:").unwrap().parse().unwrap();
-                let reply = self.authorize_construct_funding(giver, recipient, asked, amount);
-                if reply.is_none() {
-                    self.move_resources(giver, recipient, amount);
-                }
+                self.move_resources(giver, recipient, amount);
                 self.transfer = None;
-                return Ok(reply);
             }
         }
-        Ok(None)
+        Ok(())
     }
 
     fn return_own_pieces(
@@ -5959,19 +5917,35 @@ impl Game {
         self.resources[recipient.index()] += amount;
         // Zero is a deliberate non-transfer, not an effect.
         self.effect |= amount > 0 && self.current_card == 17;
-        if amount > 0 && self.construct_is_open() {
+        if amount == 0 {
+            return;
+        }
+        // A transfer stands but commits no Limited Operation: Back stays offered until
+        // the first Operation effect, and a Limited Operation that still cannot pay is
+        // not executed (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decision of 2026-12-10,
+        // #530). A transfer still commits any other Operation, as before.
+        if self.construct_is_open() && self.construct_box() != SequenceBox::LimitedOperation {
             self.mark_construct_side_effect();
         }
-        // A nonzero transfer commits a Limited Assault and stands, as in Limited
-        // Construct; one that leaves Government short exits by a zero-space Finish.
-        if amount > 0 {
+        if !self.assault_limited() {
             self.mark_assault_side_effect();
         }
-        if amount > 0
-            && let Some(rally) = self.open_paid_rally()
-        {
+        let limited_rally = self
+            .paid_rally
+            .as_ref()
+            .is_some_and(|rally| self.rally_is_limited(rally));
+        if !limited_rally && let Some(rally) = self.open_paid_rally() {
             rally.committed_side_effect = true;
         }
+    }
+    /// Whether the open Limited Operation may still go back to its action choice: before
+    /// its first Operation effect. A transfer is not one (R 1.5.1; #530).
+    pub(super) fn limited_may_go_back(&self) -> bool {
+        self.construct_may_go_back()
+            || self.assault_may_go_back()
+            || self.paid_rally.as_ref().is_some_and(|rally| {
+                rally.payment_open() && self.rally_is_limited(rally) && !rally.committed()
+            })
     }
     /// The terms of the transfers the executing faction may make now (R 1.5.1, 1.8 and the accepted
     /// commitment policy's reserve).
@@ -5999,23 +5973,15 @@ impl Game {
     fn terms(&self, giver: Faction, recipient: Faction) -> TransferTerms {
         let balance = self.resources[giver.index()];
         let held = self.resources[recipient.index()];
-        let conditional = if recipient == Faction::Syndicate {
-            self.construct_reserved(Some(giver))
-        } else {
-            0
-        };
-        let committed_room = if recipient == Faction::Syndicate {
-            self.construct_reserved(None)
-        } else {
-            0
-        };
-        let room = RESOURCE_CAP.saturating_sub(held + committed_room);
-        // A space Construct still owes: an unpaid Limited Construct, or a committed
-        // Profit before the first paid space (local policies).
+        let room = RESOURCE_CAP.saturating_sub(held);
+        // A space Construct still owes after a committed effect: a Limited Construct
+        // that managed its pieces before paying, or a committed Profit before the
+        // first paid space (local policies). An uncommitted Limited Construct keeps
+        // no reserve: a transfer does not commit it, and it may still go back (#530).
         let owed = if self.profit_owes_space() {
             Some(Bound::ProfitConstruct)
         } else {
-            self.construct_payment_owed()
+            self.construct_payment_committed()
                 .then_some(Bound::ConstructPayment)
         };
         let (reserve, reserve_bound) = if giver == Faction::Syndicate
@@ -6027,14 +5993,20 @@ impl Game {
                 balance
             };
             (minimum, bound)
-        } else if giver == Faction::Government && self.assault_payment_owed() {
-            (assault::assault_cost(), Bound::AssaultPayment)
-        } else if conditional > 0 {
-            (conditional, Bound::ConstructAuthorization)
-        } else if self.limited_rally_payment_owed()
-            && self.paid_rally.as_ref().is_some_and(|r| r.faction == giver)
+        } else if giver == Faction::Government
+            && self.assault_payment_owed()
+            && self.assault_committed()
         {
-            // Limited Rally keeps its one payment's Resource before paying (#523).
+            // A removal has committed the Limited Assault, so its one space is owed.
+            (assault::assault_cost(), Bound::AssaultPayment)
+        } else if self.limited_rally_payment_owed()
+            && self
+                .paid_rally
+                .as_ref()
+                .is_some_and(|r| r.faction == giver && r.committed())
+        {
+            // A removal has committed the Limited Rally, so it keeps its one payment's
+            // Resource (#523, #530).
             (paid_rally::COST, Bound::RallyPayment)
         } else {
             (
@@ -6338,7 +6310,7 @@ mod pass_tests {
             assert_eq!(after.resources[syndicate], 49);
             assert_eq!(after.eligible, [true; 4]);
             assert!(after.card_18_complete());
-            reports.record(&after, None);
+            reports.record(&after);
             let reports = reports.all();
             assert_eq!(reports.len(), 1);
             assert!(reports[0].complete);

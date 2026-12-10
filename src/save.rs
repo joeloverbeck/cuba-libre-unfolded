@@ -15,7 +15,7 @@
 //! The shared record runs that check on load, on each candidate before it is
 //! written and on the kept `.previous` before it is rotated.
 use crate::{
-    Choice, ConstructFundingReply, Faction, Game, Observation, assets,
+    Choice, Faction, Game, Observation, assets,
     faction_seats::Stands,
     reports::{Report, Reports},
 };
@@ -34,7 +34,7 @@ use unfolded_record_replacement::{
 /// About 4 MiB, far above a full game; a save at the limit is refused plainly.
 const LIMIT: u64 = 4 * 1024 * 1024;
 /// The save's shape. It changes whenever what a save holds changes shape.
-const FORMAT: &str = "31";
+const FORMAT: &str = "32";
 /// Marks a refusal from exact-replay admission.
 const REPLAY: &str = "cuba-replay:";
 
@@ -435,16 +435,14 @@ impl Session {
     /// place in the decision list, before the changed position is published. A
     /// failure says which it was: the rules refused the decision, or the save could
     /// not be written (#174: the table draws each as its own kind of notice).
-    /// A conditional Construct reply reaches reports and the caller only after
-    /// the save succeeds.
     pub fn submit(
         &mut self,
         owner: Faction,
         revision: u64,
         choice: &str,
-    ) -> std::result::Result<Option<ConstructFundingReply>, Submit> {
+    ) -> std::result::Result<(), Submit> {
         let mut candidate = self.payload.clone();
-        let reply = candidate
+        candidate
             .position
             .submit(owner, revision, choice)
             .map_err(Submit::Refused)?;
@@ -453,9 +451,8 @@ impl Session {
         candidate.decisions.push(action.to_owned());
         self.persist(&candidate).map_err(Submit::Save)?;
         self.payload = candidate;
-        self.reports
-            .record_decision(&self.observe(), reply.clone(), action);
-        Ok(reply)
+        self.reports.record_decision(&self.observe(), action);
+        Ok(())
     }
     /// Publishes on behalf of an author whose controller the table has checked.
     /// The document is visible only after the save succeeds. The game position,

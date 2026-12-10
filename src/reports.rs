@@ -23,11 +23,10 @@ pub(crate) use words::listing;
 
 use crate::game::manifesto::ManifestoOutcome;
 use crate::{
-    ActionChoice, AssaultResolution, Choice, ConstructFunding, ConstructFundingReply,
-    ConstructPlan, ConstructResolution, Eligibility, EventOutcome, EventProgress, EventText,
-    Faction, FangioView, Flip, Game, Group, Kidnap, Kind, Manifesto, ManifestoPlacement, Next,
-    Observation, PaidRally, Rally, RallyAction, Removal, Resolved, SequenceBox, Space, Standing,
-    State, Transfer, title,
+    ActionChoice, AssaultResolution, Choice, ConstructPlan, ConstructResolution, Eligibility,
+    EventOutcome, EventProgress, EventText, Faction, FangioView, Flip, Game, Group, Kidnap, Kind,
+    Manifesto, ManifestoPlacement, Next, Observation, PaidRally, Rally, RallyAction, Removal,
+    Resolved, SequenceBox, Space, Standing, State, Transfer, title,
 };
 use crate::{FangioShadedView, TwelveView};
 use serde::Serialize;
@@ -110,7 +109,7 @@ pub struct FromTo {
     pub to: i16,
 }
 
-/// The match's committed positions and conditional funding replies.
+/// The match's committed positions.
 #[derive(Clone, Debug)]
 pub struct Reports {
     moments: Vec<Moment>,
@@ -120,23 +119,18 @@ impl Reports {
     /// The reports of a match that stands at `seen`: none yet.
     pub fn new(seen: &Observation) -> Self {
         Self {
-            moments: vec![Moment::of(seen, None)],
+            moments: vec![Moment::of(seen)],
         }
     }
 
-    /// Takes in the position and conditional funding result one committed decision made.
-    pub fn record(&mut self, seen: &Observation, reply: Option<ConstructFundingReply>) {
-        self.moments.push(Moment::of(seen, reply));
+    /// Takes in the position one committed decision made.
+    pub fn record(&mut self, seen: &Observation) {
+        self.moments.push(Moment::of(seen));
     }
 
     /// Records the accepted decision when two choices can lead to the same position.
-    pub fn record_decision(
-        &mut self,
-        seen: &Observation,
-        reply: Option<ConstructFundingReply>,
-        action: &str,
-    ) {
-        let mut moment = Moment::of(seen, reply);
+    pub fn record_decision(&mut self, seen: &Observation, action: &str) {
+        let mut moment = Moment::of(seen);
         moment.withdrawn_rally_request = action == crate::game::WITHDRAW_RALLY_REQUEST;
         moment.returned_cash = self.moments.last().and_then(|before| {
             crate::game::returned_cash(&before.spaces, before.executing?, action)
@@ -149,10 +143,9 @@ impl Reports {
     pub(crate) fn replayed(mut game: Game, decisions: &[String]) -> Self {
         let mut reports = Self::new(&game.observe());
         for decision in decisions {
-            let reply = game
-                .apply(decision)
+            game.apply(decision)
                 .expect("An admitted save's decisions replay");
-            reports.record_decision(&game.observe(), reply, decision);
+            reports.record_decision(&game.observe(), decision);
         }
         reports
     }
@@ -236,16 +229,14 @@ struct Moment {
     resolved: Vec<Resolved>,
     assault_paid: Vec<AssaultResolution>,
     construct_paid: Vec<ConstructResolution>,
-    construct_funding: Option<ConstructFunding>,
     construct_launder_pending: bool,
-    construct_reply: Option<ConstructFundingReply>,
     /// This action's committed Profit (R 4.5.1–4.5.2).
     profit: Option<CommittedProfit>,
     cash_available: u8,
 }
 
 impl Moment {
-    fn of(seen: &Observation, construct_reply: Option<ConstructFundingReply>) -> Self {
+    fn of(seen: &Observation) -> Self {
         let event_open = seen.event.as_ref().is_some_and(|event| event.pending());
         let actor = if event_open {
             seen.event_executor
@@ -287,9 +278,7 @@ impl Moment {
             resolved: seen.resolved.clone(),
             assault_paid: seen.assault_paid.clone(),
             construct_paid: seen.construct_paid.clone(),
-            construct_funding: seen.construct_funding.clone(),
             construct_launder_pending: seen.construct_launder_pending,
-            construct_reply,
             profit: seen
                 .profit
                 .as_ref()
@@ -572,31 +561,10 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
         happened(&step[0], &step[1], continues, &mut items);
     }
     let action = last.action_of(faction);
-    // A whole action's funding status reflects what is still held after it.
-    let held = |moment: &Moment| {
-        moment
-            .construct_funding
-            .as_ref()
-            .map_or(0, |funding| funding.authorizations.len())
-    };
-    let new_authorization = held(last) > held(first);
-    let told = new_authorization
-        || !items.is_empty()
-        || complete
-        || (!continues && action != Action::Undecided);
+    let told = !items.is_empty() || complete || (!continues && action != Action::Undecided);
     let again = continues && first.action_of(faction) == action;
     let first_eligible = first.eligibility.first == faction;
-    let mut summary = words::summary(faction, &items);
-    if faction == Faction::Syndicate
-        && let Some(funding) = &last.construct_funding
-        && (last.request().is_some() || !funding.authorizations.is_empty())
-    {
-        let status = format!("{}. {}", funding.summary(), ConstructFunding::CONDITION);
-        summary = Some(match summary {
-            Some(text) => format!("{text} {status}"),
-            None => status,
-        });
-    }
+    let summary = words::summary(faction, &items);
     told.then(|| Report {
         faction,
         action,
@@ -698,10 +666,17 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         && after.executing.is_none()
         && after.eligibility.card_actions.len() == before.eligibility.card_actions.len();
     if left_terror || left_construct || left_rally || left_assault {
-        // Back is offered only before the first committed effect (a nonzero transfer
-        // or a removal commits), so nothing had an effect and only what an earlier
-        // report told is undone.
-        items.clear();
+        // Back is offered only before the first Operation effect. A Limited
+        // Operation's transfers are not one, so a Resource that moved stays told: a
+        // gift is never erased (R 1.5.1; #530). Requests that moved nothing are undone
+        // with the rest.
+        items.retain_mut(|item| match item {
+            Item::Transfers(told) if told.moves > 0 => {
+                told.pending = None;
+                true
+            }
+            _ => false,
+        });
         if continues {
             items.push(Item::WentBack {
                 request: before.request().map(|(giver, ..)| giver),
@@ -926,47 +901,6 @@ fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
 }
 
 fn transferred(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
-    if let Some(reply) = &after.construct_reply {
-        // An immediate settlement closes the request if it was made in this
-        // span. A combined settlement reports each of its authorizations.
-        let immediate = matches!(
-            reply,
-            ConstructFundingReply::Settled(settlement) if settlement.earlier.is_empty()
-        );
-        if !immediate
-            && let Some(index) = items
-                .iter()
-                .rposition(|item| matches!(item, Item::Transfers(told) if told.pending.is_some()))
-        {
-            items.remove(index);
-        }
-        if let ConstructFundingReply::Settled(settlement) = reply {
-            for movement in settlement.movements() {
-                let authorization = movement.authorization;
-                let [giver_before, giver_after] = movement.giver_balance;
-                let [recipient_before, recipient_after] = movement.syndicate_balance;
-                let told = between(items, authorization.giver, Faction::Syndicate, immediate);
-                if !immediate {
-                    told.asked = Some(authorization.asked);
-                    told.asks = 1;
-                }
-                told.pending = None;
-                told.moves += 1;
-                told.given += u16::from(authorization.amount);
-                told.balances = Some((
-                    Balance {
-                        from: giver_before,
-                        to: giver_after,
-                    },
-                    Balance {
-                        from: recipient_before,
-                        to: recipient_after,
-                    },
-                ));
-            }
-        }
-        return;
-    }
     let gather = before.executing != Some(Faction::Syndicate);
     match (before.request(), after.request()) {
         (None, Some((giver, recipient, amount))) => {
@@ -1169,7 +1103,7 @@ mod tests {
         let mut game = Game::opening_with_seed(5);
         game.apply("event:shaded").unwrap();
         game.apply("resolve-shaded").unwrap();
-        let moment = Moment::of(&game.observe(), None);
+        let moment = Moment::of(&game.observe());
         assert_eq!(moment.action_of(Faction::M26), Action::EventShaded);
         assert_eq!(moment.action_of(Faction::Directorio), Action::Undecided);
         assert_eq!(moment.action_of(Faction::Government), Action::Undecided);

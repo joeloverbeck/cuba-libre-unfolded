@@ -551,37 +551,94 @@ fn a_limited_construct_after_terror_pays_one_space_and_settles_the_card() {
     assert_eq!(reopen(&path).game().observe(), settled);
 }
 
-/// While its Limited Construct still owes the one space, Syndicate's outgoing transfer
-/// keeps the 5 Resources that space costs (Leaving Limited Construct, extended to card
-/// 17).
+/// Card 17, Syndicate's Limited Construct after 26July's Terror and two Passes, from
+/// [Government 9, 26July 0, Directorio 6, Syndicate 14]. Before its first Operation
+/// effect a transfer commits nothing (R 1.5.1; owner's decision of 2026-12-10, #530):
+/// Syndicate may give 11 to Government, leaving 3 of the 5 its one space costs (R 3.1,
+/// 3.3.5), with no reserve; Directorio's 1 of the 2 asked moves at once and leaves it 4,
+/// still short. Back stays offered through both, and the save reopens mid-request and
+/// after the reply. Syndicate goes back and Passes for +1 (R 2.3.3): 4 + 1 = 5, and
+/// neither gift returns: Government 9 + 11 = 20, Directorio 6 − 1 = 5.
 #[test]
-fn a_limited_construct_keeps_its_payment_from_an_outgoing_transfer() {
+fn a_short_limited_construct_keeps_a_partial_transfer_and_goes_back_to_pass() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("keep.json");
+    let path = dir.path().join("short.json");
     let mut session = after_terror_and_two_passes(&path);
+    let menu = session.game().observe();
+    assert_eq!(menu.resources, [9, 0, 6, 14]);
     act(&mut session, "syndicate:limited-operation");
-    assert!(offered(&session.game().observe(), "back-to-choice").supported);
     act(&mut session, "transfer");
-    let terms = session.game().observe().transfer_terms;
-    let give = terms
-        .iter()
+    let give = session
+        .game()
+        .observe()
+        .transfer_terms
+        .into_iter()
         .find(|t| t.giver == Syndicate && t.recipient == Government)
         .expect("Syndicate may give Government Resources");
-    assert_eq!((give.limit, give.reserved), (9, 5));
-    // Back, offered above, closes at the first committed effect: a nonzero outgoing
-    // transfer is one, and the space stays payable (14 → 10 → 5).
-    act(&mut session, "give:0:4");
+    assert_eq!((give.limit, give.reserved), (14, 0));
+    act(&mut session, "give:0:11");
     let given = session.game().observe();
-    assert_eq!(given.resources, [13, 0, 6, 10]);
-    assert!(given.choices.iter().all(|c| c.action() != "back-to-choice"));
-    act(&mut session, "construct:havana:place");
-    act(&mut session, "end-construct");
-    let settled = session.game().observe();
-    assert_eq!(settled.resources, [13, 0, 6, 5]);
-    assert_eq!(
-        settled.eligibility.syndicate_box,
-        Some(SequenceBox::LimitedOperation)
+    assert_eq!(given.resources, [20, 0, 6, 3]);
+    assert!(!given.effected);
+    assert!(offered(&given, "back-to-choice").supported);
+
+    act(&mut session, "transfer");
+    act(&mut session, &format!("ask:{}:2", Directorio.index()));
+    let pending = session.game().observe();
+    assert_eq!(pending.owner, Directorio);
+    let mut session = reopen(&path);
+    assert_eq!(session.game().observe(), pending);
+    let one = offered(&pending, "authorize:1");
+    assert!(one.supported);
+    assert!(
+        one.explanation
+            .contains("It stays with Syndicate if Syndicate goes back"),
+        "{}",
+        one.explanation
     );
+    act(&mut session, "authorize:1");
+    let short = session.game().observe();
+    assert_eq!(short.resources, [20, 0, 5, 4]);
+    assert_eq!(short.owner, Syndicate);
+    assert!(!short.effected);
+    assert!(
+        short
+            .choices
+            .iter()
+            .filter(|c| c.action().starts_with("construct:"))
+            .all(|c| !c.supported)
+    );
+    assert!(!offered(&short, "end-construct").supported);
+    let back = offered(&short, "back-to-choice");
+    assert!(back.supported);
+    assert!(
+        back.explanation
+            .contains("Resource transfers already made stay (R 1.5.1)"),
+        "{}",
+        back.explanation
+    );
+    assert_eq!(reopen(&path).game().observe(), short);
+
+    act(&mut session, "back-to-choice");
+    let returned = session.game().observe();
+    assert_eq!(returned.executing, None);
+    assert_eq!(returned.resources, [20, 0, 5, 4]);
+    assert_eq!(returned.owner, Syndicate);
+    act(&mut session, "syndicate:pass");
+    let passed = session.game().observe();
+    assert_eq!(passed.resources, [20, 0, 5, 5]);
+    let told: Vec<String> = session
+        .reports()
+        .iter()
+        .flat_map(|r| r.articles.iter().map(|a| a.title.clone()))
+        .collect();
+    for gift in [
+        "Syndicate gives Government 11 Resources",
+        "Directorio gives Syndicate 1 Resource",
+    ] {
+        assert!(told.iter().any(|t| t == gift), "{gift} erased: {told:?}");
+    }
+    assert_eq!(reopen(&path).game().observe(), passed);
 }
 
 /// Worked case: Government Assaults Havana as 1st Eligible, closing Syndicate's Casino;

@@ -734,13 +734,13 @@ mod tests {
 
     /// Prepared unit rule fixtures (distinct from played routes) for card 22 Limited
     /// Construct boundary cases:
-    /// 1. 49-Resource cap with a held conditional authorization reserving cap room (R 1.8).
+    /// 1. 49-Resource cap after a short authorization has moved (R 1.5.1, 1.8; #530).
     /// 2. Before-payment Casino management that would remove the last legal space is
     ///    refused until paid, while management after payment succeeds without reopening
     ///    the one-space allowance (R 1.4.1, 1.4.5, 2.3.5, local policy #215/#477).
     #[test]
     fn syndicate_limited_construct_funding_cap_and_last_legal_space_fixtures() {
-        // 1. Cap boundary with conditional authorization on card 22.
+        // 1. Cap boundary after a short authorization on card 22.
         let mut cap = at_raul();
         for action in ["rally", "paid-rally:finish", "syndicate:limited-operation"] {
             cap.apply(action).unwrap();
@@ -749,11 +749,12 @@ mod tests {
         for action in ["transfer", "ask:1:2", "authorize:1", "transfer", "ask:0:45"] {
             cap.apply(action).unwrap();
         }
+        // Government's short authorization moved at once (R 1.5.1; #530), so the cap
+        // counts it as held.
         let pending = cap.observe();
         assert_eq!(pending.current_card, 22);
         assert_eq!(pending.owner, Faction::Government);
-        assert_eq!(pending.resources, [49, 4, 5, 3]);
-        assert_eq!(pending.construct_funding.as_ref().unwrap().shortfall, 1);
+        assert_eq!(pending.resources, [49, 3, 5, 4]);
         assert_eq!(pending.transfer_terms[0].limit, 45);
         let refused = cap
             .submit(
@@ -763,33 +764,21 @@ mod tests {
             )
             .unwrap_err();
         assert!(
-            refused.contains("1 Resource conditionally authorized toward that cap"),
+            refused.contains("Syndicate holds 4 of at most 49 Resources"),
             "{refused}"
         );
         assert_eq!(cap.observe(), pending);
-        let combined = pending
-            .choices
-            .iter()
-            .find(|c| c.action() == "authorize:45")
-            .unwrap();
-        assert!(
-            combined.explanation.contains("local policy, #215, #477"),
-            "{}",
-            combined.explanation
-        );
         cap.apply("authorize:45").unwrap();
-        let settled_funding = cap.observe();
-        assert_eq!(settled_funding.resources, [4, 3, 5, 49]);
-        assert!(settled_funding.construct_funding.is_none());
-        assert!(settled_funding.effected);
-        let err = cap
-            .submit(
-                Faction::Syndicate,
-                settled_funding.revision,
-                &format!("{}:back-to-choice", settled_funding.revision),
-            )
-            .unwrap_err();
-        assert!(err.contains("local policy, #215, #477"), "{err}");
+        let funded = cap.observe();
+        assert_eq!(funded.resources, [4, 3, 5, 49]);
+        // Transfers commit no Limited Construct: Back stays offered.
+        assert!(!funded.effected);
+        assert!(
+            funded
+                .choices
+                .iter()
+                .any(|c| c.action() == "back-to-choice" && c.supported)
+        );
 
         // 2. Last legal space blocks pre-payment management; post-payment management
         //    succeeds and cannot reopen the paid-space allowance.
