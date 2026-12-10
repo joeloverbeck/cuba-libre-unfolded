@@ -116,10 +116,12 @@ impl Played {
         }
     }
 
-    /// The roles in which card 17 (*Alberto Bayo*) offers `name` to `faction` as
-    /// playable, read from that card's menu for each role (R 2.3.4–5): "1st Eligible",
-    /// "2nd Eligible after an Event" and "a Limited Operation after an Operation". Empty for 26July, which is 1st Eligible on card 17 by the card's
-    /// order.
+    /// The roles in which card 17 (*Alberto Bayo*) offers `name` to `faction`, read from
+    /// that card's menu for each role at the opening (R 2.3.4–5): "1st Eligible", "2nd
+    /// Eligible after an Event" and "a Limited Operation after an Operation". An option
+    /// counts when it is supported there or refused with a remedy that can make it so,
+    /// such as a Resource transfer. Empty for 26July, which is 1st Eligible on card 17
+    /// by the card's order.
     pub fn card_17_roles(faction: Faction, name: &str) -> Vec<&'static str> {
         if faction == Faction::M26 {
             return vec![];

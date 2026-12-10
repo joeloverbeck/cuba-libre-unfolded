@@ -137,6 +137,9 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             offered_with(game, "profit:close:")
         }
         // Two or more further Close items: every order of that many offered items.
+        // Limit (#525 re-review, K2 residual): the search only adds Close items to the
+        // current selection and never drops one, so on cards 17 and 20 a commit that only
+        // a smaller or different selection reaches is not searched.
         _ if remedy.ends_with(" Casinos or Cash to close") => {
             let n: usize = remedy
                 .trim_start_matches("Choose ")

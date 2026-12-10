@@ -151,9 +151,9 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
 }
 
 /// The pruning rule for the Operations #521 makes playable on card 17. Each keeps its
-/// other steps (the opening choice, transfers under the one-transfer limit, Back and
-/// Finish), so it keeps a representative path from its choice through a funded space
-/// and Finish to settlement.
+/// opening choice, Back and Finish, and the transfers its bullet below allows, so it
+/// keeps a representative path from its choice through a funded space and Finish to
+/// settlement.
 /// - A paid Rally (26July's from #522, Directorio's from #523) follows at most one
 ///   paid space and no Voluntary removal. A 2nd Eligible Rally, entered from every end
 ///   state of the 1st Eligible's action, also follows no Resource transfer and only

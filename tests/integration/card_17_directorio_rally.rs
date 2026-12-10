@@ -876,6 +876,14 @@ fn back_from_the_rally_after_the_event_keeps_a_transfer_and_passes() {
     assert_eq!(back.resources, given.resources);
     assert_eq!(back.owner, Directorio);
     assert_eq!(supported(&back), supported(&menu));
+    let pass = choice(&back, "directorio:pass");
+    assert!(
+        pass.on_commit()
+            .iter()
+            .any(|i| i.text.contains("Directorio Resources 3 → 4")),
+        "Directorio's card-17 Pass lists its commit: {:?}",
+        pass.on_commit()
+    );
     act(&mut session, "directorio:pass");
     let passed = session.observe();
     assert_eq!(passed.resources[Directorio.index()], 4);

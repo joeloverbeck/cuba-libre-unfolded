@@ -807,6 +807,14 @@ fn directorio_s_rally_then_government_s_limited_assault_settles_the_card() {
     let menu = session.game().observe();
     assert_eq!(menu.owner, Government);
     assert!(offered(&menu, "government:pass").supported);
+    assert!(
+        offered(&menu, "government:pass")
+            .on_commit()
+            .iter()
+            .any(|i| i.text.contains("Government Resources 6 → 9")),
+        "{:?}",
+        offered(&menu, "government:pass").on_commit()
+    );
     let assault = offered(&menu, "government:assault");
     assert!(assault.supported);
     assert_eq!(assault.label, "Limited Operation · Assault");

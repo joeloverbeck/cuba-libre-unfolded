@@ -1407,6 +1407,14 @@ fn a_limited_construct_after_directorio_s_rally_settles_the_card() {
     );
     let menu = session.game().observe();
     assert!(ids(&menu).iter().all(|a| !a.starts_with("event:")));
+    let pass = offered(&menu, "syndicate:pass");
+    assert!(
+        pass.on_commit()
+            .iter()
+            .any(|i| i.text.contains("Syndicate Resources 15 → 16")),
+        "{:?}",
+        pass.on_commit()
+    );
     let settled = construct_havana(
         &mut session,
         "syndicate:limited-operation",

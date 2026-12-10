@@ -3263,7 +3263,7 @@ impl Game {
     }
 
     /// Records a finished paid Rally, which no Special Activity accompanies in this build
-    /// (R 3.2.1, 3.3.1). On card 17 its box comes from the card's
+    /// (R 3.3.1). On card 17 its box comes from the card's
     /// Sequence of Play (R 2.3.4–5): Operation Only as 1st Eligible, Limited Operation
     /// after an Operation, and the Operation + Special Activity box after an Event (the
     /// card-20 local policy #521 extends). Cards 19 and 21 keep Operation Only for
