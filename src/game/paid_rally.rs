@@ -394,24 +394,6 @@ enum DestinationStage {
     Obsolete { slot: usize, marked: bool },
 }
 
-impl DestinationStage {
-    /// The refusal destination submission and confirmation give at this stage, with
-    /// `unassigned` for a slot still awaiting its destination.
-    fn refusal(self, space_name: &str, unassigned: &str) -> Option<String> {
-        match self {
-            Self::Walked => None,
-            Self::Unassigned(_) => Some(unassigned.into()),
-            Self::Obsolete { slot, marked: true } => Some(format!(
-                "{space_name}: the chosen Cash destination for the {} returned holder is obsolete after a board change. Change Cash destinations or cancel (R 4.5.2).",
-                ordinal(slot as u8 + 1)
-            )),
-            Self::Obsolete { marked: false, .. } => Some(format!(
-                "{space_name}: the chosen Cash destination is no longer in the space. Change Cash destinations or cancel (R 4.5.2)."
-            )),
-        }
-    }
-}
-
 /// A pending exchange evaluated in order (R 4.5.2): its returned holders resolved
 /// against the live board, then each chosen Cash destination applied in turn, so a
 /// later slot sees the holders an earlier slot's Cash created.
@@ -421,6 +403,25 @@ struct ExchangeWalk {
     /// The space after the exchange's removals and every walked Cash movement.
     space: Space,
     stage: DestinationStage,
+}
+
+impl ExchangeWalk {
+    /// The refusal destination submission and confirmation give where the walk
+    /// stopped, with `unassigned` for a slot still awaiting its destination.
+    fn refusal(&self, unassigned: &str) -> Option<String> {
+        let space_name = &self.space.name;
+        match self.stage {
+            DestinationStage::Walked => None,
+            DestinationStage::Unassigned(_) => Some(unassigned.into()),
+            DestinationStage::Obsolete { slot, marked: true } => Some(format!(
+                "{space_name}: the chosen Cash destination for the {} returned holder is obsolete after a board change. Change Cash destinations or cancel (R 4.5.2).",
+                ordinal(slot as u8 + 1)
+            )),
+            DestinationStage::Obsolete { marked: false, .. } => Some(format!(
+                "{space_name}: the chosen Cash destination is no longer in the space. Change Cash destinations or cancel (R 4.5.2)."
+            )),
+        }
+    }
 }
 
 impl Game {
@@ -563,8 +564,7 @@ impl Game {
         pending: &PendingExchange,
     ) -> Result<Vec<ValidatedCashMove>, String> {
         let walk = self.walk_pending_exchange(rally, pending, pending.holders.len())?;
-        if let Some(reason) = walk.stage.refusal(
-            &self.space_named(&pending.space).name,
+        if let Some(reason) = walk.refusal(
             "Choose a Cash destination for every returned holder before confirming (R 4.5.2).",
         ) {
             return Err(reason);
@@ -1530,10 +1530,9 @@ impl Game {
         let dest = CashDestination::parse(&pending.space, slug)
             .ok_or("Bases and Casinos cannot hold Cash, and Cash must stay in the same space or return to Available (R 1.4, 4.5.2).")?;
         let walk = self.walk_pending_exchange(rally, pending, slot)?;
-        if let Some(reason) = walk.stage.refusal(
-            &self.space_named(&pending.space).name,
-            "Choose the earlier holder's Cash destination first (R 4.5.2).",
-        ) {
+        if let Some(reason) =
+            walk.refusal("Choose the earlier holder's Cash destination first (R 4.5.2).")
+        {
             return Err(reason);
         }
         if !cash_destinations(&walk.space).contains(&dest) {
@@ -1837,6 +1836,7 @@ impl Game {
             "Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).".into(),
             CASH_MOVES.to_owned(),
         ];
+        // Walking no slot gives the space after the exchange's removals alone.
         if let Some(rally) = self.paid_rally.as_ref().filter(|r| !r.finished)
             && let Some(pending) = rally.pending_exchange.as_ref()
             && let Ok(walk) = self.walk_pending_exchange(rally, pending, 0)
@@ -3247,8 +3247,9 @@ pub(crate) mod tests {
         assert!(pending.holders[1].destination_obsolete);
     }
 
-    /// Each stage of a pending two-holder exchange reads the same way in the menu,
-    /// destination submission, confirmation and the space explanation (#535).
+    /// The menu, destination submission, confirmation and its refusal, the space
+    /// explanation and the On-commit items agree on each stage of a pending two-holder
+    /// exchange, each in its own wording (#535).
     #[test]
     fn pending_exchange_stages_agree_across_menu_submission_and_confirmation() {
         const OPEN: &str =
@@ -3277,7 +3278,8 @@ pub(crate) mod tests {
                 .map(|r| r.reason)
                 .unwrap()
         };
-        // Destination submission and confirmation behind the offered-choice check.
+        // The destination submission and confirmation handlers, called directly so an
+        // unoffered submission reaches them instead of the offered-choice refusal in `apply`.
         let submit =
             |game: &Game, action: &str| game.clone().apply_paid_rally_exchange_cash(action);
         let confirm = |game: &Game| game.clone().apply_paid_rally_exchange_commit();
@@ -3457,6 +3459,100 @@ pub(crate) mod tests {
             Err(first_marked.clone())
         );
         assert_eq!(confirm(&marked), Err(first_marked));
+    }
+
+    /// A fully assigned exchange still checks payment before committing, and the
+    /// commit notes warn when no Directorio Guerrilla stays after the exchange (#535).
+    #[test]
+    fn fully_assigned_exchange_checks_payment_and_warns_when_no_own_guerrilla_stays() {
+        let mut game = camaguey_rally();
+        let cam_idx = game.spaces.iter().position(|s| s.id == CAMAGUEY).unwrap();
+        // Only the two returned Underground holders and one Government Troop remain.
+        let own: u8 = game.spaces[cam_idx]
+            .pieces
+            .iter()
+            .filter(|p| p.faction == FACTION && p.kind == Kind::Guerrilla)
+            .map(|p| p.count)
+            .sum();
+        game.spaces[cam_idx]
+            .pieces
+            .retain(|p| !(p.faction == FACTION && p.kind == Kind::Guerrilla));
+        game.available
+            .iter_mut()
+            .find(|p| p.faction == FACTION && p.kind == Kind::Guerrilla)
+            .unwrap()
+            .count += own;
+        let underground = Group {
+            faction: FACTION,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            count: 2,
+        };
+        deploy(&mut game, cam_idx, underground);
+        let troop = Group {
+            faction: Faction::Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            count: 1,
+        };
+        deploy(&mut game, cam_idx, troop);
+        for cash in [1, 2] {
+            crate::game::cash::fixture::hold(
+                &mut game,
+                CAMAGUEY,
+                (FACTION, Kind::Guerrilla, State::Underground),
+                cash,
+            );
+        }
+        let space_name = game.space_named(CAMAGUEY).name.clone();
+        for action in [
+            "paid-rally:camaguey-province:base:2:holders:underground:1,underground:2",
+            "paid-rally:exchange:cash:1:available",
+            "paid-rally:exchange:cash:2:available",
+        ] {
+            game.apply(action).unwrap();
+        }
+        assert!(game.paid_rally_exchange_notes().contains(&format!(
+            "No Directorio Guerrilla stays in {space_name}: a transfer gives the Cash to another faction."
+        )));
+
+        game.resources[FACTION.index()] = 0;
+        let view = game.observe();
+        let commit = view
+            .choices
+            .iter()
+            .find(|c| c.action() == EXCHANGE_COMMIT)
+            .unwrap();
+        assert!(!commit.supported);
+        assert!(
+            commit
+                .explanation
+                .contains("R 3.3.1. Needs 1 Directorio Resource.")
+        );
+        let reason = view
+            .space_reasons
+            .iter()
+            .find(|r| r.space == CAMAGUEY)
+            .map(|r| r.reason.as_str());
+        assert_eq!(reason, Some("Needs 1 Directorio Resource."));
+        let before = game.clone();
+        assert_eq!(
+            game.apply_paid_rally_exchange_commit(),
+            Err("R 3.3.1. Needs 1 Directorio Resource.".into())
+        );
+        assert_eq!(game, before);
+
+        game.resources[FACTION.index()] = 1;
+        let reason = game
+            .observe()
+            .space_reasons
+            .into_iter()
+            .find(|r| r.space == CAMAGUEY)
+            .map(|r| r.reason);
+        assert_eq!(reason.as_deref(), Some("Confirm Base exchange."));
+        game.apply(EXCHANGE_COMMIT).unwrap();
+        assert_eq!(game.resources[FACTION.index()], 0);
+        assert!(game.paid_rally.as_ref().unwrap().pending_exchange.is_none());
     }
 
     /// Rule-fixture verification of all 6 R 2.3.6 Launder evaluation matrix cases at Finish Rally:
