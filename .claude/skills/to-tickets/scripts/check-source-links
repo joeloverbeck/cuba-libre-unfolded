@@ -63,6 +63,9 @@ check_link() {
   fi
   first=${BASH_REMATCH[1]}
   last=${BASH_REMATCH[3]:-$first}
+  if [[ $first == "$last" ]]; then
+    fragment="L$first"
+  fi
   key="$object#$fragment"
   already_seen "$key" "$key (already printed above)" && return
   echo "$key"
