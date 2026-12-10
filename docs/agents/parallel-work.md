@@ -146,6 +146,8 @@ To receive shard transitions as they happen, run the waiter as a background comm
 scripts/detached --wait "$run"
 ```
 
+If the waiter ends before the run records `exit`, check the service as above and reattach with the same wait command while the service is active.
+
 Evidence stays under the main checkout's `local/verification/native-shards/`. Set `CUBA_NATIVE_EVIDENCE` to choose another parent for the new run directory. The launcher refuses a parent on tmpfs: the owner's `/tmp` has a per-user quota, and in #316 a complete run there failed in shard 1 with `Disk quota exceeded`. It also refuses launch when free space on the evidence filesystem is below `CUBA_NATIVE_MIN_FREE_GIB` (default `10` GiB), and records `evidence available: <N> GiB` in the top-level `run.log`. It preserves the shell's settings for `CARGO_TARGET_DIR`, `CARGO_HOME`, `RUSTUP_HOME`, `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` and `CUBA_NATIVE_SOFTWARE_VULKAN`, including unset values, and for `WGPU_BACKEND`, which defaults to `vulkan` when unset. After the revision, fingerprint and worker count, the top-level `run.log` records the launch load, evidence filesystem, available space, renderer settings and GPU state.
 
 To cancel, stop the printed service with `systemctl --user stop SERVICE` and retain the top-level log and any shard logs. On a checkout dedicated to this run, use `scripts/heavy --stop` to end any remaining scope. It stops every heavy command in that checkout. On a shared checkout, identify the scope for admission or the shard and stop it with `systemctl --user stop SCOPE`.
