@@ -698,7 +698,9 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         && after.executing.is_none()
         && after.eligibility.card_actions.len() == before.eligibility.card_actions.len();
     if left_terror || left_construct || left_rally || left_assault {
-        // Nothing had an effect, so only what an earlier report told is undone.
+        // Back is offered only before the first committed effect (a nonzero transfer
+        // or a removal commits), so nothing had an effect and only what an earlier
+        // report told is undone.
         items.clear();
         if continues {
             items.push(Item::WentBack {

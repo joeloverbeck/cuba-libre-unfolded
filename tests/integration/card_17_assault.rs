@@ -171,7 +171,7 @@ fn a_1st_eligible_havana_assault_closes_the_casino_and_hands_syndicate_its_limit
         2
     );
     assert_eq!(paid.assault_paid.len(), 1);
-    // A full Assault may continue in another space.
+    // An Assault, not a Limited Assault, may continue in another space.
     assert!(offered(&paid, "assault:santiago:none").supported);
     assert_eq!(reopen(&path).game().observe(), paid);
 
@@ -462,11 +462,98 @@ fn a_limited_assault_goes_back_only_before_its_first_effect() {
     assert_eq!(reopen(&path).game().observe(), given);
 }
 
+/// Leaving Limited Construct's "A nonzero Resource transfer commits the attempt and
+/// stands", extended to Limited Assault: a short incoming transfer commits the attempt
+/// even when Government still cannot pay for a space, so Back closes and the Resources
+/// stay. Government then holds 1 of the 2 its space costs (R 3.2.4, 6.3.1), and its exit
+/// is a zero-space Finish (local policy), which records the Limited Operation and makes
+/// Government Ineligible (R 2.3.7).
+///
+/// 26July asks Government for all 6 and passes them to Directorio, ends Terror without a
+/// space (Operation Only) and Directorio Passes (+1). The save is taken while
+/// Government's request to Directorio awaits its reply; the reopened match takes the
+/// pending reply and Finish, and the recovery record holds the exact pre-Finish save.
+#[test]
+fn a_short_incoming_transfer_commits_a_limited_assault_and_a_zero_space_finish_exits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("short.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    for action in [
+        "terror",
+        "transfer",
+        "ask:0:6",
+        "authorize:6",
+        "transfer",
+        "give:2:6",
+        "end-terror",
+        "directorio:pass",
+        "government:assault",
+        "transfer",
+        "ask:2:1",
+    ] {
+        act(&mut session, action);
+    }
+    let pending = session.game().observe();
+    assert_eq!(pending.resources, [0, 0, 12, 15]);
+    assert_eq!(pending.owner, Directorio);
+    drop(session);
+
+    let mut session = reopen(&path);
+    assert_eq!(session.game().observe(), pending);
+    act(&mut session, "authorize:1");
+    let short = session.game().observe();
+    assert_eq!(short.resources, [1, 0, 11, 15]);
+    assert_eq!(short.owner, Government);
+    assert!(short.effected, "the nonzero transfer is the first effect");
+    assert!(
+        !short.choices.iter().any(|c| c.action() == "back-to-choice"),
+        "the transfer stands, so Back is closed: {:?}",
+        ids(&short)
+    );
+    // No space is payable at 1 Resource.
+    assert!(
+        short
+            .choices
+            .iter()
+            .filter(|c| c.action().starts_with("assault:"))
+            .all(|c| !c.supported)
+    );
+    let finish = offered(&short, "end-assault");
+    assert!(finish.supported, "{:?}", finish.explanation);
+    let preview = finish.preview.as_ref().unwrap();
+    assert_eq!(preview.records, Some(SequenceBox::LimitedOperation));
+    assert_eq!(preview.next, None);
+
+    let before_finish = std::fs::read(&path).unwrap();
+    act(&mut session, "end-assault");
+    let settled = session.game().observe();
+    assert_eq!(settled.resources, [1, 0, 11, 15]);
+    assert_eq!(
+        settled.eligibility.government_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert_eq!(settled.next, None);
+    assert_eq!(
+        next_card(&settled),
+        [
+            (Government, false, EligibilityReason::ExecutedAssault),
+            (M26, false, EligibilityReason::ExecutedOperation),
+            (Directorio, true, EligibilityReason::Passed),
+            (Syndicate, true, EligibilityReason::NoOperationOrEvent),
+        ]
+    );
+    assert_eq!(reopen(&path).game().observe(), settled);
+    assert_eq!(
+        std::fs::read(unfolded_record_replacement::previous_path(&path)).unwrap(),
+        before_finish
+    );
+}
+
 /// After 26July's Event and Directorio's Pass, Government is 2nd Eligible with a full
 /// Assault (R 2.3.4): two spaces, recorded in the Operation + Special Activity box (the
 /// box policy extended to card 17), and the card settles once.
 #[test]
-fn a_2nd_eligible_assault_after_the_event_is_full_and_settles_the_card_once() {
+fn a_2nd_eligible_assault_after_the_event_takes_two_spaces_and_settles_the_card_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("after-event.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
@@ -496,4 +583,54 @@ fn a_2nd_eligible_assault_after_the_event_is_full_and_settles_the_card_once() {
     assert_eq!(settled.next, None);
     assert!(settled.choices.is_empty());
     assert_eq!(reopen(&path).game().observe(), settled);
+}
+
+/// After Terror with Kidnap (Operation + Special Activity) and Directorio's Pass,
+/// Government's menu offers Pass, either Event text and Limited Assault (R 2.3.4), so
+/// Back's explanation names all of them and Back returns to exactly that menu.
+#[test]
+fn back_from_a_limited_assault_after_kidnap_names_the_event_texts_it_returns_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kidnap-back.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "directorio:pass",
+    ] {
+        act(&mut session, action);
+    }
+    let menu = session.game().observe();
+    assert_eq!(menu.owner, Government);
+    let supported = |view: &Observation| -> Vec<String> {
+        view.choices
+            .iter()
+            .filter(|c| c.supported)
+            .map(|c| c.action().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        supported(&menu),
+        [
+            "government:pass",
+            "event:unshaded",
+            "event:shaded",
+            "government:assault"
+        ]
+    );
+    act(&mut session, "government:assault");
+    let back = offered(&session.game().observe(), "back-to-choice").clone();
+    assert!(
+        back.explanation
+            .contains("Government may choose Pass, either Event text or Limited Assault"),
+        "{}",
+        back.explanation
+    );
+    act(&mut session, "back-to-choice");
+    let returned = session.game().observe();
+    assert_eq!(supported(&returned), supported(&menu));
+    assert_eq!(returned.owner, Government);
 }

@@ -53,12 +53,13 @@ fn record_item(record: SequenceBox) -> ResultItem {
     ResultItem::new(format!("Records {} ({})", record.term(), record.rule()))
 }
 
-/// Card 20's 2nd Eligible Construct names no box in the rules: the rule note its
-/// Finish and its ended panel state.
 /// Directorio's Rally as 2nd Eligible after 26July's Event on card 17 (#523): the card-20
 /// box policy, extended by spec #521 with no owner ruling.
 pub const CARD_17_RALLY_BOX: &str = "Directorio's Rally after the Event takes the Operation + Special Activity box, without a Special Activity (local policy, #523; R 2.3.4).";
 
+/// Card 20's 2nd Eligible Construct names no box in the rules: the rule note its
+/// Finish and its ended panel state. Card 17's 2nd Eligible Construct after an Event
+/// states it too (#525).
 pub const CARD_20_CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit (local policy; R 2.3.4).";
 
 impl SequenceBox {
@@ -296,10 +297,12 @@ impl Game {
     }
 
     /// The rule notes that follow a commit's ON COMMIT list (spec #353), for the
-    /// choices whose commit ends an action: the Passes and Finish Assault, Construct
-    /// and Rally; and for the card 17 shaded Event, whose activation may find no
-    /// Underground Guerrilla. Profit's commit states its own. The explanation the held
-    /// seats read states the same facts.
+    /// choices whose commit ends an action. The Pass, Assault, paid Rally, Construct and
+    /// Manifesto families each state their own (`pass_rule_notes`,
+    /// `assault_rule_notes`, `paid_rally_rule_notes`, `construct_rule_notes`,
+    /// `manifesto_rule_notes`); card 17's shaded Event, whose activation may find no
+    /// Underground Guerrilla, is stated here. Profit's commit states its own. The
+    /// explanation the held seats read states the same facts.
     pub(super) fn commit_notes(&self, choice: &mut Choice) {
         if !choice.rule_notes.is_empty() {
             return;
@@ -317,27 +320,10 @@ impl Game {
             notes = self.assault_rule_notes(preview);
         } else if let Some(rally) = self.paid_rally_rule_notes(action) {
             notes = rally;
-        } else if action == construct::FINISH {
-            // The box note is the 2nd Eligible's after an Event (cards 20 and 17), not
-            // a 1st Eligible Construct with Profit on card 17 (#525).
-            if preview.records == Some(SequenceBox::OperationWithSpecialActivity)
-                && self.construct_follows_event()
-            {
-                notes.push(CARD_20_CONSTRUCT_BOX.into());
-            }
-            if self.construct_paid().is_empty() {
-                notes.push(construct::EMPTY_FINISH_POLICY.into());
-            }
-        } else if action == construct::DECLINE_LAUNDER {
-            notes.push(self.construct_decline_note());
-        } else if action == MANIFESTO_DECLINE && preview.records.is_some() {
-            // The decline that ends the Manifesto lists its box and 26July's
-            // Eligibility; what its explanation says besides them stays a note.
-            notes.push(format!(
-                "{} places no pieces and spends no Resources.",
-                choice.owner.name()
-            ));
-            notes.push("The Event ends. Directorio has the 2nd Eligible choices.".into());
+        } else if let Some(construct) = self.construct_rule_notes(action, preview) {
+            notes = construct;
+        } else if let Some(manifesto) = Self::manifesto_rule_notes(action, choice.owner, preview) {
+            notes = manifesto;
         } else if action == "resolve-shaded" && preview.flips.is_empty() {
             notes.push("No Underground 26July Guerrillas remain.".into());
         } else if action == "event:shaded" {

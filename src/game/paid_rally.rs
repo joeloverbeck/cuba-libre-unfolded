@@ -1151,11 +1151,7 @@ impl Game {
         } else if rally.resolutions.is_empty() {
             format!(
                 "Finish without paying for a space. Earns no Pass income; committed side effects stand. {name} becomes Ineligible (local policy, {}; R 2.3.7).{}",
-                if self.current_card == 17 {
-                    "#285, #523"
-                } else {
-                    "#285"
-                },
+                self.zero_space_policy_issue(),
                 self.card_17_rally_box_note()
             )
         } else {
@@ -1274,15 +1270,29 @@ impl Game {
         self.pass_successor(rally.faction)
     }
 
-    /// The issue that adopted the zero-space Finish for this 1st Eligible Rally: #451
-    /// for 26July on Raúl, extended to Alberto Bayo by #522 for 26July and by #523 for
-    /// Directorio (with #285's Directorio precedent).
+    /// The issues `docs/local-rule-policies.md` records for this Rally's zero-space
+    /// Finish: #285 for Directorio on card 19 and #432 on card 21; #451 for 26July on
+    /// Raúl; on Alberto Bayo #522 for 26July and #523 for Directorio, with #285's
+    /// Directorio precedent.
     fn zero_space_policy_issue(&self) -> &'static str {
-        match self.paid_rally.as_ref().map(|r| r.faction) {
-            _ if self.current_card != 17 => "#451",
-            Some(Faction::Directorio) => "#285, #523",
-            _ => "#522",
+        match (
+            self.current_card,
+            self.paid_rally.as_ref().map(|r| r.faction),
+        ) {
+            (17, Some(Faction::Directorio)) => "#285, #523",
+            (17, _) => "#522",
+            (19, _) => "#285",
+            (21, _) => "#432",
+            _ => "#451",
         }
+    }
+
+    /// The zero-space Finish's policy note, citing the issues recorded for this card.
+    pub(super) fn empty_finish_policy(&self) -> String {
+        format!(
+            "Finish without paying for a space. Earns no Pass income; committed side effects stand (local policy, {}).",
+            self.zero_space_policy_issue()
+        )
     }
 
     /// Whether `rally` is a Limited Rally: on card 17, a Rally after the 1st Eligible
@@ -1845,9 +1855,6 @@ impl Game {
     }
 }
 
-/// Finishing paid Rally with no paid space (local policy, #285).
-pub(super) const EMPTY_FINISH_POLICY: &str = "Finish without paying for a space. Earns no Pass income; committed side effects stand (local policy, #285).";
-
 impl Game {
     /// What a paid Rally step's preview states besides its computed changes, on any
     /// card: a payment's cost and the Cash its flipped Guerrillas carry (R 3.3.1, 4.5.2),
@@ -1886,7 +1893,7 @@ impl Game {
                     "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision.",
                 );
             } else if self.paid_rally_unpaid() {
-                notes.push(EMPTY_FINISH_POLICY);
+                notes.push(self.empty_finish_policy());
             }
         } else if action == DECLINE_LAUNDER {
             notes.push(self.paid_rally_decline_note());
@@ -1906,7 +1913,7 @@ impl Game {
     /// space, an exchange and a declined Launder. `None` for another step.
     pub(super) fn paid_rally_rule_notes(&self, action: &str) -> Option<Vec<String>> {
         Some(match action {
-            FINISH if self.paid_rally_unpaid() => vec![EMPTY_FINISH_POLICY.into()],
+            FINISH if self.paid_rally_unpaid() => vec![self.empty_finish_policy()],
             EXCHANGE_COMMIT => self.paid_rally_exchange_notes(),
             DECLINE_LAUNDER => vec![self.paid_rally_decline_note()],
             _ => return None,

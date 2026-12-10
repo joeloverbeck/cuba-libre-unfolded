@@ -385,18 +385,18 @@ fn native_the_seat_controls_match_the_selected_layout() {
             )
         })
         .collect();
+    // #523 made Directorio's Limited Operation its playable Limited Rally, so its row
+    // draws no inspection-only pill, and the layout record no longer holds one.
+    assert!(
+        !kept.contains_key("pill:directorio:limited-operation"),
+        "Limited Rally is now playable"
+    );
     for (name, rect) in rects("panel") {
         // #501 made Directorio's Pass playable on card 17, so the Pass row shows its +1
         // Resource value instead of the historical inspection-only pill from #206.
         if name == "pill:directorio:pass" {
             assert!(!kept.contains_key(&name), "Pass is now playable");
             assert!(kept.contains_key("option:directorio:pass-value"));
-            continue;
-        }
-        // #523 made Directorio's Limited Operation its playable Limited Rally, so its
-        // row has no inspection-only pill either.
-        if name == "pill:directorio:limited-operation" {
-            assert!(!kept.contains_key(&name), "Limited Rally is now playable");
             continue;
         }
         let [x, y, w, h] = rect_of(&rect);

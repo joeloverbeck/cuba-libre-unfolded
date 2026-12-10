@@ -646,6 +646,34 @@ impl Game {
         results::either_and(&holders)
     }
 
+    /// The rule notes under a Construct commit's ON COMMIT list: Finish Construct's box
+    /// after an Event and its zero-space policy, and Finish without laundering. `None`
+    /// for another step.
+    pub(super) fn construct_rule_notes(
+        &self,
+        action: &str,
+        preview: &Preview,
+    ) -> Option<Vec<String>> {
+        if action == DECLINE_LAUNDER {
+            return Some(vec![self.construct_decline_note()]);
+        }
+        if action != FINISH {
+            return None;
+        }
+        let mut notes = vec![];
+        // The box note is the 2nd Eligible's after an Event (cards 20 and 17), not a 1st
+        // Eligible Construct with Profit on card 17 (#525).
+        if preview.records == Some(SequenceBox::OperationWithSpecialActivity)
+            && self.construct_follows_event()
+        {
+            notes.push(CARD_20_CONSTRUCT_BOX.into());
+        }
+        if self.construct_paid().is_empty() {
+            notes.push(EMPTY_FINISH_POLICY.into());
+        }
+        Some(notes)
+    }
+
     /// Rule note for **Finish without laundering** after a paid Limited Construct on Raúl.
     pub(super) fn construct_decline_note(&self) -> String {
         let holders = self.cash_holders_summary();
@@ -943,15 +971,25 @@ impl Game {
             ""
         };
         let policy = self.limited_policy();
+        let mut left = self.clone();
+        left.leave_construct();
+        let options = Self::back_options(&left, SYNDICATE);
         let mut choice = self.offer(
             BACK,
             "Back to the action choice",
             true,
             "R 2.3.5 · local policy",
-            format!("Leave before committing any effect.{withdrawal}{funding} Syndicate may choose Pass or Limited Construct ({policy})."),
+            format!("Leave before committing any effect.{withdrawal}{funding} Syndicate may choose {options} ({policy})."),
         );
         choice.owner = SYNDICATE;
         choice
+    }
+
+    /// Back: the Construct, its conditional authorizations and any pending request are
+    /// withdrawn.
+    fn leave_construct(&mut self) {
+        self.construct = None;
+        self.transfer = None;
     }
 
     pub(super) fn is_construct_action(action: &str) -> bool {
@@ -1021,10 +1059,7 @@ impl Game {
             }
             _ if Self::is_profit_action(action) => self.apply_profit(action)?,
             "remove" => self.removal = Some(Removal::Selecting),
-            BACK => {
-                self.construct = None;
-                self.transfer = None;
-            }
+            BACK => self.leave_construct(),
             FINISH => {
                 if self.profit_owes_space() {
                     return Err(format!(
@@ -1160,7 +1195,7 @@ mod tests {
             "resolve-shaded",
             "advance-card",
             "government:assault",
-            "end-assault",
+            assault::FINISH,
             "syndicate:limited-operation",
         ] {
             game.apply(action).unwrap();
@@ -1239,7 +1274,7 @@ mod tests {
             "advance-card",
             "government:assault",
             "assault:havana:syndicate",
-            "end-assault",
+            assault::FINISH,
             "syndicate:limited-operation",
         ] {
             game.apply(action).unwrap();

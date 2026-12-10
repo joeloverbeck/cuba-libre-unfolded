@@ -625,9 +625,10 @@ impl Eligibility {
     }
 
     /// Whether Syndicate's Construct follows a 1st Eligible Operation as a Limited
-    /// Operation of one space (R 2.3.4–5): card 18 after Government's Assault, card 22
-    /// after 26July's Rally, or card 17 after any other faction's Operation, with or
-    /// without a Special Activity (#525), read from the card's action record.
+    /// Operation of one space (R 2.3.4–5): after Government's or 26July's Operation Only
+    /// (card 18's Assault, card 22's Rally), or on any card after another faction's
+    /// first recorded Operation, with or without a Special Activity (card 17, #525),
+    /// read from the card's action record.
     pub(crate) fn construct_limited(&self) -> bool {
         self.government_box == Some(SequenceBox::OperationOnly)
             || self.m26_box == Some(SequenceBox::OperationOnly)
@@ -2268,10 +2269,10 @@ impl Game {
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
                 self.construct_committed()
+            } else if self.assault_open() {
+                self.assault_committed()
             } else if let Some(rally) = paid_rally {
-                // On card 17 a later faction's effect also counts, such as Government's
-                // transfer in its Limited Assault after 26July's Rally (#524).
-                rally.committed() || (current_card == 17 && self.effect)
+                rally.committed()
             } else {
                 show_m26_action && self.effect
             },
@@ -2779,8 +2780,8 @@ impl Game {
         preview.on_commit = self.on_commit(after, &preview, action);
         preview
     }
-    /// The faction action `after` records that this match has not: the action a step
-    /// completes, on the same card.
+    /// The card action this step completes: the one `after` has recorded beyond this
+    /// match's record, on the same card, or `None`.
     fn completed_action(&self, after: &Game) -> Option<CardAction> {
         if after.current_card != self.current_card {
             return None;
@@ -2906,7 +2907,9 @@ impl Game {
         }
     }
     /// The facts a preview states besides its computed changes, with rule references.
-    /// Each decision family states its own; a step no family claims states none.
+    /// Each decision family states its own, and a step no family claims states none,
+    /// except that a step making 26July's first effect during its Terror also states
+    /// that going back to the action choice ends (local policy, #58).
     fn notes(&self, after: &Game, action: &str) -> Vec<Note> {
         if action == fangio_shaded::COMMIT {
             return self
@@ -3058,7 +3061,8 @@ impl Game {
         notes
     }
 
-    /// A return of own pieces on card 17 outside every Operation above: an open Casino
+    /// A return of own pieces on card 17 outside the Operations whose families state
+    /// their own notes in [`Game::notes`] (paid Rally, Construct, Assault): an open Casino
     /// closing in place, a removal during card 17's Event, or 26July's removal during its
     /// Terror (R 1.4.1, 1.4.5).
     fn card_17_return_note(&self, action: &str) -> Option<&'static str> {
@@ -3270,8 +3274,7 @@ impl Game {
     }
 
     /// Records a finished paid Rally, which no Special Activity accompanies in this build
-    /// (R 3.2.1, 3.3.1).
-    /// Records a finished paid Rally. On card 17 its box comes from the card's
+    /// (R 3.2.1, 3.3.1). On card 17 its box comes from the card's
     /// Sequence of Play (R 2.3.4–5): Operation Only as 1st Eligible, Limited Operation
     /// after an Operation, and the Operation + Special Activity box after an Event (the
     /// card-20 local policy #521 extends). Cards 19 and 21 keep Operation Only for
@@ -4375,6 +4378,47 @@ impl Game {
         }
         choices.extend(inspection(self));
         choices
+    }
+
+    /// What `faction` may choose at the action choice that a Limited Operation's Back
+    /// returns it to, from the choices offered there: "Pass, either Event text or Limited
+    /// Assault" after Terror with Kidnap (R 2.3.4), "Pass or Limited Construct" after an
+    /// Operation Only. `left` is the match as Back leaves it.
+    pub(super) fn back_options(left: &Game, faction: Faction) -> String {
+        let offered: Vec<String> = left
+            .choices()
+            .into_iter()
+            .filter(|c| c.owner == faction && c.supported)
+            .map(|c| c.action().to_owned())
+            .collect();
+        let has = |action: &str| offered.iter().any(|offer| offer == action);
+        let mut options = vec![];
+        if offered
+            .iter()
+            .any(|offer| Faction::from_pass_action(offer).is_some())
+        {
+            options.push("Pass".to_owned());
+        }
+        match (has("event:unshaded"), has("event:shaded")) {
+            (true, true) => options.push("either Event text".into()),
+            (true, false) => options.push("the unshaded Event".into()),
+            (false, true) => options.push("the shaded Event".into()),
+            (false, false) => {}
+        }
+        for (action, name) in [
+            (assault::OPEN, "Limited Assault"),
+            (construct::LIMITED, "Limited Construct"),
+            (paid_rally::LIMITED, "Limited Rally"),
+        ] {
+            if has(action) {
+                options.push(name.into());
+            }
+        }
+        match options.as_slice() {
+            [] => String::new(),
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+        }
     }
 
     pub(crate) fn choices(&self) -> Vec<Choice> {
@@ -5918,13 +5962,9 @@ impl Game {
         if amount > 0 && self.construct_is_open() {
             self.mark_construct_side_effect();
         }
-        // An incoming transfer commits a Limited Assault only once Government can pay
-        // for its one space, so a short authorization never leaves it unable to pay,
-        // Finish or go back (#524; Construct's held authorizations are not extended).
-        if amount > 0
-            && (giver == Faction::Government
-                || self.resources[Faction::Government.index()] >= assault::assault_cost())
-        {
+        // A nonzero transfer commits a Limited Assault and stands, as in Limited
+        // Construct; one that leaves Government short exits by a zero-space Finish.
+        if amount > 0 {
             self.mark_assault_side_effect();
         }
         if amount > 0

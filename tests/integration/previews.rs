@@ -652,66 +652,165 @@ fn effect(choice: &Choice) -> bool {
     }
 }
 
+/// Whether `choice` commits the Operation another faction is executing: Government's
+/// paid Assault space (#524), Syndicate's paid Construct space, Profit commit or Casino
+/// management (#525), Directorio's paid Rally space (#523), a returned piece or a
+/// nonzero transfer. Each such Operation's Back closes at its first one.
+fn operation_effect(choice: &Choice) -> bool {
+    let action = choice.action();
+    match action.split(':').collect::<Vec<_>>()[..] {
+        ["assault", _, _] => true,
+        ["construct", "launder", _] => false,
+        ["construct", _, _] => true,
+        ["profit", "commit"] | ["close-casino", ..] => true,
+        ["paid-rally", _, "place" | "flip", _] => true,
+        ["remove", _, _, n] => n != "0",
+        _ => crate::explore::transfers(choice),
+    }
+}
+
+/// The decisions that open another faction's Operation on card 17: Directorio's Rally
+/// and Limited Rally, Government's Assault (Limited or not) and Syndicate's Construct,
+/// with Profit or Limited.
+const OPENINGS: [&str; 6] = [
+    "directorio:rally",
+    "directorio:limited-operation",
+    "government:assault",
+    "syndicate:construct",
+    "syndicate:construct-profit",
+    "syndicate:limited-operation",
+];
+
 /// #84 and #150: the observation reports the first effect exactly when a decision on
 /// the way made one, 26July's Pass included. Every supported decision is followed,
 /// at every amount, from the opening until a path's first effect; the position each
 /// first effect reaches and the positions one decision after it are checked too.
+///
+/// Once another faction executes its own Operation (Directorio's Rally, Government's
+/// Assault, Syndicate's Construct on card 17), `effected` is that Operation's first
+/// effect, which decides its Back: the flag starts false when the Operation opens and
+/// [`operation_effect`] sets it. Between Operations no Operation is open, and those
+/// positions are not compared.
 #[test]
 fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
     use std::collections::{HashMap, VecDeque};
+    /// 26July's first effect, and the other executing faction's with its own.
+    type Flags = (bool, Option<(Faction, bool)>);
     let mut wrong = vec![];
-    let mut seen: HashMap<String, bool> = HashMap::new();
+    let mut seen: HashMap<String, Flags> = HashMap::new();
     let mut after_effect = 0;
+    // Positions compared inside each other faction's Operation, and those in which
+    // its first effect has happened.
+    let mut compared_other: HashMap<Faction, (usize, usize)> = HashMap::new();
+    let mut entries: HashMap<(String, u8), usize> = HashMap::new();
     let opening = Game::opening_with_seed(5);
-    seen.insert(crate::explore::key(&opening), false);
-    let mut queue = VecDeque::from([(opening, false, 0)]);
-    while let Some((game, effected, since)) = queue.pop_front() {
+    seen.insert(crate::explore::key(&opening), (false, None));
+    let mut queue = VecDeque::from([(opening, (false, None), 0)]);
+    while let Some((game, (m26, other), since)) = queue.pop_front() {
         let view = game.observe();
-        // While another faction executes its own Operation (Directorio's Rally after
-        // 26July's Pass or Operation, #523), `effected` is that Operation's first
-        // effect, as for Construct; this test follows 26July's.
-        let other_operation = view.executing.is_some_and(|f| f != Faction::M26);
-        if !other_operation && view.effected != effected {
+        let expected = match (view.executing, other) {
+            (Some(f), Some((executor, effected))) if f != Faction::M26 && f == executor => {
+                let counts = compared_other.entry(f).or_default();
+                counts.0 += 1;
+                counts.1 += usize::from(effected);
+                Some(effected)
+            }
+            (None, Some(_)) => None,
+            _ => Some(m26),
+        };
+        if let Some(expected) = expected
+            && view.effected != expected
+        {
             wrong.push(format!(
-                "revision {} action {:?} resources {:?}: observed {}, decisions say {effected}",
-                view.revision, view.action, view.resources, view.effected
+                "revision {} executing {:?} action {:?} resources {:?}: observed {}, decisions say {expected}",
+                view.revision, view.executing, view.action, view.resources, view.effected
             ));
         }
-        after_effect += usize::from(effected);
+        after_effect += usize::from(m26);
         if since > 1 {
             continue;
         }
-        // Government's Assault payments are its own Operation's effects, made after
-        // 26July's action ended; `card_17_assault` covers them (#524). Syndicate's
-        // Construct on card 17 likewise starts after the 1st Eligible's action ended;
-        // `card_17_construct` covers it (#525).
+        // Inside another faction's Operation, transfers are followed at amounts up to
+        // 2: none, a short one and Assault's cost; larger amounts commit the same way.
+        let inside = view.executing.is_some_and(|f| f != Faction::M26);
         for choice in view.choices.iter().filter(|c| {
             c.supported
-                && !c.action().starts_with("assault:")
-                && !matches!(
-                    c.action(),
-                    "syndicate:construct"
-                        | "syndicate:construct-profit"
-                        | "syndicate:limited-operation"
-                )
+                && !(inside
+                    && ["ask:", "give:", "authorize:"]
+                        .iter()
+                        .any(|kind| c.action().starts_with(kind))
+                    && c.action()
+                        .rsplit(':')
+                        .next()
+                        .and_then(|n| n.parse::<u8>().ok())
+                        .is_some_and(|n| n > 2))
         }) {
             let mut after = game.clone();
             after
                 .submit(choice.owner, view.revision, &choice.id)
                 .unwrap_or_else(|e| panic!("{}: {e}", choice.id));
-            let made = effected || effect(choice);
+            let made = m26 || effect(choice);
+            let executing = after.observe().executing;
+            let was = other;
+            // Each other faction's Operation is followed from the first two positions
+            // at which a given decision opens it with a given balance of its executor.
+            if let Some(f) = executing
+                && OPENINGS.contains(&choice.action())
+            {
+                let opened = entries
+                    .entry((
+                        choice.action().to_owned(),
+                        after.observe().resources[f.index()],
+                    ))
+                    .or_insert(0usize);
+                *opened += 1;
+                if *opened > 2 {
+                    continue;
+                }
+            }
+            let other = match (executing, other) {
+                (Some(f), _) if OPENINGS.contains(&choice.action()) => Some((f, false)),
+                (Some(f), Some((executor, effected))) if f == executor => {
+                    Some((f, effected || operation_effect(choice)))
+                }
+                // Back leaves nothing of the Operation it leaves.
+                (_, Some(_)) if choice.action() == "back-to-choice" => None,
+                (_, other) => other,
+            };
+            let flags = (made, other);
             let key = crate::explore::key(&after);
-            if let Some(&known) = seen.get(&key) {
-                assert_eq!(known, made, "two paths disagree at {key}");
+            // Back returns to the position its Operation opened from, whose flags
+            // are already known.
+            if choice.action() == "back-to-choice" && seen.contains_key(&key) {
                 continue;
             }
-            seen.insert(key, made);
-            assert!(seen.len() < 20_000, "the explored task grew unexpectedly");
-            queue.push_back((after, made, since + usize::from(made)));
+            if let Some(known) = seen.get(&key) {
+                assert_eq!(*known, flags, "two paths disagree at {key}");
+                continue;
+            }
+            seen.insert(key, flags);
+            assert!(seen.len() < 40_000, "the explored task grew unexpectedly");
+            // A path is followed one decision past the first effect of its phase:
+            // 26July's action, then each other faction's Operation from its opening.
+            let opened = other.is_some_and(|(f, _)| !was.is_some_and(|(w, _)| w == f));
+            let phase_effected = other.map_or(made, |(_, effected)| effected);
+            let since = if opened {
+                0
+            } else {
+                since + usize::from(phase_effected)
+            };
+            queue.push_back((after, flags, since));
         }
     }
     assert!(seen.len() > 100, "reached only {} positions", seen.len());
     assert!(after_effect > 50, "only {after_effect} after an effect");
+    for faction in [Faction::Directorio, Faction::Government, Faction::Syndicate] {
+        let (inside, effected) = compared_other.get(&faction).copied().unwrap_or_default();
+        assert!(
+            inside > 20 && effected > 5,
+            "{faction:?}'s Operation: {inside} positions, {effected} after its first effect"
+        );
+    }
     assert!(
         wrong.is_empty(),
         "{} of {} positions:\n{}",

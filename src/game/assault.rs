@@ -22,9 +22,10 @@ pub(super) struct Assault {
     /// space offers no plan. Where the player looks on the map is not recorded (#169).
     paid: Vec<AssaultResolution>,
     pub(super) finished: bool,
-    /// Whether a side decision has committed an effect: a nonzero Resource transfer or
-    /// a removal. A Limited Assault may go back to the action choice only before its
-    /// first committed effect (local policy, "Leaving Limited Construct" extended).
+    /// Whether a side decision has committed an effect: a nonzero Resource transfer in
+    /// either direction or a removal. A Limited Assault may go back to the action choice
+    /// only before its first committed effect (local policy, "Leaving Limited
+    /// Construct" extended).
     side_effect_committed: bool,
 }
 
@@ -584,9 +585,10 @@ impl Game {
             )
     }
 
-    /// Whether the Assault has committed an effect: a paid space, a nonzero Resource
-    /// transfer or a removal.
-    fn assault_committed(&self) -> bool {
+    /// Whether the open Assault has committed an effect: a paid space, a nonzero
+    /// Resource transfer or a removal. It is the observation's
+    /// `effected` while the Assault is open.
+    pub(super) fn assault_committed(&self) -> bool {
         self.assault
             .as_ref()
             .is_some_and(|op| !op.paid.is_empty() || op.side_effect_committed)
@@ -603,9 +605,19 @@ impl Game {
         self.assault_limited() && self.assault_paid().is_empty()
     }
 
-    /// Marks a side decision's committed effect on the open Limited Assault.
+    /// Whether a committed effect has left the open Limited Assault unable to pay for
+    /// its one space: a nonzero transfer stands, so Back is closed, and Government holds
+    /// less than a space costs. Its exit is a zero-space Finish (local policy).
+    fn assault_short_after_commit(&self) -> bool {
+        self.assault_payment_owed()
+            && self.assault_committed()
+            && self.resources[Faction::Government.index()] < assault_cost()
+    }
+
+    /// Marks a side decision's committed effect on the open Assault. It ends a Limited
+    /// Assault's Back.
     pub(super) fn mark_assault_side_effect(&mut self) {
-        if self.assault_limited() {
+        if self.assault_open() {
             self.assault.as_mut().unwrap().side_effect_committed = true;
         }
     }
@@ -784,9 +796,15 @@ impl Game {
     fn assault_steps(&self) -> Vec<Choice> {
         let assault = self.assault.as_ref().unwrap();
         let balance = self.resources[Faction::Government.index()];
-        let owed = self.assault_payment_owed();
+        let short = self.assault_short_after_commit();
+        let owed = self.assault_payment_owed() && !short;
         let result = if owed {
             "Pay for one space on the map before finishing Limited Assault (R 2.3.5).".to_owned()
+        } else if short {
+            format!(
+                "Government cannot pay {} for a space, and its committed effect stands. It may finish with no space: a zero-space Assault costs nothing and earns no Pass Resources ({LIMITED_POLICY}).",
+                resources(assault_cost())
+            )
         } else if assault.paid.is_empty() {
             "No spaces selected. A zero-space Assault costs nothing and earns no Pass Resources (local policy).".to_owned()
         } else {
@@ -830,8 +848,8 @@ impl Game {
         if owed && (balance >= cost || fundable) {
             finish.remedies.push("Pay for one space".to_owned());
         }
-        // Removing pieces commits a Limited Assault, so it waits until Government can
-        // pay for the one space it owes.
+        // Removing pieces commits a Limited Assault, so before its first committed
+        // effect it waits until Government can pay for the one space it owes.
         let unpaid = owed && balance < cost;
         let mut remove = self.offer(
             "remove",
@@ -878,15 +896,24 @@ impl Game {
         } else {
             ""
         };
+        let mut left = self.clone();
+        left.leave_assault();
+        let options = Self::back_options(&left, Faction::Government);
         let mut choice = self.offer(
             BACK,
             "Back to the action choice",
             true,
             "R 2.3.5 · local policy",
-            format!("Leave before committing any effect.{withdrawal} Government may choose Pass or Limited Assault ({LIMITED_POLICY})."),
+            format!("Leave before committing any effect.{withdrawal} Government may choose {options} ({LIMITED_POLICY})."),
         );
         choice.owner = Faction::Government;
         choice
+    }
+
+    /// Back: the Assault and any pending request are withdrawn.
+    fn leave_assault(&mut self) {
+        self.assault = None;
+        self.transfer = None;
     }
 
     pub(crate) fn assault_payment_space(action: &str) -> Option<&str> {
@@ -910,12 +937,10 @@ impl Game {
                 self.assault.as_mut().unwrap().finished = true;
                 self.record_assault();
             }
-            // Leaving a Limited Assault before its first committed effect withdraws a
-            // pending request; nothing has moved (local policy).
-            BACK => {
-                self.assault = None;
-                self.transfer = None;
-            }
+            // Back is offered only before the first committed effect, so no Resource
+            // has moved and no piece was removed; it withdraws a pending request (local
+            // policy).
+            BACK => self.leave_assault(),
             _ if self.transfer.is_some()
                 || self.removal.is_some()
                 || matches!(action, "transfer" | "remove") =>

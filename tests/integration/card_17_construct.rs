@@ -807,9 +807,65 @@ fn profit_before_construct_without_funds_accepts_only_a_close_that_pays_for_a_sp
     }
 }
 
-/// The explored graph's pruning (`tests/support/explore.rs`) keeps a representative path
-/// through each card-17 Construct role it follows, from both opening rolls: a paid
-/// Limited Construct, a committed Profit and a settled card after Syndicate's Construct.
+/// Profit's Close remedies name what makes its commit available (honest hints, #75).
+/// Each item closed adds 3 (R 4.5.1) and a space costs 5 (R 3.3.5), so at 0 Resources
+/// one item gives 3 and two give 6: the empty commit needs two items, and with one
+/// selected it needs another. At 4 Resources one item (7) is enough.
+#[test]
+fn profit_close_remedies_name_the_items_a_commit_still_needs() {
+    let remedies = |session: &Session| -> (bool, Vec<String>) {
+        let view = session.game().observe();
+        let commit = offered(&view, "profit:commit");
+        (commit.supported, commit.remedies.clone())
+    };
+    for (given, left) in [(15u8, 0u8), (11, 4)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("remedies.json");
+        let mut session = Session::create_seeded(&path, 5).unwrap();
+        for action in [
+            "event:shaded".to_owned(),
+            "transfer".to_owned(),
+            format!("ask:3:{given}"),
+            format!("authorize:{given}"),
+            "resolve-shaded".to_owned(),
+            "directorio:pass".to_owned(),
+            "government:pass".to_owned(),
+            "syndicate:construct-profit".to_owned(),
+            "profit".to_owned(),
+        ] {
+            act(&mut session, &action);
+        }
+        assert_eq!(session.game().observe().resources[Syndicate.index()], left);
+        if left == 0 {
+            assert_eq!(
+                remedies(&session),
+                (false, vec!["Choose 2 Casinos or Cash to close".to_owned()])
+            );
+            act(&mut session, "profit:close:havana:casino:1");
+            assert_eq!(
+                remedies(&session),
+                (
+                    false,
+                    vec!["Choose another Casino or Cash to close".to_owned()]
+                )
+            );
+            act(&mut session, "profit:close:pinar-del-rio:casino:1");
+            assert!(remedies(&session).0, "two items give 6");
+        } else {
+            assert_eq!(
+                remedies(&session),
+                (false, vec!["Choose a Casino or Cash to close".to_owned()])
+            );
+            act(&mut session, "profit:close:havana:casino:1");
+            assert!(remedies(&session).0, "one item gives 7");
+        }
+    }
+}
+
+/// The explored graph's pruning (`tests/support/explore.rs`) keeps, from both opening
+/// rolls, a paid Limited Construct after Government's Assault and after 26July's Rally,
+/// a committed Profit, and a card settled by Syndicate's Construct (not its Event).
+/// It checks no other Construct role.
 #[test]
 fn the_explored_graph_keeps_a_paid_construct_and_profit_through_settlement() {
     for crate::explore::Explored { start, nodes } in &crate::explore::explored()[..2] {
@@ -837,10 +893,10 @@ fn the_explored_graph_keeps_a_paid_construct_and_profit_through_settlement() {
             }
             profit |= v.profit.as_ref().is_some_and(|p| p.committed);
             settled |= v.eligibility.next_card.is_some()
-                && v.eligibility
-                    .card_actions
-                    .last()
-                    .is_some_and(|a| a.faction == Syndicate && !a.kind.is_pass());
+                && v.eligibility.card_actions.last().is_some_and(|a| {
+                    a.faction == Syndicate
+                        && a.kind.operation().is_some_and(|o| o.name() == "Construct")
+                });
             if after.len() >= 2 && profit && settled {
                 break;
             }
@@ -994,4 +1050,56 @@ fn a_pending_request_during_construct_reopens_and_waits_on_the_giver() {
     let settled = session.game().observe();
     assert_eq!(settled.resources, [6, 1, 6, 13]);
     assert_eq!(reopen(&path).game().observe(), settled);
+}
+
+/// After Terror with Kidnap (Operation + Special Activity), Directorio's and
+/// Government's Passes, Syndicate's menu offers Pass, either Event text and Limited
+/// Construct (R 2.3.4), so Back's explanation names all of them and Back returns to
+/// exactly that menu.
+#[test]
+fn back_from_a_limited_construct_after_kidnap_names_the_event_texts_it_returns_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kidnap-back.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "directorio:pass",
+        "government:pass",
+    ] {
+        act(&mut session, action);
+    }
+    let menu = session.game().observe();
+    assert_eq!(menu.owner, Syndicate);
+    let supported = |view: &Observation| -> Vec<String> {
+        view.choices
+            .iter()
+            .filter(|c| c.supported)
+            .map(|c| c.action().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        supported(&menu),
+        [
+            "syndicate:pass",
+            "event:unshaded",
+            "event:shaded",
+            "syndicate:limited-operation"
+        ]
+    );
+    act(&mut session, "syndicate:limited-operation");
+    let back = offered(&session.game().observe(), "back-to-choice").clone();
+    assert!(
+        back.explanation
+            .contains("Syndicate may choose Pass, either Event text or Limited Construct"),
+        "{}",
+        back.explanation
+    );
+    act(&mut session, "back-to-choice");
+    let returned = session.game().observe();
+    assert_eq!(supported(&returned), supported(&menu));
+    assert_eq!(returned.owner, Syndicate);
 }

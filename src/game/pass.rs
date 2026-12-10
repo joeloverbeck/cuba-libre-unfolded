@@ -1,6 +1,8 @@
 //! A faction's Pass (R 1.8, 2.3.3): what its preview and its commit state, for every
-//! faction on every card, from one place. Its box, the next decision and the card's end
-//! come from the Sequence of Play projection (`Game::project_sequence`).
+//! faction on every card, from one place. Its box comes from the Sequence of Play
+//! projection (`Game::project_sequence`), and so do the next decision and the card's end,
+//! except in the handoffs whose accepted wording [`Game::pass_handoff`] keeps: Syndicate
+//! on cards 18, 20 and 22, Government on card 18 and 26July on card 22.
 use super::{Faction, GOVERNMENT_PASS_INCOME, Game, Next, Preview, RESOURCE_CAP, titles::title};
 
 impl Game {

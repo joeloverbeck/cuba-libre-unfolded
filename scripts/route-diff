@@ -132,6 +132,14 @@ step() {
 prepare() {
   local revision=$2 tree=$main/local/worktrees/route-diff/$1
   if [[ -d $tree ]]; then
+    # Reset and clean only the registered worktree itself: without its own `.git`, Git
+    # would find an enclosing checkout, such as the main one, and act on that.
+    local top
+    top=$(git -C "$tree" rev-parse --show-toplevel 2>/dev/null) || top=
+    if [[ ! -f $tree/.git || $top != "$(cd -- "$tree" && pwd -P)" ]]; then
+      echo "route-diff: $tree is not the expected worktree; remove it or run git worktree prune" >&2
+      exit 2
+    fi
     git -C "$tree" reset -q --hard
     git -C "$tree" clean -fdq
     git -C "$tree" checkout -q --detach "$revision"
