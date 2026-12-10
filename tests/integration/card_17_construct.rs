@@ -349,17 +349,27 @@ fn a_zero_space_1st_eligible_construct_records_operation_only() {
     assert_eq!(reopen(&path).game().observe(), settled);
 }
 
-/// Voluntary removal works as on card 20 (R 1.4.1, 1.4.5): during a 1st Eligible
-/// Construct, Syndicate closes its open Casino in Pinar del Río in place, which ends its
-/// Control there, so Construct no longer offers Pinar del Río; it pays in Havana for 5
-/// (15 → 10), and the card settles once with the Casino still closed.
+/// Voluntary removal works as on card 20 (R 1.4.1, 1.4.5), and changes the legal spaces
+/// (#526): during a 1st Eligible Construct, Pinar del Río is a legal space while Syndicate
+/// Controls it with its open Casino (R 3.3.5). Syndicate closes that Casino in place,
+/// which ends its Control there (R 1.7: closed Casinos do not count), so Construct no
+/// longer offers Pinar del Río; it pays in Havana for 5 (15 → 10), and the card settles
+/// once with the Casino still closed.
 #[test]
 fn a_1st_eligible_construct_closes_its_own_casino_in_place_as_on_card_20() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("manage.json");
     let mut session = three_passes(&path);
     act(&mut session, "syndicate:construct");
-    assert_eq!(casinos(&session.game().observe(), "pinar-del-rio"), (1, 0));
+    let open = session.game().observe();
+    assert_eq!(casinos(&open, "pinar-del-rio"), (1, 0));
+    assert!(
+        payments(&open)
+            .iter()
+            .any(|p| p.starts_with("pinar-del-rio:")),
+        "{:?}",
+        payments(&open)
+    );
     act(&mut session, "remove");
     act(&mut session, "close-casino:pinar-del-rio:open-casino:1");
     act(&mut session, "done-removal");
