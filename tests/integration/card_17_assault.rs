@@ -956,3 +956,121 @@ fn back_during_a_pending_request_withdraws_it_and_returns_to_the_menu() {
     assert_eq!(ids(&returned), ids(&menu));
     assert_eq!(reopen(&path).game().observe(), returned);
 }
+
+/// Government's cubes in `space` that count for Assault there: Troops and Police
+/// (R 3.2.4; Havana is a City, so Police count).
+fn cubes(view: &Observation, space: &str) -> u8 {
+    count(view, space, Government, Kind::Troops, State::Ordinary)
+        + count(view, space, Government, Kind::Police, State::Ordinary)
+}
+
+/// The plans the map offers for an Assault in `space`, with whether each would change a
+/// piece there.
+fn plans(view: &Observation, space: &str) -> Vec<(String, bool, bool)> {
+    view.choices
+        .iter()
+        .filter(|c| c.action().starts_with(&format!("assault:{space}:")))
+        .map(|c| {
+            let site = c
+                .site
+                .as_ref()
+                .expect("an Assault plan is chosen on the map");
+            (c.action().to_owned(), c.supported, site.effect)
+        })
+        .collect()
+}
+
+/// #526 coverage (a Voluntary removal that changes the legal spaces, R 1.4.1, 3.2.4):
+/// during Government's 1st Eligible Assault, before any payment, Government returns
+/// every cube in Havana to Available. Havana stays choosable but quiet: its only plan
+/// removes nothing, and its Syndicate plan is gone, so the open Casino stays open. The
+/// removal is an Operation effect, so Back closes; nothing is paid, and the removed
+/// cubes are counted once in Available. The save reopens to the same position, and a
+/// zero-space Finish still records Operation Only (extended zero-space policy).
+#[test]
+fn removing_havana_s_cubes_during_the_assault_leaves_havana_quiet() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("removal.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    act(&mut session, "pass");
+    act(&mut session, "directorio:pass");
+    act(&mut session, "government:assault");
+
+    let open = session.game().observe();
+    let havana_cubes = cubes(&open, "havana");
+    assert!(havana_cubes > 0, "the prepared opening has cubes in Havana");
+    assert!(
+        plans(&open, "havana").contains(&("assault:havana:syndicate".to_owned(), true, true)),
+        "{:?}",
+        plans(&open, "havana")
+    );
+    let available = |view: &Observation| -> u8 {
+        view.available
+            .iter()
+            .filter(|a| a.faction == Government && matches!(a.kind, Kind::Troops | Kind::Police))
+            .map(|a| a.count)
+            .sum()
+    };
+    let available_before = available(&open);
+
+    act(&mut session, "remove");
+    // Each choice returns that many cubes at once: take the largest offered, per kind.
+    for _ in 0..4 {
+        let selecting = session.game().observe();
+        let Some(next) = selecting
+            .choices
+            .iter()
+            .filter(|c| {
+                c.supported
+                    && (c.action().starts_with("remove:havana:troops:")
+                        || c.action().starts_with("remove:havana:police:"))
+            })
+            .max_by_key(|c| {
+                c.action()
+                    .rsplit(':')
+                    .next()
+                    .unwrap()
+                    .parse::<u8>()
+                    .unwrap()
+            })
+            .map(|c| c.action().to_owned())
+        else {
+            break;
+        };
+        act(&mut session, &next);
+    }
+    act(&mut session, "done-removal");
+
+    let removed = session.game().observe();
+    assert_eq!(cubes(&removed, "havana"), 0, "{:?}", ids(&removed));
+    assert_eq!(
+        available(&removed),
+        available_before + havana_cubes,
+        "counted once"
+    );
+    assert_eq!(removed.resources, open.resources, "a removal costs nothing");
+    assert!(removed.effected);
+    assert!(!ids(&removed).iter().any(|id| id == "back-to-choice"));
+    // Havana is still choosable, but no plan there changes a piece.
+    let havana = plans(&removed, "havana");
+    assert_eq!(
+        havana,
+        [("assault:havana:none".to_owned(), true, false)],
+        "{havana:?}"
+    );
+    assert_eq!(
+        count(&removed, "havana", Syndicate, Kind::Casino, State::Open),
+        1
+    );
+    assert_eq!(reopen(&path).game().observe(), removed);
+
+    act(&mut session, "end-assault");
+    let handed = session.game().observe();
+    assert_eq!(handed.owner, Syndicate);
+    assert_eq!(handed.resources, open.resources, "no space was paid");
+    assert_eq!(
+        handed.eligibility.government_box,
+        Some(SequenceBox::OperationOnly)
+    );
+    assert_eq!(reopen(&path).game().observe(), handed);
+}
