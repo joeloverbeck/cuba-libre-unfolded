@@ -72,6 +72,12 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   Eligible with Pass, Limited Operation and Event legal. Direct-run evidence
   goes to `local/verification/issue-501/`.
 
+- `native_raul_briefings_hover_and_keyboard_casino_management_at_4k` (#510, #530)
+  replaces #480's removed 4K checks on Raúl: 26July's Pass and Finish Rally
+  briefings fit, Las Villas's hover tag fits at Syndicate's 3 Resources,
+  Directorio's authorization of 2 moves at once, and Las Villas is paid and its
+  opened Casino returned through removal mode by keyboard while it stays paid.
+
 - `native_raul_limited_construct_pays_reopens_and_settles_at_4k` (#479, #481, #482)
   exercises Syndicate's 2nd Eligible Limited Construct on Raúl at 3840×2160. On
   the Cash-free unshaded Fangio / Directorio Pass route with a closed Casino in
@@ -174,6 +180,24 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   Rally: 1 space". The save reopens with the payment; **Finish Rally** settles
   the card with 26July and Directorio Ineligible, the ended panel recalls
   26July's Rally and the build boundary, and the settled save reopens exactly.
+
+- `native_card_17_limited_assault_back_and_transfer_texts_fit_by_keyboard_at_4k`
+  (#530, #524) opens Government's Limited Assault after Terror and Directorio's
+  Pass by keyboard, checks Back's briefing (transfers already made stay) fits,
+  asks Directorio for 2, which Directorio authorizes from the modal (the modal
+  names Assault), goes Back with the transfer standing and Passes for 8 → 11.
+
+- `native_card_17_limited_rally_back_transfer_and_ended_panels_at_4k` (#530,
+  #523) opens Directorio's Limited Rally after Terror by keyboard, reads Back's
+  briefing, gets Syndicate's authorization of 1, removes a piece, finds the give
+  modal capped with "pay for Limited Rally first to give more", pays Camagüey
+  Province and finishes; a second save checks the after-Event Rally's ended
+  panel box note.
+
+- `native_card_17_limited_construct_back_transfer_and_ended_panel_at_4k` (#530,
+  #525) opens Syndicate's Limited Construct after two Passes, gets Government's
+  authorization of 2, goes Back with the transfer standing; a second save checks
+  the after-Event Construct's ended panel box note.
 
 - `native_raul_paid_rally_without_cash_reopens_and_hands_off` (#453) starts
   from the two-Casino shaded Fangio route and Advances at 3840×2160. It checks
