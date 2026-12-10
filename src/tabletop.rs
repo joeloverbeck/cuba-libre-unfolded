@@ -1818,11 +1818,8 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             }
             None => "Terror chosen. Saved.".into(),
         },
-        // An Operation's Back: a transfer made before it stays (R 1.5.1; #530).
-        "back-to-choice" if previous.executing.is_some_and(|faction| faction != Faction::M26) => {
-            "Back at the action choice. No Operation effect had happened; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into()
-        }
-        "back-to-choice" => "Back at the action choice. Nothing had happened; any pending request is withdrawn. Saved.".into(),
+        // An Operation's Back: a transfer made before it stays (R 1.5.1; #530, #531).
+        "back-to-choice" => "Back at the action choice. No Operation effect had happened; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into(),
         "end-terror" => match after.eligibility.m26_box {
             Some(record) => format!("Terror ended: {} recorded. Saved.", record.term()),
             None => "Terror ended. Saved.".into(),

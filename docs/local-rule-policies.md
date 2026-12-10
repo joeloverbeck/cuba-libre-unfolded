@@ -18,6 +18,7 @@ The owner's [acceptance of the rules baseline and tactical scenario](https://git
 - While that Terror is owed, only the last Santiago Underground Guerrilla is protected from removal. Unrelated removal remains legal.
 - Before any Terror is owed, nothing is protected: removal can defeat strict outnumbering or remove every piece.
 - After the Terror resolves, End Terror is always possible, even after every remaining piece is removed or every Resource is given away.
+- A transfer already received counts in the balance the guarantee reads; one not yet made is not assumed. The Kidnap roll, not a transfer, commits 26July: before the roll a transfer owes nothing and 26July may still go back ([Going back from Terror](#going-back-from-terror), #531); after it Back is closed and the reserve above holds 26July's outgoing transfers.
 
 ### Zero-space Operation Only
 
@@ -79,7 +80,9 @@ Before the first Operation effect, removing Government's own pieces waits until 
 
 **Rules:** R 1.5.1 lets Resources be given "at any time that the giving or receiving Faction is executing an Operation, Special Activity, or Event", and "the rules do not bind players to agreements". R 3.1: the executing faction "must have enough Resources to pay for the Operation, including in each selected space". R 2.3.5: a Limited Operation "is an Operation in just 1 space". R 2.3.3 gives a faction that Passes its Pass Resources.
 
-**Policy:** A Resource transfer to or from a faction executing a Limited Operation moves as soon as the giver authorizes it, whatever its amount: nothing is held, conditioned or refunded. A transfer commits nothing, so a faction still short of its one space's cost may go back to its action choice and Pass (R 2.3.3) or choose another offered action, keeping what it was given; the giver's Resources are not returned. A Limited Operation that cannot pay for its one space is not executed (R 3.1, 2.3.5). This applies on every card where the build offers a Limited Operation: Limited Construct on cards 17, 18, 20 and 22, Government's Limited Assault on card 17 and Directorio's Limited Rally on card 17. Full Operations keep their zero-space policies above.
+**Policy:** A Resource transfer to or from a faction executing a Limited Operation moves as soon as the giver authorizes it, whatever its amount: nothing is held, conditioned or refunded. A transfer commits nothing, so a faction still short of its one space's cost may go back to its action choice and Pass (R 2.3.3) or choose another offered action, keeping what it was given; the giver's Resources are not returned. A Limited Operation that cannot pay for its one space is not executed (R 3.1, 2.3.5). This applies on every card where the build offers a Limited Operation: Limited Construct on cards 17, 18, 20 and 22, Government's Limited Assault on card 17 and Directorio's Limited Rally on card 17. Operations that are not Limited keep their zero-space policies above.
+
+On 2026-12-10 the owner also decided that Operations that are not Limited follow the same rule ([#531](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/531)): a transfer is not an effect of 26July's Terror ([Going back from Terror](#going-back-from-terror)), of 26July's paid Rally ([26July's zero-space Rally](#26julys-zero-space-rally-on-alberto-bayo-and-raúl)) or of Directorio's paid Rally ([Leaving Directorio's paid Rally](#leaving-directorios-paid-rally-on-cards-17-19-and-21)). Back stays offered after one, and the faction may go back and Pass (R 2.3.3), keeping what it was given. Construct and Assault that are not Limited offer no Back; a transfer commits neither.
 
 **Decided:** the owner, on 2026-12-10, after reading the rules on [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521); [#530](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/530) applies it. It replaces the held conditional authorizations that [spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215) adopted for Limited Construct (extended by [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) to card 22 and by #521 to card 17), the clause of Leaving Limited Construct that made a nonzero transfer commit the attempt, and the zero-space Limited Assault exit of #521's repair A. A web search found no published ruling on this situation from GMT or on BoardGameGeek.
 
@@ -204,7 +207,11 @@ The first three were specified in [#61](https://github.com/joeloverbeck/cuba-lib
 
 **Case:** 26July chooses Terror and wants to reconsider before anything has happened.
 
-**Policy:** 26July may go back from Terror to the action choice until the first real effect. A real effect is an authorized nonzero transfer, a resolved Terror, a Kidnap roll or a removal. A declined or zero request, a Wait, and a cancelled removal or Kidnap are not effects.
+**Policy:** 26July may go back from Terror to the action choice until the first real effect. A real effect is a resolved Terror, a Kidnap roll or a removal. A Resource transfer in either direction, a declined or zero request, a Wait, and a cancelled removal or Kidnap are not effects. A transfer moves at once and stays: after going back 26July keeps what it was given, the giver does not get it back, and 26July may then Pass for its Pass Resource (R 2.3.3) or choose another offered action.
+
+**Rules:** R 1.5.1 lets Resources be given "at any time that the giving or receiving Faction is executing an Operation", and "the rules do not bind players to agreements". R 2.3.3 gives a faction that Passes +1 Resource.
+
+**Decided:** #61 specified going back until the first real effect, with an authorized nonzero transfer among those effects. The owner decided on 2026-12-10 that Operations that are not Limited follow [Partial funding for Limited Construct](#partial-funding-for-limited-construct) too: a transfer commits no Operation ([#531](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/531)).
 
 ### Transfers open once Terror is chosen
 
@@ -225,9 +232,12 @@ the zero-space and return-to-choice precedents to 26July’s ordinary paid Rally
 *Raúl* (card 22). [#522](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/522),
 under spec #521, extends the same policy to 26July’s Rally as 1st Eligible on
 *Alberto Bayo* (card 17).
-**Policy.** Before the first paid space, nonzero transfer or voluntary
-removal, 26July may
-return to its action choice and withdraw a pending request. Finishing with zero
+**Policy.** Before the first paid space or voluntary removal, 26July may
+return to its action choice and withdraw a pending request. A Resource transfer
+does not close Back: it stays, and after going back 26July keeps what it was
+given (R 1.5.1; owner's decision of 2026-12-10,
+[#531](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/531), which
+removed "nonzero transfer" from the effects that close Back). Finishing with zero
 payments records Operation Only and earns no Pass income. Earlier side effects
 stand. Paying to recruit zero still costs 1 Resource and uses that space.
 The next Eligible faction is 2nd Eligible, with Pass or a Limited Operation under
@@ -235,7 +245,9 @@ R 2.3.4–5: Syndicate on *Raúl*, Directorio on *Alberto Bayo*.
 
 ### Leaving Directorio’s paid Rally on cards 17, 19 and 21
 
-**Policy:** Before the first paid space, nonzero transfer or voluntary removal, Directorio may go back to the action choice. This also withdraws its pending request. After a committed effect, Directorio can withdraw a later request and continue Rally. The effect stands. [Rally side decisions (#284)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/284) · [Spec #432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432)
+**Policy:** Before the first paid space or voluntary removal, Directorio may go back to the action choice. This also withdraws its pending request. A Resource transfer in either direction does not close Back: it moves at once and stays, so after going back Directorio keeps what it was given and may Pass for its Pass Resource (R 2.3.3) or choose another offered action, and a giver does not get back what it gave (R 1.5.1). After a committed effect, Directorio can withdraw a later request and continue Rally. The effect stands. [Rally side decisions (#284)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/284) · [Spec #432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432)
+
+**Decided:** #284 specified going back before the first paid space, nonzero transfer or voluntary removal. The owner decided on 2026-12-10 that a transfer commits no Operation: [#530](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/530) applied it to Limited Rally and [#531](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/531) to Directorio's Rally on cards 17, 19 and 21.
 
 Spec #521 extends it, through [#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523), to Directorio's Rally and Limited Rally on *Alberto Bayo* (card 17), where going back returns to Directorio's 1st or 2nd Eligible menu.
 

@@ -192,8 +192,8 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
     let funded = session.observe();
     assert_eq!(funded.resources, [6, 1, 5, 14]);
     assert!(
-        !offered(&funded, "back-to-choice"),
-        "a nonzero transfer is an effect"
+        offered(&funded, "back-to-choice"),
+        "a transfer is no effect (R 1.5.1; owner's decision of 2026-12-10, #531)"
     );
     assert!(choice(&funded, &sierra(4)).supported);
     assert_eq!(reason(&funded, SIERRA), "Rally costs 1 Resource (R 3.3.1).");
@@ -346,7 +346,8 @@ fn zero_space_rally_and_giving_away_the_last_resource_still_finish() {
     }
     let broke = session.observe();
     assert_eq!(broke.resources, [7, 0, 5, 14]);
-    assert!(!offered(&broke, "back-to-choice"));
+    // Transfers commit no Rally (R 1.5.1; #531): going back is still offered.
+    assert!(offered(&broke, "back-to-choice"));
     let mut session = Session::open(&path, None).unwrap();
     assert_eq!(session.observe(), broke);
     act(&mut session, "paid-rally:finish");

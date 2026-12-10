@@ -1102,7 +1102,9 @@ impl Game {
                     "Reconsider the action before Limited Rally's first Operation effect. {TRANSFERS_STAND} {name} may choose Pass or another option ({LIMITED_POLICY})."
                 )
             } else {
-                "Reconsider the action before Rally commits an effect (local policy, #284).".into()
+                format!(
+                    "Reconsider the action before Rally's first effect, a paid space or a removal; a Resource transfer is not one (local policy, #284; owner's decision of 2026-12-10, #531). {TRANSFERS_STAND}"
+                )
             };
             choices.push(self.offer(
                 "back-to-choice",
@@ -1361,7 +1363,7 @@ impl Game {
                 format!("{} withdraws · back to action choice", faction.name()),
                 true,
                 WITHDRAW_RULE,
-                "Withdraw the request and reconsider the action while Rally has no committed effects (local policy, #284).",
+                format!("Withdraw the request and reconsider the action while Rally has no committed effects (local policy, #284). {TRANSFERS_STAND}"),
             )
         };
         choice.owner = faction;

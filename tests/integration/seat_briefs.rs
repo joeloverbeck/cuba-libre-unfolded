@@ -1168,6 +1168,8 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
                 "dealings",
                 "a gift is not refunded if the receiver goes back",
             ),
+            // #531: in an Operation that is not Limited too.
+            ("dealings", "it commits no Operation, and a faction"),
             ("ranking", "no Propaganda Round"),
             ("ranking", "a standing and not a result"),
         ] {

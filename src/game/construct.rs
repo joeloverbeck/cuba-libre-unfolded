@@ -61,8 +61,8 @@ pub(super) fn limited_policy_for_card(current_card: u8) -> &'static str {
 pub(super) struct Construct {
     paid: Vec<ConstructResolution>,
     /// Whether a side decision has committed an effect: managing Syndicate's own
-    /// pieces, or Profit. A Resource transfer commits a full Construct; it never
-    /// commits a Limited Construct (R 1.5.1; owner's decision of 2026-12-10, #530).
+    /// pieces, or Profit. A Resource transfer commits no Construct (R 1.5.1; owner's
+    /// decisions of 2026-12-10, #530, #531).
     pub(super) side_effect_committed: bool,
     special: Special,
     launder_pending: bool,

@@ -291,7 +291,26 @@ fn raul_paid_rally_reopens_and_hands_syndicate_the_limited_decision() {
     }
     let open = session.observe();
     assert_eq!(open.resources[Faction::M26.index()], 3);
-    assert!(!open.choices.iter().any(|c| c.action() == "back-to-choice"));
+    // A transfer commits no Rally (R 1.5.1; owner's decision of 2026-12-10, #531):
+    // from a reopened copy 26July goes back, keeps Government's 3 and Passes for
+    // 3 + 1 = 4 (R 2.3.3); Government stays 3 lower.
+    assert!(
+        open.choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.supported)
+    );
+    let copy = dir.path().join("raul-rally-back.json");
+    std::fs::copy(&path, &copy).unwrap();
+    let mut back = Session::open(&copy, None).unwrap();
+    assert_eq!(back.observe(), open);
+    act(&mut back, "back-to-choice");
+    act(&mut back, "pass");
+    let passed = back.observe();
+    assert_eq!(passed.resources[Faction::M26.index()], 4);
+    assert_eq!(
+        passed.resources[Faction::Government.index()],
+        open.resources[Faction::Government.index()]
+    );
     for n in 0..=4 {
         assert!(
             open.choices

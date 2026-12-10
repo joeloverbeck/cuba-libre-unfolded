@@ -22,11 +22,10 @@ pub(super) struct Assault {
     /// space offers no plan. Where the player looks on the map is not recorded (#169).
     paid: Vec<AssaultResolution>,
     pub(super) finished: bool,
-    /// Whether a side decision has committed an effect: a removal, or a nonzero
-    /// Resource transfer in either direction during a full Assault. A transfer does not
-    /// commit a Limited Assault, which may go back to the action choice until its first
-    /// Operation effect (R 1.5.1; local policy, "Leaving Limited Construct" extended;
-    /// owner's decision of 2026-12-10, #530).
+    /// Whether a side decision has committed an effect: a removal. A Resource transfer
+    /// commits no Assault, and a Limited Assault may go back to the action choice until
+    /// its first Operation effect (R 1.5.1; local policy, "Leaving Limited Construct"
+    /// extended; owner's decisions of 2026-12-10, #530, #531).
     side_effect_committed: bool,
 }
 
@@ -586,8 +585,8 @@ impl Game {
             )
     }
 
-    /// Whether the open Assault has committed an effect: a paid space, a removal, or in
-    /// a full Assault a nonzero Resource transfer. It is the observation's
+    /// Whether the open Assault has committed an effect: a paid space or a removal. A
+    /// Resource transfer is not one (R 1.5.1; #530, #531). It is the observation's
     /// `effected` while the Assault is open.
     pub(super) fn assault_committed(&self) -> bool {
         self.assault
