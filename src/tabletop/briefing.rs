@@ -891,7 +891,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             let (title, effect, cost) = if option == "attack" {
                 (
                     "Attack",
-                    "Activate all 26July Guerrillas in each selected space and roll. A success allows up to two enemy removals. A 1 also places an Available Guerrilla.",
+                    "Activate all 26July Guerrillas in Santiago and roll. On success, remove two Government cubes. On a 1, then place an Available Guerrilla.",
                     format!(
                         "1 Resource per space · 26July has {m26}. A transfer can fund the Operation."
                     ),
@@ -899,7 +899,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             } else {
                 (
                     "Ambush",
-                    "During a paid Attack, activate one Underground Guerrilla. The Attack succeeds without a roll and places an Available Guerrilla.",
+                    "In paid Santiago, activate one Underground Guerrilla. Remove two Government cubes without rolling, then place an Available Guerrilla.",
                     free,
                 )
             };

@@ -105,10 +105,10 @@ impl Game {
                     "Finish Attack",
                     !removals_due,
                     "R 1.4.1, 3.1, 3.3.3",
-                    if removals_due {
-                        "Remove the remaining Government cubes in Santiago."
-                    } else {
-                        "Finish removals and give Directorio its earned choice."
+                    match remaining {
+                        2 => "Remove two Government cubes in Santiago before finishing Attack.",
+                        1 => "Remove one more Government cube in Santiago before finishing Attack.",
+                        _ => "Finish removals and give Directorio its earned choice.",
                     },
                 );
                 if removals_due {

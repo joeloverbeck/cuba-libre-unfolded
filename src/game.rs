@@ -1084,7 +1084,7 @@ impl TransferTerms {
                 ));
             }
             Bound::AttackPayment => {
-                "26July needs 1 Resource for its committed Attack in Santiago".into()
+                "local policy reserves 1 Resource for the committed Attack in Santiago".into()
             }
             Bound::AssaultPayment => {
                 return Some(format!(
@@ -3891,7 +3891,7 @@ impl Game {
                     label: label.to_owned(),
                     supported: true,
                     rule: opening_row_rule("attack"),
-                    said: Said::stop("Select a space and pay 1 Resource. Activate all 26July Guerrillas there and roll for up to two removals, or choose Ambush before the Attack resolves. Funding is available during execution."),
+                    said: Said::stop("Pay 1 Resource for Santiago. Roll for Attack or choose Ambush. On success, remove two Government cubes. Funding is available during execution."),
                     remedies: vec![],
                 },
                 M26FirstAction::AttackAmbush => M26FirstRow {
@@ -4642,8 +4642,8 @@ impl Game {
         let remove_choice = if self.attack == Some(Attack::Selecting)
             && self.resources[Faction::M26.index()] == 0
         {
-            let mut choice = self.offer("remove", "Remove own pieces", false, "R 1.4.1, 3.3.3",
-                "A voluntary removal commits Attack. Obtain 1 Resource first so Santiago can be paid.");
+            let mut choice = self.offer("remove", "Remove own pieces", false, "R 1.4.1, 3.3.3; local policy, #543",
+                "Under local policy, a voluntary removal commits Attack. Obtain 1 Resource first so Santiago can be paid.");
             if self.balance_after_transfers(Faction::M26) > 0 {
                 choice.remedies.push("Request a Resource transfer".into());
             }
@@ -5491,7 +5491,7 @@ impl Game {
                             None
                         } else if self.attack == Some(Attack::Selecting) {
                             Some(Said::words(
-                                "Keep one 26July Guerrilla in Santiago so the committed Attack can execute there.",
+                                "Under local policy, keep one 26July Guerrilla in Santiago until the committed Attack is paid.",
                             ))
                         } else if limit == 0 {
                             Some(

@@ -5685,19 +5685,36 @@ fn santiago_attack_voluntary_removal_preserves_its_owed_space() {
             .iter()
             .any(|c| c.supported && c.action() == action)
     };
+    let assert_policy = |session: &Session, action: &str| {
+        let view = session.observe();
+        let choice = view.choices.iter().find(|c| c.action() == action).unwrap();
+        assert!(!choice.supported, "{action}");
+        assert!(
+            choice.explanation.contains("local policy"),
+            "{}",
+            choice.explanation
+        );
+    };
     for (seed, face) in [(19, 1), (0, 2)] {
         let path = dir.path().join(format!("attack-{face}.json"));
         let mut session = Session::create_seeded(&path, seed).unwrap();
         act(&mut session, "attack");
-        assert!(!allowed(&session, "remove"));
+        assert_policy(&session, "remove");
         for action in ["transfer", "ask:0:1", "authorize:1", "remove"] {
             act(&mut session, action);
         }
-        assert!(!allowed(&session, "remove:santiago:underground:2"));
+        assert_policy(&session, "remove:santiago:underground:2");
         act(&mut session, "remove:santiago:underground:1");
         act(&mut session, "done-removal");
         assert!(!allowed(&session, "back-to-choice"));
         act(&mut session, "transfer");
+        let reserved = session
+            .observe()
+            .transfer_terms
+            .into_iter()
+            .find(|terms| terms.giver == Faction::M26 && terms.recipient == Faction::Government)
+            .unwrap();
+        assert!(reserved.refusal(1, 17).unwrap().contains("local policy"));
         assert!(!allowed(&session, "give:0:1"));
         act(&mut session, "back");
         for action in [

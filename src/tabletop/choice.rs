@@ -319,7 +319,7 @@ fn listing(action: &str) -> (&'static str, Option<&'static str>) {
         "march" => ("March", Some("NOT IN THIS TASK")),
         "march:infiltrate" => ("Infiltrate · with March", Some("NOT IN THIS TASK")),
         "attack" => ("Attack", None),
-        "attack:ambush" => ("Ambush · with Attack", Some("OFFERED DURING ATTACK")),
+        "attack:ambush" => ("Ambush · with Attack", Some("DURING ATTACK")),
         "terror" => ("Terror · Operation", None),
         "terror:kidnap" => (
             "Kidnap · with Terror",
