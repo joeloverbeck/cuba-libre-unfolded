@@ -25,7 +25,7 @@
 use super::emblems;
 use super::palette::{INK, PAPER, PRIMARY, QUIET};
 use super::*;
-use crate::{Bound, Observation, Transfer, TransferTerms};
+use crate::{Bound, Observation, Transfer, TransferLimitRow, TransferTerms};
 use bevy::text::{Justify, LetterSpacing, TextLayoutInfo};
 use bevy::ui::widget::NodeImageMode;
 use bevy::ui_widgets::{
@@ -313,70 +313,81 @@ pub(super) fn content(view: &Observation, state: &State) -> Shown {
     }
 }
 
-/// The limits strip: the three bounds, the binding one in bold.
-fn limits(terms: &TransferTerms, view: &Observation) -> [(&'static str, String, bool); 3] {
+/// The visible limits strip, with the binding row in bold.
+fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, String, bool)> {
     let (g, r) = (terms.giver.name(), terms.recipient.name());
-    let binding = |bound| terms.bound == bound;
+    let binding_row = terms.binding_row();
+    let binding = |row| binding_row == row;
     [
         (
             "balance",
-            if binding(Bound::Balance) {
+            if binding(TransferLimitRow::Balance) {
                 format!("Limit {}: {g}'s balance", terms.limit)
             } else {
                 format!("{g}'s balance: {}", terms.balance)
             },
-            binding(Bound::Balance),
+            binding(TransferLimitRow::Balance),
         ),
         (
             "cap",
-            if binding(Bound::Cap) {
+            if binding(TransferLimitRow::Cap) {
                 format!("Limit {}: {r} holds at most 49", terms.limit)
             } else if terms.recipient == Faction::M26 {
                 format!("{r} holds at most 49")
             } else {
                 format!("{r} has room for {}", terms.room)
             },
-            binding(Bound::Cap),
+            binding(TransferLimitRow::Cap),
         ),
         (
             "reserve",
-            if binding(Bound::ConstructPayment) {
-                format!(
+            match terms.bound {
+                Bound::ConstructPayment => format!(
                     "Limit {}: pay for Limited Construct first to give more",
                     terms.limit
-                )
-            } else if binding(Bound::RallyPayment) {
-                format!(
+                ),
+                Bound::RallyPayment => format!(
                     "Limit {}: pay for Limited Rally first to give more",
                     terms.limit
-                )
-            } else if binding(Bound::AssaultPayment) {
-                format!(
+                ),
+                Bound::AssaultPayment => format!(
                     "Limit {}: pay for Limited Assault first to give more",
                     terms.limit
-                )
-            } else if binding(Bound::Reserve) {
-                format!(
+                ),
+                Bound::ProfitConstruct => format!(
+                    "Limit {}: {} kept for Construct (Profit committed)",
+                    terms.limit,
+                    resources(terms.reserved)
+                ),
+                Bound::Reserve => format!(
                     "Limit {}: {} reserved for owed Terror",
                     terms.limit, terms.reserved
-                )
-            } else if view.syndicate_constructs() {
-                if terms.reserved > 0 {
-                    format!("{} kept for Limited Construct", resources(terms.reserved))
-                } else {
-                    "No Resources held for Construct".into()
+                ),
+                Bound::Balance | Bound::Cap => {
+                    if view.syndicate_constructs() {
+                        if terms.reserved > 0 {
+                            format!("{} kept for Limited Construct", resources(terms.reserved))
+                        } else {
+                            "No Resources held for Construct".into()
+                        }
+                    } else if terms.giver == Faction::M26 || terms.reserved == 0 {
+                        "No Terror owed: nothing reserved".into()
+                    } else {
+                        "Nothing reserved from this giver".into()
+                    }
                 }
-            } else if terms.giver == Faction::M26 || terms.reserved == 0 {
-                "No Terror owed: nothing reserved".into()
-            } else {
-                "Nothing reserved from this giver".into()
             },
-            binding(Bound::Reserve)
-                || binding(Bound::ConstructPayment)
-                || binding(Bound::RallyPayment)
-                || binding(Bound::AssaultPayment),
+            binding(TransferLimitRow::Reserve),
         ),
     ]
+    .into_iter()
+    .filter(|(icon, _, binding)| {
+        *binding
+            || *icon != "reserve"
+            || view.current_card == 17
+            || (view.executing == Some(Faction::Syndicate) && terms.reserved > 0)
+    })
+    .collect()
 }
 
 /// Applies a modal control to the modal's state. Nothing here changes the match.
@@ -1979,14 +1990,7 @@ fn amount(
         .id();
     part(commands, strip, "limits");
     let entries: Vec<(&str, String, bool)> = match terms {
-        Some(t) => limits(t, view)
-            .into_iter()
-            .filter(|(icon, ..)| {
-                view.current_card == 17
-                    || *icon != "reserve"
-                    || (view.executing == Some(Faction::Syndicate) && t.reserved > 0)
-            })
-            .collect(),
+        Some(t) => limits(t, view),
         None => vec![(
             "balance",
             if view.current_card >= 18 {
@@ -2567,11 +2571,15 @@ mod tests {
             .find(|t| t.giver == Faction::Syndicate)
             .unwrap();
         assert_eq!(
-            limits(ask, &view).map(|(_, t, b)| (t, b)),
+            limits(ask, &view),
             [
-                ("Limit 15: Syndicate's balance".into(), true),
-                ("26July holds at most 49".into(), false),
-                ("No Terror owed: nothing reserved".into(), false),
+                ("balance", "Limit 15: Syndicate's balance".to_owned(), true),
+                ("cap", "26July holds at most 49".to_owned(), false),
+                (
+                    "reserve",
+                    "No Terror owed: nothing reserved".to_owned(),
+                    false
+                ),
             ]
         );
         let mut game = crate::terror_chosen(Game::opening_with_seed(5)); // shared roll 3
@@ -2585,11 +2593,15 @@ mod tests {
             .find(|t| t.recipient == Faction::Directorio)
             .unwrap();
         assert_eq!(
-            limits(give, &view).map(|(_, t, b)| (t, b)),
+            limits(give, &view),
             [
-                ("26July's balance: 3".into(), false),
-                ("Directorio has room for 44".into(), false),
-                ("Limit 2: 1 reserved for owed Terror".into(), true),
+                ("balance", "26July's balance: 3".to_owned(), false),
+                ("cap", "Directorio has room for 44".to_owned(), false),
+                (
+                    "reserve",
+                    "Limit 2: 1 reserved for owed Terror".to_owned(),
+                    true
+                ),
             ]
         );
         let mut syn_event = Game::opening_with_seed(5);
@@ -2612,6 +2624,143 @@ mod tests {
             limits(syn_give, &syn_view)[2].1,
             "No Terror owed: nothing reserved"
         );
+
+        // #536's played card 17 position: Profit closes three Casinos before Construct pays.
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "event:shaded",
+            "transfer",
+            "ask:3:15",
+            "authorize:15",
+            "resolve-shaded",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:construct-profit",
+            "profit",
+            "profit:close:havana:casino:1",
+            "profit:close:pinar-del-rio:casino:1",
+            "profit:close:la-habana:casino:1",
+            "profit:commit",
+            "transfer",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let give = view
+            .transfer_terms
+            .iter()
+            .find(|t| t.giver == Faction::Syndicate && t.recipient == Faction::Government)
+            .unwrap();
+        assert_eq!(
+            (give.bound, give.reserved, give.limit),
+            (Bound::ProfitConstruct, 5, 4)
+        );
+        assert_eq!(
+            limits(give, &view),
+            [
+                ("balance", "Syndicate's balance: 9".to_owned(), false),
+                ("cap", "Government has room for 40".to_owned(), false),
+                (
+                    "reserve",
+                    "Limit 4: 5 Resources kept for Construct (Profit committed)".to_owned(),
+                    true,
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_limits_strip_filters_only_nonbinding_reserve_rows() {
+        // Feed the strip terms directly to exercise its later-card visibility rule,
+        // even for commitments that are only offered on card 17 today.
+        let mut view = opened().observe();
+        view.current_card = 18;
+        view.executing = Some(Faction::Government);
+        let cap = TransferTerms {
+            giver: Faction::Government,
+            recipient: Faction::Syndicate,
+            balance: 9,
+            held: 45,
+            room: 4,
+            reserved: 0,
+            limit: 4,
+            bound: Bound::Cap,
+        };
+        assert_eq!(
+            limits(&cap, &view),
+            [
+                ("balance", "Government's balance: 9".to_owned(), false),
+                (
+                    "cap",
+                    "Limit 4: Syndicate holds at most 49".to_owned(),
+                    true
+                ),
+            ]
+        );
+
+        for (giver, recipient, bound, reserved, caption) in [
+            (
+                Faction::M26,
+                Faction::Government,
+                Bound::Reserve,
+                1,
+                "Limit 5: 1 reserved for owed Terror",
+            ),
+            (
+                Faction::Syndicate,
+                Faction::Government,
+                Bound::ConstructPayment,
+                5,
+                "Limit 5: pay for Limited Construct first to give more",
+            ),
+            (
+                Faction::Government,
+                Faction::M26,
+                Bound::AssaultPayment,
+                2,
+                "Limit 5: pay for Limited Assault first to give more",
+            ),
+            (
+                Faction::Directorio,
+                Faction::Government,
+                Bound::RallyPayment,
+                1,
+                "Limit 5: pay for Limited Rally first to give more",
+            ),
+            (
+                Faction::Syndicate,
+                Faction::Government,
+                Bound::ProfitConstruct,
+                5,
+                "Limit 5: 5 Resources kept for Construct (Profit committed)",
+            ),
+        ] {
+            view.executing = Some(giver);
+            let terms = TransferTerms {
+                giver,
+                recipient,
+                balance: 5 + reserved,
+                held: 0,
+                room: 49,
+                reserved,
+                limit: 5,
+                bound,
+            };
+            let rows = limits(&terms, &view);
+            assert!(!rows[0].2 && !rows[1].2, "{bound:?}: {rows:?}");
+            assert_eq!(rows[2], ("reserve", caption.to_owned(), true), "{bound:?}");
+        }
+
+        view.executing = Some(Faction::Syndicate);
+        let cap_with_reserve = TransferTerms {
+            giver: Faction::Syndicate,
+            recipient: Faction::Government,
+            reserved: 4,
+            ..cap
+        };
+        let rows = limits(&cap_with_reserve, &view);
+        assert!(rows[1].2);
+        assert_eq!((rows[2].0, rows[2].2), ("reserve", false));
     }
 
     #[test]
