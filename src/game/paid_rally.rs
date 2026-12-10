@@ -121,8 +121,8 @@ pub struct PendingHolderCash {
     /// True if a mid-Rally voluntary removal removed this specific holder (even if
     /// another holder shifted into the same ordinal).
     pub obsolete: bool,
-    /// True if a mid-Rally voluntary removal removed a holder in the same group as
-    /// this holder's chosen destination holder, invalidating the destination slot.
+    /// True if a mid-Rally voluntary removal invalidated the chosen destination's
+    /// holder ordinal by removing a holder or adding one ahead of previewed holders.
     pub destination_obsolete: bool,
 }
 
