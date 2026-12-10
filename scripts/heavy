@@ -192,6 +192,29 @@ flock -n -E "$lock_busy" 9 || {
 }
 printf 'scripts/heavy: acquired the shared build lock after %s s in %s\n' \
   "$lock_wait_seconds" "$checkout" >&2
+
+# Jon's ruling of 2026-11-18 allows a heavy scope of 10G/12G while no other cargo or
+# rustc runs on the machine and at least 16 GB are available. The scope opens at 6G/7G
+# before the wait; with the lock held, both conditions are checked once and the scope
+# is raised when they hold. A build that starts elsewhere later does not lower it.
+raise_scope() {
+  local scope others avail
+  scope=$(awk -F/ 'END { print $NF }' /proc/self/cgroup)
+  [[ $scope == "$unit"-*.scope ]] || return 0
+  others=$({ pgrep -x cargo || true; pgrep -x rustc || true; } | head -1)
+  avail=$(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)
+  if [[ -n $others ]]; then
+    echo "scripts/heavy: memory scope 6G/7G: another cargo or rustc runs on the machine" >&2
+  elif ((avail < 16)); then
+    echo "scripts/heavy: memory scope 6G/7G: $avail GB available, 10G/12G needs 16" >&2
+  elif systemctl --user set-property --runtime "$scope" MemoryHigh=10G MemoryMax=12G \
+    2>/dev/null; then
+    echo "scripts/heavy: memory scope 10G/12G: $avail GB available and no other build" >&2
+  else
+    echo "scripts/heavy: memory scope 6G/7G: systemd refused to raise $scope" >&2
+  fi
+}
+raise_scope 9>&-
 if ((lock_wait_seconds > 0)); then
   start_sccache --service-only 9>&-
 fi
