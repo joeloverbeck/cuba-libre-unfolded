@@ -463,6 +463,36 @@ fn limited_construct_moves_a_short_authorization_at_once_and_may_still_go_back()
         "a gift is never erased"
     );
 
+    // The same steps in a saved match, reopened after the gift and after Back.
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("match.json");
+    let mut session = Session::create_seeded(&path, 2).unwrap();
+    let play = |session: &mut Session, action: &str| {
+        let seen = session.observe();
+        let offered = seen
+            .choices
+            .iter()
+            .find(|choice| choice.action() == action)
+            .unwrap_or_else(|| panic!("{action} is offered"));
+        session
+            .submit(offered.owner, seen.revision, &offered.id)
+            .unwrap();
+    };
+    for action in CARD_17
+        .iter()
+        .chain(UNDERFUNDED)
+        .chain(&["transfer", "ask:1:2", "authorize:1"])
+    {
+        play(&mut session, action);
+    }
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), given);
+    play(&mut session, "back-to-choice");
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe().resources, [11, 3, 5, 4]);
+    play(&mut session, "syndicate:pass");
+    assert_eq!(session.observe().resources, [11, 3, 5, 5]);
+
     let mut management = game.clone();
     choose(&mut management, "remove");
     let close = "close-casino:pinar-del-rio:open-casino:1";

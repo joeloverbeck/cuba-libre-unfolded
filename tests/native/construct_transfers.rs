@@ -639,17 +639,22 @@ fn client_applies(app: &mut Native, player: &str, action: &str) -> Value {
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; exercise withdrawal from the pending native panel"]
 fn native_syndicate_withdraws_its_pending_limited_construct_request() {
-    for held in [false, true] {
+    for given in [false, true] {
         let mut app = super::available_forces::unlaunched("withdraw-construct-", "issue-215");
         underfunded_handoff(&mut app);
         choose_row(&mut app, "syndicate:limited-operation");
-        if held {
+        // 26July's short authorization moves at once and stays through the
+        // withdrawal (R 1.5.1; #530).
+        let balances = if given {
             choose_row(&mut app, "transfer");
             app.choose("ask:1:2");
             app.choose("authorize:1");
-        }
+            json!([11, 3, 5, 4])
+        } else {
+            json!([11, 4, 5, 3])
+        };
 
-        let directorio = held.then(|| app.seat_agent(faction_seats::DIRECTORIO, "directorio"));
+        let directorio = given.then(|| app.seat_agent(faction_seats::DIRECTORIO, "directorio"));
         choose_row(&mut app, "transfer");
         app.choose("ask:2:5");
         if directorio.is_none() {
@@ -658,7 +663,7 @@ fn native_syndicate_withdraws_its_pending_limited_construct_request() {
         let pending = app.table();
         assert_eq!(pending["table"]["transfer"]["state"]["pending"], true);
         assert_eq!(pending["observation"]["owner"], "Directorio");
-        assert_eq!(pending["observation"]["resources"], json!([11, 4, 5, 3]));
+        assert_eq!(pending["observation"]["resources"], balances);
         let pending_revision = app.revision();
         if let Some(player) = &directorio {
             let (code, seen) = app.ask(&["observe", player]);
@@ -680,12 +685,12 @@ fn native_syndicate_withdraws_its_pending_limited_construct_request() {
                 .any(|c| c["name"] == withdraw),
             "Syndicate needs a native withdrawal control"
         );
-        app.capture(if held {
-            "held-pending-withdrawal"
+        app.capture(if given {
+            "given-pending-withdrawal"
         } else {
             "pending-withdrawal"
         });
-        if held {
+        if given {
             app.press_by_keyboard(&withdraw);
         } else {
             app.request(
@@ -698,7 +703,7 @@ fn native_syndicate_withdraws_its_pending_limited_construct_request() {
         assert_eq!(withdrew["observation"]["owner"], "Syndicate");
         assert!(withdrew["observation"]["executing"].is_null());
         assert!(withdrew["observation"]["transfer"].is_null());
-        assert_eq!(withdrew["observation"]["resources"], json!([11, 4, 5, 3]));
+        assert_eq!(withdrew["observation"]["resources"], balances);
         let saved = app.save_bytes();
         if let Some(player) = &directorio {
             let (code, reply) = app.ask(&[
