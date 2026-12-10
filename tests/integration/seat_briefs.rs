@@ -447,8 +447,8 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
                 "Construct",
                 "R 3.3.5",
                 // Card 17 (#525): after three Passes, after the 1st Eligible's Event, and as
-                // a Limited Construct after its Operation.
-                "on card 17 (with or without Profit) as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation, on card 18, on card 20 (with or without Profit), and on card 22",
+                // a Limited Construct after its Operation, which takes no Profit (R 2.3.5).
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event (with or without Profit) or a Limited Operation after an Operation (without Profit), on card 18, on card 20 (with or without Profit), and on card 22",
             ),
         ],
         [
@@ -624,9 +624,25 @@ fn parse_played(played: &str) -> (BTreeSet<u8>, BTreeMap<u8, BTreeSet<String>>, 
             let rest = clause
                 .strip_prefix("on card ")
                 .unwrap_or_else(|| panic!("unexpected clause {clause:?} in {played}"));
-            // Card 17's roles, "as 1st Eligible or …", follow its number.
-            let rest = rest.find(" as ").map_or(rest, |at| &rest[..at]);
-            if let Some((card, activity)) = rest.split_once(" (with or without ") {
+            // Card 17's roles, "as 1st Eligible or …", follow its number; an optional
+            // activity there goes with the roles that allow it (R 2.3.5).
+            let (rest, roles) = rest
+                .find(" as ")
+                .map_or((rest, ""), |at| (&rest[..at], &rest[at..]));
+            if let Some((_, activity)) = roles.split_once(" (with or without ") {
+                let card = rest
+                    .parse::<u8>()
+                    .unwrap_or_else(|_| panic!("unexpected card {rest:?} in {played}"));
+                let activity = activity
+                    .split_once(')')
+                    .unwrap_or_else(|| panic!("unclosed optional activity in {played}"))
+                    .0;
+                cards.insert(card);
+                optional
+                    .entry(card)
+                    .or_default()
+                    .insert(activity.to_owned());
+            } else if let Some((card, activity)) = rest.split_once(" (with or without ") {
                 let card = card
                     .parse::<u8>()
                     .unwrap_or_else(|_| panic!("unexpected card {card:?} in {played}"));
@@ -1052,7 +1068,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     let construct = brief_action(&syn_brief, "operations", "Construct");
     assert_eq!(
         construct["played"],
-        "on card 17 (with or without Profit) as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation, on card 18, on card 20 (with or without Profit), and on card 22"
+        "on card 17 as 1st Eligible or 2nd Eligible after an Event (with or without Profit) or a Limited Operation after an Operation (without Profit), on card 18, on card 20 (with or without Profit), and on card 22"
     );
     assert!(
         construct["purpose"]
