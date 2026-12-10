@@ -503,10 +503,13 @@ fn native_card_17_havana_and_limited_santiago_assaults_hand_off_and_settle_at_4k
         app.capture("assault-option");
         app.choose("government:assault");
         let prompt = app.table();
-        assert_eq!(
-            choice_part(&prompt, "choice-heading")["text"],
+        // A Limited Assault is named so, as a Limited Construct is (repair C of #521).
+        let heading = if space == "havana" {
             "Government · Assault"
-        );
+        } else {
+            "Government · Limited Assault"
+        };
+        assert_eq!(choice_part(&prompt, "choice-heading")["text"], heading);
         // The panel names the role Government holds on the track.
         let role = if space == "havana" {
             "1st Eligible"
@@ -616,7 +619,7 @@ fn native_card_17_havana_and_limited_santiago_assaults_hand_off_and_settle_at_4k
             // The settled card shows Government's Assault, not 26July's Terror.
             assert_eq!(
                 choice_part(&finished, "execution-heading")["text"],
-                "Government · Assault ended"
+                "Government · Limited Assault ended"
             );
         }
         assert_eq!(after["current_card"], 17);

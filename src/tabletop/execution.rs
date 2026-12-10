@@ -1285,7 +1285,11 @@ fn paid_rally_ended(
     ));
     notes.extend(extra_notes);
     Ended::new(
-        format!("{} · Rally finished", faction.name()),
+        format!(
+            "{} · {} finished",
+            faction.name(),
+            choice::operation_heading(view, faction, "Rally")
+        ),
         subtitle,
         faction,
         done,
@@ -1561,7 +1565,10 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             notes.push(card_17_boundary_note(view, e));
         }
         return Some(Ended::new(
-            "Government · Assault ended",
+            format!(
+                "Government · {} ended",
+                choice::operation_heading(view, Faction::Government, "Assault")
+            ),
             "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
             Faction::Government,
             done,
@@ -3251,12 +3258,34 @@ mod tests {
         }
     }
 
+    /// Card 17 settled by a Limited Rally names it: Directorio's one paid space after
+    /// 26July's Terror heads "Directorio · Limited Rally finished" (R 2.3.4–5; repair C
+    /// of #521), as a Limited Construct's ended panel does.
+    #[test]
+    fn a_settling_card_17_limited_rally_is_named_limited() {
+        let mut game = Game::opening();
+        for action in [
+            "terror",
+            "end-terror",
+            "directorio:limited-operation",
+            "paid-rally:camaguey-province:place:1",
+            "paid-rally:finish",
+        ] {
+            game.apply(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        let ended = ending(&game.observe()).expect("card 17 settled");
+        assert_eq!(ended.heading, "Directorio · Limited Rally finished");
+        assert_eq!(ended.faction, Faction::Directorio);
+    }
+
     /// Card 17 settled by Government's 2nd Eligible Assault shows that Assault, whatever
-    /// the 1st Eligible did (#524): a Limited Assault after 26July's Terror, and a full
-    /// Assault in the Operation + Special Activity box after the Event.
+    /// the 1st Eligible did (#524): a Limited Assault after 26July's Terror, named
+    /// Limited in the heading (repair C of #521), and a full Assault in the Operation +
+    /// Special Activity box after the Event.
     #[test]
     fn a_settling_card_17_assault_shows_government_s_assault() {
-        let settled = |actions: &[&str]| {
+        let settled = |heading: &str, actions: &[&str]| {
             let mut game = Game::opening();
             for action in actions {
                 let view = game.observe();
@@ -3269,27 +3298,33 @@ mod tests {
             }
             let view = game.observe();
             let ended = ending(&view).expect("card 17 settled");
-            assert_eq!(ended.heading, "Government · Assault ended");
+            assert_eq!(ended.heading, heading);
             assert_eq!(ended.faction, Faction::Government);
             format!("{:?}", read(&ended))
         };
-        let limited = settled(&[
-            "terror",
-            "end-terror",
-            "directorio:pass",
-            "government:assault",
-            "assault:havana:syndicate",
-            "end-assault",
-        ]);
+        let limited = settled(
+            "Government · Limited Assault ended",
+            &[
+                "terror",
+                "end-terror",
+                "directorio:pass",
+                "government:assault",
+                "assault:havana:syndicate",
+                "end-assault",
+            ],
+        );
         assert!(limited.contains("Recorded Limited Operation"), "{limited}");
         assert!(limited.contains("Havana"), "{limited}");
-        let after_event = settled(&[
-            "event:shaded",
-            "resolve-shaded",
-            "directorio:pass",
-            "government:assault",
-            "end-assault",
-        ]);
+        let after_event = settled(
+            "Government · Assault ended",
+            &[
+                "event:shaded",
+                "resolve-shaded",
+                "directorio:pass",
+                "government:assault",
+                "end-assault",
+            ],
+        );
         assert!(
             after_event.contains("Recorded Operation + Special Activity"),
             "{after_event}"

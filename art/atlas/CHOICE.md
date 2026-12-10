@@ -34,7 +34,7 @@ The Twelve uses the opening panel’s Pass, Event and Operation rows under **26J
 
 On card 18 the same panel, header, rows, tag and commit serve Government. While Government executes Assault (#169) the panel lists no place: a space is chosen on the map and nowhere else ([foundation 2, "Engine authority"](../../docs/foundation/02-rules-and-verification.md#engine-authority); [HIGHLIGHTS.md](HIGHLIGHTS.md)). It holds, from the top:
 
-- **The heading:** Government's emblem and "Government · Assault".
+- **The heading:** Government's emblem and "Government · Assault". On card 17 a Limited Assault, after the 1st Eligible's Operation, reads "Government · Limited Assault" and its ended panel "Government · Limited Assault ended". Directorio's Limited Rally reads "Directorio · Limited Rally", then "Directorio · Limited Rally finished", as Syndicate's reads "Syndicate · Limited Construct".
 - **The cost lines,** in the subtitle's type: Government's Resources with the US Alliance, and the cost per space (R 6.3.1).
 - **The map line,** in the same quiet type: "Choose a space on the map; its popover pays and resolves." It is the line the execution panel carries during Terror ([EXECUTION.md](EXECUTION.md)).
 - **DONE** (D · Ruled headings since #360): each space already paid, in the order paid, one item each in the rules authority's summary: the space, what it paid and what was removed or closed, such as "Santiago de Cuba · paid 2 Resources · returned 2 26July Guerrillas" or "Matanzas · paid 2 Resources · removed nothing". It is drawn as Construct's DONE list ([Result lists](#result-lists-d--ruled-headings)), beside Government's solid rule.

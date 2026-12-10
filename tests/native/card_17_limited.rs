@@ -195,7 +195,7 @@ fn native_card_17_limited_rally_back_transfer_and_ended_panels_at_4k() {
     authorize_by_keyboard(&mut app, 1, "limited-rally-authorize");
     assert_eq!(resources(&app.table()), json!([6, 0, 6, 13]));
 
-    // A removal is the Rally's first effect; the payment's reserve then binds a gift.
+    // A removal is the Rally's first effect; the payment's reserve then binds a Resource transfer.
     choose_row(&mut app, "remove");
     let revision = app.revision();
     app.activate(

@@ -75,6 +75,16 @@ pub fn rally_recorded(actions: &[CardAction], faction: Faction) -> bool {
         .any(|a| a.faction == faction && a.kind.operation() == Some(Operation::Rally))
 }
 
+/// Whether `faction`'s Operation follows another faction's 1st Eligible Operation in
+/// `actions`, a card's action record, and so is a Limited Operation (R 2.3.4–5): the
+/// first action that is not a Pass is another faction's, and is not the Event.
+pub(crate) fn follows_first_operation(actions: &[CardAction], faction: Faction) -> bool {
+    actions
+        .iter()
+        .find(|a| !a.kind.is_pass())
+        .is_some_and(|first| first.faction != faction && first.kind.operation().is_some())
+}
+
 /// What a faction completed (R 2.3.3–2.3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

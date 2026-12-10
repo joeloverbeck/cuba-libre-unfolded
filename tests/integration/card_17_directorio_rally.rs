@@ -182,6 +182,12 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_at_the_boundary() {
     assert_eq!(open.operation, "Directorio executes Limited Rally");
     assert_eq!(open.resources, menu.resources);
     assert!(offered(&open, "back-to-choice"));
+    // A Limited Rally's Back cites R 2.3.5, as Limited Assault's and Limited
+    // Construct's do (repair C of #521).
+    assert_eq!(
+        choice(&open, "back-to-choice").rule,
+        "R 2.3.5 · local policy"
+    );
     let finish = choice(&open, "paid-rally:finish");
     assert!(!finish.supported);
     assert!(
@@ -352,6 +358,11 @@ fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision()
     let open = session.observe();
     assert_eq!(open.operation, "Directorio executes Rally");
     assert!(offered(&open, "back-to-choice"));
+    // A Rally that is not Limited goes back by #284's transfer policy (R 1.5.1).
+    assert_eq!(
+        choice(&open, "back-to-choice").rule,
+        "R 1.5.1 · local policy"
+    );
     act(&mut session, &place(CAMAGUEY, 1));
     let one = session.observe();
     assert!(
@@ -613,6 +624,10 @@ fn limited_rally_funding_back_and_giving_follow_the_limited_construct_policies()
     act(&mut session, &format!("ask:{}:2", Syndicate.index()));
     let asked = session.observe();
     assert!(offered(&asked, "authorize:1"));
+    assert_eq!(
+        choice(&asked, "back-to-choice").rule,
+        "R 2.3.5 · local policy"
+    );
     act(&mut session, "authorize:1");
     let funded = session.observe();
     assert_eq!(funded.resources, [6, 4, 1, 14]);
@@ -910,6 +925,7 @@ fn a_pending_request_reopens_and_back_withdraws_it() {
 
     let back = choice(&pending, "back-to-choice");
     assert_eq!(back.owner, Directorio);
+    assert_eq!(back.rule, "R 1.5.1 · local policy");
     act(&mut session, "back-to-choice");
     let withdrawn = session.observe();
     assert_eq!(withdrawn.transfer, None);

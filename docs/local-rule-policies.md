@@ -216,7 +216,7 @@ The first three were specified in [#61](https://github.com/joeloverbeck/cuba-lib
 
 **Policy:** 26July may go back from Terror to the action choice until the first real effect. A real effect is a resolved Terror, a Kidnap roll or a removal. A Resource transfer in either direction, a declined or zero request, a Wait, and a cancelled removal or Kidnap are not effects. A transfer moves at once and stays: after going back 26July keeps what it was given, the giver does not get it back, and 26July may then Pass for its Pass Resource (R 2.3.3) or choose another offered action.
 
-**Rules:** R 1.5.1 lets Resources be given "at any time that the giving or receiving Faction is executing an Operation", and "the rules do not bind players to agreements". R 2.3.3 gives a faction that Passes +1 Resource.
+**Rules:** R 1.5.1 lets Resources be given "at any time that the giving or receiving Faction is executing an Operation…", and "the rules do not bind players to agreements". R 2.3.3 gives a faction that Passes +1 Resource.
 
 **Decided:** #61 specified going back until the first real effect, with an authorized nonzero transfer among those effects. The owner decided on 2026-12-10 that Operations that are not Limited follow [Partial funding for Limited Construct](#partial-funding-for-limited-construct) too: a transfer commits no Operation ([#531](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/531)).
 
