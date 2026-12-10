@@ -207,6 +207,9 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 
 | Choice | Meaning |
 |---|---|
+| `<revision>:attack`, `<revision>:attack:santiago` | Open Attack at the card-17 opening, then pay 1 Resource on the map with `space:santiago` and `popover:commit`. |
+| `<revision>:attack:roll`, `<revision>:attack:ambush` | Resolve the paid space by ordinary roll or by Ambush. The ordinary roll uses the committed-face tray and its Continue control. |
+| `<revision>:attack:troop`, `<revision>:attack:police`, `<revision>:attack:finish` | Choose legal targets or finish as offered. Directorio receives its second Eligible decision. |
 | `<revision>:m26:event` | Pin `option:m26:event` for the Sierra Maestra Manifesto. Commit using the offered choice to start the Event. |
 | `<revision>:manifesto:decline` | Pin `option:manifesto:decline` for the decision owner's decline and next handoff. Commit using the offered choice. |
 | `<revision>:manifesto:place:<space>:<mix>` | Open `space:<space>`, select `popover:row:manifesto:place:<space>:<mix>`, then activate `popover:commit`. Read the offered ID for the chosen faction and mix, for example `<revision>:manifesto:place:santiago:guerrilla-base`. `preview.placement_available_forces` reports each piece group and its Available count before and after the move. The preview also gives changes in `control` and `standings`. |
@@ -267,7 +270,7 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:syndicate:event` | Inspect Pact of Caracas after Government Passes. |
 | `<revision>:syndicate:rally`, `<revision>:syndicate:march`, `<revision>:syndicate:terror` | Inspect Syndicate's other Operations: on card 17 (after three Passes or the 1st Eligible's Event, or as Limited Operations after its Operation), as 1st Eligible on card 18, as 2nd Eligible on card 20, and on card 22 (ordinary Operations after 26July Passes, or Limited Operations after 26July Rallies). |
 | `<revision>:syndicate:profit`, `<revision>:syndicate:muscle`, `<revision>:syndicate:bribe` | Inspect Syndicate's Special Activities and which Operations they may accompany: on card 18, on card 20 and card 17 (where `syndicate:construct-profit` takes Profit's place), and on card 22 after 26July Passes. |
-| `<revision>:march`, `<revision>:attack`, `<revision>:rally:infiltrate`, `<revision>:march:infiltrate`, `<revision>:attack:ambush`, `<revision>:terror:kidnap` | Listed so 26July's option set is complete, with the current support status and reason in `explanation`. |
+| `<revision>:march`, `<revision>:rally:infiltrate`, `<revision>:march:infiltrate`, `<revision>:terror:kidnap` | Listed so 26July's option set is complete, with the current support status and reason in `explanation`. |
 | `<revision>:end-terror`, `<revision>:terror:<space>`, `<revision>:kidnap` | Execution steps during Terror. End Terror's `preview.on_commit` is its ON COMMIT list, one item each in the rules authority's words: the box it records, 26July's Ineligibility after the card (R 2.3.7) and, while a request is pending, its withdrawal (local policy, #58); its `notes` keep the explanations (spec #353). |
 | `<revision>:transfer` | Opens a Resource transfer during Terror, card 17 Event choices, either Rally, Government's Assault, Syndicate's Construct, the Manifesto, The Twelve's shaded Event or either Fangio Event text. |
 | `<revision>:remove` | Opens voluntary removal during Terror, card 17 Event choices, either Rally, Government's Assault, the Manifesto, The Twelve's shaded Event or either Fangio Event text. During Construct or Syndicate's card 17 Event, it opens **Manage own pieces**. |
@@ -481,6 +484,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.choices` | Offered choices (`id`, `owner`, `label`, `supported`, `accompanies`, `explanation`, `rule`, `preview` (its `notes` with their `note_kinds`), `rule_notes`, `remedies`, `site`). |
 | `observation.next` | Next faction to act, its role and options after a recorded action, or null. |
 | `observation.operation` | Non-empty phase or status sentence describing the current decision or completed card state. |
+| `observation.attack` | Selecting, paid and unresolved, or resolved with committed face (null for Ambush), strength, revision and target allowance. Present during 26July’s Attack. |
 | `observation.assault_paid` | Paid Assault spaces and removals on the current card. |
 | `observation.construct_paid` | Paid Construct spaces and Casino plans on the current card. |
 | `observation.construct_box` | Sequence of Play box Construct's Finish records while Construct is open (omitted when null). |

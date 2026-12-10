@@ -1585,7 +1585,7 @@ fn submit(
     let played = ui.played();
     ui.editions
         .decided(&after, owner, |told| session.reports_since(told), played);
-    if name.ends_with(":kidnap:roll") {
+    if name.ends_with(":kidnap:roll") || name.ends_with(":attack:roll") {
         // The result is saved; the tray shows it from this frame's clock
         // (die::present), and the notice names it once the die lands.
         ui.rolled = Some(after.revision);
@@ -1928,7 +1928,7 @@ fn camera_facts(play: &Play, ui: &Interface, roll: &die::Roll) -> TableFacts {
         let game = session.game();
         (
             transfer::shown(game.transfer.as_ref(), game.owner(), ui),
-            die::presented(game.revision, game.kidnap.as_ref(), roll).is_some(),
+            die::presented(game.revision, game.kidnap.as_ref(), game.attack, roll).is_some(),
         )
     });
     TableFacts {
@@ -2171,7 +2171,9 @@ fn draw_ui(
         false
     };
     if !reviewing {
-        if let Some(kidnap) = die::presented(view.revision, view.kidnap.as_ref(), &roll) {
+        if let Some(kidnap) =
+            die::presented(view.revision, view.kidnap.as_ref(), view.attack, &roll)
+        {
             die::panel(&mut commands, &art, kidnap, roll.landed(), s, right);
         } else {
             execution::panel(&mut commands, &art, &view, &ui, s, right);

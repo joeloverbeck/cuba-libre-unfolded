@@ -11,7 +11,8 @@ mod explore;
 use super::execution::{self, StepId};
 use super::{Action, Interface, briefing, choice, popover, status, transfer};
 use crate::{
-    ActionChoice, Choice, EventProgress, Faction, Game, Observation, TransferChoice, targets,
+    ActionChoice, Attack, Choice, EventProgress, Faction, Game, Observation, Operation,
+    TransferChoice, targets,
 };
 
 /// Where `choice` is presented in `view`, or `None` when no surface offers it.

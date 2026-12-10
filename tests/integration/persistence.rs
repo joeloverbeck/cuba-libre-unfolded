@@ -874,7 +874,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "32", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "33", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -917,7 +917,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "32",
+        saved["identity"]["format"], "33",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     let format = saved["identity"]["format"]
@@ -952,6 +952,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
         [
             "action",
             "assault",
+            "attack",
             "available",
             "construct",
             "current_card",
@@ -1349,7 +1350,7 @@ fn save_format_matches_all_persisted_type_shapes() {
     let _session = Session::create_seeded(&path, 5).unwrap();
     let saved = record(&path);
     assert_eq!(
-        saved["identity"]["format"], "32",
+        saved["identity"]["format"], "33",
         "Bump FORMAT in src/save.rs and update the expected persisted type shapes below together (ADR 0003)."
     );
 
@@ -1366,7 +1367,7 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game.rs::EventProgress #[serde(deny_unknown_fields)] = ChooseRallyBeneficiary | Complete(EventOutcome) | ExecuteShaded | Rally(Rally)",
         "src/game.rs::Faction = Directorio | Government | M26 | Syndicate",
         "src/game.rs::Flip #[serde(deny_unknown_fields)] { count: u8, faction: Faction, from: State, kind: Kind, space: String, to: State }",
-        r#"src/game.rs::Game #[serde(deny_unknown_fields)] { action: ActionChoice, #[serde(deserialize_with = "Option::deserialize")] assault: Option < assault :: Assault >, available: Vec < Group >, #[serde(deserialize_with = "Option::deserialize")] construct: Option < construct :: Construct >, current_card: u8, draw_deck: Vec < u8 >, effect: bool, #[serde(deserialize_with = "Option::deserialize")] event: Option < EventProgress >, #[serde(deserialize_with = "Option::deserialize")] event_executor: Option < Faction >, #[serde(deserialize_with = "Option::deserialize")] fangio: Option < Fangio >, #[serde(deserialize_with = "Option::deserialize")] fangio_shaded: Option < FangioShaded >, #[serde(deserialize_with = "Option::deserialize")] kidnap: Option < Kidnap >, kidnap_open: bool, m26_action_ended: bool, #[serde(deserialize_with = "Option::deserialize")] manifesto: Option < Manifesto >, #[serde(deserialize_with = "Option::deserialize")] paid_rally: Option < PaidRally >, random: u64, #[serde(deserialize_with = "Option::deserialize")] removal: Option < Removal >, resources: [u8 ; 4], revision: u64, sequence: Sequence, spaces: Vec < Space >, terror_resolved: Vec < String >, #[serde(deserialize_with = "Option::deserialize")] the_twelve: Option < TheTwelve >, #[serde(deserialize_with = "Option::deserialize")] transfer: Option < Transfer > }"#,
+        r#"src/game.rs::Game #[serde(deny_unknown_fields)] { action: ActionChoice, #[serde(deserialize_with = "Option::deserialize")] assault: Option < assault :: Assault >, #[serde(deserialize_with = "Option::deserialize")] attack: Option < Attack >, available: Vec < Group >, #[serde(deserialize_with = "Option::deserialize")] construct: Option < construct :: Construct >, current_card: u8, draw_deck: Vec < u8 >, effect: bool, #[serde(deserialize_with = "Option::deserialize")] event: Option < EventProgress >, #[serde(deserialize_with = "Option::deserialize")] event_executor: Option < Faction >, #[serde(deserialize_with = "Option::deserialize")] fangio: Option < Fangio >, #[serde(deserialize_with = "Option::deserialize")] fangio_shaded: Option < FangioShaded >, #[serde(deserialize_with = "Option::deserialize")] kidnap: Option < Kidnap >, kidnap_open: bool, m26_action_ended: bool, #[serde(deserialize_with = "Option::deserialize")] manifesto: Option < Manifesto >, #[serde(deserialize_with = "Option::deserialize")] paid_rally: Option < PaidRally >, random: u64, #[serde(deserialize_with = "Option::deserialize")] removal: Option < Removal >, resources: [u8 ; 4], revision: u64, sequence: Sequence, spaces: Vec < Space >, terror_resolved: Vec < String >, #[serde(deserialize_with = "Option::deserialize")] the_twelve: Option < TheTwelve >, #[serde(deserialize_with = "Option::deserialize")] transfer: Option < Transfer > }"#,
         "src/game.rs::Group #[serde(deny_unknown_fields)] { count: u8, faction: Faction, kind: Kind, state: State }",
         "src/game.rs::Kidnap #[serde(deny_unknown_fields)] { die: u8, government_before: u8, m26_before: u8, proceeds: u8, random_before: u64, revision: u64 }",
         "src/game.rs::Kind = Base | Casino | Guerrilla | Police | Troops",
@@ -1379,6 +1380,7 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game/assault.rs::Assault #[serde(deny_unknown_fields)] { finished: bool, paid: Vec < AssaultResolution >, side_effect_committed: bool }",
         "src/game/assault.rs::AssaultDetail #[serde(deny_unknown_fields)] { closed: u8, removed: Vec < Group >, space: String }",
         "src/game/assault.rs::AssaultResolution #[serde(deny_unknown_fields)] { detail: AssaultDetail, paid: u8, returned: u8, space: String }",
+        r#"src/game/attack.rs::Attack #[serde(deny_unknown_fields)] = Paid | Resolved { #[serde(deserialize_with = "Option::deserialize")] face: Option < u8 >, remaining: u8, revision: u64, strength: u8 } | Selecting"#,
         "src/game/cards.rs::EventText = Shaded | Unshaded",
         "src/game/construct.rs::Construct #[serde(deny_unknown_fields)] { launder_pending: bool, paid: Vec < ConstructResolution >, side_effect_committed: bool, special: Special }",
         "src/game/construct.rs::ConstructPlan = Open | Place",
@@ -1406,9 +1408,9 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game/rally.rs::RallyResolution #[serde(deny_unknown_fields)] { action: RallyAction, carried_cash: u8, cash_moves: Vec < ReturnedCash >, space: String }",
         "src/game/sequence.rs::CardAction #[serde(deny_unknown_fields)] { faction: Faction, kind: CardActionKind }",
         "src/game/sequence.rs::CardActionKind #[serde(deny_unknown_fields)] = Event(Option < EventText >) | LimitedOperation(Operation) | OperationOnly(Operation) | OperationWithSpecialActivity { operation: Operation, special_activity: Option < SpecialActivity > } | Pass { from: u8, to: u8 }",
-        "src/game/sequence.rs::Operation #[serde(deny_unknown_fields)] = Assault | Construct | Rally | Terror",
+        "src/game/sequence.rs::Operation #[serde(deny_unknown_fields)] = Assault | Attack | Construct | Rally | Terror",
         "src/game/sequence.rs::Sequence #[serde(deny_unknown_fields)] { actions: Vec < CardAction >, opening: [bool ; 4] }",
-        "src/game/sequence.rs::SpecialActivity #[serde(deny_unknown_fields)] = Kidnap | Profit",
+        "src/game/sequence.rs::SpecialActivity #[serde(deny_unknown_fields)] = Ambush | Kidnap | Profit",
         r#"src/game/the_twelve.rs::TheTwelve #[serde(deny_unknown_fields)] { #[serde(deserialize_with = "Option::deserialize")] removal: Option < TwelveRemoval > }"#,
         r#"src/game/the_twelve.rs::TwelveRemoval #[serde(deny_unknown_fields)] { pieces: Vec < Group >, #[serde(deserialize_with = "Option::deserialize")] space: Option < String > }"#,
         "src/save.rs::Payload #[serde(deny_unknown_fields)] { decisions: Vec < String >, position: Game, proclamations: Vec < Proclamation >, read_proclamations: BTreeSet < usize >, seed: u64 }",
@@ -5607,4 +5609,223 @@ fn the_twelve_resolves_at_zero_after_26july_returns_the_last_guerrillas() {
     let resumed = Session::open(&path, None).unwrap();
     assert_eq!(resumed.observe(), after);
     assert_eq!(resumed.reports(), reports);
+}
+
+#[test]
+fn santiago_attack_can_be_funded_and_replayed_before_resolution() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("attack.json");
+    let mut session = Session::open(&path, None).unwrap();
+    act(&mut session, "attack");
+    let opening = session.observe();
+    let path_bytes = std::fs::read(&path).unwrap();
+    let previous = std::fs::read(previous_path(&path)).unwrap();
+    let finish = format!("{}:attack:finish", opening.revision);
+    assert!(
+        session
+            .submit(Faction::M26, opening.revision, &finish)
+            .is_err()
+    );
+    assert_eq!(session.observe(), opening);
+    assert_eq!(std::fs::read(&path).unwrap(), path_bytes);
+    assert_eq!(std::fs::read(previous_path(&path)).unwrap(), previous);
+    for action in [
+        "transfer",
+        "ask:0:1",
+        "decline",
+        "back-to-choice",
+        "attack",
+        "transfer",
+        "ask:0:1",
+        "authorize:1",
+        "back-to-choice",
+    ] {
+        act(&mut session, action);
+    }
+    assert_eq!(session.observe().resources, [5, 1, 5, 15]);
+    act(&mut session, "attack");
+    act(&mut session, "attack:santiago");
+    let paid = session.observe();
+    assert_eq!(paid.resources, [5, 0, 5, 15]);
+    assert!(
+        paid.choices
+            .iter()
+            .any(|c| c.action() == "attack:roll" && c.supported)
+    );
+    assert!(
+        paid.choices
+            .iter()
+            .any(|c| c.action() == "attack:ambush" && c.supported)
+    );
+    let roll_id = format!("{}:attack:roll", paid.revision);
+    assert!(
+        session
+            .submit(Faction::Directorio, paid.revision, &roll_id)
+            .is_err()
+    );
+    assert!(
+        session
+            .submit(Faction::M26, paid.revision - 1, &roll_id)
+            .is_err()
+    );
+    assert_eq!(session.observe(), paid);
+    drop(session);
+    assert_eq!(Session::open(&path, None).unwrap().observe(), paid);
+}
+
+/// A removal commits the Operation. It must leave an executable space and its
+/// payment. After payment the remaining Guerrilla can be removed and Ambush lapses.
+#[test]
+fn santiago_attack_voluntary_removal_preserves_its_owed_space() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::create_seeded(&dir.path().join("attack.json"), 0).unwrap();
+    let allowed = |session: &Session, action: &str| {
+        session
+            .observe()
+            .choices
+            .iter()
+            .any(|c| c.supported && c.action() == action)
+    };
+    act(&mut session, "attack");
+    assert!(!allowed(&session, "remove"));
+    for action in ["transfer", "ask:0:1", "authorize:1", "remove"] {
+        act(&mut session, action);
+    }
+    assert!(!allowed(&session, "remove:santiago:underground:2"));
+    act(&mut session, "remove:santiago:underground:1");
+    act(&mut session, "done-removal");
+    assert!(!allowed(&session, "back-to-choice"));
+    act(&mut session, "transfer");
+    assert!(!allowed(&session, "give:0:1"));
+    act(&mut session, "back");
+    for action in [
+        "attack:santiago",
+        "remove",
+        "remove:santiago:underground:1",
+        "done-removal",
+    ] {
+        act(&mut session, action);
+    }
+    assert!(!allowed(&session, "attack:ambush"));
+    act(&mut session, "attack:roll");
+    act(&mut session, "attack:finish");
+    assert_eq!(session.observe().owner, Faction::Directorio);
+}
+
+/// R 3.3.3 and 4.3.2 against the two Guerrillas, two Troops and one Police at
+/// Santiago. Seeds and their first die faces come from the recorded Kidnap cases.
+#[test]
+fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
+    use cuba_libre_unfolded::{Attack, Operation, SequenceBox};
+    let dir = tempfile::tempdir().unwrap();
+    for (seed, face) in [
+        (19, Some(1)),
+        (0, Some(2)),
+        (5, Some(3)),
+        (3, Some(4)),
+        (2, Some(5)),
+        (1, Some(6)),
+        (19, None),
+    ] {
+        let path = dir.path().join(format!("{seed}-{face:?}.json"));
+        let mut session = Session::create_seeded(&path, seed).unwrap();
+        for action in [
+            "attack",
+            "transfer",
+            "ask:0:1",
+            "authorize:1",
+            "attack:santiago",
+        ] {
+            act(&mut session, action);
+        }
+        let random_before = session.game().random_state();
+        act(
+            &mut session,
+            if face.is_some() {
+                "attack:roll"
+            } else {
+                "attack:ambush"
+            },
+        );
+        let resolved = session.observe();
+        let success = face.is_none_or(|die| die <= 2);
+        let hits = if success { 2 } else { 0 };
+        assert_eq!(
+            resolved.attack,
+            Some(Attack::Resolved {
+                face,
+                revision: resolved.revision,
+                strength: 2,
+                remaining: hits,
+            })
+        );
+        let count = |view: &Observation, faction, kind, state| -> u8 {
+            view.spaces
+                .iter()
+                .find(|space| space.id == "santiago")
+                .unwrap()
+                .pieces
+                .iter()
+                .filter(|g| g.piece() == (faction, kind, state))
+                .map(|g| g.count)
+                .sum()
+        };
+        let captured = face == Some(1) || face.is_none();
+        let active = if face.is_none() { 1 } else { 2 };
+        assert_eq!(
+            count(&resolved, Faction::M26, Kind::Guerrilla, State::Active),
+            active
+        );
+        assert_eq!(
+            count(&resolved, Faction::M26, Kind::Guerrilla, State::Underground),
+            2 - active + u8::from(captured)
+        );
+        assert_eq!(resolved.resources, [5, 0, 5, 15]);
+        let random_after = session.game().random_state();
+        assert_eq!(random_before == random_after, face.is_none());
+        drop(session);
+        let mut session = Session::open(&path, None).unwrap();
+        assert_eq!(session.observe(), resolved);
+        assert_eq!(session.game().random_state(), random_after);
+        let offered = |s: &Session, action| {
+            s.observe()
+                .choices
+                .iter()
+                .any(|c| c.action() == action && c.supported)
+        };
+        assert_eq!(offered(&session, "attack:police"), success);
+        assert!(!offered(&session, "attack:roll") && !offered(&session, "attack:ambush"));
+        if success {
+            act(&mut session, "attack:police");
+            assert!(!offered(&session, "attack:police"));
+            assert!(!offered(&session, "attack:finish"));
+            act(&mut session, "attack:troop");
+            assert!(!offered(&session, "attack:troop"));
+        }
+        act(&mut session, "attack:finish");
+        let done = session.observe();
+        assert_eq!(done.owner, Faction::Directorio);
+        let kind = done.eligibility.card_actions[0].kind;
+        assert_eq!(kind.operation(), Some(Operation::Attack));
+        assert_eq!(
+            kind.sequence_box(),
+            if face.is_some() {
+                SequenceBox::OperationOnly
+            } else {
+                SequenceBox::OperationWithSpecialActivity
+            }
+        );
+        for text in ["event:shaded", "event:unshaded"] {
+            assert_eq!(offered(&session, text), face.is_none());
+        }
+        assert_eq!(
+            count(&done, Faction::Government, Kind::Troops, State::Ordinary),
+            2 - u8::from(success)
+        );
+        assert_eq!(
+            count(&done, Faction::Government, Kind::Police, State::Ordinary),
+            1 - u8::from(success)
+        );
+        assert_eq!(Session::open(&path, None).unwrap().observe(), done);
+    }
 }

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Operation {
+    Attack,
     Terror,
     Assault,
     Rally,
@@ -24,6 +25,7 @@ pub enum Operation {
 impl Operation {
     pub fn name(self) -> &'static str {
         match self {
+            Self::Attack => "Attack",
             Self::Terror => "Terror",
             Self::Assault => "Assault",
             Self::Rally => "Rally",
@@ -34,7 +36,7 @@ impl Operation {
     /// Why executing this Operation makes its faction Ineligible (R 2.3.7).
     fn reason(self) -> EligibilityReason {
         match self {
-            Self::Terror => EligibilityReason::ExecutedOperation,
+            Self::Attack | Self::Terror => EligibilityReason::ExecutedOperation,
             Self::Assault => EligibilityReason::ExecutedAssault,
             Self::Rally => EligibilityReason::ExecutedRally,
             Self::Construct => EligibilityReason::ExecutedConstruct,
@@ -46,12 +48,14 @@ impl Operation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum SpecialActivity {
+    Ambush,
     Kidnap,
     Profit,
 }
 impl SpecialActivity {
     pub fn name(self) -> &'static str {
         match self {
+            Self::Ambush => "Ambush",
             Self::Kidnap => "Kidnap",
             Self::Profit => "Profit",
         }

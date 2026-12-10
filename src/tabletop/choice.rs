@@ -318,8 +318,8 @@ fn listing(action: &str) -> (&'static str, Option<&'static str>) {
         "rally:infiltrate" => ("Infiltrate · with Rally", Some("NOT IN THIS TASK")),
         "march" => ("March", Some("NOT IN THIS TASK")),
         "march:infiltrate" => ("Infiltrate · with March", Some("NOT IN THIS TASK")),
-        "attack" => ("Attack", Some("NOT IN THIS TASK")),
-        "attack:ambush" => ("Ambush · with Attack", Some("NOT IN THIS TASK")),
+        "attack" => ("Attack", None),
+        "attack:ambush" => ("Ambush · with Attack", Some("OFFERED DURING ATTACK")),
         "terror" => ("Terror · Operation", None),
         "terror:kidnap" => (
             "Kidnap · with Terror",
@@ -445,6 +445,8 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 "Inspection only".into()
             } else if view.eligibility.directorio_handoff() {
                 format!("{} is outside this task", c.label)
+            } else if c.action() == "attack:ambush" {
+                "Select an Attack space first".into()
             } else if c.action() == "terror:kidnap" {
                 "Kidnap is offered once Terror is chosen".into()
             } else {
@@ -781,7 +783,9 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
         && !view.eligibility.directorio_handoff()
-        && (view.owner != Faction::M26 || view.event.as_ref().is_some_and(EventProgress::pending))
+        && (view.attack.is_some()
+            || view.owner != Faction::M26
+            || view.event.as_ref().is_some_and(EventProgress::pending))
 }
 
 /// Whether hovering or focusing a panel option reads [`briefing::content`]
@@ -1176,6 +1180,42 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
+    if let Some(attack) = view.attack {
+        let instruction = match attack {
+            crate::Attack::Selecting => {
+                "Choose an Attack space on the map. Pay 1 Resource per space.".into()
+            }
+            crate::Attack::Paid
+                if view
+                    .choices
+                    .iter()
+                    .any(|c| c.action() == "attack:ambush" && c.supported) =>
+            {
+                "Santiago is paid. Roll for Attack or choose Ambush.".into()
+            }
+            crate::Attack::Paid => "Santiago is paid. Roll for Attack.".into(),
+            crate::Attack::Resolved {
+                face,
+                strength,
+                remaining,
+                ..
+            } => {
+                if let Some(die) = face
+                    && die > strength
+                {
+                    format!("Attack rolled {die} and failed. Finish the Operation.")
+                } else if remaining == 1 {
+                    "Remove the second Government cube in Santiago.".into()
+                } else {
+                    format!(
+                        "{} succeeded. Up to {remaining} more enemy pieces may be removed.",
+                        if face.is_none() { "Ambush" } else { "Attack" }
+                    )
+                }
+            }
+        };
+        return PanelText::instructed("attack instruction", instruction);
+    }
     if let Some(rally) = shown_rally(view)
         && view.executing != Some(Faction::Syndicate)
         && !view.construct_launder_pending
@@ -1901,6 +1941,12 @@ pub(super) fn panel_subtitle(
     directorio: bool,
     agent: bool,
 ) -> String {
+    if view.attack.is_some() {
+        return format!(
+            "Alberto Bayo · 1st Eligible\n26July has {}",
+            resources(view.resources[Faction::M26.index()])
+        );
+    }
     if view.current_card == 22 && view.construct_launder_pending {
         return format!(
             "After paid Construct · R 2.3.6 Launder\nSyndicate has {} left",
@@ -2108,7 +2154,12 @@ pub(super) fn panel_subtitle(
                 format!("{owner_name}'s Event · {places} · 0 Resources (R 5.5)")
             }
         }
-        _ if directorio => "2nd Eligible on card 17 · Kidnap opened the Event (R 2.3.4)".into(),
+        _ if directorio => format!(
+            "2nd Eligible on card 17 · {} opened the Event (R 2.3.4)",
+            view.eligibility
+                .m26_special_activity()
+                .map_or("Special Activity", |s| s.name())
+        ),
         _ if view.current_card == 17 && view.owner != Faction::M26 => {
             // While Government's Assault is open no handoff is pending (#524): the
             // role is the one it holds on the track.
@@ -2169,6 +2220,9 @@ pub(super) fn operation_heading(view: &Observation, faction: Faction, operation:
 /// The decision panel's heading: the faction and what it is doing. `agent` is whether an
 /// agent's faction decides (#206).
 pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
+    if view.attack.is_some() {
+        return "26July · Attack".into();
+    }
     let directorio = view.eligibility.directorio_handoff();
     let card_18 = view.current_card == 18;
     let executor = view.executing.unwrap_or(view.owner);
@@ -2523,7 +2577,8 @@ pub(super) fn panel(
                 choice.label.as_str()
             };
             (label, (!choice.supported).then_some("INSPECT"))
-        } else if view.current_card == 17 && shown_rally(view).is_some() {
+        } else if view.current_card == 17 && (view.attack.is_some() || shown_rally(view).is_some())
+        {
             // 26July's paid Rally lists its procedure rows by their own labels, as on
             // Raúl (#522).
             (
@@ -3055,7 +3110,7 @@ pub(super) fn keys(
     // does a presented Kidnap die: Space or Enter skips it, then continues (#74).
     let game = play.game();
     if super::transfer::shown(game.transfer.as_ref(), game.owner(), &ui)
-        || super::die::presented(game.revision, game.kidnap.as_ref(), &roll).is_some()
+        || super::die::presented(game.revision, game.kidnap.as_ref(), game.attack, &roll).is_some()
     {
         return;
     }

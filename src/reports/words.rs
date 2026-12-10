@@ -80,7 +80,8 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
     items
         .iter()
         .filter_map(|item| match item {
-            Item::Terror { space, .. }
+            Item::AttackPayment { space }
+            | Item::Terror { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }
             | Item::Rally {
@@ -109,6 +110,7 @@ pub(super) fn headline(
         Action::EventUnshaded => ("the Event, unshaded text", false),
         Action::Manifesto => ("Sierra Maestra Manifesto", false),
         Action::EventShaded => ("the Event, shaded text", false),
+        Action::Attack => ("Attack", true),
         Action::Terror => ("Terror", true),
         Action::PaidRally => ("Rally", true),
         Action::Assault => ("Assault", true),
@@ -314,6 +316,17 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 lines.extend(casino_effects(space, effects));
                 Some(article(format!("Casino management in {space}"), lines))
             }
+            Item::AttackPayment { space } => Some(article(format!("Attack in {space}"), vec!["26July paid 1 Resource.".into()])),
+            Item::AttackResolution { space, face, strength, activated, placed } => {
+                let (title, outcome) = match face {
+                    None => ("Ambush", "Succeeded without rolling.".into()),
+                    Some(die) => ("Attack", format!("Rolled {die} against {strength}: {}.", if die <= strength { "success" } else { "failure" })),
+                };
+                let mut lines = vec![format!("Activated {activated} {}.", if *activated == 1 { "Guerrilla" } else { "Guerrillas" }), outcome];
+                if *placed > 0 { lines.push("Captured goods placed one Available Guerrilla Underground.".into()); }
+                Some(Article { title: format!("{title} in {space}"), lines, die: *face })
+            }
+            Item::AttackTarget { kind, .. } => Some(article("Target removed", vec![format!("One {} returned to Government Available Forces.", super::kind_name(*kind, 1))])),
             Item::Kidnap { space, kidnap } => Some(kidnapped(space, kidnap)),
             Item::Terror {
                 space,

@@ -277,6 +277,7 @@ fn action(report: &Report) -> Option<&'static str> {
     match report.action {
         Did::Undecided => None,
         Did::Pass => Some("Pass"),
+        Did::Attack => Some("Attack"),
         Did::Terror => Some("Terror"),
         Did::PaidRally => Some("Rally"),
         Did::EventUnshaded | Did::EventShaded | Did::Manifesto => Some("Event"),

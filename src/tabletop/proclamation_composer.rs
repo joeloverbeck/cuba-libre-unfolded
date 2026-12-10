@@ -100,7 +100,7 @@ fn writing_window(view: &Observation, ui: &Interface, roll: &die::Roll, flying: 
         && !ui.proclamation_reader.is_open()
         && ui.played.is_none()
         && !flying
-        && die::presented(view.revision, view.kidnap.as_ref(), roll).is_none()
+        && die::presented(view.revision, view.kidnap.as_ref(), view.attack, roll).is_none()
 }
 
 pub(super) fn entry_available(

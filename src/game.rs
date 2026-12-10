@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use unfolded_random::SeededRandom;
 
 mod assault;
+mod attack;
+pub use attack::Attack;
 mod cards;
 pub(crate) mod cash;
 mod construct;
@@ -641,8 +643,16 @@ impl Eligibility {
         sequence::follows_first_operation(&self.card_actions, faction)
     }
 
-    /// The card 17 continuation opens only after 26July records Terror with Kidnap
-    /// while Directorio holds 2nd Eligible.
+    /// The activity 26July actually used to earn the second faction its Event offer.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn m26_special_activity(&self) -> Option<SpecialActivity> {
+        self.card_actions
+            .iter()
+            .find(|a| a.faction == Faction::M26)
+            .and_then(|a| a.kind.special_activity())
+    }
+
+    /// The card 17 Event offer after 26July's Operation with Special Activity.
     #[cfg(feature = "tabletop")]
     pub(crate) fn directorio_handoff(&self) -> bool {
         self.m26_box == Some(SequenceBox::OperationWithSpecialActivity)
@@ -842,6 +852,9 @@ pub struct Game {
     /// The faction that opened card 17's Event (R 5.1, 5.2).
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) event_executor: Option<Faction>,
+    /// The opening Attack from its funding decision through the committed resolution.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) attack: Option<Attack>,
     #[serde(deserialize_with = "Option::deserialize")]
     assault: Option<assault::Assault>,
     /// Syndicate's Construct on card 18, 20 or 22 (cleared at the turn to card 20, 21 or 22).
@@ -981,6 +994,8 @@ pub enum Bound {
     /// The Resources Syndicate keeps for the Limited Construct payment that managing
     /// its pieces committed.
     ConstructPayment,
+    /// The Resource kept for Santiago after a voluntary removal commits Attack.
+    AttackPayment,
     /// The Resources Government keeps for the Limited Assault payment that a removal
     /// committed.
     AssaultPayment,
@@ -1029,6 +1044,7 @@ impl TransferTerms {
             Bound::Cap => TransferLimitKind::Cap,
             Bound::Reserve
             | Bound::ConstructPayment
+            | Bound::AttackPayment
             | Bound::AssaultPayment
             | Bound::ProfitConstruct
             | Bound::RallyPayment => TransferLimitKind::Reserve,
@@ -1066,6 +1082,9 @@ impl TransferTerms {
                     self.limit,
                     paid_rally::LIMITED_POLICY,
                 ));
+            }
+            Bound::AttackPayment => {
+                "26July needs 1 Resource for its committed Attack in Santiago".into()
             }
             Bound::AssaultPayment => {
                 return Some(format!(
@@ -1110,6 +1129,9 @@ pub struct Observation {
     pub manifesto: Option<Manifesto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paid_rally: Option<PaidRally>,
+    /// The opening 26July Attack while the faction is executing it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attack: Option<Attack>,
     /// The shaded Event of The Twelve on card 20 once selected: the spaces tied for
     /// the most Guerrillas with each one's quota and groups, and the committed return.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1971,6 +1993,7 @@ impl Game {
             kidnap_open: false,
             event: None,
             event_executor: None,
+            attack: None,
             assault: None,
             construct: None,
             the_twelve: None,
@@ -2108,6 +2131,7 @@ impl Game {
             fangio_shaded: self.fangio_shaded_view(),
             fangio: self.fangio_view(),
             paid_rally: paid_rally.cloned(),
+            attack: self.attack,
             eligible: eligibility.eligible,
             eligibility,
             event,
@@ -2244,6 +2268,15 @@ impl Game {
                 {
                     "Rally ended: Operation Only recorded"
                 }
+                _ if self.attack.is_some() => "26July executes Attack in Santiago",
+                _ if self
+                    .sequence
+                    .action_of(Faction::M26)
+                    .and_then(|kind| kind.operation())
+                    == Some(Operation::Attack) =>
+                {
+                    "26July finished Attack"
+                }
                 ActionChoice::Open => "1st Eligible: choose an action",
                 ActionChoice::Pass => "Passed: +1 Resource, stays Eligible",
                 ActionChoice::Terror if self.m26_action_ended && self.kidnap.is_some() => {
@@ -2329,6 +2362,21 @@ impl Game {
                     .collect();
                 let reason = if let Some(rally) = rally {
                     Some(self.paid_rally_space_reason(rally, space, &here))
+                } else if self.attack == Some(Attack::Selecting) && self.removal.is_none() {
+                    Some(
+                        if space.id == "santiago"
+                            && total(&space.pieces, Faction::M26, Kind::Guerrilla) > 0
+                        {
+                            if self.resources[Faction::M26.index()] == 0 {
+                                "Attack costs 1 Resource"
+                            } else {
+                                "Attack · 1 Resource"
+                            }
+                        } else {
+                            "Attack needs a 26July Guerrilla and an enemy piece"
+                        }
+                        .into(),
+                    )
                 } else if self.fangio_shaded_open() {
                     Some(self.fangio_shaded_reason(space))
                 } else if self.fangio_unshaded_open() {
@@ -2616,6 +2664,7 @@ impl Game {
         }
         let action = choice.id.split_once(':')?.1;
         let steps: &[&str] = match action {
+            "attack:roll" => return None, // A preview cannot disclose an uncommitted face.
             "kidnap" | "kidnap:roll" => return Some(self.kidnap_stakes(action)),
             // Opening The Twelve's or Fangio's Event changes nothing: each resolution
             // previews its own consequences.
@@ -3232,6 +3281,9 @@ impl Game {
         if let Some(rally) = &self.paid_rally {
             return rally.payment_open().then_some(rally.faction);
         }
+        if self.attack.is_some() {
+            return Some(Faction::M26);
+        }
         match &self.event {
             Some(EventProgress::ExecuteShaded | EventProgress::ChooseRallyBeneficiary) => {
                 self.event_executor
@@ -3833,16 +3885,20 @@ impl Game {
                     opening_row_rule("march:infiltrate"),
                     "Infiltrate accompanies Rally or March.",
                 ),
-                M26FirstAction::Attack => absent_row(
-                    label,
-                    opening_row_rule("attack"),
-                    "Attack rolls to remove enemy pieces.",
-                ),
-                M26FirstAction::AttackAmbush => absent_row(
-                    label,
-                    opening_row_rule("attack:ambush"),
-                    "Ambush accompanies Attack.",
-                ),
+                M26FirstAction::Attack => M26FirstRow {
+                    label: label.to_owned(),
+                    supported: true,
+                    rule: opening_row_rule("attack"),
+                    said: Said::stop("Select a space and pay 1 Resource. Activate all 26July Guerrillas there and roll for up to two removals, or choose Ambush before the Attack resolves. Funding is available during execution."),
+                    remedies: vec![],
+                },
+                M26FirstAction::AttackAmbush => M26FirstRow {
+                    label: format!("{label} · offered once chosen"),
+                    supported: false,
+                    rule: opening_row_rule("attack:ambush"),
+                    said: Said::stop("Choose Attack and select a space with an Underground 26July Guerrilla to use Ambush there before resolution."),
+                    remedies: vec!["Choose Attack and pay for Santiago".into()],
+                },
                 M26FirstAction::Terror => M26FirstRow {
                     label: label.to_owned(),
                     supported: true,
@@ -4577,10 +4633,20 @@ impl Game {
             )],
             Some(EventProgress::ChooseRallyBeneficiary) => self.rally_beneficiary_choices(),
             Some(EventProgress::Rally(rally)) => self.rally_choices(rally),
+            _ if let Some(attack) = self.attack => self.attack_choices(attack),
             _ => self.terror_choices(),
         };
         let executor = self.executing().unwrap();
-        let remove_choice = if executor == Faction::Syndicate {
+        let remove_choice = if self.attack == Some(Attack::Selecting)
+            && self.resources[Faction::M26.index()] == 0
+        {
+            let mut choice = self.offer("remove", "Remove own pieces", false, "R 1.4.1, 3.3.3",
+                "A voluntary removal commits Attack. Obtain 1 Resource first so Santiago can be paid.");
+            if self.balance_after_transfers(Faction::M26) > 0 {
+                choice.remedies.push("Request a Resource transfer".into());
+            }
+            choice
+        } else if executor == Faction::Syndicate {
             self.syndicate_manage_choice()
         } else {
             self.offer(
@@ -5205,6 +5271,9 @@ impl Game {
                     }
                     choices.push(end);
                 }
+                if self.attack == Some(Attack::Selecting) && !self.effect && giver != Faction::M26 {
+                    choices.push(self.attack_back_choice());
+                }
                 if self.construct_may_go_back() {
                     let mut back = self.construct_back_choice();
                     back.label = "Syndicate withdraws · back to action choice".into();
@@ -5382,23 +5451,14 @@ impl Game {
         self.owes_santiago() && id == "santiago" && state == State::Underground
     }
     /// How many of the executing faction's group may be removed now.
-    fn removable(&self, id: &str, kind: Kind, state: State) -> u8 {
-        let Some(executor) = self.executing() else {
-            return 0;
-        };
-        self.spaces
-            .iter()
-            .find(|s| s.id == id)
-            .and_then(|s| {
-                s.pieces
-                    .iter()
-                    .find(|p| p.faction == executor && p.kind == kind && p.state == state)
-            })
-            .map_or(0, |p| {
-                p.count.saturating_sub(u8::from(
-                    executor == Faction::M26 && self.protects(id, state),
-                ))
-            })
+    fn removable(&self, space: &Space, group: &Group) -> u8 {
+        let last_attack_group = self.attack == Some(Attack::Selecting)
+            && space.id == "santiago"
+            && group.kind == Kind::Guerrilla
+            && group.count == total(&space.pieces, group.faction, group.kind);
+        let keep_one = group.faction == Faction::M26
+            && (self.protects(&space.id, group.state) || last_attack_group);
+        group.count.saturating_sub(u8::from(keep_one))
     }
     /// Removal mode: every quantity of the executor's groups on the map (R 1.4.1). A
     /// quantity beyond what the owed-Terror protection allows is listed, refused with
@@ -5412,7 +5472,7 @@ impl Game {
         for s in &self.spaces {
             for p in s.pieces.iter().filter(|p| p.faction == executor) {
                 let group = removal_group(p.kind, p.state);
-                let limit = self.removable(&s.id, p.kind, p.state);
+                let limit = self.removable(s, p);
                 let (one, many) = match (p.kind, p.state) {
                     (Kind::Troops, _) => ("Troop", "Troops"),
                     (Kind::Police, _) => ("Police cube", "Police cubes"),
@@ -5424,9 +5484,13 @@ impl Game {
                     let pieces = if n == 1 { one } else { many };
                     let space_name = s.name.as_str();
                     let count = p.count;
-                    let owed_terror_refusal = || {
+                    let removal_refusal = || {
                         if n <= limit {
                             None
+                        } else if self.attack == Some(Attack::Selecting) {
+                            Some(Said::words(
+                                "Keep one 26July Guerrilla in Santiago so the committed Attack can execute there.",
+                            ))
                         } else if limit == 0 {
                             Some(
                                 Said::words(format!(
@@ -5453,19 +5517,20 @@ impl Game {
                     if s.cash.iter().any(|held| held.of(p)) {
                         let label = format!("Return {n} {pieces} to Available");
                         choices.extend(
-                            self.return_choices(s, p, n, &label, "R 1.4.1", |_| {
-                                owed_terror_refusal()
-                            }),
+                            self.return_choices(s, p, n, &label, "R 1.4.1", |_| removal_refusal()),
                         );
                         continue;
                     }
-                    let explanation = if self.current_card >= 18 || self.event.is_some() {
+                    let explanation = if let Some(refusal) = removal_refusal() {
+                        refusal
+                    } else if self.current_card >= 18
+                        || self.event.is_some()
+                        || self.attack.is_some()
+                    {
                         Said::colon(format!(
                             "return {n} {pieces} in {} to Available Forces.",
                             s.name
                         ))
-                    } else if let Some(refusal) = owed_terror_refusal() {
-                        refusal
                     } else {
                         Said::colon(format!(
                             "return {n} {} {pieces} in {} to Available. Earlier Terror markers, support shifts and Kidnap results stay.",
@@ -5738,6 +5803,8 @@ impl Game {
             _ if self.construct_is_open() => return self.apply_construct(action, next_revision),
             assault::OPEN => return self.apply_assault(action, next_revision),
             _ if self.assault_open() => return self.apply_assault(action, next_revision),
+            "attack" => self.attack = Some(Attack::Selecting),
+            _ if action.starts_with("attack:") => self.apply_attack(action, next_revision)?,
             "terror" if self.action == ActionChoice::Open => self.action = ActionChoice::Terror,
             "back-to-choice"
                 if self
@@ -5751,6 +5818,7 @@ impl Game {
             WITHDRAW_RALLY_REQUEST => self.transfer = None,
             // Local policy (#58): withdraws a pending request; nothing has moved.
             "back-to-choice" => {
+                self.attack = None;
                 self.action = ActionChoice::Open;
                 self.transfer = None;
             }
@@ -5961,7 +6029,8 @@ impl Game {
     /// paid Rally, before its first real effect. A transfer is not one (R 1.5.1; #530,
     /// #531).
     pub(super) fn operation_may_go_back(&self) -> bool {
-        (self.action == ActionChoice::Terror && !self.m26_action_ended && !self.effect)
+        (self.attack == Some(Attack::Selecting) && !self.effect)
+            || (self.action == ActionChoice::Terror && !self.m26_action_ended && !self.effect)
             || self.construct_may_go_back()
             || self.assault_may_go_back()
             || self
@@ -6015,6 +6084,8 @@ impl Game {
                 balance
             };
             (minimum, bound)
+        } else if giver == Faction::M26 && self.attack == Some(Attack::Selecting) && self.effect {
+            (1, Bound::AttackPayment)
         } else if giver == Faction::Government
             && self.assault_payment_owed()
             && self.assault_committed()

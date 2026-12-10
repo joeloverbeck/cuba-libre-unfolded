@@ -66,7 +66,6 @@ const TITLE_WIDTH: f32 = 1812. - 1407.407;
 const RESULT: [f32; 3] = [1407.407, 800., 26.667];
 const DETAIL: [f32; 3] = [1407.407, 835.185, 20.741];
 /// Continue takes AC-B's primary action at the panel's foot (`choice::primary`).
-const CONTINUE_LABEL: &str = "Continue Terror";
 /// The Continue control's stable seat name.
 pub(super) const CONTINUE: &str = "kidnap-die:continue";
 /// The tray's stable seat name: a click on it skips the tumble.
@@ -265,14 +264,61 @@ impl Roll {
     }
 }
 
-/// The roll the tray presents: one made by the latest decision, until Continue closes
-/// it.
+/// A saved face and its rule-specific result, presented by the same die tray.
+#[derive(Clone, Copy)]
+pub(super) enum Presented<'a> {
+    Kidnap(&'a crate::Kidnap),
+    Attack { face: u8, strength: u8 },
+}
+impl Presented<'_> {
+    fn face(self) -> u8 {
+        match self {
+            Self::Kidnap(k) => k.die,
+            Self::Attack { face, .. } => face,
+        }
+    }
+    fn detail(self) -> String {
+        match self {
+            Self::Kidnap(k) => format!(
+                "Kidnap: Government → 26July, {}",
+                crate::resources(k.proceeds)
+            ),
+            Self::Attack {
+                face: 1,
+                strength: 0,
+            } => "Attack fails · captured goods".into(),
+            Self::Attack { face: 1, .. } => "Attack succeeds · captured goods".into(),
+            Self::Attack { face, strength } if face <= strength => {
+                "Attack succeeds · choose up to two targets".into()
+            }
+            Self::Attack { .. } => "Attack fails · no pieces removed".into(),
+        }
+    }
+}
+
+/// A roll is shown at its committed revision until the player closes the tray.
 pub(super) fn presented<'a>(
     revision: u64,
     kidnap: Option<&'a crate::Kidnap>,
+    attack: Option<crate::Attack>,
     roll: &Roll,
-) -> Option<&'a crate::Kidnap> {
-    kidnap.filter(|k| k.revision == revision && roll.closed != Some(revision))
+) -> Option<Presented<'a>> {
+    if roll.closed == Some(revision) {
+        return None;
+    }
+    if let Some(crate::Attack::Resolved {
+        face: Some(face),
+        strength,
+        revision: rolled,
+        ..
+    }) = attack
+        && rolled == revision
+    {
+        return Some(Presented::Attack { face, strength });
+    }
+    kidnap
+        .filter(|k| k.revision == revision)
+        .map(Presented::Kidnap)
 }
 
 /// The tray's world, spawned for one presented roll.
@@ -295,7 +341,8 @@ pub(super) struct Part(&'static str);
 /// skip it shows the transfer, Government → 26July.
 pub(super) fn ledger(view: &crate::Observation, roll: &Roll) -> crate::Observation {
     let mut shown = view.clone();
-    if let Some(kidnap) = presented(view.revision, view.kidnap.as_ref(), roll)
+    if let Some(Presented::Kidnap(kidnap)) =
+        presented(view.revision, view.kidnap.as_ref(), view.attack, roll)
         && !roll.landed
     {
         shown.resources[Faction::Government.index()] = kidnap.government_before;
@@ -500,22 +547,22 @@ pub(super) fn present(
         roll.commit(revision, time.elapsed_secs_f64());
     }
     let game = play.session.as_ref().map(Session::game);
-    let shown = game.and_then(|g| presented(g.revision, g.kidnap.as_ref(), &roll));
+    let shown = game.and_then(|g| presented(g.revision, g.kidnap.as_ref(), g.attack, &roll));
     let revision = game.map_or(0, |g| g.revision);
     let mut spawned = false;
     for (entity, stage) in &stages {
-        if shown.is_some_and(|k| stage.revision == revision && stage.face == k.die) {
+        if shown.is_some_and(|k| stage.revision == revision && stage.face == k.face()) {
             spawned = true;
         } else {
             commands.entity(entity).despawn();
         }
     }
-    let Some(kidnap) = shown else {
+    let Some(result) = shown else {
         roll.landed = false;
         return;
     };
     if !spawned {
-        spawn_stage(&mut commands, &art, revision, kidnap.die, &window);
+        spawn_stage(&mut commands, &art, revision, result.face(), &window);
     }
     if keys.any_just_pressed([KeyCode::Space, KeyCode::Enter]) {
         if roll.landed {
@@ -528,7 +575,13 @@ pub(super) fn present(
     let clip = &art.record.clips[tumble(revision).clip];
     let landed = seek(roll.start(revision), time.elapsed_secs_f64(), clip.duration) >= clip.landing;
     if landed && !roll.landed {
-        ui.notice = landed_notice(&play.game().observe(), kidnap);
+        ui.notice = match result {
+            Presented::Kidnap(kidnap) => landed_notice(&play.game().observe(), kidnap),
+            Presented::Attack { face, .. } => super::notice::Notice::success(format!(
+                "Rolled {face}. {}. Saved.",
+                result.detail()
+            )),
+        };
         ui.dirty = true;
         roll.landed_at = Some(time.elapsed_secs_f64());
     }
@@ -603,7 +656,7 @@ pub(super) fn animate(
 pub(super) fn panel(
     commands: &mut Commands,
     art: &Art,
-    kidnap: &crate::Kidnap,
+    outcome: Presented,
     landed: bool,
     scale: f32,
     offset: Vec2,
@@ -614,7 +667,10 @@ pub(super) fn panel(
     let title = styled(
         commands,
         art,
-        Prose::named("26July · Kidnap · Santiago"),
+        Prose::named(match outcome {
+            Presented::Kidnap(_) => "26July · Kidnap · Santiago",
+            Presented::Attack { .. } => "26July · Attack · Santiago",
+        }),
         &art.font,
         INK,
         [x, y, TITLE_WIDTH, size],
@@ -624,7 +680,9 @@ pub(super) fn panel(
     );
     commands.entity(title).insert(Part("panel title"));
     // The die is presented during Terror, so AC-B's ribbon still reopens the briefings.
-    super::choice::ribbon(commands, art, s, o);
+    if matches!(outcome, Presented::Kidnap(_)) {
+        super::choice::ribbon(commands, art, s, o);
+    }
     if !landed {
         let [x, y, w, h] = VIEWPORT;
         commands
@@ -652,7 +710,7 @@ pub(super) fn panel(
     let result = styled(
         commands,
         art,
-        format!("26July rolls {}", kidnap.die),
+        format!("26July rolls {}", outcome.face()),
         &art.bold,
         INK,
         [x, y, 450., size],
@@ -665,10 +723,7 @@ pub(super) fn panel(
     let detail = styled(
         commands,
         art,
-        format!(
-            "Kidnap: Government → 26July, {}",
-            crate::resources(kidnap.proceeds)
-        ),
+        outcome.detail(),
         &art.font,
         QUIET,
         [x, y, 450., size],
@@ -685,7 +740,10 @@ pub(super) fn panel(
             choice: false,
             action: Action::ContinueDie,
         },
-        CONTINUE_LABEL,
+        match outcome {
+            Presented::Kidnap(_) => "Continue Terror",
+            Presented::Attack { .. } => "Continue Attack",
+        },
         true,
         CONTINUE,
         0.,
@@ -701,6 +759,7 @@ pub(super) fn shown(world: &World) -> bool {
         presented(
             game.revision,
             game.kidnap.as_ref(),
+            game.attack,
             world.resource::<Roll>(),
         )
         .is_some()
