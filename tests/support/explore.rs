@@ -172,8 +172,8 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
 ///   `card_17_directorio_rally`'s
 ///   `limited_rally_funding_back_and_giving_follow_the_limited_construct_policies`;
 ///   none after Terror or after the Event;
-/// - Assault's other plans, transfers and short incoming funding: `card_17_assault`
-///   (Voluntary removal in Assault is not played);
+/// - Assault's other plans, transfers, short incoming funding, a Voluntary removal
+///   and every role's Assault: `card_17_assault`;
 /// - Construct's other spaces, Profit and Limited Construct after Terror:
 ///   `card_17_construct`.
 fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
