@@ -3467,7 +3467,8 @@ pub(crate) mod tests {
     fn fully_assigned_exchange_checks_payment_and_warns_when_no_own_guerrilla_stays() {
         let mut game = camaguey_rally();
         let cam_idx = game.spaces.iter().position(|s| s.id == CAMAGUEY).unwrap();
-        // Only the two returned Underground holders and one Government Troop remain.
+        // Directorio's only Guerrillas here become the two Underground holders the
+        // exchange returns, and a Government Troop is added as a recipient that stays.
         let own: u8 = game.spaces[cam_idx]
             .pieces
             .iter()
