@@ -355,9 +355,20 @@ impl Game {
         let space_id = self.spaces[taken.space].id.clone();
         let space = &mut self.spaces[taken.space];
         let cash = space.cash.remove(taken.holder).cash;
-        if let CashDestination::Holder(to) = &destination {
+        let appended_to = if let CashDestination::Holder(to) = &destination {
+            let append = to.holder.is_none().then(|| {
+                let prior_holders = space
+                    .cash
+                    .iter()
+                    .filter(|held| held.piece() == to.piece())
+                    .count();
+                (to, prior_holders)
+            });
             space.give_cash(to, cash);
-        }
+            append
+        } else {
+            None
+        };
         self.return_own_pieces(executor, plain(selection))?;
         self.on_holder_removed(&space_id, executor, taken.kind, taken.state, taken.ordinal);
         self.on_paid_rally_holder_removed(
@@ -366,6 +377,7 @@ impl Game {
             taken.kind,
             taken.state,
             taken.ordinal,
+            appended_to,
         );
         Ok(())
     }
