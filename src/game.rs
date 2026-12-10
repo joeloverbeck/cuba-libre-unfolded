@@ -741,7 +741,7 @@ const TRANSFER_REMEDY: &str = "Request a Resource transfer";
 pub(crate) const TRANSFER_RULE: &str = "R 1.5.1, 1.8";
 /// What an Operation's Back says of transfers made before it: they moved and stay
 /// moved; nothing is refunded (R 1.5.1; owner's decisions of 2026-12-10, #530, #531).
-const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #530).";
+const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #530, #531).";
 /// The remedy of Santiago's Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
 /// What would open a space blocked with `remedies`, as one line of its tag (#170).
@@ -2813,7 +2813,14 @@ impl Game {
     /// (R 3.1), and a completed action's next decision is the projection's.
     fn lists_unavailable(&self, after: &Game, action: &str) -> bool {
         let returns = action.starts_with("remove:") || action.starts_with("close-casino:");
-        !(manifesto::is_placement(action)
+        !(Self::commits_itself(action) || (after.m26_action_ended && !returns))
+    }
+
+    /// The payments, placements and completions whose preview states their own result
+    /// (their notes or the projected Sequence of Play) instead of listing what they
+    /// leave unavailable. `action_lists_tests` checks each is previewed and stated.
+    fn commits_itself(action: &str) -> bool {
+        manifesto::is_placement(action)
             || action == MANIFESTO_DECLINE
             || action == fangio_shaded::COMMIT
             || fangio::resolves(action)
@@ -2833,7 +2840,6 @@ impl Game {
                     | paid_rally::DECLINE_LAUNDER
             )
             || Self::assault_payment_space(action).is_some()
-            || (after.m26_action_ended && !returns))
     }
 
     /// The Operation choices offered now that `action` would leave unavailable, with the
@@ -3257,7 +3263,7 @@ impl Game {
     }
 
     /// Records a finished paid Rally, which no Special Activity accompanies in this build
-    /// (R 3.2.1, 3.3.1). On card 17 its box comes from the card's
+    /// (R 3.3.1). On card 17 its box comes from the card's
     /// Sequence of Play (R 2.3.4–5): Operation Only as 1st Eligible, Limited Operation
     /// after an Operation, and the Operation + Special Activity box after an Event (the
     /// card-20 local policy #521 extends). Cards 19 and 21 keep Operation Only for
@@ -7284,6 +7290,71 @@ mod operation_only_handoff_tests {
                 base(Faction::M26, Some(Faction::Directorio), other).operation_only_handoff("Pass"),
                 None,
                 "box {other:?}"
+            );
+        }
+    }
+}
+
+/// #510 review D5 (middle path): the three action lists a preview reads agree. Every
+/// action `commits_itself` names, wherever it is offered and supported, is previewed by
+/// `Game::preview`'s allowlist, lists nothing as left unavailable, and states its own
+/// result (its notes, Resources, pieces, Assault or the projected Sequence of Play).
+/// A family added to `commits_itself` and not to the allowlist fails here. Walked from the seeded opening through card 17 and the
+/// settled card's advance, breadth first, up to a cap.
+#[cfg(test)]
+mod action_lists_tests {
+    use super::*;
+    use std::collections::{HashSet, VecDeque};
+
+    #[test]
+    fn every_self_committing_action_is_previewed_and_states_its_result() {
+        const CAP: usize = 4_000;
+        let mut seen = HashSet::new();
+        let mut queue = VecDeque::from([Game::opening_with_seed(5)]);
+        let mut checked = HashSet::new();
+        while let Some(game) = queue.pop_front() {
+            if seen.len() >= CAP {
+                break;
+            }
+            let key = serde_json::to_string(&game).unwrap();
+            if !seen.insert(key) {
+                continue;
+            }
+            for choice in game.choices() {
+                if !choice.supported {
+                    continue;
+                }
+                let Some((_, action)) = choice.id.split_once(':') else {
+                    continue;
+                };
+                let mut after = game.clone();
+                if after.apply(action).is_err() {
+                    continue;
+                }
+                if Game::commits_itself(action) {
+                    let family = action.split(':').next().unwrap_or(action).to_owned();
+                    let preview = game
+                        .preview(&choice)
+                        .unwrap_or_else(|| panic!("`{action}` commits itself but has no preview"));
+                    assert!(
+                        preview.unavailable.is_empty(),
+                        "`{action}` lists what it leaves unavailable"
+                    );
+                    assert_ne!(
+                        preview,
+                        Preview::default(),
+                        "`{action}` on card {} states no result",
+                        game.current_card
+                    );
+                    checked.insert(family);
+                }
+                queue.push_back(after);
+            }
+        }
+        for family in ["pass", "paid-rally", "assault", "end-construct", "event"] {
+            assert!(
+                checked.iter().any(|f| f.ends_with(family) || f == family),
+                "the walk reaches `{family}`: {checked:?}"
             );
         }
     }

@@ -18,8 +18,10 @@ pub(in crate::game) const COMMIT: &str = "profit:commit";
 const LEAVE: &str = "profit:leave";
 /// Profit places Cash in 1 or 2 spaces (R 4.5.1).
 const PROFIT_SPACES: usize = 2;
-/// The remedy for a refused Cash row while Profit's selection is full: removing a
-/// selected space frees a space and Cash Available for the row (#525, honest hints).
+/// The remedy for a Cash row refused while Profit has a selection, because the
+/// selection is full or the row is itself selected: removing a selected space frees a
+/// space and Cash Available for the row, or lets the row be chosen again (#525, honest
+/// hints).
 const UNSELECT_REMEDY: &str = "Remove a space from Profit's selection";
 /// The remedy for an empty Place selection's commit.
 const PLACE_REMEDY: &str = "Choose a piece to hold the Cash";

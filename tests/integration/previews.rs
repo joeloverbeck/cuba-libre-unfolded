@@ -647,17 +647,22 @@ fn effect(choice: &Choice) -> bool {
         ["pass"] | ["kidnap", "roll"] => true,
         ["terror", space] => space != "kidnap",
         ["remove", _, _, n] => n != "0",
-        // A paid Rally space pays its Resource (#523). A Base exchange may wait on
-        // its Cash holders, but no Cash is on the map while 26July acts first on card
-        // 17, so its exchange pays at once.
-        ["paid-rally", _, "place" | "flip" | "base", _] => true,
+        // A paid Rally space pays its Resource (#523). A Base exchange of Guerrillas
+        // holding no Cash (`base:<n>`) pays at once; one naming Cash holders
+        // (`base:<n>:holders:…`) opens a pending exchange that pays at its commit.
+        ["paid-rally", _, "place" | "flip" | "base", _] | ["paid-rally", "exchange", "commit"] => {
+            true
+        }
         _ => false,
     }
 }
 
 /// Whether `choice` commits the Operation another faction is executing: Government's
 /// paid Assault space (#524), Syndicate's paid Construct space, Profit commit or Casino
-/// management (#525), Directorio's paid Rally space (#523) or a returned piece. A
+/// management (#525), Directorio's paid Rally space (#523), its Base exchange as
+/// 26July's is counted in `effect` (no card-17 position offers Directorio one:
+/// `card_17_directorio_rally::no_card_17_position_offers_directorio_a_base_exchange_or_flip`)
+/// or a returned piece. A
 /// transfer commits no Operation (R 1.5.1; owner's decisions of 2026-12-10, #530 for
 /// Limited Operations, #531 for the others). Each such Operation's Back closes at its
 /// first one.
@@ -668,7 +673,9 @@ fn operation_effect(choice: &Choice) -> bool {
         ["construct", "launder", _] => false,
         ["construct", _, _] => true,
         ["profit", "commit"] | ["close-casino", ..] => true,
-        ["paid-rally", _, "place" | "flip", _] => true,
+        ["paid-rally", _, "place" | "flip" | "base", _] | ["paid-rally", "exchange", "commit"] => {
+            true
+        }
         ["remove", _, _, n] => n != "0",
         _ => false,
     }
@@ -709,9 +716,8 @@ const OPENINGS: [&str; 6] = [
 fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
     use std::collections::{HashMap, VecDeque};
     /// 26July's first effect, and the other executing faction's with its own.
-    /// The other faction's Operation is (executor, effected, limited, transferred in
-    /// it).
-    type Flags = (bool, Option<(Faction, bool, bool, bool)>);
+    /// The other faction's Operation is (executor, effected, transferred in it).
+    type Flags = (bool, Option<(Faction, bool, bool)>);
     let mut wrong = vec![];
     let mut seen: HashMap<String, Flags> = HashMap::new();
     let mut after_effect = 0;
@@ -797,21 +803,12 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                 }
             }
             let other = match (executing, other) {
-                // A Limited Operation is one its opening offers as such (R 2.3.5).
-                (Some(f), _) if OPENINGS.contains(&choice.action()) => Some((
+                (Some(f), _) if OPENINGS.contains(&choice.action()) => Some((f, false, false)),
+                (Some(f), Some((executor, effected, transferred))) if f == executor => Some((
                     f,
-                    false,
-                    choice.label.starts_with("Limited Operation"),
-                    false,
+                    effected || operation_effect(choice),
+                    transferred || crate::explore::transfers(choice),
                 )),
-                (Some(f), Some((executor, effected, limited, transferred))) if f == executor => {
-                    Some((
-                        f,
-                        effected || operation_effect(choice),
-                        limited,
-                        transferred || crate::explore::transfers(choice),
-                    ))
-                }
                 // Back returns to an action choice between Operations, which is not
                 // compared; after a transfer (#530, #531) it is a new one.
                 (_, other) => other,
@@ -826,7 +823,7 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
             if let Some(known) = seen.get(&key) {
                 // Whether a path transferred only limits the search, so it is not
                 // compared.
-                let decided = |(m26, other): Flags| (m26, other.map(|(f, e, l, _)| (f, e, l)));
+                let decided = |(m26, other): Flags| (m26, other.map(|(f, e, _)| (f, e)));
                 assert_eq!(
                     decided(*known),
                     decided(flags),

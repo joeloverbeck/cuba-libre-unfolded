@@ -561,7 +561,7 @@ fn a_short_limited_assault_keeps_directorios_transfer_and_passes_for_four() {
     assert!(back.supported);
     assert!(
         back.explanation
-            .contains("Resource transfers already made stay (R 1.5.1; #530)"),
+            .contains("Resource transfers already made stay (R 1.5.1; #530, #531)"),
         "{}",
         back.explanation
     );
@@ -673,4 +673,286 @@ fn back_from_a_limited_assault_after_kidnap_names_the_event_texts_it_returns_to(
     let returned = session.game().observe();
     assert_eq!(supported(&returned), supported(&menu));
     assert_eq!(returned.owner, Government);
+}
+
+/// Plays `actions` from the seeded opening.
+fn played(path: &Path, actions: &[&str]) -> Session {
+    let mut session = Session::create_seeded(path, 5).unwrap();
+    for action in actions {
+        act(&mut session, action);
+    }
+    session
+}
+
+/// Next-card Eligibility in faction order (Government, 26July, Directorio, Syndicate).
+fn eligible_next(view: &Observation) -> Vec<(Faction, bool)> {
+    next_card(view)
+        .into_iter()
+        .map(|(f, e, _)| (f, e))
+        .collect()
+}
+
+/// H6: after 26July's Terror with Kidnap (Operation + Special Activity) and
+/// Directorio's Pass, Government's Limited Assault pays Santiago (3 → 1, R 3.2.4 at
+/// Firm), removes the Guerrilla Terror Activated, and settles the card: the two
+/// executing factions Ineligible, the passer and Syndicate Eligible (R 2.3.7).
+#[test]
+fn a_limited_assault_after_terror_with_kidnap_settles_with_both_executors_ineligible() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kidnap-limited.json");
+    let mut session = played(
+        &path,
+        &[
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+        ],
+    );
+    let menu = session.game().observe();
+    assert_eq!(menu.resources[Government.index()], 3);
+    assert_eq!(
+        offered(&menu, "government:assault").label,
+        "Limited Operation · Assault"
+    );
+    act(&mut session, "government:assault");
+    act(&mut session, "assault:santiago:26july");
+    let paid = session.game().observe();
+    assert_eq!(paid.resources[Government.index()], 1);
+    assert_eq!(
+        count(&paid, "santiago", M26, Kind::Guerrilla, State::Active),
+        0
+    );
+    act(&mut session, "end-assault");
+    let settled = session.game().observe();
+    assert_eq!(
+        settled.eligibility.government_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, false),
+            (M26, false),
+            (Directorio, true),
+            (Syndicate, true)
+        ]
+    );
+    assert_eq!(reopen(&path).game().observe(), settled);
+}
+
+/// H6: after 26July's paid Rally (Operation Only) and Directorio's Pass, Government's
+/// Limited Assault closes Havana's Casino for 2 (6 → 4) and settles the card.
+#[test]
+fn a_limited_assault_after_26july_s_rally_closes_havana_s_casino_and_settles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rally-limited.json");
+    let ask = format!("ask:{}:1", Syndicate.index());
+    let mut session = played(
+        &path,
+        &[
+            "rally",
+            "transfer",
+            &ask,
+            "authorize:1",
+            "paid-rally:sierra-maestra:place:4",
+            "paid-rally:finish",
+            "directorio:pass",
+        ],
+    );
+    let menu = session.game().observe();
+    assert_eq!(menu.owner, Government);
+    assert_eq!(
+        offered(&menu, "government:assault").label,
+        "Limited Operation · Assault"
+    );
+    act(&mut session, "government:assault");
+    act(&mut session, "assault:havana:syndicate");
+    assert_eq!(session.game().observe().resources[Government.index()], 4);
+    act(&mut session, "end-assault");
+    let settled = session.game().observe();
+    assert_eq!(
+        settled.eligibility.government_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, false),
+            (M26, false),
+            (Directorio, true),
+            (Syndicate, true)
+        ]
+    );
+}
+
+/// J1: after 26July Passes, Directorio's 1st Eligible Rally (Operation Only) makes
+/// Government 2nd Eligible with Pass or a Limited Operation (R 2.3.4); its Limited
+/// Assault pays Havana and settles the card, 26July Eligible as a passer.
+#[test]
+fn directorio_s_rally_then_government_s_limited_assault_settles_the_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("directorio-then-assault.json");
+    let mut session = played(
+        &path,
+        &[
+            "pass",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:1",
+            "paid-rally:finish",
+        ],
+    );
+    let menu = session.game().observe();
+    assert_eq!(menu.owner, Government);
+    assert!(offered(&menu, "government:pass").supported);
+    assert!(
+        offered(&menu, "government:pass")
+            .on_commit()
+            .iter()
+            .any(|i| i.text.contains("Government Resources 6 → 9")),
+        "{:?}",
+        offered(&menu, "government:pass").on_commit()
+    );
+    let assault = offered(&menu, "government:assault");
+    assert!(assault.supported);
+    assert_eq!(assault.label, "Limited Operation · Assault");
+    assert!(ids(&menu).iter().all(|a| !a.starts_with("event:")));
+    act(&mut session, "government:assault");
+    act(&mut session, "assault:havana:syndicate");
+    act(&mut session, "end-assault");
+    let settled = session.game().observe();
+    assert_eq!(
+        settled.eligibility.government_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, false),
+            (M26, true),
+            (Directorio, false),
+            (Syndicate, true)
+        ]
+    );
+    assert_eq!(reopen(&path).game().observe(), settled);
+}
+
+/// H6: after 26July's unshaded Event (its free Rally in Sierra Maestra) and
+/// Directorio's Pass, Government's Assault is not Limited: it pays two spaces (6 → 2),
+/// records the Operation + Special Activity box (local policy) and settles the card
+/// with 26July and Government Ineligible (R 2.3.7).
+#[test]
+fn an_assault_after_26july_s_unshaded_event_pays_two_spaces_and_settles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("unshaded-assault.json");
+    let mut session = played(
+        &path,
+        &[
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:4",
+            "directorio:pass",
+        ],
+    );
+    let menu = session.game().observe();
+    assert_eq!(menu.owner, Government);
+    assert_eq!(
+        offered(&menu, "government:assault").label,
+        "Assault · without a Special Activity"
+    );
+    act(&mut session, "government:assault");
+    act(&mut session, "assault:havana:syndicate");
+    act(&mut session, "assault:santiago:none");
+    assert_eq!(session.game().observe().resources[Government.index()], 2);
+    act(&mut session, "end-assault");
+    let settled = session.game().observe();
+    assert_eq!(
+        settled.eligibility.government_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, false),
+            (M26, false),
+            (Directorio, true),
+            (Syndicate, true)
+        ]
+    );
+}
+
+/// H6: after 26July Passes and Directorio executes the unshaded Event as 1st
+/// Eligible, Government's Assault may finish with no space (zero-space policy, #524):
+/// no cost, no Pass income, the Operation + Special Activity box, and the card settles
+/// with Directorio and Government Ineligible and 26July Eligible. On a copy of the
+/// save, a paid Havana space (6 → 4) settles the same way.
+#[test]
+fn after_directorio_s_event_an_assault_settles_with_zero_spaces_or_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("directorio-event-assault.json");
+    let mut session = played(
+        &path,
+        &[
+            "pass",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:4",
+            "government:assault",
+        ],
+    );
+    let copy = dir.path().join("directorio-event-paid.json");
+    std::fs::copy(&path, &copy).unwrap();
+    let open = session.game().observe();
+    assert_eq!(open.resources[Government.index()], 6);
+    let expected = [
+        (Government, false),
+        (M26, true),
+        (Directorio, false),
+        (Syndicate, true),
+    ];
+
+    let finish = offered(&open, "end-assault");
+    assert!(finish.supported, "{}", finish.explanation);
+    act(&mut session, "end-assault");
+    let zero = session.game().observe();
+    assert_eq!(zero.resources, open.resources, "no cost and no Pass income");
+    assert_eq!(
+        zero.eligibility.government_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    assert_eq!(eligible_next(&zero), expected);
+
+    let mut paid = reopen(&copy);
+    act(&mut paid, "assault:havana:syndicate");
+    act(&mut paid, "end-assault");
+    let settled = paid.game().observe();
+    assert_eq!(settled.resources[Government.index()], 4);
+    assert_eq!(eligible_next(&settled), expected);
+}
+
+/// H6: Back while Government's request waits on the giver withdraws the request, moves
+/// nothing (R 1.5.1) and returns to the same action choice.
+#[test]
+fn back_during_a_pending_request_withdraws_it_and_returns_to_the_menu() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pending-back.json");
+    let mut session = after_terror_in_santiago(&path);
+    let menu = session.game().observe();
+    act(&mut session, "government:assault");
+    act(&mut session, "transfer");
+    act(&mut session, &format!("ask:{}:2", Directorio.index()));
+    let pending = session.game().observe();
+    assert_eq!(pending.owner, Directorio);
+    let back = offered(&pending, "back-to-choice");
+    assert!(back.supported);
+    assert_eq!(back.owner, Government);
+    act(&mut session, "back-to-choice");
+    let returned = session.game().observe();
+    assert_eq!(returned.transfer, None);
+    assert_eq!(returned.resources, menu.resources);
+    assert_eq!(returned.owner, Government);
+    assert_eq!(ids(&returned), ids(&menu));
+    assert_eq!(reopen(&path).game().observe(), returned);
 }

@@ -17,7 +17,7 @@
 //!
 //! The record carries, by the choice's action (its id without the revision):
 //! - `choices`: label, supported, explanation, rule, rule notes and preview notes, each note
-//!   with its kind;
+//!   with its kind, and remedies (#525 review K7);
 //! - `briefings`: the decision panel's option briefings;
 //! - `tags`: each choice's execution step tag, and `held`: the tags of held steps that offer
 //!   no choice of their own action;
@@ -121,6 +121,7 @@ fn record(view: &Observation) -> Value {
             "rule": rule(c),
             "rule_notes": c.rule_notes,
             "notes": preview_notes(c),
+            "remedies": c.remedies,
         });
         insert(&mut choices, c.action(), fields);
     }

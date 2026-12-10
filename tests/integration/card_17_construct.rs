@@ -613,7 +613,7 @@ fn a_short_limited_construct_keeps_a_partial_transfer_and_goes_back_to_pass() {
     assert!(back.supported);
     assert!(
         back.explanation
-            .contains("Resource transfers already made stay (R 1.5.1; #530)"),
+            .contains("Resource transfers already made stay (R 1.5.1; #530, #531)"),
         "{}",
         back.explanation
     );
@@ -1281,4 +1281,350 @@ fn back_from_a_limited_construct_keeps_a_received_transfer_for_pass_or_the_event
     let shaded = event.game().observe();
     assert_eq!(shaded.resources[Syndicate.index()], 17);
     assert_eq!(shaded.resources[Government.index()], 4);
+}
+
+fn played(path: &Path, actions: &[&str]) -> Session {
+    let mut session = Session::create_seeded(path, 5).unwrap();
+    for action in actions {
+        act(&mut session, action);
+    }
+    session
+}
+
+/// Next-card Eligibility in faction order (Government, 26July, Directorio, Syndicate).
+fn eligible_next(view: &Observation) -> Vec<(Faction, bool)> {
+    next_card(view)
+        .into_iter()
+        .map(|(f, e, _)| (f, e))
+        .collect()
+}
+
+/// Opens `open` for Syndicate, builds a closed Casino in Havana (Government Controls
+/// it, R 1.7, 3.3.5) for 5, finishes, and returns the settled view after checking the
+/// box and the Resources paid.
+fn construct_havana(session: &mut Session, open: &str, recorded: SequenceBox) -> Observation {
+    let menu = session.game().observe();
+    assert_eq!(menu.owner, Syndicate);
+    let before = menu.resources[Syndicate.index()];
+    act(session, open);
+    act(session, "construct:havana:place");
+    act(session, "end-construct");
+    let settled = session.game().observe();
+    assert_eq!(settled.resources[Syndicate.index()], before - 5);
+    assert_eq!(
+        casinos(&settled, "havana").1,
+        casinos(&menu, "havana").1 + 1
+    );
+    assert_eq!(settled.eligibility.syndicate_box, Some(recorded));
+    settled
+}
+
+/// K8: Limited Construct after 26July's Terror with Kidnap (Operation + Special
+/// Activity) and two Passes settles with 26July and Syndicate Ineligible (R 2.3.7).
+#[test]
+fn a_limited_construct_after_kidnap_settles_with_both_executors_ineligible() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kidnap-limited.json");
+    let mut session = played(
+        &path,
+        &[
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:pass",
+        ],
+    );
+    let settled = construct_havana(
+        &mut session,
+        "syndicate:limited-operation",
+        SequenceBox::LimitedOperation,
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, true),
+            (M26, false),
+            (Directorio, true),
+            (Syndicate, false)
+        ]
+    );
+}
+
+/// K8: Limited Construct after 26July's paid Rally (Operation Only) and two Passes.
+#[test]
+fn a_limited_construct_after_26july_s_rally_settles_the_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rally-limited.json");
+    let ask = format!("ask:{}:1", Syndicate.index());
+    let mut session = played(
+        &path,
+        &[
+            "rally",
+            "transfer",
+            &ask,
+            "authorize:1",
+            "paid-rally:sierra-maestra:place:4",
+            "paid-rally:finish",
+            "directorio:pass",
+            "government:pass",
+        ],
+    );
+    let settled = construct_havana(
+        &mut session,
+        "syndicate:limited-operation",
+        SequenceBox::LimitedOperation,
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, true),
+            (M26, false),
+            (Directorio, true),
+            (Syndicate, false)
+        ]
+    );
+}
+
+/// K8: after 26July Passes, Directorio's 1st Eligible Rally (Operation Only) and
+/// Government's 2nd Eligible Pass hand Syndicate the 2nd Eligible role (R 2.3.3), with
+/// Pass or a Limited Operation; Limited Construct settles with 26July Eligible.
+#[test]
+fn a_limited_construct_after_directorio_s_rally_settles_the_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("directorio-rally-limited.json");
+    let mut session = played(
+        &path,
+        &[
+            "pass",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:1",
+            "paid-rally:finish",
+            "government:pass",
+        ],
+    );
+    let menu = session.game().observe();
+    assert!(ids(&menu).iter().all(|a| !a.starts_with("event:")));
+    let pass = offered(&menu, "syndicate:pass");
+    assert!(
+        pass.on_commit()
+            .iter()
+            .any(|i| i.text.contains("Syndicate Resources 15 → 16")),
+        "{:?}",
+        pass.on_commit()
+    );
+    let settled = construct_havana(
+        &mut session,
+        "syndicate:limited-operation",
+        SequenceBox::LimitedOperation,
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, true),
+            (M26, true),
+            (Directorio, false),
+            (Syndicate, false)
+        ]
+    );
+}
+
+/// K8: after 26July Passes and Directorio executes the unshaded Event as 1st Eligible,
+/// Government Passes and Syndicate's Construct (not Limited) records the Operation +
+/// Special Activity box (local policy) and settles with Directorio and Syndicate
+/// Ineligible.
+#[test]
+fn a_construct_after_directorio_s_event_records_the_after_event_box() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("directorio-event-construct.json");
+    let mut session = played(
+        &path,
+        &[
+            "pass",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:4",
+            "government:pass",
+        ],
+    );
+    let settled = construct_havana(
+        &mut session,
+        "syndicate:construct",
+        SequenceBox::OperationWithSpecialActivity,
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, true),
+            (M26, true),
+            (Directorio, false),
+            (Syndicate, false)
+        ]
+    );
+}
+
+/// K8: after 26July and Directorio Pass and Government executes the unshaded Event as
+/// 1st Eligible, Syndicate's Construct records the after-Event box and settles with
+/// Government and Syndicate Ineligible.
+#[test]
+fn a_construct_after_government_s_event_records_the_after_event_box() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("government-event-construct.json");
+    let mut session = played(
+        &path,
+        &[
+            "pass",
+            "directorio:pass",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:4",
+        ],
+    );
+    let settled = construct_havana(
+        &mut session,
+        "syndicate:construct",
+        SequenceBox::OperationWithSpecialActivity,
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, false),
+            (M26, true),
+            (Directorio, true),
+            (Syndicate, false)
+        ]
+    );
+}
+
+/// K8 (unshaded Event route, Profit unused): after 26July's unshaded Event and two
+/// Passes, Syndicate chooses Construct with Profit, builds in Havana and finishes
+/// without using Profit (R 4.1 makes the Special Activity optional); the after-Event
+/// box is recorded and the card settles with 26July and Syndicate Ineligible.
+#[test]
+fn construct_with_profit_finishes_with_profit_unused_after_the_unshaded_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("unshaded-profit-unused.json");
+    let mut session = played(
+        &path,
+        &[
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:4",
+            "directorio:pass",
+            "government:pass",
+        ],
+    );
+    let menu = session.game().observe();
+    assert!(offered(&menu, "syndicate:construct-profit").supported);
+    let settled = construct_havana(
+        &mut session,
+        "syndicate:construct-profit",
+        SequenceBox::OperationWithSpecialActivity,
+    );
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, true),
+            (M26, false),
+            (Directorio, true),
+            (Syndicate, false)
+        ]
+    );
+    let cash: u8 = settled
+        .spaces
+        .iter()
+        .flat_map(|s| s.cash.iter().map(|c| c.cash))
+        .sum();
+    assert_eq!(cash, 0, "Profit placed no Cash");
+}
+
+/// K8: while Syndicate's request waits on Government, Back withdraws it and moves
+/// nothing (R 1.5.1). On a copy saved while it waits, Government declines after a
+/// reopen: nothing moves and Back stays offered.
+#[test]
+fn back_withdraws_a_pending_request_and_a_declined_one_moves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pending.json");
+    let mut session = after_terror_and_two_passes(&path);
+    let menu = session.game().observe();
+    act(&mut session, "syndicate:limited-operation");
+    act(&mut session, "transfer");
+    act(&mut session, &format!("ask:{}:2", Government.index()));
+    let pending = session.game().observe();
+    assert_eq!(pending.owner, Government);
+    let copy = dir.path().join("pending-copy.json");
+    std::fs::copy(&path, &copy).unwrap();
+
+    assert_eq!(offered(&pending, "back-to-choice").owner, Syndicate);
+    act(&mut session, "back-to-choice");
+    let back = session.game().observe();
+    assert_eq!(back.transfer, None);
+    assert_eq!(back.resources, menu.resources);
+    assert_eq!(back.owner, Syndicate);
+    assert_eq!(ids(&back), ids(&menu));
+
+    let mut declined = reopen(&copy);
+    assert_eq!(declined.game().observe(), pending);
+    act(&mut declined, "decline");
+    let refused = declined.game().observe();
+    assert_eq!(refused.resources, menu.resources);
+    assert_eq!(refused.owner, Syndicate);
+    assert!(offered(&refused, "back-to-choice").supported);
+}
+
+/// K8: an agent's Profit Close reaches the human through an Edition. The human plays
+/// Government; Syndicate (an agent) closes La Habana's Casino with Profit (+3, 15 →
+/// 18, R 4.5.1), constructs in Las Villas and finishes; Government's due Edition
+/// reports that Construct and its Close.
+#[test]
+fn an_edition_reports_syndicate_s_profit_close_to_the_human_playing_government() {
+    use cuba_libre_unfolded::editions::Editions;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profit-close-edition.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    let plays = [true, false, false, false];
+    let mut editions = Editions::from(&session.game().observe());
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:construct-profit",
+        "profit",
+        "profit:side:close",
+        "profit:close:la-habana:casino:1",
+        "profit:commit",
+        "construct:las-villas:place",
+        "end-construct",
+    ] {
+        let view = session.game().observe();
+        let id = format!("{}:{action}", view.revision);
+        let owner = view.choices.iter().find(|c| c.id == id).unwrap().owner;
+        act(&mut session, action);
+        editions.decided(
+            &session.game().observe(),
+            owner,
+            |revision| session.reports_since(revision),
+            plays,
+        );
+    }
+    assert!(session.game().observe().eligibility.next_card.is_some());
+    while editions.due() {
+        editions.open_next();
+        editions.put_away();
+    }
+    let edition = editions
+        .latest_first()
+        .find(|e| e.report.faction == Syndicate)
+        .expect("an Edition of Syndicate's action");
+    let titles: Vec<&str> = edition
+        .report
+        .articles
+        .iter()
+        .map(|a| a.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Profit", "Construct in Las Villas"]);
+    let profit = &edition.report.articles[0].lines;
+    assert!(profit.iter().any(|l| l.contains("La Habana")), "{profit:?}");
 }

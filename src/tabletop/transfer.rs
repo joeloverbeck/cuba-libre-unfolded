@@ -1088,10 +1088,12 @@ fn executor(view: &Observation) -> Faction {
 /// (R 1.5.1), as the header and the executing account name it.
 fn activity(view: &Observation) -> &'static str {
     // Syndicate executes only Construct on cards 18, 20 and 22, and on card 17 while
-    // its Construct is open (the game's `executing`).
+    // its Construct is open (the game's `executing`). Government executing on card 17
+    // outside its Event executes Assault.
     match (view.current_card, &view.event) {
         (18 | 20 | 22, _) if executor(view) == Faction::Syndicate => "Construct",
         (17, _) if view.construct_box.is_some() => "Construct",
+        (17, _) if view.government_assaults() => "Assault",
         (21 | 22, _) if view.paid_rally.is_some() => "Rally",
         (17, None) if view.paid_rally.is_some() => "Rally",
         (21, _) => "Fangio",
@@ -2410,8 +2412,27 @@ mod tests {
         let tie = crate::game::the_twelve::HAVANA_TIE_ACTIONS;
         let paid_rally = tie.iter().position(|a| *a == "directorio:rally").unwrap();
         let manifesto = tie.iter().position(|a| *a == "m26:event").unwrap();
-        let routes: [(&[&[&str]], &str); 8] = [
+        let routes: [(&[&[&str]], &str); 10] = [
             (&[&["terror"]], "26July executes Terror"),
+            // #530 review fixes: Government's Limited Assault on card 17, and its
+            // Assault after 26July's unshaded Event.
+            (
+                &[
+                    TERROR_IN_SANTIAGO,
+                    &["end-terror", "directorio:pass", "government:assault"],
+                ],
+                "Government executes Assault",
+            ),
+            (
+                &[&[
+                    "event:unshaded",
+                    "rally:beneficiary:26july",
+                    "rally:sierra-maestra:place:4",
+                    "directorio:pass",
+                    "government:assault",
+                ]],
+                "Government executes Assault",
+            ),
             (
                 &[TERROR_IN_SANTIAGO, &["end-terror", "event:shaded"]],
                 "Directorio executes Alberto Bayo",

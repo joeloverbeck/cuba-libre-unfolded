@@ -151,9 +151,9 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
 }
 
 /// The pruning rule for the Operations #521 makes playable on card 17. Each keeps its
-/// other steps (the opening choice, transfers under the one-transfer limit, Back and
-/// Finish), so it keeps a representative path from its choice through a funded space
-/// and Finish to settlement.
+/// opening choice, Back and Finish, and the transfers its bullet below allows, so it
+/// keeps a representative path from its choice through a funded space and Finish to
+/// settlement.
 /// - A paid Rally (26July's from #522, Directorio's from #523) follows at most one
 ///   paid space and no Voluntary removal. A 2nd Eligible Rally, entered from every end
 ///   state of the 1st Eligible's action, also follows no Resource transfer and only
@@ -165,14 +165,17 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
 ///
 /// What it hides is examined only where a played test reaches it:
 /// - removal in 26July's Rally: `card_17_rally`'s
-///   `removing_the_sierra_maestra_base_recomputes_its_recruitment`; no card-17 test
-///   pays a second space of 26July's Rally, which stays unproven;
+///   `removing_the_sierra_maestra_base_recomputes_its_recruitment`; a second paid
+///   space, `place:0`, `flip:0` and the Santiago Base exchange: its
+///   `place_zero_flip_zero_and_the_santiago_base_exchange_each_pay_for_one_space`;
 /// - transfers in Directorio's 2nd Eligible Rally: after 26July's Rally in
 ///   `card_17_directorio_rally`'s
 ///   `limited_rally_funding_back_and_giving_follow_the_limited_construct_policies`;
-///   none after Terror or after the Event;
-/// - Assault's other plans, transfers and short incoming funding: `card_17_assault`
-///   (Voluntary removal in Assault is not played);
+///   after the Event in its
+///   `back_from_the_rally_after_the_event_keeps_a_transfer_and_passes`; none after
+///   Terror;
+/// - Assault's other plans, transfers, short incoming funding, a Voluntary removal
+///   and every role's Assault: `card_17_assault`;
 /// - Construct's other spaces, Profit and Limited Construct after Terror:
 ///   `card_17_construct`.
 fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {

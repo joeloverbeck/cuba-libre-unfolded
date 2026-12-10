@@ -23,6 +23,8 @@ mod available_forces;
 mod card_17_construct;
 #[path = "native/card_17_directorio_rally.rs"]
 mod card_17_directorio_rally;
+#[path = "native/card_17_limited.rs"]
+mod card_17_limited;
 #[path = "native/card_17_rally.rs"]
 mod card_17_rally;
 #[path = "native/card_advance.rs"]

@@ -803,3 +803,156 @@ pub(super) fn launch_recovered(app: &mut Native, destination: &str) -> PathBuf {
     fs::write(app.save.with_extension("launch.jsonl"), output.stdout).unwrap();
     source
 }
+
+/// Plays a checked Cash-free history through cards 17–21 to *Raúl* (card 22)'s opening,
+/// 26July 1st Eligible. After 26July's Rally Syndicate holds 3 Resources at its 2nd
+/// Eligible decision, with closed Casinos in Las Villas and Camagüey City and open
+/// Casinos in Havana, La Habana and Pinar del Río (the history #480's native used).
+fn setup_no_cash_raul_opening(save: &Path) {
+    let mut session =
+        cuba_libre_unfolded::save::Session::create_seeded(save, 6_976_242_631_109_477_033).unwrap();
+    submit_setup(
+        &mut session,
+        &[
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+            "government:pass",
+            "syndicate:pass",
+            "advance-card",
+            "m26:event",
+            "manifesto:decline",
+            "manifesto:place:camaguey-province:guerrilla-base",
+            "manifesto:place:havana:guerrilla-guerrilla",
+            "manifesto:decline",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:2",
+            "paid-rally:finish",
+            "advance-card",
+            "event:shaded",
+            "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
+            "syndicate:construct",
+            "construct:las-villas:place",
+            "construct:camaguey-city:place",
+            "transfer",
+            "give:1:3",
+            "end-construct",
+            "advance-card",
+            "event:unshaded",
+            "fangio:shift:havana",
+            "directorio:pass",
+            "advance-card",
+        ],
+    );
+}
+
+/// #510 review D4 and #530 review X9 (replacing #480's removed 4K checks). On *Raúl*:
+/// 26July's Pass briefing and its Rally's Finish briefing (notes and ON COMMIT) are
+/// drawn on the lines they were broken into. Syndicate's Limited Construct at 3
+/// Resources: Las Villas's hover tag fits; Directorio's authorization of 2 moves at once
+/// (Syndicate 5); Las Villas is paid by the keyboard (5 → 0) and its opened Casino is
+/// returned through removal mode by the keyboard, Las Villas staying paid.
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and Vulkan; Raúl's briefings, Las Villas hover and keyboard Casino management at 4K"]
+fn native_raul_briefings_hover_and_keyboard_casino_management_at_4k() {
+    let mut app = super::available_forces::unlaunched("raul-keys-", "issue-521");
+    setup_no_cash_raul_opening(&app.save);
+    app.launch_size("3840x2160");
+    let opening = app.settle()["observation"].clone();
+    assert_eq!(opening["current_card"], 22);
+    assert_eq!(opening["owner"], "M26");
+
+    let pass = app.press_by_keyboard("option:pass");
+    assert_eq!(pass["table"]["choice"]["pinned"], "pass");
+    assert_briefing_lines_fit(&pass);
+    app.capture("raul-pass-briefing");
+    app.key("Escape");
+
+    choose_row(&mut app, "rally");
+    let before = app.table()["observation"]["resources"][1].as_u64().unwrap();
+    app.press_by_keyboard("space:sierra-maestra");
+    app.press_by_keyboard("popover:quantity:2");
+    app.press_by_keyboard("popover:commit");
+    assert_eq!(app.table()["observation"]["resources"][1], before - 1);
+    let finish = app.press_by_keyboard("option:paid-rally:finish");
+    assert_eq!(finish["table"]["choice"]["pinned"], "paid-rally:finish");
+    assert_briefing_lines_fit(&finish);
+    app.capture("raul-finish-briefing");
+    let revision = app.revision();
+    app.press_by_keyboard(&format!("{revision}:paid-rally:finish"));
+    let handoff = app.table();
+    assert_eq!(handoff["observation"]["owner"], "Syndicate");
+    assert_eq!(handoff["observation"]["resources"][3], 3);
+
+    choose_row(&mut app, "syndicate:limited-operation");
+    let open = app.table();
+    let target = open["table"]["map_targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["space"] == "las-villas")
+        .unwrap()["state"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let reason = open["observation"]["space_reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["space"] == "las-villas")
+        .map(|r| r["reason"].as_str().unwrap().to_owned());
+    super::space_reason::hover(
+        &mut app,
+        "las-villas",
+        &target,
+        reason.as_deref(),
+        "raul-construct-las-villas-hover",
+    );
+
+    choose_row(&mut app, "transfer");
+    app.choose("ask:2:2");
+    assert_eq!(app.table()["observation"]["owner"], "Directorio");
+    app.choose("authorize:2");
+    let funded = app.table();
+    assert_eq!(funded["observation"]["owner"], "Syndicate");
+    assert_eq!(funded["observation"]["resources"][3], 5);
+
+    app.press_by_keyboard("space:las-villas");
+    app.press_by_keyboard("popover:commit");
+    let paid = app.table()["observation"].clone();
+    assert_eq!(paid["resources"][3], 0);
+    assert_eq!(paid["construct_paid"][0]["space"], "las-villas");
+
+    choose_row(&mut app, "remove");
+    let rev = app.revision();
+    app.press_by_keyboard("own-piece:las-villas:open-casino");
+    let popover = app.table();
+    assert!(
+        popover["table"]["popover"]["card"]["rows"][0]["lines"]
+            .to_string()
+            .contains("stays a paid space"),
+        "{}",
+        popover["table"]["popover"]
+    );
+    app.capture("raul-construct-casino-return-popover");
+    app.activate("popover:casino-return", rev);
+    choose_row(&mut app, "done-removal");
+    let managed = app.table();
+    assert_eq!(
+        managed["observation"]["construct_paid"][0]["space"],
+        "las-villas"
+    );
+    choose_row(&mut app, "end-construct");
+    let settled = app.table();
+    assert_eq!(
+        settled["observation"]["eligibility"]["syndicate_box"],
+        "LimitedOperation"
+    );
+    app.capture("raul-construct-settled");
+    app.quit();
+}

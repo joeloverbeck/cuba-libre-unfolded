@@ -193,6 +193,21 @@ fn format_played(played: Played, card_17_roles: &[&str]) -> String {
     }
 }
 
+/// Card 17's entry for an action with an optional Special Activity: the activity goes
+/// with the roles that allow it, and a Limited Operation has none (R 2.3.5).
+fn card_17_with_activity(card_17_roles: &[&str], activity: &str) -> String {
+    let (limited, others): (Vec<&str>, Vec<&str>) = card_17_roles
+        .iter()
+        .partition(|role| role.starts_with("a Limited Operation"));
+    let with = |roles: &[&str]| format!("{} (with or without {activity})", roles.join(" or "));
+    let without = |roles: &[&str]| format!("{} (without {activity})", roles.join(" or "));
+    match (others.is_empty(), limited.is_empty()) {
+        (false, false) => format!("on card 17 as {} or {}", with(&others), without(&limited)),
+        (false, true) => format!("on card 17 as {}", with(&others)),
+        (true, _) => format!("on card 17 as {}", without(&limited)),
+    }
+}
+
 /// The cards on which an action is played; card 17's entry names the roles in which
 /// that card offers it, when `card_17_roles` gives them.
 fn format_cards(on_cards: &[PlayedOn], card_17_roles: &[&str]) -> Option<String> {
@@ -211,6 +226,9 @@ fn format_cards(on_cards: &[PlayedOn], card_17_roles: &[&str]) -> Option<String>
         let parts: Vec<String> = on_cards
             .iter()
             .map(|entry| match entry.optional_activity {
+                Some(activity) if entry.card == 17 && !card_17_roles.is_empty() => {
+                    card_17_with_activity(card_17_roles, activity)
+                }
                 Some(activity) => format!(
                     "on card {} (with or without {activity}){}",
                     entry.card,

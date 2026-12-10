@@ -4211,3 +4211,35 @@ fn raul_limited_construct_goes_back_after_an_outgoing_transfer_and_passes() {
     act(&mut session, "syndicate:pass");
     assert_eq!(session.observe().resources, [g, m + 2, d, 2]);
 }
+
+/// #525 review K7: on card 22, Syndicate's unpaid Limited Construct can pay Las Villas
+/// now, so Finish is refused (R 2.3.5) with "Pay for one space"; once the space is
+/// paid, Finish is offered with no remedy.
+#[test]
+fn raul_unpaid_limited_construct_finish_names_its_remedy_until_the_space_is_paid() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("k7.json");
+    let mut session = played_no_cash_raul_with_closed_las_villas(&path, true, true);
+    act(&mut session, "syndicate:limited-operation");
+    let finish = |view: &Observation| {
+        view.choices
+            .iter()
+            .find(|c| c.action() == "end-construct")
+            .expect("Finish is listed")
+            .clone()
+    };
+    let unpaid = finish(&session.observe());
+    assert!(!unpaid.supported);
+    assert!(
+        unpaid
+            .explanation
+            .contains("Pay for one space on the map before finishing Limited Construct (R 2.3.5)."),
+        "{}",
+        unpaid.explanation
+    );
+    assert_eq!(unpaid.remedies, ["Pay for one space"]);
+    act(&mut session, "construct:las-villas:place");
+    let paid = finish(&session.observe());
+    assert!(paid.supported, "{}", paid.explanation);
+    assert!(paid.remedies.is_empty());
+}
