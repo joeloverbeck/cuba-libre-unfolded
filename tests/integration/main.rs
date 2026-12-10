@@ -38,6 +38,7 @@ mod card_17_construct;
 mod card_17_directorio_rally;
 mod card_17_passes;
 mod card_17_rally;
+mod card_17_seats;
 mod card_17_shaded;
 mod card_17_unshaded;
 mod card_facts;
