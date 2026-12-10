@@ -33,8 +33,11 @@
 //! At `a13ee39` (spec #521's review fixes) the graph held 81,194, 97,250 and 28,840
 //! states from the three Terror starts and 1,242 and 28,122 from the two Event starts;
 //! with #530's transfers that commit no Limited Operation and Back after one followed
-//! only to a known state, it holds 80,200, 96,256, 28,816, 1,242 and 28,122,
-//! within `explore`'s cap of 100,000 a start; the integration tests ran within
+//! only to a known state, it holds 80,200, 96,256, 28,816, 1,242 and 28,122 (#530's
+//! merge, `0d69def`). #531's transfers that commit no Operation, with Back from every
+//! Operation followed only to a known state, leave the five counts unchanged
+//! (measured by a temporary count on #531's tests before its commit), within
+//! `explore`'s cap of 100,000 a start; the integration tests ran within
 //! `scripts/heavy`'s 6 GB `MemoryHigh` scope. With every transfer and plan followed,
 //! the two roll starts grew from 59,563 and 73,315 states to 444,001 and 643,761
 //! (before #522 merged). During #524 the integration tests were killed for memory
@@ -317,16 +320,13 @@ fn explore(start: Game) -> Vec<Node> {
                     .submit(choice.owner, view.revision, &choice.id)
                     .unwrap_or_else(|e| panic!("{}: {e}", choice.id));
                 let id = state_id(&after, *transferred || transfers(choice));
-                // Back from another faction's Operation is followed only to a state
-                // already found: the action choice it opened from. A Limited
-                // Operation's transfer leaves Back offered (#530), and the action
-                // choice it returns to after one, with Resources moved, would open
-                // every card-17 branch again. `card_17_assault`, `card_17_construct`
-                // and `card_17_directorio_rally` play Back after a transfer.
-                if choice.action() == "back-to-choice"
-                    && view.executing.is_some_and(|f| f != Faction::M26)
-                    && !index.contains_key(&id)
-                {
+                // Back from an Operation is followed only to a state already found:
+                // the action choice it opened from. A transfer leaves Back offered
+                // (#530, #531), and the action choice it returns to after one, with
+                // Resources moved, would open every card-17 branch again.
+                // `back_after_transfer`, `card_17_assault`, `card_17_construct` and
+                // `card_17_directorio_rally` play Back after a transfer.
+                if choice.action() == "back-to-choice" && !index.contains_key(&id) {
                     continue;
                 }
                 next.push(match index.get(&id) {

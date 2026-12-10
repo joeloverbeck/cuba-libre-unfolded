@@ -637,7 +637,7 @@ fn limited_rally_funding_back_and_giving_follow_the_limited_construct_policies()
             .iter()
             .flat_map(|r| &r.articles)
             .any(|a| a.title == "Syndicate gives Directorio 1 Resource"),
-        "a gift is never erased"
+        "a Resource transfer is never erased"
     );
 
     // Before its first Operation effect, Directorio may give its one Resource away: no
@@ -654,5 +654,54 @@ fn limited_rally_funding_back_and_giving_follow_the_limited_construct_policies()
     assert_eq!(
         session.observe().eligibility.directorio_box,
         Some(SequenceBox::LimitedOperation)
+    );
+}
+
+/// #530's review (X5, X6): after 26July's Rally funded by Syndicate (6, 0, 5, 14),
+/// Directorio opens its Limited Rally and gives Government 2 (Directorio 5 → 3,
+/// Government 6 → 8). Back stays offered. Reopened, Directorio goes back and Passes
+/// for 3 + 1 = 4 (R 2.3.3); Government, the next Eligible, is 2nd Eligible. Government
+/// and Syndicate Pass (+3, +1), and the card settles with only 26July Ineligible
+/// (R 2.3.7).
+#[test]
+fn limited_rally_goes_back_after_an_outgoing_transfer_and_passes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-17-limited-give.json");
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    after_m26_rally(&mut session);
+    act(&mut session, LIMITED);
+    assert_eq!(session.observe().resources, [6, 0, 5, 14]);
+    act(&mut session, "transfer");
+    act(&mut session, &format!("give:{}:2", Government.index()));
+    let given = session.observe();
+    assert_eq!(given.resources, [8, 0, 3, 14]);
+    assert!(!given.effected);
+    assert!(offered(&given, "back-to-choice"));
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), given);
+    act(&mut session, "back-to-choice");
+    act(&mut session, "directorio:pass");
+    let passed = session.observe();
+    assert_eq!(passed.resources, [8, 0, 4, 14]);
+    assert_eq!(passed.owner, Government);
+    act(&mut session, "government:pass");
+    act(&mut session, "syndicate:pass");
+    let settled = session.observe();
+    assert_eq!(settled.resources, [11, 0, 4, 15]);
+    assert_eq!(
+        eligible_next(&settled),
+        [
+            (Government, true),
+            (M26, false),
+            (Directorio, true),
+            (Syndicate, true)
+        ]
+    );
+    assert!(
+        session
+            .reports()
+            .iter()
+            .flat_map(|r| &r.articles)
+            .any(|a| a.title == "Directorio gives Government 2 Resources")
     );
 }

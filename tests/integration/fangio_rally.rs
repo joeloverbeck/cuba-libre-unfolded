@@ -847,15 +847,21 @@ fn paid_no_effect_and_zero_payment_finish_and_side_decisions_work_across_open_ra
     assert!(zero.observe().paid_rally.is_none());
 
     // Reopen Rally, give away ALL 4 Directorio Resources to Government (leaving 0 Resources):
-    // spaces become unpayable, back-to-choice disappears, and Finish Rally stays supported!
+    // spaces become unpayable, Finish Rally stays supported, and since a transfer commits
+    // no Rally (R 1.5.1; owner's decision of 2026-12-10, #531) back-to-choice stays.
     act(&mut zero, "directorio:rally");
     act(&mut zero, "transfer");
     act(&mut zero, "give:0:4");
     let broke = zero.observe();
     assert_eq!(broke.resources[Directorio.index()], 0);
     assert_eq!(broke.resources[Government.index()], 12);
-    assert!(broke.effected);
-    assert!(broke.choices.iter().all(|c| c.action() != "back-to-choice"));
+    assert!(!broke.effected);
+    assert!(
+        broke
+            .choices
+            .iter()
+            .any(|c| c.action() == "back-to-choice" && c.supported)
+    );
     assert_eq!(
         space_reason(&broke, "havana"),
         "Needs 1 Directorio Resource."
@@ -879,7 +885,8 @@ fn paid_no_effect_and_zero_payment_finish_and_side_decisions_work_across_open_ra
     );
     assert_eq!(std::fs::read(&zero_path).unwrap(), broke_bytes);
 
-    // Ask Government for 1 Resource, then withdraw after a committed effect via paid-rally:withdraw.
+    // Ask Government for 1 Resource. With no committed effect, Directorio's withdrawal
+    // still goes back to the action choice; Government declines instead.
     act(&mut zero, "transfer");
     act(&mut zero, "ask:0:1");
     let after_ask = zero.observe();
@@ -887,9 +894,15 @@ fn paid_no_effect_and_zero_payment_finish_and_side_decisions_work_across_open_ra
         after_ask
             .choices
             .iter()
-            .any(|c| c.action() == "paid-rally:withdraw" && c.owner == Directorio && c.supported)
+            .any(|c| c.action() == "back-to-choice" && c.owner == Directorio && c.supported)
     );
-    act(&mut zero, "paid-rally:withdraw");
+    assert!(
+        after_ask
+            .choices
+            .iter()
+            .all(|c| c.action() != "paid-rally:withdraw")
+    );
+    act(&mut zero, "decline");
     assert_eq!(zero.observe().resources[Directorio.index()], 0);
 
     // Deliberate zero-payment Finish preserves the 4-Resource transfer and yields 0 Pass income!

@@ -739,9 +739,9 @@ const TRANSFER_REMEDY: &str = "Request a Resource transfer";
 /// The rules a Resource transfer falls under, whoever executes it: a negotiated
 /// transfer (1.5.1) only to or from a faction executing (1.8).
 pub(crate) const TRANSFER_RULE: &str = "R 1.5.1, 1.8";
-/// What a Limited Operation's Back says of transfers made before it: they moved and
-/// stay moved; nothing is refunded (R 1.5.1; owner's decision of 2026-12-10, #530).
-const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1).";
+/// What an Operation's Back says of transfers made before it: they moved and stay
+/// moved; nothing is refunded (R 1.5.1; owner's decisions of 2026-12-10, #530, #531).
+const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #530).";
 /// The remedy of Santiago's Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
 /// What would open a space blocked with `remedies`, as one line of its tag (#170).
@@ -825,9 +825,9 @@ pub struct Game {
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) removal: Option<Removal>,
     pub(crate) action: ActionChoice,
-    /// Set by the first real effect: 26July's Pass, an authorized nonzero transfer, a
-    /// resolved Terror, a Kidnap roll or a removal. Going back to the action choice is
-    /// local policy (#58) allowed only before it.
+    /// Set by the first real effect: 26July's Pass, a resolved Terror, a Kidnap roll or
+    /// a removal. A Resource transfer is not one (R 1.5.1; #531). Going back to the
+    /// action choice is local policy (#58) allowed only before it.
     pub(crate) effect: bool,
     /// Kidnap opened and not yet rolled or cancelled (#63). Opening consumes no
     /// randomness; only the roll does.
@@ -1154,9 +1154,11 @@ pub struct Observation {
     /// Kidnap is opened: its stakes are shown and it awaits the roll or a cancel.
     pub kidnap_open: bool,
     pub removal: Option<Removal>,
-    /// Whether the first effect has happened: an authorized transfer, a resolved
-    /// Terror, a Kidnap roll or a removal. Until then 26July may go back to its action
-    /// choice (local policy, #58), so a step that waits says whether it still can.
+    /// Whether the first effect has happened in the open Operation: in Terror, a
+    /// resolved Terror, a Kidnap roll or a removal; in another Operation, a paid space,
+    /// a removal or a Casino change. A Resource transfer is not one (R 1.5.1; #530,
+    /// #531). Until then the executor may go back to its action choice (local policy,
+    /// #58), so a step that waits says whether it still can.
     pub effected: bool,
     /// The committed balance change of each Pass recorded on the current card, in play
     /// order (R 1.8, 2.3.3).
@@ -3018,7 +3020,7 @@ impl Game {
             ));
         }
         if self.may_go_back() {
-            notes.push("Nothing has happened yet: Back to the action choice is still offered instead (local policy, #58).");
+            notes.push("No Terror effect has happened yet: Back to the action choice is still offered instead (local policy, #58), and any Resource transfer already made stays (R 1.5.1).");
         }
         notes.into_vec()
     }
@@ -5029,7 +5031,7 @@ impl Game {
                 label,
                 true,
                 "local policy",
-                "Local policy (#58), not a publisher ruling: until the first effect (an authorized transfer, a resolved Terror, a Kidnap roll or a removal), 26July may return to its action choice. A pending Transfer request is withdrawn; nothing has moved.",
+                format!("Local policy (#58), not a publisher ruling: until the first effect (a resolved Terror, a Kidnap roll or a removal), 26July may return to its action choice. A Resource transfer is not an effect (owner's decision of 2026-12-10, #531). A pending Transfer request is withdrawn. {TRANSFERS_STAND}"),
             );
         back.owner = Faction::M26;
         back
@@ -5085,11 +5087,11 @@ impl Game {
                 ..
             }) => {
                 let terms = self.terms(giver, recipient);
-                // A Limited Operation that may still go back: what the giver authorizes
-                // stays with the recipient if it does (R 1.5.1; #530).
-                let stays = if self.limited_may_go_back() {
+                // An Operation that may still go back: what the giver authorizes stays
+                // with the recipient if it does (R 1.5.1; #530, #531).
+                let stays = if self.operation_may_go_back() {
                     format!(
-                        " It stays with {} if {} goes back to its action choice (R 1.5.1).",
+                        " It stays with {} if {} goes back to its action choice.",
                         recipient.name(),
                         recipient.name()
                     )
@@ -5103,16 +5105,16 @@ impl Game {
                             format!("{} authorizes {n}", giver.name()),
                             true,
                             TRANSFER_RULE,
-                            if self.construct_is_open() {
-                                if n == 0 {
-                                    "Authorize 0. No Resources move (R 1.5.1).".into()
-                                } else {
-                                    format!("{} {} from {} to {} on authorization (R 1.5.1).{stays}", resources(n), if n == 1 { "moves" } else { "move" }, giver.name(), recipient.name())
-                                }
-                            } else if n > 0 && !stays.is_empty() {
-                                format!("{} {} from {} to {} on authorization.{stays}", resources(n), if n == 1 { "moves" } else { "move" }, giver.name(), recipient.name())
+                            if n == 0 {
+                                "Authorize 0. No Resources move (R 1.5.1).".into()
                             } else {
-                                "Only the giver decides the actual amount, from 0 to its limit; it moves on authorization (R 1.5.1).".into()
+                                format!(
+                                    "{} {} from {} to {} on authorization (R 1.5.1).{stays}",
+                                    resources(n),
+                                    if n == 1 { "moves" } else { "move" },
+                                    giver.name(),
+                                    recipient.name()
+                                )
                             },
                         )
                     })
@@ -5507,8 +5509,7 @@ impl Game {
                 .iter()
                 .any(|s| s.id == "santiago" && s.terror == 0)
     }
-    /// Checks and applies the offered choice. A nonzero conditional Construct
-    /// authorization also returns the facts of this reply.
+    /// Checks and applies the offered choice.
     pub fn submit(&mut self, owner: Faction, revision: u64, choice: &str) -> Result<(), String> {
         if revision != self.revision {
             return Err("Stale match revision; observe again.".into());
@@ -5915,37 +5916,23 @@ impl Game {
     fn move_resources(&mut self, giver: Faction, recipient: Faction, amount: u8) {
         self.resources[giver.index()] -= amount;
         self.resources[recipient.index()] += amount;
-        // Zero is a deliberate non-transfer, not an effect.
-        self.effect |= amount > 0 && self.current_card == 17;
-        if amount == 0 {
-            return;
-        }
-        // A transfer stands but commits no Limited Operation: Back stays offered until
-        // the first Operation effect, and a Limited Operation that still cannot pay is
-        // not executed (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decision of 2026-12-10,
-        // #530). A transfer still commits any other Operation, as before.
-        if self.construct_is_open() && self.construct_box() != SequenceBox::LimitedOperation {
-            self.mark_construct_side_effect();
-        }
-        if !self.assault_limited() {
-            self.mark_assault_side_effect();
-        }
-        let limited_rally = self
-            .paid_rally
-            .as_ref()
-            .is_some_and(|rally| self.rally_is_limited(rally));
-        if !limited_rally && let Some(rally) = self.open_paid_rally() {
-            rally.committed_side_effect = true;
-        }
+        // A transfer stands but is no Operation effect, in any Operation: Back stays
+        // offered until the first real effect, and a Limited Operation that still
+        // cannot pay is not executed (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decisions of
+        // 2026-12-10, #530 for Limited Operations and #531 for the others).
     }
-    /// Whether the open Limited Operation may still go back to its action choice: before
-    /// its first Operation effect. A transfer is not one (R 1.5.1; #530).
-    pub(super) fn limited_may_go_back(&self) -> bool {
-        self.construct_may_go_back()
+    /// Whether the executing faction may still go back to its action choice from the
+    /// open Operation: 26July's Terror, a Limited Construct or Limited Assault, or a
+    /// paid Rally, before its first real effect. A transfer is not one (R 1.5.1; #530,
+    /// #531).
+    pub(super) fn operation_may_go_back(&self) -> bool {
+        (self.action == ActionChoice::Terror && !self.m26_action_ended && !self.effect)
+            || self.construct_may_go_back()
             || self.assault_may_go_back()
-            || self.paid_rally.as_ref().is_some_and(|rally| {
-                rally.payment_open() && self.rally_is_limited(rally) && !rally.committed()
-            })
+            || self
+                .paid_rally
+                .as_ref()
+                .is_some_and(|rally| rally.payment_open() && !rally.committed())
     }
     /// The terms of the transfers the executing faction may make now (R 1.5.1, 1.8 and the accepted
     /// commitment policy's reserve).
@@ -5981,7 +5968,7 @@ impl Game {
         let owed = if self.profit_owes_space() {
             Some(Bound::ProfitConstruct)
         } else {
-            self.construct_payment_committed()
+            self.construct_owes_committed_payment()
                 .then_some(Bound::ConstructPayment)
         };
         let (reserve, reserve_bound) = if giver == Faction::Syndicate

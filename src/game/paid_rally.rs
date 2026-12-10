@@ -10,7 +10,7 @@ pub(crate) const LIMITED: &str = "directorio:limited-operation";
 /// The local policies that Limited Rally inherits from Limited Construct (#215), extended
 /// by #523: Back before the first committed effect, its one required payment, and
 /// partial funding.
-pub(super) const LIMITED_POLICY: &str = "local policy, #215, #523";
+pub(super) const LIMITED_POLICY: &str = "local policy, #215, #523, #530";
 pub(super) const FINISH: &str = "paid-rally:finish";
 pub(crate) const DECLINE_LAUNDER: &str = "paid-rally:decline-launder";
 pub(crate) const LAUNDER_OWN: &str = "paid-rally:launder:own";
@@ -1102,7 +1102,9 @@ impl Game {
                     "Reconsider the action before Limited Rally's first Operation effect. {TRANSFERS_STAND} {name} may choose Pass or another option ({LIMITED_POLICY})."
                 )
             } else {
-                "Reconsider the action before Rally commits an effect (local policy, #284).".into()
+                format!(
+                    "Reconsider the action before Rally's first effect, a paid space or a removal; a Resource transfer is not one (local policy, #284; owner's decision of 2026-12-10, #531). {TRANSFERS_STAND}"
+                )
             };
             choices.push(self.offer(
                 "back-to-choice",
@@ -1361,7 +1363,14 @@ impl Game {
                 format!("{} withdraws · back to action choice", faction.name()),
                 true,
                 WITHDRAW_RULE,
-                "Withdraw the request and reconsider the action while Rally has no committed effects (local policy, #284).",
+                format!(
+                    "Withdraw the request and reconsider the action while Rally has no committed effects ({}). {TRANSFERS_STAND}",
+                    if self.rally_is_limited(rally) {
+                        LIMITED_POLICY
+                    } else {
+                        "local policy, #284"
+                    }
+                ),
             )
         };
         choice.owner = faction;

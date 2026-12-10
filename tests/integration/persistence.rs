@@ -4096,7 +4096,8 @@ fn an_unaffordable_paid_rally_can_resume_the_givers_request_and_recruit() {
     let funded = session.observe();
     assert_eq!(funded.owner, Directorio);
     assert_eq!(funded.resources, [6, 5, 2, 16]);
-    assert!(funded.effected);
+    // A transfer commits no Rally (R 1.5.1; owner's decision of 2026-12-10, #531).
+    assert!(!funded.effected);
     assert!(
         funded
             .choices
@@ -4116,7 +4117,7 @@ fn an_unaffordable_paid_rally_can_resume_the_givers_request_and_recruit() {
     std::fs::copy(&path, &zero_space).unwrap();
     let mut departed = Session::open(&zero_space, None).unwrap();
     assert!(
-        !funded
+        funded
             .choices
             .iter()
             .any(|c| c.action() == "back-to-choice")
@@ -4211,7 +4212,22 @@ fn paid_rally_withdrawal_keeps_committed_transfers_and_removal_refreshes_the_pla
     );
     assert_eq!(session.observe(), selecting);
     act(&mut session, "give:0:1");
-    assert_eq!(session.observe().resources, [9, 0, 4, 16]);
+    let given = session.observe();
+    assert_eq!(given.resources, [9, 0, 4, 16]);
+    // A transfer commits no Rally (R 1.5.1; owner's decision of 2026-12-10, #531):
+    // going back is still offered, and the removal below commits it instead.
+    assert!(!given.effected);
+    assert!(given.choices.iter().any(|c| c.action() == "back-to-choice"));
+    let before_removal = given;
+    let payment = before_removal
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:camaguey-province:place:2")
+        .unwrap();
+    assert!(payment.supported);
+    assert_eq!(act(&mut session, "remove").owner, Directorio);
+    act(&mut session, "remove:camaguey-province:base:1");
+    act(&mut session, "done-removal");
     assert!(session.observe().effected);
     act(&mut session, "transfer");
     act(&mut session, "ask:0:2");
@@ -4223,20 +4239,10 @@ fn paid_rally_withdrawal_keeps_committed_transfers_and_removal_refreshes_the_pla
             .all(|c| c.action() != "back-to-choice")
     );
     assert_eq!(act(&mut session, "paid-rally:withdraw").owner, Directorio);
-    let before_removal = session.observe();
-    assert!(before_removal.transfer.is_none());
-    assert_eq!(before_removal.resources, [9, 0, 4, 16]);
-    let payment = before_removal
-        .choices
-        .iter()
-        .find(|c| c.action() == "paid-rally:camaguey-province:place:2")
-        .unwrap();
-    assert!(payment.supported);
-    assert_eq!(act(&mut session, "remove").owner, Directorio);
-    act(&mut session, "remove:camaguey-province:base:1");
-    act(&mut session, "done-removal");
 
     let after = session.observe();
+    assert!(after.transfer.is_none());
+    assert_eq!(after.resources, [9, 0, 4, 16]);
     let province = after
         .spaces
         .iter()

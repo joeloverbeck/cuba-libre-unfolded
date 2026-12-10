@@ -64,7 +64,7 @@ fn underfunded_construct() -> Game {
 #[test]
 fn government_pass_and_pact_status_remain_accurate_during_construct() {
     let mut game = Game::opening_with_seed(2);
-    // Bring Government from 1 to 5 before Pass. A later gift must not rewrite
+    // Bring Government from 1 to 5 before Pass. A later Resource transfer must not rewrite
     // that 5 → 8 Pass or make it look like a loss of Resources.
     for action in [
         "terror",
@@ -389,7 +389,7 @@ fn construct_reports_each_open_casino_change_even_when_the_total_returns_to_two(
 
 /// Card 18's Limited Construct, Syndicate short of the 5 it costs: a short authorization
 /// moves at once and commits nothing, so Syndicate may still go back and Pass, keeping
-/// the gift (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decision of 2026-12-10, #530). Expected
+/// the Resource transfer (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decision of 2026-12-10, #530). Expected
 /// balances are derived from the opening position [Government 11, 26July 4, Directorio
 /// 5, Syndicate 3], a Pass's +1 for an Insurgent (R 2.3.3) and Construct's 5 (R 3.3.5).
 #[test]
@@ -437,7 +437,7 @@ fn limited_construct_moves_a_short_authorization_at_once_and_may_still_go_back()
     refuse(&mut game, SYNDICATE, "construct:havana:open");
     refuse(&mut game, SYNDICATE, "end-construct");
 
-    // Back: the gift stays, and the report still tells it; then Pass's +1 (R 2.3.3).
+    // Back: the Resource transfer stays, and the report still tells it; then Pass's +1 (R 2.3.3).
     let mut abandoned = game.clone();
     let mut abandoned_reports = reports.clone();
     choose(&mut abandoned, "back-to-choice");
@@ -460,10 +460,10 @@ fn limited_construct_moves_a_short_authorization_at_once_and_may_still_go_back()
             .iter()
             .flat_map(|r| &r.articles)
             .any(|a| a.title == "26July gives Syndicate 1 Resource"),
-        "a gift is never erased"
+        "a Resource transfer is never erased"
     );
 
-    // The same steps in a saved match, reopened after the gift and after Back.
+    // The same steps in a saved match, reopened after the Resource transfer and after Back.
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("match.json");
     let mut session = Session::create_seeded(&path, 2).unwrap();

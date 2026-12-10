@@ -9,8 +9,8 @@
 //! - R 1.8: a faction holds at most 49 Resources.
 //! - The owed-Terror reserve is the accepted commitment policy (local, #8): while a
 //!   rolled Kidnap owes Santiago's Terror, 26July keeps 1 Resource for it.
-//! - Zero and repeated transfers are allowed; a zero or declined request is no effect
-//!   (local policy, #58).
+//! - Zero and repeated transfers are allowed; no transfer or request is an effect
+//!   (local policy, #58; R 1.5.1 and the owner's decision of 2026-12-10, #531).
 use cuba_libre_unfolded::{Bound, Faction, Game, Transfer};
 
 const G: Faction = Faction::Government;
@@ -229,8 +229,8 @@ fn zero_and_repeated_transfers_are_allowed_and_zero_is_no_effect() {
         assert_eq!(game.random_state(), 17, "a transfer consumed randomness");
     }
     assert!(
-        !actions(&game).contains(&"back-to-choice".to_owned()),
-        "an authorized transfer is the first effect"
+        actions(&game).contains(&"back-to-choice".to_owned()),
+        "an authorized transfer is no effect (R 1.5.1; #531)"
     );
 }
 
@@ -414,9 +414,14 @@ fn a_pending_request_is_withdrawn_by_going_back_or_ending_terror() {
     choose(&mut game, "transfer");
     choose(&mut game, "ask:3:2");
     assert!(
-        !actions(&game).contains(&"back-to-choice".to_owned()),
-        "no going back after the first effect"
+        actions(&game).contains(&"back-to-choice".to_owned()),
+        "a transfer is no effect, so going back still withdraws (#531)"
     );
+    let mut back = game.clone();
+    choose(&mut back, "back-to-choice");
+    let view = back.observe();
+    assert_eq!(view.transfer, None);
+    assert_eq!(view.resources, [5, 1, 5, 15], "the transfer stays");
     choose(&mut game, "end-terror");
     let view = game.observe();
     assert!(view.finished);

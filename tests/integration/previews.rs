@@ -128,8 +128,9 @@ fn santiago_terror_previews_its_cost_flip_shift_and_standing_7_to_8() {
     assert!(p.removed.is_empty());
     assert_eq!(standing(&p, Faction::M26), Some([7, 8, -8, -7]));
     assert_eq!(p.standings.len(), 1, "{:?}", p.standings);
-    // The last Resource pays for it, so Oriente can no longer be afforded.
-    assert_eq!(unavailable(&p), ["terror:oriente"]);
+    // The last Resource pays for it, so Oriente can no longer be afforded. The
+    // transfer that funded it was no effect (#531), so this Terror also ends Back.
+    assert_eq!(unavailable(&p), ["terror:oriente", "back-to-choice"]);
     assert_eq!((p.records, &p.next), (None, &None));
 }
 
@@ -614,8 +615,9 @@ fn committing_a_previewed_step_produces_the_previewed_resources_and_standings() 
 
 /// #84: the observation says whether the first effect has happened, so a step that
 /// waits on an open Kidnap can say whether going back is still possible afterwards.
-/// Opening Kidnap or the transfer, or asking, is no effect; an authorized transfer is
-/// (local policy, #58).
+/// Opening Kidnap or the transfer, asking, or an authorized transfer is no effect
+/// (local policy, #58; R 1.5.1 and the owner's decision of 2026-12-10, #531); a
+/// resolved Terror is.
 #[test]
 fn the_observation_reports_the_first_effect() {
     let mut game = crate::terror_chosen(Game::opening());
@@ -628,41 +630,39 @@ fn the_observation_reports_the_first_effect() {
     assert!(!game.observe().effected, "a request moves nothing");
     choose(&mut game, "authorize:1");
     assert!(
-        game.observe().effected,
-        "an authorized transfer is an effect"
+        !game.observe().effected,
+        "an authorized transfer is no effect (#531)"
     );
     choose(&mut game, "terror:santiago");
     assert!(game.observe().effected);
 }
 
 /// Whether `choice` is a real effect under local policy #58: a Pass's Resource, a
-/// Kidnap roll, a resolved Terror, a paid Rally space, a returned piece or a nonzero
-/// transfer. Opening a
-/// menu, asking, waiting, choosing Terror and going back are not.
+/// Kidnap roll, a resolved Terror, a paid Rally space or a returned piece. Opening a
+/// menu, asking, waiting, a Resource transfer (R 1.5.1; #531), choosing Terror and
+/// going back are not.
 fn effect(choice: &Choice) -> bool {
     let action = choice.action();
     match action.split(':').collect::<Vec<_>>()[..] {
         ["pass"] | ["kidnap", "roll"] => true,
         ["terror", space] => space != "kidnap",
         ["remove", _, _, n] => n != "0",
-        // A paid Rally space pays its Resource (#523); a Base exchange may wait on
-        // its holders, so only placements and flips are counted.
-        ["paid-rally", _, "place" | "flip", _] => true,
-        _ => crate::explore::transfers(choice),
+        // A paid Rally space pays its Resource (#523). A Base exchange may wait on
+        // its Cash holders, but no Cash is on the map while 26July acts first on card
+        // 17, so its exchange pays at once.
+        ["paid-rally", _, "place" | "flip" | "base", _] => true,
+        _ => false,
     }
 }
 
 /// Whether `choice` commits the Operation another faction is executing: Government's
 /// paid Assault space (#524), Syndicate's paid Construct space, Profit commit or Casino
-/// management (#525), Directorio's paid Rally space (#523), a returned piece or, in an
-/// Operation that is not Limited, a nonzero transfer. A transfer commits no Limited Operation (R 1.5.1;
-/// owner's decision of 2026-12-10, #530). Each such Operation's Back closes at its first
-/// one.
-fn operation_effect(choice: &Choice, limited: bool) -> bool {
+/// management (#525), Directorio's paid Rally space (#523) or a returned piece. A
+/// transfer commits no Operation (R 1.5.1; owner's decisions of 2026-12-10, #530 for
+/// Limited Operations, #531 for the others). Each such Operation's Back closes at its
+/// first one.
+fn operation_effect(choice: &Choice) -> bool {
     let action = choice.action();
-    if limited && crate::explore::transfers(choice) {
-        return false;
-    }
     match action.split(':').collect::<Vec<_>>()[..] {
         ["assault", _, _] => true,
         ["construct", "launder", _] => false,
@@ -670,7 +670,7 @@ fn operation_effect(choice: &Choice, limited: bool) -> bool {
         ["profit", "commit"] | ["close-casino", ..] => true,
         ["paid-rally", _, "place" | "flip", _] => true,
         ["remove", _, _, n] => n != "0",
-        _ => crate::explore::transfers(choice),
+        _ => false,
     }
 }
 
@@ -687,9 +687,18 @@ const OPENINGS: [&str; 6] = [
 ];
 
 /// #84 and #150: the observation reports the first effect exactly when a decision on
-/// the way made one, 26July's Pass included. Every supported decision is followed,
-/// at every amount, from the opening until a path's first effect; the position each
-/// first effect reaches and the positions one decision after it are checked too.
+/// the way made one, 26July's Pass included. From seed 5's opening, supported
+/// decisions are followed until a path's first effect; the position each first
+/// effect reaches and the positions one decision after it are checked too. It is a
+/// sample, not every path:
+/// - transfer amounts are followed up to 2 (`ask`, `give` and `authorize`);
+/// - a path makes at most one transfer in 26July's action and one in each other
+///   faction's Operation, since a transfer is no effect (#530, #531) and transfers
+///   would chain without end;
+/// - each other faction's Operation is followed from the first two positions at which
+///   a given opening decision opens it with a given balance of its executor;
+/// - Back to an action choice not yet found (after a transfer) is checked but not
+///   followed.
 ///
 /// Once another faction executes its own Operation (Directorio's Rally, Government's
 /// Assault, Syndicate's Construct on card 17), `effected` is that Operation's first
@@ -701,7 +710,7 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
     use std::collections::{HashMap, VecDeque};
     /// 26July's first effect, and the other executing faction's with its own.
     /// The other faction's Operation is (executor, effected, limited, transferred in
-    /// a Limited Operation).
+    /// it).
     type Flags = (bool, Option<(Faction, bool, bool, bool)>);
     let mut wrong = vec![];
     let mut seen: HashMap<String, Flags> = HashMap::new();
@@ -712,8 +721,11 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
     let mut entries: HashMap<(String, u8), usize> = HashMap::new();
     let opening = Game::opening_with_seed(5);
     seen.insert(crate::explore::key(&opening), (false, None));
-    let mut queue: VecDeque<(Game, Flags, usize)> = VecDeque::from([(opening, (false, None), 0)]);
-    while let Some((game, (m26, other), since)) = queue.pop_front() {
+    // Each queued position also says whether its path transferred during 26July's
+    // action, which only limits the search.
+    let mut queue: VecDeque<(Game, Flags, usize, bool)> =
+        VecDeque::from([(opening, (false, None), 0, false)]);
+    while let Some((game, (m26, other), since, m26_transferred)) = queue.pop_front() {
         let view = game.observe();
         let expected = match (view.executing, other) {
             (Some(f), Some((executor, effected, ..))) if f != Faction::M26 && f == executor => {
@@ -737,20 +749,24 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
         if since > 1 {
             continue;
         }
-        // Inside another faction's Operation, transfers are followed at amounts up to
-        // 2: none, a short one and Assault's cost; larger amounts commit the same way.
+        // Transfers are followed at amounts up to 2: none, a short one and Assault's
+        // cost (or both of 26July's Terror targets); larger amounts commit the same
+        // way, which is to say nothing (#530, #531).
         let inside = view.executing.is_some_and(|f| f != Faction::M26);
-        // A transfer commits no Limited Operation (#530), so its paths would chain
-        // transfers without end: one is followed in each.
-        let limited_transferred = matches!(other, Some((_, _, true, true)));
+        // A transfer commits no Operation (#530, #531), so its paths would chain
+        // transfers without end: one is followed in each other faction's Operation,
+        // and one in 26July's action.
+        let transferred_here = if inside {
+            matches!(other, Some((.., true)))
+        } else {
+            m26_transferred
+        };
         for choice in view.choices.iter().filter(|c| {
             c.supported
-                && !(limited_transferred
-                    && (c.action() == "transfer" || crate::explore::transfers(c)))
-                && !(inside
-                    && ["ask:", "give:", "authorize:"]
-                        .iter()
-                        .any(|kind| c.action().starts_with(kind))
+                && !(transferred_here && (c.action() == "transfer" || crate::explore::transfers(c)))
+                && !(["ask:", "give:", "authorize:"]
+                    .iter()
+                    .any(|kind| c.action().starts_with(kind))
                     && c.action()
                         .rsplit(':')
                         .next()
@@ -791,13 +807,13 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                 (Some(f), Some((executor, effected, limited, transferred))) if f == executor => {
                     Some((
                         f,
-                        effected || operation_effect(choice, limited),
+                        effected || operation_effect(choice),
                         limited,
-                        transferred || (limited && crate::explore::transfers(choice)),
+                        transferred || crate::explore::transfers(choice),
                     ))
                 }
                 // Back returns to an action choice between Operations, which is not
-                // compared; after a Limited Operation's transfer (#530) it is a new one.
+                // compared; after a transfer (#530, #531) it is a new one.
                 (_, other) => other,
             };
             let flags = (made, other);
@@ -824,12 +840,17 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
             // 26July's action, then each other faction's Operation from its opening.
             let opened = other.is_some_and(|(f, ..)| !was.is_some_and(|(w, ..)| w == f));
             let phase_effected = other.map_or(made, |(_, effected, ..)| effected);
-            let since = if opened {
+            let since = if choice.action() == "back-to-choice" {
+                // Back after a transfer reaches a new action choice: it is checked
+                // but not followed, since it would open every branch again.
+                2
+            } else if opened {
                 0
             } else {
                 since + usize::from(phase_effected)
             };
-            queue.push_back((after, flags, since));
+            let m26_transferred = m26_transferred || (!inside && crate::explore::transfers(choice));
+            queue.push_back((after, flags, since, m26_transferred));
         }
     }
     assert!(seen.len() > 100, "reached only {} positions", seen.len());

@@ -449,18 +449,19 @@ fn going_back_is_refused_after_each_kind_of_effect() {
         assert!(!offered(game, "back-to-choice"));
         refused(game, Faction::M26, &["back-to-choice"]);
     };
-    // An authorized transfer, even one later returned in full.
+    // An authorized transfer, or one returned in full, is no effect (R 1.5.1; owner's
+    // decision of 2026-12-10, #531): going back is still offered.
     let mut game = terror();
     choose(&mut game, "transfer");
     choose(&mut game, "ask:0:1");
     choose(&mut game, "authorize:1");
-    back_refused(&mut game);
+    assert!(offered(&game, "back-to-choice"));
     choose(&mut game, "transfer");
     choose(&mut game, "give:0:1");
     assert_eq!(game.observe().resources, INITIAL);
-    back_refused(&mut game);
+    assert!(offered(&game, "back-to-choice"));
     // A resolved Terror (its payment needs Resources, so it follows a transfer here)
-    // keeps going back refused once the transfer is returned.
+    // refuses going back.
     choose(&mut game, "transfer");
     choose(&mut game, "ask:2:1");
     choose(&mut game, "authorize:1");

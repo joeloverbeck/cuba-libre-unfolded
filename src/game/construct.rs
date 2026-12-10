@@ -47,12 +47,13 @@ pub(crate) fn construct_name(limited: bool) -> &'static str {
 }
 
 /// Citation for the inherited card 18 Back and partial-funding local policies,
-/// extended to Raúl (card 22) in spec #477.
+/// extended to Raúl (card 22) in spec #477 and changed by the owner's decision of
+/// 2026-12-10 (#530).
 pub(super) fn limited_policy_for_card(current_card: u8) -> &'static str {
     if current_card == 22 {
-        "local policy, #215, #477"
+        "local policy, #215, #477, #530"
     } else {
-        "local policy, #215"
+        "local policy, #215, #530"
     }
 }
 
@@ -61,8 +62,8 @@ pub(super) fn limited_policy_for_card(current_card: u8) -> &'static str {
 pub(super) struct Construct {
     paid: Vec<ConstructResolution>,
     /// Whether a side decision has committed an effect: managing Syndicate's own
-    /// pieces, or Profit. A Resource transfer commits a full Construct; it never
-    /// commits a Limited Construct (R 1.5.1; owner's decision of 2026-12-10, #530).
+    /// pieces, or Profit. A Resource transfer commits no Construct (R 1.5.1; owner's
+    /// decisions of 2026-12-10, #530, #531).
     pub(super) side_effect_committed: bool,
     special: Special,
     launder_pending: bool,
@@ -236,7 +237,7 @@ impl Game {
     /// one space is then owed, so Syndicate's outgoing transfers keep 5 Resources
     /// for it. Before that, a transfer commits nothing and may take Syndicate below
     /// the cost: it may still go back (R 1.5.1, 2.3.5; #530).
-    pub(super) fn construct_payment_committed(&self) -> bool {
+    pub(super) fn construct_owes_committed_payment(&self) -> bool {
         self.construct_payment_owed() && self.construct_committed()
     }
 
@@ -947,16 +948,16 @@ mod tests {
         ] {
             game.apply(action).unwrap();
         }
-        let mut conditional = game.clone();
-        // A short authorization moves at once (#530), so the cap counts it as held.
-        conditional.resources = [49, 4, 5, 3];
+        let mut capped = game.clone();
+        // A short authorization moves at once (#530), so the cap counts what it moved.
+        capped.resources = [49, 4, 5, 3];
         for action in ["transfer", "ask:1:2", "authorize:1", "transfer", "ask:0:45"] {
-            conditional.apply(action).unwrap();
+            capped.apply(action).unwrap();
         }
-        let pending = conditional.observe();
+        let pending = capped.observe();
         assert_eq!(pending.resources, [49, 3, 5, 4]);
         assert_eq!(pending.transfer_terms[0].limit, 45);
-        let refused = conditional
+        let refused = capped
             .submit(
                 pending.owner,
                 pending.revision,
@@ -964,9 +965,9 @@ mod tests {
             )
             .unwrap_err();
         assert!(refused.contains("Syndicate holds 4 of at most 49 Resources"));
-        assert_eq!(conditional.observe(), pending);
-        conditional.apply("authorize:45").unwrap();
-        assert_eq!(conditional.observe().resources, [4, 3, 5, 49]);
+        assert_eq!(capped.observe(), pending);
+        capped.apply("authorize:45").unwrap();
+        assert_eq!(capped.observe().resources, [4, 3, 5, 49]);
 
         // R 1.8 permits these balances, beyond the Resources available in this
         // two-card slice. This rules-only position tests both directions at 48/49.

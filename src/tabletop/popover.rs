@@ -3049,10 +3049,16 @@ mod tests {
                 "26July 7 → 8 (margin -8 → -7)",
             ]
         );
-        // Paying the last Resource leaves Oriente's Terror unpaid.
+        // Paying the last Resource leaves Oriente's Terror unpaid. The transfer was no
+        // effect (R 1.5.1; #531), so this Terror is the first and ends Back.
         assert_eq!(
             of(row, LineKind::RuleNote),
-            ["Then unavailable: Terror · Oriente.", "R 3.3.4"]
+            [
+                "Then unavailable: Terror · Oriente.",
+                "Then unavailable: Back to the action choice.",
+                "This is the first effect: going back to the action choice ends (local policy, #58).",
+                "R 3.3.4"
+            ]
         );
         assert_eq!(
             row.button.as_deref(),
