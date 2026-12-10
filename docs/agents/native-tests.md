@@ -54,7 +54,7 @@ For comparisons such as [#316](https://github.com/joeloverbeck/cuba-libre-unfold
 
 ## Before Vulkan
 
-Run affected integration selectors when changing a report article, choice family, seat brief, or faction-view field. Use `scripts/heavy cargo test --locked --test integration -- -q <selector>...` to run the affected selectors in one scope with compact passing output. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
+Run affected integration selectors when changing a report article, choice family, seat brief, or faction-view field. Use `scripts/heavy cargo test --locked --test integration -- -q <selector>...` to run the affected selectors in one scope with compact passing output. `-q` prints only counts. To confirm a test the ticket names, rerun with `--exact MODULE::TEST` after the `--`, replacing the selectors; the full path includes its file's module, such as `fangio_rally::`. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
 
 | Change | Selectors |
 |---|---|
@@ -68,6 +68,8 @@ When changing how a report receives committed facts, cover the whole action, a c
 A change that promises unchanged seat text cites the surface dump and comparison in [library-tests.md](library-tests.md#seat-text-parity).
 
 A change that promises unchanged play, such as a refactor of the Sequence of Play, a dispatch table or a handoff, runs `scripts/route-diff BASE` from its candidate checkout before review, with the revision it started from as `BASE`, and records the printed summary and evidence directory in its handoff. It replays the named played routes (`tests/support/routes.rs`) at both revisions and compares the full `Observation` after every decision; it exits 0 when nothing differs, 1 when something does and 2 on an error. Each listed difference is an intended change named in the PR, or a defect to fix before review. Neither side is an oracle: the comparison shows only what changed, and rule expectations still come from the sources (foundation 2). It covers only the positions those routes reach. The script's header describes its worktrees, targets and output.
+
+Before citing `scripts/route-diff` as evidence for a changed state, count the steps whose dumps hold that state, for example `grep -c '"pending_exchange":{' DIR/base.jsonl DIR/candidate.jsonl`. In #535's `scripts/route-diff 1c32283 b80a6ee` ([PR #538](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/538)), the routes reached paid Rally in 9 of 70 steps, but a pending Base exchange in none.
 
 `scripts/route-diff` keeps its two worktrees, `local/worktrees/route-diff/{base,candidate}`, and their targets, `local/target-route-diff-{base,candidate}` (about 350 MB each), on purpose, so the next run builds warm. They belong to no branch, so a cleanup that matches targets to branches misses them: remove them with `git worktree remove --force local/worktrees/route-diff/<side>` and `CARGO_TARGET_DIR=local/target-route-diff-<side> cargo clean --manifest-path Cargo.toml` when no run holds `local/route-diff.lock`.
 
