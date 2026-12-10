@@ -429,16 +429,19 @@ fn a_limited_assault_in_santiago_removes_only_the_activated_guerrilla() {
     );
 }
 
-/// Leaving Limited Construct, extended to Limited Assault: before the first committed
-/// effect Government may go back to its action choice, and nothing has changed; a
-/// nonzero Resource transfer commits the attempt. While the one space is owed,
-/// Government keeps the Assault's cost.
+/// Leaving Limited Construct, extended to Limited Assault, under the owner's decision of
+/// 2026-12-10 (#530): Government may go back until its first Operation effect, a paid
+/// space or a removal. A Resource transfer is not one: from Government's 6 it may give 5
+/// to Syndicate with no reserve (R 1.5.1), leaving 1 of the 2 a space costs (R 6.3.1),
+/// and Back stays offered. A removal commits the attempt, after which outgoing transfers
+/// keep the 2 the owed space costs.
 #[test]
-fn a_limited_assault_goes_back_only_before_its_first_effect() {
+fn a_limited_assault_goes_back_until_its_first_operation_effect() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("back.json");
     let mut session = after_terror_in_santiago(&path);
     let menu = session.game().observe();
+    assert_eq!(menu.resources[Government.index()], 6);
 
     act(&mut session, "government:assault");
     act(&mut session, "back-to-choice");
@@ -448,69 +451,105 @@ fn a_limited_assault_goes_back_only_before_its_first_effect() {
     assert_eq!(ids(&back), ids(&menu));
     assert_eq!(back.owner, Government);
 
+    let mut removing = after_terror_in_santiago(&dir.path().join("remove.json"));
     act(&mut session, "government:assault");
     act(&mut session, "transfer");
     let modal = session.game().observe();
-    // Government may give at most 4 of its 6: 2 stay for the owed space.
     let give = |n: u8| format!("give:{}:{n}", Syndicate.index());
-    assert!(offered(&modal, &give(4)).supported);
-    assert!(!modal.choices.iter().any(|c| c.action() == give(5)));
-    act(&mut session, &give(1));
+    assert!(offered(&modal, &give(6)).supported);
+    act(&mut session, &give(5));
     let given = session.game().observe();
-    assert_eq!(given.resources, [5, 0, 6, 15]);
-    assert!(!given.choices.iter().any(|c| c.action() == "back-to-choice"));
+    let mut expected = menu.resources;
+    expected[Government.index()] -= 5;
+    expected[Syndicate.index()] += 5;
+    assert_eq!(given.resources, expected);
+    assert!(!given.effected);
+    assert!(!offered(&given, "end-assault").supported);
+    assert!(offered(&given, "back-to-choice").supported);
     assert_eq!(reopen(&path).game().observe(), given);
+    act(&mut session, "back-to-choice");
+    assert_eq!(session.game().observe().resources, expected);
+
+    // A removal is an Operation effect: Back closes, and the owed space keeps 2.
+    act(&mut removing, "government:assault");
+    act(&mut removing, "remove");
+    let selecting = removing.game().observe();
+    let piece = selecting
+        .choices
+        .iter()
+        .find(|c| c.supported && c.action().starts_with("remove:") && c.action().ends_with(":1"))
+        .map(|c| c.action().to_owned())
+        .expect("a Government piece to remove");
+    act(&mut removing, &piece);
+    act(&mut removing, "done-removal");
+    let removed = removing.game().observe();
+    assert!(removed.effected);
+    assert!(
+        removed
+            .choices
+            .iter()
+            .all(|c| c.action() != "back-to-choice")
+    );
+    act(&mut removing, "transfer");
+    let terms = removing
+        .game()
+        .observe()
+        .transfer_terms
+        .into_iter()
+        .find(|t| t.giver == Government && t.recipient == Syndicate)
+        .unwrap();
+    assert_eq!((terms.reserved, terms.limit), (2, 4));
 }
 
-/// Leaving Limited Construct's "A nonzero Resource transfer commits the attempt and
-/// stands", extended to Limited Assault: a short incoming transfer commits the attempt
-/// even when Government still cannot pay for a space, so Back closes and the Resources
-/// stay. Government then holds 1 of the 2 its space costs (R 3.2.4, 6.3.1), and its exit
-/// is a zero-space Finish (local policy), which records the Limited Operation and makes
-/// Government Ineligible (R 2.3.7).
-///
-/// 26July asks Government for all 6 and passes them to Directorio, ends Terror without a
-/// space (Operation Only) and Directorio Passes (+1). The save is taken while
-/// Government's request to Directorio awaits its reply; the reopened match takes the
-/// pending reply and Finish, and the recovery record holds the exact pre-Finish save.
+/// The ticket's played case (#530): after 26July's Terror with Kidnap, Government
+/// gives 26July its 3 remaining Resources, Directorio Passes, and Government, holding 0,
+/// opens its Limited Assault. It asks Directorio for 2;
+/// Directorio gives 1, which moves at once (R 1.5.1) and leaves Government below the 2 a
+/// space costs (R 3.1, 6.3.1). Finish stays refused (R 2.3.5); Back stays offered.
+/// Government goes back and Passes: 1 + 3 = 4 (R 2.3.3), and Directorio's Resources stay
+/// reduced by 1. The save reopens while the request waits and after the reply.
 #[test]
-fn a_short_incoming_transfer_commits_a_limited_assault_and_a_zero_space_finish_exits() {
+fn a_short_limited_assault_keeps_directorios_gift_and_passes_for_four() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("short.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
+    for action in ["terror", "kidnap", "kidnap:roll"] {
+        act(&mut session, action);
+    }
+    // Seed 5's Kidnap leaves Government 3 of its 6.
+    assert_eq!(session.game().observe().resources[Government.index()], 3);
     for action in [
-        "terror",
         "transfer",
-        "ask:0:6",
-        "authorize:6",
-        "transfer",
-        "give:2:6",
+        "ask:0:3",
+        "authorize:3",
+        "terror:santiago",
         "end-terror",
         "directorio:pass",
-        "government:assault",
-        "transfer",
-        "ask:2:1",
     ] {
         act(&mut session, action);
     }
+    let menu = session.game().observe();
+    assert_eq!(menu.owner, Government);
+    assert_eq!(menu.resources[Government.index()], 0);
+    let directorio = menu.resources[Directorio.index()];
+    assert!(directorio >= 1);
+
+    act(&mut session, "government:assault");
+    act(&mut session, "transfer");
+    act(&mut session, &format!("ask:{}:2", Directorio.index()));
     let pending = session.game().observe();
-    assert_eq!(pending.resources, [0, 0, 12, 15]);
     assert_eq!(pending.owner, Directorio);
     drop(session);
-
     let mut session = reopen(&path);
     assert_eq!(session.game().observe(), pending);
     act(&mut session, "authorize:1");
     let short = session.game().observe();
-    assert_eq!(short.resources, [1, 0, 11, 15]);
+    assert_eq!(short.resources[Government.index()], 1);
+    assert_eq!(short.resources[Directorio.index()], directorio - 1);
     assert_eq!(short.owner, Government);
-    assert!(short.effected, "the nonzero transfer is the first effect");
-    assert!(
-        !short.choices.iter().any(|c| c.action() == "back-to-choice"),
-        "the transfer stands, so Back is closed: {:?}",
-        ids(&short)
-    );
-    // No space is payable at 1 Resource.
+    assert!(!short.effected, "a transfer is not an Operation effect");
+    let finish = offered(&short, "end-assault");
+    assert!(!finish.supported, "{}", finish.explanation);
     assert!(
         short
             .choices
@@ -518,35 +557,36 @@ fn a_short_incoming_transfer_commits_a_limited_assault_and_a_zero_space_finish_e
             .filter(|c| c.action().starts_with("assault:"))
             .all(|c| !c.supported)
     );
-    let finish = offered(&short, "end-assault");
-    assert!(finish.supported, "{:?}", finish.explanation);
-    let preview = finish.preview.as_ref().unwrap();
-    assert_eq!(preview.records, Some(SequenceBox::LimitedOperation));
-    assert_eq!(preview.next, None);
+    let back = offered(&short, "back-to-choice");
+    assert!(back.supported);
+    assert!(
+        back.explanation
+            .contains("Resource transfers already made stay (R 1.5.1)"),
+        "{}",
+        back.explanation
+    );
+    assert_eq!(reopen(&path).game().observe(), short);
 
-    let before_finish = std::fs::read(&path).unwrap();
-    act(&mut session, "end-assault");
-    let settled = session.game().observe();
-    assert_eq!(settled.resources, [1, 0, 11, 15]);
-    assert_eq!(
-        settled.eligibility.government_box,
-        Some(SequenceBox::LimitedOperation)
+    act(&mut session, "back-to-choice");
+    let returned = session.game().observe();
+    assert_eq!(returned.owner, Government);
+    assert_eq!(returned.executing, None);
+    assert_eq!(returned.resources, short.resources);
+    act(&mut session, "government:pass");
+    let passed = session.game().observe();
+    assert_eq!(passed.resources[Government.index()], 1 + 3);
+    assert_eq!(passed.resources[Directorio.index()], directorio - 1);
+    let told: Vec<String> = session
+        .reports()
+        .iter()
+        .flat_map(|r| r.articles.iter().map(|a| a.title.clone()))
+        .collect();
+    assert!(
+        told.iter()
+            .any(|t| t == "Directorio gives Government 1 Resource"),
+        "the gift is erased: {told:?}"
     );
-    assert_eq!(settled.next, None);
-    assert_eq!(
-        next_card(&settled),
-        [
-            (Government, false, EligibilityReason::ExecutedAssault),
-            (M26, false, EligibilityReason::ExecutedOperation),
-            (Directorio, true, EligibilityReason::Passed),
-            (Syndicate, true, EligibilityReason::NoOperationOrEvent),
-        ]
-    );
-    assert_eq!(reopen(&path).game().observe(), settled);
-    assert_eq!(
-        std::fs::read(unfolded_record_replacement::previous_path(&path)).unwrap(),
-        before_finish
-    );
+    assert_eq!(reopen(&path).game().observe(), passed);
 }
 
 /// After 26July's Event and Directorio's Pass, Government is 2nd Eligible with a full

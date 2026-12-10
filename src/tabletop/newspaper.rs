@@ -1369,8 +1369,8 @@ mod tests {
         let mut game = Game::opening_with_seed(seed);
         let mut reports = crate::reports::Reports::new(&game.observe());
         for decision in decisions {
-            let reply = game.apply(decision).unwrap();
-            reports.record(&game.observe(), reply);
+            game.apply(decision).unwrap();
+            reports.record(&game.observe());
         }
         reports.all().pop().unwrap()
     }
@@ -1674,8 +1674,8 @@ mod tests {
         let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
         let mut reports = crate::reports::Reports::new(&game.observe());
         for decision in &decisions {
-            let reply = game.apply(decision).unwrap();
-            reports.record(&game.observe(), reply);
+            game.apply(decision).unwrap();
+            reports.record(&game.observe());
         }
         let construct = reports.all().pop().unwrap();
         assert!(construct.complete);

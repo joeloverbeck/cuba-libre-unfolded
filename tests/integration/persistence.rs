@@ -874,7 +874,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "31", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "32", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -917,7 +917,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "31",
+        saved["identity"]["format"], "32",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     let format = saved["identity"]["format"]
@@ -1349,7 +1349,7 @@ fn save_format_matches_all_persisted_type_shapes() {
     let _session = Session::create_seeded(&path, 5).unwrap();
     let saved = record(&path);
     assert_eq!(
-        saved["identity"]["format"], "31",
+        saved["identity"]["format"], "32",
         "Bump FORMAT in src/save.rs and update the expected persisted type shapes below together (ADR 0003)."
     );
 
@@ -1380,8 +1380,7 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game/assault.rs::AssaultDetail #[serde(deny_unknown_fields)] { closed: u8, removed: Vec < Group >, space: String }",
         "src/game/assault.rs::AssaultResolution #[serde(deny_unknown_fields)] { detail: AssaultDetail, paid: u8, returned: u8, space: String }",
         "src/game/cards.rs::EventText = Shaded | Unshaded",
-        "src/game/construct.rs::Construct #[serde(deny_unknown_fields)] { authorizations: Vec < ConstructAuthorization >, launder_pending: bool, paid: Vec < ConstructResolution >, side_effect_committed: bool, special: Special }",
-        "src/game/construct.rs::ConstructAuthorization #[serde(deny_unknown_fields)] { amount: u8, asked: u8, giver: Faction }",
+        "src/game/construct.rs::Construct #[serde(deny_unknown_fields)] { launder_pending: bool, paid: Vec < ConstructResolution >, side_effect_committed: bool, special: Special }",
         "src/game/construct.rs::ConstructPlan = Open | Place",
         "src/game/construct.rs::ConstructResolution #[serde(deny_unknown_fields)] { paid: u8, plan: ConstructPlan, space: String }",
         "src/game/construct.rs::Special = None | Profit(ProfitState)",

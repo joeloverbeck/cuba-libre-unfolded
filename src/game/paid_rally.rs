@@ -1099,7 +1099,7 @@ impl Game {
         if !rally.committed() {
             let explanation = if self.rally_is_limited(rally) {
                 format!(
-                    "Reconsider the action before Limited Rally commits an effect. {name} may choose Pass or another option ({LIMITED_POLICY})."
+                    "Reconsider the action before Limited Rally's first Operation effect. {TRANSFERS_STAND} {name} may choose Pass or another option ({LIMITED_POLICY})."
                 )
             } else {
                 "Reconsider the action before Rally commits an effect (local policy, #284).".into()
@@ -2648,7 +2648,7 @@ pub(crate) mod tests {
         // flipped Underground Guerrillas, and EVID-9 cash-transfer stays inspection-only
         // for Directorio (deciding + owner) and absent for non-owners.
         let mut reports = crate::reports::Reports::new(&view);
-        reports.record_decision(&after, None, "paid-rally:camaguey-province:flip:2");
+        reports.record_decision(&after, "paid-rally:camaguey-province:flip:2");
         let built = reports.all();
         assert!(
             built.last().unwrap().articles.iter().any(|a| {
@@ -2914,7 +2914,7 @@ pub(crate) mod tests {
         // Reports and every seat brief account for both returned holders' stacked Cash,
         // and EVID-9 cash-transfer is visible to Directorio (deciding) and Government (new owner).
         let mut two_reports = crate::reports::Reports::new(&ready);
-        two_reports.record_decision(&after_two, None, EXCHANGE_COMMIT);
+        two_reports.record_decision(&after_two, EXCHANGE_COMMIT);
         let two_built = two_reports.all();
         assert!(
             two_built.last().unwrap().articles.iter().any(|a| {
@@ -3391,7 +3391,7 @@ pub(crate) mod tests {
         let paid = game.observe();
         assert_eq!(paid.resources[Faction::M26.index()], 2);
         assert_eq!(paid.resources[Faction::Directorio.index()], 0);
-        reports.record(&paid, None);
+        reports.record(&paid);
         let all_reports = reports.all();
         let report = all_reports
             .iter()

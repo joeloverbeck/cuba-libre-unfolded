@@ -1163,6 +1163,11 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
             ),
             ("dealings", "Directorio executes the Event"),
             ("dealings", "the Government executes Assault"),
+            // #530: a giver learns that a transfer is not refunded.
+            (
+                "dealings",
+                "a gift is not refunded if the receiver goes back",
+            ),
             ("ranking", "no Propaganda Round"),
             ("ranking", "a standing and not a result"),
         ] {

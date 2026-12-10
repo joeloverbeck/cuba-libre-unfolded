@@ -335,7 +335,6 @@ const TOLD: &[&str] = &[
     "articles",
     "assault",
     // Construct funding and held Cash, first explored on card 17 (#525).
-    "authorizations",
     "available",
     "balance",
     "beneficiary",
@@ -354,7 +353,6 @@ const TOLD: &[&str] = &[
     "choices",
     "commits_santiago",
     "complete",
-    "construct_funding",
     "construct_paid",
     "continues",
     "contributions",
@@ -465,7 +463,6 @@ const TOLD: &[&str] = &[
     "score_from",
     "score_to",
     "second",
-    "shortfall",
     "site",
     "space",
     "space_reasons",
@@ -643,7 +640,7 @@ fn positions() -> Vec<History> {
 fn reports(history: &[Game]) -> Vec<Report> {
     let mut reports = Reports::new(&history[0].observe());
     for game in &history[1..] {
-        reports.record(&game.observe(), None);
+        reports.record(&game.observe());
     }
     reports.all()
 }

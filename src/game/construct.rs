@@ -60,8 +60,10 @@ pub(super) fn limited_policy_for_card(current_card: u8) -> &'static str {
 #[serde(deny_unknown_fields)]
 pub(super) struct Construct {
     paid: Vec<ConstructResolution>,
+    /// Whether a side decision has committed an effect: managing Syndicate's own
+    /// pieces, or Profit. A Resource transfer commits a full Construct; it never
+    /// commits a Limited Construct (R 1.5.1; owner's decision of 2026-12-10, #530).
     pub(super) side_effect_committed: bool,
-    authorizations: Vec<ConstructAuthorization>,
     special: Special,
     launder_pending: bool,
 }
@@ -73,156 +75,6 @@ pub(super) struct Construct {
 pub(super) enum Special {
     None,
     Profit(ProfitState),
-}
-
-/// A giver's conditional reply, kept in decision order until it settles or is released.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConstructAuthorization {
-    pub giver: Faction,
-    pub asked: u8,
-    pub amount: u8,
-}
-
-/// The funding still needed before conditional authorizations can move Resources.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ConstructFunding {
-    pub authorizations: Vec<ConstructAuthorization>,
-    pub shortfall: u8,
-}
-
-/// The effect of a nonzero reply while Limited Construct needs conditional funding.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ConstructFundingReply {
-    Held {
-        authorization: ConstructAuthorization,
-        shortfall: u8,
-    },
-    Settled(ConstructSettlement),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConstructSettlement {
-    pub(crate) earlier: Vec<ConstructMovement>,
-    pub(crate) final_reply: ConstructMovement,
-}
-
-impl ConstructSettlement {
-    pub(crate) fn movements(&self) -> impl Iterator<Item = &ConstructMovement> {
-        self.earlier
-            .iter()
-            .chain(std::iter::once(&self.final_reply))
-    }
-
-    pub(crate) fn total(&self) -> u8 {
-        self.movements().map(|m| m.authorization.amount).sum()
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConstructMovement {
-    pub(crate) authorization: ConstructAuthorization,
-    pub(crate) giver_balance: [u8; 2],
-    pub(crate) syndicate_balance: [u8; 2],
-}
-
-struct FundingProjection {
-    balances: [i16; 4],
-    reply: Option<ConstructFundingReply>,
-}
-
-impl ConstructFunding {
-    pub(crate) const CONDITION: &str =
-        "Resources move only when authorizations fund a legal payment.";
-
-    pub(crate) fn authorized(&self) -> u8 {
-        self.authorizations.iter().map(|a| a.amount).sum()
-    }
-
-    pub(crate) fn summary(&self) -> String {
-        format!(
-            "{} conditionally authorized · {} still needed",
-            self.authorized(),
-            self.shortfall
-        )
-    }
-
-    #[cfg(feature = "tabletop")]
-    pub(crate) fn projected_balances(
-        &self,
-        balances: [u8; 4],
-        terms: &TransferTerms,
-        asked: u8,
-        amount: u8,
-    ) -> (i16, i16) {
-        let projection = self.project(balances, terms, asked, amount);
-        (
-            projection.balances[terms.giver.index()],
-            projection.balances[SYNDICATE.index()],
-        )
-    }
-
-    fn project(
-        &self,
-        balances: [u8; 4],
-        terms: &TransferTerms,
-        asked: u8,
-        amount: u8,
-    ) -> FundingProjection {
-        debug_assert_eq!(terms.recipient, SYNDICATE);
-        let mut balances = balances.map(i16::from);
-        let authorization = ConstructAuthorization {
-            giver: terms.giver,
-            asked,
-            amount,
-        };
-        let permitted = amount <= terms.limit;
-        if amount < self.shortfall {
-            return FundingProjection {
-                balances,
-                reply: (permitted && amount > 0).then_some(ConstructFundingReply::Held {
-                    authorization,
-                    shortfall: self.shortfall - amount,
-                }),
-            };
-        }
-
-        // Project even a refused draft in signed Resources. Only a permitted
-        // amount can describe a movement, which always has legal balances.
-        let mut move_one = |authorization: ConstructAuthorization| {
-            let giver = authorization.giver.index();
-            let recipient = SYNDICATE.index();
-            let from = balances[giver];
-            let to = balances[recipient];
-            let amount = i16::from(authorization.amount);
-            balances[giver] -= amount;
-            balances[recipient] += amount;
-            permitted.then(|| ConstructMovement {
-                authorization,
-                giver_balance: [
-                    from.try_into().unwrap(),
-                    balances[giver].try_into().unwrap(),
-                ],
-                syndicate_balance: [
-                    to.try_into().unwrap(),
-                    balances[recipient].try_into().unwrap(),
-                ],
-            })
-        };
-        let earlier = self
-            .authorizations
-            .iter()
-            .copied()
-            .filter_map(&mut move_one)
-            .collect();
-        let reply = move_one(authorization).map(|final_reply| {
-            ConstructFundingReply::Settled(ConstructSettlement {
-                earlier,
-                final_reply,
-            })
-        });
-        FundingProjection { balances, reply }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -380,6 +232,14 @@ impl Game {
             && self.construct_paid().is_empty()
     }
 
+    /// Whether an Operation effect has committed the unpaid Limited Construct: its
+    /// one space is then owed, so Syndicate's outgoing transfers keep 5 Resources
+    /// for it. Before that, a transfer commits nothing and may take Syndicate below
+    /// the cost: it may still go back (R 1.5.1, 2.3.5; #530).
+    pub(super) fn construct_payment_committed(&self) -> bool {
+        self.construct_payment_owed() && self.construct_committed()
+    }
+
     pub(super) fn can_afford_construct_payment(&self, balance: u8) -> bool {
         self.spaces.iter().any(|space| {
             ConstructPlan::ALL.into_iter().any(|plan| {
@@ -389,116 +249,10 @@ impl Game {
         })
     }
 
-    pub(super) fn construct_authorizations(&self) -> &[ConstructAuthorization] {
-        self.construct.as_ref().map_or(&[], |op| &op.authorizations)
-    }
-
-    pub(super) fn construct_reserved(&self, giver: Option<Faction>) -> u8 {
-        self.construct_authorizations()
-            .iter()
-            .filter(|a| giver.is_none_or(|giver| giver == a.giver))
-            .map(|a| a.amount)
-            .sum()
-    }
-
-    fn construct_funding_shortfall(&self) -> Option<u8> {
-        let held = self.construct_balance() + self.construct_reserved(None);
-        (self.construct_may_go_back()
-            && held < CONSTRUCT_COST
-            && self.can_afford_construct_payment(CONSTRUCT_COST))
-        .then(|| CONSTRUCT_COST - held)
-    }
-
-    pub(super) fn construct_funding(&self) -> Option<ConstructFunding> {
-        Some(ConstructFunding {
-            authorizations: self.construct_authorizations().to_vec(),
-            shortfall: self.construct_funding_shortfall()?,
-        })
-    }
-
     /// Citation for the inherited card 18 Back and partial-funding local policies,
     /// extended to Raúl (card 22) in spec #477.
     pub(super) fn limited_policy(&self) -> &'static str {
         limited_policy_for_card(self.current_card)
-    }
-
-    pub(super) fn construct_authorization_refusal(&self, amount: u8) -> Option<String> {
-        if !self.construct_payment_owed() || amount == 0 {
-            return None;
-        }
-        if self.construct_funding_shortfall().is_some() {
-            return None;
-        }
-        let policy = self.limited_policy();
-        let needed = CONSTRUCT_COST.saturating_sub(self.construct_balance());
-        if amount < needed {
-            return Some(format!(
-                "Syndicate needs {} more for its required Limited Construct payment. Authorize at least {needed} to fund it, or decline ({policy}).",
-                resources(needed)
-            ));
-        }
-        (!self.can_afford_construct_payment(self.construct_balance() + amount)).then(|| {
-            format!(
-                "Syndicate needs a legal space for its required Limited Construct payment ({policy})."
-            )
-        })
-    }
-
-    pub(super) fn construct_authorization_condition(
-        &self,
-        funding: &ConstructFunding,
-        terms: &TransferTerms,
-        asked: u8,
-        amount: u8,
-    ) -> Option<String> {
-        let reply = funding
-            .project(self.resources, terms, asked, amount)
-            .reply?;
-        let policy = self.limited_policy();
-        Some(match reply {
-            ConstructFundingReply::Held { shortfall, .. } => format!(
-                "Hold {} conditionally. {} still needed before any of these Resources move ({policy}).",
-                resources(amount),
-                resources(shortfall)
-            ),
-            ConstructFundingReply::Settled(settlement) if settlement.earlier.is_empty() => format!(
-                "Move {} now. Syndicate chooses where to pay (R 1.5.1, 3.3.5).",
-                resources(amount)
-            ),
-            ConstructFundingReply::Settled(settlement) => format!(
-                "Move {} now, including all conditional authorizations. Syndicate chooses where to pay ({policy}).",
-                resources(settlement.total())
-            ),
-        })
-    }
-
-    pub(super) fn authorize_construct_funding(
-        &mut self,
-        giver: Faction,
-        recipient: Faction,
-        asked: u8,
-        amount: u8,
-    ) -> Option<ConstructFundingReply> {
-        if amount == 0 || recipient != SYNDICATE {
-            return None;
-        }
-        let funding = self.construct_funding()?;
-        let terms = self.terms(giver, recipient);
-        let FundingProjection { balances, reply } =
-            funding.project(self.resources, &terms, asked, amount);
-        let reply = reply.expect("Offered nonzero conditional authorization");
-        let construct = self.construct.as_mut().expect("Limited Construct funding");
-        match &reply {
-            ConstructFundingReply::Held { authorization, .. } => {
-                construct.authorizations.push(*authorization);
-            }
-            ConstructFundingReply::Settled(_) => {
-                construct.authorizations.clear();
-                self.resources = balances.map(|balance| balance.try_into().unwrap());
-                self.mark_construct_side_effect();
-            }
-        }
-        Some(reply)
     }
 
     pub(super) fn limited_construct_choice(&self) -> Choice {
@@ -831,9 +585,8 @@ impl Game {
         let mut choices = vec![];
         let available = self.casino_inventory();
         let balance = self.construct_balance();
-        let transfer_helps = balance < CONSTRUCT_COST
-            && self.balance_after_transfers(SYNDICATE) + self.construct_reserved(None)
-                >= CONSTRUCT_COST;
+        let transfer_helps =
+            balance < CONSTRUCT_COST && self.balance_after_transfers(SYNDICATE) >= CONSTRUCT_COST;
         for space in self
             .spaces
             .iter()
@@ -960,11 +713,6 @@ impl Game {
     }
 
     pub(super) fn construct_back_choice(&self) -> Choice {
-        let funding = if self.construct_authorizations().is_empty() {
-            ""
-        } else {
-            " Release the conditional authorizations."
-        };
         let withdrawal = if self.transfer.is_some() {
             " Withdraw the pending request."
         } else {
@@ -979,14 +727,14 @@ impl Game {
             "Back to the action choice",
             true,
             "R 2.3.5 · local policy",
-            format!("Leave before committing any effect.{withdrawal}{funding} Syndicate may choose {options} ({policy})."),
+            format!("Leave before the first Operation effect.{withdrawal} {} Syndicate may choose {options} ({policy}).", TRANSFERS_STAND),
         );
         choice.owner = SYNDICATE;
         choice
     }
 
-    /// Back: the Construct, its conditional authorizations and any pending request are
-    /// withdrawn.
+    /// Back: the Construct and any pending request are withdrawn. Resources already
+    /// transferred stay where they moved (R 1.5.1; #530).
     fn leave_construct(&mut self) {
         self.construct = None;
         self.transfer = None;
@@ -1026,7 +774,7 @@ impl Game {
         &mut self,
         action: &str,
         next_revision: u64,
-    ) -> Result<Option<ConstructFundingReply>, String> {
+    ) -> Result<(), String> {
         match action {
             DECLINE_LAUNDER => {
                 let construct = self
@@ -1048,7 +796,6 @@ impl Game {
                 self.construct = Some(Construct {
                     paid: vec![],
                     side_effect_committed: false,
-                    authorizations: vec![],
                     special: if action == CONSTRUCT_PROFIT {
                         Special::Profit(ProfitState::Unused)
                     } else {
@@ -1130,7 +877,7 @@ impl Game {
                     });
             }
         }
-        Ok(None)
+        Ok(())
     }
 }
 
@@ -1201,12 +948,13 @@ mod tests {
             game.apply(action).unwrap();
         }
         let mut conditional = game.clone();
-        // Reserve incoming room even when the second giver could send 49 on its own.
+        // A short authorization moves at once (#530), so the cap counts it as held.
         conditional.resources = [49, 4, 5, 3];
         for action in ["transfer", "ask:1:2", "authorize:1", "transfer", "ask:0:45"] {
             conditional.apply(action).unwrap();
         }
         let pending = conditional.observe();
+        assert_eq!(pending.resources, [49, 3, 5, 4]);
         assert_eq!(pending.transfer_terms[0].limit, 45);
         let refused = conditional
             .submit(
@@ -1215,7 +963,7 @@ mod tests {
                 &format!("{}:authorize:46", pending.revision),
             )
             .unwrap_err();
-        assert!(refused.contains("1 Resource conditionally authorized toward that cap"));
+        assert!(refused.contains("Syndicate holds 4 of at most 49 Resources"));
         assert_eq!(conditional.observe(), pending);
         conditional.apply("authorize:45").unwrap();
         assert_eq!(conditional.observe().resources, [4, 3, 5, 49]);

@@ -219,16 +219,7 @@ pub(super) struct Shown {
 }
 
 impl Shown {
-    fn balances(&self, terms: &TransferTerms, view: &Observation) -> (i16, i16) {
-        if let Some(funding) = &view.construct_funding
-            && terms.recipient == Faction::Syndicate
-        {
-            let asked = match view.transfer {
-                Some(Transfer::Authorizing { amount, .. }) => amount,
-                _ => self.amount,
-            };
-            return funding.projected_balances(view.resources, terms, asked, self.amount);
-        }
+    fn balances(&self, terms: &TransferTerms) -> (i16, i16) {
         balances(terms, self.amount)
     }
 }
@@ -261,11 +252,7 @@ pub(super) fn content(view: &Observation, state: &State) -> Shown {
             Shown {
                 giver: Some(*giver),
                 recipient: Some(*recipient),
-                label: if commit.is_none() && view.construct_funding.is_some() {
-                    format!("Authorize {amount}")
-                } else {
-                    format!("{} authorizes {amount}", giver.name())
-                },
+                label: format!("{} authorizes {amount}", giver.name()),
                 commit,
                 blocked: refusal.clone(),
                 terms,
@@ -368,18 +355,11 @@ fn limits(terms: &TransferTerms, view: &Observation) -> [(&'static str, String, 
                     "Limit {}: pay for Limited Assault first to give more",
                     terms.limit
                 )
-            } else if binding(Bound::ConstructAuthorization) {
-                format!(
-                    "Limit {}: {} already authorized",
-                    terms.limit, terms.reserved
-                )
             } else if binding(Bound::Reserve) {
                 format!(
                     "Limit {}: {} reserved for owed Terror",
                     terms.limit, terms.reserved
                 )
-            } else if terms.recipient == Faction::Syndicate && terms.reserved > 0 {
-                format!("{} already authorized", terms.reserved)
             } else if view.syndicate_constructs() {
                 if terms.reserved > 0 {
                     format!("{} kept for Limited Construct", resources(terms.reserved))
@@ -394,8 +374,7 @@ fn limits(terms: &TransferTerms, view: &Observation) -> [(&'static str, String, 
             binding(Bound::Reserve)
                 || binding(Bound::ConstructPayment)
                 || binding(Bound::RallyPayment)
-                || binding(Bound::AssaultPayment)
-                || binding(Bound::ConstructAuthorization),
+                || binding(Bound::AssaultPayment),
         ),
     ]
 }
@@ -680,7 +659,7 @@ pub(super) fn draw(
         let view = game.observe();
         let shown = content(&view, &ui.transfer);
         if let Some(terms) = &shown.terms {
-            follow(&mut live, terms, &shown, &view, s);
+            follow(&mut live, terms, &shown, s);
         }
         return;
     }
@@ -726,11 +705,10 @@ fn follow(
     live: &mut Query<(&Live, &mut Node, Option<&mut Text>)>,
     terms: &TransferTerms,
     shown: &Shown,
-    view: &Observation,
     s: f32,
 ) {
     let amount = shown.amount;
-    let (giver, recipient) = shown.balances(terms, view);
+    let (giver, recipient) = shown.balances(terms);
     let x = position(terms, amount) * s;
     for (part, mut node, text) in live.iter_mut() {
         match part {
@@ -1288,7 +1266,7 @@ fn modal(
         },
     );
     let terms = shown.terms.as_ref();
-    let projected = terms.map(|terms| shown.balances(terms, view));
+    let projected = terms.map(|terms| shown.balances(terms));
     let after = |faction: Faction| -> Option<(i16, Live, bool)> {
         let terms = terms?;
         let (giver, recipient) = projected?;
@@ -1680,12 +1658,6 @@ fn amount(
         },
     );
     let label = match (&view.transfer, terms) {
-        (Some(Transfer::Authorizing { giver, .. }), _) if view.construct_funding.is_some() => {
-            format!(
-                "AMOUNT {} AUTHORIZES  ·  prefilled with the request",
-                giver.name().to_uppercase()
-            )
-        }
         (Some(Transfer::Authorizing { giver, .. }), _) => format!(
             "AMOUNT {} GIVES  ·  prefilled with the request",
             giver.name().to_uppercase()
@@ -2090,22 +2062,7 @@ fn footer(
         (None, Some(giver)) => format!("Nothing moves until {} authorizes.", giver.name()),
         (None, None) => "Zero and repeated transfers are allowed.".into(),
     };
-    let funding = view
-        .construct_funding
-        .as_ref()
-        .filter(|_| shown.giver != view.executing);
-    let note = if let Some(funding) = funding {
-        format!(
-            "{}\nResources move if authorizations fund a legal\u{a0}payment.",
-            funding.summary()
-        )
-    } else {
-        note
-    };
     let n = words(commands, art, footer, note, fig::ROLE, false, QUIET, 0., s);
-    if funding.is_some() {
-        part(commands, n, "construct-funding");
-    }
     commands.entity(n).insert(Node {
         flex_grow: 1.,
         ..default()
@@ -2193,18 +2150,13 @@ fn footer(
     // decision. The faction whose colour it is keeps its name there, since its emblem
     // would vanish on it: #60's rule for 26July on red (accepted in #68), applied to
     // each giver's own colour. Its label names no other faction.
-    // In the conditional-funding footer, the amount stays with its verb.
-    let button_text = if decision.is_some() && funding.is_some() {
-        shown.label.replace("authorizes ", "authorizes\u{a0}")
-    } else {
-        shown.label.clone()
-    };
+    let button_text = shown.label.clone();
     let label = match (shown.commit.is_some(), decision) {
         (true, None | Some(Faction::M26)) => Prose::from(button_text).on_red(),
         (true, Some(_)) => Prose::named(button_text),
         (false, _) => Prose::from(button_text),
     };
-    let label = words(
+    words(
         commands,
         art,
         primary,
@@ -2215,9 +2167,6 @@ fn footer(
         0.,
         s,
     );
-    if funding.is_some() {
-        part(commands, label, "primary-label");
-    }
 }
 
 /// After Wait: a tab in the top band, right of the standings, names the pending
@@ -2316,45 +2265,28 @@ fn pending(
             ..default()
         },
     );
-    let status = words(
+    words(
         commands,
         art,
         text,
-        view.construct_funding.as_ref().map_or_else(
-            || format!("{amount} requested · pending"),
-            |funding| {
-                format!(
-                    "{} held · +{} moves all",
-                    funding.authorized(),
-                    funding.shortfall
-                )
-            },
-        ),
+        format!("{amount} requested · pending"),
         fig::SMALL,
         false,
         INK,
         0.,
         s,
     );
-    let owner = words(
+    words(
         commands,
         art,
         text,
-        if view.construct_funding.is_some() {
-            format!("{} decides · {amount} requested", giver.name())
-        } else {
-            format!("{} decides", giver.name())
-        },
+        format!("{} decides", giver.name()),
         fig::ROLE,
         false,
         QUIET,
         0.,
         s,
     );
-    if view.construct_funding.is_some() {
-        part(commands, status, "pending-construct-funding");
-        part(commands, owner, "pending-construct-giver");
-    }
     if !ui.plays(giver) {
         return;
     }

@@ -1516,9 +1516,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
     }
     let mut text = PanelText::instructed(
         "construct-map-line",
-        if let Some(funding) = &view.construct_funding {
-            funding.summary()
-        } else if view.construct_paid.is_empty() {
+        if view.construct_paid.is_empty() {
             super::execution::MAP_LINE.into()
         } else if !view.eligibility.construct_limited() {
             if view

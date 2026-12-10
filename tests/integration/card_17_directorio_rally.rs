@@ -566,9 +566,9 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
 }
 
 /// Limited Construct's policies at a cost of 1: with no Resource, Directorio may go
-/// back or request one; removal waits for the Resource; any nonzero authorization funds
-/// the one payment at once, so nothing is held conditionally; and before paying,
-/// Directorio keeps that Resource when it gives.
+/// back or request one; removal waits for the Resource; any nonzero authorization moves
+/// at once and commits nothing, so Back stays offered and Directorio may still give the
+/// Resource away (R 1.5.1; #530).
 #[test]
 fn limited_rally_funding_back_and_giving_follow_the_limited_construct_policies() {
     let dir = tempfile::tempdir().unwrap();
@@ -616,23 +616,35 @@ fn limited_rally_funding_back_and_giving_follow_the_limited_construct_policies()
     act(&mut session, "authorize:1");
     let funded = session.observe();
     assert_eq!(funded.resources, [6, 4, 1, 14]);
-    assert!(funded.construct_funding.is_none());
-    assert!(!offered(&funded, "back-to-choice"));
+    // The transfer commits nothing: Back stays offered (R 1.5.1; #530).
+    assert!(offered(&funded, "back-to-choice"));
+    assert!(!funded.effected);
     assert!(offered(&funded, &place(CAMAGUEY, 1)));
     assert!(offered(&funded, "remove"));
+    // Reopened from a copy of this save, Directorio goes back and Passes: it keeps
+    // Syndicate's Resource and gains its Pass Resource, 1 + 1 = 2 (R 2.3.3), and
+    // Syndicate stays at 14.
+    let copy = dir.path().join("card-17-limited-back.json");
+    std::fs::copy(&path, &copy).unwrap();
+    let mut back = Session::open(&copy, None).unwrap();
+    assert_eq!(back.observe(), funded);
+    act(&mut back, "back-to-choice");
+    assert_eq!(back.observe().resources, [6, 4, 1, 14]);
+    act(&mut back, "directorio:pass");
+    assert_eq!(back.observe().resources, [6, 4, 2, 14]);
+    assert!(
+        back.reports()
+            .iter()
+            .flat_map(|r| &r.articles)
+            .any(|a| a.title == "Syndicate gives Directorio 1 Resource"),
+        "a gift is never erased"
+    );
 
-    // Before paying, Directorio keeps its one Resource when it gives.
+    // Before its first Operation effect, Directorio may give its one Resource away: no
+    // reserve holds it, since the transfer would not commit the Limited Rally (#530).
     act(&mut session, "transfer");
     let giving = session.observe();
-    assert!(
-        !giving
-            .choices
-            .iter()
-            .any(|c| c.action() == format!("give:{}:1", Government.index())),
-        "no Resource to spare"
-    );
-    let why = refusal(&mut session, &format!("give:{}:1", Government.index()));
-    assert!(why.contains("Limited Rally needs 1 Resource"), "{why}");
+    assert!(offered(&giving, &format!("give:{}:1", Government.index())));
     act(&mut session, "back");
     act(&mut session, &place(CAMAGUEY, 1));
     let paid = session.observe();

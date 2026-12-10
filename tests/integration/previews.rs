@@ -654,10 +654,15 @@ fn effect(choice: &Choice) -> bool {
 
 /// Whether `choice` commits the Operation another faction is executing: Government's
 /// paid Assault space (#524), Syndicate's paid Construct space, Profit commit or Casino
-/// management (#525), Directorio's paid Rally space (#523), a returned piece or a
-/// nonzero transfer. Each such Operation's Back closes at its first one.
-fn operation_effect(choice: &Choice) -> bool {
+/// management (#525), Directorio's paid Rally space (#523), a returned piece or, in an
+/// Operation that is not Limited, a nonzero transfer. A transfer commits no Limited Operation (R 1.5.1;
+/// owner's decision of 2026-12-10, #530). Each such Operation's Back closes at its first
+/// one.
+fn operation_effect(choice: &Choice, limited: bool) -> bool {
     let action = choice.action();
+    if limited && crate::explore::transfers(choice) {
+        return false;
+    }
     match action.split(':').collect::<Vec<_>>()[..] {
         ["assault", _, _] => true,
         ["construct", "launder", _] => false,
@@ -695,7 +700,9 @@ const OPENINGS: [&str; 6] = [
 fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
     use std::collections::{HashMap, VecDeque};
     /// 26July's first effect, and the other executing faction's with its own.
-    type Flags = (bool, Option<(Faction, bool)>);
+    /// The other faction's Operation is (executor, effected, limited, transferred in
+    /// a Limited Operation).
+    type Flags = (bool, Option<(Faction, bool, bool, bool)>);
     let mut wrong = vec![];
     let mut seen: HashMap<String, Flags> = HashMap::new();
     let mut after_effect = 0;
@@ -705,11 +712,11 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
     let mut entries: HashMap<(String, u8), usize> = HashMap::new();
     let opening = Game::opening_with_seed(5);
     seen.insert(crate::explore::key(&opening), (false, None));
-    let mut queue = VecDeque::from([(opening, (false, None), 0)]);
+    let mut queue: VecDeque<(Game, Flags, usize)> = VecDeque::from([(opening, (false, None), 0)]);
     while let Some((game, (m26, other), since)) = queue.pop_front() {
         let view = game.observe();
         let expected = match (view.executing, other) {
-            (Some(f), Some((executor, effected))) if f != Faction::M26 && f == executor => {
+            (Some(f), Some((executor, effected, ..))) if f != Faction::M26 && f == executor => {
                 let counts = compared_other.entry(f).or_default();
                 counts.0 += 1;
                 counts.1 += usize::from(effected);
@@ -733,8 +740,13 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
         // Inside another faction's Operation, transfers are followed at amounts up to
         // 2: none, a short one and Assault's cost; larger amounts commit the same way.
         let inside = view.executing.is_some_and(|f| f != Faction::M26);
+        // A transfer commits no Limited Operation (#530), so its paths would chain
+        // transfers without end: one is followed in each.
+        let limited_transferred = matches!(other, Some((_, _, true, true)));
         for choice in view.choices.iter().filter(|c| {
             c.supported
+                && !(limited_transferred
+                    && (c.action() == "transfer" || crate::explore::transfers(c)))
                 && !(inside
                     && ["ask:", "give:", "authorize:"]
                         .iter()
@@ -769,12 +781,23 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                 }
             }
             let other = match (executing, other) {
-                (Some(f), _) if OPENINGS.contains(&choice.action()) => Some((f, false)),
-                (Some(f), Some((executor, effected))) if f == executor => {
-                    Some((f, effected || operation_effect(choice)))
+                // A Limited Operation is one its opening offers as such (R 2.3.5).
+                (Some(f), _) if OPENINGS.contains(&choice.action()) => Some((
+                    f,
+                    false,
+                    choice.label.starts_with("Limited Operation"),
+                    false,
+                )),
+                (Some(f), Some((executor, effected, limited, transferred))) if f == executor => {
+                    Some((
+                        f,
+                        effected || operation_effect(choice, limited),
+                        limited,
+                        transferred || (limited && crate::explore::transfers(choice)),
+                    ))
                 }
-                // Back leaves nothing of the Operation it leaves.
-                (_, Some(_)) if choice.action() == "back-to-choice" => None,
+                // Back returns to an action choice between Operations, which is not
+                // compared; after a Limited Operation's transfer (#530) it is a new one.
                 (_, other) => other,
             };
             let flags = (made, other);
@@ -785,15 +808,22 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                 continue;
             }
             if let Some(known) = seen.get(&key) {
-                assert_eq!(*known, flags, "two paths disagree at {key}");
+                // Whether a path transferred only limits the search, so it is not
+                // compared.
+                let decided = |(m26, other): Flags| (m26, other.map(|(f, e, l, _)| (f, e, l)));
+                assert_eq!(
+                    decided(*known),
+                    decided(flags),
+                    "two paths disagree at {key}"
+                );
                 continue;
             }
             seen.insert(key, flags);
             assert!(seen.len() < 40_000, "the explored task grew unexpectedly");
             // A path is followed one decision past the first effect of its phase:
             // 26July's action, then each other faction's Operation from its opening.
-            let opened = other.is_some_and(|(f, _)| !was.is_some_and(|(w, _)| w == f));
-            let phase_effected = other.map_or(made, |(_, effected)| effected);
+            let opened = other.is_some_and(|(f, ..)| !was.is_some_and(|(w, ..)| w == f));
+            let phase_effected = other.map_or(made, |(_, effected, ..)| effected);
             let since = if opened {
                 0
             } else {

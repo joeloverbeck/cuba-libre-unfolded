@@ -74,12 +74,11 @@ impl Match {
                 .unwrap_or_else(|| panic!("{action} is offered"))
                 .owner;
             let revision = self.now().revision;
-            let reply = self
-                .now
+            self.now
                 .submit(owner, revision, &format!("{revision}:{action}"))
                 .unwrap_or_else(|error| panic!("{action}: {error}"));
             let seen = self.now.observe();
-            self.reports.record_decision(&seen, reply, action);
+            self.reports.record_decision(&seen, action);
             self.seen.push(seen);
             self.decisions.push((owner, (*action).to_owned()));
         }
@@ -1705,10 +1704,6 @@ mod reader {
                     .find(|c| c.action() == action)
                     .and_then(Choice::transfer);
                 let group_transfers = seen.executing != Some(Faction::Syndicate);
-                let authorizations = seen
-                    .construct_funding
-                    .as_ref()
-                    .map_or(&[][..], |funding| &funding.authorizations);
                 match (parts[0], transfer) {
                     (_, Some(TransferChoice::Ask { giver, amount })) => {
                         let told = done.between((giver, seen.executing.unwrap()), group_transfers);
@@ -1718,42 +1713,6 @@ mod reader {
                     (_, Some(TransferChoice::Give { recipient, amount })) if amount > 0 => {
                         let pair = (seen.executing.unwrap(), recipient);
                         done.between(pair, group_transfers).moves.push(moving(pair));
-                    }
-                    (_, Some(TransferChoice::Authorize { amount }))
-                        if !group_transfers
-                            && amount > 0
-                            && (!authorizations.is_empty() || seen.resources == next.resources) =>
-                    {
-                        if let Some(index) = done
-                            .transfers
-                            .iter()
-                            .position(|(_, told)| told.pending.is_some())
-                        {
-                            done.transfers.remove(index);
-                        }
-                        if seen.resources != next.resources {
-                            let (giver, recipient) = request(seen).unwrap();
-                            let Some(Transfer::Authorizing { amount: asked, .. }) = seen.transfer
-                            else {
-                                unreachable!();
-                            };
-                            let mut balances = seen.resources.map(i32::from);
-                            for (giver, asked, given) in authorizations
-                                .iter()
-                                .map(|a| (a.giver, a.asked, a.amount))
-                                .chain([(giver, asked, amount)])
-                            {
-                                let from = balances[giver.index()];
-                                let to = balances[recipient.index()];
-                                let given = i32::from(given);
-                                let told = done.between((giver, recipient), false);
-                                told.asks.push(asked.into());
-                                told.moves.push([from, from - given, to, to + given]);
-                                balances[giver.index()] -= given;
-                                balances[recipient.index()] += given;
-                            }
-                            assert_eq!(balances, next.resources.map(i32::from));
-                        }
                     }
                     ("decline", _) | (_, Some(TransferChoice::Authorize { .. })) => {
                         let pair = request(seen).unwrap();
@@ -1767,16 +1726,21 @@ mod reader {
                         }
                     }
                     ("back-to-choice", _) => {
-                        // Back is offered only before the first effect, and a nonzero
-                        // transfer is one, so no transfer the report told had moved.
-                        assert!(
-                            done.transfers.iter().all(|(_, told)| told.moves.is_empty()),
-                            "Back after a standing transfer would drop it from the report"
-                        );
+                        // Back is offered only before the first Operation effect. A
+                        // transfer is not one in a Limited Operation, and what moved
+                        // stays told: a gift is never erased (R 1.5.1; #530).
                         let giver = request(seen).map(|(giver, _)| giver);
                         let government = seen.executing == Some(Faction::Government);
                         let syndicate = seen.executing == Some(Faction::Syndicate);
+                        let mut moved: Vec<_> = std::mem::take(&mut done.transfers)
+                            .into_iter()
+                            .filter(|(_, told)| !told.moves.is_empty())
+                            .collect();
+                        for (_, told) in &mut moved {
+                            told.pending = None;
+                        }
                         done = Self::default();
+                        done.transfers = moved;
                         done.back = continues.then_some(giver);
                         done.government_back = government;
                         done.syndicate_back = syndicate;
@@ -2642,24 +2606,10 @@ mod reader {
     }
 
     fn summary(executor: Faction, done: &Done, after: &Observation) -> Option<String> {
-        let held = after.construct_funding.as_ref().filter(|funding| {
-            executor == Faction::Syndicate
-                && (request(after).is_some() || !funding.authorizations.is_empty())
-        }).map(|funding| {
-            let authorized: u8 = funding.authorizations.iter().map(|a| a.amount).sum();
-            let needed = 5 - after.resources[Faction::Syndicate.index()] - authorized;
-            format!("{authorized} conditionally authorized · {needed} still needed. Resources move only when authorizations fund a legal payment.")
-        });
         for ((giver, recipient), told) in &done.transfers {
             if let Some(request) = pending(*giver, *recipient, told) {
-                return Some(match held {
-                    Some(held) => format!("{request} {held}"),
-                    None => request,
-                });
+                return Some(request);
             }
-        }
-        if held.is_some() {
-            return held;
         }
         if let Some([from, to]) = done.passed {
             let gained = resources(to - from);

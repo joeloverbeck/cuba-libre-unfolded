@@ -1071,7 +1071,7 @@ mod tests {
             assert!(after.choices[0].supported);
             assert!(after.choices[0].turns_the_card());
 
-            reports.record(&after, None);
+            reports.record(&after);
             let report = reports.all().pop().unwrap();
             assert!(report.complete);
             assert_eq!(report.recorded, Some("Pass"));
