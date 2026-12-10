@@ -10,6 +10,9 @@
 /// is loaded once here: Clippy refuses one file loaded as two modules of a binary.
 #[path = "../support/explore.rs"]
 mod explore;
+/// The opening's inspection-only option, which the native tests activate too.
+#[path = "../support/inspection_only.rs"]
+mod inspection_only;
 /// The longest actions, which the native tests play too.
 #[path = "../support/longest.rs"]
 mod longest;

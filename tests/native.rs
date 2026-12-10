@@ -53,6 +53,8 @@ mod focus_mark;
 mod force_travel;
 #[path = "native/havana_negotiation.rs"]
 mod havana_negotiation;
+#[path = "support/inspection_only.rs"]
+mod inspection_only;
 #[path = "support/longest.rs"]
 mod longest;
 #[path = "native/main_view.rs"]
@@ -248,6 +250,42 @@ fn a_failing_test_keeps_the_log_of_its_app() {
         format!("{path_report}\nNative app exited after a renderer out-of-memory error.")
     );
     assert_eq!(std::fs::read_to_string(kept).unwrap(), renderer_exit);
+}
+
+/// The opening's inspection-only option component (`option:<INSPECTION_ONLY>`).
+fn inspection_only_option() -> String {
+    format!("option:{}", inspection_only::INSPECTION_ONLY)
+}
+
+/// The inspection-only action is offered, and every choice of it is unsupported. A
+/// regression that captures or commits that option as a refusal checks this first, so it
+/// fails here, by name, once the option becomes playable.
+fn assert_inspection_only(app: &mut Native) {
+    let action = inspection_only::INSPECTION_ONLY;
+    let table = app.table();
+    let supported: Vec<bool> = table["observation"]["choices"]
+        .as_array()
+        .expect("choices")
+        .iter()
+        .filter(|c| {
+            c["id"]
+                .as_str()
+                .and_then(|id| id.split(':').nth(1))
+                .is_some_and(|a| a == action)
+        })
+        .map(|c| c["supported"] == true)
+        .collect();
+    assert!(!supported.is_empty(), "{action} is not offered");
+    assert!(
+        supported.iter().all(|s| !s),
+        "{action} became playable: change `tests/support/inspection_only.rs`"
+    );
+}
+
+/// Pins the inspection-only option once `assert_inspection_only` holds.
+fn activate_inspection_only(app: &mut Native) {
+    assert_inspection_only(app);
+    app.activate(&inspection_only_option(), 0);
 }
 
 fn choice_part<'a>(view: &'a Value, name: &str) -> &'a Value {
@@ -3858,9 +3896,8 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
 
         // The action choice (#69): a briefing names each faction in full at its first
         // mention, then by emblem, and an unsupported option's explanation shows on
-        // the notice slip (#174). March stays inspection-only; Rally is playable since
-        // #522.
-        app.activate("option:march", 0);
+        // the notice slip (#174), here the inspection-only option's.
+        activate_inspection_only(&mut app);
         let open = app.table();
         checked += assert_inline_emblems(&open);
         let briefed: Vec<String> = open["table"]["inline_text"]
@@ -3898,8 +3935,9 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
         };
         assert_eq!(refused["table"]["slip"]["text"], notice.as_str());
         assert!(slip(&refused, &notice).contains(&"26July".to_owned()));
-        app.capture("march-explanation");
-        app.activate("option:march", 0);
+        app.capture(&format!("{}-explanation", inspection_only::INSPECTION_ONLY));
+        // Unpins it.
+        app.activate(&inspection_only_option(), 0);
         app.choose("terror");
 
         // Panel text and a red primary button.
@@ -4207,9 +4245,12 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     assert!(named(&open, "choice-commit").is_some());
     app.capture("action-choice");
     let saved = std::fs::read(&app.save).unwrap();
-    // March stays inspection-only; Rally is playable since #522.
-    app.activate("option:march", 0);
-    assert_eq!(app.table()["table"]["choice"]["pinned"], "march");
+    // The inspection-only option, committed, is refused.
+    activate_inspection_only(&mut app);
+    assert_eq!(
+        app.table()["table"]["choice"]["pinned"],
+        inspection_only::INSPECTION_ONLY
+    );
     app.activate("choice-commit", 0);
     let refused = app.table();
     assert!(
@@ -4220,8 +4261,12 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
     );
     assert_eq!(refused["observation"], open["observation"]);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
-    app.capture("march-not-in-this-task");
-    app.activate("option:march", 0);
+    app.capture(&format!(
+        "{}-not-in-this-task",
+        inspection_only::INSPECTION_ONLY
+    ));
+    // Unpins it.
+    app.activate(&inspection_only_option(), 0);
     app.choose("pass");
     let passed = app.table();
     assert_eq!(passed["observation"]["action"], "Pass");
