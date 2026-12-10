@@ -7300,11 +7300,17 @@ mod operation_only_handoff_tests {
     }
 }
 
-/// #510 review D5 (middle path): the three action lists a preview reads agree. Every
-/// action `commits_itself` names, wherever it is offered and supported, is previewed by
-/// `Game::preview`'s allowlist, lists nothing as left unavailable, and states its own
-/// result (its notes, Resources, pieces, Assault or the projected Sequence of Play).
-/// A family added to `commits_itself` and not to the allowlist fails here. Walked from the seeded opening through card 17 and the
+/// #510 review D5 (middle path): the action lists a preview reads agree in one
+/// direction. Every action `commits_itself` names, wherever the walk finds it offered
+/// and supported, is previewed by `Game::preview`'s allowlist, lists nothing as left
+/// unavailable (`lists_unavailable`), and states its own result (its notes, Resources,
+/// pieces, Assault or the projected Sequence of Play). A family added to
+/// `commits_itself` and not to the allowlist fails here. The converse is not checked
+/// and does not hold: the allowlist also previews steps that list what they leave
+/// unavailable, such as Terror's spaces and removals.
+///
+/// The walk must reach each faction's Pass, a paid Rally step, an Assault space, Finish
+/// Construct and the Event. It runs from the seeded opening through card 17 and the
 /// settled card's advance, breadth first, up to a cap.
 #[cfg(test)]
 mod action_lists_tests {
@@ -7337,7 +7343,6 @@ mod action_lists_tests {
                     continue;
                 }
                 if Game::commits_itself(action) {
-                    let family = action.split(':').next().unwrap_or(action).to_owned();
                     let preview = game
                         .preview(&choice)
                         .unwrap_or_else(|| panic!("`{action}` commits itself but has no preview"));
@@ -7351,14 +7356,23 @@ mod action_lists_tests {
                         "`{action}` on card {} states no result",
                         game.current_card
                     );
-                    checked.insert(family);
+                    checked.insert(action.to_owned());
                 }
                 queue.push_back(after);
             }
         }
-        for family in ["pass", "paid-rally", "assault", "end-construct", "event"] {
+        for faction in Faction::ALL {
             assert!(
-                checked.iter().any(|f| f.ends_with(family) || f == family),
+                checked
+                    .iter()
+                    .any(|a| Faction::from_pass_action(a) == Some(faction)),
+                "the walk reaches {}'s Pass: {checked:?}",
+                faction.name()
+            );
+        }
+        for family in ["paid-rally", "assault", "end-construct", "event"] {
+            assert!(
+                checked.iter().any(|a| a.split(':').next() == Some(family)),
                 "the walk reaches `{family}`: {checked:?}"
             );
         }
