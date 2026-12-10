@@ -121,8 +121,8 @@ pub struct PendingHolderCash {
     /// True if a mid-Rally voluntary removal removed this specific holder (even if
     /// another holder shifted into the same ordinal).
     pub obsolete: bool,
-    /// True if a mid-Rally voluntary removal removed a holder in the same group as
-    /// this holder's chosen destination holder, invalidating the destination slot.
+    /// True if a mid-Rally voluntary removal invalidated the chosen destination's
+    /// holder ordinal by removing a holder or adding one ahead of previewed holders.
     pub destination_obsolete: bool,
 }
 
@@ -1682,6 +1682,8 @@ impl Game {
     /// Updates or invalidates any pending paid-Rally Base exchange after a Cash holder
     /// (1-based `removed_k` among holders of `(faction, kind, state)`) was removed by
     /// mid-Rally voluntary removal (R 1.4.1, 4.5.2).
+    /// `appended_to` names a free recipient and its group's real holder count before
+    /// the transfer.
     pub(in crate::game) fn on_paid_rally_holder_removed(
         &mut self,
         space_id: &str,
@@ -1689,6 +1691,7 @@ impl Game {
         kind: Kind,
         state: State,
         removed_k: u8,
+        appended_to: Option<(&CashPlacement, usize)>,
     ) {
         let Some(rally) = self.paid_rally.as_mut().filter(|r| !r.finished) else {
             return;
@@ -1712,10 +1715,23 @@ impl Game {
                 }
             }
         }
+        let appended_group = appended_to.map(|(to, prior_holders)| {
+            let group = to.piece();
+            // The preview numbers its recipients after returning the selected holders.
+            let returned_holders = pending
+                .holders
+                .iter()
+                .filter(|h| !h.obsolete && group == (faction, Kind::Guerrilla, h.state))
+                .count();
+            (group, prior_holders.saturating_sub(returned_holders))
+        });
         for h in &mut pending.holders {
             if let Some(CashDestination::Holder(p)) = &h.destination
-                && p.piece() == (owner, kind, state)
-                && p.holder.is_some()
+                && let Some(holder) = p.holder
+                && (p.piece() == (owner, kind, state)
+                    || appended_group.is_some_and(|(group, surviving_holders)| {
+                        p.piece() == group && usize::from(holder) > surviving_holders
+                    }))
             {
                 h.destination_obsolete = true;
             }
@@ -3050,6 +3066,192 @@ pub(crate) mod tests {
         obs_dest.apply(EXCHANGE_COMMIT).unwrap();
         assert_eq!(obs_dest.cash_available(), 3); // 2 Cash returned to Available, Holder 2's 1 Cash stays!
         assert_eq!(obs_dest.cash_violation(), None);
+    }
+
+    fn camaguey_rally_with_cash(active_guerrillas: u8, underground_cash: &[u8]) -> (Game, usize) {
+        let mut game = camaguey_rally();
+        let cam_idx = game.spaces.iter().position(|s| s.id == CAMAGUEY).unwrap();
+        for (state, count) in [(State::Underground, 1), (State::Active, active_guerrillas)] {
+            deploy(
+                &mut game,
+                cam_idx,
+                Group {
+                    faction: FACTION,
+                    kind: Kind::Guerrilla,
+                    state,
+                    count,
+                },
+            );
+        }
+        for &cash in underground_cash {
+            crate::game::cash::fixture::hold(
+                &mut game,
+                CAMAGUEY,
+                (FACTION, Kind::Guerrilla, State::Underground),
+                cash,
+            );
+        }
+        (game, cam_idx)
+    }
+
+    #[test]
+    fn removal_refuses_commit_to_a_cash_holder_created_only_by_the_exchange() {
+        let (mut game, cam_idx) = camaguey_rally_with_cash(2, &[1, 1, 2]);
+        let cash_available = game.cash_available();
+
+        for action in [
+            "paid-rally:camaguey-province:base:2:holders:underground:1,underground:2",
+            "paid-rally:exchange:cash:1:directorio:active",
+            "paid-rally:exchange:cash:2:directorio:active:1",
+            "remove",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let removal = "remove:camaguey-province:underground:1:holder:3:cash:directorio:active";
+        let preview = game
+            .observe()
+            .choices
+            .into_iter()
+            .find(|c| c.action() == removal)
+            .unwrap()
+            .preview
+            .unwrap();
+        game.apply(removal).unwrap();
+        game.apply("done-removal").unwrap();
+
+        let after = game.observe();
+        let pending = after.paid_rally.unwrap().pending_exchange.unwrap();
+        assert!(!pending.holders[0].destination_obsolete);
+        assert!(pending.holders[1].destination_obsolete);
+        assert!(preview.notes.iter().any(|note| {
+            note.contains("chosen Cash destination") && note.contains("will be obsolete")
+        }));
+        let commit = after
+            .choices
+            .iter()
+            .find(|choice| choice.action() == EXCHANGE_COMMIT)
+            .unwrap();
+        assert!(!commit.supported);
+        assert!(
+            commit
+                .explanation
+                .contains("no longer legal after a board change")
+        );
+        let before_commit = game.clone();
+        assert!(game.submit(FACTION, after.revision, &commit.id).is_err());
+        assert_eq!(game, before_commit);
+
+        let mut cancelled = game.clone();
+        cancelled.apply(EXCHANGE_CANCEL).unwrap();
+        assert!(
+            cancelled
+                .observe()
+                .paid_rally
+                .unwrap()
+                .pending_exchange
+                .is_none()
+        );
+        assert_eq!(cancelled.spaces, game.spaces);
+
+        for action in [
+            EXCHANGE_RECHOOSE,
+            "paid-rally:exchange:cash:1:directorio:active",
+            "paid-rally:exchange:cash:2:directorio:active:2",
+            EXCHANGE_COMMIT,
+        ] {
+            game.apply(action).unwrap();
+        }
+        let holders = &game.spaces[cam_idx].cash;
+        assert_eq!(holders.len(), 2);
+        for holder in holders {
+            assert_eq!(holder.piece(), (FACTION, Kind::Guerrilla, State::Active));
+            assert_eq!(holder.cash, 2);
+        }
+        assert_eq!(game.cash_available(), cash_available);
+        assert_eq!(game.cash_violation(), None);
+    }
+
+    #[test]
+    fn removal_append_preserves_pending_cash_destinations_on_real_holders_and_free_pieces() {
+        let (mut game, cam_idx) = camaguey_rally_with_cash(4, &[1, 1]);
+        // The exchange returns Active holder 1. Its recipient ordinal 1 then
+        // names the surviving Active holder, even after the voluntary removal appends one.
+        let active = (FACTION, Kind::Guerrilla, State::Active);
+        crate::game::cash::fixture::hold(&mut game, CAMAGUEY, active, 1);
+        crate::game::cash::fixture::hold(&mut game, CAMAGUEY, active, 1);
+        let cash_available = game.cash_available();
+
+        for action in [
+            "paid-rally:camaguey-province:base:1:holders:underground:1,active:1",
+            "paid-rally:exchange:cash:1:directorio:active",
+            "paid-rally:exchange:cash:2:directorio:active:1",
+            "remove",
+            "remove:camaguey-province:underground:1:holder:2:cash:directorio:active",
+            "done-removal",
+        ] {
+            game.apply(action).unwrap();
+        }
+
+        let after = game.observe();
+        let pending = after.paid_rally.unwrap().pending_exchange.unwrap();
+        assert!(
+            pending
+                .holders
+                .iter()
+                .all(|holder| !holder.destination_obsolete)
+        );
+        let commit = after
+            .choices
+            .iter()
+            .find(|choice| choice.action() == EXCHANGE_COMMIT)
+            .unwrap();
+        assert!(commit.supported);
+        game.submit(FACTION, after.revision, &commit.id).unwrap();
+
+        let holders = &game.spaces[cam_idx].cash;
+        assert_eq!(
+            holders
+                .iter()
+                .map(|holder| (holder.piece(), holder.cash))
+                .collect::<Vec<_>>(),
+            [(active, 2), (active, 1), (active, 1)]
+        );
+        assert_eq!(game.cash_available(), cash_available);
+        assert_eq!(game.cash_violation(), None);
+    }
+
+    #[test]
+    fn removal_refuses_commit_when_the_exchange_also_returns_a_holder_in_the_recipient_group() {
+        let (mut game, _) = camaguey_rally_with_cash(3, &[1, 1, 1]);
+        crate::game::cash::fixture::hold(
+            &mut game,
+            CAMAGUEY,
+            (FACTION, Kind::Guerrilla, State::Active),
+            1,
+        );
+        // The real Active holder leaves in the exchange, so its slot 2 sees
+        // Active holder 1 as the piece that received slot 1's Cash.
+        for action in [
+            "paid-rally:camaguey-province:base:1:holders:underground:1,active:1",
+            "paid-rally:exchange:cash:1:directorio:active",
+            "paid-rally:exchange:cash:2:directorio:active:1",
+            "remove",
+            "remove:camaguey-province:underground:1:holder:3:cash:directorio:active",
+            "done-removal",
+        ] {
+            game.apply(action).unwrap();
+        }
+
+        let after = game.observe();
+        let commit = after
+            .choices
+            .iter()
+            .find(|choice| choice.action() == EXCHANGE_COMMIT)
+            .unwrap();
+        assert!(!commit.supported);
+        let pending = after.paid_rally.unwrap().pending_exchange.unwrap();
+        assert!(!pending.holders[0].destination_obsolete);
+        assert!(pending.holders[1].destination_obsolete);
     }
 
     /// Rule-fixture verification of all 6 R 2.3.6 Launder evaluation matrix cases at Finish Rally:
