@@ -719,8 +719,13 @@ fn native_syndicate_withdraws_its_pending_limited_construct_request() {
         app.capture("syndicate-choice-restored");
         choose_row(&mut app, "syndicate:limited-operation");
         choose_row(&mut app, "transfer");
-        app.choose("ask:1:4");
-        assert_eq!(app.table()["observation"]["transfer_terms"][0]["limit"], 4);
+        // 26July may be asked for all it holds: 4, or 3 after its gift.
+        let m26 = if given { 3 } else { 4 };
+        app.choose(&format!("ask:1:{m26}"));
+        assert_eq!(
+            app.table()["observation"]["transfer_terms"][0]["limit"],
+            m26
+        );
         app.quit();
     }
 }
