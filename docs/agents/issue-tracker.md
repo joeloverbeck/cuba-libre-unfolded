@@ -4,13 +4,30 @@ Issues and specs live in `joeloverbeck/cuba-libre-unfolded`. GitHub Issues and P
 
 Use `gh` from this clone. Before creating an issue, verify the target with `gh repo view --json nameWithOwner`. Use `--repo joeloverbeck/cuba-libre-unfolded` when the target could be ambiguous.
 
-To inspect this repository's GitHub source citations in one or more ticket drafts, run `.claude/skills/to-tickets/scripts/check-source-links BODY.md [BODY.md ...]`. It reads full-commit `/blob/` links from local Git, checks the file and any `#L12` or `#L12-L15` range, and prints each unique cited range per file. Compare each excerpt with the claim before publishing.
+To inspect this repository's GitHub source citations in one or more ticket drafts, run `.claude/skills/to-tickets/scripts/check-source-links BODY.md [BODY.md ...]`. It reads full-commit `/blob/` links from local Git, checks the file and any `#L12` or `#L12-L15` range, and prints each unique cited range once per batch. Pass drafts in ticket order. Each numbered draft lists the ranges it cites, including repeats. Compare each excerpt with the claim before publishing.
 
 For GitHub connector discovery, filter by the tool names needed for the current operation before printing schemas. For a ticket, fetch the issue first. Fetch its comments when checking activation or other recorded decisions. When checking whether an issue already covers a change, select its scope section and the latest triage decision first. If either is missing or inconclusive, read the relevant acceptance criteria and discussion before deciding.
 
 If a sandboxed GitHub read or fetch fails at DNS, auth or API connectivity, retry the same lookup through the approved host execution route and reuse host execution for subsequent GitHub reads and fetches in that session. This applies to tracker lookups, sibling fetches for foundation 3, `scripts/check-pr-base`, and the PR reads that precede CI verification.
 
 For authorized issue comments on this repository, start with `gh` through the approved host execution route while the connector lacks issue-comment permission ([#418](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/418#issuecomment-7392582860)). For other authorized writes, use host `gh` when the connector lacks the needed write capability or sandboxed GitHub connectivity has failed. After a connector permission refusal and a successful host `gh` write, use host `gh` for the batch's remaining authorized writes to that repository. Read the affected issue or PR to confirm the batch's intended effects before reporting it complete. If the outcome of an earlier write is unclear, look up its intended effect on the issue or PR. For a create without a returned number, search the repository by the intended title or head branch. Retry only when readback confirms the effect is absent. Leave the write pending if the readback remains inconclusive.
+
+When attaching sub-issues in a batch, read all pages successfully and validate the list before adding a missing child. This Bash example takes a parent issue number and a child’s numeric internal ID.
+
+```bash
+set -euo pipefail
+children="repos/joeloverbeck/cuba-libre-unfolded/issues/$parent_number/sub_issues"
+pages=$(gh api --paginate --slurp "$children?per_page=100")
+present=$(jq -er --argjson child "$child_id" '
+  if type == "array" and length > 0 and
+     all(.[]; type == "array" and all(.[]; type == "object" and (.id | type == "number")))
+  then if any(.[][]; .id == $child) then "present" else "absent" end
+  else error("invalid sub-issue list") end
+' <<< "$pages")
+if [[ $present == absent ]]; then
+  gh api -X POST "$children" -F sub_issue_id="$child_id" --silent
+fi
+```
 
 To verify a comment posted with `--body-file`, use the numeric `issuecomment-` suffix from its URL and compare the decoded API body with the original file.
 
