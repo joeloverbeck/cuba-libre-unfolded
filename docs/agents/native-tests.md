@@ -54,7 +54,7 @@ For comparisons such as [#316](https://github.com/joeloverbeck/cuba-libre-unfold
 
 ## Before Vulkan
 
-Run affected integration selectors when changing a report article, choice family, seat brief, or faction-view field. Use `scripts/heavy cargo test --locked --test integration -- -q <selector>...` to run the affected selectors in one scope with compact passing output. `-q` prints only counts, so confirm a test the ticket names with `-- --exact NAME`. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
+Run affected integration selectors when changing a report article, choice family, seat brief, or faction-view field. Use `scripts/heavy cargo test --locked --test integration -- -q <selector>...` to run the affected selectors in one scope with compact passing output. `-q` prints only counts, so confirm a test the ticket names by putting `--exact NAME` after the `--` in its place. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).
 
 | Change | Selectors |
 |---|---|
