@@ -34,7 +34,7 @@ When a choice names a piece by ordinal, include how the preview adds or removes 
 
 Before exact review of a workflow change, follow the [workflow walkthrough](../../../docs/agents/issue-tracker.md#workflow-change-walkthroughs).
 
-Run typechecking and single test files regularly. As soon as a shared signature changes, typecheck all targets that use it with the affected features enabled. For a signature or test helper shared with the tabletop, check both default features (`scripts/heavy cargo check --locked --all-targets`) and `--features tabletop` (`scripts/heavy cargo check --locked --all-targets --features tabletop`), and gate tabletop-only test helpers with `#[cfg(all(test, feature = "tabletop"))]`.
+Run typechecking and single test files regularly. As soon as a shared signature changes, typecheck all targets that use it with the affected features enabled. For a signature or test helper shared with the tabletop, check both default features (`scripts/heavy cargo check --locked --all-targets`) and `--features tabletop` (`scripts/heavy cargo check --locked --all-targets --features tabletop`), and gate tabletop-only test helpers with `#[cfg(all(test, feature = "tabletop"))]`. When the workspace layout or a package name changes, check the scripts against [older trees](../../../docs/agents/parallel-work.md#builds) ("Older trees").
 
 ## Candidate verification
 

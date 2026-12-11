@@ -34,6 +34,8 @@ jobs:
           # .cargo/config.toml, the toolchain and CARGO_* settings. Hashing
           # scripts/check or this file as well discarded the whole dependency
           # cache on every edit to them, forcing a cold Bevy build (about 20 min).
+          # A Cargo.toml or Cargo.lock change still restores only a partial
+          # match: #577's run took 33 min of the 45-min timeout (test build 872 s).
           cache-bin: false
       - name: Install shared rule reader
         run: cargo install --locked --git https://github.com/joeloverbeck/principles-for-repos --rev 63c91dc8b1438f91fa545a5c77065de4561b94fb --bin rule
