@@ -398,7 +398,7 @@ fn removal_leaves_earlier_terror_support_and_the_kidnap_result_in_place() {
 /// End Terror stays legal. Before that, the last Underground Guerrilla in Santiago and
 /// Oriente stays (local policy, #563).
 #[test]
-fn all_own_pieces_can_return_to_supply_once_terror_has_resolved_a_space() {
+fn all_own_pieces_can_return_to_available_once_terror_has_resolved_a_space() {
     let mut game = funded_terror();
     choose(&mut game, "terror:oriente");
     remove(&mut game, "sierra-maestra:base");
@@ -436,4 +436,82 @@ fn all_own_pieces_can_return_to_supply_once_terror_has_resolved_a_space() {
         game.observe().next.unwrap().options,
         ["Pass", "Limited Operation"]
     );
+}
+
+/// Once a removal has committed an ordinary Operation before its first space, the
+/// faction's outgoing transfers keep that space's cost, and the limit names the reserve
+/// (local policy, #563): 1 Resource for Terror and Rally, 2 for Assault.
+#[test]
+fn a_committed_removal_keeps_the_first_space_cost_out_of_outgoing_transfers() {
+    use cuba_libre_unfolded::Bound;
+    let terms = |game: &mut Game, giver: Faction| {
+        choose(game, "transfer");
+        game.observe()
+            .transfer_terms
+            .into_iter()
+            .find(|t| t.giver == giver && t.recipient == Faction::Syndicate)
+            .unwrap()
+    };
+
+    let mut terror = funded_terror();
+    remove(&mut terror, "sierra-maestra:base");
+    let held = terms(&mut terror, Faction::M26);
+    assert_eq!(
+        (held.balance, held.reserved, held.limit, held.bound),
+        (1, 1, 0, Bound::TerrorPayment)
+    );
+
+    let mut rally = Game::opening();
+    choose(&mut rally, "rally");
+    // Before it is funded, a removal waits for the Resource Rally's space needs.
+    let view = rally.observe();
+    let waiting = offered(&view, "remove").unwrap();
+    assert!(!waiting.supported, "{}", waiting.explanation);
+    assert_eq!(waiting.remedies, ["Request a Resource transfer"]);
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        choose(&mut rally, action);
+    }
+    remove(&mut rally, "sierra-maestra:base");
+    let held = terms(&mut rally, Faction::M26);
+    assert_eq!(
+        (held.balance, held.reserved, held.limit, held.bound),
+        (1, 1, 0, Bound::RallyPayment { limited: false })
+    );
+
+    let mut assault = Game::opening();
+    for action in ["pass", "directorio:pass", "government:assault"] {
+        choose(&mut assault, action);
+    }
+    remove(&mut assault, "havana:troops");
+    let held = terms(&mut assault, Faction::Government);
+    assert_eq!(
+        (held.balance, held.reserved, held.limit, held.bound),
+        (6, 2, 4, Bound::AssaultPayment { limited: false })
+    );
+}
+
+/// While Terror has resolved no space, 26July's last Underground Guerrilla in a Terror
+/// space stays (local policy, #563): Santiago's two may return while Oriente's one
+/// remains, and then Oriente's is refused with nothing changed; Terror there still
+/// executes.
+#[test]
+fn terror_keeps_its_last_underground_guerrilla_until_a_space_resolves() {
+    let mut game = funded_terror();
+    remove(&mut game, "santiago:underground");
+    remove(&mut game, "santiago:underground");
+    assert_eq!(
+        m26(&game, "santiago", Kind::Guerrilla, State::Underground),
+        0
+    );
+    choose(&mut game, "remove");
+    let view = game.observe();
+    let last = offered(&view, "remove:oriente:underground:1").unwrap();
+    assert!(!last.supported, "{}", last.explanation);
+    let before = game.clone();
+    assert!(game.submit(Faction::M26, view.revision, &last.id).is_err());
+    assert_eq!(game, before);
+    choose(&mut game, "done-removal");
+    choose(&mut game, "terror:oriente");
+    choose(&mut game, "end-terror");
+    assert_ne!(game.observe().owner, Faction::M26);
 }

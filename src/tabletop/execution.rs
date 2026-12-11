@@ -1824,11 +1824,6 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             "no-operation",
             "No Operation: no piece, Terror or support changed.",
         ));
-    } else if view.resolved.is_empty() {
-        notes.push(note(
-            "no-terror",
-            "No Terror resolved: no effect, no Pass income.",
-        ));
     }
     match e.m26_next_card {
         Some(eligible) => {
@@ -3425,17 +3420,14 @@ mod tests {
                 .contains("open to Syndicate")
         );
         // The Terror resolved and what it paid are the authority's record, not the
-        // map's markers counted at 1 Resource each: with no record, Oriente's marker
-        // resolves nothing.
-        assert!(note(&view, "ended-note:no-terror").is_none());
+        // map's markers counted at 1 Resource each: Oriente's marker records nothing.
+        // An ordinary Terror ends only after a resolved space (#563).
         assert!(view.spaces.iter().any(|s| s.terror > 0));
-        view.resolved.clear();
-        assert!(note(&view, "ended-note:no-terror").is_some());
         view.resolved = vec![crate::Resolved {
             space: "santiago".into(),
             paid: 2,
         }];
-        assert!(note(&view, "ended-note:no-terror").is_none());
+        assert!(item(&view, "terror-record:oriente").is_none());
         assert!(
             item(&view, "terror-record:santiago")
                 .unwrap()

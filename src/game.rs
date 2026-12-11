@@ -1001,8 +1001,10 @@ impl Transfer {
         }
     }
 }
-/// Which limit sets a transfer's maximum.
+/// Which limit sets a transfer's maximum. The seat observation names it by variant
+/// alone, as before #563 split the payment reserves by scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(into = "&'static str")]
 pub enum Bound {
     /// The giver's balance.
     Balance,
@@ -1027,6 +1029,22 @@ pub enum Bound {
     /// The Resource the Rallying faction keeps for the Rally payment that a removal
     /// committed: a Limited Rally's one space or an ordinary one's first.
     RallyPayment { limited: bool },
+}
+
+impl From<Bound> for &'static str {
+    fn from(bound: Bound) -> Self {
+        match bound {
+            Bound::Balance => "Balance",
+            Bound::Cap => "Cap",
+            Bound::Reserve => "Reserve",
+            Bound::ConstructPayment { .. } => "ConstructPayment",
+            Bound::AttackPayment => "AttackPayment",
+            Bound::AssaultPayment { .. } => "AssaultPayment",
+            Bound::TerrorPayment => "TerrorPayment",
+            Bound::ProfitConstruct => "ProfitConstruct",
+            Bound::RallyPayment { .. } => "RallyPayment",
+        }
+    }
 }
 
 /// The part of the transfer terms that sets the maximum.
@@ -5762,7 +5780,16 @@ impl Game {
             return Err("Only the current decision owner may submit.".into());
         }
         if !offered.supported {
-            return Err(offered.explanation);
+            // A refused submission names the remedies its offer shows (#563).
+            return Err(if offered.remedies.is_empty() {
+                offered.explanation
+            } else {
+                format!(
+                    "{} Remedies: {}.",
+                    offered.explanation,
+                    offered.remedies.join("; ")
+                )
+            });
         }
         let next_revision = self
             .revision
@@ -6379,6 +6406,36 @@ impl Game {
         self.sequence
             .record(executor, CardActionKind::Event(Some(EventText::Shaded)));
         self.event = Some(EventProgress::Complete(EventOutcome::Shaded { flips }));
+    }
+}
+
+#[cfg(test)]
+mod bound_tests {
+    use super::Bound;
+
+    /// The seat observation keeps naming a transfer's bound by variant alone, whatever
+    /// the scope a payment reserve carries (#563 review).
+    #[test]
+    fn a_bound_serializes_as_its_bare_name() {
+        let names: Vec<_> = [
+            Bound::AssaultPayment { limited: true },
+            Bound::ConstructPayment { limited: false },
+            Bound::RallyPayment { limited: true },
+            Bound::TerrorPayment,
+            Bound::Balance,
+        ]
+        .map(|bound| serde_json::to_value(bound).unwrap())
+        .into();
+        assert_eq!(
+            names,
+            [
+                "AssaultPayment",
+                "ConstructPayment",
+                "RallyPayment",
+                "TerrorPayment",
+                "Balance"
+            ]
+        );
     }
 }
 

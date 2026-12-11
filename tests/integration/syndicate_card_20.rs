@@ -9,6 +9,7 @@ use cuba_libre_unfolded::{
     EligibilityReason, Faction, Kind, Observation, SequenceBox, State, save::Session,
 };
 use std::path::Path;
+use unfolded_record_replacement::previous_path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
@@ -55,12 +56,15 @@ fn casinos(view: &Observation, space: &str) -> (u8, u8) {
     (count(State::Open), count(State::Closed))
 }
 
-/// Refuses `id` as `owner` and checks that neither the match nor its save changed.
+/// Refuses `id` as `owner` and checks that neither the match, its save nor its recovery
+/// copy changed.
 fn refused(session: &mut Session, path: &Path, owner: Faction, revision: u64, id: &str) -> String {
     let (view, saved) = (session.observe(), std::fs::read(path).unwrap());
+    let previous = std::fs::read(previous_path(path)).ok();
     let reason = session.submit(owner, revision, id).unwrap_err().to_string();
     assert_eq!(session.observe(), view, "{id}");
     assert_eq!(std::fs::read(path).unwrap(), saved, "{id}");
+    assert_eq!(std::fs::read(previous_path(path)).ok(), previous, "{id}");
     reason
 }
 
@@ -350,7 +354,7 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
     );
     assert_eq!(
         cost,
-        "Syndicate needs 5 Resources to pay for Construct (R 3.3.5)."
+        "Syndicate needs 5 Resources to pay for Construct (R 3.3.5). Remedies: Request a Resource transfer."
     );
     let finish = choice(&short, "end-construct");
     assert!(finish.supported);

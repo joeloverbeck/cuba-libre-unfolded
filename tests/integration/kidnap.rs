@@ -297,7 +297,10 @@ fn the_feasibility_and_outnumbering_refusals_are_unchanged_and_open_nothing() {
     let id = format!("{}:kidnap", v.revision);
     assert_eq!(
         game.submit(Faction::M26, v.revision, &id),
-        Err(kidnap.explanation.clone())
+        Err(format!(
+            "{} Remedies: Request a Resource transfer.",
+            kidnap.explanation
+        ))
     );
     assert_eq!(game, before);
 

@@ -1068,11 +1068,11 @@ impl Game {
                 );
             }
         }
-        // On card 17 an unaffordable space opens once another faction authorizes a
-        // transfer, while any of them has a Resource to give (R 1.5.1), so the map marks
-        // it blocked with that remedy, as Terror's spaces (#522). Cards 19, 21 and 22
-        // keep their accepted unpayable state.
-        if self.current_card == 17 && !can_pay && self.balance_after_transfers(faction) >= COST {
+        // An unaffordable space opens once another faction authorizes a transfer, while
+        // any of them has a Resource to give (R 1.5.1), so the map marks it blocked with
+        // that remedy, as Terror's spaces (#522). Finish needs a paid space (#563), so
+        // cards 19, 21 and 22 name it too.
+        if !can_pay && self.balance_after_transfers(faction) >= COST {
             for payment in &mut choices {
                 payment.remedies.push(TRANSFER_REMEDY.to_owned());
             }
@@ -1113,10 +1113,9 @@ impl Game {
                 },
             ),
         );
-        // As for the payments above: on card 17 a transfer can fund the space the
-        // removal waits for.
+        // As for the payments above: a transfer can fund the space the removal waits
+        // for.
         if removal_blocked
-            && self.current_card == 17
             && self.balance_after_transfers(faction) >= COST
             && let Some(remove) = choices.last_mut()
         {
@@ -3586,7 +3585,7 @@ pub(crate) mod tests {
     /// 2. Other-faction Cash only -> pending Launder with other inspection option only
     /// 3. Both own + other faction Cash -> pending Launder with both inspection options
     /// 4. No held Cash -> direct finish (no Launder step)
-    /// 5. Zero payments with Cash on map -> direct finish (no Launder step)
+    /// 5. Zero payments with Cash on map -> Finish refused (#563), no Launder step
     /// 6. Paid no-effect (`place:0` and `flip:0`) with Cash on map -> pending Launder opens
     #[test]
     fn r236_launder_evaluation_matrix_covers_all_six_cases() {

@@ -21,9 +21,9 @@
 //!   Government & Directorio Ineligible, 26July & Syndicate Eligible, Raúl in preview),
 //!   closes proclamations, clears `decision.faction`, leaves held seats at `AtTable` /
 //!   `Awaiting`, preserves `.previous` as the exact pre-Finish save, and supports reopen.
-//! - Deliberate Finish with zero payments records Rally, preserves earlier committed side
-//!   effects (including after giving away the last Resource or removing a needed piece),
-//!   yields zero Pass income, and does not trigger R 2.3.6 Launder even when Cash is held.
+//! - A Finish with zero payments is refused with nothing changed (#563), also after giving
+//!   away the last Resource; after removing a needed piece, a paid space then finishes
+//!   Rally with that removal kept.
 //! - Intermediate #434 boundaries (until #435 and #436): Cash-bearing piece changes during
 //!   Rally (holder removal, Cash-bearing flip/exchange) and `paid-rally:finish` after ≥ 1
 //!   paid space while any faction holds Cash (R 2.3.6 Launder) remain visibly unsupported.
@@ -38,6 +38,7 @@ use cuba_libre_unfolded::{
 };
 use std::path::Path;
 use std::time::Instant;
+use unfolded_record_replacement::previous_path;
 
 struct SessionTable<'a>(&'a mut Session);
 
@@ -905,7 +906,8 @@ fn paid_no_effect_finish_unpaid_refusal_and_side_decisions_work_across_open_rall
     act(&mut zero, "decline");
     assert_eq!(zero.observe().resources[Directorio.index()], 0);
 
-    // Finish without a paid space is refused unchanged; Back keeps the 4-Resource transfer.
+    // Finish without a paid space is refused unchanged, its remedy a payment that a new
+    // request to Government (12 Resources) can fund; Back keeps the 4-Resource transfer.
     let declined = zero.observe();
     let finish = declined
         .choices
@@ -913,14 +915,25 @@ fn paid_no_effect_finish_unpaid_refusal_and_side_decisions_work_across_open_rall
         .find(|c| c.action() == "paid-rally:finish")
         .unwrap();
     assert!(!finish.supported, "{}", finish.explanation);
-    assert!(finish.remedies.is_empty(), "{:?}", finish.remedies);
+    assert_eq!(finish.remedies, ["Pay for one Rally space"]);
+    let havana = declined
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:havana:place:1")
+        .unwrap();
+    assert_eq!(havana.remedies, ["Request a Resource transfer"]);
     let declined_bytes = std::fs::read(&zero_path).unwrap();
+    let declined_previous = std::fs::read(previous_path(&zero_path)).ok();
     assert!(
         zero.submit(Directorio, declined.revision, &finish.id)
             .is_err()
     );
     assert_eq!(zero.observe(), declined);
     assert_eq!(std::fs::read(&zero_path).unwrap(), declined_bytes);
+    assert_eq!(
+        std::fs::read(previous_path(&zero_path)).ok(),
+        declined_previous
+    );
     act(&mut zero, "back-to-choice");
     let back = zero.observe();
     assert!(back.paid_rally.is_none());

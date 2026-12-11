@@ -234,12 +234,23 @@ fn at_0_resources_both_targets_are_disabled_with_their_in_task_remedies() {
     let oriente = target(&game, "oriente");
     assert!(!oriente.supported);
     assert_eq!(oriente.remedies, ["Request a Resource transfer"]);
-    // A disabled target is refused with its reason and changes nothing.
+    // A disabled target is refused with its reason and remedies and changes nothing.
     let mut refused = game.clone();
     let error = refused
         .submit(Faction::M26, 1, "1:terror:santiago")
         .unwrap_err();
-    assert_eq!(error, santiago.explanation);
+    assert_eq!(
+        error,
+        format!(
+            "{} Remedies: {}.",
+            santiago.explanation,
+            santiago.remedies.join("; ")
+        )
+    );
+    assert_eq!(
+        santiago.remedies,
+        ["Kidnap here first", "Request a Resource transfer"]
+    );
     assert_eq!(refused, game);
 }
 

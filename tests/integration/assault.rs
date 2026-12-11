@@ -1725,3 +1725,41 @@ fn pact_operation_only_handoff_preview_suppression_and_pass_routes() {
             .any(|c| c.action() == "syndicate:limited-operation")
     );
 }
+
+/// Once Casino management has committed Syndicate's ordinary Construct before its first
+/// paid space, its outgoing transfers keep the 5 Resources a space costs, and the limit
+/// names that reserve (local policy, #563).
+#[test]
+fn ordinary_construct_management_keeps_the_first_space_cost_out_of_transfers() {
+    let mut game = card_18_after(0, &SHADED);
+    choose(&mut game, "government:pass");
+    choose(&mut game, "syndicate:construct");
+    choose(&mut game, "remove");
+    let view = game.observe();
+    let managed = view
+        .choices
+        .iter()
+        .find(|c| c.supported && c.action().starts_with("remove:"))
+        .unwrap_or_else(|| panic!("a management choice: {:?}", view.choices));
+    let managed = managed.action().to_owned();
+    choose(&mut game, &managed);
+    choose(&mut game, "done-removal");
+    let committed = game.observe();
+    assert!(committed.effected, "{managed}");
+    choose(&mut game, "transfer");
+    let terms = game
+        .observe()
+        .transfer_terms
+        .into_iter()
+        .find(|t| t.giver == Faction::Syndicate && t.recipient == Faction::Government)
+        .unwrap();
+    assert_eq!(
+        (terms.reserved, terms.bound),
+        (
+            5,
+            cuba_libre_unfolded::Bound::ConstructPayment { limited: false }
+        ),
+        "{managed}"
+    );
+    assert_eq!(terms.limit, terms.balance - 5);
+}

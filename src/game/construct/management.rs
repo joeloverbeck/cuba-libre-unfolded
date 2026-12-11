@@ -240,6 +240,23 @@ mod tests {
 
     #[test]
     fn the_last_affordable_space_blocks_management_until_paid() {
+        last_affordable_space_blocks_management(&[
+            "government:assault",
+            "assault:havana:syndicate",
+            assault::FINISH,
+            "syndicate:limited-operation",
+        ]);
+    }
+
+    /// An ordinary Construct's first paid space is kept the same way (local policy,
+    /// #563): executing no space is no Operation.
+    #[test]
+    fn the_last_affordable_space_blocks_ordinary_management_until_paid() {
+        last_affordable_space_blocks_management(&["government:pass", "syndicate:construct"]);
+    }
+
+    /// Card 18 opened after `opening`'s route, then Syndicate's Construct by `route`.
+    fn last_affordable_space_blocks_management(route: &[&str]) {
         let mut game = Game::opening_with_seed(2);
         for action in [
             "terror",
@@ -252,11 +269,10 @@ mod tests {
             "event:shaded",
             "resolve-shaded",
             "advance-card",
-            "government:assault",
-            "assault:havana:syndicate",
-            assault::FINISH,
-            "syndicate:limited-operation",
-        ] {
+        ]
+        .iter()
+        .chain(route)
+        {
             game.apply(action).unwrap();
         }
 

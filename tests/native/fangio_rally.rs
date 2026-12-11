@@ -15,8 +15,8 @@
 //!    `CARD 21 · RECORDED ACTIONS` history rows, checks closed proclamations, `decision.faction: null`,
 //!    `at-table` held seat state, stale/duplicate/wrong-seat refusals, reopen, and exact `.previous`
 //!    pre-Finish recovery.
-//! 3. Paid no-effect (`place:0`) and deliberate zero-payment Finish after giving away the last
-//!    Resource (even when Cash is held on the map).
+//! 3. Paid no-effect (`place:0`), and after giving away the last Resource an unpaid Finish
+//!    refused with nothing changed, then Back (#563), even when Cash is held on the map.
 //! 4. Accepted shaded Fangio Camagüey Province route (`cash_available == 2`: both Directorio's
 //!    Havana Cash and Government's Havana Cash): recruits 2 in Camagüey Province, closes Rally
 //!    into pending Launder, inspects both own-faction and other-faction briefings via pointer and
@@ -451,7 +451,8 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
         pre_finish_obs
     );
 
-    // 3. Paid no-effect (`place:0`) and zero-payment Finish after giving away last Resource.
+    // 3. Paid no-effect (`place:0`), and an unpaid Finish refused after giving away the
+    //    last Resource, then Back (#563).
     let mut no_effect = available_forces::unlaunched("fangio-rally-noeffect-", "issue-434");
     setup_two_casino_no_cash_shaded_handoff(&no_effect.save);
     no_effect.launch_size("3840x2160");

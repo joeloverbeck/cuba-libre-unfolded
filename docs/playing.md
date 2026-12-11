@@ -45,7 +45,7 @@ Hover an option, or focus it with Tab, to open its briefing beside the panel: wh
 
 Before the first paid space or removal, **Back to the action choice** returns to the opening and withdraws a pending request; a Resource transfer does not close it and stays ([local policy](local-rule-policies.md#leaving-26julys-paid-rally-on-alberto-bayo-and-raúl)). **Finish Rally** needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)).
 
-**Finish Rally** records Operation Only, with or without a paid space, and earns no Pass income. Directorio becomes 2nd Eligible with Pass or a Limited Rally; the Event is not offered (R 2.3.4). Government and then Syndicate follow if Directorio Passes. When no Eligible faction remains, the card settles once with 26July Ineligible for *Pact of Caracas* and stops at the build boundary.
+**Finish Rally** needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)); it records Operation Only and earns no Pass income. Before the first effect, **Back to the action choice** returns to the menu. Directorio becomes 2nd Eligible with Pass or a Limited Rally; the Event is not offered (R 2.3.4). Government and then Syndicate follow if Directorio Passes. When no Eligible faction remains, the card settles once with 26July Ineligible for *Pact of Caracas* and stops at the build boundary.
 
 ## Directorio's Rally on Alberto Bayo
 
@@ -146,7 +146,7 @@ The other Government Operations are listed for inspection only.
 
 Syndicate acts last on card 17, so its Construct always settles the card ([#525](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/525)). Construct works as on [card 20](#syndicates-pass-or-construct-on-card-20): 5 Resources per City or Province that Government or Syndicate Controls, chosen on the map, with Resource transfers, **Manage own pieces** and Profit's two sides.
 
-- **1st Eligible**, after 26July, Directorio and Government Pass: **Construct · Operation Only** or **Construct · with Profit**. Finish records Operation Only, or Operation with Special Activity once Profit is committed. Finish needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)), and before the first effect **Back to the action choice** returns to the menu.
+- **1st Eligible**, after 26July, Directorio and Government Pass: **Construct · Operation Only** or **Construct · with Profit**. Finish records Operation Only, or Operation + Special Activity once Profit is committed. Finish needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)), and before the first effect **Back to the action choice** returns to the menu.
 - **2nd Eligible after the 1st Eligible's Event:** **Construct · without a Special Activity** or **Construct · with Profit**, recorded in the Operation + Special Activity box either way ([local policy](local-rule-policies.md#the-operation--special-activity-box-after-an-event)).
 - **2nd Eligible after the 1st Eligible's Operation**, such as 26July's Terror or Government's Assault: **Limited Operation · Construct**, even when Government Passed in between. Pay for exactly one space; Finish waits for it. **Back to the action choice** is offered until the first paid space or Casino management; a Resource transfer does not close it and stays. It returns to Syndicate's action choice, either Event text included after Terror with Kidnap ([local policy](local-rule-policies.md#leaving-limited-construct-on-card-18)). After Government's Havana Assault closes its Casino, Limited Construct can reopen it for 5.
 
@@ -176,7 +176,7 @@ A veiled space where Assault would remove nothing stays choosable: its popover h
 
 With the inherited cubes still in place, targeting Syndicate in Havana closes the open Casino in place. In Santiago, the Event determines whether one or two 26July Guerrillas return to Available Forces. Voluntary removal of Government cubes can reduce either city's capacity to zero, and the map follows at once.
 
-The panel keeps what is not a place: Government's Resources and the cost per space, a DONE item for each space already assaulted, in the order paid, with what it paid and what was removed or closed, and the rows **Finish Assault**, **Resource transfer** and **Remove own pieces**.
+The panel keeps what is not a place: Government's Resources and the cost per space, a DONE item for each space already assaulted, in the order paid, with what it paid and what was removed or closed, and the rows **Finish Assault**, **Resource transfer** and **Remove own pieces**, with **Back to the action choice** before the first effect.
 
 Under Firm US Alliance, each payment costs 2 Resources and resolves that space once. Continue in any order you can afford, or choose **Finish Assault**. **Finish Assault** needs at least one paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)); until then a removal waits until Government holds 2 Resources. Government earns no Pass income. Syndicate can Pass or choose Limited Construct as 2nd Eligible.
 
@@ -192,7 +192,7 @@ Pin **Pass** to preview the balance after gaining 1 Resource, up to 49, and see 
 
 After Government Passes, choose **Construct · Operation Only**. After Government finishes Assault, choose **Limited Operation · Construct**. Click a marked city or province, or reach it with Tab and press Enter. Select **Open 1 closed Casino** or **Place 1 closed Casino** when offered, then use the **Pay 5** button. Check the payment and Casino counts before committing. The preview explains when the other plan is unavailable.
 
-The panel shows the remaining balance and lists each payment under DONE, in order. In Operation Only, select another unpaid space or choose **Finish Construct** once a space is paid ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)). Government stays Eligible. In Limited Construct, pay in one space, then choose **Finish Construct**. Government becomes Ineligible. **Back to the action choice** is available in Limited Construct before the first paid space or Casino management; a Resource transfer does not close it.
+The panel shows the remaining balance and lists each payment under DONE, in order. In Operation Only, select another unpaid space or choose **Finish Construct** once a space is paid ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)). Government stays Eligible. In Limited Construct, pay in one space, then choose **Finish Construct**. Government becomes Ineligible. **Back to the action choice** is available in either Construct before the first paid space or Casino management; a Resource transfer does not close it.
 
 Finishing makes Syndicate Ineligible for card 19. A restarted game restores the paid spaces, balance and remaining choices.
 
@@ -292,8 +292,8 @@ Base exchange returns a Cash holder, choose a surviving Guerrilla or cube
 in the same space or return the Cash to Available. The exchange preview shows
 the payment, pieces and resulting Cash ownership together before you commit.
 
-**Finish Rally** with zero paid spaces earns no Pass income. A space paid for
-zero recruits still costs 1 Resource. After a payment, if any faction holds Cash,
+**Finish Rally** needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)) and earns no Pass income. A
+space paid for zero recruits still costs 1 Resource and counts. After a payment, if any faction holds Cash,
 **Finish Rally** opens Launder for inspection. **Finish without laundering**
 leaves the Cash with its current holders. With no Cash held,
 **Finish Rally** goes directly to the handoff. Each finish records Operation Only.

@@ -464,6 +464,20 @@ fn pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_sp
             .is_err()
     );
     assert_eq!(game, before);
+    // A removal would commit the Assault short of a space's 2: it waits, and a
+    // transfer can make up the cost (local policy, #563).
+    let remove = open
+        .choices
+        .iter()
+        .find(|c| c.action() == "remove")
+        .unwrap();
+    assert!(!remove.supported, "{}", remove.explanation);
+    assert_eq!(remove.remedies, ["Request a Resource transfer"]);
+    assert!(
+        game.submit(remove.owner, open.revision, &remove.id)
+            .is_err()
+    );
+    assert_eq!(game, before);
     // Back returns to the same choice; Pass then earns +3 (R 2.3.3).
     let mut passed = game.clone();
     submit(&mut passed, "back-to-choice");

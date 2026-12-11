@@ -965,13 +965,16 @@ fn every_report_of_random_matches_says_what_was_committed() {
                     reader::check(played, &report)
                         .unwrap_or_else(|why| panic!("seed {seed}: {why}\n{}", text(&report)));
                     let (words, articles, _) = length(&report);
-                    // The bounds `longest` measured, for the actions it measures. A
-                    // Construct's longest report is not measured: walks that cannot end
-                    // an empty Construct (#563) reach 16 articles of payments and Casino
-                    // management, each legal before #563 too (follow-up recorded on #563).
-                    if report.action != cuba_libre_unfolded::reports::Action::Construct {
-                        assert!(words <= 1835 && articles <= 13, "{}", text(&report));
-                    }
+                    // The bounds `longest` measured. A Construct may reach 16 articles:
+                    // walks that cannot end an empty Construct (#563) pay and manage
+                    // Casinos further, each legal before #563 too (follow-up on the
+                    // #563 pull request to measure it in `longest`).
+                    let most = if report.action == cuba_libre_unfolded::reports::Action::Construct {
+                        16
+                    } else {
+                        13
+                    };
+                    assert!(words <= 1835 && articles <= most, "{}", text(&report));
                     *kinds.entry(format!("{:?}", report.action)).or_default() += 1;
                 }
             }
