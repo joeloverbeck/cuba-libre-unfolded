@@ -5,7 +5,8 @@
 # The last check the hook's unit kinds against scripts/checkout-runs, and payloads it cannot
 # use.
 # Usage: .claude/hooks/checkout-in-use-shell-cases.sh
-# The commands are literal and run in the first worktree with eval.
+# The commands are literal and run in the first worktree with eval; the refusal cases of the
+# before event only send them.
 # shellcheck disable=SC2016
 set -uo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -183,10 +184,8 @@ before() {
     else
       fail "$1" "want the command refused, exit $rc"
     fi
-  elif ((rc == 0)) && [[ -z $out ]]; then
-    pass=$((pass + 1))
   else
-    fail "$1" "want quiet, exit $rc"
+    expect "$1" PreToolUse
   fi
 }
 ignored='mkdir -p ignored && printf i > ignored/x && printf j > ignored/y'
@@ -204,6 +203,19 @@ before "cargo fmt through scripts/heavy" "$wt" '' 'scripts/heavy cargo fmt --all
 before "patch from standard input" "$wt" '' 'patch < fix.diff' refused
 before "git checkout put-back" "$wt" '' 'git checkout -q -- a.txt' refused
 before "override printed, not assigned" "$wt" '' 'echo CUBA_EDIT_DURING_RUN=1; cargo fmt --all' refused
+before "failed cd, then cargo fmt" "$wt" '' 'cd /dev/null; cargo fmt --all' refused
+before "backgrounded cd, then cargo fmt" "$wt" '' 'cd .. & cargo fmt --all' refused
+before "cd in a pipe, then cargo fmt" "$wt" '' 'cd /tmp | cat; cargo fmt --all' refused
+before "dynamic operand beside an ignored file" "$wt" "$ignored" 'sed -i s/a/b/ ignored/x "$f"' refused
+before "dynamic operand from an idle checkout" "$repo" '' 'sed -i s/a/b/ "$f"' refused
+before "tracked glob from a sibling checkout" "$repo" '' 'sed -i s/a/b/ ../busy*/a.txt' refused
+before "git apply --stat --apply" "$wt" '' 'git apply --stat --apply fix.patch' refused
+before "continued line" "$wt" '' $'cargo \\\nfmt --all' refused
+before "perl program without .pl" "$wt" '' 'perl ./edit' refused
+before "perl reading a .pl file" "$wt" '' "perl -ne 'print' data.pl"
+before "cargo run -- fmt" "$wt" '' 'cargo run -- fmt'
+before "cargo test fmt" "$wt" '' 'cargo test fmt'
+before "single-quoted variable in perl code" "$wt" "$ignored" "perl -0pi -e 's/\$ENV{OLD}/x/' ignored/x"
 before "in-place perl on an ignored file" "$wt" "$ignored" "perl -0pi -e 's/a/b/' ignored/x"
 before "sed -i on an ignored glob" "$wt" "$ignored" 'sed -i s/a/b/ ignored/*'
 before "sed -i on a script elsewhere" "$wt" 'printf x > "$tmp/other.sh"' "sed -i s/a/b/ '$tmp/other.sh'"
