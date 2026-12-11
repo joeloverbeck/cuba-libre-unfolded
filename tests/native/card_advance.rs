@@ -133,7 +133,7 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
             "{briefing_text}"
         );
         assert!(
-            briefing_text.contains("1 Resource and cannot pay"),
+            briefing_text.contains("1 Resource and needs a Resource transfer"),
             "{briefing_text}"
         );
         assert!(
@@ -302,7 +302,10 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
             app.activate("option:government:assault", revision);
             let refusal = tag_text(&app.table()["table"]["briefing"]);
             assert!(refusal.contains("2 Resources per space"), "{refusal}");
-            assert!(refusal.contains("1 Resource and cannot pay"), "{refusal}");
+            assert!(
+                refusal.contains("1 Resource and needs a Resource transfer"),
+                "{refusal}"
+            );
             assert!(
                 refusal.contains("needs a Resource transfer to pay for"),
                 "{refusal}"

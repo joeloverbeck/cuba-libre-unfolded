@@ -617,10 +617,11 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     app.offers_nothing();
     app.capture("an-agents-assault");
     // Government's 1 Resource cannot pay a space, so its removal and Finish wait for
-    // one (#563): the human's Syndicate gives 1 at its request.
+    // one (#563): Syndicate's agent gives 1 at its request.
+    let syndicate = app.join("syndicate");
     app.decide(&government, "transfer", "applied");
     app.decide(&government, "ask:3:1", "applied");
-    app.choose("authorize:1");
+    app.decide(&syndicate, "authorize:1", "applied");
     app.decide(&government, "remove", "applied");
     let revision = app.revision();
     app.activate("piece:santiago Government Troops Ordinary", revision);
@@ -637,7 +638,6 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     app.decide(&government, "assault:havana:none", "applied");
     app.decide(&government, "end-assault", "applied");
     app.key("Escape");
-    let syndicate = app.join("syndicate");
     app.decide(&syndicate, "syndicate:pass", "applied");
     let view = app.key("Escape");
     assert_eq!(view["observation"]["current_card"], 18);
