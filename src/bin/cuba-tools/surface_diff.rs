@@ -34,9 +34,9 @@ pub const PRINTED: usize = 40;
 /// Keys printed for each side's unpaired keys.
 const UNPAIRED_PRINTED: usize = 3;
 /// Characters of each key, label, field, path and value printed on standard output.
-const PRINTED_CHARS: usize = 160;
+pub const PRINTED_CHARS: usize = 160;
 /// Characters of each value in the list, which keeps keys, labels and paths whole.
-const LISTED_CHARS: usize = 2000;
+pub const LISTED_CHARS: usize = 2000;
 
 /// One dump: its keys in file order and their records, each distinct record held once.
 pub struct Dump {
@@ -206,7 +206,7 @@ fn diff(path: &mut Vec<Segment>, old: Option<&Value>, new: Option<&Value>, out: 
 }
 
 /// `text` cut to `limit` characters, marked with `…` when cut.
-fn cut(text: &str, limit: usize) -> String {
+pub fn cut(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit {
         text.to_string()
     } else {
@@ -216,7 +216,7 @@ fn cut(text: &str, limit: usize) -> String {
 }
 
 /// A changed value as JSON, cut to `limit` characters.
-fn cut_value(value: &Option<Value>, limit: usize) -> String {
+pub fn cut_value(value: &Option<Value>, limit: usize) -> String {
     let text = value
         .as_ref()
         .map_or_else(|| "(absent)".to_string(), Value::to_string);
@@ -470,7 +470,7 @@ fn read(path: &Path) -> Result<Dump> {
 
 /// The file `path` names, whatever its spelling: canonical when it exists, else its canonical
 /// directory and its name, so `./cand.jsonl`, `sub/../cand.jsonl` and a link to it are one file.
-fn resolved(path: &Path) -> PathBuf {
+pub fn resolved(path: &Path) -> PathBuf {
     if let Ok(path) = path.canonicalize() {
         return path;
     }

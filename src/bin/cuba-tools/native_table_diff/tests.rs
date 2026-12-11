@@ -1,0 +1,360 @@
+use super::*;
+use serde_json::json;
+use std::fs;
+
+/// Writes one seat reply, `NNN-response.jsonl`, under `root/dir`.
+fn reply(root: &Path, dir: &str, name: &str, settled: bool, popover: Value) {
+    let dir = root.join(dir);
+    fs::create_dir_all(&dir).unwrap();
+    let line = json!({"settled": settled, "table": {"popover": popover, "camera": name}});
+    fs::write(
+        dir.join(format!("{name}-response.jsonl")),
+        format!("{line}\n"),
+    )
+    .unwrap();
+}
+
+fn popover() -> Options {
+    Options {
+        field: Some("popover".into()),
+        all_replies: false,
+    }
+}
+
+fn sequences(root: &Path, options: &Options) -> BTreeMap<String, Vec<Vec<Value>>> {
+    Run::read(root, options).unwrap().keys
+}
+
+#[test]
+fn a_test_directory_reads_as_its_key_and_its_settled_values_in_request_order() {
+    let run = tempfile::tempdir().unwrap();
+    reply(run.path(), "removal-Ab3xYz", "002", true, json!("B"));
+    reply(run.path(), "removal-Ab3xYz", "001", true, json!("A"));
+    reply(run.path(), "removal-Ab3xYz", "010", true, json!("C"));
+    assert_eq!(
+        sequences(run.path(), &popover()),
+        BTreeMap::from([(
+            "removal".to_string(),
+            vec![vec![json!("A"), json!("B"), json!("C")]]
+        )])
+    );
+}
+
+#[test]
+fn a_sharded_run_pairs_a_test_whatever_its_shard() {
+    let single = tempfile::tempdir().unwrap();
+    reply(single.path(), "removal-Ab3xYz", "001", true, json!("A"));
+    let sharded = tempfile::tempdir().unwrap();
+    reply(
+        sharded.path(),
+        "shard-2/removal-Qq9w0e",
+        "001",
+        true,
+        json!("A"),
+    );
+    fs::write(sharded.path().join("run.log"), "revision: x\n").unwrap();
+    fs::create_dir(sharded.path().join("shard-1")).unwrap();
+    assert_eq!(
+        sequences(single.path(), &popover()),
+        sequences(sharded.path(), &popover())
+    );
+}
+
+#[test]
+fn repeats_collapse_but_a_closed_popover_between_two_openings_stays() {
+    let run = tempfile::tempdir().unwrap();
+    for (n, value) in [json!("A"), json!("A"), Value::Null, Value::Null, json!("A")]
+        .into_iter()
+        .enumerate()
+    {
+        reply(
+            run.path(),
+            "removal-Ab3xYz",
+            &format!("{n:03}"),
+            true,
+            value,
+        );
+    }
+    assert_eq!(
+        sequences(run.path(), &popover())["removal"],
+        vec![vec![json!("A"), Value::Null, json!("A")]]
+    );
+}
+
+#[test]
+fn unsettled_replies_are_skipped_unless_all_replies_are_asked_for() {
+    let run = tempfile::tempdir().unwrap();
+    reply(run.path(), "removal-Ab3xYz", "001", true, json!("A"));
+    reply(run.path(), "removal-Ab3xYz", "002", false, json!("moving"));
+    reply(run.path(), "removal-Ab3xYz", "003", true, json!("B"));
+    assert_eq!(
+        sequences(run.path(), &popover())["removal"],
+        vec![vec![json!("A"), json!("B")]]
+    );
+    let all = Options {
+        all_replies: true,
+        ..popover()
+    };
+    assert_eq!(
+        sequences(run.path(), &all)["removal"],
+        vec![vec![json!("A"), json!("moving"), json!("B")]]
+    );
+}
+
+#[test]
+fn a_subdirectory_keeps_its_stable_name_after_the_test_name() {
+    let run = tempfile::tempdir().unwrap();
+    reply(
+        run.path(),
+        "donated-terror-Gu3BoN/late-oriente-first",
+        "001",
+        true,
+        json!("A"),
+    );
+    reply(run.path(), "donated-terror-Gu3BoN", "001", true, json!("B"));
+    assert_eq!(
+        sequences(run.path(), &popover()),
+        BTreeMap::from([
+            ("donated-terror".to_string(), vec![vec![json!("B")]]),
+            (
+                "donated-terror/late-oriente-first".to_string(),
+                vec![vec![json!("A")]]
+            ),
+        ])
+    );
+}
+
+#[test]
+fn directories_sharing_a_key_read_as_a_set_whatever_order_they_were_made_in() {
+    let first = tempfile::tempdir().unwrap();
+    reply(
+        first.path(),
+        "withdraw-construct-aaaaaa",
+        "001",
+        true,
+        json!("Z"),
+    );
+    reply(
+        first.path(),
+        "withdraw-construct-bbbbbb",
+        "001",
+        true,
+        json!("A"),
+    );
+    let second = tempfile::tempdir().unwrap();
+    reply(
+        second.path(),
+        "withdraw-construct-aaaaaa",
+        "001",
+        true,
+        json!("A"),
+    );
+    reply(
+        second.path(),
+        "withdraw-construct-bbbbbb",
+        "001",
+        true,
+        json!("Z"),
+    );
+    assert_eq!(
+        sequences(first.path(), &popover()),
+        sequences(second.path(), &popover())
+    );
+}
+
+/// Runs the command on two runs; returns its status and standard output.
+fn command(a: &Path, b: &Path, extra: &[&str]) -> (u8, String) {
+    let mut args = vec![a.display().to_string(), b.display().to_string()];
+    args.extend(extra.iter().map(|s| s.to_string()));
+    let mut out = vec![];
+    let status = compare(&args, &mut out).unwrap_or_else(|e| panic!("{e:#}"));
+    (status, String::from_utf8(out).unwrap())
+}
+
+fn error(a: &Path, b: &Path, extra: &[&str]) -> String {
+    let mut args = vec![a.display().to_string(), b.display().to_string()];
+    args.extend(extra.iter().map(|s| s.to_string()));
+    format!("{:#}", compare(&args, &mut vec![]).err().expect("an error"))
+}
+
+/// Two runs under one directory, so that a default list beside RUN_B is cleaned up.
+fn two_runs() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    (dir, a, b)
+}
+
+#[test]
+fn runs_whose_values_match_exit_0_though_a_step_settled_in_more_requests() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    reply(&a, "removal-Ab3xYz", "002", true, json!("B"));
+    reply(&b, "removal-Qq9w0e", "001", true, json!("A"));
+    reply(&b, "removal-Qq9w0e", "002", false, json!("A"));
+    reply(&b, "removal-Qq9w0e", "003", true, json!("A"));
+    reply(&b, "removal-Qq9w0e", "004", true, json!("B"));
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 0, "{out}");
+    assert!(out.contains("1 keys compared, 0 differ"), "{out}");
+    assert!(b.with_extension("table-diff.txt").is_file(), "{out}");
+}
+
+#[test]
+fn a_differing_value_exits_1_and_names_the_test_and_both_values() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!({"title": "Rally"}));
+    reply(
+        &a,
+        "removal-Ab3xYz",
+        "002",
+        true,
+        json!({"title": "Terror"}),
+    );
+    reply(&b, "removal-Qq9w0e", "001", true, json!({"title": "Rally"}));
+    reply(&b, "removal-Qq9w0e", "002", true, json!({"title": "March"}));
+    reply(&a, "same-aaaaaa", "001", true, json!("X"));
+    reply(&b, "same-bbbbbb", "001", true, json!("X"));
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 1, "{out}");
+    assert!(out.contains("2 keys compared, 1 differ"), "{out}");
+    assert!(
+        out.contains(r#"removal: value 2 at .title: "Terror" → "March""#),
+        "{out}"
+    );
+    assert!(!out.contains("same:"), "{out}");
+}
+
+#[test]
+fn a_test_found_in_one_run_only_exits_1_and_is_named() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    reply(&b, "removal-Qq9w0e", "001", true, json!("A"));
+    reply(&b, "rally-Qq9w0e", "001", true, json!("A"));
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 1, "{out}");
+    assert!(out.contains("only in candidate: 1"), "{out}");
+    assert!(out.contains("rally"), "{out}");
+}
+
+#[test]
+fn an_ambiguous_key_is_reported_and_differs_only_when_its_sets_differ() {
+    let (_dir, a, b) = two_runs();
+    for (run, values) in [(&a, ["Z", "A"]), (&b, ["A", "Z"])] {
+        reply(run, "art-aaaaaa", "001", true, json!(values[0]));
+        reply(run, "art-bbbbbb", "001", true, json!(values[1]));
+    }
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 0, "{out}");
+    assert!(
+        out.contains("ambiguous keys (compared as sets): 1"),
+        "{out}"
+    );
+    assert!(out.contains("art (2 and 2 directories)"), "{out}");
+
+    reply(&b, "art-cccccc", "001", true, json!("Q"));
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 1, "{out}");
+    assert!(out.contains("art (2 and 3 directories)"), "{out}");
+}
+
+#[test]
+fn the_whole_table_is_compared_when_no_field_is_named() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    reply(&b, "removal-Qq9w0e", "002", true, json!("A"));
+    // Each reply's table also holds `camera`, its file's request number.
+    let (status, out) = command(&a, &b, &[]);
+    assert_eq!(status, 1, "{out}");
+    assert!(out.contains("camera"), "{out}");
+}
+
+#[test]
+fn a_reply_without_the_field_or_table_or_settled_flag_is_an_error() {
+    let (_dir, a, b) = two_runs();
+    reply(&b, "removal-Qq9w0e", "001", true, json!("A"));
+    let dir = a.join("removal-Ab3xYz");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("001-response.jsonl");
+    for (line, expected) in [
+        (json!({"settled": true, "table": {}}), "no table.popover"),
+        (json!({"settled": true}), "no table"),
+        (json!({"table": {"popover": null}}), "no settled flag"),
+    ] {
+        fs::write(&file, format!("{line}\n")).unwrap();
+        let message = error(&a, &b, &["--field", "popover"]);
+        assert!(message.contains(expected), "{message}");
+        assert!(message.contains("001-response.jsonl"), "{message}");
+    }
+}
+
+#[test]
+fn a_list_inside_either_run_is_refused() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    reply(&b, "removal-Qq9w0e", "001", true, json!("A"));
+    let inside = a.join("list.txt");
+    let message = error(&a, &b, &["--list", &inside.display().to_string()]);
+    assert!(message.contains("inside a run"), "{message}");
+    assert!(!inside.exists());
+}
+
+#[test]
+fn the_command_exits_2_on_a_missing_run_or_bad_arguments() {
+    let (_dir, a, b) = two_runs();
+    fs::create_dir_all(&b).unwrap();
+    let missing = |args: &[String]| run(args);
+    assert_eq!(
+        missing(&[a.display().to_string(), b.display().to_string()]),
+        2
+    );
+    assert_eq!(missing(&[b.display().to_string()]), 2);
+    assert_eq!(
+        missing(&[
+            b.display().to_string(),
+            b.display().to_string(),
+            "--colour".into()
+        ]),
+        2
+    );
+}
+
+#[test]
+fn a_difference_deep_in_a_long_value_is_shown_at_its_path() {
+    let (_dir, a, b) = two_runs();
+    let long = "x".repeat(400);
+    reply(
+        &a,
+        "removal-Ab3xYz",
+        "001",
+        true,
+        json!({"bounds": long, "rows": [{"head": "Rally"}]}),
+    );
+    reply(
+        &b,
+        "removal-Qq9w0e",
+        "001",
+        true,
+        json!({"bounds": long, "rows": [{"head": "Terror"}]}),
+    );
+    reply(&b, "removal-Qq9w0e", "002", true, json!("extra"));
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 1, "{out}");
+    assert!(
+        out.contains(r#"removal: value 1 at .rows[0].head: "Rally" → "Terror""#),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_directory_one_run_lacks_is_named_by_its_position_in_the_set() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "art-aaaaaa", "001", true, json!("A"));
+    reply(&b, "art-aaaaaa", "001", true, json!("A"));
+    reply(&b, "art-bbbbbb", "001", true, json!("B"));
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 1, "{out}");
+    assert!(
+        out.contains(r#"art: directory 2 of 1 and 2, value 1: (absent) → "B""#),
+        "{out}"
+    );
+}

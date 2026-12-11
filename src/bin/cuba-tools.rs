@@ -2,6 +2,8 @@
 // file for another binary.
 #[path = "cuba-tools/native_changes.rs"]
 mod native_changes;
+#[path = "cuba-tools/native_table_diff.rs"]
+mod native_table_diff;
 #[path = "cuba-tools/surface_diff.rs"]
 mod surface_diff;
 
@@ -36,6 +38,7 @@ const USAGE: &str = "Usage: cuba-tools seat [--brief] SOCKET [JSON_REQUEST ...]
        cuba-tools layout-record check|derive [--record RECORD] [--source FIGCRAFT]
        cuba-tools native-changes REVISION CHANGED_PATHS APP_LIST LIBRARY_LIST NAMES_OUT
        cuba-tools surface-diff BASE CAND [--list FILE]
+       cuba-tools native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]
 
 seat: Without requests, reads JSON lines from stdin. Exits nonzero for refused/missed/skipped/malformed or missing replies.
 --brief prints each reply as one short JSON line: its status, revision, settled and error, and each rules choice's id, label and supported, with the explanation of an unsupported one.
@@ -58,7 +61,9 @@ layout-record: derives the execution record's ended and passed rectangles from F
 
 native-changes: for scripts/native --changed-since (docs/agents/native-tests.md, \"Evidence for exact review\"). Reads the repository paths that differ from REVISION and the runner's app and library listings, one name per line in each file. Prints which native regressions changed since REVISION, by their own code or a test-source item they name, and what it cannot tell. Writes a TARGET<TAB>NAME line to NAMES_OUT for each listed one. Run from the checkout root.
 
-surface-diff: compares two JSONL dumps taken at two revisions (docs/agents/library-tests.md, \"Seat-text parity\"). Each line has a string key, an optional label and a record, or same_as naming an earlier line's key. Pairs records by key and prints the keys found on one side only, then the differing JSON paths, array indices as [*], each with the number of records and up to three different examples. Output stays bounded; every distinct change goes to FILE, by default CAND.diff.txt. Exits 0 when nothing differs, 1 when something does, 2 on any error.";
+surface-diff: compares two JSONL dumps taken at two revisions (docs/agents/library-tests.md, \"Seat-text parity\"). Each line has a string key, an optional label and a record, or same_as naming an earlier line's key. Pairs records by key and prints the keys found on one side only, then the differing JSON paths, array indices as [*], each with the number of records and up to three different examples. Output stays bounded; every distinct change goes to FILE, by default CAND.diff.txt. Exits 0 when nothing differs, 1 when something does, 2 on any error.
+
+native-table-diff: compares two native runs' recorded seat tables per test (docs/agents/native-tests.md, \"Comparing complete runs\"). A run is a run directory or a sharded one (shard-N directories). A test's key is its evidence directory's name without the random suffix, plus the path of any subdirectory holding replies. For each directory, the settled replies' table.NAME values (the whole table without --field; every reply with --all-replies), in request order with repeats collapsed, form its sequence; directories sharing a key compare as a set. Prints the ambiguous keys, each differing key's first difference, then surface-diff's summary of the keys' records. FILE, by default RUN_B.table-diff.txt beside RUN_B, holds the complete lists; a FILE inside either run is refused. Shows only that the recorded values match, not the pixels. Exits 0 when nothing differs, 1 when something does, 2 on any error.";
 
 /// How long past its time a seat that stopped answering is waited for.
 const GRACE: Duration = Duration::from_secs(10);
@@ -503,6 +508,7 @@ fn run() -> Result<u8> {
         "native-changes" if args.len() == 5 => changed_regressions(&args),
         // Its own statuses: an error exits 2, not 1, since 1 means differences.
         "surface-diff" => Ok(surface_diff::run(&args)),
+        "native-table-diff" => Ok(native_table_diff::run(&args)),
         _ => bail!("{USAGE}"),
     }
 }

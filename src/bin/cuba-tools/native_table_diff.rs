@@ -1,0 +1,394 @@
+//! `cuba-tools native-table-diff RUN_A RUN_B`: compares two native runs' recorded seat tables
+//! per test (#571).
+
+use crate::surface_diff::{
+    Comparison, Dump, LISTED_CHARS, PRINTED_CHARS, cut, cut_value, resolved,
+};
+use anyhow::{Context, Result, bail};
+use serde_json::Value;
+use std::{
+    collections::BTreeMap,
+    fmt::Write as _,
+    fs,
+    io::{Cursor, Write},
+    path::{Path, PathBuf},
+};
+
+pub struct Options {
+    pub field: Option<String>,
+    pub all_replies: bool,
+}
+
+/// One run's recorded values: each test key's directories, each as its sequence of distinct
+/// values, the sequences sorted by their JSON text.
+pub struct Run {
+    keys: BTreeMap<String, Vec<Vec<Value>>>,
+    /// Directories that hold replies.
+    directories: usize,
+    replies: usize,
+    /// Replies skipped as unsettled.
+    unsettled: usize,
+    /// Test directories with no reply anywhere below them, such as capture-only tests.
+    without_replies: usize,
+}
+
+/// A test directory's name without the random suffix `tempfile` appends to its prefix.
+fn test_name(name: &str) -> &str {
+    let bytes = name.as_bytes();
+    match bytes.len().checked_sub(7) {
+        Some(cut)
+            if bytes[cut] == b'-' && bytes[cut + 1..].iter().all(u8::is_ascii_alphanumeric) =>
+        {
+            &name[..cut]
+        }
+        _ => name,
+    }
+}
+
+/// The request number a reply's file name starts with, for files named `NNN-…-response.jsonl`.
+fn request(name: &str) -> Option<u64> {
+    let stem = name.strip_suffix("-response.jsonl")?;
+    let digits = stem.split('-').next()?;
+    digits.parse().ok()
+}
+
+fn subdirectories(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut dirs = vec![];
+    for entry in fs::read_dir(dir).with_context(|| format!("{}", dir.display()))? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            dirs.push(entry.path());
+        }
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// A `scripts/native-shards` shard directory: `shard-` and a number.
+fn is_shard(name: &str) -> bool {
+    name.strip_prefix("shard-")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+impl Run {
+    pub fn read(root: &Path, options: &Options) -> Result<Self> {
+        let mut run = Self {
+            keys: BTreeMap::new(),
+            directories: 0,
+            replies: 0,
+            unsettled: 0,
+            without_replies: 0,
+        };
+        let top = subdirectories(root)?;
+        let sharded = !top.is_empty() && top.iter().all(|d| is_shard(&file_name(d)));
+        let tests = if sharded {
+            let mut tests = vec![];
+            for shard in &top {
+                tests.extend(subdirectories(shard)?);
+            }
+            tests
+        } else {
+            top
+        };
+        for test in tests {
+            let key = test_name(&file_name(&test)).to_string();
+            let before = run.directories;
+            run.read_tree(&test, &key, options)?;
+            if run.directories == before {
+                run.without_replies += 1;
+            }
+        }
+        for sequences in run.keys.values_mut() {
+            // Directories sharing a key compare as a set: the order they were made in can
+            // change between runs.
+            sequences.sort_by_cached_key(|s| Value::from(s.clone()).to_string());
+        }
+        Ok(run)
+    }
+
+    /// Reads `dir` and each directory below it that holds replies, under `key` and its path.
+    fn read_tree(&mut self, dir: &Path, key: &str, options: &Options) -> Result<()> {
+        let mut replies = vec![];
+        for entry in fs::read_dir(dir).with_context(|| format!("{}", dir.display()))? {
+            let path = entry?.path();
+            if let Some(n) = request(&file_name(&path)) {
+                replies.push((n, path));
+            }
+        }
+        replies.sort();
+        if !replies.is_empty() {
+            self.directories += 1;
+            let mut sequence: Vec<Value> = vec![];
+            for (_, path) in &replies {
+                self.replies += 1;
+                match read_reply(path, options)? {
+                    None => self.unsettled += 1,
+                    Some(value) if sequence.last() != Some(&value) => sequence.push(value),
+                    Some(_) => {}
+                }
+            }
+            self.keys.entry(key.to_string()).or_default().push(sequence);
+        }
+        for sub in subdirectories(dir)? {
+            self.read_tree(&sub, &format!("{key}/{}", file_name(&sub)), options)?;
+        }
+        Ok(())
+    }
+}
+
+/// The reply's compared value, or `None` for an unsettled reply the options skip.
+fn read_reply(path: &Path, options: &Options) -> Result<Option<Value>> {
+    let text = fs::read_to_string(path).with_context(|| format!("{}", path.display()))?;
+    let reply: Value =
+        serde_json::from_str(&text).with_context(|| format!("{}", path.display()))?;
+    let Some(&Value::Bool(settled)) = reply.get("settled") else {
+        bail!("{}: no settled flag", path.display());
+    };
+    if !settled && !options.all_replies {
+        return Ok(None);
+    }
+    let Some(table @ Value::Object(_)) = reply.get("table") else {
+        bail!("{}: no table", path.display());
+    };
+    match &options.field {
+        None => Ok(Some(table.clone())),
+        Some(field) => match table.get(field) {
+            Some(value) => Ok(Some(value.clone())),
+            None => bail!("{}: no table.{field}", path.display()),
+        },
+    }
+}
+
+/// Keys printed for each list on standard output; the rest are only in the complete list.
+const PRINTED_KEYS: usize = 40;
+
+/// Where two keys' records first differ: the directory (when either side has several) and the
+/// value, both counted from 1, with the two values there.
+fn first_difference(a: &[Vec<Value>], b: &[Vec<Value>], limit: usize) -> Option<String> {
+    let j = (0..a.len().max(b.len())).find(|&j| a.get(j) != b.get(j))?;
+    let (sa, sb) = (
+        a.get(j).map_or(&[][..], Vec::as_slice),
+        b.get(j).map_or(&[][..], Vec::as_slice),
+    );
+    let i = (0..sa.len().max(sb.len())).find(|&i| sa.get(i) != sb.get(i));
+    let directory = if a.len() > 1 || b.len() > 1 {
+        format!("directory {} of {} and {}, ", j + 1, a.len(), b.len())
+    } else {
+        String::new()
+    };
+    Some(match i {
+        Some(i) => {
+            let (mut path, mut old, mut new) = (String::new(), sa.get(i), sb.get(i));
+            // Descend to the first member or element that differs, so that a long value
+            // shows its change rather than its common start.
+            while let (Some(x), Some(y)) = (old, new) {
+                let next = match (x, y) {
+                    (Value::Object(x), Value::Object(y)) => {
+                        let mut keys: Vec<&String> = x.keys().chain(y.keys()).collect();
+                        keys.sort();
+                        keys.into_iter()
+                            .find(|k| x.get(*k) != y.get(*k))
+                            .map(|k| (format!(".{k}"), x.get(k), y.get(k)))
+                    }
+                    (Value::Array(x), Value::Array(y)) => (0..x.len().max(y.len()))
+                        .find(|&n| x.get(n) != y.get(n))
+                        .map(|n| (format!("[{n}]"), x.get(n), y.get(n))),
+                    _ => None,
+                };
+                let Some((step, x, y)) = next else { break };
+                path.push_str(&step);
+                (old, new) = (x, y);
+            }
+            let at = if path.is_empty() {
+                String::new()
+            } else {
+                format!(" at {path}")
+            };
+            format!(
+                "{directory}value {}{at}: {} → {}",
+                i + 1,
+                cut_value(&old.cloned(), limit),
+                cut_value(&new.cloned(), limit)
+            )
+        }
+        // One side has a directory the other lacks, and it holds no settled value.
+        None => format!("{directory}no settled value on one side"),
+    })
+}
+
+impl Run {
+    /// The run as a `surface-diff` dump: one line per key, its record the key's sequences.
+    fn dump(&self) -> Result<Dump> {
+        let mut text = String::new();
+        for (key, sequences) in &self.keys {
+            text.push_str(&serde_json::json!({"key": key, "record": sequences}).to_string());
+            text.push('\n');
+        }
+        Dump::read(Cursor::new(text))
+    }
+
+    fn describe(&self, side: &str, path: &Path) -> String {
+        format!(
+            "{side}: {}: {} keys in {} directories; {} replies, {} unsettled skipped; {} test directories without seat replies",
+            path.display(),
+            self.keys.len(),
+            self.directories,
+            self.replies,
+            self.unsettled,
+            self.without_replies
+        )
+    }
+}
+
+fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options, Option<PathBuf>)> {
+    let usage = "usage: cuba-tools native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]";
+    let [a, b, rest @ ..] = args else {
+        bail!("{usage}");
+    };
+    let mut options = Options {
+        field: None,
+        all_replies: false,
+    };
+    let mut list = None;
+    let mut rest = rest.iter();
+    while let Some(flag) = rest.next() {
+        match flag.as_str() {
+            "--field" => options.field = Some(rest.next().context(usage)?.clone()),
+            "--list" => list = Some(PathBuf::from(rest.next().context(usage)?)),
+            "--all-replies" => options.all_replies = true,
+            _ => bail!("{usage}"),
+        }
+    }
+    Ok((PathBuf::from(a), PathBuf::from(b), options, list))
+}
+
+/// The command, writing its summary to `out`: 0 when nothing differs, 1 otherwise.
+pub fn compare(args: &[String], out: &mut impl Write) -> Result<u8> {
+    let (a, b, options, list) = parse(args)?;
+    let list = match list {
+        Some(list) => list,
+        // Beside RUN_B, whatever its spelling (`run/`, `.`).
+        None => {
+            let run = resolved(&b);
+            let name = run.file_name().context("RUN_B names no directory")?;
+            run.with_file_name(format!("{}.table-diff.txt", name.to_string_lossy()))
+        }
+    };
+    let target = resolved(&list);
+    for run in [&a, &b] {
+        if target.starts_with(resolved(run)) {
+            bail!("the list {} is inside a run", list.display());
+        }
+    }
+    let (base, candidate) = (Run::read(&a, &options)?, Run::read(&b, &options)?);
+    let comparison = Comparison::new(&base.dump()?, &candidate.dump()?);
+
+    let mut ambiguous = vec![];
+    let mut differing = vec![];
+    let mut paired = 0;
+    for (key, sa) in &base.keys {
+        let Some(sb) = candidate.keys.get(key) else {
+            continue;
+        };
+        paired += 1;
+        if sa.len() > 1 || sb.len() > 1 {
+            ambiguous.push(format!("{key} ({} and {} directories)", sa.len(), sb.len()));
+        }
+        if let Some(at) = first_difference(sa, sb, LISTED_CHARS) {
+            differing.push((key, at));
+        }
+    }
+
+    let mut text = String::new();
+    let _ = writeln!(
+        text,
+        "native-table-diff: {}, {}",
+        options
+            .field
+            .as_ref()
+            .map_or_else(|| "the whole table".to_string(), |f| format!("table.{f}")),
+        if options.all_replies {
+            "all replies"
+        } else {
+            "settled replies only"
+        }
+    );
+    let _ = writeln!(text, "{}", base.describe("base", &a));
+    let _ = writeln!(text, "{}", candidate.describe("candidate", &b));
+    let _ = writeln!(
+        text,
+        "ambiguous keys (compared as sets): {}",
+        ambiguous.len()
+    );
+    for line in ambiguous.iter().take(PRINTED_KEYS) {
+        let _ = writeln!(text, "  {}", cut(line, PRINTED_CHARS));
+    }
+    let _ = writeln!(
+        text,
+        "{paired} keys compared, {} differ (first difference of each):",
+        differing.len()
+    );
+    for (key, at) in differing.iter().take(PRINTED_KEYS) {
+        let _ = writeln!(
+            text,
+            "  {}: {}",
+            cut(key, PRINTED_CHARS),
+            cut(at, PRINTED_CHARS * 2)
+        );
+    }
+    for (count, what) in [
+        (ambiguous.len(), "ambiguous"),
+        (differing.len(), "differing"),
+    ] {
+        if count > PRINTED_KEYS {
+            let _ = writeln!(
+                text,
+                "  … {} more {what} keys in the list",
+                count - PRINTED_KEYS
+            );
+        }
+    }
+
+    let file = fs::File::create(&list).with_context(|| format!("{}", list.display()))?;
+    let mut writer = std::io::BufWriter::new(file);
+    writeln!(writer, "native-table-diff complete list")?;
+    writeln!(writer, "{}", base.describe("base", &a))?;
+    writeln!(writer, "{}", candidate.describe("candidate", &b))?;
+    writeln!(writer, "\n== ambiguous keys ({})", ambiguous.len())?;
+    for line in &ambiguous {
+        writeln!(writer, "{line}")?;
+    }
+    writeln!(
+        writer,
+        "\n== differing keys ({}), first difference of each",
+        differing.len()
+    )?;
+    for (key, at) in &differing {
+        writeln!(writer, "{key}: {at}")?;
+    }
+    writeln!(writer, "\n== surface-diff of the keys' records")?;
+    comparison.write_list(&mut writer, &a, &b)?;
+    writer.flush()?;
+
+    text.push_str(&comparison.summary(&list));
+    out.write_all(text.as_bytes())?;
+    Ok(comparison.status())
+}
+
+/// The command: its exit status, 2 for any error.
+pub fn run(args: &[String]) -> u8 {
+    compare(args, &mut std::io::stdout()).unwrap_or_else(|e| {
+        eprintln!("cuba-tools native-table-diff: {e:#}");
+        2
+    })
+}
+
+#[cfg(test)]
+#[path = "native_table_diff/tests.rs"]
+mod tests;
