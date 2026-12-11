@@ -65,7 +65,7 @@ fn native_card_17_funded_sierra_maestra_rally_hands_off_and_settles_at_4k() {
     // Its popover says what the payment needs and names the transfer remedy (#563).
     let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("space:sierra-maestra", revision);
-    let blocked = app.settle();
+    let blocked = app.table();
     let rally = &blocked["table"]["popover"]["card"]["rally"];
     assert!(rally["refusal"].is_null(), "{rally}");
     assert_eq!(rally["remedies"], json!(["Request a Resource transfer"]));
