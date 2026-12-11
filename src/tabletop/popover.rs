@@ -360,7 +360,8 @@ pub(super) struct Stepper {
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(super) struct Row {
-    /// The full choice id, or none for history.
+    /// The full choice id, or none for a row naming no choice: history, a card's shared
+    /// notes, a holder's lead or a selection short of its quota.
     pub choice: Option<String>,
     pub owner: Faction,
     pub mark: Mark,
@@ -375,6 +376,47 @@ pub(super) struct Row {
     pub no_remedy: Option<String>,
     /// The committing button, on the chosen row only.
     pub button: Option<String>,
+}
+
+impl Row {
+    /// A row offering `choice`, with the mark and remedies its availability gives under
+    /// [`Mark`]'s contract (#567): selectable when supported; not yet, with the
+    /// authority's remedies, when blocked with any; unavailable otherwise. Every row
+    /// built from a choice starts here, so a remedy the authority names for a blocked
+    /// choice reaches the row unless its builder says why not (only the protected tag
+    /// does); a supported choice's row shows none. Builders set the rest; a row that
+    /// departs from this mark says why where it does.
+    pub(super) fn of(choice: &Choice) -> Self {
+        let (mark, remedies) = if choice.supported {
+            (Mark::Selectable, vec![])
+        } else if choice.remedies.is_empty() {
+            (Mark::Unavailable, vec![])
+        } else {
+            (Mark::NotYet, choice.remedies.clone())
+        };
+        Self {
+            choice: Some(choice.id.clone()),
+            remedies,
+            ..Self::without_choice(choice.owner, mark)
+        }
+    }
+
+    /// A row naming no choice, such as history or a card's shared notes, with the mark
+    /// its builder gives it.
+    pub(super) fn without_choice(owner: Faction, mark: Mark) -> Self {
+        Self {
+            choice: None,
+            owner,
+            mark,
+            chosen: false,
+            head: String::new(),
+            kind: String::new(),
+            lines: vec![],
+            remedies: vec![],
+            no_remedy: None,
+            button: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -721,9 +763,6 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         let (head, kind) = head(choice);
         let is_chosen = chosen.as_ref() == Some(&choice.id);
         rows.push(Row {
-            choice: Some(choice.id.clone()),
-            owner: choice.owner,
-            mark: Mark::Selectable,
             chosen: is_chosen,
             head,
             kind,
@@ -732,8 +771,6 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             } else {
                 vec![]
             },
-            remedies: vec![],
-            no_remedy: None,
             button: is_chosen.then(|| {
                 if profit || fangio_shaded {
                     format!("Choose · {}", choice.label)
@@ -777,6 +814,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     )
                 }
             }),
+            ..Row::of(choice)
         });
     }
     let blocked = |choice: &&&Choice| !choice.supported;
@@ -787,16 +825,10 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     {
         let (head, _) = head(choice);
         rows.push(Row {
-            choice: Some(choice.id.clone()),
-            owner: choice.owner,
-            mark: Mark::NotYet,
-            chosen: false,
             head: head.replace(" · from Government", ""),
             kind: "not yet".into(),
             lines: vec![note(reason(choice))],
-            remedies: choice.remedies.clone(),
-            no_remedy: None,
-            button: None,
+            ..Row::of(choice)
         });
     }
     for choice in here
@@ -812,11 +844,10 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         let done = selected
             || (choice.action().starts_with("terror:")
                 && view.resolved.iter().any(|r| r.space == space));
+        let row = Row::of(choice);
         rows.push(Row {
-            choice: Some(choice.id.clone()),
-            owner: choice.owner,
-            mark: if done { Mark::Done } else { Mark::Unavailable },
-            chosen: false,
+            // History is done, not blocked: the one departure from the choice's mark.
+            mark: if done { Mark::Done } else { row.mark },
             head: head.replace(" · from Government", ""),
             kind: if selected {
                 "selected"
@@ -827,9 +858,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             }
             .into(),
             lines: vec![note(reason(choice))],
-            remedies: vec![],
             no_remedy: (!done).then(|| NO_REMEDY.into()),
-            button: None,
+            ..row
         });
     }
     // The rolled Kidnap is history of 26July's Terror: Assault's popover lists plans only.
@@ -841,10 +871,6 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         && let Some(kidnap) = &view.kidnap
     {
         rows.push(Row {
-            choice: None,
-            owner: Faction::M26,
-            mark: Mark::Done,
-            chosen: false,
             head: format!("Kidnap · rolled {}", kidnap.die),
             kind: "done".into(),
             // What the roll did, as the authority's one Kidnap item (shared with the
@@ -853,9 +879,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 (LineKind::DoneResult, kidnap.done(&place.name).text),
                 note("The result stays."),
             ],
-            remedies: vec![],
-            no_remedy: None,
-            button: None,
+            ..Row::without_choice(Faction::M26, Mark::Done)
         });
     }
     let terrain = super::status::kind(place.terrain);
@@ -1196,17 +1220,13 @@ pub(super) fn piece_content(
             revision: view.revision,
             title,
             subtitle,
+            // The protected tag (A-P6) states the refusal and when it lifts, never a
+            // remedy: a departure from the choice's mark, kept whatever it names.
             rows: vec![Row {
-                choice: Some(reason_choice.id.clone()),
-                owner: reason_choice.owner,
                 mark: Mark::Unavailable,
-                chosen: false,
-                head: String::new(),
-                kind: String::new(),
                 lines,
                 remedies: vec![],
-                no_remedy: None,
-                button: None,
+                ..Row::of(reason_choice)
             }],
             stepper: None,
             cancel: false,
@@ -1268,16 +1288,10 @@ pub(super) fn piece_content(
         subtitle: format!("{} · {size} · voluntary removal (R 1.4.1)", place.name),
         rows: if holder_rows.is_empty() {
             vec![Row {
-                choice: Some(removal.id.clone()),
-                owner: removal.owner,
-                mark: Mark::Selectable,
                 chosen: true,
-                head: String::new(),
-                kind: String::new(),
                 lines,
-                remedies: vec![],
-                no_remedy: None,
                 button: Some(button),
+                ..Row::of(removal)
             }]
         } else {
             holder_rows
@@ -2895,6 +2909,38 @@ pub(super) fn unsettled(world: &mut World) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #567: a row built from a choice takes its mark and remedies from the choice under
+    /// [`Mark`]'s contract (selectable when supported; not yet, with the authority's
+    /// remedies in order, when blocked with any; unavailable otherwise), with the
+    /// choice's id and owner and nothing chosen.
+    #[test]
+    fn a_row_takes_its_mark_and_remedies_from_its_choice() {
+        let mut choice = Game::opening().observe().choices.remove(0);
+        let remedies = ["Request a Resource transfer", "Choose Terror"].map(String::from);
+        for (supported, remedies, mark, shown) in [
+            (true, &remedies[..], Mark::Selectable, &[][..]),
+            (false, &remedies[..], Mark::NotYet, &remedies[..]),
+            (false, &[][..], Mark::Unavailable, &[][..]),
+        ] {
+            choice.supported = supported;
+            choice.remedies = remedies.to_vec();
+            let row = Row::of(&choice);
+            assert_eq!(
+                (row.mark, row.remedies.as_slice()),
+                (mark, shown),
+                "supported {supported}, remedies {remedies:?}"
+            );
+            assert_eq!(
+                (row.choice.as_deref(), row.owner),
+                (Some(choice.id.as_str()), choice.owner)
+            );
+            assert!(
+                !row.chosen && row.button.is_none() && row.no_remedy.is_none(),
+                "{row:?}"
+            );
+        }
+    }
 
     /// The plates' slices and outsets are the layout record's, read from the FigCraft
     /// source and its exports.

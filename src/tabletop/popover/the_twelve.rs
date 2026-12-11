@@ -349,7 +349,6 @@ pub(super) fn content(
                 .map(|words| (LineKind::RuleNote, words.clone())),
         )
         .collect();
-    let owner = choice.map_or(view.owner, |c| c.owner);
     Some(Card {
         kind: CardKind::TheTwelve,
         space: place.id.clone(),
@@ -358,16 +357,15 @@ pub(super) fn content(
         title: place.name.clone(),
         subtitle: String::new(),
         rows: vec![Row {
-            choice: choice.map(|c| c.id.clone()),
-            owner,
-            mark: Mark::Selectable,
             chosen: true,
-            head: String::new(),
-            kind: String::new(),
             lines,
-            remedies: Vec::new(),
-            no_remedy: None,
             button: Some(format!("Remove {}", plural(target.quota, "Guerrilla"))),
+            // Until the selection meets the quota no choice is named, and the card's
+            // controls state what is missing; the row stays selectable.
+            ..choice.map_or_else(
+                || Row::without_choice(view.owner, Mark::Selectable),
+                |c| Row::of(c),
+            )
         }],
         stepper: None,
         cancel: true,
