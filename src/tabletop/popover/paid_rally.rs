@@ -169,18 +169,6 @@ fn stopped_by_cost(choice: &Choice) -> bool {
     choice.site.as_ref().is_some_and(|s| s.unpayable) || !choice.remedies.is_empty()
 }
 
-/// The row's mark: a payment with an in-task remedy is not yet possible, one without
-/// is unavailable (#563).
-fn mark(choice: &Choice) -> Mark {
-    if choice.supported {
-        Mark::Selectable
-    } else if choice.remedies.is_empty() {
-        Mark::Unavailable
-    } else {
-        Mark::NotYet
-    }
-}
-
 impl Procedures {
     pub(super) fn hide_commit_controls(&mut self) {
         if let Some(pending) = &mut self.pending {
@@ -379,17 +367,13 @@ fn pending_destination_card(
             warning.map_or(String::new(), |w| format!(" {w}"))
         )
     };
+    // The holder's lead names no choice: choosing its Cash's destination, listed below,
+    // is the next step, so it is "not yet".
     let mut rows = vec![Row {
-        choice: None,
-        owner,
-        mark: Mark::NotYet,
-        chosen: false,
         head: format!("Choose where its {live_cash} Cash goes"),
         kind: "choose who receives its Cash".into(),
         lines: vec![note(lead_line)],
-        remedies: vec![],
-        no_remedy: None,
-        button: None,
+        ..Row::without_choice(owner, Mark::NotYet)
     }];
     let button_label = if slot + 1 < pending.holders.len() {
         "Choose · next holder"
@@ -403,9 +387,6 @@ fn pending_destination_card(
             _ => "nobody owns it".into(),
         };
         rows.push(Row {
-            choice: Some(choice.id.clone()),
-            owner: choice.owner,
-            mark: Mark::Selectable,
             chosen: is_chosen,
             head: choice.label.clone(),
             kind,
@@ -414,9 +395,8 @@ fn pending_destination_card(
             } else {
                 vec![]
             },
-            remedies: vec![],
-            no_remedy: None,
             button: is_chosen.then(|| button_label.into()),
+            ..Row::of(choice)
         });
     }
     let cancel_id = view
@@ -487,18 +467,12 @@ fn pending_commit_card(
             support_level(place.support)
         ),
         rows: vec![Row {
-            choice: Some(commit.id.clone()),
-            owner: commit.owner,
-            mark: mark(commit),
             chosen: true,
             head: Procedure::Exchange.title().into(),
-            kind: String::new(),
-            lines: Vec::new(),
-            remedies: commit.remedies.clone(),
-            no_remedy: None,
             button: commit
                 .supported
                 .then(|| "Pay 1  ·  Exchange for 1 Base".into()),
+            ..Row::of(commit)
         }],
         stepper: None,
         cancel: false,
@@ -651,16 +625,10 @@ pub(super) fn content(
             support_level(place.support)
         ),
         rows: vec![Row {
-            choice: Some(choice.id.clone()),
-            owner: choice.owner,
-            mark: mark(choice),
             chosen: true,
             head: Procedure::of(effect).title().into(),
-            kind: String::new(),
-            lines: Vec::new(),
-            remedies: choice.remedies.clone(),
-            no_remedy: None,
             button,
+            ..Row::of(choice)
         }],
         stepper: None,
         cancel: false,

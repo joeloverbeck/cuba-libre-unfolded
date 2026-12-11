@@ -82,17 +82,11 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
     if let Some(options) = same_options {
         shared.extend(options.iter().cloned().map(note));
     }
+    // The card's shared notes name no choice. The Casino card draws no marks; the seat
+    // reads this row as selectable.
     let mut rows = vec![Row {
-        choice: None,
-        owner: Faction::Syndicate,
-        mark: Mark::Selectable,
-        chosen: false,
-        head: String::new(),
-        kind: String::new(),
         lines: shared,
-        remedies: vec![],
-        no_remedy: None,
-        button: None,
+        ..Row::without_choice(Faction::Syndicate, Mark::Selectable)
     }];
     for action in actions.iter().copied() {
         let close = action.casino_closure().is_some();
@@ -118,20 +112,12 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
             lines = vec![note(action.explanation.clone())];
         }
         rows.push(Row {
-            choice: Some(action.id.clone()),
-            owner: action.owner,
-            mark: if action.supported {
-                Mark::Selectable
-            } else {
-                Mark::Unavailable
-            },
             chosen: action.supported,
             head: action.label.clone(),
             kind: if close { CLOSE } else { RETURN }.into(),
             lines,
-            remedies: vec![],
-            no_remedy: None,
             button: action.supported.then(|| action.label.clone()),
+            ..Row::of(action)
         });
     }
     Some(Card {
@@ -792,5 +778,43 @@ mod tests {
             close.lines
         );
         assert_eq!(card.footer, "0 Resources · no Profit");
+    }
+
+    /// #567: a refused Casino action the authority names a remedy for is "not yet"
+    /// with that remedy, as the `Mark` contract says. No Casino choice carries a
+    /// remedy in this build, so the remedy is added to the view (a synthetic test of
+    /// the row's mechanics only, `EVID-5`).
+    #[test]
+    fn a_refused_casino_action_with_a_remedy_is_not_yet_and_keeps_its_remedy() {
+        let mut view = pinar().observe();
+        let close = view
+            .choices
+            .iter_mut()
+            .find(|c| c.action() == "close-casino:pinar-del-rio:open-casino:1")
+            .unwrap();
+        close.supported = false;
+        close.explain("local policy", "Refused for this test (local policy).");
+        close.remedies.push("Request a Resource transfer".into());
+        let id = close.id.clone();
+        let targets = crate::targets::removal_targets(&view).unwrap();
+        let target = targets
+            .pieces
+            .iter()
+            .find(|t| t.space == "pinar-del-rio" && t.kind == Kind::Casino)
+            .unwrap();
+        let card = content(&view, target, 1).unwrap();
+        let row = card
+            .rows
+            .iter()
+            .find(|r| r.choice.as_deref() == Some(id.as_str()))
+            .unwrap();
+        assert_eq!(
+            (row.mark, row.remedies.as_slice()),
+            (
+                Mark::NotYet,
+                ["Request a Resource transfer".to_owned()].as_slice()
+            )
+        );
+        assert!(!row.chosen && row.button.is_none(), "{row:?}");
     }
 }

@@ -29,13 +29,6 @@ pub(super) fn rows(
     let row = |choice: &Choice, kind: String| {
         let is_chosen = chosen(choice);
         Row {
-            choice: Some(choice.id.clone()),
-            owner: choice.owner,
-            mark: if choice.supported {
-                Mark::Selectable
-            } else {
-                Mark::Unavailable
-            },
             chosen: is_chosen,
             head: choice.label.clone(),
             kind,
@@ -46,9 +39,8 @@ pub(super) fn rows(
             } else {
                 vec![note(reason(choice))]
             },
-            remedies: vec![],
-            no_remedy: None,
             button: is_chosen.then(|| button.to_owned()),
+            ..Row::of(choice)
         }
     };
     let mut rows = vec![];
@@ -58,16 +50,14 @@ pub(super) fn rows(
     }
     for lead in returns.iter().filter(|c| c.cash_destination().is_none()) {
         rows.push(Row {
-            choice: Some(lead.id.clone()),
-            owner: lead.owner,
+            // Waiting for its Cash's destination, listed below: choosing one is the
+            // next step, so the row is "not yet" whether or not the authority names a
+            // remedy (a departure from the choice's mark).
             mark: Mark::NotYet,
-            chosen: false,
             head: lead.label.clone(),
             kind: "choose who receives its Cash".into(),
             lines: vec![note(lead.explanation.clone())],
-            remedies: vec![],
-            no_remedy: None,
-            button: None,
+            ..Row::of(lead)
         });
         let prefix = format!("{}:cash:", lead.action());
         for destination in returns.iter().filter(|c| c.action().starts_with(&prefix)) {
@@ -254,6 +244,41 @@ mod tests {
             "{:?}",
             row.lines
         );
+    }
+
+    /// #567: a refused return the authority names a remedy for is "not yet" with that
+    /// remedy, as the `Mark` contract says, not "unavailable" without it. No removal
+    /// choice carries a remedy in this build, so the remedy is added to the view (a
+    /// synthetic test of the row's mechanics only, `EVID-5`).
+    #[test]
+    fn a_refused_return_with_a_remedy_is_not_yet_and_keeps_its_remedy() {
+        let game = played("the-twelve:remove:havana:directorio-underground-2");
+        let mut view = game.observe();
+        let plain = view
+            .choices
+            .iter_mut()
+            .find(|c| c.action() == "remove:havana:underground:1")
+            .unwrap();
+        plain.supported = false;
+        plain.explain("local policy", "Refused for this test (local policy).");
+        plain.remedies.push("Request a Resource transfer".into());
+        let removal = crate::targets::removal_targets(&view).unwrap();
+        let target = removal
+            .pieces
+            .iter()
+            .find(|p| p.space == "havana" && p.group == "underground")
+            .unwrap();
+        let open = piece_content(&view, target, 1, None).unwrap();
+        let row = &open.rows[0];
+        assert_eq!(
+            (row.head.as_str(), row.mark, row.remedies.as_slice()),
+            (
+                "Return 1 Guerrilla to Available · holding no Cash",
+                Mark::NotYet,
+                ["Request a Resource transfer".to_owned()].as_slice()
+            )
+        );
+        assert!(!row.chosen && row.button.is_none(), "{row:?}");
     }
 
     /// Shaded Fangio Rally (#435): Directorio's lone Havana Underground Guerrilla holds
