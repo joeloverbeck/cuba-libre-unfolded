@@ -1129,7 +1129,7 @@ fn native_raul_paid_rally_without_cash_reopens_and_hands_off() {
     hover(
         &mut app,
         "sierra-maestra",
-        "unpayable",
+        "blocked",
         Some("Needs 1 26July Resource."),
         "raul-rally-unaffordable",
     );
@@ -5710,7 +5710,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     super::space_reason::hover(
         &mut app,
         SPACE,
-        "unpayable",
+        "blocked",
         Some("Needs 1 Directorio Resource."),
         "rally-unaffordable-space",
     );

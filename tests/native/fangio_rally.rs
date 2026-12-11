@@ -471,7 +471,7 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
     );
     no_effect.quit();
 
-    // After giving away all 4 Resources (with Cash on the map) spaces become unpayable,
+    // After giving away all 4 Resources (with Cash on the map) spaces wait for a transfer,
     // and Finish before a paid space is refused with nothing changed (R 2.3.4, 3.1, 4.1;
     // developer clarification, #563). The transfer committed nothing, so Directorio may
     // go back to its action choice.
@@ -487,7 +487,7 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
     hover(
         &mut zero,
         "havana",
-        "unpayable",
+        "blocked",
         Some("Needs 1 Directorio Resource."),
         "fangio-rally-unpaid-unpayable-hover",
     );

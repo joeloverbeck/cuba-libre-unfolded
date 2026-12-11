@@ -1075,6 +1075,10 @@ impl Game {
         if !can_pay && self.balance_after_transfers(faction) >= COST {
             for payment in &mut choices {
                 payment.remedies.push(TRANSFER_REMEDY.to_owned());
+                // A named remedy: no longer stopped by its cost alone (`Site::unpayable`).
+                if let Some(site) = &mut payment.site {
+                    site.unpayable = false;
+                }
             }
         }
         choices.push(self.offer(

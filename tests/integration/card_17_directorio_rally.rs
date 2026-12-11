@@ -446,10 +446,12 @@ fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision()
         finish.explanation
     );
     assert_eq!(finish.remedies, ["Pay for one Rally space"]);
-    assert!(
-        session
-            .submit(Directorio, open.revision, &finish.id)
-            .is_err()
+    refuse(
+        &mut session,
+        &path,
+        Directorio,
+        open.revision,
+        "paid-rally:finish",
     );
     assert_eq!(session.observe(), open);
     act(&mut session, "back-to-choice");

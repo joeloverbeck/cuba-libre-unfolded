@@ -867,12 +867,16 @@ fn paid_no_effect_finish_unpaid_refusal_and_side_decisions_work_across_open_rall
         space_reason(&broke, "havana"),
         "Needs 1 Directorio Resource."
     );
+    // Government, holding 12, can fund a payment, so each space names that remedy and
+    // is not merely unpayable (#563).
     assert!(
         broke
             .choices
             .iter()
             .filter(|c| c.site.is_some())
-            .all(|c| !c.supported && c.site.as_ref().unwrap().unpayable)
+            .all(|c| !c.supported
+                && !c.site.as_ref().unwrap().unpayable
+                && c.remedies == ["Request a Resource transfer"])
     );
     // Unaffordable payment is refused without mutation.
     let broke_bytes = std::fs::read(&zero_path).unwrap();

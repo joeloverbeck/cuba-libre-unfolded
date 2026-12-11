@@ -6175,6 +6175,10 @@ fn card_18_empty_assault_and_construct_refusals_leave_both_save_records() {
     };
     act(&mut session, "government:assault");
     refuse(&mut session, "end-assault");
+    assert_eq!(
+        Session::open(&path, None).unwrap().observe(),
+        session.observe()
+    );
     act(&mut session, "back-to-choice");
     act(&mut session, "government:pass");
     act(&mut session, "syndicate:construct");

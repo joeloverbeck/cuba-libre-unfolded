@@ -225,7 +225,7 @@ The first three were specified in [#61](https://github.com/joeloverbeck/cuba-lib
 
 **Case:** 26July stops executing while a Transfer request it made is still unanswered.
 
-**Policy:** Going back or ending Terror withdraws a pending Transfer request. 26July may do either while the giver is still deciding; End Terror is offered only once Terror has resolved a space ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)).
+**Policy:** Going back or ending Terror withdraws a pending Transfer request. 26July may do either while the giver is still deciding, though End Terror stays refused until Terror has resolved a space ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)) and while Santiago's Terror is owed ([Owed Terror after an early Kidnap](#owed-terror-after-an-early-kidnap)).
 
 ### Leaving 26July’s paid Rally on Alberto Bayo and Raúl
 

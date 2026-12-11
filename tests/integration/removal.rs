@@ -472,6 +472,14 @@ fn a_committed_removal_keeps_the_first_space_cost_out_of_outgoing_transfers() {
         choose(&mut rally, action);
     }
     remove(&mut rally, "sierra-maestra:base");
+    // A payable space remains: without its Base, Sierra Maestra recruits one Guerrilla
+    // for the kept Resource, and Rally may then finish.
+    let mut paid = rally.clone();
+    choose(&mut paid, "paid-rally:sierra-maestra:place:1");
+    let view = paid.observe();
+    assert_eq!(view.resources[Faction::M26.index()], 0);
+    let finish = offered(&view, "paid-rally:finish").unwrap();
+    assert!(finish.supported, "{}", finish.explanation);
     let held = terms(&mut rally, Faction::M26);
     assert_eq!(
         (held.balance, held.reserved, held.limit, held.bound),
