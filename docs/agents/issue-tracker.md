@@ -93,11 +93,7 @@ From the PR checkout, start the watcher with the PR's number. It prints its serv
 scripts/detached --ci 320
 ```
 
-The service sends no completion notice. To be notified when it ends, run this wait as a background command in a client that reports command completion, with `RUN` the evidence directory from the launch output. It prints the watcher's result and exits with its status:
-
-```bash
-scripts/detached --wait RUN
-```
+The service sends no completion notice. To be notified when it ends, run the launch output's `Wait` line as [Detached local checks](parallel-work.md#detached-local-checks) describes; it exits with the watcher's status.
 
 After reconnecting to the repository, find the run by PR number and read `start` to identify the revision and launch time.
 
