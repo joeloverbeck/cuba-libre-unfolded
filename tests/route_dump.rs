@@ -1,6 +1,6 @@
 //! The played-route dump (#513): a tool, not a check. It replays each named played route
 //! (`tests/support/routes.rs`) through the public `Session` API and writes the full
-//! `Observation` at every step as JSON lines, which `cuba-tools surface-diff` compares between
+//! `Observation` at every step as JSON lines, which `cuba-dev surface-diff` compares between
 //! two revisions. `scripts/route-diff` runs it at both; docs/agents/native-tests.md, "Before
 //! Vulkan", says when. It is its own test target, apart from the integration binary, so the
 //! driver can copy it with the routes onto a revision from before either existed.

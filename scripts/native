@@ -46,15 +46,17 @@ revision=$(git rev-parse --verify HEAD)
 
 # A hash of tracked files the native suite could build or read. The repository check
 # and its CPU-only fixtures drive this runner from CI. The waiter, comparison and
-# composition tools observe runs. Those five tools are outside the hardware run.
-# New files count by default. The private cards are admitted separately; the renderer and
+# composition tools observe runs. Those five tools are outside the hardware run, and so
+# are the sources of `cuba-dev` in `tools/src`, a workspace member the native build never
+# compiles. Cargo still reads its manifest, which names its one target and turns off target
+# discovery, so nothing under `tools/src` is read. New files count by default. The private cards are admitted separately; the renderer and
 # environment are only recorded, in each summary. Prints nothing while a suite input
 # differs from HEAD.
 among=(. ':(exclude)*.md' ':(exclude)docs' ':(exclude)LICENSE' ':(exclude).agents'
   ':(exclude).claude' ':(exclude).codex' ':(exclude).github' ':(exclude).githooks'
   ':(exclude).mcp.json' ':(exclude)scripts/check' ':(exclude)scripts/check-native-fixtures'
   ':(exclude)scripts/detached-wait' ':(exclude)scripts/native-compare'
-  ':(exclude)scripts/native-composition')
+  ':(exclude)scripts/native-composition' ':(exclude)tools/src')
 suite_inputs() {
   local dirty
   dirty=$(git status --porcelain --untracked-files=normal -- "${among[@]}") || return
@@ -271,7 +273,7 @@ if [[ -n $since ]]; then
   { git diff --name-only --no-renames "$base" -- "${among[@]}"
     git ls-files --others --exclude-standard -- "${among[@]}"
   } | LC_ALL=C sort -u > "$changed_lists/paths"
-  cargo run --locked --quiet --features tabletop --bin cuba-tools -- native-changes "$since" \
+  cargo run --locked --quiet -p cuba-dev -- native-changes "$since" \
     "$changed_lists/paths" "$changed_lists/app" "$changed_lists/library" "$changed_lists/names"
   mapfile -t names < <(sed -n 's/^app\t//p' "$changed_lists/names")
   mapfile -t library_names < <(sed -n 's/^library\t//p' "$changed_lists/names")

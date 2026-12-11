@@ -2349,6 +2349,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cuba-dev"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "proc-macro2",
+ "quote",
+ "serde_json",
+ "syn 2.0.119",
+ "tempfile",
+ "unfolded-dev-tools",
+]
+
+[[package]]
 name = "cuba-libre-unfolded"
 version = "0.1.0"
 dependencies = [
@@ -2367,7 +2380,6 @@ dependencies = [
  "tempfile",
  "unfolded-agent-players",
  "unfolded-assets",
- "unfolded-dev-tools",
  "unfolded-hover",
  "unfolded-lettering",
  "unfolded-random",

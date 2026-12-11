@@ -3,9 +3,12 @@
 //! deliveries").
 //!
 //! The changed paths come from `scripts/native`, which passes only the suite's inputs: the
-//! paths its fingerprint excludes (Markdown, `docs`, `.claude`, `.github`, `scripts/check` and
-//! the others it names) are taken as what the app and harness never build or read, so they
-//! never reach this, and the verdict follows them (#392). A changed file that game or harness
+//! paths its fingerprint excludes (Markdown, `docs`, `.claude`, `.github`, `scripts/check`,
+//! `tools/src` and the others it names) are taken as what the app and harness never build or
+//! read, so they never reach this, and the verdict follows them (#392). `tools/src` holds the
+//! sources of `cuba-dev`, the crate of development commands this tool belongs to, which the
+//! native harness neither builds nor runs (#575,
+//! docs/adr/0005-development-commands-live-in-their-own-crate.md). A changed file that game or harness
 //! code includes but the inputs leave out, such as `docs/player-instructions.md`, gets a note
 //! and leaves the verdict alone: in game code only `cuba-tools player-folders` reads that file,
 //! and the native suite never runs that command (docs/agents/native-tests.md gives the
@@ -16,15 +19,14 @@
 //! - in the module tree of `tests/native.rs` (the harness): native-changing;
 //! - in the module tree of the library or of a binary counted as game code (`cuba-libre`;
 //!   `cuba-player`, which the harness runs; and `cuba-tools`, whose `seat` and `seat-wait`
-//!   commands it runs): native-changing when an item outside `#[cfg(test)]` code is new,
+//!   commands it runs, every module of it included): native-changing when an item outside `#[cfg(test)]` code is new,
 //!   changed or removed, or anything outside named items changed. Only an exact `#[cfg(test)]`
 //!   marks test code, on an item, an `impl` item or a module (whose whole tree is then test
 //!   code); `cfg(any(test, …))` does not. Items are compared by their tokens, so plain comments
 //!   and layout do not count, but doc comments (`///`, `//!`) and a `#[cfg(test)]` statement
 //!   inside a game function do;
-//! - only in `#[cfg(test)]` modules of those trees, in the `native_changes` module of
-//!   `cuba-tools` (this tool, which only the `native-changes` command uses) or in the
-//!   integration tests: not native-changing;
+//! - only in `#[cfg(test)]` modules of those trees or in the integration tests: not
+//!   native-changing;
 //! - named by a literal `include_str!`, `include_bytes!` or `include!` path in game code or in
 //!   the harness, attributes included: native-changing;
 //! - anything else, a deleted path included: what this cannot tell. A file that game or
@@ -43,18 +45,13 @@ use quote::ToTokens;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
-/// The binaries counted as game code: the app, the player client the native harness runs, and
-/// `cuba-tools`, whose `seat` and `seat-wait` commands it runs.
+/// The binaries counted as game code, every module of each: the app, the player client the
+/// native harness runs, and `cuba-tools`, whose `seat` and `seat-wait` commands it runs.
 const APP_BINARIES: [&str; 3] = [
     "src/bin/cuba-libre.rs",
     "src/bin/cuba-player.rs",
-    TOOLS_ROOT,
+    "src/bin/cuba-tools.rs",
 ];
-const TOOLS_ROOT: &str = "src/bin/cuba-tools.rs";
-/// The module of `cuba-tools` that only its `native-changes` command uses, which the harness
-/// never runs: not native-changing (the owner's ruling of 2026-12-02, after #366:
-/// https://github.com/joeloverbeck/cuba-libre-unfolded/issues/384#issuecomment-7335988693).
-const TOOLS_OWN_MODULE: &str = "native_changes";
 /// How the verdict names the code an included file belongs to.
 const BUILT: &str = "the app or the native harness builds";
 /// The crate roots that neither the app nor the native harness builds.
@@ -186,11 +183,6 @@ impl Trees<'_> {
                 class
             } else if is_cfg_test(&declared.attrs) {
                 Class::Test
-            } else if at.file == TOOLS_ROOT
-                && at.inline.is_empty()
-                && declared.ident == TOOLS_OWN_MODULE
-            {
-                Class::Other
             } else {
                 class
             };
