@@ -281,9 +281,9 @@ fn a_1st_eligible_havana_assault_closes_the_casino_and_hands_syndicate_its_limit
     );
 }
 
-/// The zero-space Government Assault policy extended to card 17: Finish with no paid
-/// space records Operation Only, pays nothing and earns no Pass income, and Syndicate
-/// becomes 2nd Eligible.
+/// Government's 1st Eligible Assault on card 17 cannot finish before a paid space
+/// (R 2.3.4, 3.1, 4.1; developer clarification, #563): the refused Finish changes
+/// nothing, Back is offered, and Government may Pass instead.
 #[test]
 fn an_empty_1st_eligible_assault_is_refused_and_government_may_go_back_and_pass() {
     let dir = tempfile::tempdir().unwrap();

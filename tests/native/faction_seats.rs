@@ -476,14 +476,15 @@ fn native_an_agents_choice_waits_for_the_table_and_the_human() {
     assert_eq!(holding(&view), ["the transfer modal", "an edition"]);
     let view = app.key("Escape");
     assert_eq!(view["observation"]["revision"], 3);
-    app.decide(&m26, "end-terror", "held");
+    // Going back withdraws; End Terror waits for a resolved space (#563).
+    app.decide(&m26, "back-to-choice", "held");
     let view = app.settled_table();
     assert_eq!(holding(&view), ["the transfer modal"]);
     assert_eq!(seat(&view, "M26")["state"], "at-table");
     let view = app.key("Escape");
     assert_eq!(view["observation"]["revision"], 4);
     let (_, seen) = app.ask(&["observe", &m26]);
-    assert_eq!(seen["released"][0]["id"], "3:end-terror", "{seen}");
+    assert_eq!(seen["released"][0]["id"], "3:back-to-choice", "{seen}");
     assert_eq!(seen["view"]["decision"]["faction"], "Government");
     // The human opens it again and gives 2 of Government's 6.
     app.choose("reopen");

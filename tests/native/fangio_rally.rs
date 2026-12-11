@@ -470,9 +470,11 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
     );
     no_effect.quit();
 
-    // Zero-payment Finish after giving away all 4 Resources (with Cash on the map!):
-    // spaces become unpayable and Finish still settles card 21 with 0 Pass income and no Launder gate.
-    let mut zero = available_forces::unlaunched("fangio-rally-zero-", "issue-434");
+    // After giving away all 4 Resources (with Cash on the map) spaces become unpayable,
+    // and Finish before a paid space is refused with nothing changed (R 2.3.4, 3.1, 4.1;
+    // developer clarification, #563). The transfer committed nothing, so Directorio may
+    // go back to its action choice.
+    let mut zero = available_forces::unlaunched("fangio-rally-unpaid-", "issue-434");
     setup_accepted_unshaded_fangio_handoff(&zero.save);
     {
         let mut session = Session::open(&zero.save, None).unwrap();
@@ -486,15 +488,33 @@ fn native_directorio_paid_rally_on_fangio_settles_and_recovers() {
         "havana",
         "unpayable",
         Some("Needs 1 Directorio Resource."),
-        "fangio-rally-zero-unpayable-hover",
+        "fangio-rally-unpaid-unpayable-hover",
     );
-    choose_row(&mut zero, "paid-rally:finish");
-    let zero_settled = zero.table();
-    assert_eq!(zero_settled["observation"]["resources"][2], 0);
-    assert_eq!(
-        choice_part(&zero_settled, "ended-note:none-paid")["text"],
-        "No spaces paid."
+    let saved = std::fs::read(&zero.save).unwrap();
+    let revision = zero.revision();
+    zero.activate("option:paid-rally:finish", revision);
+    let pinned = zero.table();
+    let finish = pinned["observation"]["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == format!("{revision}:paid-rally:finish"))
+        .unwrap()
+        .clone();
+    assert_eq!(finish["supported"], false, "{finish}");
+    assert!(
+        finish["explanation"]
+            .as_str()
+            .unwrap()
+            .contains("Pay for a space on the map before finishing Rally"),
+        "{finish}"
     );
+    zero.capture("fangio-rally-unpaid-finish-refused");
+    assert_eq!(std::fs::read(&zero.save).unwrap(), saved);
+    let back = choose_row(&mut zero, "back-to-choice");
+    assert_eq!(back["observation"]["resources"][2], 0);
+    assert_eq!(back["observation"]["owner"], "Directorio");
+    zero.capture("fangio-rally-unpaid-back");
     zero.quit();
 }
 

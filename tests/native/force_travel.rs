@@ -323,6 +323,10 @@ fn native_force_travel_draws_partial_and_final_returns_once() {
 
     let mut app = available_forces::start("force-return-", "issue-271", "3840x2160");
     app.choose("terror");
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        app.choose(action);
+    }
     app.choose("remove");
     let at_rest = app.point(&format!("piece:{GUERRILLA}"));
     assert_eq!(

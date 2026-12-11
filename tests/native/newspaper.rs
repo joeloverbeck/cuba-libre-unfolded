@@ -765,13 +765,23 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
         "Directorio executes the Event, unshaded text"
     );
     app.key("Escape");
+    // Finish needs a paid space (#563): Syndicate funds a Havana space that removes
+    // nothing.
     sessions.play(
         &mut app,
-        &["advance-card", "government:assault", "end-assault"],
+        &[
+            "advance-card",
+            "government:assault",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "assault:havana:none",
+            "end-assault",
+        ],
     );
     assert_eq!(
         check(&mut app)["headline"],
-        "Government executes Assault in no space"
+        "Government executes Assault in Havana"
     );
     app.quit();
 }

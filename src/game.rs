@@ -1668,7 +1668,7 @@ pub struct Preview {
     /// it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub on_commit: Vec<ResultItem>,
-    /// Facts with rule references, such as the zero-space warning, each with what it
+    /// Facts with rule references, such as a Resource reserve note, each with what it
     /// tells. They serialize as `notes`, their words, and `note_kinds` (#508).
     #[serde(flatten, serialize_with = "said::notes_with_kinds")]
     pub notes: Vec<Note>,

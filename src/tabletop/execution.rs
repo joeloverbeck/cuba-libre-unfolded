@@ -1545,12 +1545,6 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 ),
             ));
         }
-        if view.assault_paid.is_empty() {
-            notes.push(note(
-                "no-space",
-                "Government finished Assault without paying for a space (local policy).",
-            ));
-        }
         if !view
             .choices
             .iter()

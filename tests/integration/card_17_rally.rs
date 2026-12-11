@@ -471,8 +471,8 @@ fn pieces(view: &Observation, space: &str, faction: Faction, kind: Kind) -> u8 {
 }
 
 /// Range boundaries of 26July's card-17 Rally (#522 review G4, G5), from R 3.1 and
-/// 3.3.1 and the zero-space policy's "paying to recruit zero still costs 1 Resource and
-/// uses the selected space":
+/// 3.3.1 and the no-effect space policy (#522, kept by #563): "paying to recruit zero still
+/// costs 1 Resource and uses the selected space":
 /// - Sierra Maestra `place:0` costs 1 (3 → 2), places nothing and uses the space; a
 ///   second payment there is refused while 26July still holds 2 (each space once,
 ///   R 3.1);

@@ -339,7 +339,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_at_the_boundary() {
 
 /// After 26July Passes, Directorio Rallies as 1st Eligible in two spaces, records
 /// Operation Only and hands Government the 2nd Eligible decision; two Passes settle the
-/// card. A zero-space Finish follows the extended policy.
+/// card. A Finish before a paid space is refused (#563).
 #[test]
 fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision() {
     let dir = tempfile::tempdir().unwrap();

@@ -2569,7 +2569,7 @@ fn played_syndicate_cash_raul_handoff(
 }
 
 #[test]
-fn raul_limited_construct_cash_launder_after_26july_decline_and_zero_space_rally() {
+fn raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally() {
     let dir = tempfile::tempdir().unwrap();
     let players = [Player::Human; 4];
 
@@ -2905,7 +2905,7 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_zero_space_rally
         "construct:decline-launder",
     );
 
-    // Route 2: Arrival after 26July zero-space Rally with BOTH Syndicate own-faction Cash
+    // Route 2: Arrival after 26July's no-effect paid Rally with BOTH Syndicate own-faction Cash
     // (card 20 Profit) and Directorio other-faction Cash (shaded Fangio).
     let path2 = dir.path().join("raul-cash-construct-route2.json");
     let mut session2 = played_syndicate_cash_raul_handoff(&path2, true, false);

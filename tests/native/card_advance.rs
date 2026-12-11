@@ -136,7 +136,10 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
             briefing_text.contains("1 Resource and cannot pay"),
             "{briefing_text}"
         );
-        assert!(briefing_text.contains("A zero-space Assault earns no Resources"));
+        assert!(
+            briefing_text.contains("Finish needs at least one paid space"),
+            "{briefing_text}"
+        );
         app.capture("card-18-assault-briefing");
         for (slot, number) in [("card:current", 18), ("card:preview", 19)] {
             app.activate(slot, revision + 1);
@@ -207,30 +210,39 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
         app.request(json!({"op":"key","revision":current,"key":"Escape"}), true);
         app.request(json!({"op":"settle"}), true);
 
+        // Finish before a paid space is refused with nothing changed (R 2.3.4, 3.1, 4.1;
+        // developer clarification, #563); before its first effect Government may go back.
         let action = "end-assault";
         let current = app.table()["observation"]["revision"].as_u64().unwrap();
         app.activate(&format!("option:{action}"), current);
         let view = app.table();
-        let explanation = tag_text(&view["table"]["briefing"]);
-        assert!(explanation.contains("earns no Pass Resources (local policy)"));
-        let notes = preview_notes(&view, action);
-        assert!(notes.contains("Records Operation Only"), "{notes}");
-        assert!(!notes.contains("Available"), "{notes}");
-        app.capture("zero-space-assault-preview");
-        app.choose(action);
-        let handoff = app.table()["observation"].clone();
-        assert_eq!(handoff["current_card"], 18);
-        assert_eq!(handoff["resources"], after["resources"]);
-        assert_eq!(handoff["spaces"], after["spaces"]);
-        assert_eq!(handoff["available"], after["available"]);
-        assert_eq!(handoff["eligibility"]["government_box"], "OperationOnly");
-        assert_eq!(handoff["owner"], "Syndicate");
-        assert_eq!(handoff["next"]["role"], "2nd Eligible");
-        assert_eq!(
-            handoff["next"]["options"],
-            json!(["Pass", "Limited Operation"])
+        let end = view["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == format!("{current}:{action}"))
+            .unwrap()
+            .clone();
+        assert_eq!(end["supported"], false, "{end}");
+        assert!(
+            end["explanation"]
+                .as_str()
+                .unwrap()
+                .contains("Pay for a space on the map before finishing Assault"),
+            "{end}"
         );
-        app.capture("zero-space-assault-handoff");
+        app.capture("unpaid-assault-finish-refused");
+        assert_eq!(fs::read(&app.save).unwrap(), active);
+        let current = app.table()["observation"]["revision"].as_u64().unwrap();
+        app.activate("option:back-to-choice", current);
+        app.choose("back-to-choice");
+        let back = app.table()["observation"].clone();
+        assert_eq!(back["current_card"], 18);
+        assert_eq!(back["resources"], after["resources"]);
+        assert_eq!(back["spaces"], after["spaces"]);
+        assert_eq!(back["available"], after["available"]);
+        assert_eq!(back["owner"], "Government");
+        app.capture("unpaid-assault-back");
         app.quit();
     }
 }
@@ -292,7 +304,7 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
             assert!(refusal.contains("2 Resources per space"), "{refusal}");
             assert!(refusal.contains("1 Resource and cannot pay"), "{refusal}");
             assert!(
-                refusal.contains("A zero-space Assault earns no Resources"),
+                refusal.contains("needs a Resource transfer to pay for"),
                 "{refusal}"
             );
             app.activate("option:government:transport", revision);
@@ -2390,7 +2402,7 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
     assert_eq!(reopened_handoff["observation"], dir_obs);
     handoff_app.quit();
 
-    // Route 2: Directorio rallied on shaded Fangio, 26July zero-space Rally -> human Syndicate
+    // Route 2: Directorio rallied on shaded Fangio, 26July no-effect paid Rally -> human Syndicate
     // commits Pass by keyboard -> Raúl settles once with only 26July Ineligible for card 23.
     let mut settle_app = available_forces::unlaunched("raul-syn-pass-settle-", "issue-478");
     super::fangio_rally::setup_shaded_fangio_cash_handoff(
@@ -2408,9 +2420,24 @@ fn native_raul_syndicate_pass_resolves_both_fangio_histories_at_4k() {
                 "paid-rally:decline-launder",
                 "advance-card",
                 "rally",
-                "paid-rally:finish",
             ],
         );
+        // Rally needs a paid space (#563): 26July pays Sierra Maestra and places nothing.
+        if session.observe().resources[1] == 0 {
+            submit_setup(&mut session, &["transfer", "ask:0:1", "authorize:1"]);
+        }
+        submit_setup(
+            &mut session,
+            &["paid-rally:sierra-maestra:place:0", "paid-rally:finish"],
+        );
+        if session
+            .observe()
+            .choices
+            .iter()
+            .any(|c| c.action() == "paid-rally:decline-launder")
+        {
+            submit_setup(&mut session, &["paid-rally:decline-launder"]);
+        }
     }
 
     settle_app.launch_size("3840x2160");
@@ -4795,7 +4822,7 @@ fn native_the_twelve_opens_on_the_played_havana_board_for_a_held_seat() {
     for action in ["terror:kidnap", "attack:ambush", "march:infiltrate"] {
         assert!(reason(action).contains("Unavailable here."));
     }
-    assert!(reason("terror").contains("Operation Only can finish with zero spaces"));
+    assert!(reason("terror").contains("No Terror space has an Underground 26July Guerrilla."));
     assert!(reason("rally:infiltrate").contains("Rally can place or turn a Guerrilla Underground"));
     let (_, witness) = app.ask(&["observe", &syndicate]);
     assert_eq!(witness["view"]["choices"], json!([]));

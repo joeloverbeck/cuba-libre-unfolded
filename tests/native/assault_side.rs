@@ -162,22 +162,49 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
     app.capture("syndicate-second-decision");
     app.quit();
 
-    // Resume a copy taken after Government gave away all its Resources.
-    app.save = app.root.join("zero-space.json");
+    // Resume a copy taken after Government gave away all its Resources: End Assault is
+    // refused before a paid space (R 2.3.4, 3.1, 4.1; developer clarification, #563),
+    // and the transfer committed nothing, so going back is offered.
+    app.save = app.root.join("needs-a-space.json");
     fs::write(&app.save, gave).unwrap();
     fs::write(previous_path(&app.save), before_giving).unwrap();
     app.launch_size("3840x2160");
     assert_eq!(app.observe()["observation"], after_give);
-    choose_row(&mut app, "end-assault");
-    let zero_space = app.table()["observation"].clone();
-    assert_eq!(zero_space["resources"], json!([0, m26, directorio, 17]));
-    assert_eq!(zero_space["spaces"], after_give["spaces"]);
-    assert_eq!(zero_space["available"], after_give["available"]);
-    assert_eq!(zero_space["assault_paid"], json!([]));
-    assert_eq!(zero_space["owner"], "Syndicate");
-    assert_eq!(zero_space["next"]["role"], "2nd Eligible");
-    assert_eq!(zero_space["eligibility"]["government_box"], "OperationOnly");
-    app.capture("zero-space-after-give");
+    let saved = records(&app);
+    pin(&mut app, "end-assault");
+    let pinned = app.table()["observation"].clone();
+    let end = pinned["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"].as_str().unwrap().ends_with(":end-assault"))
+        .unwrap()
+        .clone();
+    assert_eq!(end["supported"], false, "{end}");
+    assert!(
+        end["explanation"]
+            .as_str()
+            .unwrap()
+            .contains("Pay for a space on the map before finishing Assault"),
+        "{end}"
+    );
+    app.capture("end-assault-needs-a-space");
+    assert_eq!(records(&app), saved);
+    choose_row(&mut app, "back-to-choice");
+    let back = app.table()["observation"].clone();
+    assert_eq!(back["resources"], json!([0, m26, directorio, 17]));
+    assert_eq!(back["spaces"], after_give["spaces"]);
+    assert_eq!(back["available"], after_give["available"]);
+    assert_eq!(back["owner"], "Government");
+    assert!(
+        back["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"].as_str().unwrap().ends_with(":government:assault")),
+        "Government is back at its action choice"
+    );
+    app.capture("government-back-after-give");
     app.quit();
 }
 
