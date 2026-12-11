@@ -2,6 +2,12 @@
 # PreToolUse, PostToolUse and PostToolUseFailure hook on Bash: reports a change to a checkout
 # a run is reading (scripts/checkout-runs). checkout-in-use.sh refuses an Edit, Write or
 # NotebookEdit beforehand, but what a shell command writes is known only after it runs.
+# Beforehand, this refuses a command shaped like an edit (a perl script or in-place perl,
+# sed -i, cargo fmt without --check, patch, or a git command that rewrites the working tree)
+# whose working directory or text names a checkout a run reads: in the #563 delivery two perl
+# edit scripts voided two full native suites. An in-place perl or sed whose file arguments are
+# all git-ignored or elsewhere is allowed, and CUBA_EDIT_DURING_RUN=1 in the command allows
+# any, such as a put-back.
 # Before a command, this keeps a baseline of each such checkout for each run it has not seen
 # yet: the commit and the content of each path that differs from it. After the command, or
 # after it fails, it reports a checkout that differs from the baseline of its oldest run (a
@@ -17,8 +23,11 @@
 # CUBA_SHELL_RECORDS holds the baselines.
 set -uo pipefail
 
-mapfile -t field < <(jq -r '.hook_event_name // "", .cwd // "", .session_id // "", .agent_id // ""' 2> /dev/null)
+input=$(cat)
+mapfile -t field < <(jq -r '.hook_event_name // "", .cwd // "", .session_id // "", .agent_id // ""' \
+  <<<"$input" 2> /dev/null)
 event=${field[0]:-} cwd=${field[1]:-}
+text=$(jq -r '.tool_input.command // ""' <<<"$input" 2> /dev/null) || text=''
 # Who is told: the session, and the subagent within it.
 who=$(printf '%s\t%s' "${field[2]:-}" "${field[3]:-}" | sha256sum | cut -c1-16)
 
@@ -84,14 +93,70 @@ baseline_key() {
   printf '%s\n' "$oldest"
 }
 
+# Whether the command is shaped like an edit; prints "inplace" for an in-place perl or sed,
+# whose file arguments say where it writes, and "other" for the rest.
+edit_shape() {
+  local start='(^|[^[:alnum:]_./-])'
+  local perl_inplace="${start}perl([[:space:]]|[[:space:]][^|;&]*[[:space:]])-[[:alnum:]]*i"
+  local perl_script="${start}perl[[:space:]][^|;&]*\.pl([[:space:]]|$)"
+  local sed_inplace="${start}sed([[:space:]]|[[:space:]][^|;&]*[[:space:]])-[[:alnum:]]*i"
+  local fmt="${start}cargo[[:space:]]+(\+[^[:space:]]+[[:space:]]+)?fmt([[:space:]]|$)"
+  local git_tree="${start}git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?"
+  git_tree+='(checkout|switch|restore|reset|apply|am|merge|rebase|cherry-pick|revert|stash|pull)([[:space:]]|$)'
+  local patch="${start}patch[[:space:]]+-"
+  if [[ $text =~ $perl_script ]]; then
+    echo other
+  elif [[ $text =~ $perl_inplace || $text =~ $sed_inplace ]]; then
+    echo inplace
+  elif [[ $text =~ $fmt && ! $text =~ fmt[^\|\;\&]*--check ]] || [[ $text =~ $git_tree ]] ||
+    [[ $text =~ $patch ]]; then
+    echo other
+  fi
+}
+
+# CHECKOUT: whether the command's existing file arguments all lie outside CHECKOUT's tracked
+# files: git-ignored or elsewhere, with at least one such argument and no script among them.
+writes_elsewhere() {
+  local checkout=$1 word path seen=''
+  local -a words
+  read -ra words <<<"${text//$'\n'/ }"
+  for word in "${words[@]}"; do
+    word=${word//[\'\"]/}
+    [[ $word == /* ]] && path=$word || path=$cwd/$word
+    [[ -f $path ]] || continue
+    [[ $path != *.pl && $path != *.sh && $path != *.py ]] || return 1
+    path=$(realpath -- "$path")
+    if [[ $path == "$checkout"/* ]] && ! git -C "$checkout" check-ignore -q -- "$path" 2> /dev/null; then
+      return 1
+    fi
+    seen=yes
+  done
+  [[ -n $seen ]]
+}
+
 before() {
   [[ -d $records ]] || mkdir -m 700 -- "$records" || return
   # Baselines and reports of runs long ended.
   find "$records" -maxdepth 1 -type f -mmin +1440 -delete 2> /dev/null
-  local checkout units
+  local checkout units shape here='' listing reason=''
+  shape=$(edit_shape)
+  [[ -z $shape || $text != *CUBA_EDIT_DURING_RUN=1* ]] || shape=''
+  [[ -z $shape || -z $cwd ]] || here=$(git -C "$cwd" rev-parse --show-toplevel 2> /dev/null)
   while IFS=$'\t' read -r checkout units; do
     baseline_key "$checkout" "$units" > /dev/null
+    [[ -n $shape ]] || continue
+    [[ $checkout == "$here" || $text == *"$checkout"* ||
+      ($checkout == "$hook_root"/* && $text == *"${checkout#"$hook_root"/}"*) ]] || continue
+    [[ $shape == inplace ]] && writes_elsewhere "$checkout" && continue
+    listing=$("$runs_script" "$checkout" 2> /dev/null |
+      awk -F'\t' '{ printf "%s%s (%s)", (NR > 1 ? "; " : ""), $1, $2 }')
+    reason+="${reason:+ }A run is reading $checkout: $listing."
   done < <(busy)
+  [[ -n $reason ]] || return
+  reason+=" This command looks like it edits files there, which would void the run. Wait for the run, or stop it first (docs/agents/parallel-work.md, \"Detached local checks\")."
+  reason+=" For a command that writes only outside the checkout, or one that puts your change back before the run's next check, add CUBA_EDIT_DURING_RUN=1 to it."
+  jq -n --arg r "$reason" \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
 }
 
 after() {

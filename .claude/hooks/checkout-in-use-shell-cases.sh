@@ -36,13 +36,13 @@ EOF
 chmod +x "$tmp/runs"
 export CUBA_CHECKOUT_RUNS=$tmp/runs CUBA_SHELL_RECORDS=$tmp/records CASES_BUSY_FILE=$busy_file
 
-# event EVENT CWD: runs the hook on one event's payload from $session and, when set, its
-# subagent $agent; sets out and rc.
+# event EVENT CWD [COMMAND]: runs the hook on one event's payload from $session and, when set,
+# its subagent $agent, for COMMAND (default `x`); sets out and rc.
 session=cases-1 agent=''
 event() {
-  out=$(jq -n --arg e "$1" --arg cwd "$2" --arg s "$session" --arg a "$agent" \
+  out=$(jq -n --arg e "$1" --arg cwd "$2" --arg s "$session" --arg a "$agent" --arg c "${3:-x}" \
     '{hook_event_name: $e, session_id: $s, tool_use_id: "toolu_cases", cwd: $cwd, tool_name: "Bash",
-      tool_input: {command: "x"}} + (if $a == "" then {} else {agent_id: $a} end)' |
+      tool_input: {command: $c}} + (if $a == "" then {} else {agent_id: $a} end)' |
     "$hook")
   rc=$?
 }
@@ -165,6 +165,42 @@ else
   total=$((total + 1))
   fail "sequence" "setup failed"
 fi
+
+# before NAME CWD SETUP COMMAND [refused]: the before event for COMMAND, the first a fresh run
+# sees, refuses it (naming the run, the remedy and the override) or stays quiet.
+before() {
+  total=$((total + 1))
+  if ! fresh "$3"; then fail "$1" "setup failed"; return; fi
+  event PreToolUse "$2" "$4"
+  if [[ ${5:-} == refused ]]; then
+    if ((rc == 0)) && jq -e --arg wt "$wt" '
+      .hookSpecificOutput | select(.hookEventName == "PreToolUse" and .permissionDecision == "deny") |
+      .permissionDecisionReason | contains("A run is reading \($wt): native-shards.cases.service") and
+        contains("docs/agents/parallel-work.md") and contains("CUBA_EDIT_DURING_RUN=1")' \
+      <<<"$out" > /dev/null 2>&1; then
+      pass=$((pass + 1))
+    else
+      fail "$1" "want the command refused, exit $rc"
+    fi
+  elif ((rc == 0)) && [[ -z $out ]]; then
+    pass=$((pass + 1))
+  else
+    fail "$1" "want quiet, exit $rc"
+  fi
+}
+ignored='mkdir -p ignored && printf i > ignored/x'
+before "perl script in the busy checkout" "$wt" '' 'perl ../edit.pl' refused
+before "in-place perl on a tracked file" "$wt" '' "perl -0pi -e 's/a/b/' a.txt" refused
+before "in-place perl on an ignored file" "$wt" "$ignored" "perl -0pi -e 's/a/b/' ignored/x"
+before "in-place perl on a file elsewhere" "$wt" '' "perl -pi -e 's/a/b/' $tmp/runs"
+before "sed -i naming the busy checkout" "$repo" '' "sed -i s/a/b/ $wt/a.txt" refused
+before "sed -i in another checkout" "$wt2" '' 'sed -i s/a/b/ a.txt'
+before "read-only sed" "$wt" '' "sed -n 1p a.txt"
+before "cargo fmt" "$wt" '' 'cargo fmt --all' refused
+before "cargo fmt --check" "$wt" '' 'cargo fmt --all --check'
+before "git checkout put-back" "$wt" '' 'git checkout -q -- a.txt' refused
+before "put-back with the override" "$wt" '' 'CUBA_EDIT_DURING_RUN=1 git checkout -q -- a.txt'
+before "edit with no run" "$wt" 'rm -f -- "$busy_file"' 'cargo fmt --all'
 
 # The hook's systemd pre-check names the unit kinds scripts/checkout-runs lists.
 total=$((total + 1))
