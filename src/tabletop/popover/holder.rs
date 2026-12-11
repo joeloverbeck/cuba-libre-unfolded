@@ -52,7 +52,8 @@ pub(super) fn rows(
         rows.push(Row {
             // Waiting for its Cash's destination, listed below: choosing one is the
             // next step, so the row is "not yet" whether or not the authority names a
-            // remedy (a departure from the choice's mark).
+            // remedy (a departure from the choice's mark). A remedy it names is kept,
+            // as `Row::of` gives it (#567).
             mark: Mark::NotYet,
             head: lead.label.clone(),
             kind: "choose who receives its Cash".into(),
@@ -247,9 +248,9 @@ mod tests {
     }
 
     /// #567: a refused return the authority names a remedy for is "not yet" with that
-    /// remedy, as the `Mark` contract says, not "unavailable" without it. No removal
-    /// choice carries a remedy in this build, so the remedy is added to the view (a
-    /// synthetic test of the row's mechanics only, `EVID-5`).
+    /// remedy, as the `Mark` contract says, not "unavailable" without it. No return
+    /// this popover offers carries a remedy in this build, so the remedy is added to
+    /// the view (a synthetic test of the row's mechanics only, `EVID-5`).
     #[test]
     fn a_refused_return_with_a_remedy_is_not_yet_and_keeps_its_remedy() {
         let game = played("the-twelve:remove:havana:directorio-underground-2");

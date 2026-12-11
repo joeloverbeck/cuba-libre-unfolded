@@ -781,9 +781,9 @@ mod tests {
     }
 
     /// #567: a refused Casino action the authority names a remedy for is "not yet"
-    /// with that remedy, as the `Mark` contract says. No Casino choice carries a
-    /// remedy in this build, so the remedy is added to the view (a synthetic test of
-    /// the row's mechanics only, `EVID-5`).
+    /// with that remedy, as the `Mark` contract says. No close or return action this
+    /// popover offers carries a remedy in this build, so the remedy is added to the
+    /// view (a synthetic test of the row's mechanics only, `EVID-5`).
     #[test]
     fn a_refused_casino_action_with_a_remedy_is_not_yet_and_keeps_its_remedy() {
         let mut view = pinar().observe();

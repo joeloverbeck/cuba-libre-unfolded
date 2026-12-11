@@ -360,7 +360,8 @@ pub(super) struct Stepper {
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(super) struct Row {
-    /// The full choice id, or none for history.
+    /// The full choice id, or none for a row naming no choice: history, a card's shared
+    /// notes, a holder's lead or a selection short of its quota.
     pub choice: Option<String>,
     pub owner: Faction,
     pub mark: Mark,
@@ -381,8 +382,9 @@ impl Row {
     /// A row offering `choice`, with the mark and remedies its availability gives under
     /// [`Mark`]'s contract (#567): selectable when supported; not yet, with the
     /// authority's remedies, when blocked with any; unavailable otherwise. Every row
-    /// built from a choice starts here, so none can drop a remedy the authority names.
-    /// Builders set the rest; a row that departs from this mark says why where it does.
+    /// built from a choice starts here, so a remedy the authority names reaches the row
+    /// unless its builder says why not (only the protected tag does). Builders set the
+    /// rest; a row that departs from this mark says why where it does.
     pub(super) fn of(choice: &Choice) -> Self {
         let (mark, remedies) = if choice.supported {
             (Mark::Selectable, vec![])
