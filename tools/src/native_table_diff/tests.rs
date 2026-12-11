@@ -16,7 +16,7 @@ fn reply(root: &Path, dir: &str, name: &str, settled: bool, popover: Value) {
 
 fn popover() -> Options {
     Options {
-        field: Some("popover".into()),
+        field: "popover".into(),
         all_replies: false,
     }
 }
@@ -263,14 +263,24 @@ fn an_ambiguous_key_is_reported_and_differs_only_when_its_sets_differ() {
 }
 
 #[test]
-fn the_whole_table_is_compared_when_no_field_is_named() {
-    let (_dir, a, b) = two_runs();
-    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
-    reply(&b, "removal-Qq9w0e", "002", true, json!("A"));
-    // Each reply's table also holds `camera`, its file's request number.
-    let (status, out) = command(&a, &b, &[]);
-    assert_eq!(status, 1, "{out}");
-    assert!(out.contains("camera"), "{out}");
+fn a_call_without_a_field_is_refused_before_either_run_is_read() {
+    // Neither run exists, so reading one would fail with its path instead (#578).
+    let (dir, a, b) = two_runs();
+    let list = dir.path().join("list.txt");
+    let list = list.display().to_string();
+    for extra in [
+        &[][..],
+        &["--all-replies"],
+        &["--list", &list],
+        &["--all-replies", "--list", &list],
+    ] {
+        let message = error(&a, &b, extra);
+        assert!(message.contains("a field is required"), "{message}");
+        assert!(message.contains("--field NAME"), "{message}");
+        assert_eq!(run(&arguments(&a, &b, extra)), 2, "{extra:?} exits 2");
+    }
+    assert!(!dir.path().join("list.txt").exists());
+    assert!(!dir.path().join("b.table-diff.txt").exists());
 }
 
 #[test]
@@ -310,12 +320,25 @@ fn a_list_inside_either_run_is_refused() {
     reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
     reply(&b, "removal-Qq9w0e", "001", true, json!("A"));
     let inside = a.join("list.txt");
-    let message = error(&a, &b, &["--list", &inside.display().to_string()]);
+    let message = error(
+        &a,
+        &b,
+        &[
+            "--field",
+            "popover",
+            "--list",
+            &inside.display().to_string(),
+        ],
+    );
     assert!(message.contains("inside a run"), "{message}");
     assert!(!inside.exists());
 
     let alias = b.join("removal-Qq9w0e/../list.txt");
-    let message = error(&a, &b, &["--list", &alias.display().to_string()]);
+    let message = error(
+        &a,
+        &b,
+        &["--field", "popover", "--list", &alias.display().to_string()],
+    );
     assert!(message.contains("inside a run"), "{message}");
     assert!(!b.join("list.txt").exists());
 
@@ -325,7 +348,12 @@ fn a_list_inside_either_run_is_refused() {
     let message = error(
         &a,
         &b,
-        &["--list", &into.join("list.txt").display().to_string()],
+        &[
+            "--field",
+            "popover",
+            "--list",
+            &into.join("list.txt").display().to_string(),
+        ],
     );
     assert!(message.contains("inside a run"), "{message}");
     assert!(!b.join("list.txt").exists());
@@ -373,10 +401,7 @@ fn the_command_exits_2_on_a_missing_run_or_bad_arguments() {
     let (_dir, a, b) = two_runs();
     fs::create_dir_all(&b).unwrap();
     let missing = |args: &[String]| run(args);
-    assert_eq!(
-        missing(&[a.display().to_string(), b.display().to_string()]),
-        2
-    );
+    assert_eq!(missing(&arguments(&a, &b, &["--field", "popover"])), 2);
     assert_eq!(missing(&[b.display().to_string()]), 2);
     assert_eq!(
         missing(&[
@@ -443,7 +468,11 @@ fn a_list_that_is_a_link_is_refused_wherever_it_leads() {
     std::os::unix::fs::symlink(&outside, &to_outside).unwrap();
     // A link into a run, a chain of two links into a run, and a link to a file outside both.
     for link in [&second, &first, &to_outside] {
-        let message = error(&a, &b, &["--list", &link.display().to_string()]);
+        let message = error(
+            &a,
+            &b,
+            &["--field", "popover", "--list", &link.display().to_string()],
+        );
         assert!(
             message.contains("is a link; name the file itself"),
             "{message}"

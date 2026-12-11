@@ -1,4 +1,4 @@
-//! `cuba-dev native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]`:
+//! `cuba-dev native-table-diff RUN_A RUN_B --field NAME [--all-replies] [--list FILE]`:
 //! compares two native runs' recorded seat tables per test (#571). Captures cannot show that a
 //! change leaves the suite's output unchanged, since two captures of one position can differ;
 //! this shows only that the recorded table values match, never the pixels.
@@ -12,9 +12,10 @@
 //!
 //! A directory's replies, `NNN[-…]-response.jsonl`, are read in request order. Every reply must
 //! be JSON with a `settled` flag, a `table` and the named field, whether it counts or not. By
-//! default only settled replies count. Their `table.NAME` values (the whole `table` without
-//! `--field`), with consecutive repeats collapsed and `null` kept, form the directory's sequence;
-//! request numbers, which shift when a step settles in more requests, never enter it. When several
+//! default only settled replies count. Their `table.NAME` values, with consecutive repeats
+//! collapsed and `null` kept, form the directory's sequence; request numbers, which shift when a
+//! step settles in more requests, never enter it. A call without `--field` is refused before
+//! either run is read, since whole tables take too much memory (#578). When several
 //! directories share a key, as when a test loops or two tests share a prefix, their sequences
 //! compare in any order, each repeated sequence counted once per directory.
 //!
@@ -39,7 +40,8 @@ use std::{
 };
 
 pub struct Options {
-    pub field: Option<String>,
+    /// The compared `table` field: the command never compares whole tables (#578).
+    pub field: String,
     pub all_replies: bool,
 }
 
@@ -181,12 +183,9 @@ fn read_reply(path: &Path, options: &Options) -> Result<Option<Value>> {
     let Some(table @ Value::Object(_)) = reply.get("table") else {
         bail!("{}: no table", path.display());
     };
-    let value = match &options.field {
-        None => table,
-        Some(field) => match table.get(field) {
-            Some(value) => value,
-            None => bail!("{}: no table.{field}", path.display()),
-        },
+    let field = &options.field;
+    let Some(value) = table.get(field) else {
+        bail!("{}: no table.{field}", path.display());
     };
     Ok((settled || options.all_replies).then(|| value.clone()))
 }
@@ -284,24 +283,26 @@ impl Run {
 }
 
 fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options, Option<PathBuf>)> {
-    let usage = "usage: cuba-dev native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]";
+    let usage =
+        "usage: cuba-dev native-table-diff RUN_A RUN_B --field NAME [--all-replies] [--list FILE]";
     let [a, b, rest @ ..] = args else {
         bail!("{usage}");
     };
-    let mut options = Options {
-        field: None,
-        all_replies: false,
-    };
-    let mut list = None;
+    let (mut field, mut all_replies, mut list) = (None, false, None);
     let mut rest = rest.iter();
     while let Some(flag) = rest.next() {
         match flag.as_str() {
-            "--field" => options.field = Some(rest.next().context(usage)?.clone()),
+            "--field" => field = Some(rest.next().context(usage)?.clone()),
             "--list" => list = Some(PathBuf::from(rest.next().context(usage)?)),
-            "--all-replies" => options.all_replies = true,
+            "--all-replies" => all_replies = true,
             _ => bail!("{usage}"),
         }
     }
+    // A field is required (#578), refused before the list or either run is read.
+    let Some(field) = field else {
+        bail!("a field is required: pass --field NAME\n{usage}");
+    };
+    let options = Options { field, all_replies };
     Ok((PathBuf::from(a), PathBuf::from(b), options, list))
 }
 
@@ -361,11 +362,8 @@ pub fn compare(args: &[String], out: &mut impl Write) -> Result<u8> {
     let mut text = String::new();
     let _ = writeln!(
         text,
-        "native-table-diff: {}, {}",
-        options
-            .field
-            .as_ref()
-            .map_or_else(|| "the whole table".to_string(), |f| format!("table.{f}")),
+        "native-table-diff: table.{}, {}",
+        options.field,
         if options.all_replies {
             "all replies"
         } else {
