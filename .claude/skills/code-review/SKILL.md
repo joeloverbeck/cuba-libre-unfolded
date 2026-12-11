@@ -79,6 +79,8 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 Issue both sub-agent calls together, in the foreground, and aggregate the reports they return. In Antigravity sessions, spawn both reviewers with `TypeName: "self"` and explicit read-only instructions so they can run `git diff`, `git log`, and `rule` (`research` has no shell).
 
+**Codex reviewers.** For an owner-selected Codex model, write each prompt to a file under `local/handoffs/` and run each reviewer in the background: `codex exec -m MODEL -c model_reasoning_effort=EFFORT -s read-only -C WORKTREE -o OUT.md - < PROMPT > LOG 2>&1`. The log's `session id:` line names the session. A follow-up resumes it with the same model and effort: `codex exec resume -m MODEL -c model_reasoning_effort=EFFORT -c sandbox_mode=read-only -o OUT.md SESSION - < PROMPT > LOG 2>&1`. Read the reply from `OUT.md`; the log prints it twice.
+
 **Standards sub-agent prompt** should include:
 
 - The full diff command and commit list.
@@ -101,7 +103,7 @@ If the spec is missing, skip the Spec sub-agent and note this in the final repor
 
 **Large diffs.** When the diff is too large for 400 words to hold every finding, each sub-agent writes its full findings, most severe first, to a file under `local/handoffs/` and returns a summary within the limit. The summary keeps every hard violation (Standards) or every wrong implementation (Spec).
 
-**Fixes.** A commit made after a review, the caller's own fix included, is reviewed as a delta from the last reviewed commit, so that the head merged is a reviewed head (`docs/agents/issue-tracker.md`, "Merge"). Resume the sub-agent that raised the finding where the harness allows; it confirms each fix against the code. A delta that changes only documents, comments or pull-request text goes to that reviewer alone; a delta that changes behaviour goes to both axes. When you ask the owner which model and effort the reviewers run on, ask in the same question about the follow-up pass that [implement](../implement/SKILL.md) defines (no pass, the pass, or the pass with **cover**), unless the caller has settled it already.
+**Fixes.** A commit made after a review, the caller's own fix included, is reviewed as a delta from the last reviewed commit, so that the head merged is a reviewed head (`docs/agents/issue-tracker.md`, "Merge"). Resume the sub-agent that raised the finding where the harness allows; it confirms each fix against the code. A fix that corrects a claim corrects every restatement of it: search the pull request, the issue, the handoff and the changed documents for the claim before asking for confirmation. A delta that changes only documents, comments or pull-request text goes to that reviewer alone; a delta that changes behaviour goes to both axes. When you ask the owner which model and effort the reviewers run on, ask in the same question about the follow-up pass that [implement](../implement/SKILL.md) defines (no pass, the pass, or the pass with **cover**), unless the caller has settled it already.
 
 ### 5. Aggregate
 

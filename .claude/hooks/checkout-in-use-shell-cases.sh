@@ -5,7 +5,8 @@
 # The last check the hook's unit kinds against scripts/checkout-runs, and payloads it cannot
 # use.
 # Usage: .claude/hooks/checkout-in-use-shell-cases.sh
-# The commands are literal and run in the first worktree with eval.
+# The commands are literal and run in the first worktree with eval; the `before` cases only
+# send them in the payload.
 # shellcheck disable=SC2016
 set -uo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -36,13 +37,13 @@ EOF
 chmod +x "$tmp/runs"
 export CUBA_CHECKOUT_RUNS=$tmp/runs CUBA_SHELL_RECORDS=$tmp/records CASES_BUSY_FILE=$busy_file
 
-# event EVENT CWD: runs the hook on one event's payload from $session and, when set, its
-# subagent $agent; sets out and rc.
+# event EVENT CWD [COMMAND]: runs the hook on one event's payload from $session and, when set,
+# its subagent $agent, for COMMAND (default `x`); sets out and rc.
 session=cases-1 agent=''
 event() {
-  out=$(jq -n --arg e "$1" --arg cwd "$2" --arg s "$session" --arg a "$agent" \
+  out=$(jq -n --arg e "$1" --arg cwd "$2" --arg s "$session" --arg a "$agent" --arg c "${3:-x}" \
     '{hook_event_name: $e, session_id: $s, tool_use_id: "toolu_cases", cwd: $cwd, tool_name: "Bash",
-      tool_input: {command: "x"}} + (if $a == "" then {} else {agent_id: $a} end)' |
+      tool_input: {command: $c}} + (if $a == "" then {} else {agent_id: $a} end)' |
     "$hook")
   rc=$?
 }
@@ -165,6 +166,68 @@ else
   total=$((total + 1))
   fail "sequence" "setup failed"
 fi
+
+# before NAME CWD SETUP COMMAND [refused]: the before event for COMMAND, the first a fresh run
+# sees, refuses it (naming the run, the remedy and the override) or stays quiet. These cases
+# send the payload only: COMMAND never runs.
+before() {
+  total=$((total + 1))
+  if ! fresh "$3"; then fail "$1" "setup failed"; return; fi
+  event PreToolUse "$2" "$4"
+  if [[ ${5:-} == refused ]]; then
+    if ((rc == 0)) && jq -e --arg wt "$wt" '
+      .hookSpecificOutput | select(.hookEventName == "PreToolUse" and .permissionDecision == "deny") |
+      .permissionDecisionReason | contains("native-shards.cases.service reads \($wt), and") and
+        contains("docs/agents/parallel-work.md") and contains("CUBA_EDIT_DURING_RUN=1")' \
+      <<<"$out" > /dev/null 2>&1; then
+      pass=$((pass + 1))
+    else
+      fail "$1" "want the command refused, exit $rc"
+    fi
+  else
+    expect "$1" PreToolUse
+  fi
+}
+ignored='mkdir -p ignored && printf i > ignored/x && printf j > ignored/y'
+before "perl script" "$wt" '' 'perl ../edit.pl' refused
+before "quoted perl script, then another command" "$wt" '' "perl '../edit.pl'; pwd" refused
+before "in-place perl on a tracked file" "$wt" '' "perl -0pi -e 's/a/b/;' a.txt" refused
+before "sed --in-place" "$wt" '' 'sed --in-place s/a/b/ a.txt' refused
+before "sed -i naming the busy checkout" "$repo" '' "sed -i s/a/b/ '$wt/a.txt'" refused
+before "sed -i on a sibling-relative path" "$wt2" '' 'sed -i s/a/b/ ../busy/a.txt' refused
+before "cd into the busy checkout, then edit" "$repo" '' "cd '$wt' && sed -i s/a/b/ a.txt" refused
+before "an allowed edit, then cargo fmt" "$wt" "$ignored" 'sed -i s/a/b/ ignored/x && cargo fmt --all' refused
+before "cargo fmt, then cargo fmt --check" "$wt" '' 'cargo fmt --all && cargo fmt --all --check' refused
+before "cargo fmt with --check in a comment" "$wt" '' 'cargo fmt --all # --check' refused
+before "cargo fmt through scripts/heavy" "$wt" '' 'scripts/heavy cargo fmt --all' refused
+before "patch from standard input" "$wt" '' 'patch < fix.diff' refused
+before "git checkout put-back" "$wt" '' 'git checkout -q -- a.txt' refused
+before "override printed, not assigned" "$wt" '' 'echo CUBA_EDIT_DURING_RUN=1; cargo fmt --all' refused
+before "failed cd, then cargo fmt" "$wt" '' 'cd /dev/null; cargo fmt --all' refused
+before "backgrounded cd, then cargo fmt" "$wt" '' 'cd .. & cargo fmt --all' refused
+before "cd in a pipe, then cargo fmt" "$wt" '' 'cd /tmp | cat; cargo fmt --all' refused
+before "dynamic operand beside an ignored file" "$wt" "$ignored" 'sed -i s/a/b/ ignored/x "$f"' refused
+before "dynamic operand from an idle checkout" "$repo" '' 'sed -i s/a/b/ "$f"' refused
+before "tracked glob from a sibling checkout" "$repo" '' 'sed -i s/a/b/ ../busy*/a.txt' refused
+before "git apply --stat --apply" "$wt" '' 'git apply --stat --apply fix.patch' refused
+before "continued line" "$wt" '' $'cargo \\\nfmt --all' refused
+before "perl program without .pl" "$wt" '' 'perl ./edit' refused
+before "perl reading a .pl file" "$wt" '' "perl -ne 'print' data.pl"
+before "cargo run -- fmt" "$wt" '' 'cargo run -- fmt'
+before "cargo test fmt" "$wt" '' 'cargo test fmt'
+before "single-quoted variable in perl code" "$wt" "$ignored" "perl -0pi -e 's/\$ENV{OLD}/x/' ignored/x"
+before "in-place perl on an ignored file" "$wt" "$ignored" "perl -0pi -e 's/a/b/' ignored/x"
+before "sed -i on an ignored glob" "$wt" "$ignored" 'sed -i s/a/b/ ignored/*'
+before "sed -i on a script elsewhere" "$wt" 'printf x > "$tmp/other.sh"' "sed -i s/a/b/ '$tmp/other.sh'"
+before "sed -i in another checkout" "$wt2" '' 'sed -i s/a/b/ a.txt'
+before "read-only sed" "$wt" '' 'sed -n 1p a.txt'
+before "cargo fmt --check" "$wt" '' 'cargo fmt --all --check'
+before "edit words printed" "$wt" '' "printf '%s\n' 'cargo fmt --all'"
+before "git stash list" "$wt" '' 'git stash list'
+before "git apply --check" "$wt" '' 'git apply --check fix.patch'
+before "patch --dry-run" "$wt" '' 'patch --dry-run -i fix.patch'
+before "put-back with the override" "$wt" '' 'CUBA_EDIT_DURING_RUN=1 git checkout -q -- a.txt'
+before "edit with no run" "$wt" 'rm -f -- "$busy_file"' 'cargo fmt --all'
 
 # The hook's systemd pre-check names the unit kinds scripts/checkout-runs lists.
 total=$((total + 1))
