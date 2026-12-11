@@ -1420,7 +1420,13 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
                 "event:shaded",
                 "resolve-shaded",
                 "advance-card",
+                // Government's 1 Resource cannot pay a space, and Finish needs one
+                // (#563): Syndicate funds a Havana space that removes nothing.
                 "government:assault",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "assault:havana:none",
                 "end-assault",
             ],
             "syndicate:pass",

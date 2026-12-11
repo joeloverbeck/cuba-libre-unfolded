@@ -173,7 +173,19 @@ fn lines() -> Vec<Line> {
                 vec!["event:unshaded", "rally:beneficiary:directorio"],
             ),
             turn(),
-            (Government, vec!["government:assault", "end-assault"]),
+            // Finish needs a paid space (#563): Syndicate funds Government's 1
+            // Resource up to Assault's 2, for a Havana space that removes nothing.
+            (
+                Government,
+                vec![
+                    "government:assault",
+                    "transfer",
+                    "ask:3:1",
+                    "authorize:1",
+                    "assault:havana:none",
+                    "end-assault",
+                ],
+            ),
         ],
     ]
 }
@@ -220,8 +232,9 @@ fn an_edition_for_each_action_of_another_faction_and_each_decision_inside_it() {
     // Eleven actions, each another faction's in 8 of the 16 ways. A decision inside one is
     // the human's, and the action another's, in 4: Terror's two requests to two givers,
     // the Syndicate's that pays for Terror
-    // without Kidnap, and 26July's three (in the Event, its Rally and in the Assault).
-    assert_eq!((whole, partway), (11 * 8, 6 * 4));
+    // without Kidnap, the Syndicate's that funds Government's card-18 Assault space
+    // (#563), and 26July's three (in the Event, its Rally and in the Assault).
+    assert_eq!((whole, partway), (11 * 8, 7 * 4));
 }
 
 /// A request the human sets aside and takes up again is no new decision; another request

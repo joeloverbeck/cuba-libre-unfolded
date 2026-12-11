@@ -67,16 +67,20 @@ fn only_the_giver_can_fund_the_next_assault_payment() {
     choose(&mut game, "transfer");
     choose(&mut game, "give:1:2");
     assert_eq!(game.observe().resources, [0, 5, 5, 15]);
-    let mut zero_space = game.clone();
-    let carried = zero_space.observe();
-    choose(&mut zero_space, "end-assault");
-    let completed = reload(&zero_space).observe();
-    assert_eq!(completed.resources, [0, 5, 5, 15]);
-    assert_eq!(completed.spaces, carried.spaces);
-    assert_eq!(completed.available, carried.available);
-    assert!(completed.assault_paid.is_empty());
-    assert_eq!(completed.next.unwrap().role, "2nd Eligible");
-    refuse(&mut zero_space, G, "transfer");
+    // Having given its Resources away, Government cannot pay for a space, so it cannot
+    // finish (R 2.3.4, 3.1, 4.1; #563). The transfers committed nothing: it goes back,
+    // keeps the transfers made, and may Pass for its +3 (R 2.3.3; #531, #563).
+    let mut left = game.clone();
+    let carried = left.observe();
+    assert!(refuse(&mut left, G, "end-assault").contains("Pay for a space"));
+    choose(&mut left, "back-to-choice");
+    let returned = reload(&left).observe();
+    assert_eq!(returned.resources, [0, 5, 5, 15]);
+    assert_eq!(returned.spaces, carried.spaces);
+    assert!(returned.assault_paid.is_empty());
+    refuse(&mut left, G, "transfer");
+    choose(&mut left, "government:pass");
+    assert_eq!(left.observe().resources, [3, 5, 5, 15]);
 
     let unfunded = santiago_target(&mut game.clone());
     let payment = unfunded

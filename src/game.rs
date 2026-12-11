@@ -757,6 +757,22 @@ const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #5
 /// by the local policy of Leaving Limited Construct extended to Limited Assault and
 /// Limited Rally (R 2.3.5; #215, #530).
 const LIMITED_BACK_RULE: &str = "R 2.3.5 · local policy";
+/// Why an ordinary Operation's Finish waits for an executed space: a faction that
+/// executes nothing in any space has executed no Operation (R 2.3.4, 3.1, 4.1, as GMT
+/// developer Oerjan Ariander clarified; owner's decision of 2026-12-11, #563).
+const NEEDS_A_SPACE: &str = "R 2.3.4, 3.1, 4.1; developer clarification, #563";
+/// The rule a refused ordinary Finish falls under, whose words then cite only
+/// [`NEEDS_A_SPACE_SOURCE`].
+const NEEDS_A_SPACE_RULE: &str = "R 2.3.4, 3.1, 4.1";
+/// The source of [`NEEDS_A_SPACE_RULE`]'s reading, cited in the words under it.
+const NEEDS_A_SPACE_SOURCE: &str = "developer clarification, #563";
+/// The rule Back from an ordinary Operation falls under: leaving it before its first
+/// effect, as a Limited Operation may, so that one that cannot pay for a space is never
+/// stranded (R 2.3.3; local policy, #563).
+const ORDINARY_BACK_RULE: &str = "R 2.3.3 · local policy";
+/// The local policies that keep an ordinary Operation from being stranded: Back before
+/// its first effect, and a removal that waits until the faction can pay for a space.
+const ORDINARY_POLICY: &str = "local policy, #563";
 /// The remedy of Santiago's Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
 /// What would open a space blocked with `remedies`, as one line of its tag (#170).
@@ -6092,7 +6108,8 @@ impl Game {
             && self.assault_payment_owed()
             && self.assault_committed()
         {
-            // A removal has committed the Limited Assault, so its one space is owed.
+            // A removal has committed the Assault, so the space it owes keeps its cost
+            // (a Limited Assault's one space; an ordinary one's first, #563).
             (assault::assault_cost(), Bound::AssaultPayment)
         } else if self.limited_rally_payment_owed()
             && self

@@ -594,15 +594,27 @@ impl Game {
             .is_some_and(|op| !op.paid.is_empty() || op.side_effect_committed)
     }
 
-    /// Whether Government may leave its Limited Assault for the action choice: before
-    /// the first committed effect (local policy, extended from Limited Construct).
+    /// Whether Government may leave its open Assault for the action choice: before the
+    /// first committed effect (local policy, extended from Limited Construct to Limited
+    /// Assault, and to ordinary Assault by #563).
     pub(super) fn assault_may_go_back(&self) -> bool {
-        self.assault_limited() && !self.assault_committed()
+        self.assault_open() && !self.assault_committed()
     }
 
-    /// Whether the open Limited Assault still owes its one paid space (R 2.3.5).
+    /// Whether the open Assault still owes a paid space: a Limited Assault its one
+    /// space (R 2.3.5), an ordinary Assault at least one, since executing nothing in any
+    /// space is no Operation (R 2.3.4, 3.1, 4.1; #563).
     pub(super) fn assault_payment_owed(&self) -> bool {
-        self.assault_limited() && self.assault_paid().is_empty()
+        self.assault_open() && self.assault_paid().is_empty()
+    }
+
+    /// The local policy an open Assault's Back and removal wait cite.
+    fn assault_policy(&self) -> &'static str {
+        if self.assault_limited() {
+            LIMITED_POLICY
+        } else {
+            ORDINARY_POLICY
+        }
     }
 
     /// Marks a side decision's committed effect on the open Assault. It ends a Limited
@@ -672,22 +684,26 @@ impl Game {
             (false, true) => {
                 ". Choose each space on the map; its popover shows the plans before paying."
             }
-            (false, false) => {
-                " and cannot pay for a space. Look at the map or finish without paying."
-            }
+            (false, false) => " and needs a Resource transfer to pay for a space.",
             (true, true) => {
                 ". Choose one space on the map (R 2.3.5); its popover shows the plans before paying."
             }
             (true, false) => " and needs a Resource transfer to pay for its one space (R 2.3.5).",
         };
-        // A Limited Assault owes its one space, so it has no zero-space Finish: it may
-        // go back to the action choice instead (local policy).
+        // Every Assault owes a paid space before it can finish, so one Government cannot
+        // pay for may go back to the action choice instead (local policy).
         let policy = match recorded {
             SequenceBox::LimitedOperation => format!(
                 "Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {LIMITED_POLICY})."
             ),
-            SequenceBox::OperationWithSpecialActivity => "A zero-space Assault earns no Resources (local policy). Without a Special Activity, it is recorded in the Operation + Special Activity box (local policy).".into(),
-            _ => "A zero-space Assault earns no Resources (local policy).".into(),
+            other => format!(
+                "Finish needs at least one paid space ({NEEDS_A_SPACE}). Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY}).{}",
+                if other == SequenceBox::OperationWithSpecialActivity {
+                    " Without a Special Activity, it is recorded in the Operation + Special Activity box (local policy)."
+                } else {
+                    ""
+                }
+            ),
         };
         let label = match recorded {
             SequenceBox::LimitedOperation => "Limited Operation · Assault".to_owned(),
@@ -787,13 +803,16 @@ impl Game {
     fn assault_steps(&self) -> Vec<Choice> {
         let assault = self.assault.as_ref().unwrap();
         let balance = self.resources[Faction::Government.index()];
-        // A Limited Assault is an Operation in just one space, so it cannot finish
-        // without its paid space (R 2.3.5, 3.1; #530).
+        // A Limited Assault is an Operation in just one space, and an ordinary one has
+        // executed no Operation until it has executed a space, so neither can finish
+        // without a paid space (R 2.3.4–5, 3.1, 4.1; #530, #563).
+        let limited = self.assault_limited();
         let owed = self.assault_payment_owed();
-        let result = if owed {
+        let policy = self.assault_policy();
+        let result = if owed && limited {
             "Pay for one space on the map before finishing Limited Assault (R 2.3.5).".to_owned()
-        } else if assault.paid.is_empty() {
-            "No spaces selected. A zero-space Assault costs nothing and earns no Pass Resources (local policy).".to_owned()
+        } else if owed {
+            format!("Pay for a space on the map before finishing Assault ({NEEDS_A_SPACE_SOURCE}).")
         } else {
             format!(
                 "{}. Government has {} left.",
@@ -827,7 +846,11 @@ impl Game {
             FINISH,
             "Finish Assault",
             !owed,
-            rule,
+            if owed && !limited {
+                NEEDS_A_SPACE_RULE
+            } else {
+                rule
+            },
             format!("{result} {handoff}"),
         );
         let cost = assault_cost();
@@ -835,8 +858,8 @@ impl Game {
         if owed && (balance >= cost || fundable) {
             finish.remedies.push("Pay for one space".to_owned());
         }
-        // Removing pieces commits a Limited Assault, so before its first committed
-        // effect it waits until Government can pay for the one space it owes.
+        // Removing pieces commits the Assault, so before its first committed effect it
+        // waits until Government can pay for the space it owes.
         let unpaid = owed && balance < cost;
         let mut remove = self.offer(
             "remove",
@@ -844,10 +867,17 @@ impl Game {
             !unpaid,
             "R 1.4.1",
             if unpaid {
-                Said::words(format!(
-                    "Limited Assault needs {} for its one space before Government removes pieces ({LIMITED_POLICY}).",
-                    resources(cost)
-                ))
+                Said::words(if limited {
+                    format!(
+                        "Limited Assault needs {} for its one space before Government removes pieces ({policy}).",
+                        resources(cost)
+                    )
+                } else {
+                    format!(
+                        "Assault needs {} for a space before Government removes pieces ({policy}).",
+                        resources(cost)
+                    )
+                })
             } else {
                 Said::words("Choose Government pieces on the map to return to Available Forces.")
                     .cites()
@@ -874,10 +904,15 @@ impl Game {
         steps
     }
 
-    /// Leaving a Limited Assault before its first committed effect (local policy,
-    /// extended from Limited Construct). Offered to Government also while its request
-    /// awaits the giver, which it withdraws.
+    /// Leaving an Assault before its first committed effect (local policy, extended from
+    /// Limited Construct, and to ordinary Assault by #563). Offered to Government also
+    /// while its request awaits the giver, which it withdraws.
     pub(super) fn assault_back_choice(&self) -> Choice {
+        let (rule, policy) = if self.assault_limited() {
+            (LIMITED_BACK_RULE, LIMITED_POLICY)
+        } else {
+            (ORDINARY_BACK_RULE, ORDINARY_POLICY)
+        };
         let withdrawal = if self.transfer.is_some() {
             " Withdraw the pending request."
         } else {
@@ -890,8 +925,8 @@ impl Game {
             BACK,
             "Back to the action choice",
             true,
-            LIMITED_BACK_RULE,
-            format!("Leave before the first Operation effect.{withdrawal} {TRANSFERS_STAND} Government may choose {options} ({LIMITED_POLICY})."),
+            rule,
+            format!("Leave before the first Operation effect.{withdrawal} {TRANSFERS_STAND} Government may choose {options} ({policy})."),
         );
         choice.owner = Faction::Government;
         choice
@@ -1443,10 +1478,11 @@ mod handoff_tests {
     /// 26July and Directorio Pass, so Government is 1st Eligible and Syndicate 2nd
     /// (R 2.3.2–2.3.4). Finish records Operation Only and gives Syndicate card 17's own
     /// 2nd Eligible menu: its Pass and the Limited Operation row, not Pact's playable
-    /// Limited Construct.
+    /// Limited Construct. Finish waits for a paid space (#563): a quiet Havana space.
     #[test]
     fn a_1st_eligible_assault_on_card_17_hands_over_through_card_17_s_menu() {
         let mut game = card_17_after(&["pass", "directorio:pass"]);
+        choose(&mut game, "assault:havana:none");
         assert!(
             explanation(&game, FINISH)
                 .contains("Finish to record Operation Only and give Syndicate Pass or Limited Operation as 2nd Eligible (R 2.3.4).")

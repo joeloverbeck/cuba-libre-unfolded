@@ -1506,13 +1506,14 @@ mod tests {
     /// completes the card.
     #[test]
     fn card_17_assault_records_its_role() {
-        let detail = |actions: &[&str], pay: bool| {
+        let detail = |actions: &[&str]| {
             let mut game = Game::opening();
             for action in actions {
                 submit(&mut game, action);
             }
             submit(&mut game, "government:assault");
-            if pay {
+            // Finish waits for a paid space (#563).
+            {
                 let plan = game
                     .observe()
                     .choices
@@ -1529,18 +1530,15 @@ mod tests {
             last.detail
         };
         assert_eq!(
-            detail(&["pass", "directorio:pass"], false),
+            detail(&["pass", "directorio:pass"]),
             "Acting without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded)."
         );
         assert_eq!(
-            detail(&["terror", "end-terror", "directorio:pass"], true),
+            detail(&["terror", "end-terror", "directorio:pass"]),
             "Executing Limited Assault as 2nd Eligible completed card 17 and adjusted Eligibility for card 18 (R 2.3.7)."
         );
         assert_eq!(
-            detail(
-                &["event:shaded", "resolve-shaded", "directorio:pass"],
-                false
-            ),
+            detail(&["event:shaded", "resolve-shaded", "directorio:pass"]),
             "Government executed Assault without a Special Activity as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7)."
         );
     }

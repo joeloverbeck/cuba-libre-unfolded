@@ -608,25 +608,11 @@ fn an_assault_in_several_spaces_with_a_transfer_and_a_removal() {
     );
 }
 
-/// The zero-space Assault (the owner's ruling on #127): nothing is paid and no Pass income
-/// is taken. Spaces where no piece changes are told together (one cost each, R 6.3.1).
+/// Spaces where no piece changes are told together (one cost each, R 6.3.1). An Assault
+/// in no space is never reported: its Finish is refused until a space is paid (#563).
 #[test]
-fn an_assault_in_no_space_and_in_spaces_without_enemies() {
+fn an_assault_in_spaces_without_enemies() {
     let mut played = at_card_18();
-    let mut none = played.clone();
-    none.play(&["government:assault", "end-assault"]);
-    assert_report(
-        &none,
-        &none.last(),
-        "[Government Assault, card 18 Pact of Caracas, 1st Eligible, recorded Operation Only, complete]
-        []
-        Government executes Assault in no space
-        | Government | 3 | 16 | -2 |
-        | M26 | 2 | 8 | -7 |
-        | Directorio | 5 | 1 | -8 |
-        | Syndicate | 15 | 3 | -15 |
-        Eligibility: Government is in the Operation Only box. Next: Syndicate, 2nd Eligible.",
-    );
     // 3 + 5 = 8 pays four spaces.
     played.play(&[
         "government:assault",
@@ -1145,9 +1131,11 @@ fn the_longest_and_the_shortest_reports() {
     let mut passed = at_card_18();
     passed.play(&["government:pass"]);
     assert_eq!(length(&passed.last()), (127, 0, 1));
-    let mut none = at_card_18();
-    none.play(&["government:assault", "end-assault"]);
-    assert_eq!(length(&none.last()), (120, 0, 1));
+    // The shortest Assault pays for one space where nothing changes; an empty one
+    // cannot finish (#563).
+    let mut quiet = at_card_18();
+    quiet.play(&["government:assault", "assault:matanzas:none", "end-assault"]);
+    assert_eq!(length(&quiet.last()), (204, 1, 1));
 }
 
 /// A match's reports are in no save and follow from its decisions: a reopened one has the

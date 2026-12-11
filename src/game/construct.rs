@@ -942,7 +942,13 @@ mod tests {
             "event:shaded",
             "resolve-shaded",
             "advance-card",
+            // Finish needs a paid space (#563): Syndicate funds Government's 1
+            // Resource up to a quiet Havana space's 2.
             "government:assault",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "assault:havana:none",
             assault::FINISH,
             "syndicate:limited-operation",
         ] {

@@ -309,11 +309,12 @@ fn all_thirteen_spaces_allow_inspection_and_pay_once_even_when_no_pieces_can_be_
         choose(&mut game, action);
     }
     let original = game.observe();
+    // Finish waits for a paid space (R 2.3.4, 3.1, 4.1; #563).
     assert!(
         original
             .choices
             .iter()
-            .any(|c| c.action() == "end-assault" && c.supported)
+            .any(|c| c.action() == "end-assault" && !c.supported)
     );
 
     // Every space's plans are offered at once (#169): looking at one costs no
@@ -995,6 +996,8 @@ fn an_open_assault_offers_every_unpaid_space_s_plans_at_once_and_no_menu() {
             "end-assault",
             "transfer",
             "remove",
+            // Before its first effect an Assault may go back (local policy, #563).
+            "back-to-choice",
         ]
     );
     // No area, space-list or Back choice exists, and none is accepted.

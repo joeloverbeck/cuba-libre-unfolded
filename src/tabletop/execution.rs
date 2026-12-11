@@ -3322,6 +3322,8 @@ mod tests {
                 "resolve-shaded",
                 "directorio:pass",
                 "government:assault",
+                // Finish waits for a paid space (#563).
+                "assault:havana:none",
                 "end-assault",
             ],
         );

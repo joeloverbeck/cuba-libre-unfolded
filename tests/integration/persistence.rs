@@ -16,6 +16,11 @@ fn reseal(record: &serde_json::Value) -> Vec<u8> {
     save::seal(&identity, &record["payload"])
 }
 
+/// The actions `view` offers, in order.
+fn ids_of(view: &Observation) -> Vec<String> {
+    view.choices.iter().map(|c| c.action().to_owned()).collect()
+}
+
 fn record(path: &Path) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
@@ -309,8 +314,14 @@ pub(super) fn assert_first_eligible_government_inspections(opening: &Observation
     }
 }
 
+/// #127's case under the owner's decision of 2026-12-11 (#563): Government opens Assault
+/// on card 18 holding 1 Resource, short of a space's 2. Finish is refused with nothing
+/// changed until a space is paid (R 2.3.4, 3.1, 4.1), Back is offered before the first
+/// effect, and after Back, Pass earns +3. Funded by Syndicate's 1, a Havana space that
+/// removes nothing executes Assault, and Finish hands Syndicate Pass or a Limited
+/// Operation as 2nd Eligible (R 2.3.4–5).
 #[test]
-fn pact_of_caracas_first_eligible_options_allow_a_zero_space_assault_without_funds() {
+fn pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_space() {
     // Seed 2 rolls 5 (see the shared RNG cases in kidnap.rs). R 4.3.3
     // leaves Government 1 of its original 6, as in both owner paths.
     let mut game = Game::opening_with_seed(2);
@@ -382,13 +393,18 @@ fn pact_of_caracas_first_eligible_options_allow_a_zero_space_assault_without_fun
     assert!(
         assault
             .explanation
-            .contains("1 Resource and cannot pay for a space")
+            .contains("1 Resource and needs a Resource transfer to pay for a space"),
+        "{}",
+        assault.explanation
     );
     assert!(
         assault
             .explanation
-            .contains("zero-space Assault earns no Resources")
+            .contains("Finish needs at least one paid space"),
+        "{}",
+        assault.explanation
     );
+    assert!(!assault.explanation.contains("zero-space"));
     for operation in &opening.choices[2..5] {
         assert!(
             operation
@@ -416,22 +432,71 @@ fn pact_of_caracas_first_eligible_options_allow_a_zero_space_assault_without_fun
         );
     }
     assert_eq!(game.observe(), opening);
-    for action in ["government:assault", "end-assault"] {
+    let submit = |game: &mut Game, action: &str| {
         let view = game.observe();
-        let choice = view.choices.iter().find(|c| c.action() == action).unwrap();
-        if action == "end-assault" {
-            let notes = &choice.preview.as_ref().unwrap().notes;
-            assert!(
-                notes
-                    .iter()
-                    .any(|note| note.contains("Records Operation Only"))
-            );
-            assert!(notes.iter().all(|note| !note.contains("Available")));
-        }
-        game.submit(view.owner, view.revision, &choice.id).unwrap();
+        let choice = view
+            .choices
+            .iter()
+            .find(|c| c.action() == action)
+            .unwrap_or_else(|| panic!("{action} is offered"));
+        game.submit(choice.owner, view.revision, &choice.id)
+            .unwrap_or_else(|e| panic!("{action}: {e}"));
+    };
+    submit(&mut game, "government:assault");
+    let open = game.observe();
+    let finish = open
+        .choices
+        .iter()
+        .find(|c| c.action() == "end-assault")
+        .unwrap();
+    assert!(!finish.supported);
+    assert!(
+        finish
+            .explanation
+            .starts_with("Pay for a space on the map before finishing Assault"),
+        "{}",
+        finish.explanation
+    );
+    assert_eq!(finish.remedies, ["Pay for one space"]);
+    let before = game.clone();
+    assert!(
+        game.submit(finish.owner, open.revision, &finish.id)
+            .is_err()
+    );
+    assert_eq!(game, before);
+    // Back returns to the same choice; Pass then earns +3 (R 2.3.3).
+    let mut passed = game.clone();
+    submit(&mut passed, "back-to-choice");
+    assert_eq!(passed.observe().resources, opening.resources);
+    assert_eq!(ids_of(&passed.observe()), ids_of(&opening));
+    submit(&mut passed, "government:pass");
+    let mut expected = opening.resources;
+    expected[Faction::Government.index()] += 3;
+    assert_eq!(passed.observe().resources, expected);
+    // Funded by Syndicate's 1, Havana's quiet plan executes Assault there.
+    for action in ["transfer", "ask:3:1", "authorize:1", "assault:havana:none"] {
+        submit(&mut game, action);
     }
+    let paid = game.observe();
+    let finish = paid
+        .choices
+        .iter()
+        .find(|c| c.action() == "end-assault")
+        .unwrap();
+    assert!(finish.supported, "{}", finish.explanation);
+    let notes = &finish.preview.as_ref().unwrap().notes;
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.contains("Records Operation Only"))
+    );
+    assert!(notes.iter().all(|note| !note.contains("Available")));
+    submit(&mut game, "end-assault");
     let handoff = game.observe();
-    assert_eq!(handoff.resources, opening.resources);
+    let mut funded = opening.resources;
+    funded[Faction::Government.index()] = 0;
+    funded[Faction::Syndicate.index()] -= 1;
+    assert_eq!(handoff.resources, funded);
     assert_eq!(handoff.spaces, opening.spaces);
     assert_eq!(handoff.available, opening.available);
     assert_eq!(handoff.owner, Faction::Syndicate);
@@ -478,6 +543,11 @@ fn assault_menu_loops_preserve_revision_and_the_live_giver_decision() {
         "resolve-shaded",
         "advance-card",
         "government:assault",
+        // A removal waits until Government can pay for the space its Assault owes
+        // (local policy, #563): Syndicate brings it from 1 to 2.
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
     ] {
         act(&mut session, action);
     }
@@ -543,11 +613,17 @@ fn assault_menu_loops_preserve_revision_and_the_live_giver_decision() {
             .is_err()
     );
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
-    for action in ["reopen", "authorize:2", "end-assault"] {
+    // Finish needs a paid space (#563): Havana's quiet plan costs 2.
+    for action in [
+        "reopen",
+        "authorize:2",
+        "assault:havana:none",
+        "end-assault",
+    ] {
         act(&mut reloaded, action);
     }
     let finished = reloaded.observe();
-    assert_eq!(finished.resources, [3, 2, 5, 15]);
+    assert_eq!(finished.resources, [2, 2, 5, 14]);
     assert_eq!(finished.owner, Faction::Syndicate);
     drop(reloaded);
     assert_eq!(Session::open(&path, None).unwrap().observe(), finished);
@@ -2186,12 +2262,22 @@ fn card_18_finishes_reach_the_manifesto_endpoint_with_their_actual_consequences(
             0,
             2,
         ),
+        // An Assault needs a paid space (#563): Syndicate funds a Havana space that
+        // removes nothing.
         (
-            "empty-assault-and-pass",
-            &["government:assault", "end-assault", "syndicate:pass"],
-            [1, 4, 5, 16],
+            "quiet-assault-and-pass",
+            &[
+                "government:assault",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "assault:havana:none",
+                "end-assault",
+                "syndicate:pass",
+            ],
+            [0, 4, 5, 15],
             [false, true, true, true],
-            0,
+            1,
             0,
         ),
         (
@@ -2542,7 +2628,7 @@ fn assert_manifesto_endpoint(mut session: Session, path: &Path, route: &str) {
             ],
             [(16, -2), (8, -7), (1, -8), (3, -25)],
         ),
-        "empty-assault-and-pass" => (
+        "quiet-assault-and-pass" => (
             [
                 "manifesto:place:santiago:guerrilla-base",
                 DECLINE,
@@ -2555,7 +2641,8 @@ fn assert_manifesto_endpoint(mut session: Session, path: &Path, route: &str) {
                 "Syndicate declined placement.",
                 "Government placed 1 Troop + 1 Base in Camagüey City.",
             ],
-            [(16, -2), (9, -6), (1, -8), (3, -14)],
+            // Syndicate's margin counts the Resource it gave toward Assault's space.
+            [(16, -2), (9, -6), (1, -8), (3, -15)],
         ),
         "funded-assault-and-limited-construct" => (
             [
@@ -2664,7 +2751,7 @@ fn assert_manifesto_endpoint(mut session: Session, path: &Path, route: &str) {
                 (Syndicate, Kind::Guerrilla, State::Underground, 2, 4),
             ],
         ),
-        "empty-assault-and-pass" => {
+        "quiet-assault-and-pass" => {
             check_space(
                 "santiago",
                 M26,

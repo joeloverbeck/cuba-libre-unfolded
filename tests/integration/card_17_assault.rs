@@ -22,6 +22,7 @@ use cuba_libre_unfolded::{
     faction_seats::Stands, reports::Action, save::Session,
 };
 use std::path::Path;
+use unfolded_record_replacement::previous_path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
@@ -48,16 +49,46 @@ fn reopen(path: &Path) -> Session {
 }
 
 /// Submits `choice` as `owner` at `revision` and checks it is refused with the match,
-/// its observation and its save unchanged.
+/// its observation, its save and the save's previous record unchanged.
 fn refused(session: &mut Session, path: &Path, owner: Faction, revision: u64, choice: &str) {
     let before = session.game().observe();
     let bytes = std::fs::read(path).unwrap();
+    let previous = std::fs::read(previous_path(path)).ok();
     assert!(
         session.submit(owner, revision, choice).is_err(),
         "expected refusal for {owner:?} at rev {revision} choice `{choice}`"
     );
     assert_eq!(session.game().observe(), before);
     assert_eq!(std::fs::read(path).unwrap(), bytes);
+    assert_eq!(std::fs::read(previous_path(path)).ok(), previous);
+}
+
+/// The open Assault's empty Finish: offered, refused while no space is executed, and
+/// submitting it changes nothing (R 2.3.4, 3.1, 4.1; owner's decision of 2026-12-11,
+/// #563).
+fn empty_finish_refused(session: &mut Session, path: &Path) {
+    let open = session.game().observe();
+    let finish = offered(&open, "end-assault");
+    assert!(!finish.supported, "{}", finish.explanation);
+    assert!(
+        finish
+            .explanation
+            .starts_with("Pay for a space on the map before finishing Assault"),
+        "{}",
+        finish.explanation
+    );
+    assert!(
+        !finish.explanation.contains("zero-space"),
+        "{}",
+        finish.explanation
+    );
+    refused(
+        session,
+        path,
+        Government,
+        open.revision,
+        &format!("{}:end-assault", open.revision),
+    );
 }
 
 fn count(view: &Observation, space: &str, faction: Faction, kind: Kind, state: State) -> u8 {
@@ -254,32 +285,40 @@ fn a_1st_eligible_havana_assault_closes_the_casino_and_hands_syndicate_its_limit
 /// space records Operation Only, pays nothing and earns no Pass income, and Syndicate
 /// becomes 2nd Eligible.
 #[test]
-fn a_zero_space_1st_eligible_assault_records_operation_only() {
+fn an_empty_1st_eligible_assault_is_refused_and_government_may_go_back_and_pass() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("zero.json");
+    let path = dir.path().join("empty.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
-    for action in ["pass", "directorio:pass", "government:assault"] {
+    for action in ["pass", "directorio:pass"] {
         act(&mut session, action);
     }
+    let menu = session.game().observe();
+    act(&mut session, "government:assault");
     let open = session.game().observe();
-    let finish = offered(&open, "end-assault");
-    assert!(finish.supported);
-    assert!(
-        finish.explanation.starts_with(
-            "No spaces selected. A zero-space Assault costs nothing and earns no Pass Resources (local policy)."
-        ),
-        "{}",
-        finish.explanation
-    );
-    act(&mut session, "end-assault");
-    let handed = session.game().observe();
-    assert_eq!(handed.resources, [6, 1, 6, 15]);
+    assert_eq!(open.resources, [6, 1, 6, 15]);
+    empty_finish_refused(&mut session, &path);
     assert_eq!(
-        handed.eligibility.government_box,
-        Some(SequenceBox::OperationOnly)
+        offered(&open, "end-assault").remedies,
+        ["Pay for one space"],
+        "Government holds 6 and a space costs 2"
     );
-    assert_eq!(handed.next.as_ref().map(|n| n.faction), Some(Syndicate));
-    assert_eq!(reopen(&path).game().observe(), handed);
+    // Before its first effect Government may go back to the same action choice.
+    let back = offered(&open, "back-to-choice");
+    assert!(back.supported, "{}", back.explanation);
+    assert_eq!(back.owner, Government);
+    act(&mut session, "back-to-choice");
+    let returned = session.game().observe();
+    assert_eq!(returned.resources, menu.resources);
+    assert_eq!(returned.owner, Government);
+    assert_eq!(ids(&returned), ids(&menu));
+    // Passing instead earns Government's +3 and leaves it Eligible (R 2.3.3);
+    // Syndicate becomes 1st Eligible.
+    act(&mut session, "government:pass");
+    let passed = session.game().observe();
+    assert_eq!(passed.resources, [9, 1, 6, 15]);
+    assert_eq!(passed.eligibility.government_box, Some(SequenceBox::Pass));
+    assert_eq!(passed.owner, Syndicate);
+    assert_eq!(reopen(&path).game().observe(), passed);
 }
 
 /// 26July executes Terror alone in Santiago, funded by Syndicate's transfer, and
@@ -884,12 +923,14 @@ fn an_assault_after_26july_s_unshaded_event_pays_two_spaces_and_settles() {
 }
 
 /// H6: after 26July Passes and Directorio executes the unshaded Event as 1st
-/// Eligible, Government's Assault may finish with no space (zero-space policy, #524):
-/// no cost, no Pass income, the Operation + Special Activity box, and the card settles
-/// with Directorio and Government Ineligible and 26July Eligible. On a copy of the
-/// save, a paid Havana space (6 → 4) settles the same way.
+/// Eligible, Government's Assault cannot finish with no space (R 2.3.4, 3.1, 4.1; #563):
+/// the empty Finish is refused with nothing changed, and Back returns to the 2nd
+/// Eligible choice, where Pass earns +3 and Syndicate becomes 2nd Eligible (R 2.3.3).
+/// On a copy of the save, a paid Havana space (6 → 4) records the Operation + Special
+/// Activity box and settles the card with Directorio and Government Ineligible and
+/// 26July Eligible.
 #[test]
-fn after_directorio_s_event_an_assault_settles_with_zero_spaces_or_one() {
+fn after_directorio_s_event_an_assault_settles_only_after_a_paid_space() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("directorio-event-assault.json");
     let mut session = played(
@@ -913,22 +954,23 @@ fn after_directorio_s_event_an_assault_settles_with_zero_spaces_or_one() {
         (Syndicate, true),
     ];
 
-    let finish = offered(&open, "end-assault");
-    assert!(finish.supported, "{}", finish.explanation);
-    act(&mut session, "end-assault");
-    let zero = session.game().observe();
-    assert_eq!(zero.resources, open.resources, "no cost and no Pass income");
-    assert_eq!(
-        zero.eligibility.government_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
-    );
-    assert_eq!(eligible_next(&zero), expected);
+    empty_finish_refused(&mut session, &path);
+    act(&mut session, "back-to-choice");
+    act(&mut session, "government:pass");
+    let passed = session.game().observe();
+    assert_eq!(passed.resources[Government.index()], 9, "Pass earns +3");
+    assert_eq!(passed.eligibility.government_box, Some(SequenceBox::Pass));
+    assert_eq!(passed.owner, Syndicate);
 
     let mut paid = reopen(&copy);
     act(&mut paid, "assault:havana:syndicate");
     act(&mut paid, "end-assault");
     let settled = paid.game().observe();
     assert_eq!(settled.resources[Government.index()], 4);
+    assert_eq!(
+        settled.eligibility.government_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
     assert_eq!(eligible_next(&settled), expected);
 }
 
@@ -1003,11 +1045,12 @@ fn plans(view: &Observation, space: &str) -> Vec<Plan> {
 /// returns Havana's 6 Troops and 4 Police to Available. Havana stays a legal space (R
 /// 3.2.4: any spaces) but quiet: its only plan removes nothing, and its Syndicate plan is
 /// gone, so the open Casino stays open. Nothing is paid, and the removed cubes are counted
-/// once in Available. An Assault that is not Limited offers no Back before or after the
-/// removal (local rule policies); a removal closing a Limited Assault's Back is
+/// once in Available. Back is offered before the removal and closed by it (local policy,
+/// #563); a removal closing a Limited Assault's Back is
 /// `a_limited_assault_goes_back_until_its_first_operation_effect`. The save reopens to the
-/// same position, and a zero-space Finish as 1st Eligible records Operation Only
-/// (zero-space Government Assault, extended to card 17 by #524).
+/// same position. Finish is refused until a space is paid (R 2.3.4, 3.1, 4.1; #563);
+/// paying for quiet Havana executes Assault there with no effect, and Finish then
+/// records Operation Only as 1st Eligible.
 #[test]
 fn removing_havana_s_cubes_during_the_assault_leaves_havana_quiet() {
     let dir = tempfile::tempdir().unwrap();
@@ -1027,7 +1070,7 @@ fn removing_havana_s_cubes_during_the_assault_leaves_havana_quiet() {
         4
     );
     let havana_cubes = cubes(&open, "havana");
-    assert!(!ids(&open).iter().any(|id| id == "back-to-choice"));
+    assert!(offered(&open, "back-to-choice").supported);
     assert!(
         plans(&open, "havana").contains(&Plan::new("assault:havana:syndicate", true, true)),
         "{:?}",
@@ -1092,10 +1135,14 @@ fn removing_havana_s_cubes_during_the_assault_leaves_havana_quiet() {
     );
     assert_eq!(reopen(&path).game().observe(), removed);
 
+    empty_finish_refused(&mut session, &path);
+    act(&mut session, "assault:havana:none");
     act(&mut session, "end-assault");
     let handed = session.game().observe();
     assert_eq!(handed.owner, Syndicate);
-    assert_eq!(handed.resources, open.resources, "no space was paid");
+    let mut paid = open.resources;
+    paid[Government.index()] -= 2;
+    assert_eq!(handed.resources, paid, "Havana's quiet space cost 2");
     assert_eq!(
         handed.eligibility.government_box,
         Some(SequenceBox::OperationOnly)
