@@ -5,8 +5,8 @@
 # The last check the hook's unit kinds against scripts/checkout-runs, and payloads it cannot
 # use.
 # Usage: .claude/hooks/checkout-in-use-shell-cases.sh
-# The commands are literal and run in the first worktree with eval; the refusal cases of the
-# before event only send them.
+# The commands are literal and run in the first worktree with eval; the `before` cases only
+# send them in the payload.
 # shellcheck disable=SC2016
 set -uo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
