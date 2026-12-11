@@ -48,7 +48,8 @@ revision=$(git rev-parse --verify HEAD)
 # and its CPU-only fixtures drive this runner from CI. The waiter, comparison and
 # composition tools observe runs. Those five tools are outside the hardware run, and so
 # are the sources of `cuba-dev` in `tools/src`, a workspace member the native build never
-# compiles; Cargo still reads its manifest. New files count by default. The private cards are admitted separately; the renderer and
+# compiles. Cargo still reads its manifest, which names its one target and turns off target
+# discovery, so nothing under `tools/src` is read. New files count by default. The private cards are admitted separately; the renderer and
 # environment are only recorded, in each summary. Prints nothing while a suite input
 # differs from HEAD.
 among=(. ':(exclude)*.md' ':(exclude)docs' ':(exclude)LICENSE' ':(exclude).agents'

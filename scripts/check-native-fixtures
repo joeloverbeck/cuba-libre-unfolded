@@ -171,6 +171,10 @@ CARGO
     git -C "$fixture" hash-object --stdin)
   [[ $manifest_hash != "$asset_hash" ]]
   expect_fingerprint "$manifest_hash"
+  printf 'version = "0.1.0"\n' >> "$fixture/tools/Cargo.toml"
+  expect_unavailable 'a dirty tools/Cargo.toml'
+  git -C "$fixture" checkout --quiet -- tools/Cargo.toml
+  expect_fingerprint "$manifest_hash"
 )
 check_native_inputs
 echo 'native inputs: check and observer edits preserve the hash, real inputs invalidate it'
@@ -422,6 +426,52 @@ BASH
 )
 check_heavy_sccache
 echo 'heavy sccache: Cargo-configured server starts without holding local/heavy.lock and the caller target stamp is preserved'
+
+# A target last used from another checkout loses the builds of each package that checkout's
+# workspace has: `cuba-dev` only where `tools/Cargo.toml` exists, so `scripts/heavy` still
+# runs in a revision from before #575, as `scripts/route-diff`'s base does.
+check_heavy_clean() (
+  local scratch fixture expected
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  fixture=$scratch/checkout
+  git init --quiet --template= "$fixture"
+  mkdir -p -- "$fixture/scripts" "$scratch/bin" "$scratch/target"
+  cp -- scripts/heavy scripts/checkout-runs scripts/rustc-unlocked "$fixture/scripts/"
+  git -C "$fixture" add -- scripts
+  git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
+    -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Heavy clean fixture'
+  cat > "$scratch/bin/systemd-run" <<'BASH'
+#!/usr/bin/env bash
+while (($#)) && [[ $1 != -- ]]; do shift; done
+shift
+exec "$@"
+BASH
+  cat > "$scratch/bin/cargo" <<'BASH'
+#!/usr/bin/env bash
+if [[ $1 == clean ]]; then printf '%s\n' "$*" >> "$CUBA_FIXTURE_SEEN"; fi
+exit 0
+BASH
+  chmod +x -- "$scratch/bin/systemd-run" "$scratch/bin/cargo"
+  heavy_in_fixture() {
+    rm -f -- "$scratch/seen" "$scratch/target/.heavy-checkout"
+    (cd -- "$fixture" && PATH="$scratch/bin:$PATH" RUSTC_WRAPPER= \
+      CARGO_TARGET_DIR="$scratch/target" CUBA_FIXTURE_SEEN="$scratch/seen" \
+      scripts/heavy cargo test > "$scratch/output" 2>&1)
+    if [[ $(cat "$scratch/seen" 2>/dev/null) != "$1" ]]; then
+      echo "heavy clean check: expected '$1' for an unstamped target" >&2
+      cat "$scratch/seen" "$scratch/output" >&2 2>/dev/null
+      return 1
+    fi
+  }
+  heavy_in_fixture 'clean --quiet --locked -p cuba-libre-unfolded'
+  mkdir -- "$fixture/tools"
+  printf '[package]\nname = "cuba-dev"\n' > "$fixture/tools/Cargo.toml"
+  expected='clean --quiet --locked -p cuba-libre-unfolded -p cuba-dev'
+  heavy_in_fixture "$expected"
+)
+check_heavy_clean
+echo 'heavy clean: an unstamped target loses only the packages its checkout has'
 
 # `--changed-since` hands the runner's listings and the changed paths to `cuba-dev
 # native-changes`, here a fake that names regressions from CUBA_FIXTURE_CHANGES and prints a

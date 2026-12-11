@@ -5,6 +5,19 @@ edition = "2024"
 rust-version = "1.100.0"
 license = "MIT"
 publish = false
+# The one target is named here and Cargo looks for no others, so loading the workspace, as
+# every game build does, reads no file under `src/`. That keeps `tools/src` outside the
+# native suite inputs (`scripts/native`; docs/adr/0005-…). Without this, a missing
+# `src/main.rs` or a stray `src/bin/` file would break the game's build.
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[[bin]]
+name = "cuba-dev"
+path = "src/main.rs"
 
 # Development commands that the native harness never builds or runs
 # (docs/adr/0005-development-commands-live-in-their-own-crate.md). This crate takes nothing
