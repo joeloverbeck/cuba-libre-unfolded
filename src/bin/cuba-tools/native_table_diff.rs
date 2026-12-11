@@ -8,23 +8,25 @@
 //! `tempfile` directory, its prefix and a random `-XXXXXX`, so a test's key is its name without
 //! that suffix, and a subdirectory holding replies adds its path (`donated-terror/late-oriente-first`).
 //! A test directory with no replies below it, such as a capture-only test, has no key and is
-//! counted.
+//! counted. A run with no replies at all is an error.
 //!
-//! A directory's replies, `NNN[-…]-response.jsonl`, are read in request order. By default only
-//! settled replies count. Their `table.NAME` (the whole `table` without `--field`) values, with
-//! consecutive repeats collapsed and `null` kept, form the directory's sequence; request numbers,
-//! which shift when a step settles in more requests, never enter it. A reply without a `settled`
-//! flag, a `table` or the named field is an error. When several directories share a key, as when
-//! a test loops or two tests share a prefix, their sequences compare as a set.
+//! A directory's replies, `NNN[-…]-response.jsonl`, are read in request order. Every reply must
+//! be JSON with a `settled` flag, a `table` and the named field, whether it counts or not. By
+//! default only settled replies count. Their `table.NAME` values (the whole `table` without
+//! `--field`), with consecutive repeats collapsed and `null` kept, form the directory's sequence;
+//! request numbers, which shift when a step settles in more requests, never enter it. When several
+//! directories share a key, as when a test loops or two tests share a prefix, their sequences
+//! compare in any order, each repeated sequence counted once per directory.
 //!
 //! Each run becomes a `surface-diff` dump in memory, one line per key, compared by
-//! `surface_diff::Comparison`. The summary adds the ambiguous keys and each differing key's first
-//! difference, at the first JSON path that differs. FILE, by default `RUN_B.table-diff.txt`
-//! beside RUN_B, holds the complete lists; a FILE inside either run is refused. Exits 0 when
-//! nothing differs, 1 when something does, and 2 on any error.
+//! `surface_diff::Comparison`. The summary adds the ambiguous keys found in either run and, for up
+//! to 40 differing keys, the first difference, at surface-diff's first changed path inside the
+//! value. FILE, by default `RUN_B.table-diff.txt` beside RUN_B, holds the complete lists; a FILE
+//! inside either run, directly or through a link, is refused. Exits 0 when nothing differs, 1 when
+//! something does, and 2 on any error.
 
 use crate::surface_diff::{
-    Comparison, Dump, LISTED_CHARS, PRINTED_CHARS, cut, cut_value, resolved,
+    Comparison, Dump, LISTED_CHARS, PRINTED_CHARS, cut, cut_value, first_change, resolved,
 };
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
@@ -41,8 +43,8 @@ pub struct Options {
     pub all_replies: bool,
 }
 
-/// One run's recorded values: each test key's directories, each as its sequence of distinct
-/// values, the sequences sorted by their JSON text.
+/// One run's recorded values: each test key's directories, each as its sequence of values with
+/// consecutive repeats collapsed, the sequences sorted by their JSON text.
 pub struct Run {
     keys: BTreeMap<String, Vec<Vec<Value>>>,
     /// Directories that hold replies.
@@ -126,9 +128,12 @@ impl Run {
                 run.without_replies += 1;
             }
         }
+        if run.keys.is_empty() {
+            bail!("{}: no seat replies in this run", root.display());
+        }
         for sequences in run.keys.values_mut() {
-            // Directories sharing a key compare as a set: the order they were made in can
-            // change between runs.
+            // Directories sharing a key compare in any order, since the order they were made in
+            // can change between runs; a repeated sequence still counts once for each directory.
             sequences.sort_by_cached_key(|s| Value::from(s.clone()).to_string());
         }
         Ok(run)
@@ -169,22 +174,21 @@ fn read_reply(path: &Path, options: &Options) -> Result<Option<Value>> {
     let text = fs::read_to_string(path).with_context(|| format!("{}", path.display()))?;
     let reply: Value =
         serde_json::from_str(&text).with_context(|| format!("{}", path.display()))?;
+    // Every reply is checked, skipped or not, so a malformed one is never hidden.
     let Some(&Value::Bool(settled)) = reply.get("settled") else {
         bail!("{}: no settled flag", path.display());
     };
-    if !settled && !options.all_replies {
-        return Ok(None);
-    }
     let Some(table @ Value::Object(_)) = reply.get("table") else {
         bail!("{}: no table", path.display());
     };
-    match &options.field {
-        None => Ok(Some(table.clone())),
+    let value = match &options.field {
+        None => table,
         Some(field) => match table.get(field) {
-            Some(value) => Ok(Some(value.clone())),
+            Some(value) => value,
             None => bail!("{}: no table.{field}", path.display()),
         },
-    }
+    };
+    Ok((settled || options.all_replies).then(|| value.clone()))
 }
 
 /// Keys printed for each list on standard output; the rest are only in the complete list.
@@ -206,37 +210,22 @@ fn first_difference(a: &[Vec<Value>], b: &[Vec<Value>], limit: usize) -> Option<
     };
     Some(match i {
         Some(i) => {
-            let (mut path, mut old, mut new) = (String::new(), sa.get(i), sb.get(i));
-            // Descend to the first member or element that differs, so that a long value
-            // shows its change rather than its common start.
-            while let (Some(x), Some(y)) = (old, new) {
-                let next = match (x, y) {
-                    (Value::Object(x), Value::Object(y)) => {
-                        let mut keys: Vec<&String> = x.keys().chain(y.keys()).collect();
-                        keys.sort();
-                        keys.into_iter()
-                            .find(|k| x.get(*k) != y.get(*k))
-                            .map(|k| (format!(".{k}"), x.get(k), y.get(k)))
+            // Where both have a value, show surface-diff's first change inside it, so that a
+            // long value shows its change rather than its common start.
+            let (at, old, new) = match (sa.get(i), sb.get(i)) {
+                (Some(x), Some(y)) => match first_change(x, y) {
+                    Some((path, old, new)) if path != "(record)" => {
+                        (format!(" at {path}"), old, new)
                     }
-                    (Value::Array(x), Value::Array(y)) => (0..x.len().max(y.len()))
-                        .find(|&n| x.get(n) != y.get(n))
-                        .map(|n| (format!("[{n}]"), x.get(n), y.get(n))),
-                    _ => None,
-                };
-                let Some((step, x, y)) = next else { break };
-                path.push_str(&step);
-                (old, new) = (x, y);
-            }
-            let at = if path.is_empty() {
-                String::new()
-            } else {
-                format!(" at {path}")
+                    _ => (String::new(), Some(x.clone()), Some(y.clone())),
+                },
+                (x, y) => (String::new(), x.cloned(), y.cloned()),
             };
             format!(
                 "{directory}value {}{at}: {} → {}",
                 i + 1,
-                cut_value(&old.cloned(), limit),
-                cut_value(&new.cloned(), limit)
+                cut_value(&old, limit),
+                cut_value(&new, limit)
             )
         }
         // One side has a directory the other lacks, and it holds no settled value.
@@ -302,9 +291,17 @@ pub fn compare(args: &[String], out: &mut impl Write) -> Result<u8> {
             run.with_file_name(format!("{}.table-diff.txt", name.to_string_lossy()))
         }
     };
-    let target = resolved(&list);
+    // The file written is the list itself or, for a link, the file it names, which may not
+    // exist yet: neither may lie inside a run.
+    let mut targets = vec![resolved(&list)];
+    if let Ok(link) = fs::read_link(&list) {
+        targets.push(resolved(
+            &list.parent().unwrap_or(Path::new(".")).join(link),
+        ));
+    }
     for run in [&a, &b] {
-        if target.starts_with(resolved(run)) {
+        let run = resolved(run);
+        if targets.iter().any(|t| t.starts_with(&run)) {
             bail!("the list {} is inside a run", list.display());
         }
     }
@@ -314,14 +311,22 @@ pub fn compare(args: &[String], out: &mut impl Write) -> Result<u8> {
     let mut ambiguous = vec![];
     let mut differing = vec![];
     let mut paired = 0;
-    for (key, sa) in &base.keys {
-        let Some(sb) = candidate.keys.get(key) else {
+    let keys: std::collections::BTreeSet<&String> =
+        base.keys.keys().chain(candidate.keys.keys()).collect();
+    for key in keys {
+        let (sa, sb) = (base.keys.get(key), candidate.keys.get(key));
+        let count = |s: Option<&Vec<Vec<Value>>>| s.map_or(0, Vec::len);
+        if count(sa) > 1 || count(sb) > 1 {
+            ambiguous.push(format!(
+                "{key} ({} and {} directories)",
+                count(sa),
+                count(sb)
+            ));
+        }
+        let (Some(sa), Some(sb)) = (sa, sb) else {
             continue;
         };
         paired += 1;
-        if sa.len() > 1 || sb.len() > 1 {
-            ambiguous.push(format!("{key} ({} and {} directories)", sa.len(), sb.len()));
-        }
         if let Some(at) = first_difference(sa, sb, LISTED_CHARS) {
             differing.push((key, at));
         }
@@ -345,7 +350,7 @@ pub fn compare(args: &[String], out: &mut impl Write) -> Result<u8> {
     let _ = writeln!(text, "{}", candidate.describe("candidate", &b));
     let _ = writeln!(
         text,
-        "ambiguous keys (compared as sets): {}",
+        "ambiguous keys (directories compared in any order): {}",
         ambiguous.len()
     );
     for line in ambiguous.iter().take(PRINTED_KEYS) {
@@ -353,7 +358,7 @@ pub fn compare(args: &[String], out: &mut impl Write) -> Result<u8> {
     }
     let _ = writeln!(
         text,
-        "{paired} keys compared, {} differ (first difference of each):",
+        "{paired} keys compared, {} differ (first difference of each, up to {PRINTED_KEYS}):",
         differing.len()
     );
     for (key, at) in differing.iter().take(PRINTED_KEYS) {

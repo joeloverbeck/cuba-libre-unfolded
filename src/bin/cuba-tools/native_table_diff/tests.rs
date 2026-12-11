@@ -162,19 +162,24 @@ fn directories_sharing_a_key_read_as_a_set_whatever_order_they_were_made_in() {
     );
 }
 
-/// Runs the command on two runs; returns its status and standard output.
-fn command(a: &Path, b: &Path, extra: &[&str]) -> (u8, String) {
+fn arguments(a: &Path, b: &Path, extra: &[&str]) -> Vec<String> {
     let mut args = vec![a.display().to_string(), b.display().to_string()];
     args.extend(extra.iter().map(|s| s.to_string()));
+    args
+}
+
+/// Runs the command on two runs; returns its status and standard output.
+fn command(a: &Path, b: &Path, extra: &[&str]) -> (u8, String) {
     let mut out = vec![];
-    let status = compare(&args, &mut out).unwrap_or_else(|e| panic!("{e:#}"));
+    let status = compare(&arguments(a, b, extra), &mut out).unwrap_or_else(|e| panic!("{e:#}"));
     (status, String::from_utf8(out).unwrap())
 }
 
 fn error(a: &Path, b: &Path, extra: &[&str]) -> String {
-    let mut args = vec![a.display().to_string(), b.display().to_string()];
-    args.extend(extra.iter().map(|s| s.to_string()));
-    format!("{:#}", compare(&args, &mut vec![]).expect_err("an error"))
+    format!(
+        "{:#}",
+        compare(&arguments(a, b, extra), &mut vec![]).expect_err("an error")
+    )
 }
 
 /// Two runs under one directory, so that a default list beside RUN_B is cleaned up.
@@ -218,7 +223,7 @@ fn a_differing_value_exits_1_and_names_the_test_and_both_values() {
     assert_eq!(status, 1, "{out}");
     assert!(out.contains("2 keys compared, 1 differ"), "{out}");
     assert!(
-        out.contains(r#"removal: value 2 at .title: "Terror" → "March""#),
+        out.contains(r#"removal: value 2 at title: "Terror" → "March""#),
         "{out}"
     );
     assert!(!out.contains("same:"), "{out}");
@@ -246,7 +251,7 @@ fn an_ambiguous_key_is_reported_and_differs_only_when_its_sets_differ() {
     let (status, out) = command(&a, &b, &["--field", "popover"]);
     assert_eq!(status, 0, "{out}");
     assert!(
-        out.contains("ambiguous keys (compared as sets): 1"),
+        out.contains("ambiguous keys (directories compared in any order): 1"),
         "{out}"
     );
     assert!(out.contains("art (2 and 2 directories)"), "{out}");
@@ -276,9 +281,21 @@ fn a_reply_without_the_field_or_table_or_settled_flag_is_an_error() {
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("001-response.jsonl");
     for (line, expected) in [
-        (json!({"settled": true, "table": {}}), "no table.popover"),
-        (json!({"settled": true}), "no table"),
-        (json!({"table": {"popover": null}}), "no settled flag"),
+        (
+            json!({"settled": true, "table": {}}).to_string(),
+            "no table.popover",
+        ),
+        // A reply that would be skipped is still checked.
+        (
+            json!({"settled": false, "table": {}}).to_string(),
+            "no table.popover",
+        ),
+        (json!({"settled": false}).to_string(), "no table"),
+        (
+            json!({"table": {"popover": null}}).to_string(),
+            "no settled flag",
+        ),
+        (r#"{"settled": true, "table""#.to_string(), "EOF"),
     ] {
         fs::write(&file, format!("{line}\n")).unwrap();
         let message = error(&a, &b, &["--field", "popover"]);
@@ -296,6 +313,55 @@ fn a_list_inside_either_run_is_refused() {
     let message = error(&a, &b, &["--list", &inside.display().to_string()]);
     assert!(message.contains("inside a run"), "{message}");
     assert!(!inside.exists());
+
+    let alias = b.join("removal-Qq9w0e/../list.txt");
+    let message = error(&a, &b, &["--list", &alias.display().to_string()]);
+    assert!(message.contains("inside a run"), "{message}");
+    assert!(!b.join("list.txt").exists());
+
+    // A link outside both runs naming a file not yet made inside one.
+    let link = a.parent().unwrap().join("link.txt");
+    std::os::unix::fs::symlink(&inside, &link).unwrap();
+    let message = error(&a, &b, &["--list", &link.display().to_string()]);
+    assert!(message.contains("inside a run"), "{message}");
+    assert!(!inside.exists());
+}
+
+#[test]
+fn a_key_with_several_directories_in_one_run_only_is_reported_as_ambiguous() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    reply(&b, "removal-Qq9w0e", "001", true, json!("A"));
+    reply(&a, "art-aaaaaa", "001", true, json!("A"));
+    reply(&a, "art-bbbbbb", "001", true, json!("B"));
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 1, "{out}");
+    assert!(out.contains("art (2 and 0 directories)"), "{out}");
+    assert!(out.contains("only in base: 1"), "{out}");
+}
+
+#[test]
+fn a_repeated_sequence_counts_once_for_each_directory() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "art-aaaaaa", "001", true, json!("A"));
+    reply(&a, "art-bbbbbb", "001", true, json!("A"));
+    reply(&b, "art-aaaaaa", "001", true, json!("A"));
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 1, "{out}");
+    assert!(
+        out.contains(r#"art: directory 2 of 2 and 1, value 1: "A" → (absent)"#),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_run_with_no_seat_replies_is_an_error() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    fs::create_dir_all(b.join("cash-wads-Zu6rCY")).unwrap();
+    fs::write(b.join("cash-wads-Zu6rCY/arrival.png"), "").unwrap();
+    let message = error(&a, &b, &["--field", "popover"]);
+    assert!(message.contains("no seat replies in this run"), "{message}");
 }
 
 #[test]
@@ -340,7 +406,7 @@ fn a_difference_deep_in_a_long_value_is_shown_at_its_path() {
     let (status, out) = command(&a, &b, &["--field", "popover"]);
     assert_eq!(status, 1, "{out}");
     assert!(
-        out.contains(r#"removal: value 1 at .rows[0].head: "Rally" → "Terror""#),
+        out.contains(r#"removal: value 1 at rows[0].head: "Rally" → "Terror""#),
         "{out}"
     );
 }

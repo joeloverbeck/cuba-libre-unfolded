@@ -205,6 +205,17 @@ fn diff(path: &mut Vec<Segment>, old: Option<&Value>, new: Option<&Value>, out: 
     }
 }
 
+/// The first change between two values in this module's path order, as its written path
+/// (`(record)` for the values themselves) and the two values there; `None` when they match.
+pub fn first_change(old: &Value, new: &Value) -> Option<(String, Option<Value>, Option<Value>)> {
+    let mut changes = vec![];
+    diff(&mut vec![], Some(old), Some(new), &mut changes);
+    changes
+        .into_iter()
+        .next()
+        .map(|c| (render(&c.path, false), c.old, c.new))
+}
+
 /// `text` cut to `limit` characters, marked with `…` when cut.
 pub fn cut(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit {
