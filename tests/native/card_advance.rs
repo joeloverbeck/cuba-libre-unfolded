@@ -5717,7 +5717,12 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     let revision = app.revision();
     app.activate(&format!("space:{SPACE}"), revision);
     let popover = app.table()["table"]["popover"]["card"].clone();
-    assert_eq!(popover["rows"][0]["mark"], "unavailable");
+    // Government can fund it, so the payment is not yet possible, with that remedy (#563).
+    assert_eq!(popover["rows"][0]["mark"], "not-yet");
+    assert_eq!(
+        popover["rows"][0]["remedies"],
+        json!(["Request a Resource transfer"])
+    );
     assert!(popover["rows"][0]["button"].is_null());
     app.capture("rally-unaffordable-recruitment");
     app.key("Escape");

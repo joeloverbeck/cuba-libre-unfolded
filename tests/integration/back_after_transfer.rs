@@ -203,6 +203,14 @@ fn directorio_s_rally_on_card_17_keeps_back_after_transfers_in_both_directions()
     assert_eq!(paid.resources, [8, 1, 3, 14]);
     assert!(paid.effected);
     assert!(!offered(&paid, "back-to-choice"));
+    // One paid space is an Operation: Finish records Operation Only and hands
+    // Government Pass or a Limited Operation as 2nd Eligible (R 2.3.4-5; #563).
+    act(&mut session, "paid-rally:finish");
+    let handed = session.observe();
+    assert_eq!(handed.owner, Government);
+    let next = handed.next.unwrap();
+    assert_eq!(next.role, "2nd Eligible");
+    assert_eq!(next.options, ["Pass", "Limited Operation"]);
 }
 
 /// Card 19, Directorio's Rally as 2nd Eligible after 26July's Manifesto: it gives
