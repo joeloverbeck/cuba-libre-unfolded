@@ -195,6 +195,47 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             sequences
         }
         "Kidnap here first" => vec![vec!["kidnap".into(), "kidnap:roll".into()]],
+        // End Terror before a resolved space (#563): one supported Terror space now, or
+        // one a remedy of its own makes supported.
+        "Resolve Terror in one space" => {
+            let targets: Vec<_> = game
+                .observe()
+                .choices
+                .into_iter()
+                .filter(|c| c.action().starts_with("terror:") && c.space().is_some())
+                .collect();
+            let now: Vec<_> = targets
+                .iter()
+                .filter(|c| c.supported)
+                .map(|c| vec![c.action().to_owned()])
+                .collect();
+            if !now.is_empty() {
+                return now;
+            }
+            targets
+                .iter()
+                .flat_map(|target| {
+                    target.remedies.iter().flat_map(|remedy| {
+                        performances(game, remedy)
+                            .into_iter()
+                            .filter_map(|mut decisions| {
+                                let mut after = game.clone();
+                                for decision in &decisions {
+                                    if !choice_offered(&after, decision) {
+                                        return None;
+                                    }
+                                    choose(&mut after, decision);
+                                }
+                                choice_offered(&after, target.action()).then(|| {
+                                    decisions.push(target.action().to_owned());
+                                    decisions
+                                })
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect()
+        }
         // Limited Rally's Finish (#523): one supported paid space, after a transfer
         // when no space is payable yet.
         "Pay for one Rally space" => {

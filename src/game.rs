@@ -745,6 +745,8 @@ const RESOURCE_CAP: u8 = 49;
 const GOVERNMENT_PASS_INCOME: u8 = 3;
 /// What 26July pays for Terror in each City or Province it selects (R 3.3.4).
 pub const TERROR_COST: u8 = 1;
+/// The spaces 26July's opening Terror may target (R 3.3.4).
+const TERROR_SPACES: [&str; 2] = ["santiago", "oriente"];
 /// The remedy of a choice that another faction's Resources would make supported.
 const TRANSFER_REMEDY: &str = "Request a Resource transfer";
 /// The rules a Resource transfer falls under, whoever executes it: a negotiated
@@ -757,8 +759,26 @@ const TRANSFERS_STAND: &str = "Resource transfers already made stay (R 1.5.1; #5
 /// by the local policy of Leaving Limited Construct extended to Limited Assault and
 /// Limited Rally (R 2.3.5; #215, #530).
 const LIMITED_BACK_RULE: &str = "R 2.3.5 · local policy";
+/// Why an ordinary Operation's Finish waits for an executed space: a faction that
+/// executes nothing in any space has executed no Operation (R 2.3.4, 3.1, 4.1, as GMT
+/// developer Oerjan Ariander clarified; owner's decision of 2026-12-11, #563).
+const NEEDS_A_SPACE: &str = "R 2.3.4, 3.1, 4.1; developer clarification, #563";
+/// The rule a refused ordinary Finish falls under, whose words then cite only
+/// [`NEEDS_A_SPACE_SOURCE`].
+const NEEDS_A_SPACE_RULE: &str = "R 2.3.4, 3.1, 4.1";
+/// The source of [`NEEDS_A_SPACE_RULE`]'s reading, cited in the words under it.
+const NEEDS_A_SPACE_SOURCE: &str = "developer clarification, #563";
+/// The rule Back from an ordinary Operation falls under: leaving it before its first
+/// effect, as a Limited Operation may, so that one that cannot pay for a space is never
+/// stranded (R 2.3.3; local policy, #563).
+const ORDINARY_BACK_RULE: &str = "R 2.3.3 · local policy";
+/// The local policies that keep an ordinary Operation from being stranded: Back before
+/// its first effect, and a removal that waits until the faction can pay for a space.
+const ORDINARY_POLICY: &str = "local policy, #563";
 /// The remedy of Santiago's Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
+/// The remedy of an End Terror refused before Terror has resolved a space (#563).
+const TERROR_SPACE_REMEDY: &str = "Resolve Terror in one space";
 /// What would open a space blocked with `remedies`, as one line of its tag (#170).
 fn remedy_line(remedies: &[String]) -> String {
     let named = |remedy: &str| remedies.iter().any(|r| r == remedy);
@@ -981,8 +1001,10 @@ impl Transfer {
         }
     }
 }
-/// Which limit sets a transfer's maximum.
+/// Which limit sets a transfer's maximum. The seat observation names it by variant
+/// alone, as before #563 split the payment reserves by scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(into = "&'static str")]
 pub enum Bound {
     /// The giver's balance.
     Balance,
@@ -991,19 +1013,38 @@ pub enum Bound {
     /// The Resource 26July keeps for an owed Santiago Terror (accepted commitment
     /// policy, local).
     Reserve,
-    /// The Resources Syndicate keeps for the Limited Construct payment that managing
-    /// its pieces committed.
-    ConstructPayment,
+    /// The Resources Syndicate keeps for the Construct payment that managing its
+    /// pieces committed: a Limited Construct's one space or an ordinary one's first.
+    ConstructPayment { limited: bool },
     /// The Resource kept for Santiago after a voluntary removal commits Attack.
     AttackPayment,
-    /// The Resources Government keeps for the Limited Assault payment that a removal
-    /// committed.
-    AssaultPayment,
+    /// The Resources Government keeps for the Assault payment that a removal
+    /// committed: a Limited Assault's one space or an ordinary one's first.
+    AssaultPayment { limited: bool },
+    /// The Resource 26July keeps for Terror's first space after a removal committed
+    /// the Terror (local policy, #563).
+    TerrorPayment,
     /// A committed Profit waits for Construct's first paid space (local policy).
     ProfitConstruct,
-    /// The Resource Directorio keeps for the Limited Rally payment that a removal
-    /// committed.
-    RallyPayment,
+    /// The Resource the Rallying faction keeps for the Rally payment that a removal
+    /// committed: a Limited Rally's one space or an ordinary one's first.
+    RallyPayment { limited: bool },
+}
+
+impl From<Bound> for &'static str {
+    fn from(bound: Bound) -> Self {
+        match bound {
+            Bound::Balance => "Balance",
+            Bound::Cap => "Cap",
+            Bound::Reserve => "Reserve",
+            Bound::ConstructPayment { .. } => "ConstructPayment",
+            Bound::AttackPayment => "AttackPayment",
+            Bound::AssaultPayment { .. } => "AssaultPayment",
+            Bound::TerrorPayment => "TerrorPayment",
+            Bound::ProfitConstruct => "ProfitConstruct",
+            Bound::RallyPayment { .. } => "RallyPayment",
+        }
+    }
 }
 
 /// The part of the transfer terms that sets the maximum.
@@ -1043,11 +1084,12 @@ impl TransferTerms {
             Bound::Balance => TransferLimitKind::Balance,
             Bound::Cap => TransferLimitKind::Cap,
             Bound::Reserve
-            | Bound::ConstructPayment
+            | Bound::ConstructPayment { .. }
             | Bound::AttackPayment
-            | Bound::AssaultPayment
+            | Bound::AssaultPayment { .. }
+            | Bound::TerrorPayment
             | Bound::ProfitConstruct
-            | Bound::RallyPayment => TransferLimitKind::Reserve,
+            | Bound::RallyPayment { .. } => TransferLimitKind::Reserve,
         }
     }
 
@@ -1069,29 +1111,52 @@ impl TransferTerms {
                 self.reserved,
                 resources(self.balance)
             ),
-            Bound::ConstructPayment => {
+            Bound::ConstructPayment { limited } => {
+                let (operation, space, policy) = if limited {
+                    (
+                        "Limited Construct",
+                        "a legal space",
+                        construct::limited_policy_for_card(current_card),
+                    )
+                } else {
+                    ("Construct", "a legal first space", ORDINARY_POLICY)
+                };
                 return Some(format!(
-                    "{amount} is more than {}. Managing its pieces committed this Limited Construct, which needs a legal space and 5 Resources. Pay first to give more ({}).",
+                    "{amount} is more than {}. Managing its pieces committed this {operation}, which needs {space} and 5 Resources. Pay first to give more ({policy}).",
                     self.limit,
-                    construct::limited_policy_for_card(current_card),
                 ));
             }
-            Bound::RallyPayment => {
+            Bound::RallyPayment { limited } => {
+                let (operation, space, policy) = if limited {
+                    ("Limited Rally", "its one space", paid_rally::LIMITED_POLICY)
+                } else {
+                    ("Rally", "its first space", ORDINARY_POLICY)
+                };
                 return Some(format!(
-                    "{amount} is more than {}. A removal committed this Limited Rally, which needs 1 Resource for its one space. Pay first to give more ({}).",
+                    "{amount} is more than {}. A removal committed this {operation}, which needs 1 Resource for {space}. Pay first to give more ({policy}).",
                     self.limit,
-                    paid_rally::LIMITED_POLICY,
                 ));
             }
             Bound::AttackPayment => {
                 "local policy reserves 1 Resource for the committed Attack in Santiago".into()
             }
-            Bound::AssaultPayment => {
+            Bound::AssaultPayment { limited } => {
+                let (operation, space, policy) = if limited {
+                    ("Limited Assault", "its one space", assault::LIMITED_POLICY)
+                } else {
+                    ("Assault", "its first space", ORDINARY_POLICY)
+                };
                 return Some(format!(
-                    "{amount} is more than {}. A removal committed this Limited Assault, which needs {} for its one space. Pay first to give more ({}).",
+                    "{amount} is more than {}. A removal committed this {operation}, which needs {} for {space}. Pay first to give more ({policy}).",
                     self.limit,
                     resources(self.reserved),
-                    assault::LIMITED_POLICY,
+                ));
+            }
+            Bound::TerrorPayment => {
+                return Some(format!(
+                    "{amount} is more than {}. A removal committed this Terror, which needs {} for its first space. Pay first to give more ({ORDINARY_POLICY}).",
+                    self.limit,
+                    resources(self.reserved),
                 ));
             }
             Bound::ProfitConstruct => {
@@ -1621,7 +1686,7 @@ pub struct Preview {
     /// it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub on_commit: Vec<ResultItem>,
-    /// Facts with rule references, such as the zero-space warning, each with what it
+    /// Facts with rule references, such as a Resource reserve note, each with what it
     /// tells. They serialize as `notes`, their words, and `note_kinds` (#508).
     #[serde(flatten, serialize_with = "said::notes_with_kinds")]
     pub notes: Vec<Note>,
@@ -3089,16 +3154,12 @@ impl Game {
     /// that resolved no space, the withdrawn request and the Back still offered.
     fn end_terror_notes(&self) -> Vec<Note> {
         let mut notes = said::Notes::default();
-        let resolved = self.spaces.iter().any(|s| s.terror > 0);
         if self.kidnap.is_some() {
             notes.push(Note::of(NoteKind::Event, format!("After a Special Activity, Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\"")));
         } else {
             notes.push(Note::of(NoteKind::NoEvent, "No Event for Directorio: it follows only an Operation with Special Activity (R 2.3.4)."));
         }
         // 26July's Ineligibility and the withdrawn request are items (`on_commit`).
-        if !resolved {
-            notes.push(Note::of(NoteKind::ZeroSpaces, "No Terror resolved: the Operation has no effect and gives no Pass income. Zero-space Operation Only is the accepted local reading of R 3.1, 3.3.4 and 4.1, not a publisher ruling."));
-        }
         if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
             notes.push(Note::of(
                 NoteKind::PendingRequest,
@@ -4370,7 +4431,7 @@ impl Game {
                     if has_underground {
                         ""
                     } else {
-                        "No Terror space qualifies. Operation Only can finish with zero spaces under the local Terror policy. "
+                        "Unavailable here. No Terror space has an Underground 26July Guerrilla. "
                     },
                 ),
                 M26FirstAction::TerrorKidnap => (
@@ -4648,6 +4709,21 @@ impl Game {
                 choice.remedies.push("Request a Resource transfer".into());
             }
             choice
+        } else if self.terror_owes_space() && self.resources[Faction::M26.index()] < TERROR_COST {
+            let mut choice = self.offer(
+                "remove",
+                "Remove own pieces",
+                false,
+                "R 1.4.1",
+                format!(
+                    "Terror needs {} for a space before 26July removes pieces ({ORDINARY_POLICY}).",
+                    resources(TERROR_COST)
+                ),
+            );
+            if self.balance_after_transfers(Faction::M26) >= TERROR_COST {
+                choice.remedies.push(TRANSFER_REMEDY.to_owned());
+            }
+            choice
         } else if executor == Faction::Syndicate {
             self.syndicate_manage_choice()
         } else {
@@ -4660,7 +4736,7 @@ impl Game {
                     && self.action == ActionChoice::Terror
                     && !self.m26_action_ended
                 {
-                    Said::words("Voluntary removal:").cites().then("removal mode marks each 26July Guerrilla and Base on the map; remove any quantity of a stack, one decision at a time, until Done. Only an already owed Terror restricts removal.")
+                    Said::words("Voluntary removal:").cites().then(format!("removal mode marks each 26July Guerrilla and Base on the map; remove any quantity of a stack, one decision at a time, until Done. An owed Terror restricts removal, and so does Terror's first space: one Underground Guerrilla in Santiago or Oriente stays until Terror resolves a space ({ORDINARY_POLICY})."))
                 } else if executor == Faction::Government {
                     Said::words("Voluntary removal:").cites().then("choose from Government's Troops, Police and Bases on the map.")
                 } else {
@@ -5107,23 +5183,44 @@ impl Game {
     }
 
     fn end_terror_choice(&self) -> Choice {
+        let owes_space = self.terror_owes_space();
         let mut end = self.offer(
             "end-terror",
             "End Terror",
-            !self.owes_santiago(),
-            "R 2.3.4",
+            !self.owes_santiago() && !owes_space,
+            if owes_space {
+                NEEDS_A_SPACE_RULE
+            } else {
+                "R 2.3.4"
+            },
             if self.owes_santiago() {
-                SANTIAGO_OWED
+                SANTIAGO_OWED.to_owned()
+            } else if owes_space {
+                // Executing nothing in any space is no Operation (#563).
+                format!("Resolve Terror in a space before ending Terror ({NEEDS_A_SPACE_SOURCE}).")
             } else if self.kidnap.is_some() {
                 "Ends 26July's Terror and records Operation + Special Activity (R 2.3.4)."
+                    .to_owned()
             } else {
-                "Ends 26July's Terror and records Operation Only (R 2.3.4)."
+                "Ends 26July's Terror and records Operation Only (R 2.3.4).".to_owned()
             },
         );
         // The commitment policy guarantees the owed Terror's payment and its
         // Underground Guerrilla, so resolving it is always possible here.
         if self.owes_santiago() {
             end.remedies.push("Resolve Santiago's Terror".to_owned());
+        }
+        // Before a resolved space, paying for one is the remedy while a Terror space can
+        // be paid now or after a remedy of its own (#563).
+        if owes_space {
+            let kidnap = self.kidnap.is_none().then(|| self.kidnap_offer());
+            if TERROR_SPACES
+                .map(|id| self.terror_target(id, kidnap.as_ref()))
+                .iter()
+                .any(|t| t.supported || !t.remedies.is_empty())
+            {
+                end.remedies.push(TERROR_SPACE_REMEDY.to_owned());
+            }
         }
         end
     }
@@ -5300,9 +5397,7 @@ impl Game {
     fn terror_choices(&self) -> Vec<Choice> {
         let mut choices = vec![self.end_terror_choice()];
         let kidnap = self.kidnap.is_none().then(|| self.kidnap_offer());
-        for id in ["santiago", "oriente"] {
-            choices.push(self.terror_target(id, kidnap.as_ref()));
-        }
+        choices.extend(TERROR_SPACES.map(|id| self.terror_target(id, kidnap.as_ref())));
         choices.extend(kidnap);
         if self.may_go_back() {
             choices.push(self.back_to_choice("Back to the action choice"));
@@ -5452,6 +5547,44 @@ impl Game {
     fn protects(&self, id: &str, state: State) -> bool {
         self.owes_santiago() && id == "santiago" && state == State::Underground
     }
+    /// Whether 26July's open Terror has resolved no space yet. Its End waits for one,
+    /// and a removal before it must leave a space Terror can still pay for and flip
+    /// (R 2.3.4, 3.1, 4.1; local policy, #563). An owed Santiago Terror already
+    /// guarantees its space under the commitment policy.
+    pub(super) fn terror_owes_space(&self) -> bool {
+        self.action == ActionChoice::Terror
+            && !self.m26_action_ended
+            && self.event.is_none()
+            && self.attack.is_none()
+            && self.terror_resolved.is_empty()
+            && !self.owes_santiago()
+    }
+    /// Whether removing this group's last piece would leave no Underground 26July
+    /// Guerrilla in any Terror space while Terror owes its first space (#563).
+    fn holds_last_terror_guerrilla(&self, id: &str, group: &Group) -> bool {
+        let underground_in = |space: &Space| {
+            space
+                .pieces
+                .iter()
+                .filter(|p| {
+                    p.faction == Faction::M26
+                        && p.kind == Kind::Guerrilla
+                        && p.state == State::Underground
+                })
+                .map(|p| p.count)
+                .sum::<u8>()
+        };
+        self.terror_owes_space()
+            && group.faction == Faction::M26
+            && group.kind == Kind::Guerrilla
+            && group.state == State::Underground
+            && TERROR_SPACES.contains(&id)
+            && self
+                .spaces
+                .iter()
+                .filter(|s| TERROR_SPACES.contains(&s.id.as_str()) && s.id != id)
+                .all(|s| underground_in(s) == 0)
+    }
     /// How many of the executing faction's group may be removed now.
     fn removable(&self, space: &Space, group: &Group) -> u8 {
         let last_attack_group = self.attack == Some(Attack::Selecting)
@@ -5459,7 +5592,9 @@ impl Game {
             && group.kind == Kind::Guerrilla
             && group.count == total(&space.pieces, group.faction, group.kind);
         let keep_one = group.faction == Faction::M26
-            && (self.protects(&space.id, group.state) || last_attack_group);
+            && (self.protects(&space.id, group.state)
+                || last_attack_group
+                || self.holds_last_terror_guerrilla(&space.id, group));
         group.count.saturating_sub(u8::from(keep_one))
     }
     /// Removal mode: every quantity of the executor's groups on the map (R 1.4.1). A
@@ -5493,6 +5628,10 @@ impl Game {
                             Some(Said::words(
                                 "Under local policy, keep one 26July Guerrilla in Santiago until the committed Attack is paid.",
                             ))
+                        } else if self.holds_last_terror_guerrilla(&s.id, p) {
+                            Some(Said::words(format!(
+                                "Terror needs a space before it can end, so {space_name}'s last Underground Guerrilla stays until Terror resolves one ({ORDINARY_POLICY})."
+                            )))
                         } else if limit == 0 {
                             Some(
                                 Said::words(format!(
@@ -5641,7 +5780,16 @@ impl Game {
             return Err("Only the current decision owner may submit.".into());
         }
         if !offered.supported {
-            return Err(offered.explanation);
+            // A refused submission names the remedies its offer shows (#563).
+            return Err(if offered.remedies.is_empty() {
+                offered.explanation
+            } else {
+                format!(
+                    "{} Remedies: {}.",
+                    offered.explanation,
+                    offered.remedies.join("; ")
+                )
+            });
         }
         let next_revision = self
             .revision
@@ -6075,7 +6223,9 @@ impl Game {
             Some(Bound::ProfitConstruct)
         } else {
             self.construct_owes_committed_payment()
-                .then_some(Bound::ConstructPayment)
+                .then_some(Bound::ConstructPayment {
+                    limited: self.construct_box() == SequenceBox::LimitedOperation,
+                })
         };
         let (reserve, reserve_bound) = if giver == Faction::Syndicate
             && let Some(bound) = owed
@@ -6092,17 +6242,35 @@ impl Game {
             && self.assault_payment_owed()
             && self.assault_committed()
         {
-            // A removal has committed the Limited Assault, so its one space is owed.
-            (assault::assault_cost(), Bound::AssaultPayment)
-        } else if self.limited_rally_payment_owed()
+            // A removal has committed the Assault, so the space it owes keeps its cost
+            // (a Limited Assault's one space; an ordinary one's first, #563).
+            (
+                assault::assault_cost(),
+                Bound::AssaultPayment {
+                    limited: self.assault_limited(),
+                },
+            )
+        } else if self.rally_payment_owed()
             && self
                 .paid_rally
                 .as_ref()
                 .is_some_and(|r| r.faction == giver && r.committed())
         {
-            // A removal has committed the Limited Rally, so it keeps its one payment's
-            // Resource (#523, #530).
-            (paid_rally::COST, Bound::RallyPayment)
+            // A removal has committed the Rally, so it keeps the Resource its owed space
+            // needs (a Limited Rally's one space, #523, #530; an ordinary one's first, #563).
+            (
+                paid_rally::COST,
+                Bound::RallyPayment {
+                    limited: self
+                        .paid_rally
+                        .as_ref()
+                        .is_some_and(|rally| self.rally_is_limited(rally)),
+                },
+            )
+        } else if giver == Faction::M26 && self.terror_owes_space() && self.effect {
+            // A removal has committed the Terror, so it keeps the Resource its first
+            // space needs (#563).
+            (TERROR_COST, Bound::TerrorPayment)
         } else {
             (
                 u8::from(giver == Faction::M26 && self.owes_santiago()),
@@ -6238,6 +6406,36 @@ impl Game {
         self.sequence
             .record(executor, CardActionKind::Event(Some(EventText::Shaded)));
         self.event = Some(EventProgress::Complete(EventOutcome::Shaded { flips }));
+    }
+}
+
+#[cfg(test)]
+mod bound_tests {
+    use super::Bound;
+
+    /// The seat observation keeps naming a transfer's bound by variant alone, whatever
+    /// the scope a payment reserve carries (#563 review).
+    #[test]
+    fn a_bound_serializes_as_its_bare_name() {
+        let names: Vec<_> = [
+            Bound::AssaultPayment { limited: true },
+            Bound::ConstructPayment { limited: false },
+            Bound::RallyPayment { limited: true },
+            Bound::TerrorPayment,
+            Bound::Balance,
+        ]
+        .map(|bound| serde_json::to_value(bound).unwrap())
+        .into();
+        assert_eq!(
+            names,
+            [
+                "AssaultPayment",
+                "ConstructPayment",
+                "RallyPayment",
+                "TerrorPayment",
+                "Balance"
+            ]
+        );
     }
 }
 
@@ -6855,8 +7053,12 @@ mod space_reason_tests {
         assert_eq!(state(&owed, "oriente"), SpaceState::Unpayable);
 
         let mut gone = Game::opening_with_seed(2);
+        // A removal waits for the Resource Terror's first space needs (#563).
         for action in [
             "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
             "remove",
             "remove:oriente:underground:1",
             "done-removal",

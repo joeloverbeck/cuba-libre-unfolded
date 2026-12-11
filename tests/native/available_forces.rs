@@ -126,6 +126,10 @@ fn native_available_forces_ledger_matches_layout_and_follows_a_removal() {
     // A voluntary removal returns the Sierra Maestra Base to 26July's Available
     // Forces (R 1.4.1): 3 Bases become 4, and nothing else changes.
     app.choose("terror");
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        app.choose(action);
+    }
     app.choose("remove");
     app.remove("sierra-maestra:base", 1);
     app.choose("done-removal");
@@ -410,6 +414,10 @@ fn native_available_forces_tags_open_on_hover_and_focus_and_follow_a_removal() {
     // A voluntary removal returns the Sierra Maestra Base to 26July's Available
     // Forces (R 1.4.1): its tag reads 4 of 4 and none on the map, the ledger 4.
     app.choose("terror");
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        app.choose(action);
+    }
     app.choose("remove");
     app.remove("sierra-maestra:base", 1);
     app.choose("done-removal");

@@ -339,14 +339,22 @@ fn native_an_agent_session_plays_a_handed_over_faction() {
     let _ = waiting.ended();
 
     // Save · quit ends every session, and after a relaunch the human plays every faction.
+    // An empty Assault cannot finish (#563): Government's agent goes back and Passes,
+    // then waits for its next decision.
+    let (code, answer) = app.ask(&["choose", &government, "9", "9:back-to-choice"]);
+    assert_eq!(
+        (code, &answer["status"]),
+        (0, &json!("applied")),
+        "{answer}"
+    );
     let mut waits = app.player(
         "g2",
-        &["choose", &government, "9", "9:end-assault", "--wait"],
+        &["choose", &government, "10", "10:government:pass", "--wait"],
     );
     app.until_waiting("Government");
     app.key("Escape");
     let revision = app.revision();
-    assert_eq!(revision, 10);
+    assert_eq!(revision, 11);
     let quit = app.request(
         json!({"op":"activate","revision":revision,"component":"quit"}),
         true,
@@ -476,14 +484,15 @@ fn native_an_agents_choice_waits_for_the_table_and_the_human() {
     assert_eq!(holding(&view), ["the transfer modal", "an edition"]);
     let view = app.key("Escape");
     assert_eq!(view["observation"]["revision"], 3);
-    app.decide(&m26, "end-terror", "held");
+    // Going back withdraws; End Terror waits for a resolved space (#563).
+    app.decide(&m26, "back-to-choice", "held");
     let view = app.settled_table();
     assert_eq!(holding(&view), ["the transfer modal"]);
     assert_eq!(seat(&view, "M26")["state"], "at-table");
     let view = app.key("Escape");
     assert_eq!(view["observation"]["revision"], 4);
     let (_, seen) = app.ask(&["observe", &m26]);
-    assert_eq!(seen["released"][0]["id"], "3:end-terror", "{seen}");
+    assert_eq!(seen["released"][0]["id"], "3:back-to-choice", "{seen}");
     assert_eq!(seen["view"]["decision"]["faction"], "Government");
     // The human opens it again and gives 2 of Government's 6.
     app.choose("reopen");

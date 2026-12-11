@@ -405,16 +405,8 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
         }
         _ => {
             let carry = carry_forward(later_pass);
-            let zero_note = if action.kind.operation() == Some(Operation::Terror)
-                && action.faction == Faction::M26
-                && view.resolved.is_empty()
-            {
-                " Ending Terror with no space resolved also records Operation Only (local policy)."
-            } else {
-                ""
-            };
             format!(
-                "Acting without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}{zero_note}"
+                "Acting without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}"
             )
         }
     }
@@ -1506,13 +1498,14 @@ mod tests {
     /// completes the card.
     #[test]
     fn card_17_assault_records_its_role() {
-        let detail = |actions: &[&str], pay: bool| {
+        let detail = |actions: &[&str]| {
             let mut game = Game::opening();
             for action in actions {
                 submit(&mut game, action);
             }
             submit(&mut game, "government:assault");
-            if pay {
+            // Finish waits for a paid space (#563).
+            {
                 let plan = game
                     .observe()
                     .choices
@@ -1529,18 +1522,23 @@ mod tests {
             last.detail
         };
         assert_eq!(
-            detail(&["pass", "directorio:pass"], false),
+            detail(&["pass", "directorio:pass"]),
             "Acting without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded)."
         );
         assert_eq!(
-            detail(&["terror", "end-terror", "directorio:pass"], true),
+            detail(&[
+                "terror",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "terror:oriente",
+                "end-terror",
+                "directorio:pass"
+            ]),
             "Executing Limited Assault as 2nd Eligible completed card 17 and adjusted Eligibility for card 18 (R 2.3.7)."
         );
         assert_eq!(
-            detail(
-                &["event:shaded", "resolve-shaded", "directorio:pass"],
-                false
-            ),
+            detail(&["event:shaded", "resolve-shaded", "directorio:pass"]),
             "Government executed Assault without a Special Activity as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7)."
         );
     }
@@ -1621,8 +1619,17 @@ mod tests {
     #[test]
     fn terror_passes_event_and_advance_to_empty_pact() {
         let mut only = Game::opening();
-        submit(&mut only, "terror");
-        submit(&mut only, "end-terror");
+        // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+        for step in [
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "end-terror",
+        ] {
+            submit(&mut only, step);
+        }
         let only_track = track(&only.observe());
         assert_eq!(only_track.actions.len(), 1);
         assert_eq!(only_track.actions[0].label, "Terror");
@@ -1766,6 +1773,12 @@ mod tests {
             "directorio:pass",
             "advance-card",
             "rally",
+            // Finish needs a paid space (#563): Government funds a Sierra Maestra space
+            // that places nothing.
+            "transfer",
+            "ask:0:1",
+            "authorize:1",
+            "paid-rally:sierra-maestra:place:0",
             "paid-rally:finish",
             "syndicate:pass",
         ]) {
@@ -1838,8 +1851,17 @@ mod tests {
     #[test]
     fn refined_c_heights_match_figcraft_panels() {
         let mut only = Game::opening();
-        submit(&mut only, "terror");
-        submit(&mut only, "end-terror");
+        // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+        for step in [
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "end-terror",
+        ] {
+            submit(&mut only, step);
+        }
         let one = action_layout(&track(&only.observe()).actions);
         assert_eq!((one.box_height, one.panel_height), (52., 430.));
 
@@ -1957,8 +1979,17 @@ mod tests {
         games.push(pass);
 
         let mut only = Game::opening();
-        submit(&mut only, "terror");
-        submit(&mut only, "end-terror");
+        // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+        for step in [
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "end-terror",
+        ] {
+            submit(&mut only, step);
+        }
         games.push(only);
 
         let mut kidnap = Game::opening();

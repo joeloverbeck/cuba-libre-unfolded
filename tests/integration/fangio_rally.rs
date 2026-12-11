@@ -21,9 +21,9 @@
 //!   Government & Directorio Ineligible, 26July & Syndicate Eligible, Raúl in preview),
 //!   closes proclamations, clears `decision.faction`, leaves held seats at `AtTable` /
 //!   `Awaiting`, preserves `.previous` as the exact pre-Finish save, and supports reopen.
-//! - Deliberate Finish with zero payments records Rally, preserves earlier committed side
-//!   effects (including after giving away the last Resource or removing a needed piece),
-//!   yields zero Pass income, and does not trigger R 2.3.6 Launder even when Cash is held.
+//! - A Finish with zero payments is refused with nothing changed (#563), also after giving
+//!   away the last Resource; after removing a needed piece, a paid space then finishes
+//!   Rally with that removal kept.
 //! - Intermediate #434 boundaries (until #435 and #436): Cash-bearing piece changes during
 //!   Rally (holder removal, Cash-bearing flip/exchange) and `paid-rally:finish` after ≥ 1
 //!   paid space while any faction holds Cash (R 2.3.6 Launder) remain visibly unsupported.
@@ -38,6 +38,7 @@ use cuba_libre_unfolded::{
 };
 use std::path::Path;
 use std::time::Instant;
+use unfolded_record_replacement::previous_path;
 
 struct SessionTable<'a>(&'a mut Session);
 
@@ -748,7 +749,7 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
 }
 
 #[test]
-fn paid_no_effect_and_zero_payment_finish_and_side_decisions_work_across_open_rally() {
+fn paid_no_effect_finish_unpaid_refusal_and_side_decisions_work_across_open_rally() {
     let dir = tempfile::tempdir().unwrap();
 
     // 1. Paid no-effect (`place:0` and `flip:0`) on no-Cash route spends 1 Resource, uses space,
@@ -815,8 +816,8 @@ fn paid_no_effect_and_zero_payment_finish_and_side_decisions_work_across_open_ra
         assert_eq!(settled.cash_available, 3);
     }
 
-    // 3. Deliberate zero-payment Finish WITH Cash on map is supported (0 paid spaces => no R 2.3.6
-    // Launder), yields 0 Pass income, preserves committed side effects, and settles card 21.
+    // 3. With Cash on the map and no paid space, Finish is refused (R 2.3.4, 3.1, 4.1;
+    // #563, replacing #432's zero-space policy); transfers commit nothing, so Back stays.
     let zero_path = dir.path().join("zero-payment.json");
     let mut zero = accepted_card_21_opening(&zero_path);
     act(&mut zero, "event:unshaded");
@@ -847,7 +848,7 @@ fn paid_no_effect_and_zero_payment_finish_and_side_decisions_work_across_open_ra
     assert!(zero.observe().paid_rally.is_none());
 
     // Reopen Rally, give away ALL 4 Directorio Resources to Government (leaving 0 Resources):
-    // spaces become unpayable, Finish Rally stays supported, and since a transfer commits
+    // spaces become unpayable, Finish Rally stays refused, and since a transfer commits
     // no Rally (R 1.5.1; owner's decision of 2026-12-10, #531) back-to-choice stays.
     act(&mut zero, "directorio:rally");
     act(&mut zero, "transfer");
@@ -866,12 +867,16 @@ fn paid_no_effect_and_zero_payment_finish_and_side_decisions_work_across_open_ra
         space_reason(&broke, "havana"),
         "Needs 1 Directorio Resource."
     );
+    // Government, holding 12, can fund a payment, so each space names that remedy and
+    // is not merely unpayable (#563).
     assert!(
         broke
             .choices
             .iter()
             .filter(|c| c.site.is_some())
-            .all(|c| !c.supported && c.site.as_ref().unwrap().unpayable)
+            .all(|c| !c.supported
+                && !c.site.as_ref().unwrap().unpayable
+                && c.remedies == ["Request a Resource transfer"])
     );
     // Unaffordable payment is refused without mutation.
     let broke_bytes = std::fs::read(&zero_path).unwrap();
@@ -905,16 +910,43 @@ fn paid_no_effect_and_zero_payment_finish_and_side_decisions_work_across_open_ra
     act(&mut zero, "decline");
     assert_eq!(zero.observe().resources[Directorio.index()], 0);
 
-    // Deliberate zero-payment Finish preserves the 4-Resource transfer and yields 0 Pass income!
-    act(&mut zero, "paid-rally:finish");
-    let zero_done = zero.observe();
-    assert_eq!(zero_done.resources[Directorio.index()], 0);
-    assert_eq!(zero_done.resources[Government.index()], 12);
-    assert_eq!(zero_done.eligibility.directorio_box, None);
-    assert_eq!(zero_done.eligibility.eligible, [false, true, false, true]);
+    // Finish without a paid space is refused unchanged, its remedy a payment that a new
+    // request to Government (12 Resources) can fund; Back keeps the 4-Resource transfer.
+    let declined = zero.observe();
+    let finish = declined
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:finish")
+        .unwrap();
+    assert!(!finish.supported, "{}", finish.explanation);
+    assert_eq!(finish.remedies, ["Pay for one Rally space"]);
+    let havana = declined
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:havana:place:1")
+        .unwrap();
+    assert_eq!(havana.remedies, ["Request a Resource transfer"]);
+    let declined_bytes = std::fs::read(&zero_path).unwrap();
+    let declined_previous = std::fs::read(previous_path(&zero_path)).ok();
+    assert!(
+        zero.submit(Directorio, declined.revision, &finish.id)
+            .is_err()
+    );
+    assert_eq!(zero.observe(), declined);
+    assert_eq!(std::fs::read(&zero_path).unwrap(), declined_bytes);
+    assert_eq!(
+        std::fs::read(previous_path(&zero_path)).ok(),
+        declined_previous
+    );
+    act(&mut zero, "back-to-choice");
+    let back = zero.observe();
+    assert!(back.paid_rally.is_none());
+    assert_eq!(back.owner, Directorio);
+    assert_eq!(back.resources[Directorio.index()], 0);
+    assert_eq!(back.resources[Government.index()], 12);
 
-    // 4. Voluntary removal of a needed piece (Camagüey Base) refreshes Rally choices immediately
-    // and still allows Finish cleanly!
+    // 4. Voluntary removal of a needed piece (Camagüey Base) refreshes Rally choices
+    // immediately; a paid space then allows Finish (#563).
     let rem_path = dir.path().join("removal-refresh.json");
     let mut rem = two_casino_no_cash_shaded_handoff(&rem_path);
     act(&mut rem, "directorio:rally");
@@ -943,6 +975,7 @@ fn paid_no_effect_and_zero_payment_finish_and_side_decisions_work_across_open_ra
             "paid-rally:camaguey-province:base:2",
         ]
     );
+    act(&mut rem, "paid-rally:camaguey-province:place:1");
     act(&mut rem, "paid-rally:finish");
     let rem_done = rem.observe();
     assert_eq!(

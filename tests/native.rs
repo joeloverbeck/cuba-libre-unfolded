@@ -1872,6 +1872,10 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.launch();
     app.choose("terror");
     app.capture("before-removal");
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        app.choose(action);
+    }
     // Removal mode is saved before it is shown, and a restart resumes it.
     app.choose("remove");
     app.capture("removal-mode");
@@ -1934,27 +1938,34 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     assert_eq!(app.table()["observation"]["map_piece_count"], 25);
     app.quit();
 
-    // A fresh zero-space path removes everything and still finishes; Santiago's two
-    // Guerrillas go in one decision.
-    app.save = app.root.join("zero-space.json");
+    // A fresh path removes everything and still finishes: Santiago's two Guerrillas go
+    // in one decision, Oriente's stays for the Terror space ending needs (R 2.3.4, 3.1,
+    // 4.1; developer clarification, #563) and returns after Oriente's Terror.
+    app.save = app.root.join("all-removed.json");
     app.launch();
-    app.choose("terror");
-    app.choose("remove");
+    for action in ["terror", "transfer", "ask:3:1", "authorize:1", "remove"] {
+        app.choose(action);
+    }
     app.remove("sierra-maestra:base", 1);
     let rev = app.table()["observation"]["revision"].as_u64().unwrap();
     app.activate("standing:1", rev);
     assert_eq!(app.table()["observation"]["standings"][1]["score"], 6);
     app.capture("base-removed-standing-six");
     app.remove("santiago:underground", 2);
-    app.remove("oriente:underground", 1);
+    app.capture("oriente-guerrilla-kept-for-terror");
+    app.choose("done-removal");
+    app.choose("terror:oriente");
+    app.choose("remove");
+    app.remove("oriente:active", 1);
     app.choose("done-removal");
     app.choose("end-terror");
-    let zero = app.table();
-    assert_eq!(zero["observation"]["map_piece_count"], 25);
-    assert_eq!(zero["observation"]["available_piece_count"], 61);
-    assert_eq!(zero["observation"]["standings"][1]["score"], 6);
-    assert_eq!(zero["observation"]["resources"], json!([6, 0, 5, 15]));
-    app.capture("zero-space-all-removed-finished");
+    let all = app.table();
+    assert_eq!(all["observation"]["map_piece_count"], 25);
+    assert_eq!(all["observation"]["available_piece_count"], 61);
+    // 6 after the Base, + 2 for Oriente's Passive → Active Opposition (R 3.3.4).
+    assert_eq!(all["observation"]["standings"][1]["score"], 8);
+    assert_eq!(all["observation"]["resources"], json!([6, 0, 5, 14]));
+    app.capture("all-removed-after-oriente-finished");
     app.quit();
 
     app.save = app.root.join("owed.json");
@@ -2563,12 +2574,16 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
     assert_eq!(resumed["observation"], initial["observation"]);
     app.capture("initial-restarted");
     app.choose("terror");
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in ["transfer", "ask:3:1", "authorize:1", "terror:oriente"] {
+        app.choose(action);
+    }
     // The record before Finish, which `.previous` keeps for recovery.
     let chosen = app.table();
     app.choose("end-terror");
     let finished = app.table();
-    assert_eq!(finished["observation"]["revision"], 2);
-    assert_eq!(finished["observation"]["resources"], json!([6, 0, 5, 15]));
+    assert_eq!(finished["observation"]["revision"], 6);
+    assert_eq!(finished["observation"]["resources"], json!([6, 0, 5, 14]));
     assert_eq!(finished["observation"]["owner"], "Directorio");
     assert_eq!(
         finished["observation"]["next"]["options"],
@@ -2576,8 +2591,9 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
     );
     app.capture("finished");
     let valid = std::fs::read(&app.save).unwrap();
+    let stale = chosen["observation"]["revision"].as_u64().unwrap();
     app.request(
-        json!({"op":"activate","revision":1,"choice":"1:end-terror"}),
+        json!({"op":"activate","revision":stale,"choice":format!("{stale}:end-terror")}),
         false,
     );
     assert_eq!(std::fs::read(&app.save).unwrap(), valid);
@@ -2905,7 +2921,9 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
         app.table()["observation"]["resources"],
         json!([6, 3, 6, 11])
     );
-    // Ending Terror withdraws a pending request; nothing moves.
+    // After Oriente's Terror (End Terror follows a resolved space, #563), ending Terror
+    // withdraws a pending request; nothing moves.
+    app.choose("terror:oriente");
     app.choose("transfer");
     app.choose("ask:3:4");
     app.choose("wait");
@@ -2913,7 +2931,7 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
     let ended = app.table();
     assert_eq!(ended["observation"]["finished"], true);
     assert_eq!(ended["observation"]["transfer"], Value::Null);
-    assert_eq!(ended["observation"]["resources"], json!([6, 3, 6, 11]));
+    assert_eq!(ended["observation"]["resources"], json!([6, 2, 6, 11]));
     assert_eq!(modal(&ended)["shown"], false);
     app.capture("transfers-finished");
     app.quit();
@@ -4435,13 +4453,13 @@ fn native_previews_disabled_targets_and_end_terror() {
     );
     app.capture("santiago-disabled");
     app.activate("space:santiago", 1);
-    let zero = card(&mut app, "end-terror", "end-terror-zero-space");
+    // End Terror is refused before a resolved space and names resolving one (#563).
+    let refused = card(&mut app, "end-terror", "end-terror-needs-a-space");
     for fact in [
-        "No Terror resolved",
-        "no Pass income",
-        "Back to the action choice",
+        "Resolve Terror in a space before ending Terror (developer clarification, #563).",
+        "Resolve Terror in one space",
     ] {
-        assert!(zero.contains(fact), "{fact}: {zero}");
+        assert!(refused.contains(fact), "{fact}: {refused}");
     }
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
     for step in ["transfer", "ask:2:1", "authorize:1"] {
@@ -6444,6 +6462,10 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     eprintln!("Removal mode evidence: {}", app.root.display());
     app.launch();
     app.choose("terror");
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        app.choose(action);
+    }
     app.choose("remove");
     // Entering: each own group is marked removable; every other space is dimmed.
     let mode = app.table();
@@ -6652,6 +6674,10 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     app.launch_size("3840x2160");
     app.choose("terror");
     app.capture("home-before-removal");
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        app.choose(action);
+    }
     app.choose("remove");
     let revision = app.table()["observation"]["revision"].as_u64().unwrap();
     app.capture("registration-home");
@@ -6872,7 +6898,9 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
         "No completed actions yet."
     );
 
-    // Operation Only (26July ends Terror without Kidnap): 392×430 panel, 1 row, Directorio 2nd.
+    // Operation Only (26July ends Terror without Kidnap, after Oriente's Terror, which
+    // End Terror needs, #563): 392×430 panel, 1 row, Directorio 2nd.
+    app.choose("terror:oriente");
     app.choose("end-terror");
     let only = app.table();
     let only_track = &only["table"]["eligibility"]["track"];

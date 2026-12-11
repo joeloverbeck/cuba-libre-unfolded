@@ -1179,23 +1179,43 @@ mod tests {
             assert_eq!(briefing.rule, rule);
             assert_eq!(briefing.entries[0].label, label);
         }
-        // Nothing paid yet: no DONE list. Finish records Operation Only (R 2.3.4), and
+        // Nothing paid yet: no DONE list, and Finish is refused until a space is paid,
+        // since executing nothing in any space is no Operation (R 2.3.4, 3.1, 4.1, the
+        // developer's clarification; #563).
+        let finish = content(&view, "end-assault").unwrap();
+        assert_eq!(finish.rule, "R 2.3.4, 3.1, 4.1");
+        let said: Vec<_> = finish.entries.iter().map(|e| e.text.as_str()).collect();
+        assert!(
+            said.iter().any(|text| text.starts_with(
+                "Pay for a space on the map before finishing Assault (developer clarification, #563)."
+            )),
+            "{said:?}"
+        );
+        assert!(
+            said.iter().all(|text| !text.contains("zero-space")),
+            "{said:?}"
+        );
+        // Once a space is paid, Finish records Operation Only (R 2.3.4), and
         // Government, having executed an Operation, becomes Ineligible for card 19
         // (R 2.3.7), as Finish Construct states Syndicate's.
+        for action in ["transfer", "ask:3:1", "authorize:1", "assault:havana:none"] {
+            step(&mut game, action);
+        }
+        let view = game.observe();
         let finish = content(&view, "end-assault").unwrap();
         assert_eq!(finish.rule, "R 2.3.4");
-        assert_eq!(finish.entries[0].kind, LineKind::ON_COMMIT);
+        assert_eq!(finish.entries[0].kind, LineKind::DoneResult);
+        let commit = finish
+            .entries
+            .iter()
+            .find(|e| e.kind == LineKind::ON_COMMIT)
+            .expect("an ON COMMIT list");
         assert_eq!(
-            finish.entries[0].items,
+            commit.items,
             [
                 "Records Operation Only (R 2.3.4)",
                 "Government becomes Ineligible for card 19"
             ]
-        );
-        assert!(
-            finish.rules.contains("zero-space Assault"),
-            "{}",
-            finish.rules
         );
     }
 

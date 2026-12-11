@@ -21,7 +21,7 @@ With zero Resources, 26July can seek a transfer. If it receives none, it can rec
 Declaring Attack alone cannot place its cylinder in Operation Only, confer Ambush, or make Directorio second Eligible. Passing from the opening earns 26July one Resource and leaves it Eligible.
 If funded, 26July may pay one in Santiago and resolve ordinary Attack or Ambush. A failed ordinary roll still executes Attack there and earns the ordinary handoff.
 
-Existing local zero-space policies for Terror, Rally, Assault and Construct conflict with the clarification when used to complete an Operation without executing any space.
+Existing local zero-space policies for Terror, Rally, Assault and Construct conflict with the clarification when used to complete an Operation without executing any space. (Annotation, 2026-12-11: the owner's decision on [#563](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/563) replaced them; see [An ordinary Operation needs an executed space](../local-rule-policies.md#an-ordinary-operation-needs-an-executed-space).)
 The affected play and regression evidence are tracked in [#563](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/563). The #543 implementation applies the finding to 26July Attack on card 17.
 
 ## Can a player remove the last Guerrilla after paying for Santiago?

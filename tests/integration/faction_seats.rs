@@ -622,7 +622,18 @@ pub fn later_positions() -> Vec<History> {
         }
     }
     found.extend(histories(5, &["pass"]));
-    found.extend(histories(5, &["terror", "end-terror"]));
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    found.extend(histories(
+        5,
+        &[
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "end-terror",
+        ],
+    ));
     found
 }
 
@@ -1391,7 +1402,17 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
             M26,
         ),
         (
-            &["terror", "end-terror", "directorio:pass", "government:pass"][..],
+            // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+            &[
+                "terror",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "terror:oriente",
+                "end-terror",
+                "directorio:pass",
+                "government:pass",
+            ][..],
             "syndicate:pass",
             Directorio,
         ),
@@ -1420,7 +1441,13 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
                 "event:shaded",
                 "resolve-shaded",
                 "advance-card",
+                // Government's 1 Resource cannot pay a space, and Finish needs one
+                // (#563): Syndicate funds a Havana space that removes nothing.
                 "government:assault",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "assault:havana:none",
                 "end-assault",
             ],
             "syndicate:pass",
@@ -1592,7 +1619,8 @@ fn choices_are_applied_in_the_order_they_were_made() {
         s.applied(&m26, action);
     }
     s.room.settled = false;
-    assert_eq!(s.choose(&m26, "end-terror")["status"], "held");
+    // Going back withdraws the request (End Terror waits for a resolved space, #563).
+    assert_eq!(s.choose(&m26, "back-to-choice")["status"], "held");
     s.room.settled = true;
     let late = s.choice(&syndicate, "authorize:2");
     let answer = s.ask(late);
@@ -1608,9 +1636,10 @@ fn a_held_choice_the_match_passed_is_released_with_the_reason() {
     s.applied(&m26, "terror");
     s.applied(&m26, "transfer");
     s.applied(&m26, "ask:3:2");
-    // 26July withdraws while the human, as Syndicate, reads the request.
+    // 26July withdraws by going back while the human, as Syndicate, reads the request
+    // (End Terror waits for a resolved space, #563).
     s.room.settled = false;
-    let request = s.choice(&m26, "end-terror");
+    let request = s.choice(&m26, "back-to-choice");
     let mut request = request;
     request["wait"] = json!(true);
     let sent = s.send(request);
@@ -1624,20 +1653,20 @@ fn a_held_choice_the_match_passed_is_released_with_the_reason() {
             .unwrap()
             .contains("the match moved on")
     );
-    assert_eq!(told["choice"]["id"], "3:end-terror");
+    assert_eq!(told["choice"]["id"], "3:back-to-choice");
     assert_eq!(told["choice"]["status"], "released");
     assert_eq!(told["view"]["state"]["resources"], json!([6, 2, 5, 13]));
-    assert!(s.room.commits.iter().all(|c| c.1 != "3:end-terror"));
+    assert!(s.room.commits.iter().all(|c| c.1 != "3:back-to-choice"));
 
     // Without a wait, the next answer of any kind says it.
     s.room.settled = true;
     s.applied(&m26, "transfer");
     s.applied(&m26, "ask:3:1");
     s.room.settled = false;
-    assert_eq!(s.choose(&m26, "end-terror")["status"], "held");
+    assert_eq!(s.choose(&m26, "back-to-choice")["status"], "held");
     s.human("decline");
     let seen = s.ask(json!({"op":"observe","player":m26}));
-    assert_eq!(seen["released"][0]["id"], "6:end-terror", "{seen}");
+    assert_eq!(seen["released"][0]["id"], "6:back-to-choice", "{seen}");
     let seen = s.ask(json!({"op":"observe","player":m26}));
     assert!(seen.get("released").is_none());
 }
@@ -1933,8 +1962,8 @@ fn a_giver_that_set_its_decision_aside_is_held_and_not_told_again() {
     // It may still answer, from the same view.
     let offered = actions(&s.observe(&syndicate));
     assert!(offered.contains(&"reopen".into()) && offered.contains(&"authorize:2".into()));
-    // 26July withdraws; its wait is still held for what comes next.
-    s.human("end-terror");
+    // 26July withdraws by going back; its wait is still held for what comes next.
+    s.human("back-to-choice");
     s.pass(1);
     assert!(s.answer(held).is_none());
 
@@ -1999,12 +2028,14 @@ fn an_agent_26july_asks_the_human_and_another_seat_and_may_withdraw() {
     // Another seat decides the next, and 26July withdraws from it.
     let syndicate = s.seat(Syndicate);
     let waiting = s.wait(&syndicate);
+    // End Terror follows a resolved space (#563): 26July pays for Oriente first.
+    s.applied(&m26, "terror:oriente");
     s.applied(&m26, "transfer");
     s.applied(&m26, "ask:3:5");
     assert_eq!(s.answer(waiting).unwrap()["status"], "decision");
     s.applied(&m26, "end-terror");
     assert_eq!(s.room.session.observe().transfer, None);
-    assert_eq!(s.room.session.observe().resources, [4, 2, 5, 15]);
+    assert_eq!(s.room.session.observe().resources, [4, 1, 5, 15]);
     let request = s.choice(&syndicate, "authorize:5");
     s.refused(request);
 

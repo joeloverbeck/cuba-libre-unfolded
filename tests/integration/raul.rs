@@ -29,6 +29,27 @@ fn open_no_cash_rally(path: &Path) -> Session {
     session
 }
 
+/// Finishes 26July's open card-22 Rally after one paid Sierra Maestra space that places
+/// nothing: Finish needs a paid space (R 2.3.4, 3.1, 4.1; #563). With no Resource,
+/// Government gives 1 first; with Cash on the map, 26July declines the R 2.3.6 Launder.
+fn finish_rally_placing_nothing(session: &mut Session) {
+    if session.observe().resources[Faction::M26.index()] == 0 {
+        for action in ["transfer", "ask:0:1", "authorize:1"] {
+            act(session, action);
+        }
+    }
+    act(session, "paid-rally:sierra-maestra:place:0");
+    act(session, "paid-rally:finish");
+    if session
+        .observe()
+        .choices
+        .iter()
+        .any(|c| c.action() == "paid-rally:decline-launder")
+    {
+        act(session, "paid-rally:decline-launder");
+    }
+}
+
 fn open_cash_rally(path: &Path) -> Session {
     // The retained #437 shaded Fangio run's seed leaves 26July three Resources.
     let mut session = Session::create_seeded(path, 6_976_242_631_109_477_033).unwrap();
@@ -211,9 +232,23 @@ fn raul_launder_requires_a_payment_but_the_payment_can_move_nothing() {
         });
         let mut session = open_cash_rally(&path);
         let before = session.observe();
-        if paid {
-            act(&mut session, "paid-rally:sierra-maestra:place:0");
+        if !paid {
+            // Without a paid space there is no Launder, and no Finish either (#563).
+            let finish = before
+                .choices
+                .iter()
+                .find(|c| c.action() == "paid-rally:finish")
+                .unwrap();
+            assert!(!finish.supported, "{}", finish.explanation);
+            assert!(
+                session
+                    .submit(Faction::M26, before.revision, &finish.id)
+                    .is_err()
+            );
+            assert_eq!(session.observe(), before);
+            continue;
         }
+        act(&mut session, "paid-rally:sierra-maestra:place:0");
         act(&mut session, "paid-rally:finish");
         let after = session.observe();
         assert_eq!(after.spaces, before.spaces);
@@ -387,25 +422,33 @@ fn raul_paid_rally_reopens_and_hands_syndicate_the_limited_decision() {
 }
 
 #[test]
-fn raul_rally_explains_spaces_and_records_zero_payments_or_zero_recruits() {
+fn raul_rally_explains_spaces_and_refuses_an_unpaid_finish_or_records_zero_recruits() {
     let dir = tempfile::tempdir().unwrap();
     let finish_path = dir.path().join("finish.json");
     let mut zero = open_no_cash_rally(&finish_path);
     let unfunded = zero.observe();
-    act(&mut zero, "paid-rally:finish");
-    let finished = zero.observe();
-    assert_eq!(finished.resources, unfunded.resources);
-    assert_eq!(finished.spaces, unfunded.spaces);
-    assert_eq!(
-        finished.eligibility.m26_box,
-        Some(SequenceBox::OperationOnly)
+    // Finish needs a paid space (R 2.3.4, 3.1, 4.1; #563, replacing #451): refused
+    // with the save unchanged, and Back returns to 26July's choice.
+    let finish = unfunded
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:finish")
+        .unwrap();
+    assert!(!finish.supported, "{}", finish.explanation);
+    refuse(
+        &mut zero,
+        &finish_path,
+        Faction::M26,
+        unfunded.revision,
+        "paid-rally:finish",
     );
-    assert_eq!(finished.owner, Faction::Syndicate);
-    assert_eq!(finished.eligibility.next_card, None);
-    assert_eq!(
-        Session::open(&finish_path, None).unwrap().observe(),
-        finished
-    );
+    act(&mut zero, "back-to-choice");
+    let back = zero.observe();
+    assert_eq!(back.resources, unfunded.resources);
+    assert_eq!(back.spaces, unfunded.spaces);
+    assert!(back.paid_rally.is_none());
+    assert_eq!(back.owner, Faction::M26);
+    assert_eq!(Session::open(&finish_path, None).unwrap().observe(), back);
 
     let pay_path = dir.path().join("pay.json");
     let mut rally = open_no_cash_rally(&pay_path);
@@ -448,6 +491,17 @@ fn raul_rally_base_removal_recomputes_recruitment() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rally-removal.json");
     let mut rally = open_no_cash_rally(&path);
+    // A removal would commit a Rally that cannot pay for a space, so it waits for the
+    // Resource (local policy, #563).
+    let unfunded = rally.observe().revision;
+    let why = refuse(&mut rally, &path, Faction::M26, unfunded, "remove");
+    assert!(
+        why.contains("Rally needs 1 26July Resource for a space"),
+        "{why}"
+    );
+    for action in ["transfer", "ask:0:1", "authorize:1"] {
+        act(&mut rally, action);
+    }
     for action in ["remove", "remove:sierra-maestra:base:1", "done-removal"] {
         act(&mut rally, action);
     }
@@ -459,14 +513,7 @@ fn raul_rally_base_removal_recomputes_recruitment() {
     ] {
         refuse(&mut rally, &path, Faction::M26, removed.revision, action);
     }
-    for action in [
-        "transfer",
-        "ask:0:1",
-        "authorize:1",
-        "paid-rally:sierra-maestra:place:1",
-    ] {
-        act(&mut rally, action);
-    }
+    act(&mut rally, "paid-rally:sierra-maestra:place:1");
     assert_eq!(rally.observe().resources[Faction::M26.index()], 0);
     act(&mut rally, "paid-rally:finish");
     assert_eq!(rally.observe().owner, Faction::Syndicate);
@@ -1430,14 +1477,14 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
     use cuba_libre_unfolded::faction_seats::Stands;
     let dir = tempfile::tempdir().unwrap();
 
-    // Test zero-space Rally (no Cash), paid Rally (no Cash), and Cash-bearing paid Rally
+    // Test a funded Rally that places nothing, paid Rally (no Cash), and Cash-bearing paid Rally
     // after declining Launder, all from played Fangio histories where Directorio Passed.
-    for route in ["zero-space", "paid-no-cash", "paid-cash-decline-launder"] {
+    for route in ["paid-nothing", "paid-no-cash", "paid-cash-decline-launder"] {
         let path = dir.path().join(format!("raul-dir-handoff-{route}.json"));
         let mut session = match route {
-            "zero-space" => {
+            "paid-nothing" => {
                 let mut s = open_no_cash_rally(&path);
-                act(&mut s, "paid-rally:finish");
+                finish_rally_placing_nothing(&mut s);
                 s
             }
             "paid-no-cash" => {
@@ -1726,7 +1773,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
     use cuba_libre_unfolded::faction_seats::Stands;
     let dir = tempfile::tempdir().unwrap();
 
-    // Both zero-space Rally and paid Cash-bearing Rally (after declining Launder) when
+    // Both a Rally placing nothing and paid Cash-bearing Rally (after declining Launder) when
     // Directorio rallied on Fangio (so Syndicate is the last Eligible faction on Raúl).
     for paid in [false, true] {
         let path = dir.path().join(if paid {
@@ -1740,7 +1787,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
             act(&mut session, "paid-rally:finish");
             act(&mut session, "paid-rally:decline-launder");
         } else {
-            act(&mut session, "paid-rally:finish");
+            finish_rally_placing_nothing(&mut session);
         }
 
         let before = session.observe();
@@ -1962,7 +2009,7 @@ fn raul_event_status_and_settled_seat_states_track_every_decision() {
 
     // 5. 26July opens and finishes Rally -> Event stays Closed for Syndicate 2nd Eligible.
     act(&mut session_a, "rally");
-    act(&mut session_a, "paid-rally:finish");
+    finish_rally_placing_nothing(&mut session_a);
     assert_event_status(&session_a, closed_syn, closed_syn_words);
 
     // 6. Syndicate Passes -> Directorio 2nd Eligible: Event Closed naming Directorio;
@@ -2078,6 +2125,8 @@ fn played_no_cash_raul_open_with_closed_las_villas(
         act(&mut session, "directorio:pass");
     } else {
         act(&mut session, "directorio:rally");
+        // Finish needs a paid space (#563): Camagüey Province, placing nothing.
+        act(&mut session, "paid-rally:camaguey-province:place:0");
         act(&mut session, "paid-rally:finish");
     }
     act(&mut session, "advance-card");
@@ -2097,8 +2146,10 @@ fn played_no_cash_raul_with_closed_las_villas(
     act(&mut session, "rally");
     if m26_paid_rally {
         act(&mut session, "paid-rally:sierra-maestra:place:2");
+        act(&mut session, "paid-rally:finish");
+    } else {
+        finish_rally_placing_nothing(&mut session);
     }
-    act(&mut session, "paid-rally:finish");
     session
 }
 
@@ -2512,13 +2563,13 @@ fn played_syndicate_cash_raul_handoff(
             act(&mut session, action);
         }
     } else {
-        act(&mut session, "paid-rally:finish");
+        finish_rally_placing_nothing(&mut session);
     }
     session
 }
 
 #[test]
-fn raul_limited_construct_cash_launder_after_26july_decline_and_zero_space_rally() {
+fn raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally() {
     let dir = tempfile::tempdir().unwrap();
     let players = [Player::Human; 4];
 
@@ -2854,7 +2905,7 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_zero_space_rally
         "construct:decline-launder",
     );
 
-    // Route 2: Arrival after 26July zero-space Rally with BOTH Syndicate own-faction Cash
+    // Route 2: Arrival after 26July's no-effect paid Rally with BOTH Syndicate own-faction Cash
     // (card 20 Profit) and Directorio other-faction Cash (shaded Fangio).
     let path2 = dir.path().join("raul-cash-construct-route2.json");
     let mut session2 = played_syndicate_cash_raul_handoff(&path2, true, false);
@@ -3147,6 +3198,8 @@ fn played_underfunded_no_cash_raul(path: &Path, directorio_passed_fangio: bool) 
         act(&mut session, "directorio:pass");
     } else {
         act(&mut session, "directorio:rally");
+        // Finish needs a paid space (#563): Camagüey Province, placing nothing.
+        act(&mut session, "paid-rally:camaguey-province:place:0");
         act(&mut session, "paid-rally:finish");
     }
     for action in [
@@ -3939,7 +3992,7 @@ fn raul_wake_rejoin_takeover_proclamations_briefs_and_unavailable_labels() {
     assert!(wake_host.waits(Faction::Syndicate));
 
     // 26July finishes Rally -> Syndicate wakes with card 22 Pass & Limited Construct choices.
-    act(&mut session_pass, "paid-rally:finish");
+    finish_rally_placing_nothing(&mut session_pass);
     let woke = wake_host.poll(&mut SessionTable(&mut session_pass), now);
     assert_eq!(woke.len(), 1, "expected Syndicate wait to wake: {woke:?}");
     assert_eq!(woke[0].0, 11);
@@ -4030,7 +4083,7 @@ fn raul_wake_rejoin_takeover_proclamations_briefs_and_unavailable_labels() {
     // 2. Settled Raúl after Pass: proclamations closed & publish refused; rejoin & take_back work.
     let path_settled_pass = dir.path().join("raul-settled-pass-seat.json");
     let mut session_settled_pass = open_cash_rally(&path_settled_pass);
-    act(&mut session_settled_pass, "paid-rally:finish");
+    finish_rally_placing_nothing(&mut session_settled_pass);
     act(&mut session_settled_pass, "syndicate:pass");
     {
         let saved = std::fs::read(&path_settled_pass).unwrap();

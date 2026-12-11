@@ -2240,7 +2240,10 @@ mod tests {
     #[test]
     fn removal_texts_say_the_pieces_return_to_available() {
         let mut terror = crate::terror_chosen(Game::opening());
-        terror.apply("remove").unwrap();
+        // A removal waits for the Resource Terror's first space needs (#563).
+        for action in ["transfer", "ask:3:1", "authorize:1", "remove"] {
+            terror.apply(action).unwrap();
+        }
         let view = terror.observe();
         let base = view
             .choices
@@ -2391,6 +2394,10 @@ mod tests {
     #[test]
     fn the_end_terror_notice_states_the_recorded_box() {
         let mut game = crate::terror_chosen(Game::opening());
+        // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+        for action in ["transfer", "ask:3:1", "authorize:1", "terror:oriente"] {
+            game.apply(action).unwrap();
+        }
         let only = noticed(&mut game.clone(), "end-terror", |_, _| {});
         assert_eq!(only, "Terror ended: Operation Only recorded. Saved.");
         let recorded = noticed(&mut game, "end-terror", |previous, after| {
@@ -2546,7 +2553,10 @@ mod tests {
     #[test]
     fn a_piece_popover_also_keeps_the_score_tooltip_closed() {
         let mut terror = crate::terror_chosen(Game::opening());
-        terror.apply("remove").unwrap();
+        // A removal waits for the Resource Terror's first space needs (#563).
+        for action in ["transfer", "ask:3:1", "authorize:1", "remove"] {
+            terror.apply(action).unwrap();
+        }
         let view = terror.observe();
         let mut targeting = highlights::Targeting::default();
         targeting.removal = crate::targets::removal_targets(&view);

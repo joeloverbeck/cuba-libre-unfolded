@@ -16,6 +16,11 @@ fn reseal(record: &serde_json::Value) -> Vec<u8> {
     save::seal(&identity, &record["payload"])
 }
 
+/// The actions `view` offers, in order.
+fn ids_of(view: &Observation) -> Vec<String> {
+    view.choices.iter().map(|c| c.action().to_owned()).collect()
+}
+
 fn record(path: &Path) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
@@ -309,8 +314,14 @@ pub(super) fn assert_first_eligible_government_inspections(opening: &Observation
     }
 }
 
+/// #127's case under the owner's decision of 2026-12-11 (#563): Government opens Assault
+/// on card 18 holding 1 Resource, short of a space's 2. Finish is refused with nothing
+/// changed until a space is paid (R 2.3.4, 3.1, 4.1), Back is offered before the first
+/// effect, and after Back, Pass earns +3. Funded by Syndicate's 1, a Havana space that
+/// removes nothing executes Assault, and Finish hands Syndicate Pass or a Limited
+/// Operation as 2nd Eligible (R 2.3.4–5).
 #[test]
-fn pact_of_caracas_first_eligible_options_allow_a_zero_space_assault_without_funds() {
+fn pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_space() {
     // Seed 2 rolls 5 (see the shared RNG cases in kidnap.rs). R 4.3.3
     // leaves Government 1 of its original 6, as in both owner paths.
     let mut game = Game::opening_with_seed(2);
@@ -382,13 +393,18 @@ fn pact_of_caracas_first_eligible_options_allow_a_zero_space_assault_without_fun
     assert!(
         assault
             .explanation
-            .contains("1 Resource and cannot pay for a space")
+            .contains("1 Resource and needs a Resource transfer to pay for a space"),
+        "{}",
+        assault.explanation
     );
     assert!(
         assault
             .explanation
-            .contains("zero-space Assault earns no Resources")
+            .contains("Finish needs at least one paid space"),
+        "{}",
+        assault.explanation
     );
+    assert!(!assault.explanation.contains("zero-space"));
     for operation in &opening.choices[2..5] {
         assert!(
             operation
@@ -416,22 +432,85 @@ fn pact_of_caracas_first_eligible_options_allow_a_zero_space_assault_without_fun
         );
     }
     assert_eq!(game.observe(), opening);
-    for action in ["government:assault", "end-assault"] {
+    let submit = |game: &mut Game, action: &str| {
         let view = game.observe();
-        let choice = view.choices.iter().find(|c| c.action() == action).unwrap();
-        if action == "end-assault" {
-            let notes = &choice.preview.as_ref().unwrap().notes;
-            assert!(
-                notes
-                    .iter()
-                    .any(|note| note.contains("Records Operation Only"))
-            );
-            assert!(notes.iter().all(|note| !note.contains("Available")));
-        }
-        game.submit(view.owner, view.revision, &choice.id).unwrap();
+        let choice = view
+            .choices
+            .iter()
+            .find(|c| c.action() == action)
+            .unwrap_or_else(|| panic!("{action} is offered"));
+        game.submit(choice.owner, view.revision, &choice.id)
+            .unwrap_or_else(|e| panic!("{action}: {e}"));
+    };
+    submit(&mut game, "government:assault");
+    let open = game.observe();
+    let finish = open
+        .choices
+        .iter()
+        .find(|c| c.action() == "end-assault")
+        .unwrap();
+    assert!(!finish.supported);
+    assert!(
+        finish
+            .explanation
+            .starts_with("Pay for a space on the map before finishing Assault"),
+        "{}",
+        finish.explanation
+    );
+    assert_eq!(finish.remedies, ["Pay for one space"]);
+    let before = game.clone();
+    assert!(
+        game.submit(finish.owner, open.revision, &finish.id)
+            .is_err()
+    );
+    assert_eq!(game, before);
+    // A removal would commit the Assault short of a space's 2: it waits, and a
+    // transfer can make up the cost (local policy, #563).
+    let remove = open
+        .choices
+        .iter()
+        .find(|c| c.action() == "remove")
+        .unwrap();
+    assert!(!remove.supported, "{}", remove.explanation);
+    assert_eq!(remove.remedies, ["Request a Resource transfer"]);
+    assert!(
+        game.submit(remove.owner, open.revision, &remove.id)
+            .is_err()
+    );
+    assert_eq!(game, before);
+    // Back returns to the same choice; Pass then earns +3 (R 2.3.3).
+    let mut passed = game.clone();
+    submit(&mut passed, "back-to-choice");
+    assert_eq!(passed.observe().resources, opening.resources);
+    assert_eq!(ids_of(&passed.observe()), ids_of(&opening));
+    submit(&mut passed, "government:pass");
+    let mut expected = opening.resources;
+    expected[Faction::Government.index()] += 3;
+    assert_eq!(passed.observe().resources, expected);
+    // Funded by Syndicate's 1, Havana's quiet plan executes Assault there.
+    for action in ["transfer", "ask:3:1", "authorize:1", "assault:havana:none"] {
+        submit(&mut game, action);
     }
+    let paid = game.observe();
+    let finish = paid
+        .choices
+        .iter()
+        .find(|c| c.action() == "end-assault")
+        .unwrap();
+    assert!(finish.supported, "{}", finish.explanation);
+    let notes = &finish.preview.as_ref().unwrap().notes;
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.contains("Records Operation Only"))
+    );
+    assert!(notes.iter().all(|note| !note.contains("Available")));
+    submit(&mut game, "end-assault");
     let handoff = game.observe();
-    assert_eq!(handoff.resources, opening.resources);
+    let mut funded = opening.resources;
+    funded[Faction::Government.index()] = 0;
+    funded[Faction::Syndicate.index()] -= 1;
+    assert_eq!(handoff.resources, funded);
     assert_eq!(handoff.spaces, opening.spaces);
     assert_eq!(handoff.available, opening.available);
     assert_eq!(handoff.owner, Faction::Syndicate);
@@ -478,6 +557,11 @@ fn assault_menu_loops_preserve_revision_and_the_live_giver_decision() {
         "resolve-shaded",
         "advance-card",
         "government:assault",
+        // A removal waits until Government can pay for the space its Assault owes
+        // (local policy, #563): Syndicate brings it from 1 to 2.
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
     ] {
         act(&mut session, action);
     }
@@ -543,11 +627,17 @@ fn assault_menu_loops_preserve_revision_and_the_live_giver_decision() {
             .is_err()
     );
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
-    for action in ["reopen", "authorize:2", "end-assault"] {
+    // Finish needs a paid space (#563): Havana's quiet plan costs 2.
+    for action in [
+        "reopen",
+        "authorize:2",
+        "assault:havana:none",
+        "end-assault",
+    ] {
         act(&mut reloaded, action);
     }
     let finished = reloaded.observe();
-    assert_eq!(finished.resources, [3, 2, 5, 15]);
+    assert_eq!(finished.resources, [2, 2, 5, 14]);
     assert_eq!(finished.owner, Faction::Syndicate);
     drop(reloaded);
     assert_eq!(Session::open(&path, None).unwrap().observe(), finished);
@@ -658,7 +748,15 @@ fn removal_mode_and_a_quantity_removal_resume_exactly_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("quantity.json");
     let mut session = Session::open(&path, None).unwrap();
-    for action in ["terror", "remove", "remove:santiago:underground:2"] {
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in [
+        "terror",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "remove",
+        "remove:santiago:underground:2",
+    ] {
         let v = session.observe();
         session
             .submit(v.owner, v.revision, &format!("{}:{action}", v.revision))
@@ -668,7 +766,10 @@ fn removal_mode_and_a_quantity_removal_resume_exactly_once() {
         drop(session);
         session = Session::open(&path, None).unwrap();
         assert_eq!(session.observe(), after);
-        assert_eq!(session.observe().removal.is_some(), action != "terror");
+        assert_eq!(
+            session.observe().removal.is_some(),
+            action.starts_with("remove")
+        );
         assert!(
             session
                 .submit(v.owner, v.revision, &format!("{}:{action}", v.revision))
@@ -2186,12 +2287,22 @@ fn card_18_finishes_reach_the_manifesto_endpoint_with_their_actual_consequences(
             0,
             2,
         ),
+        // An Assault needs a paid space (#563): Syndicate funds a Havana space that
+        // removes nothing.
         (
-            "empty-assault-and-pass",
-            &["government:assault", "end-assault", "syndicate:pass"],
-            [1, 4, 5, 16],
+            "quiet-assault-and-pass",
+            &[
+                "government:assault",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "assault:havana:none",
+                "end-assault",
+                "syndicate:pass",
+            ],
+            [0, 4, 5, 15],
             [false, true, true, true],
-            0,
+            1,
             0,
         ),
         (
@@ -2542,7 +2653,7 @@ fn assert_manifesto_endpoint(mut session: Session, path: &Path, route: &str) {
             ],
             [(16, -2), (8, -7), (1, -8), (3, -25)],
         ),
-        "empty-assault-and-pass" => (
+        "quiet-assault-and-pass" => (
             [
                 "manifesto:place:santiago:guerrilla-base",
                 DECLINE,
@@ -2555,7 +2666,8 @@ fn assert_manifesto_endpoint(mut session: Session, path: &Path, route: &str) {
                 "Syndicate declined placement.",
                 "Government placed 1 Troop + 1 Base in Camagüey City.",
             ],
-            [(16, -2), (9, -6), (1, -8), (3, -14)],
+            // Syndicate's margin counts the Resource it gave toward Assault's space.
+            [(16, -2), (9, -6), (1, -8), (3, -15)],
         ),
         "funded-assault-and-limited-construct" => (
             [
@@ -2664,7 +2776,7 @@ fn assert_manifesto_endpoint(mut session: Session, path: &Path, route: &str) {
                 (Syndicate, Kind::Guerrilla, State::Underground, 2, 4),
             ],
         ),
-        "empty-assault-and-pass" => {
+        "quiet-assault-and-pass" => {
             check_space(
                 "santiago",
                 M26,
@@ -2826,18 +2938,62 @@ fn real_record_replacement_resumes_both_states_and_preserves_previous() {
     let path = dir.path().join("game.json");
     let mut session = Session::open(&path, None).unwrap();
     assert_eq!(session.observe().resources, [6, 0, 5, 15]);
-    act(&mut session, "terror");
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "terror",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+    ] {
+        act(&mut session, action);
+    }
     let initial = std::fs::read(&path).unwrap();
-    session.submit(Faction::M26, 1, "1:end-terror").unwrap();
+    act(&mut session, "end-terror");
     let finished = std::fs::read(&path).unwrap();
     assert_ne!(initial, finished);
     assert_eq!(std::fs::read(previous_path(&path)).unwrap(), initial);
     let resumed = Session::open(&path, None).unwrap();
     assert!(resumed.observe().finished);
-    assert_eq!(resumed.observe().resources, [6, 0, 5, 15]);
+    assert_eq!(resumed.observe().resources, [6, 0, 5, 14]);
     let recovered = Session::open(&dir.path().join("recovered.json"), Some(&path)).unwrap();
     assert!(!recovered.observe().finished);
     assert_eq!(std::fs::read(&path).unwrap(), finished);
+}
+
+/// End Terror before a resolved space, and a removal 26July cannot yet fund, are refused
+/// by the saved match (R 2.3.4, 3.1, 4.1; developer clarification, #563; the removal
+/// wait is local policy): the observation, the save and its previous record stay as
+/// they were, and a reopen shows the same position, from which Back is still offered.
+#[test]
+fn a_refused_end_terror_or_unfunded_removal_leaves_the_save_and_previous_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("refused.json");
+    let mut session = Session::open(&path, None).unwrap();
+    act(&mut session, "terror");
+    let before = session.observe();
+    let bytes = std::fs::read(&path).unwrap();
+    let previous = std::fs::read(previous_path(&path)).unwrap();
+    for action in ["end-terror", "remove"] {
+        let id = format!("{}:{action}", before.revision);
+        let refusal = session
+            .submit(Faction::M26, before.revision, &id)
+            .unwrap_err()
+            .to_string();
+        assert!(refusal.contains("#563"), "{action}: {refusal}");
+        assert_eq!(session.observe(), before, "{action}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "{action}");
+        assert_eq!(
+            std::fs::read(previous_path(&path)).unwrap(),
+            previous,
+            "{action}"
+        );
+    }
+    drop(session);
+    let mut reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.observe(), before);
+    act(&mut reopened, "back-to-choice");
+    assert_eq!(reopened.observe().resources, [6, 0, 5, 15]);
 }
 
 #[test]
@@ -2865,9 +3021,13 @@ fn stale_writer_and_failed_replacement_do_not_publish_an_effect() {
     drop(stale);
     let mut reloaded = Session::open(&path, None).unwrap();
     assert_eq!(reloaded.observe(), first.observe());
-    reloaded.submit(Faction::M26, 1, "1:end-terror").unwrap();
-    assert_eq!(decisions(&path), ["terror", "end-terror"]);
+    reloaded.submit(Faction::M26, 1, "1:transfer").unwrap();
+    assert_eq!(decisions(&path), ["terror", "transfer"]);
     assert_eq!(std::fs::read(previous_path(&path)).unwrap(), valid);
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in ["ask:3:1", "authorize:1", "terror:oriente", "end-terror"] {
+        act(&mut reloaded, action);
+    }
     assert!(Session::open(&path, None).unwrap().observe().finished);
     let blocked = dir.path().join("blocked.json");
     let mut session = Session::open(&blocked, None).unwrap();
@@ -2968,7 +3128,7 @@ fn a_previous_record_that_does_not_replay_refuses_the_next_write_unchanged() {
     let published = session.observe();
 
     let refusal = session
-        .submit(Faction::M26, 1, "1:end-terror")
+        .submit(Faction::M26, 1, "1:back-to-choice")
         .unwrap_err()
         .to_string();
     assert_another_build(&refusal);
@@ -4113,22 +4273,28 @@ fn an_unaffordable_paid_rally_can_resume_the_givers_request_and_recruit() {
     );
     assert_eq!(session.observe(), funded);
 
-    // Deliberately finishing after a transfer applies the zero-space policy
-    // without losing the committed transfer or charging for a space.
-    let zero_space = dir.path().join("funded-zero-space.json");
-    std::fs::copy(&path, &zero_space).unwrap();
-    let mut departed = Session::open(&zero_space, None).unwrap();
+    // A transfer is no Operation effect, so Finish still needs a paid space (#563);
+    // Back keeps the transfer and charges nothing.
+    let unpaid = dir.path().join("funded-unpaid.json");
+    std::fs::copy(&path, &unpaid).unwrap();
+    let mut departed = Session::open(&unpaid, None).unwrap();
+    let finish = funded
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:finish")
+        .unwrap();
+    assert!(!finish.supported, "{}", finish.explanation);
     assert!(
-        funded
-            .choices
-            .iter()
-            .any(|c| c.action() == "back-to-choice")
+        departed
+            .submit(Directorio, funded.revision, &finish.id)
+            .is_err()
     );
-    act(&mut departed, "paid-rally:finish");
+    assert_eq!(departed.observe(), funded);
+    act(&mut departed, "back-to-choice");
     let result = departed.observe();
     assert_eq!(result.resources, funded.resources);
-    assert!(result.paid_rally.as_ref().unwrap().resolutions.is_empty());
-    assert!(!result.eligibility.eligible[Directorio.index()]);
+    assert!(result.paid_rally.is_none());
+    assert!(result.eligibility.eligible[Directorio.index()]);
 
     act(&mut session, payment);
     let recruited = session.observe();
@@ -4298,34 +4464,84 @@ fn paid_rally_withdrawal_keeps_committed_transfers_and_removal_refreshes_the_pla
     assert_eq!(reopened.reports().last(), Some(&report));
 }
 
+/// Card 19's Directorio Rally cannot finish without a paid space: executing nothing in
+/// any space is no Operation (R 2.3.4, 3.1, 4.1; owner's decision of 2026-12-11, #563,
+/// replacing #285's zero-space policy). The refused Finish leaves the match, the save
+/// and its previous record unchanged; Back returns to Directorio's choice, and a
+/// paid Camagüey Province space that places nothing then finishes the card.
 #[test]
-fn directorio_finishes_card_19_without_paying_for_a_space() {
+fn directorio_cannot_finish_card_19_without_paying_for_a_space() {
     use Faction::{Directorio, Government, M26, Syndicate};
 
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("zero-space-rally.json");
+    let path = dir.path().join("empty-rally.json");
     let mut session = open_manifesto(&path);
     for action in [
         "manifesto:decline",
         "manifesto:place:camaguey-province:guerrilla-base",
         "manifesto:decline",
         "manifesto:decline",
-        "directorio:rally",
     ] {
         act(&mut session, action);
     }
+    let menu = session.observe();
+    act(&mut session, "directorio:rally");
     let before = session.observe();
+    let finish = before
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:finish")
+        .unwrap();
+    assert!(!finish.supported, "{}", finish.explanation);
+    assert!(
+        finish
+            .explanation
+            .starts_with("Pay for a space on the map before finishing Rally"),
+        "{}",
+        finish.explanation
+    );
+    assert_eq!(finish.remedies, ["Pay for one Rally space"]);
+    let bytes = std::fs::read(&path).unwrap();
+    let previous = std::fs::read(previous_path(&path)).ok();
+    assert!(
+        session
+            .submit(Directorio, before.revision, &finish.id)
+            .is_err()
+    );
+    assert_eq!(session.observe(), before);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(std::fs::read(previous_path(&path)).ok(), previous);
+
+    act(&mut session, "back-to-choice");
+    let returned = session.observe();
+    assert_eq!(returned.resources, menu.resources);
+    assert_eq!(returned.spaces, menu.spaces);
+    let actions = |view: &cuba_libre_unfolded::Observation| {
+        view.choices
+            .iter()
+            .map(|c| (c.action().to_owned(), c.supported))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(actions(&returned), actions(&menu));
+
+    act(&mut session, "directorio:rally");
+    act(&mut session, "paid-rally:camaguey-province:place:0");
+    let paid = session.observe();
     act(&mut session, "paid-rally:finish");
     let result = session.observe();
-    assert_eq!(result.manifesto, before.manifesto);
-    assert_eq!(result.resources, before.resources);
     assert_eq!(result.spaces, before.spaces);
-    assert_eq!(result.available, before.available);
-    assert!(result.paid_rally.as_ref().unwrap().resolutions.is_empty());
+    assert_eq!(
+        result.resources[Directorio.index()],
+        before.resources[Directorio.index()] - 1
+    );
+    assert_eq!(result.paid_rally.as_ref().unwrap().resolutions.len(), 1);
     assert_eq!((result.current_card, result.preview_card), (19, 20));
     assert_eq!(result.executing, None);
-    assert_eq!(result.choices.len(), 1);
-    assert!(result.choices[0].turns_the_card() && result.choices[0].supported);
+    assert!(
+        paid.choices
+            .iter()
+            .any(|c| c.action() == "paid-rally:finish" && c.supported)
+    );
     let adjusted = result.eligibility.next_card.unwrap();
     for (faction, eligible) in [
         (Government, true),
@@ -4337,16 +4553,6 @@ fn directorio_finishes_card_19_without_paying_for_a_space() {
         assert_eq!(adjusted[faction.index()].eligible, eligible);
     }
     let reports = session.reports();
-    let report = reports.last().unwrap();
-    assert_eq!(report.faction, Directorio);
-    assert!(report.complete);
-    assert!(
-        report
-            .notes
-            .iter()
-            .flat_map(|note| &note.lines)
-            .any(|note| note.contains("Directorio Ineligible"))
-    );
     drop(session);
     let resumed = Session::open(&path, None).unwrap();
     assert_eq!(resumed.observe(), result);
@@ -4493,9 +4699,15 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         ] {
             act(&mut session, action);
         }
-        if paid {
-            act(&mut session, "paid-rally:camaguey-province:place:2");
-        }
+        // Finish needs a paid space (#563); paying for no piece keeps Havana's lead.
+        act(
+            &mut session,
+            if paid {
+                "paid-rally:camaguey-province:place:2"
+            } else {
+                "paid-rally:camaguey-province:place:0"
+            },
+        );
         session
             .publish_as_human(M26, session.observe().revision, 19, "From the Sierra.")
             .unwrap();
@@ -4620,7 +4832,7 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         assert!(
             choice("terror")
                 .explanation
-                .contains("No Terror space qualifies.")
+                .contains("No Terror space has an Underground 26July Guerrilla.")
         );
         assert!(
             choice("terror:kidnap")
@@ -5073,14 +5285,25 @@ fn the_twelve_returning_two_directorio_keeps_both_syndicate_guerrillas_and_survi
 }
 
 /// Reaches card 20 from the ordinary opening through the given Manifesto placements
-/// (26July, Directorio, Syndicate, Government) and a Directorio Rally that pays for no
-/// space: positions reached by play (#301).
+/// (26July, Directorio, Syndicate, Government) and a Directorio Rally that leaves the
+/// board as it was: positions reached by play (#301). Finish needs a paid space (#563),
+/// so Directorio pays for Matanzas and returns the Guerrilla it placed (R 1.4.1).
+/// A paid Rally space whose Guerrilla Directorio returns, so the board is as it was:
+/// Finish needs a paid space (#563), and the voluntary removal is R 1.4.1.
+const PLACE_AND_RETURN: [&str; 4] = [
+    "paid-rally:matanzas:place:1",
+    "remove",
+    "remove:matanzas:underground:1",
+    "done-removal",
+];
+
 fn played_twelve(path: &Path, placements: [&str; 4]) -> Session {
     let mut session = open_manifesto(path);
-    for action in
-        placements
-            .into_iter()
-            .chain(["directorio:rally", "paid-rally:finish", "advance-card"])
+    for action in placements
+        .into_iter()
+        .chain(["directorio:rally"])
+        .chain(PLACE_AND_RETURN)
+        .chain(["paid-rally:finish", "advance-card"])
     {
         act(&mut session, action);
     }
@@ -5462,6 +5685,10 @@ fn the_twelve_is_selected_with_no_guerrilla_on_the_map() {
         "remove:havana:underground:2",
         "remove:camaguey-province:underground:1",
         "done-removal",
+        "paid-rally:matanzas:place:1",
+        "remove",
+        "remove:matanzas:underground:1",
+        "done-removal",
         "paid-rally:finish",
         "advance-card",
     ] {
@@ -5542,6 +5769,10 @@ fn the_twelve_resolves_at_zero_after_26july_returns_the_last_guerrillas() {
         "remove",
         "remove:havana:underground:2",
         "remove:camaguey-province:underground:1",
+        "done-removal",
+        "paid-rally:matanzas:place:1",
+        "remove",
+        "remove:matanzas:underground:1",
         "done-removal",
         "paid-rally:finish",
         "advance-card",
@@ -5899,4 +6130,59 @@ fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
         );
         assert_eq!(Session::open(&path, None).unwrap().observe(), done);
     }
+}
+
+/// On card 18, Government's empty Assault and then, after Back and Government's Pass,
+/// Syndicate's empty Construct are refused with the observation, the save and its
+/// recovery copy unchanged (R 2.3.4, 3.1, 4.1; #563).
+#[test]
+fn card_18_empty_assault_and_construct_refusals_leave_both_save_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-18-empty.json");
+    let mut session = Session::create_seeded(&path, 2).unwrap();
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "event:shaded",
+        "resolve-shaded",
+        "advance-card",
+    ] {
+        act(&mut session, action);
+    }
+    let refuse = |session: &mut Session, finish: &str| {
+        let view = session.observe();
+        let offered = view.choices.iter().find(|c| c.action() == finish).unwrap();
+        assert!(!offered.supported, "{finish}: {}", offered.explanation);
+        let (bytes, previous) = (
+            std::fs::read(&path).unwrap(),
+            std::fs::read(previous_path(&path)).ok(),
+        );
+        let error = session
+            .submit(offered.owner, view.revision, &offered.id)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Remedies: "), "{finish}: {error}");
+        assert_eq!(session.observe(), view, "{finish}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "{finish}");
+        assert_eq!(
+            std::fs::read(previous_path(&path)).ok(),
+            previous,
+            "{finish}"
+        );
+    };
+    act(&mut session, "government:assault");
+    refuse(&mut session, "end-assault");
+    assert_eq!(
+        Session::open(&path, None).unwrap().observe(),
+        session.observe()
+    );
+    act(&mut session, "back-to-choice");
+    act(&mut session, "government:pass");
+    act(&mut session, "syndicate:construct");
+    refuse(&mut session, "end-construct");
+    let reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.observe(), session.observe());
 }

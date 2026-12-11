@@ -163,6 +163,24 @@ pub(super) struct Procedures {
     pending: Option<PendingControls>,
 }
 
+/// Whether only its cost stops a payment: it is unpayable in this task, or a named
+/// remedy such as a Resource transfer would fund it (#563).
+fn stopped_by_cost(choice: &Choice) -> bool {
+    choice.site.as_ref().is_some_and(|s| s.unpayable) || !choice.remedies.is_empty()
+}
+
+/// The row's mark: a payment with an in-task remedy is not yet possible, one without
+/// is unavailable (#563).
+fn mark(choice: &Choice) -> Mark {
+    if choice.supported {
+        Mark::Selectable
+    } else if choice.remedies.is_empty() {
+        Mark::Unavailable
+    } else {
+        Mark::NotYet
+    }
+}
+
 impl Procedures {
     pub(super) fn hide_commit_controls(&mut self) {
         if let Some(pending) = &mut self.pending {
@@ -452,7 +470,7 @@ fn pending_commit_card(
             "2 Cash holders"
         };
         format!("{count_word} · Cash destination ready.")
-    } else if commit.site.as_ref().is_some_and(|s| s.unpayable) {
+    } else if stopped_by_cost(commit) {
         "Cash destination ready · needs 1 Resource.".into()
     } else {
         "Pending Base exchange is obsolete.".into()
@@ -471,16 +489,12 @@ fn pending_commit_card(
         rows: vec![Row {
             choice: Some(commit.id.clone()),
             owner: commit.owner,
-            mark: if commit.supported {
-                Mark::Selectable
-            } else {
-                Mark::Unavailable
-            },
+            mark: mark(commit),
             chosen: true,
             head: Procedure::Exchange.title().into(),
             kind: String::new(),
             lines: Vec::new(),
-            remedies: Vec::new(),
+            remedies: commit.remedies.clone(),
             no_remedy: None,
             button: commit
                 .supported
@@ -506,8 +520,7 @@ fn pending_commit_card(
             recovery: "Cancel pending exchange to flip.".into(),
             preview,
             cash_step_note: None,
-            refusal: (!commit.supported && !commit.site.as_ref().is_some_and(|s| s.unpayable))
-                .then(|| commit.first_line()),
+            refusal: (!commit.supported && !stopped_by_cost(commit)).then(|| commit.first_line()),
             pending: Some(PendingControls {
                 summary,
                 rechoose,
@@ -640,16 +653,12 @@ pub(super) fn content(
         rows: vec![Row {
             choice: Some(choice.id.clone()),
             owner: choice.owner,
-            mark: if choice.supported {
-                Mark::Selectable
-            } else {
-                Mark::Unavailable
-            },
+            mark: mark(choice),
             chosen: true,
             head: Procedure::of(effect).title().into(),
             kind: String::new(),
             lines: Vec::new(),
-            remedies: Vec::new(),
+            remedies: choice.remedies.clone(),
             no_remedy: None,
             button,
         }],
@@ -666,8 +675,7 @@ pub(super) fn content(
             recovery,
             preview: payment_preview(view, place, choice),
             cash_step_note,
-            refusal: (!choice.supported && !choice.site.as_ref().is_some_and(|s| s.unpayable))
-                .then(|| choice.first_line()),
+            refusal: (!choice.supported && !stopped_by_cost(choice)).then(|| choice.first_line()),
             pending: None,
         }),
     })
@@ -1065,6 +1073,14 @@ pub(super) fn draw(
             format!("Needs 1 {} Resource.", faction.name()),
             (19., true, INK),
         );
+        if !card.rows[0].remedies.is_empty() {
+            layout.text(
+                effect,
+                [0., 66., 390., 24.],
+                card.rows[0].remedies.join(" · "),
+                (14.5, false, QUIET),
+            );
+        }
     }
 
     let button_top = EFFECT_TOP + effect_height + BUTTON_GAP;
@@ -1417,6 +1433,22 @@ mod tests {
     use super::*;
     use crate::{CashHolder, Game};
     const FACTION: Faction = Faction::Directorio;
+
+    /// 26July's Rally on card 17 with no Resource: Sierra Maestra's payment is stopped
+    /// only by its cost, which a transfer would fund, so the popover says what it needs
+    /// and names that remedy rather than an unsupported procedure (#563 review).
+    #[test]
+    fn a_payment_a_transfer_would_fund_names_its_need_and_remedy() {
+        let mut game = Game::opening();
+        game.apply("rally").unwrap();
+        let view = game.observe();
+        assert_eq!(view.resources[Faction::M26.index()], 0);
+        let card = super::super::content(&view, "sierra-maestra", None).unwrap();
+        let rally = card.rally.as_ref().unwrap();
+        assert_eq!(rally.refusal, None);
+        assert_eq!(card.rows[0].remedies, ["Request a Resource transfer"]);
+        assert_eq!(card.rows[0].mark, Mark::NotYet);
+    }
 
     #[test]
     fn cash_holder_base_exchange_steps_through_holder_return_and_back_to_payment_preview() {

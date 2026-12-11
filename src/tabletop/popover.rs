@@ -3087,15 +3087,25 @@ mod tests {
     #[test]
     fn after_a_removal_santiago_s_kidnap_has_no_remedy() {
         let mut game = crate::terror_chosen(Game::opening());
-        for step in ["remove", "remove:santiago:underground:1", "done-removal"] {
+        // A removal waits for the Resource Terror's first space needs (#563).
+        for step in [
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "remove",
+            "remove:santiago:underground:1",
+            "done-removal",
+        ] {
             choose(&mut game, step);
         }
         let card = card(&game, "santiago", None);
         let kidnap = card.rows.iter().find(|r| r.head == "Kidnap").unwrap();
         assert_eq!(kidnap.mark, Mark::Unavailable);
         assert_eq!(kidnap.no_remedy.as_deref(), Some(NO_REMEDY));
+        // The Resource the removal waited for pays Santiago's Terror (#563).
         let terror = card.rows.iter().find(|r| r.head == "Terror").unwrap();
-        assert_eq!(terror.remedies, ["Request a Resource transfer"]);
+        assert!(terror.remedies.is_empty(), "{:?}", terror.remedies);
+        assert_ne!(terror.mark, Mark::Unavailable);
     }
 
     #[test]
@@ -3140,6 +3150,10 @@ mod tests {
     #[test]
     fn a_santiago_stack_offers_each_quantity_with_its_own_preview() {
         let mut game = crate::terror_chosen(Game::opening());
+        // A removal waits for the Resource Terror's first space needs (#563).
+        for action in ["transfer", "ask:3:1", "authorize:1"] {
+            choose(&mut game, action);
+        }
         choose(&mut game, "remove");
         let one = piece(&game, "santiago:underground", 1);
         assert_eq!(one.kind, CardKind::Piece);
@@ -3159,7 +3173,7 @@ mod tests {
         let row = &one.rows[0];
         assert_eq!(
             row.choice.as_deref(),
-            Some("2:remove:santiago:underground:1")
+            Some("5:remove:santiago:underground:1")
         );
         assert_eq!(row.button.as_deref(), Some("Remove 1 Guerrilla"));
         assert_placed(row);
@@ -3181,7 +3195,7 @@ mod tests {
         let two = piece(&game, "santiago:underground", 2);
         assert_eq!(
             two.rows[0].choice.as_deref(),
-            Some("2:remove:santiago:underground:2")
+            Some("5:remove:santiago:underground:2")
         );
         assert_eq!(two.rows[0].button.as_deref(), Some("Remove 2 Guerrillas"));
         assert_eq!(
@@ -3228,6 +3242,10 @@ mod tests {
     #[test]
     fn the_base_previews_control_and_its_standing() {
         let mut game = crate::terror_chosen(Game::opening());
+        // A removal waits for the Resource Terror's first space needs (#563).
+        for action in ["transfer", "ask:3:1", "authorize:1"] {
+            choose(&mut game, action);
+        }
         choose(&mut game, "remove");
         let card = piece(&game, "sierra-maestra:base", 1);
         assert_eq!(card.title, "26July Base");

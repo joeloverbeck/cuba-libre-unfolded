@@ -360,6 +360,12 @@ mod tests {
             "paid-rally:finish",
             "advance-card",
             "rally",
+            // Finish needs a paid space (#563): Government funds 26July's Sierra Maestra
+            // space, which places nothing.
+            "transfer",
+            "ask:0:1",
+            "authorize:1",
+            "paid-rally:sierra-maestra:place:0",
             "paid-rally:finish",
             "syndicate:pass",
         ] {
@@ -378,6 +384,10 @@ mod tests {
             "directorio:pass",
             "advance-card",
             "rally",
+            "transfer",
+            "ask:0:1",
+            "authorize:1",
+            "paid-rally:sierra-maestra:place:0",
             "paid-rally:finish",
         ] {
             decide(&mut fangio_unshaded, action);
@@ -455,7 +465,12 @@ mod tests {
         for action in [
             "advance-card",
             "rally",
+            "transfer",
+            "ask:0:1",
+            "authorize:1",
+            "paid-rally:sierra-maestra:place:0",
             "paid-rally:finish",
+            "paid-rally:decline-launder",
             "syndicate:limited-operation",
             "construct:havana:place",
             "end-construct",
@@ -538,13 +553,31 @@ mod tests {
             ],
             &mut out,
         );
-        // 26July's own removal during Terror: plain returns of Guerrillas and a Base.
-        walk(crate::terror_chosen(Game::opening()), &["remove"], &mut out);
-        // A Resource request awaiting Government: End Terror withdraws it (local
-        // policy, #58).
+        // 26July's own removal during Terror: plain returns of Guerrillas and a Base,
+        // after the Resource Terror's first space needs (#563).
+        walk(
+            crate::terror_chosen(Game::opening()),
+            &["transfer", "ask:3:1", "authorize:1", "remove"],
+            &mut out,
+        );
+        // A Resource request awaiting Government: Back withdraws it (local policy, #58);
+        // End Terror is refused before a resolved space (#563), and withdraws it after
+        // Oriente's Terror.
         walk(
             crate::terror_chosen(Game::opening()),
             &["transfer", "ask:0:2"],
+            &mut out,
+        );
+        walk(
+            crate::terror_chosen(Game::opening()),
+            &[
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "terror:oriente",
+                "transfer",
+                "ask:0:2",
+            ],
             &mut out,
         );
         // The Havana tie's Profit Cash under Syndicate's Guerrilla, then removal
@@ -1289,8 +1322,7 @@ mod tests {
     /// The final review's close (OPS-4 resume, item 2): for every commit offered in
     /// the real positions the tests reach, `positions()` with the free Rally after
     /// the unshaded Event, 26July's plain removal, End Terror's withdrawal of a
-    /// pending request, zero-space End Terror (after the Havana tie's "terror") and
-    /// the Profit holder's return with its Cash destinations, the commit is applied
+    /// pending request after a resolved space (#563) and the Profit holder's return with its Cash destinations, the commit is applied
     /// to a copy and each ON COMMIT item must have happened; and every change of a
     /// kind a list states (Resources, standings, Control, Terror markers, pieces in a
     /// space) must be named by an item.
@@ -1358,10 +1390,6 @@ mod tests {
                         "End Terror withdrawing a pending request",
                         action == "end-terror" && has("request is withdrawn"),
                     ),
-                    (
-                        "zero-space End Terror",
-                        action == "end-terror" && before.resolved.is_empty(),
-                    ),
                 ] {
                     if applies {
                         *cases.entry(case).or_default() += 1;
@@ -1395,7 +1423,7 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
-        assert_eq!(cases.len(), 5, "cases checked: {cases:?}");
+        assert_eq!(cases.len(), 4, "cases checked: {cases:?}");
         eprintln!("cases: {cases:?}");
         assert!(
             forms.is_empty(),

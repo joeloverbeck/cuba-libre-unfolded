@@ -348,9 +348,14 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
         || (view.executing == Some(Faction::Syndicate) && terms.reserved > 0)
     {
         let caption = match terms.bound {
-            Bound::ConstructPayment => format!(
-                "Limit {}: pay for Limited Construct first to give more",
-                terms.limit
+            Bound::ConstructPayment { limited } => format!(
+                "Limit {}: pay for {} first to give more",
+                terms.limit,
+                if limited {
+                    "Limited Construct"
+                } else {
+                    "Construct"
+                }
             ),
             Bound::AttackPayment => {
                 format!(
@@ -358,12 +363,22 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
                     terms.limit
                 )
             }
-            Bound::RallyPayment => format!(
-                "Limit {}: pay for Limited Rally first to give more",
-                terms.limit
+            Bound::RallyPayment { limited } => format!(
+                "Limit {}: pay for {} first to give more",
+                terms.limit,
+                if limited { "Limited Rally" } else { "Rally" }
             ),
-            Bound::AssaultPayment => format!(
-                "Limit {}: pay for Limited Assault first to give more",
+            Bound::AssaultPayment { limited } => format!(
+                "Limit {}: pay for {} first to give more",
+                terms.limit,
+                if limited {
+                    "Limited Assault"
+                } else {
+                    "Assault"
+                }
+            ),
+            Bound::TerrorPayment => format!(
+                "Limit {}: pay for a Terror space first to give more",
                 terms.limit
             ),
             Bound::ProfitConstruct => format!(
@@ -2461,7 +2476,13 @@ mod tests {
                     TERROR_IN_SANTIAGO,
                     TO_CARD_18,
                     &[
+                        // Finish waits for a paid space (#563): Syndicate funds
+                        // Government's 1 Resource up to a quiet Havana space's 2.
                         "government:assault",
+                        "transfer",
+                        "ask:3:1",
+                        "authorize:1",
+                        "assault:havana:none",
                         "end-assault",
                         "syndicate:limited-operation",
                     ],
@@ -2713,23 +2734,51 @@ mod tests {
             (
                 Faction::Syndicate,
                 Faction::Government,
-                Bound::ConstructPayment,
+                Bound::ConstructPayment { limited: true },
                 5,
                 "Limit 5: pay for Limited Construct first to give more",
             ),
             (
+                Faction::Syndicate,
+                Faction::Government,
+                Bound::ConstructPayment { limited: false },
+                5,
+                "Limit 5: pay for Construct first to give more",
+            ),
+            (
                 Faction::Government,
                 Faction::M26,
-                Bound::AssaultPayment,
+                Bound::AssaultPayment { limited: true },
                 2,
                 "Limit 5: pay for Limited Assault first to give more",
             ),
             (
+                Faction::Government,
+                Faction::M26,
+                Bound::AssaultPayment { limited: false },
+                2,
+                "Limit 5: pay for Assault first to give more",
+            ),
+            (
                 Faction::Directorio,
                 Faction::Government,
-                Bound::RallyPayment,
+                Bound::RallyPayment { limited: true },
                 1,
                 "Limit 5: pay for Limited Rally first to give more",
+            ),
+            (
+                Faction::Directorio,
+                Faction::Government,
+                Bound::RallyPayment { limited: false },
+                1,
+                "Limit 5: pay for Rally first to give more",
+            ),
+            (
+                Faction::M26,
+                Faction::Government,
+                Bound::TerrorPayment,
+                1,
+                "Limit 5: pay for a Terror space first to give more",
             ),
             (
                 Faction::Syndicate,

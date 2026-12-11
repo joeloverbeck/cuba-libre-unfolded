@@ -3952,13 +3952,25 @@ mod tests {
             panel_title(&game.observe(), false)
         };
         assert_eq!(
-            title(&["terror", "end-terror", "directorio:limited-operation"]),
+            title(&[
+                "terror",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "terror:oriente",
+                "end-terror",
+                "directorio:limited-operation"
+            ]),
             "Directorio · Limited Rally"
         );
         assert_eq!(title(&["pass", "directorio:rally"]), "Directorio · Rally");
         assert_eq!(
             title(&[
                 "terror",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "terror:oriente",
                 "end-terror",
                 "directorio:pass",
                 "government:assault"
@@ -4140,9 +4152,23 @@ mod tests {
         // stop. (A presented die holds the keyboard before any of these: `keys`.)
         let opening = Game::opening().observe();
         let mut suspended = vec![opening];
-        for step in ["1:kidnap", "1:transfer", "1:remove", "1:end-terror"] {
+        // Removal and End Terror follow the Resource Terror's first space needs (#563).
+        for steps in [
+            &["kidnap"][..],
+            &["transfer"],
+            &["transfer", "ask:3:1", "authorize:1", "remove"],
+            &[
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "terror:oriente",
+                "end-terror",
+            ],
+        ] {
             let mut game = game.clone();
-            game.submit(Faction::M26, 1, step).unwrap();
+            for step in steps {
+                decide(&mut game, step);
+            }
             suspended.push(game.observe());
         }
         for view in &suspended {
@@ -4265,8 +4291,8 @@ mod tests {
                 "quit"
             ]
         );
-        ui.choice.pinned = Some("end-terror".into());
-        assert!(names(&game.observe(), &ui).contains(&"1:end-terror".to_owned()));
+        ui.choice.pinned = Some("back-to-choice".into());
+        assert!(names(&game.observe(), &ui).contains(&"1:back-to-choice".to_owned()));
     }
 
     /// The row of an agent's own open step that the human pins holds the agent's choice,
@@ -4280,6 +4306,10 @@ mod tests {
             ("remove", "done-removal"),
         ] {
             let mut game = crate::terror_chosen(Game::opening());
+            // A removal waits for the Resource Terror's first space needs (#563).
+            for action in ["transfer", "ask:3:1", "authorize:1"] {
+                decide(&mut game, action);
+            }
             decide(&mut game, step);
             let open = game.observe();
             let mut closed = game.clone();
@@ -4333,6 +4363,10 @@ mod tests {
             "terror",
             "transfer",
             "back",
+            // A removal waits for the Resource Terror's first space needs (#563).
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
             "remove",
             "done-removal",
             "kidnap",
@@ -4431,7 +4465,8 @@ mod tests {
     }
 
     /// #169, D's lists since #360: during Assault the panel lists no place. Its rows
-    /// are the three steps that select no space; under the cost lines one line sends
+    /// are the steps that select no space, Back included before the first effect
+    /// (#563); under the cost lines one line sends
     /// the player to the map, then DONE lists each paid space in the order paid, one
     /// item each in the authority's summary. The rows stand 43.2 frame units (16
     /// reference px) under the last line.
@@ -4459,6 +4494,8 @@ mod tests {
                 ("end-assault".to_owned(), top),
                 ("transfer".to_owned(), top + pitch),
                 ("remove".to_owned(), top + 2. * pitch),
+                // Before its first effect an Assault may go back (local policy, #563).
+                ("back-to-choice".to_owned(), top + 3. * pitch),
             ]
         );
         let text = assault_lines(&view);
@@ -5205,7 +5242,7 @@ mod tests {
         assert_eq!(lines.join(" "), long);
     }
 
-    /// #169: Tab goes from the panel's three steps and its commit to the spaces by
+    /// #169: Tab goes from the panel's steps and its commit to the spaces by
     /// map state, the no-effect spaces last (R 3.2.4 on the handoff's position:
     /// Havana and Santiago are the only spaces where Assault affects a piece).
     #[test]
@@ -5215,11 +5252,13 @@ mod tests {
         let ui = Interface::default();
         let order = stops(&view, &ui, &aim(&view), &Popover::default());
         assert_eq!(
-            order[..17],
+            order[..18],
             [
                 "option:end-assault",
                 "option:transfer",
                 "option:remove",
+                // Before its first effect an Assault may go back (local policy, #563).
+                "option:back-to-choice",
                 "choice-commit",
                 "space:havana",
                 "space:santiago",
@@ -5237,13 +5276,13 @@ mod tests {
             ],
             "{order:?}"
         );
-        assert_eq!(order[17], "marker-supply");
+        assert_eq!(order[18], "marker-supply");
         // With Government short of the cost, Havana and Santiago are blocked and still
         // come before the no-effect spaces.
         let short = assault(0).observe();
         let order = stops(&short, &ui, &aim(&short), &Popover::default());
         assert_eq!(
-            order[4..7],
+            order[5..8],
             ["space:havana", "space:santiago", "space:camaguey-city"]
         );
         // A paid space is no stop.
@@ -6099,10 +6138,10 @@ mod tests {
             "directorio:pass",
             "advance-card",
             "rally",
-            "paid-rally:finish",
         ] {
             game.apply(action).unwrap();
         }
+        game.finish_rally_placing_nothing();
 
         // 1. Syndicate 2nd Eligible inspection-only options use "Inspection only".
         let handoff = game.observe();

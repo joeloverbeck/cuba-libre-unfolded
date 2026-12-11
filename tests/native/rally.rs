@@ -35,13 +35,15 @@ pub(super) fn event_app(prefix: &str, issue: &str) -> NativeRun {
 fn ready_for_event(app: &mut Native, retain_base: bool) {
     app.launch_size("3840x2160");
     app.choose("terror");
+    app.choose("kidnap");
+    app.roll();
+    // After the roll owes Santiago's Terror and funds it, the Base may go: a removal
+    // before then would wait for Terror's first payment (#563).
     if !retain_base {
         app.choose("remove");
         app.remove("sierra-maestra:base", 1);
         app.choose("done-removal");
     }
-    app.choose("kidnap");
-    app.roll();
     app.choose("terror:santiago");
     app.choose("end-terror");
 }

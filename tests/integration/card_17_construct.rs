@@ -27,6 +27,7 @@ use cuba_libre_unfolded::{
     faction_seats::Stands, reports::Action, save::Session,
 };
 use std::path::Path;
+use unfolded_record_replacement::previous_path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
@@ -66,16 +67,18 @@ fn reopen(path: &Path) -> Session {
 }
 
 /// Submits `choice` as `owner` at `revision` and checks it is refused with the match,
-/// its observation and its save unchanged.
+/// its observation, its save and the save's previous record unchanged.
 fn refused(session: &mut Session, path: &Path, owner: Faction, revision: u64, choice: &str) {
     let before = session.game().observe();
     let bytes = std::fs::read(path).unwrap();
+    let previous = std::fs::read(previous_path(path)).ok();
     assert!(
         session.submit(owner, revision, choice).is_err(),
         "expected refusal for {owner:?} at rev {revision} choice `{choice}`"
     );
     assert_eq!(session.game().observe(), before);
     assert_eq!(std::fs::read(path).unwrap(), bytes);
+    assert_eq!(std::fs::read(previous_path(path)).ok(), previous);
 }
 
 fn casinos(view: &Observation, space: &str) -> (u8, u8) {
@@ -191,8 +194,9 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
             "santiago:place",
         ]
     );
-    // Construct, unlike Limited Construct, has no Back to the action choice.
-    assert!(open.choices.iter().all(|c| c.action() != "back-to-choice"));
+    // Before its first effect Construct may go back, as Limited Construct may (local
+    // policy, #563).
+    assert!(offered(&open, "back-to-choice").supported);
     let pay = format!("{}:construct:havana:place", open.revision);
     refused(&mut session, &path, Government, open.revision, &pay);
     refused(&mut session, &path, Syndicate, open.revision - 1, &pay);
@@ -306,46 +310,44 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
     assert_eq!(std::fs::read(&recovered).unwrap(), pre_finish);
 }
 
-/// The zero-space Construct policy extended to card 17: as 1st Eligible, Construct
-/// without Profit may finish with no paid space. It records Operation Only, pays
-/// nothing and earns no Pass income, and settles the card once.
+/// Card 17's Construct cannot finish with no space: executing nothing in any space is
+/// no Operation (R 2.3.4, 3.1, 4.1; owner's decision of 2026-12-11, #563, replacing the
+/// zero-space Construct policy). As 1st Eligible after three Passes, the refused Finish
+/// changes nothing, Back returns to Syndicate's choice, and its Pass then earns +1 and
+/// settles the card with every faction Eligible (R 2.3.3).
 #[test]
-fn a_zero_space_1st_eligible_construct_records_operation_only() {
+fn an_empty_1st_eligible_construct_is_refused_and_syndicate_may_go_back_and_pass() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("zero.json");
+    let path = dir.path().join("empty.json");
     let mut session = three_passes(&path);
+    let menu = session.game().observe();
     act(&mut session, "syndicate:construct");
     let open = session.game().observe();
     let finish = offered(&open, "end-construct");
-    assert!(finish.supported);
+    assert!(!finish.supported, "{}", finish.explanation);
     assert!(
         finish
             .explanation
-            .contains("Finishing with zero paid spaces earns no Pass income (local policy, #215)."),
+            .starts_with("Pay for a space on the map before finishing Construct"),
         "{}",
         finish.explanation
     );
-    act(&mut session, "end-construct");
+    assert!(
+        !finish.explanation.contains("zero"),
+        "{}",
+        finish.explanation
+    );
+    let id = finish.id.clone();
+    refused(&mut session, &path, Syndicate, open.revision, &id);
+    act(&mut session, "back-to-choice");
+    let returned = session.game().observe();
+    assert_eq!(returned.resources, menu.resources);
+    assert_eq!(ids(&returned), ids(&menu));
+    act(&mut session, "syndicate:pass");
     let settled = session.game().observe();
-    assert_eq!(settled.resources, [9, 1, 6, 15]);
-    assert_eq!(
-        settled.eligibility.syndicate_box,
-        Some(SequenceBox::OperationOnly)
-    );
-    assert_eq!(
-        next_card(&settled)[3],
-        (Syndicate, false, EligibilityReason::ExecutedConstruct)
-    );
-    assert!(settled.choices.is_empty());
-    assert_eq!(
-        syndicate_report(&session),
-        (
-            Action::Construct,
-            "1st Eligible",
-            Some("Operation Only"),
-            true
-        )
-    );
+    assert_eq!(settled.resources, [9, 1, 6, 16]);
+    assert_eq!(settled.eligibility.syndicate_box, Some(SequenceBox::Pass));
+    assert!(next_card(&settled).iter().all(|(_, eligible, _)| *eligible));
     assert_eq!(reopen(&path).game().observe(), settled);
 }
 
@@ -994,22 +996,43 @@ fn after_the_shaded_event(path: &Path) -> Session {
     session
 }
 
-/// After the Event, Construct finished with zero paid spaces is recorded in the
-/// Operation + Special Activity box (local policy), earns no Pass income and settles
-/// the card.
+/// After the Event, Syndicate's Construct also needs a paid space (#563): the empty
+/// Finish is refused with nothing changed, and Back returns to its 2nd Eligible choice,
+/// where Pass earns +1. On a copy of the save, a paid Havana space records the
+/// Operation + Special Activity box (local policy) and settles the card.
 #[test]
-fn after_the_event_a_zero_space_construct_records_the_after_event_box() {
+fn after_the_event_a_construct_records_the_after_event_box_only_after_a_paid_space() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("event-zero.json");
+    let path = dir.path().join("event-empty.json");
     let mut session = after_the_shaded_event(&path);
     let before = session.game().observe().resources;
     act(&mut session, "syndicate:construct");
-    let finish = offered(&session.game().observe(), "end-construct").clone();
-    assert!(finish.supported);
+    let copy = dir.path().join("event-paid.json");
+    std::fs::copy(&path, &copy).unwrap();
+    let open = session.game().observe();
+    let finish = offered(&open, "end-construct").clone();
+    assert!(!finish.supported, "{}", finish.explanation);
+    refused(&mut session, &path, Syndicate, open.revision, &finish.id);
+    act(&mut session, "back-to-choice");
+    act(&mut session, "syndicate:pass");
+    let passed = session.game().observe();
+    assert_eq!(
+        passed.resources[Syndicate.index()],
+        before[Syndicate.index()] + 1
+    );
+    assert_eq!(passed.eligibility.syndicate_box, Some(SequenceBox::Pass));
+
+    let mut paid = reopen(&copy);
+    act(&mut paid, "construct:havana:place");
+    let finish = offered(&paid.game().observe(), "end-construct").clone();
+    assert!(finish.supported, "{}", finish.explanation);
     assert!(finish.rule_notes.iter().any(|n| n == AFTER_EVENT_NOTE));
-    act(&mut session, "end-construct");
-    let settled = session.game().observe();
-    assert_eq!(settled.resources, before);
+    act(&mut paid, "end-construct");
+    let settled = paid.game().observe();
+    assert_eq!(
+        settled.resources[Syndicate.index()],
+        before[Syndicate.index()] - 5
+    );
     assert_eq!(
         settled.eligibility.syndicate_box,
         Some(SequenceBox::OperationWithSpecialActivity)
@@ -1019,7 +1042,7 @@ fn after_the_event_a_zero_space_construct_records_the_after_event_box() {
         (Syndicate, false, EligibilityReason::ExecutedConstruct)
     );
     assert_eq!(
-        syndicate_report(&session),
+        syndicate_report(&paid),
         (
             Action::Construct,
             "2nd Eligible",
@@ -1027,7 +1050,7 @@ fn after_the_event_a_zero_space_construct_records_the_after_event_box() {
             true
         )
     );
-    assert_eq!(reopen(&path).game().observe(), settled);
+    assert_eq!(reopen(&copy).game().observe(), settled);
 }
 
 /// After the Event, Construct with Profit: one paid space, Profit places Cash in Havana

@@ -62,6 +62,17 @@ fn native_card_17_funded_sierra_maestra_rally_hands_off_and_settles_at_4k() {
         Some("Needs 1 26July Resource."),
         "card-17-rally-unaffordable",
     );
+    // Its popover says what the payment needs and names the transfer remedy (#563).
+    let revision = app.table()["observation"]["revision"].as_u64().unwrap();
+    app.activate("space:sierra-maestra", revision);
+    let blocked = app.table();
+    let rally = &blocked["table"]["popover"]["card"]["rally"];
+    assert!(rally["refusal"].is_null(), "{rally}");
+    let row = &blocked["table"]["popover"]["card"]["rows"][0];
+    assert_eq!(row["remedies"], json!(["Request a Resource transfer"]));
+    assert_eq!(row["mark"], "not-yet");
+    app.capture("card-17-rally-unaffordable-popover");
+    app.key("Escape");
     hover(
         &mut app,
         "la-habana",

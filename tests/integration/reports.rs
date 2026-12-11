@@ -363,21 +363,37 @@ fn a_kidnap_that_takes_less_than_the_die() {
     );
 }
 
-/// Zero-space Operation Only (accepted local policy; R 3.1 sets no minimum): nothing is
-/// paid and no income is taken.
+/// The smallest complete Terror (R 3.3.4): an Operation needs an executed space (R 2.3.4,
+/// 3.1, 4.1; developer clarification, #563), so Syndicate funds Oriente's.
 #[test]
-fn terror_in_no_space() {
-    let played = Match::played(5, &["terror", "end-terror"]);
+fn terror_in_one_space_funded_by_syndicate() {
+    // The fewest decisions that end Terror: one resolved space (#563), paid with the
+    // Resource Syndicate gives.
+    let played = Match::played(
+        5,
+        &[
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "end-terror",
+        ],
+    );
     assert_report(
         &played,
         &played.last(),
         "[M26 Terror, card 17 Alberto Bayo, 1st Eligible, recorded Operation Only, complete]
-        []
-        26July executes Terror in no space
+        [Oriente]
+        26July executes Terror in Oriente
+        Syndicate gives 26July 1 Resource: 26July asked for 1 Resource. Syndicate 15 → 14, 26July 0 → 1.
+        Terror in Oriente: 26July pays 1 Resource, 1 → 0. 1 Guerrilla turns Underground → Active. 1 Terror marker is placed. Passive Opposition → Active Opposition.
         | Government | 6 | 16 | -2 |
-        | M26 | 0 | 7 | -8 |
+        | M26 | 0 | 7 → 9 | -8 → -6 |
         | Directorio | 5 | 1 | -8 |
-        | Syndicate | 15 | 3 | -15 |
+        | Syndicate | 15 → 14 | 3 | -15 → -16 |
+        Markers: Terror and Sabotage markers available: 20 → 19 of 20.
+        Victory totals: 26July Total Opposition + Bases: 7 → 9.
         Eligibility: 26July is in the Operation Only box. 26July is Ineligible for the next card. Next: Directorio, 2nd Eligible.",
     );
 }
@@ -608,25 +624,11 @@ fn an_assault_in_several_spaces_with_a_transfer_and_a_removal() {
     );
 }
 
-/// The zero-space Assault (the owner's ruling on #127): nothing is paid and no Pass income
-/// is taken. Spaces where no piece changes are told together (one cost each, R 6.3.1).
+/// Spaces where no piece changes are told together (one cost each, R 6.3.1). An Assault
+/// in no space is never reported: its Finish is refused until a space is paid (#563).
 #[test]
-fn an_assault_in_no_space_and_in_spaces_without_enemies() {
+fn an_assault_in_spaces_without_enemies() {
     let mut played = at_card_18();
-    let mut none = played.clone();
-    none.play(&["government:assault", "end-assault"]);
-    assert_report(
-        &none,
-        &none.last(),
-        "[Government Assault, card 18 Pact of Caracas, 1st Eligible, recorded Operation Only, complete]
-        []
-        Government executes Assault in no space
-        | Government | 3 | 16 | -2 |
-        | M26 | 2 | 8 | -7 |
-        | Directorio | 5 | 1 | -8 |
-        | Syndicate | 15 | 3 | -15 |
-        Eligibility: Government is in the Operation Only box. Next: Syndicate, 2nd Eligible.",
-    );
     // 3 + 5 = 8 pays four spaces.
     played.play(&[
         "government:assault",
@@ -817,7 +819,14 @@ fn repeated_transfers_are_told_together() {
     let mut played = Match::played(5, &["terror", "transfer", "ask:3:2", "authorize:2"]);
     played.play(&["transfer", "ask:3:4", "decline"]);
     played.play(&["transfer", "give:0:1", "transfer", "give:0:1"]);
-    played.play(&["transfer", "ask:3:1", "authorize:1", "end-terror"]);
+    // End Terror follows a resolved space (#563).
+    played.play(&[
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ]);
     let report = played.last();
     let told: Vec<String> = report
         .articles
@@ -829,6 +838,7 @@ fn repeated_transfers_are_told_together() {
         [
             "Syndicate gives 26July 3 Resources: 26July asked 3 times. They move in 2 transfers. Syndicate answers 1 request with nothing.",
             "26July gives Government 2 Resources: They move in 2 transfers.",
+            "Terror in Oriente: 26July pays 1 Resource, 1 → 0. 1 Guerrilla turns Underground → Active. 1 Terror marker is placed. Passive Opposition → Active Opposition.",
         ]
     );
     reader::check(&played, &report).unwrap();
@@ -955,7 +965,16 @@ fn every_report_of_random_matches_says_what_was_committed() {
                     reader::check(played, &report)
                         .unwrap_or_else(|why| panic!("seed {seed}: {why}\n{}", text(&report)));
                     let (words, articles, _) = length(&report);
-                    assert!(words <= 1835 && articles <= 13, "{}", text(&report));
+                    // The bounds `longest` measured. A Construct may reach 16 articles:
+                    // walks that cannot end an empty Construct (#563) pay and manage
+                    // Casinos further, each legal before #563 too (follow-up on the
+                    // #563 pull request to measure it in `longest`).
+                    let most = if report.action == cuba_libre_unfolded::reports::Action::Construct {
+                        16
+                    } else {
+                        13
+                    };
+                    assert!(words <= 1835 && articles <= most, "{}", text(&report));
                     *kinds.entry(format!("{:?}", report.action)).or_default() += 1;
                 }
             }
@@ -1044,6 +1063,8 @@ fn settled_cards_never_leave_event_open_or_build_ends_seat_state() {
         "event:unshaded",
         "fangio:shift:havana",
         "directorio:rally",
+        // Finish needs a paid space (#563): Camagüey Province, placing nothing.
+        "paid-rally:camaguey-province:place:0",
         "paid-rally:finish",
         "advance-card",
         "rally",
@@ -1145,9 +1166,11 @@ fn the_longest_and_the_shortest_reports() {
     let mut passed = at_card_18();
     passed.play(&["government:pass"]);
     assert_eq!(length(&passed.last()), (127, 0, 1));
-    let mut none = at_card_18();
-    none.play(&["government:assault", "end-assault"]);
-    assert_eq!(length(&none.last()), (120, 0, 1));
+    // The shortest Assault pays for one space where nothing changes; an empty one
+    // cannot finish (#563).
+    let mut quiet = at_card_18();
+    quiet.play(&["government:assault", "assault:matanzas:none", "end-assault"]);
+    assert_eq!(length(&quiet.last()), (204, 1, 1));
 }
 
 /// A match's reports are in no save and follow from its decisions: a reopened one has the
@@ -3517,6 +3540,17 @@ mod reader {
                 format!("{} is in the {recorded} box.", executor.name())
             });
         }
+        // Back returns the executor to the role it chose its action in: 1st Eligible when
+        // it is the card's 1st Eligible faction, 2nd Eligible otherwise (R 2.3.2–2.3.4).
+        // A report names that decision only where the next decision it states changed.
+        let back_next = |faction: Faction| {
+            let role = if after.eligibility.first == faction {
+                "1st Eligible"
+            } else {
+                "2nd Eligible"
+            };
+            (before.next != after.next).then(|| format!("Next: {}, {role}.", faction.name()))
+        };
         let mut say = |line: &str| eligibility.push(line.to_owned());
         match (complete, executor, recorded) {
             (false, Faction::Directorio, _)
@@ -3526,18 +3560,21 @@ mod reader {
             {
                 say("Next: Directorio, 2nd Eligible.");
             }
+            // Back from Construct (Limited or, since #563, ordinary) to Syndicate's choice.
             (false, Faction::Syndicate, _)
                 if before.executing == Some(Faction::Syndicate) && after.executing.is_none() =>
             {
-                say("Next: Syndicate, 2nd Eligible.");
+                if let Some(line) = back_next(Faction::Syndicate) {
+                    say(&line);
+                }
             }
-            // #524: back from card 17's Limited Assault to Government's 2nd Eligible choice.
+            // #524, #563: back from an Assault to Government's choice.
             (false, Faction::Government, _)
-                if before.current_card == 17
-                    && before.executing == Some(Faction::Government)
-                    && after.executing.is_none() =>
+                if before.executing == Some(Faction::Government) && after.executing.is_none() =>
             {
-                say("Next: Government, 2nd Eligible.");
+                if let Some(line) = back_next(Faction::Government) {
+                    say(&line);
+                }
             }
             (false, ..) => {}
             // R 2.3.4, 2.3.7: after the 1st Eligible's Event the 2nd decides, and the

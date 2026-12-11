@@ -217,6 +217,10 @@ fn the_outnumbering_terms_count_guerrillas_by_their_state() {
         kidnap(&game)
     );
     let mut removed = crate::terror_chosen(Game::opening());
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        choose(&mut removed, action);
+    }
     choose(&mut removed, "remove");
     choose(&mut removed, "remove:santiago:underground:1");
     choose(&mut removed, "done-removal");
@@ -260,6 +264,10 @@ fn kidnap_s_only_remedy_is_a_transfer_that_funds_its_commitment() {
     transfer(&mut game, Faction::Directorio, Faction::M26, 1);
     assert_eq!(remedies(&game), (true, vec![]));
     let mut removed = crate::terror_chosen(Game::opening());
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        choose(&mut removed, action);
+    }
     choose(&mut removed, "remove");
     choose(&mut removed, "remove:santiago:underground:1");
     choose(&mut removed, "done-removal");
@@ -289,12 +297,19 @@ fn the_feasibility_and_outnumbering_refusals_are_unchanged_and_open_nothing() {
     let id = format!("{}:kidnap", v.revision);
     assert_eq!(
         game.submit(Faction::M26, v.revision, &id),
-        Err(kidnap.explanation.clone())
+        Err(format!(
+            "{} Remedies: Request a Resource transfer.",
+            kidnap.explanation
+        ))
     );
     assert_eq!(game, before);
 
     // One Santiago Guerrilla removed: 1 does not outnumber 1 Police.
     let mut game = crate::terror_chosen(Game::opening());
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        choose(&mut game, action);
+    }
     choose(&mut game, "remove");
     choose(&mut game, "remove:santiago:underground:1");
     choose(&mut game, "done-removal");

@@ -340,6 +340,11 @@ fn returning_two_from_the_sole_maximum_lowers_the_quota() {
         "manifesto:decline",
         "manifesto:decline",
         "directorio:rally",
+        // Finish needs a paid space (#563); Directorio returns the Guerrilla it placed.
+        "paid-rally:matanzas:place:1",
+        "remove",
+        "remove:matanzas:underground:1",
+        "done-removal",
         "paid-rally:finish",
         "advance-card",
         "event:shaded",

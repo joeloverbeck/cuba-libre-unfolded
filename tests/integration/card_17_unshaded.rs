@@ -394,7 +394,16 @@ fn opening_26july_unshaded_places_four_checks_range_zero_and_no_base_and_hands_t
     let path_d = dir.path().join("op-only-no-event.json");
     let mut op_only = Session::create_seeded(&path_d, 5).unwrap();
     act(&mut op_only, "terror");
-    act(&mut op_only, "end-terror");
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        act(&mut op_only, action);
+    }
     let dr_op = op_only.game().observe();
     assert!(dr_op.choices.iter().all(|c| c.action() != "event:unshaded"));
     assert_refused_without_mutation(

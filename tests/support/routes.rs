@@ -117,7 +117,7 @@ pub const HAVANA_TIE_DECISIONS: [&str; 20] = [
 pub const SPLIT: &str = "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1";
 
 /// What [`CARDS_17_TO_22`] plays after the Havana tie, from card 20's 1st Eligible.
-pub const LATER: [&str; 13] = [
+pub const LATER: [&str; 17] = [
     "event:shaded",
     SPLIT,
     "syndicate:construct",
@@ -129,11 +129,17 @@ pub const LATER: [&str; 13] = [
     "directorio:pass",
     "advance-card",
     "rally",
+    // 26July has no Resource left, and Finish needs a paid space (#563): Government
+    // gives 1, paid in Sierra Maestra for no piece.
+    "transfer",
+    "ask:0:1",
+    "authorize:1",
+    "paid-rally:sierra-maestra:place:0",
     "paid-rally:finish",
     "syndicate:pass",
 ];
 
-const CARDS_17_TO_22_DECISIONS: [&str; 33] = chain(&HAVANA_TIE_DECISIONS, &LATER);
+const CARDS_17_TO_22_DECISIONS: [&str; 37] = chain(&HAVANA_TIE_DECISIONS, &LATER);
 
 /// `first` followed by `then`, as one array of `N` decisions.
 const fn chain<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {

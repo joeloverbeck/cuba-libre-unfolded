@@ -771,7 +771,14 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
     route.push(("card 22 Raúl Cash-bearing 26July opening", shaded.clone()));
     explore::choose(&mut shaded, "rally");
     route.push(("card 22 Raúl Cash-bearing open paid Rally", shaded.clone()));
-    explore::choose(&mut shaded, "paid-rally:finish");
+    // 26July has no Resource: its removal waits for one (local policy, #563), so the
+    // route records the funded Rally where removing is offered.
+    assert_eq!(shaded.observe().resources[M26.index()], 0);
+    for action in ["transfer", "ask:0:1", "authorize:1"] {
+        explore::choose(&mut shaded, action);
+    }
+    route.push(("card 22 Raúl funded open paid Rally", shaded.clone()));
+    explore::finish_rally_placing_nothing(&mut shaded);
     assert_eq!(shaded.observe().owner, Syndicate);
     route.push((
         "card 22 Raúl Syndicate 2nd Eligible handoff",

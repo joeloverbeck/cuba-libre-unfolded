@@ -408,33 +408,6 @@ fn construct_with_profit_close_advances_to_fangio_and_reopens() {
 }
 
 #[test]
-fn zero_space_construct_advances_to_fangio_and_reopens() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("zero-space-construct.json");
-    let mut session = syndicate_decision(&path);
-    let resources_before = session.observe().resources;
-    let spaces_before = session.observe().spaces;
-    act(&mut session, "syndicate:construct");
-    act(&mut session, "end-construct");
-
-    let before = session.observe();
-    assert!(before.construct_paid.is_empty());
-    assert_eq!(before.choices.len(), 1);
-    assert_eq!(before.choices[0].action(), "advance-card");
-
-    let mut session = reopen_completed_card(session, &path, &before);
-    act(&mut session, "advance-card");
-    let after = session.observe();
-    assert_card_21_invariants(&before, &after);
-    assert_eq!(after.resources, resources_before);
-    assert_eq!(after.spaces, spaces_before);
-
-    drop(session);
-    let reopened = Session::open(&path, None).unwrap();
-    assert_eq!(reopened.observe(), after);
-}
-
-#[test]
 fn syndicate_pass_on_card_20_still_stops_at_government_without_advancing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("syndicate-pass.json");

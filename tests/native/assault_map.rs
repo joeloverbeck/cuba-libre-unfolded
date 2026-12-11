@@ -282,7 +282,8 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
         part_text(&opened, "assault-map-line"),
         "Choose a space on the map; its popover pays and resolves."
     );
-    // The panel lists no place: its rows are the three steps that select no space.
+    // The panel lists no place: its rows are the four steps that select no space, Back
+    // among them before the first effect (#563).
     let options: Vec<String> = opened["table"]["choice_parts"]
         .as_array()
         .unwrap()
@@ -293,7 +294,12 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
         .collect();
     assert_eq!(
         options,
-        ["option:end-assault", "option:remove", "option:transfer"]
+        [
+            "option:back-to-choice",
+            "option:end-assault",
+            "option:remove",
+            "option:transfer"
+        ]
     );
     assert!(
         opened["table"]["choice_parts"]
@@ -383,12 +389,14 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
     let mut expected = vec!["havana", "santiago"];
     expected.extend(OTHERS);
     assert_eq!(spaces, expected, "{order:?}");
+    // A transfer commits nothing, so Back is still a step (#563).
     assert_eq!(
-        order[..5],
+        order[..6],
         [
             "option:end-assault",
             "option:transfer",
             "option:remove",
+            "option:back-to-choice",
             "choice-commit",
             "space:havana"
         ],

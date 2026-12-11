@@ -339,7 +339,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_at_the_boundary() {
 
 /// After 26July Passes, Directorio Rallies as 1st Eligible in two spaces, records
 /// Operation Only and hands Government the 2nd Eligible decision; two Passes settle the
-/// card. A zero-space Finish follows the extended policy.
+/// card. A Finish before a paid space is refused (#563).
 #[test]
 fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision() {
     let dir = tempfile::tempdir().unwrap();
@@ -428,30 +428,36 @@ fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision()
     );
     assert!(settled.choices.is_empty());
 
-    // Zero-space Finish: Operation Only, no Pass income, Government 2nd Eligible.
-    let path = dir.path().join("card-17-directorio-zero.json");
+    // An unpaid Finish is refused (R 2.3.4, 3.1, 4.1; #563): the match is unchanged,
+    // and Back returns to Directorio's 1st Eligible choice.
+    let path = dir.path().join("card-17-directorio-unpaid.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
     act(&mut session, "pass");
+    let menu = session.observe();
     act(&mut session, "directorio:rally");
     let open = session.observe();
     let finish = choice(&open, "paid-rally:finish");
-    assert!(finish.supported);
+    assert!(!finish.supported, "{}", finish.explanation);
     assert!(
         finish
             .explanation
-            .contains("Finish without paying for a space")
-            && finish.explanation.contains("#523"),
+            .starts_with("Pay for a space on the map before finishing Rally"),
         "{}",
         finish.explanation
     );
-    act(&mut session, "paid-rally:finish");
-    let done = session.observe();
-    assert_eq!(done.resources, open.resources);
-    assert_eq!(
-        done.eligibility.directorio_box,
-        Some(SequenceBox::OperationOnly)
+    assert_eq!(finish.remedies, ["Pay for one Rally space"]);
+    refuse(
+        &mut session,
+        &path,
+        Directorio,
+        open.revision,
+        "paid-rally:finish",
     );
-    assert_eq!(done.owner, Government);
+    assert_eq!(session.observe(), open);
+    act(&mut session, "back-to-choice");
+    let back = session.observe();
+    assert_eq!(back.owner, Directorio);
+    assert_eq!(back.resources, menu.resources);
 }
 
 /// After 26July's shaded Event, Directorio's Rally (not Limited Rally) in two spaces pays 2 (5 → 3),
@@ -478,6 +484,20 @@ fn rally_after_the_event_records_the_box_policy_and_settles_once() {
     assert!(!offered(&menu, "event:unshaded"), "no second Event");
 
     act(&mut session, "directorio:rally");
+    // As 2nd Eligible after the Event, an unpaid Finish is refused with nothing changed
+    // (R 2.3.4, 3.1, 4.1; #563).
+    let open = session.observe();
+    assert_eq!(
+        choice(&open, "paid-rally:finish").remedies,
+        ["Pay for one Rally space"]
+    );
+    refuse(
+        &mut session,
+        &path,
+        Directorio,
+        open.revision,
+        "paid-rally:finish",
+    );
     act(&mut session, &place(CAMAGUEY, 1));
     act(&mut session, &place(MATANZAS, 1));
     let paid = session.observe();
@@ -565,7 +585,16 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
     let path = dir.path().join("card-17-zero-terror.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
     act(&mut session, "terror");
-    act(&mut session, "end-terror");
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        act(&mut session, action);
+    }
     let menu = session.observe();
     let ids: Vec<_> = menu
         .choices
@@ -825,22 +854,34 @@ fn rally_after_the_unshaded_event_pays_two_spaces_and_settles() {
     );
 }
 
-/// J8: after 26July's shaded Event, Directorio's Rally may finish with no space
-/// (zero-space policy extended by #523): no cost, no Pass income, the Operation +
-/// Special Activity box, and the card settles.
+/// J8: after 26July's shaded Event, Directorio's Rally cannot finish with no space
+/// (R 2.3.4, 3.1, 4.1; #563, replacing #523's zero-space extension). Back is offered;
+/// one paid space then records the Operation + Special Activity box and settles.
 #[test]
-fn a_zero_space_rally_after_the_event_settles_without_pass_income() {
+fn after_the_event_a_rally_settles_only_after_a_paid_space() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("zero-after-event.json");
+    let path = dir.path().join("unpaid-after-event.json");
     let mut session = played(
         &path,
         &["event:shaded", "resolve-shaded", "directorio:rally"],
     );
     let open = session.observe();
-    assert!(offered(&open, "paid-rally:finish"));
+    assert!(!offered(&open, "paid-rally:finish"));
+    assert!(offered(&open, "back-to-choice"));
+    let pay = open
+        .choices
+        .iter()
+        .find(|c| c.supported && c.action().starts_with("paid-rally:") && c.space().is_some())
+        .expect("a payable Rally space")
+        .action()
+        .to_owned();
+    act(&mut session, &pay);
     act(&mut session, "paid-rally:finish");
     let settled = session.observe();
-    assert_eq!(settled.resources, open.resources);
+    assert_eq!(
+        settled.resources[Directorio.index()],
+        open.resources[Directorio.index()] - 1
+    );
     assert_eq!(
         settled.eligibility.directorio_box,
         Some(SequenceBox::OperationWithSpecialActivity)

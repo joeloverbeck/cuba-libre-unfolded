@@ -765,13 +765,26 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
         "Directorio executes the Event, unshaded text"
     );
     app.key("Escape");
-    sessions.play(
-        &mut app,
-        &["advance-card", "government:assault", "end-assault"],
-    );
+    // Finish needs a paid space (#563): Syndicate funds a Havana space that removes
+    // nothing. An edition of the Assault so far may open on the way; it is put away.
+    for action in [
+        "advance-card",
+        "government:assault",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "assault:havana:none",
+        "end-assault",
+    ] {
+        if paper(&app.settled_table())["open"].is_object() {
+            app.key("Escape");
+        }
+        sessions.play(&mut app, &[action]);
+    }
+    // The interim edition came first, so this one ends the Assault (reports/words.rs).
     assert_eq!(
         check(&mut app)["headline"],
-        "Government executes Assault in no space"
+        "Government ends Assault: Havana"
     );
     app.quit();
 }

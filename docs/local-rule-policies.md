@@ -6,7 +6,7 @@ Each entry gives the rule or case it interprets, the **Policy**, and where it wa
 
 ## Accepted by the owner
 
-The owner's [acceptance of the rules baseline and tactical scenario](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/2#issuecomment-6885871005) names these two as accepted interpretations. The reasoning is in the [tactical handoff](research/tactical-slice-handoff.md), under "Commitment policy proposed for acceptance".
+The owner's [acceptance of the rules baseline and tactical scenario](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/2#issuecomment-6885871005) names two accepted interpretations: [Owed Terror after an early Kidnap](#owed-terror-after-an-early-kidnap) and a zero-space Operation Only, which the owner's decision on #563 replaced with [An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space). The reasoning is in the [tactical handoff](research/tactical-slice-handoff.md), under "Commitment policy proposed for acceptance".
 
 ### Owed Terror after an early Kidnap
 
@@ -16,47 +16,40 @@ The owner's [acceptance of the rules baseline and tactical scenario](https://git
 - A Kidnap before Santiago's Terror commits 26July to that Terror. Its 1-Resource payment and one Santiago Underground Guerrilla must be guaranteed before rolling. Feasibility is judged without assuming a donation or a favourable die.
 - Until Santiago's Terror resolves, spending or transfers cannot consume the reserved Resource, and End Terror is refused.
 - While that Terror is owed, only the last Santiago Underground Guerrilla is protected from removal. Unrelated removal remains legal.
-- Before any Terror is owed, nothing is protected: removal can defeat strict outnumbering or remove every piece.
+- Before any Terror is owed, only the executed-space safeguard protects a piece: while Terror has resolved no space, 26July's last Underground Guerrilla in a Terror space stays ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)). Otherwise removal can defeat strict outnumbering.
 - After the Terror resolves, End Terror is always possible, even after every remaining piece is removed or every Resource is given away.
 - A transfer already received counts in the balance the guarantee reads; one not yet made is not assumed. The Kidnap roll, not a transfer, commits 26July: before the roll a transfer owes nothing, and 26July may still go back until its first effect, a resolved Terror, the Kidnap roll or a removal ([Going back from Terror](#going-back-from-terror), #531); after the roll Back is closed and the reserve above holds 26July's outgoing transfers.
 
-### Zero-space Operation Only
+### An ordinary Operation needs an executed space
 
-**Rules:** R 3.1 and 3.3.4 set no minimum number of Terror spaces, whereas R 4.1 requires at least one space for a Special Activity.
+**Rules:** R 2.3.4–5 distinguish a Pass, an Operation and a Limited Operation. R 3.1 has the executing faction select and pay for the spaces of its Operation, and R 4.1 lets a Special Activity accompany only an Operation executed in at least 1 space. Oerjan Ariander, credited by GMT as a developer of *Cuba Libre*, explains that a player who executes nothing in any space has executed no Operation ([forum discussion, search for "Can I do an operation in zero spaces"](https://boardgamegeek.com/boardgame/111799/cuba-libre/forums/66) · [GMT developer credit](https://www.gmtgames.com/p-1227-cuba-libre-5th-printing.aspx)).
 
-**Policy:** End Terror with no resolved space and no Kidnap is an Operation Only, and earns no Pass income.
+**Policy:** An ordinary Operation cannot finish until it has executed at least one space: 26July's Terror needs a resolved Terror space, and 26July's Rally, Directorio's Rally, Government's Assault and Syndicate's Construct a paid space. Finish stays offered but refused, with its reason and, where one can be reached, a remedy; the refused Finish changes nothing. A paid space whose effect is nothing still counts: paying to recruit zero costs 1 Resource and uses the space, and an Assault plan may remove nothing. Before its first effect (a resolved or paid space, a Kidnap roll, a removal, or Syndicate's Casino management or committed Profit) the faction may go back to its action choice; a Resource transfer is not an effect ([#530](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/530), [#531](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/531)). Limited Operations keep their one paid space (R 2.3.5). Free Operations granted by an Event or by Launder are unchanged.
 
-**Rules consequences, not policy:** as after any Operation Only, Directorio may only Pass or take a Limited Operation, and 26July is Ineligible after the card. The preview warns of all of this.
+The app cites these Finish refusals as "R 2.3.4, 3.1, 4.1; developer clarification, #563", not as verified official fidelity, and each safeguard below as local policy.
 
-### Zero-space Government Assault on card 18
+**Safeguards (local policy):** so that no side decision strands an Operation that has committed but executed no space:
+- A voluntary removal before the first space waits until the faction holds that space's cost: 1 Resource for Terror or Rally, 2 for Assault. The Resource transfer remedy is offered where a giver can make it up. This follows [Committing a voluntary removal before 26July pays for Attack on Alberto Bayo](#committing-a-voluntary-removal-before-26july-pays-for-attack-on-alberto-bayo).
+- Once a removal has committed the Operation, the faction's outgoing transfers keep that cost until it pays: the Resource transfer limit names the reserve.
+- While Terror has no resolved space, 26July's last Underground Guerrilla in a Terror space stays until Terror resolves one.
+- Before its first paid space, Syndicate's own-piece management must leave an affordable legal Construct space, as before a Limited Construct's payment ([Partial funding for Limited Construct](#partial-funding-for-limited-construct)).
 
-**Rules:** R 3.1 and 3.2.4 allow selection of any spaces and require payment for each selected space. They state no explicit minimum. R 2.3.3 gives Government income for Pass.
+**Narrowing and scope (`EVID-9`):** the safeguards narrow choices the rules leave unconditioned before an ordinary Operation's first space: removals while the faction cannot pay (every Rally, Terror and Assault), giving away the cost after a removal, removing Terror's last eligible Guerrilla, and Syndicate's unpaid management. Rechecked by:
+- the refusal, Back and continuation tests of each row (`position::end_terror_needs_a_resolved_space_and_refuses_wrong_authority`, `previews::end_terror_before_a_resolved_space_is_refused_and_back_ends_with_an_effect`, `removal::all_own_pieces_can_return_to_available_once_terror_has_resolved_a_space`, `card_17_rally::an_unpaid_rally_cannot_finish_and_giving_away_the_last_resource_leaves_back`, `persistence::directorio_cannot_finish_card_19_without_paying_for_a_space`, `fangio_rally::paid_no_effect_finish_unpaid_refusal_and_side_decisions_work_across_open_rally`, `card_17_assault::an_empty_1st_eligible_assault_is_refused_and_government_may_go_back_and_pass`, `card_17_construct::an_empty_1st_eligible_construct_is_refused_and_syndicate_may_go_back_and_pass`, `syndicate_card_20::an_empty_construct_is_refused_and_syndicate_may_go_back`);
+- for the removal wait: `persistence::a_refused_end_terror_or_unfunded_removal_leaves_the_save_and_previous_record` (Terror), `removal::a_committed_removal_keeps_the_first_space_cost_out_of_outgoing_transfers` (Rally), `persistence::pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_space` (Assault);
+- for the reserve after a removal: `removal::a_committed_removal_keeps_the_first_space_cost_out_of_outgoing_transfers` (Terror, Rally, Assault) and `assault::ordinary_construct_management_keeps_the_first_space_cost_out_of_transfers` (Construct);
+- for Terror's last Guerrilla: `removal::terror_keeps_its_last_underground_guerrilla_until_a_space_resolves`;
+- for Syndicate's management: `management::tests::the_last_affordable_space_blocks_ordinary_management_until_paid`;
+- `honest_hints::every_disabled_choice_s_remedies_are_exactly_what_this_task_allows`, which checks that each refusal names exactly the remedies reachable within its task from the explored positions, and `honest_hints::every_named_remedy_makes_its_choice_available`, which performs each named remedy;
+- the seat explorations (`faction_seats::no_view_depends_on_what_is_hidden_and_together_they_carry_every_choice`, `seat_briefs::what_a_brief_says_this_build_plays_is_what_the_authority_offers`).
 
-**Policy:** In this continuation Government may open Assault and deliberately finish without selecting a space, even with fewer Resources than the space cost. Finish records Operation Only, earns no Pass income, and preserves any side decisions already committed. Each selected space still requires its full payment. The owner accepted this interpretation for card 18. [Owner ruling on #127](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/127#issuecomment-7080815790)
+Where earlier tests reached a position with no Guerrilla by removing every piece during an empty Terror, they now place and return pieces, or resolve a space first. Not examined: positions where no faction can give a Resource, where the faction can still go back before an effect; a removal that keeps Rally's Resource but leaves no payable Rally procedure (no such position was found); and a zero-cost Terror in an economic center (R 3.3.4), since this build's ordinary Terror targets only Santiago and Oriente.
 
-Syndicate becomes 2nd Eligible and may Pass or choose a Limited Operation under R 2.3.4.
+**Decided:** the owner, on 2026-12-11, on [#563](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/563): "My decision is to replace the zero-space rulings, as it was proven by the words of one of the game designers that we were wrong in our implementation. Proceed as you recommend."
 
-Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) extends the same policy to Government's Assault on card 17 (*Alberto Bayo*): as 1st Eligible, after 26July and Directorio Pass, and as 2nd Eligible after the 1st Eligible's Event; [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) applies it. A zero-space Finish as 1st Eligible records Operation Only and makes Syndicate 2nd Eligible with Pass or a Limited Operation. After an Event it records the Operation in the [Operation + Special Activity box](#the-operation--special-activity-box-after-an-event) and settles the card.
+This replaces the zero-space rulings: Operation Only Terror (the owner's acceptance on [#2](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/2#issuecomment-6885871005)), Government's Assault ([owner ruling on #127](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/127#issuecomment-7080815790)), Syndicate's Construct ([#215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215), [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343)), Directorio's Rally ([owner approval on #285](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/285#issuecomment-7241674058), [#432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432)), 26July's Rally ([#451](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/451)) and their card-17 extensions under spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521).
 
-A Limited Assault has no zero-space Finish: it is an Operation in just one space (R 2.3.5), so Finish waits for that paid space, and before its first Operation effect Government may go back instead ([Leaving Limited Construct](#leaving-limited-construct-on-card-18), [Partial funding](#partial-funding-for-limited-construct)). The owner's decision of 2026-12-10 ([#530](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/530)) removed the zero-space exit that #521's repair A had adopted for a Limited Assault committed by a transfer: a transfer no longer commits it.
-
-### Zero-space Syndicate Construct on cards 18 and 20
-
-**Rules:** R 3.1 and 3.3.5 allow selection of qualifying spaces and require payment in each selected space. They state no minimum for Operation Only.
-
-**Policy:** After Government Passes, Syndicate may finish Construct with zero payments. It records Operation Only, earns no Pass income, and keeps any side effects already committed. Syndicate becomes Ineligible and Government stays Eligible for card 19 (R 2.3.7). [Spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215)
-
-The same applies to Syndicate's Construct without a Special Activity as 2nd Eligible on card 20, after 26July's Event: Finish with zero payments records the Operation in the [Operation + Special Activity box](#the-operation--special-activity-box-after-an-event), earns no Pass income and makes Syndicate Ineligible for card 21. Spec [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) applies the existing policy there; [#344](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/344) implements it.
-
-Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) extends the same policy to Syndicate's Construct (not Limited Construct) on card 17 (*Alberto Bayo*); [#525](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/525) applies it. As 1st Eligible after 26July, Directorio and Government Pass, Finish with zero payments records Operation Only; as 2nd Eligible after the 1st Eligible's Event, it records the Operation in the [Operation + Special Activity box](#the-operation--special-activity-box-after-an-event). Either way it earns no Pass income, makes Syndicate Ineligible and settles the card, since Syndicate acts last there. Once Profit is committed, Finish waits for a paid space ([Profit before Construct](#profit-before-construct-on-card-20)). A Limited Construct has no zero-space Finish.
-
-### Zero-space Directorio Rally on cards 19 and 21
-
-**Rules.** R 3.1 and 3.3.1 charge 1 Resource per selected space and specify no minimum for this Rally. R 2.3.7 makes Directorio Ineligible once it executes the Operation.
-
-**Policy.** The owner approved an extension of the zero-space precedent to Directorio's ordinary Rally without a Special Activity on card 19, and spec [#432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432) extends the same policy to Directorio's ordinary Rally on card 21 (*Fangio*). Finish can commit with no paid spaces, costs zero Resources, earns no Pass income, and preserves earlier committed side effects. Paying to recruit zero still costs 1 Resource and uses the selected space. [Owner approval recorded on #285](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/285#issuecomment-7241674058) · [Spec #432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432)
-
-Spec #521 extends it to *Alberto Bayo* (card 17) without an owner ruling: see [Zero-space Directorio Rally on Alberto Bayo](#zero-space-directorio-rally-on-alberto-bayo).
+The safeguards are the [agent brief's](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/563#issuecomment-7607257532) recommendation to extend the existing ones, which the owner's "Proceed as you recommend" above adopted.
 
 ### Leaving Limited Construct on card 18
 
@@ -78,7 +71,7 @@ Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) exte
 
 Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) extends the same local policy to Syndicate's Limited Construct on card 17 (*Alberto Bayo*), as 2nd Eligible after any 1st Eligible Operation, with or without a Special Activity, and whoever Passed in between; [#525](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/525) applies it unchanged, with Back, its withdrawal, Casino management and the outgoing transfer reserve of 5 once that management has committed the attempt, as on card 18.
 
-The same spec extends it to Government's Limited Assault on card 17 (*Alberto Bayo*), as 2nd Eligible after the 1st Eligible's Operation, at Assault's cost of 2 Resources per space under Firm US Alliance; [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) applies it. Before the first Operation effect (a paid space or a removal), Government may choose **Back to the action choice**, which withdraws any pending request. A Resource transfer in either direction stands and does not commit the Limited Assault (#530). Finish is refused until the one space is paid, so a Limited Assault has no zero-space Finish, and no second space is offered.
+The same spec extends it to Government's Limited Assault on card 17 (*Alberto Bayo*), as 2nd Eligible after the 1st Eligible's Operation, at Assault's cost of 2 Resources per space under Firm US Alliance; [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) applies it. Before the first Operation effect (a paid space or a removal), Government may choose **Back to the action choice**, which withdraws any pending request. A Resource transfer in either direction stands and does not commit the Limited Assault (#530). Finish is refused until the one space is paid, and no second space is offered.
 
 Before the first Operation effect, removing Government's own pieces waits until Government holds 2 Resources, since a removal commits the attempt. Once a removal has committed it, Government's outgoing transfers leave it 2 Resources until it pays. Every space has a plan Assault may pay for, the one that removes nothing included (R 3.2.4), so a legal plan remains while 2 Resources do. A Government that cannot pay goes back and may Pass for its Pass Resources (R 2.3.3), keeping any transfer it received.
 
@@ -86,9 +79,11 @@ Before the first Operation effect, removing Government's own pieces waits until 
 
 **Rules:** R 1.5.1 lets Resources be given "at any time that the giving or receiving Faction is executing an Operation, Special Activity, or Event", and "the rules do not bind players to agreements". R 3.1: the executing faction "must have enough Resources to pay for the Operation, including in each selected space". R 2.3.5: a Limited Operation "is an Operation in just 1 space". R 2.3.3 gives a faction that Passes its Pass Resources.
 
-**Policy:** A Resource transfer to or from a faction executing a Limited Operation moves as soon as the giver authorizes it, whatever its amount: nothing is held, conditioned or refunded. A transfer commits nothing, so a faction still short of its one space's cost may go back to its action choice and Pass (R 2.3.3) or choose another offered action, keeping what it was given; the giver's Resources are not returned. A Limited Operation that cannot pay for its one space is not executed (R 3.1, 2.3.5). This applies on every card where the build offers a Limited Operation, not only to Limited Construct as the heading says: Limited Construct on cards 17, 18 and 22, Government's Limited Assault on card 17 and Directorio's Limited Rally on card 17. Card 20's Construct is recorded in the Operation + Special Activity box and is not Limited. Operations that are not Limited keep their zero-space policies above.
+**Policy:** A Resource transfer to or from a faction executing a Limited Operation moves as soon as the giver authorizes it, whatever its amount: nothing is held, conditioned or refunded. A transfer commits nothing, so a faction still short of its one space's cost may go back to its action choice and Pass (R 2.3.3) or choose another offered action, keeping what it was given; the giver's Resources are not returned. A Limited Operation that cannot pay for its one space is not executed (R 3.1, 2.3.5). This applies on every card where the build offers a Limited Operation, not only to Limited Construct as the heading says: Limited Construct on cards 17, 18 and 22, Government's Limited Assault on card 17 and Directorio's Limited Rally on card 17. Card 20's Construct is recorded in the Operation + Special Activity box and is not Limited.
 
-On 2026-12-10 the owner also decided that Operations that are not Limited follow the same rule ([#531](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/531)): a transfer is not an effect of 26July's Terror ([Going back from Terror](#going-back-from-terror)), of 26July's paid Rally ([26July's zero-space Rally](#26julys-zero-space-rally-on-alberto-bayo-and-raúl)) or of Directorio's paid Rally ([Leaving Directorio's paid Rally](#leaving-directorios-paid-rally-on-cards-17-19-and-21)). Back stays offered after one, and the faction may go back and Pass (R 2.3.3), keeping what it was given. Construct and Assault that are not Limited offer no Back; a transfer commits neither.
+Operations that are not Limited need at least one executed space ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)).
+
+On 2026-12-10 the owner also decided that Operations that are not Limited follow the same rule ([#531](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/531)): a transfer is not an effect of 26July's Terror ([Going back from Terror](#going-back-from-terror)), of 26July's paid Rally ([Leaving 26July's paid Rally](#leaving-26julys-paid-rally-on-alberto-bayo-and-raúl)) or of Directorio's paid Rally ([Leaving Directorio's paid Rally](#leaving-directorios-paid-rally-on-cards-17-19-and-21)). Back stays offered after one, and the faction may go back and Pass (R 2.3.3), keeping what it was given. Since [#563](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/563), Construct and Assault that are not Limited also offer Back before their first effect, and a transfer commits neither ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)).
 
 **Decided:** the owner, on 2026-12-10, after reading the rules on [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521); [#530](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/530) applies it. It replaces the held conditional authorizations that [spec #215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215) adopted for Limited Construct (extended by [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) to card 22 and by #521 to card 17), the clause of Leaving Limited Construct that made a nonzero transfer commit the attempt, and the zero-space Limited Assault exit of #521's repair A. The orchestrator's in-session web search of 2026-12-10, [recorded on #521 with its queries](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521#issuecomment-7572751470), found no published ruling on this situation from GMT or on BoardGameGeek.
 
@@ -166,14 +161,14 @@ laundering**):
   recheck payment, removal and pending Launder with Government and Directorio
   Cash in Havana. They keep the same holders through the Syndicate handoff.
 - **Card 22 Syndicate Limited Construct and handoffs played routes (rechecked for #477 / #481).**
-  `raul::raul_limited_construct_cash_launder_after_26july_decline_and_zero_space_rally`,
+  `raul::raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally`,
   `raul::raul_evid9_voluntary_cash_transfer_and_holder_return_recheck` and native
   `card_advance::native_raul_limited_construct_pays_reopens_and_settles_at_4k`
   recheck inspection-only `cash-transfer` visibility and non-mutating refusal for
   the deciding seat and every Cash-owning seat across Syndicate's 2nd Eligible
   handoff, Directorio's 2nd Eligible handoff after Syndicate Passes, open Limited
   Construct, piece management, and pending Construct Launder — covering arrival
-  after 26July's **Finish without laundering** and after zero-space Rally, with
+  after 26July's **Finish without laundering** and after a no-effect paid Rally, with
   Syndicate own-faction Cash (carried from card 20 Profit), Government Cash, and
   Directorio Cash (placed by shaded *Fangio*). Returning a Cash-holding Syndicate
   Guerrilla during card 22 Construct piece management moves its Cash in full under
@@ -208,7 +203,7 @@ Launder occurrences (performed in [#481](https://github.com/joeloverbeck/cuba-li
 
 ## Specified in a ticket, without a separate owner ruling
 
-The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The other six come from #451 (26July's zero-space Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally, and the zero-space Directorio Rally on *Alberto Bayo*), #346 (Profit before Construct) and #301 (The Twelve with no Guerrilla), each cited in its entry. #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels all nine as local policy. No owner ruling on them as rules interpretations is recorded.
+The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The other five come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct) and #301 (The Twelve with no Guerrilla), each cited in its entry. #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels all eight as local policy. No owner ruling on them as rules interpretations is recorded.
 
 ### Going back from Terror
 
@@ -230,12 +225,12 @@ The first three were specified in [#61](https://github.com/joeloverbeck/cuba-lib
 
 **Case:** 26July stops executing while a Transfer request it made is still unanswered.
 
-**Policy:** Going back or ending Terror withdraws a pending Transfer request. 26July may do either while the giver is still deciding.
+**Policy:** Going back or ending Terror withdraws a pending Transfer request. 26July may do either while the giver is still deciding, though End Terror stays refused until Terror has resolved a space ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)) and while Santiago's Terror is owed ([Owed Terror after an early Kidnap](#owed-terror-after-an-early-kidnap)).
 
-### 26July’s zero-space Rally on Alberto Bayo and Raúl
+### Leaving 26July’s paid Rally on Alberto Bayo and Raúl
 
 [#451](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/451) extends
-the zero-space and return-to-choice precedents to 26July’s ordinary paid Rally on
+the return-to-choice precedent to 26July’s ordinary paid Rally on
 *Raúl* (card 22). [#522](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/522),
 under spec #521, extends the same policy to 26July’s Rally as 1st Eligible on
 *Alberto Bayo* (card 17).
@@ -244,11 +239,12 @@ return to its action choice and withdraw a pending request. A Resource transfer
 does not close Back: it stays, and after going back 26July keeps what it was
 given (R 1.5.1; owner's decision of 2026-12-10,
 [#531](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/531), which
-removed "nonzero transfer" from the effects that close Back). Finishing with zero
-payments records Operation Only and earns no Pass income. Earlier side effects
-stand. Paying to recruit zero still costs 1 Resource and uses that space.
-The next Eligible faction is 2nd Eligible, with Pass or a Limited Operation under
-R 2.3.4–5: Syndicate on *Raúl*, Directorio on *Alberto Bayo*.
+removed "nonzero transfer" from the effects that close Back). Finish needs a
+paid space ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space),
+which replaced #451's zero-space Finish); paying to recruit zero still costs
+1 Resource and uses that space. After Finish the next Eligible faction is 2nd
+Eligible, with Pass or a Limited Operation under R 2.3.4–5: Syndicate on *Raúl*,
+Directorio on *Alberto Bayo*.
 
 ### Leaving Directorio’s paid Rally on cards 17, 19 and 21
 
@@ -274,12 +270,6 @@ Examined: the worked case after 26July's Rally (`card_17_directorio_rally::limit
 
 **Decided:** spec #521 extends the Limited Construct policies to Limited Rally; the agent implementing #523 worked out what they mean at a cost of 1. The owner decided on 2026-12-10 that a transfer commits no Limited Operation ([#530](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/530)); no owner ruling on the rest is recorded.
 
-### Zero-space Directorio Rally on Alberto Bayo
-
-**Policy:** The [zero-space Directorio Rally](#zero-space-directorio-rally-on-cards-19-and-21) of cards 19 and 21 applies on *Alberto Bayo* (card 17) too: as 1st Eligible after 26July Passes, where it records Operation Only and makes Government 2nd Eligible with Pass or a Limited Operation, and as 2nd Eligible after 26July's Event. Finish commits with no paid space, costs zero Resources and earns no Pass income. A [Limited Rally](#limited-rally-on-alberto-bayo) cannot finish with zero spaces. No owner ruling on the card-17 extension is recorded.
-
-**Decided:** spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521), through [#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523).
-
 ### Profit before Construct on card 20
 
 **Rules:** R 4.1 allows a Special Activity only with an Operation executed in at least 1 space, at any one time immediately before, during or immediately after it. R 4.5.1 lets Profit accompany Construct, and R 3.3.5 costs Construct 5 Resources per space in a City or Province that Government or Syndicate Controls. While executing, Syndicate may transfer Resources (R 1.5.1) and remove its own pieces, Casinos included (R 1.4.1), and Control changes with that removal (R 1.7).
@@ -291,7 +281,7 @@ Examined: the worked case after 26July's Rally (`card_17_directorio_rally::limit
 - Syndicate's outgoing Resource transfers must leave 5 Resources, or give nothing when no legal space remains.
 - Syndicate's own-piece management (returning pieces, closing Casinos) is refused where it would leave no legal space Syndicate can afford.
 
-The last two match Limited Construct before its payment. Leaving Profit mode before committing changes nothing, and until Profit is committed **Finish Construct** follows [Zero-space Syndicate Construct on cards 18 and 20](#zero-space-syndicate-construct-on-cards-18-and-20).
+The last two match Limited Construct before its payment. Leaving Profit mode before committing changes nothing; with or without Profit, **Finish Construct** needs a paid space ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)).
 
 **Narrowing and scope:** The policy narrows three of Syndicate's decisions that the rules leave unconditioned: when Profit may be committed, its outgoing transfers and its own-piece management. It applies to Syndicate's Construct with Profit as 2nd Eligible on card 20 and, under spec #521, on card 17 as 1st Eligible or 2nd Eligible after the 1st Eligible's Event, between an early Profit commit and Construct's first payment.
 
@@ -331,9 +321,9 @@ The agents implementing #346 and #347 adopted these two while implementing spec 
 
 **Rules:** R 2.3.4 lets the 2nd Eligible faction execute an Operation, "with a Special Activity if desired", after the 1st Eligible faction's Event. R 2.2's record steps place each faction's cylinder "into the Sequence of Play track's appropriate box", and the rules text names no box for this case.
 
-**Policy:** Syndicate's Construct as 2nd Eligible on card 20, after 26July's Event, is recorded in the [Operation + Special Activity](../GLOSSARY.md) box, with or without Profit, including a Construct finished with zero payments. On card 17 (*Alberto Bayo*), an Operation without a Special Activity as 2nd Eligible after the 1st Eligible's Event is recorded in the same box; Government's Assault ([#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524)) and Directorio's Rally ([#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523)), including a Rally finished with zero payments, take it.
+**Policy:** Syndicate's Construct as 2nd Eligible on card 20, after 26July's Event, is recorded in the [Operation + Special Activity](../GLOSSARY.md) box, with or without Profit. On card 17 (*Alberto Bayo*), an Operation without a Special Activity as 2nd Eligible after the 1st Eligible's Event is recorded in the same box; Government's Assault ([#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524)) and Directorio's Rally ([#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523)) take it.
 
-Syndicate's Construct after the 1st Eligible's Event is recorded there with or without Profit, as on card 20 ([#525](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/525)). A 1st Eligible Construct on card 17 is not this case: it records Operation with Special Activity once Profit is committed, and Operation Only otherwise (R 2.3.4). The Sequence of Play projection (`Sequence::operation_without_activity`) applies it.
+Syndicate's Construct after the 1st Eligible's Event is recorded there with or without Profit, as on card 20 ([#525](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/525)). A 1st Eligible Construct on card 17 is not this case: it records Operation + Special Activity once Profit is committed, and Operation Only otherwise (R 2.3.4). The Sequence of Play projection (`Sequence::operation_without_activity`) applies it.
 
 Cards 19 and 21 differ. There Directorio's ordinary Rally as 2nd Eligible after the 1st Eligible's Event records Operation Only, with the box not shown. Those cards keep their existing supported text.
 

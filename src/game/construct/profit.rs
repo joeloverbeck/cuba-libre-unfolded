@@ -2327,7 +2327,11 @@ mod tests {
         ok(&mut game, LA_HABANA_CASINO);
         assert!(game.observe().profit.unwrap().closings.is_empty());
         // An empty Close does nothing that leaving does not (local policy).
-        assert_eq!(refuse(&mut game, COMMIT), EMPTY_CLOSE);
+        // A refused submission names its remedy (#563).
+        assert_eq!(
+            refuse(&mut game, COMMIT),
+            format!("{EMPTY_CLOSE} Remedies: Choose a Casino or Cash to close.")
+        );
         ok(&mut game, LEAVE);
         assert_eq!(syndicate(&game), 16);
         assert_eq!(open_casinos(&game), 3);

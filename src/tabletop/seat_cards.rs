@@ -976,7 +976,8 @@ mod tests {
             strip(&view, &ui),
             Some((Faction::Government, SeatState::Awaiting))
         );
-        ui.choice.pinned = Some("end-terror".into());
+        // Back withdraws the request; End Terror is refused before a resolved space (#563).
+        ui.choice.pinned = Some("back-to-choice".into());
         assert_eq!(strip(&view, &ui), None);
         assert!(strip_focusable(&view, &ui).is_none());
         ui.choice.pinned = Some("transfer".into());

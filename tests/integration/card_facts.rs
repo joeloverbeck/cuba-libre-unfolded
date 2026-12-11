@@ -159,7 +159,16 @@ fn during_terror_the_event_waits_on_26july_s_operation() {
 #[test]
 fn an_operation_only_closes_the_event_for_the_card() {
     let mut game = crate::terror_chosen(Game::opening());
-    choose(&mut game, "end-terror");
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        choose(&mut game, action);
+    }
     let card = current(&game);
     assert_eq!(
         card.status,
@@ -317,6 +326,16 @@ fn after_the_advance_card_18_opens_to_government_and_19_is_previewed() {
         card.words.status,
         "Event not open this card: after Government's Operation Only, Syndicate may take only a Limited Operation"
     );
-    choose(&mut assault, "end-assault");
+    // Government's 1 Resource cannot pay Assault's 2, and Finish needs a paid space
+    // (#563): Syndicate funds a Havana space that removes nothing.
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "assault:havana:none",
+        "end-assault",
+    ] {
+        choose(&mut assault, action);
+    }
     assert_eq!(current(&assault).status, closed);
 }

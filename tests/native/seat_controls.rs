@@ -161,6 +161,12 @@ fn native_the_slip_and_save_quits_tag_clear_the_seat_cards() {
         "resolve-shaded",
         "advance-card",
         "government:assault",
+        // Finish needs a paid space (#563): Syndicate funds a Havana space that removes
+        // nothing.
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "assault:havana:none",
         "end-assault",
     ] {
         let view = session.observe();
@@ -610,6 +616,12 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     );
     app.offers_nothing();
     app.capture("an-agents-assault");
+    // Government's 1 Resource cannot pay a space, so its removal and Finish wait for
+    // one (#563): Syndicate's agent gives 1 at its request.
+    let syndicate = app.join("syndicate");
+    app.decide(&government, "transfer", "applied");
+    app.decide(&government, "ask:3:1", "applied");
+    app.decide(&syndicate, "authorize:1", "applied");
     app.decide(&government, "remove", "applied");
     let revision = app.revision();
     app.activate("piece:santiago Government Troops Ordinary", revision);
@@ -623,9 +635,9 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     app.decide(&government, "done-removal", "held");
     app.activate("piece:santiago Government Troops Ordinary", revision);
     assert_eq!(decisions(&app.save).last().unwrap(), "done-removal");
+    app.decide(&government, "assault:havana:none", "applied");
     app.decide(&government, "end-assault", "applied");
     app.key("Escape");
-    let syndicate = app.join("syndicate");
     app.decide(&syndicate, "syndicate:pass", "applied");
     let view = app.key("Escape");
     assert_eq!(view["observation"]["current_card"], 18);
@@ -748,7 +760,9 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
     let before = app.save_bytes();
 
     app.press("seat:26july:hand-over");
-    for action in ["back-to-choice", "end-terror"] {
+    // Going back withdraws; End Terror is refused before a resolved space (#563).
+    {
+        let action = "back-to-choice";
         let pinned = app.press_by_keyboard(&format!("step:{action}"));
         assert_eq!(pinned["observation"]["owner"], "Government");
         assert_eq!(pinned["table"]["choice"]["pinned"], action);
@@ -805,8 +819,12 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
     assert_eq!(declined["observation"]["transfer"], Value::Null);
     assert_eq!(seat(&declined, "M26")["state"], "awaiting");
 
-    // In the reverse assignment, 26July can end Terror while Government waits.
+    // In the reverse assignment, 26July can end Terror while Government waits, once
+    // Terror has resolved a space (#563): Syndicate funds Oriente's first.
     app.press("seat:26july:take-back");
+    for action in ["transfer", "ask:3:1", "authorize:1", "terror:oriente"] {
+        app.choose(action);
+    }
     app.choose("transfer");
     app.press("seat:government:hand-over");
     app.choose("ask:0:1");

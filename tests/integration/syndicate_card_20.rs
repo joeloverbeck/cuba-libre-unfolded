@@ -9,6 +9,7 @@ use cuba_libre_unfolded::{
     EligibilityReason, Faction, Kind, Observation, SequenceBox, State, save::Session,
 };
 use std::path::Path;
+use unfolded_record_replacement::previous_path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
@@ -55,12 +56,15 @@ fn casinos(view: &Observation, space: &str) -> (u8, u8) {
     (count(State::Open), count(State::Closed))
 }
 
-/// Refuses `id` as `owner` and checks that neither the match nor its save changed.
+/// Refuses `id` as `owner` and checks that neither the match, its save nor its recovery
+/// copy changed.
 fn refused(session: &mut Session, path: &Path, owner: Faction, revision: u64, id: &str) -> String {
     let (view, saved) = (session.observe(), std::fs::read(path).unwrap());
+    let previous = std::fs::read(previous_path(path)).ok();
     let reason = session.submit(owner, revision, id).unwrap_err().to_string();
     assert_eq!(session.observe(), view, "{id}");
     assert_eq!(std::fs::read(path).unwrap(), saved, "{id}");
+    assert_eq!(std::fs::read(previous_path(path)).ok(), previous, "{id}");
     reason
 }
 
@@ -350,7 +354,7 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
     );
     assert_eq!(
         cost,
-        "Syndicate needs 5 Resources to pay for Construct (R 3.3.5)."
+        "Syndicate needs 5 Resources to pay for Construct (R 3.3.5). Remedies: Request a Resource transfer."
     );
     let finish = choice(&short, "end-construct");
     assert!(finish.supported);
@@ -419,27 +423,48 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
     assert_eq!(resumed.reports(), reports);
 }
 
+/// Card 20's Construct after 26July's Event needs a paid space (R 2.3.4, 3.1, 4.1;
+/// owner's decision of 2026-12-11, #563, replacing the zero-space policy #343 applied
+/// here): the empty Finish is refused with the save unchanged, and Back returns to
+/// Syndicate's 2nd Eligible choice with nothing moved (local policy, #563).
 #[test]
-fn construct_may_finish_with_no_space_under_the_zero_space_policy() {
+fn an_empty_construct_is_refused_and_syndicate_may_go_back() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("empty.json");
     let mut session = syndicate_decision(&path);
+    let menu = session.observe();
     act(&mut session, "syndicate:construct");
     let open = session.observe();
-    // No Back: this Operation has no going back to the action choice.
-    assert!(open.choices.iter().all(|c| c.action() != "back-to-choice"));
     let finish = choice(&open, "end-construct");
-    assert!(finish.supported);
+    assert!(!finish.supported, "{}", finish.explanation);
     assert!(
-        finish.explanation.contains("earns no Pass income"),
+        finish
+            .explanation
+            .starts_with("Pay for a space on the map before finishing Construct"),
         "{}",
         finish.explanation
     );
-    act(&mut session, "end-construct");
-    let ended = session.observe();
-    assert_eq!(ended.resources, open.resources);
-    assert_eq!(ended.eligible, [true, false, true, false]);
-    assert_eq!(ended.passed, [false; 4]);
+    let at = open.revision;
+    refused(
+        &mut session,
+        &path,
+        Syndicate,
+        at,
+        &format!("{at}:end-construct"),
+    );
+    assert!(choice(&open, "back-to-choice").supported);
+    act(&mut session, "back-to-choice");
+    let returned = session.observe();
+    assert_eq!(returned.resources, menu.resources);
+    assert_eq!(returned.owner, Syndicate);
+    assert_eq!(
+        returned
+            .choices
+            .iter()
+            .map(|c| c.action())
+            .collect::<Vec<_>>(),
+        menu.choices.iter().map(|c| c.action()).collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -737,4 +762,39 @@ fn construct_with_profit_closes_la_habana_for_resources_and_restarts_exactly() {
     let recovery = Session::open(&recovered, Some(&path)).unwrap();
     assert_eq!(std::fs::read(&recovered).unwrap(), pre_finish);
     drop(recovery);
+}
+
+/// Card 20's Construct after the Event: a received transfer commits nothing (#530,
+/// #531), so Syndicate, given 1 by Government, may still go back and Pass for +1
+/// (R 2.3.3), keeping the transfer (local policy, #563).
+#[test]
+fn a_received_transfer_leaves_back_and_syndicate_passes_keeping_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("given.json");
+    let mut session = syndicate_decision(&path);
+    let start = session.observe().resources;
+    for action in ["syndicate:construct", "transfer", "ask:0:1", "authorize:1"] {
+        act(&mut session, action);
+    }
+    let given = session.observe();
+    assert_eq!(
+        given.resources[Syndicate.index()],
+        start[Syndicate.index()] + 1
+    );
+    assert_eq!(
+        given.resources[Government.index()],
+        start[Government.index()] - 1
+    );
+    assert!(choice(&given, "back-to-choice").supported);
+    act(&mut session, "back-to-choice");
+    act(&mut session, "syndicate:pass");
+    let passed = session.observe();
+    assert_eq!(
+        passed.resources[Syndicate.index()],
+        start[Syndicate.index()] + 2
+    );
+    assert_eq!(
+        passed.resources[Government.index()],
+        start[Government.index()] - 1
+    );
 }
