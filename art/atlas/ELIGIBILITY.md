@@ -41,6 +41,6 @@ Refined C reuses the admitted faction emblems, `atlas-eligibility-header.png`, `
 
 ## Limits
 
-- **Tag text:** the FigCraft detail card text is example content. The runtime formats each completed row's heading, Sequence of Play category, rule citation, and next-faction disclosure from the observation as plain Lato text (without inline emblems), including local-policy notes where applicable (such as zero-space Operation Only).
+- **Tag text:** the FigCraft detail card text is example content. The runtime formats each completed row's heading, Sequence of Play category, rule citation, and next-faction disclosure from the observation as plain Lato text (without inline emblems), including local-policy notes where applicable.
 - **Other aspects:** foundation 4 requires only the 16:9 frame. At 3:2 (1920×1280), the camera frames Cuba wider, so the panel covers Pinar del Río's pieces and its action rows take hover over them. #70 records this as an open limit with a capture; refined C does not invent a 3:2 layout.
 - **Display:** legibility is judged at the owner's display, as [the seat reference](../../docs/agents/seat.md#the-owners-display) describes.

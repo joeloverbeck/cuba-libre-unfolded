@@ -1,5 +1,7 @@
 # Evidence for the first-slice interview
 
+> **Superseded in part (2026-12-11):** the zero-space Operation Only interpretation below was replaced by the owner's decision on [#563](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/563): an ordinary Operation needs at least one executed space. The current policy is [An ordinary Operation needs an executed space](../local-rule-policies.md#an-ordinary-operation-needs-an-executed-space). The text below is kept as written.
+
 Read-only investigation on 2026-11-14 against Cuba Libre commit `ad372a95b56bd1aeaf4b4bb7944f9c637c733582`, plus the local glossary and this interview evidence. This supports the owner's requested `grill-with-docs` interview and subsequent `to-spec` synthesis. The published specification is [issue #2: Pin the rules baseline and select the first cumulative tactical slice](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/2). This document is supporting reference evidence, not an active work queue or an accepted rules baseline. GitHub owns work status and acceptance.
 
 All five foundation files and all current research files were read. The GitHub connector returned an empty issue list during this inspection. The checkout was clean before these documentation additions. No executable, gameplay test, native launch, source acceptance, or consumer integration was demonstrated.
