@@ -39,7 +39,7 @@ The app cites these Finish refusals as "R 2.3.4, 3.1, 4.1; developer clarificati
 - for the removal wait: `persistence::a_refused_end_terror_or_unfunded_removal_leaves_the_save_and_previous_record` (Terror), `removal::a_committed_removal_keeps_the_first_space_cost_out_of_outgoing_transfers` (Rally), `persistence::pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_space` (Assault);
 - for the reserve after a removal: `removal::a_committed_removal_keeps_the_first_space_cost_out_of_outgoing_transfers` (Terror, Rally, Assault) and `assault::ordinary_construct_management_keeps_the_first_space_cost_out_of_transfers` (Construct);
 - for Terror's last Guerrilla: `removal::terror_keeps_its_last_underground_guerrilla_until_a_space_resolves`;
-- for Syndicate's management: `game::construct::management::tests::the_last_affordable_space_blocks_ordinary_management_until_paid`;
+- for Syndicate's management: `management::tests::the_last_affordable_space_blocks_ordinary_management_until_paid`;
 - `honest_hints::every_disabled_choice_s_remedies_are_exactly_what_this_task_allows`, which checks that each refusal names exactly the remedies reachable within its task from the explored positions, and `honest_hints::every_named_remedy_makes_its_choice_available`, which performs each named remedy;
 - the seat explorations (`faction_seats::no_view_depends_on_what_is_hidden_and_together_they_carry_every_choice`, `seat_briefs::what_a_brief_says_this_build_plays_is_what_the_authority_offers`).
 
