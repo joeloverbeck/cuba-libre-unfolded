@@ -362,7 +362,7 @@ Capture hashes cannot show that a change leaves the native suite's output unchan
 - **Recorded table:** for each test, compare the sequence of distinct values of the affected `table` field across its `NNN-response.jsonl` replies. Ignore request numbers, which shift when a step settles in more requests. This shows only that the table recorded the same values. [#571](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/571) tracks a tool for it.
 - **Pixels:** crop the affected element by its recorded `bounds` in each capture and compare the regions. In #567, 104 of the 128 popovers open at a capture matched exactly. Of the other 24, 19 differed by at most 4/255 in at most 15 pixels, and 5 by 25/255 in six pixels on the region's edge column.
 
-Count either by a structured field (`jq` on a record's `kind` or `title`), not by a phrase. In #567, "Cash holder ·" matched a paid Rally summary rather than a Protected tag, and a button label matched payment rows as well as the exchange commit.
+Count recorded popovers or rows by a structured field (`jq` on `table.popover.card.title` or a row's `kind` in `card.rows`), not by a phrase. In #567, "Cash holder ·" matched a paid Rally summary rather than a Protected tag, and a button label matched payment rows as well as the exchange commit.
 
 ## Measuring the parallel tail
 
