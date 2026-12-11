@@ -52,7 +52,7 @@ Run [`scripts/detached scripts/check`](../../../docs/agents/parallel-work.md#det
 
 Before exact review, record the candidate revision, selectors, elapsed time, result, played-vs-fixture provenance, and covered routes and reopens in the ticket handoff. Link the executed evidence and give the reviewers the revision and handoff together. Mark a [qualifying small follow-up](../implement-spec/SKILL.md#small-follow-up) in the handoff for single-reviewer treatment.
 
-When a finding names one member of a family, such as one path alias, encoding or boundary value, fix the family with a closed rule and test its representative members. In #571 (PR #574), three review passes found an alias of the list path and a single link to it, then a chain of links, then the chain's limit, until an `OPS-4` stop; the closed rule (a list that is a link is refused) passed its first review.
+When a finding names one member of a family, such as one path alias, encoding or boundary value, fix the family with a closed rule and test its representative members. In #571 (PR #574), three review passes found a single link that escaped the refusal (and untested path aliases), then a chain of links, then the chain's limit, until an `OPS-4` stop; the closed rule (a list that is a link is refused) passed its first review.
 
 Before exact review of a standalone native delivery, read [Tickets and deliveries](../../../docs/agents/native-tests.md#tickets-and-deliveries). To start the complete suite alongside review, which that section allows, follow [Launch the standalone native suite](#launch-the-standalone-native-suite).
 
