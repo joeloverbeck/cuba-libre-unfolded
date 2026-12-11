@@ -82,7 +82,7 @@ scripts/detached --setenv="CUBA_TEST_CARDS=$CUBA_TEST_CARDS" \
   scripts/native --test-threads=2 rally::
 ```
 
-To be notified when it ends, run the wait as a background command in a client that reports command completion, as the launch output's `Wait` line gives it. It prints `exit`, the revision and working-tree lines and the end of `run.log`, and exits with the run's status:
+To be notified when it ends, run the wait as a background command in a client that reports command completion, with `RUN` the evidence directory; the launch output's `Wait` line gives the whole command. It prints `exit`, the revision and working-tree lines and the end of `run.log`, and exits with the run's status:
 
 ```bash
 scripts/detached --wait RUN

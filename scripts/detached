@@ -96,4 +96,5 @@ systemd-run --user --collect --quiet --property=Type=exec --expand-environment=n
   --unit="$unit" --working-directory="$checkout" --setenv="PATH=$PATH" "${setenv[@]}" \
   --property="StandardOutput=append:$run/run.log" --property=StandardError=inherit \
   "$checkout/scripts/detached" --in-service "${command[@]}"
-printf 'Service %s.service\nEvidence %s\nWait scripts/detached --wait %s\n' "$unit" "$run" "$run"
+# The wait line is a command to paste, so its directory is shell-quoted.
+printf 'Service %s.service\nEvidence %s\nWait scripts/detached --wait %q\n' "$unit" "$run" "$run"

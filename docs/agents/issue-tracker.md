@@ -87,7 +87,7 @@ Use the [native delivery guide](native-tests.md#tickets-and-deliveries) to disti
 
 With publication authority covering a draft, once exact review, the live base check and the [local repository check](parallel-work.md#detached-local-checks) pass, push the reviewed head to the draft PR. Start the detached CI watcher alongside required native verification. State the pending checks in the draft. Once all required evidence passes on the delivery SHA, update the PR body and mark it ready. If the head changes, review and verify the replacement head before marking it ready.
 
-From the PR checkout, start the watcher with the PR's number. It prints its service, evidence directory and wait command. Keep the checkout fixed while the watcher runs. The user service needs an active user systemd manager and GitHub API access through `gh`. The watcher uses the checkout's head and saves its result outside the terminal.
+From the PR checkout, start the watcher with the PR's number. It prints its service, evidence directory and wait command, as [`scripts/detached`](parallel-work.md#detached-local-checks) does for every run. Keep the checkout fixed while the watcher runs. The user service needs an active user systemd manager and GitHub API access through `gh`. The watcher uses the checkout's head and saves its result outside the terminal.
 
 ```bash
 scripts/detached --ci 320
