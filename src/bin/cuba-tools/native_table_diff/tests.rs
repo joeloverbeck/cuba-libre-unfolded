@@ -174,7 +174,7 @@ fn command(a: &Path, b: &Path, extra: &[&str]) -> (u8, String) {
 fn error(a: &Path, b: &Path, extra: &[&str]) -> String {
     let mut args = vec![a.display().to_string(), b.display().to_string()];
     args.extend(extra.iter().map(|s| s.to_string()));
-    format!("{:#}", compare(&args, &mut vec![]).err().expect("an error"))
+    format!("{:#}", compare(&args, &mut vec![]).expect_err("an error"))
 }
 
 /// Two runs under one directory, so that a default list beside RUN_B is cleaned up.
