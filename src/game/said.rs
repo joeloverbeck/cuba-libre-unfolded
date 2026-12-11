@@ -233,8 +233,6 @@ pub enum NoteKind {
     NoEvent,
     /// That the 2nd Eligible faction may then execute card 17's Event (R 2.3.4, 5.2).
     Event,
-    /// That no Terror space was resolved, so the Operation has no effect.
-    ZeroSpaces,
     /// That rolling before Santiago's Terror owes it (accepted commitment policy).
     OwesTerror,
     /// That the withdrawn Resource request moves nothing.
@@ -422,16 +420,16 @@ mod tests {
 
     #[test]
     fn a_note_serializes_and_compares_as_its_words() {
-        let note = Note::of(NoteKind::ZeroSpaces, "No Terror resolved.");
+        let note = Note::of(NoteKind::NoEvent, "No Event for Directorio.");
         assert_eq!(
             serde_json::to_string(&note).unwrap(),
-            "\"No Terror resolved.\""
+            "\"No Event for Directorio.\""
         );
-        assert_eq!(note, "No Terror resolved.");
-        assert!(note.starts_with("No Terror"));
+        assert_eq!(note, "No Event for Directorio.");
+        assert!(note.starts_with("No Event"));
         assert_eq!(
-            [note.clone(), Note::from("R 3.1.")].join(" "),
-            "No Terror resolved. R 3.1."
+            [note.clone(), Note::from("R 2.3.4.")].join(" "),
+            "No Event for Directorio. R 2.3.4."
         );
     }
 }

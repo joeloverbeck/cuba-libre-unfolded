@@ -379,10 +379,8 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     }
     explore::finish_rally_placing_nothing(&mut card_22_handoff);
     observe(&card_22_handoff);
-    for action in ["syndicate:pass"] {
-        explore::choose(&mut card_22_handoff, action);
-        observe(&card_22_handoff);
-    }
+    explore::choose(&mut card_22_handoff, "syndicate:pass");
+    observe(&card_22_handoff);
     // Walk paid Rally into pending Launder (own-faction Cash) and Finish without laundering.
     for action in [
         "directorio:rally",
@@ -402,10 +400,8 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     }
     explore::finish_rally_placing_nothing(&mut card_22_settled);
     observe(&card_22_settled);
-    for action in ["syndicate:pass"] {
-        explore::choose(&mut card_22_settled, action);
-        observe(&card_22_settled);
-    }
+    explore::choose(&mut card_22_settled, "syndicate:pass");
+    observe(&card_22_settled);
     // Also visit other-faction Launder (`paid-rally:launder:other`) on card 21.
     let mut card_21_other_cash = construct;
     for action in [

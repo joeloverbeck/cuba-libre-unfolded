@@ -113,17 +113,21 @@ fn a_resolved_terror_leaves_its_space_not_involved() {
 }
 
 #[test]
-fn removing_a_santiago_guerrilla_before_kidnap_leaves_only_the_transfer_remedy() {
+fn removing_a_santiago_guerrilla_before_kidnap_leaves_its_terror_and_refuses_kidnap() {
     let mut game = crate::terror_chosen(Game::opening());
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        choose(&mut game, action);
+    }
     choose(&mut game, "remove");
     choose(&mut game, "remove:santiago:underground:1");
     choose(&mut game, "done-removal");
-    // 1 Guerrilla does not exceed 1 Police, so Kidnap is gone; a transfer still
-    // funds Terror there.
+    // 1 Guerrilla does not exceed 1 Police, so Kidnap is refused; the Resource the
+    // removal waited for pays Terror there.
     assert_eq!(
         state(&game, "santiago"),
         (
-            SpaceState::Blocked,
+            SpaceState::Selectable,
             vec!["terror:santiago".into(), "kidnap".into()]
         )
     );
@@ -139,6 +143,10 @@ fn removing_a_santiago_guerrilla_before_kidnap_leaves_only_the_transfer_remedy()
 #[test]
 fn removing_oriente_s_only_guerrilla_leaves_it_not_involved() {
     let mut game = crate::terror_chosen(Game::opening());
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        choose(&mut game, action);
+    }
     choose(&mut game, "remove");
     choose(&mut game, "remove:oriente:underground:1");
     choose(&mut game, "done-removal");
@@ -155,9 +163,10 @@ fn targeting_pauses_while_kidnap_is_open_a_transfer_is_under_way_or_removal_is_o
     assert!(space_targets(&game.observe()).is_some());
     choose(&mut game, "transfer");
     assert_eq!(space_targets(&game.observe()), None);
-    choose(&mut game, "ask:3:0");
+    choose(&mut game, "ask:3:1");
     assert_eq!(space_targets(&game.observe()), None);
-    choose(&mut game, "decline");
+    // Syndicate funds the removal, which waits for Terror's first payment (#563).
+    choose(&mut game, "authorize:1");
     choose(&mut game, "remove");
     assert_eq!(space_targets(&game.observe()), None);
 }
@@ -178,6 +187,8 @@ fn after_the_kidnap_roll_santiago_offers_its_owed_terror() {
 #[test]
 fn ending_terror_ends_targeting() {
     let mut game = crate::terror_chosen(Game::opening());
+    give(&mut game, Faction::Syndicate, 1);
+    choose(&mut game, "terror:oriente");
     choose(&mut game, "end-terror");
     assert_eq!(space_targets(&game.observe()), None);
 }
@@ -187,6 +198,7 @@ fn ending_terror_ends_targeting() {
 #[test]
 fn removal_mode_marks_each_own_group_and_dims_the_spaces_without_one() {
     let mut game = crate::terror_chosen(Game::opening());
+    give(&mut game, Faction::Syndicate, 1);
     assert_eq!(removal_targets(&game.observe()), None);
     choose(&mut game, "remove");
     let targets = removal_targets(&game.observe()).unwrap();
@@ -236,8 +248,8 @@ fn removal_mode_marks_each_own_group_and_dims_the_spaces_without_one() {
     assert_eq!(
         targets.pieces[0].choices,
         [
-            "2:remove:santiago:underground:1",
-            "2:remove:santiago:underground:2"
+            "5:remove:santiago:underground:1",
+            "5:remove:santiago:underground:2"
         ]
     );
     let view = game.observe();

@@ -745,6 +745,8 @@ const RESOURCE_CAP: u8 = 49;
 const GOVERNMENT_PASS_INCOME: u8 = 3;
 /// What 26July pays for Terror in each City or Province it selects (R 3.3.4).
 pub const TERROR_COST: u8 = 1;
+/// The spaces 26July's opening Terror may target (R 3.3.4).
+const TERROR_SPACES: [&str; 2] = ["santiago", "oriente"];
 /// The remedy of a choice that another faction's Resources would make supported.
 const TRANSFER_REMEDY: &str = "Request a Resource transfer";
 /// The rules a Resource transfer falls under, whoever executes it: a negotiated
@@ -775,6 +777,8 @@ const ORDINARY_BACK_RULE: &str = "R 2.3.3 · local policy";
 const ORDINARY_POLICY: &str = "local policy, #563";
 /// The remedy of Santiago's Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
+/// The remedy of an End Terror refused before Terror has resolved a space (#563).
+const TERROR_SPACE_REMEDY: &str = "Resolve Terror in one space";
 /// What would open a space blocked with `remedies`, as one line of its tag (#170).
 fn remedy_line(remedies: &[String]) -> String {
     let named = |remedy: &str| remedies.iter().any(|r| r == remedy);
@@ -1015,6 +1019,9 @@ pub enum Bound {
     /// The Resources Government keeps for the Assault payment that a removal
     /// committed: a Limited Assault's one space or an ordinary one's first.
     AssaultPayment { limited: bool },
+    /// The Resource 26July keeps for Terror's first space after a removal committed
+    /// the Terror (local policy, #563).
+    TerrorPayment,
     /// A committed Profit waits for Construct's first paid space (local policy).
     ProfitConstruct,
     /// The Resource the Rallying faction keeps for the Rally payment that a removal
@@ -1062,6 +1069,7 @@ impl TransferTerms {
             | Bound::ConstructPayment { .. }
             | Bound::AttackPayment
             | Bound::AssaultPayment { .. }
+            | Bound::TerrorPayment
             | Bound::ProfitConstruct
             | Bound::RallyPayment { .. } => TransferLimitKind::Reserve,
         }
@@ -1122,6 +1130,13 @@ impl TransferTerms {
                 };
                 return Some(format!(
                     "{amount} is more than {}. A removal committed this {operation}, which needs {} for {space}. Pay first to give more ({policy}).",
+                    self.limit,
+                    resources(self.reserved),
+                ));
+            }
+            Bound::TerrorPayment => {
+                return Some(format!(
+                    "{amount} is more than {}. A removal committed this Terror, which needs {} for its first space. Pay first to give more ({ORDINARY_POLICY}).",
                     self.limit,
                     resources(self.reserved),
                 ));
@@ -3121,16 +3136,12 @@ impl Game {
     /// that resolved no space, the withdrawn request and the Back still offered.
     fn end_terror_notes(&self) -> Vec<Note> {
         let mut notes = said::Notes::default();
-        let resolved = self.spaces.iter().any(|s| s.terror > 0);
         if self.kidnap.is_some() {
             notes.push(Note::of(NoteKind::Event, format!("After a Special Activity, Directorio may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\"")));
         } else {
             notes.push(Note::of(NoteKind::NoEvent, "No Event for Directorio: it follows only an Operation with Special Activity (R 2.3.4)."));
         }
         // 26July's Ineligibility and the withdrawn request are items (`on_commit`).
-        if !resolved {
-            notes.push(Note::of(NoteKind::ZeroSpaces, "No Terror resolved: the Operation has no effect and gives no Pass income. Zero-space Operation Only is the accepted local reading of R 3.1, 3.3.4 and 4.1, not a publisher ruling."));
-        }
         if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
             notes.push(Note::of(
                 NoteKind::PendingRequest,
@@ -4402,7 +4413,7 @@ impl Game {
                     if has_underground {
                         ""
                     } else {
-                        "No Terror space qualifies. Operation Only can finish with zero spaces under the local Terror policy. "
+                        "Unavailable here. No Terror space has an Underground 26July Guerrilla. "
                     },
                 ),
                 M26FirstAction::TerrorKidnap => (
@@ -4680,6 +4691,21 @@ impl Game {
                 choice.remedies.push("Request a Resource transfer".into());
             }
             choice
+        } else if self.terror_owes_space() && self.resources[Faction::M26.index()] < TERROR_COST {
+            let mut choice = self.offer(
+                "remove",
+                "Remove own pieces",
+                false,
+                "R 1.4.1",
+                format!(
+                    "Terror needs {} for a space before 26July removes pieces ({ORDINARY_POLICY}).",
+                    resources(TERROR_COST)
+                ),
+            );
+            if self.balance_after_transfers(Faction::M26) >= TERROR_COST {
+                choice.remedies.push(TRANSFER_REMEDY.to_owned());
+            }
+            choice
         } else if executor == Faction::Syndicate {
             self.syndicate_manage_choice()
         } else {
@@ -4692,7 +4718,7 @@ impl Game {
                     && self.action == ActionChoice::Terror
                     && !self.m26_action_ended
                 {
-                    Said::words("Voluntary removal:").cites().then("removal mode marks each 26July Guerrilla and Base on the map; remove any quantity of a stack, one decision at a time, until Done. Only an already owed Terror restricts removal.")
+                    Said::words("Voluntary removal:").cites().then(format!("removal mode marks each 26July Guerrilla and Base on the map; remove any quantity of a stack, one decision at a time, until Done. An owed Terror restricts removal, and so does Terror's first space: one Underground Guerrilla in Santiago or Oriente stays until Terror resolves a space ({ORDINARY_POLICY})."))
                 } else if executor == Faction::Government {
                     Said::words("Voluntary removal:").cites().then("choose from Government's Troops, Police and Bases on the map.")
                 } else {
@@ -5139,23 +5165,44 @@ impl Game {
     }
 
     fn end_terror_choice(&self) -> Choice {
+        let owes_space = self.terror_owes_space();
         let mut end = self.offer(
             "end-terror",
             "End Terror",
-            !self.owes_santiago(),
-            "R 2.3.4",
+            !self.owes_santiago() && !owes_space,
+            if owes_space {
+                NEEDS_A_SPACE_RULE
+            } else {
+                "R 2.3.4"
+            },
             if self.owes_santiago() {
-                SANTIAGO_OWED
+                SANTIAGO_OWED.to_owned()
+            } else if owes_space {
+                // Executing nothing in any space is no Operation (#563).
+                format!("Resolve Terror in a space before ending Terror ({NEEDS_A_SPACE_SOURCE}).")
             } else if self.kidnap.is_some() {
                 "Ends 26July's Terror and records Operation + Special Activity (R 2.3.4)."
+                    .to_owned()
             } else {
-                "Ends 26July's Terror and records Operation Only (R 2.3.4)."
+                "Ends 26July's Terror and records Operation Only (R 2.3.4).".to_owned()
             },
         );
         // The commitment policy guarantees the owed Terror's payment and its
         // Underground Guerrilla, so resolving it is always possible here.
         if self.owes_santiago() {
             end.remedies.push("Resolve Santiago's Terror".to_owned());
+        }
+        // Before a resolved space, paying for one is the remedy while a Terror space can
+        // be paid now or after a remedy of its own (#563).
+        if owes_space {
+            let kidnap = self.kidnap.is_none().then(|| self.kidnap_offer());
+            if TERROR_SPACES
+                .map(|id| self.terror_target(id, kidnap.as_ref()))
+                .iter()
+                .any(|t| t.supported || !t.remedies.is_empty())
+            {
+                end.remedies.push(TERROR_SPACE_REMEDY.to_owned());
+            }
         }
         end
     }
@@ -5332,9 +5379,7 @@ impl Game {
     fn terror_choices(&self) -> Vec<Choice> {
         let mut choices = vec![self.end_terror_choice()];
         let kidnap = self.kidnap.is_none().then(|| self.kidnap_offer());
-        for id in ["santiago", "oriente"] {
-            choices.push(self.terror_target(id, kidnap.as_ref()));
-        }
+        choices.extend(TERROR_SPACES.map(|id| self.terror_target(id, kidnap.as_ref())));
         choices.extend(kidnap);
         if self.may_go_back() {
             choices.push(self.back_to_choice("Back to the action choice"));
@@ -5484,6 +5529,44 @@ impl Game {
     fn protects(&self, id: &str, state: State) -> bool {
         self.owes_santiago() && id == "santiago" && state == State::Underground
     }
+    /// Whether 26July's open Terror has resolved no space yet. Its End waits for one,
+    /// and a removal before it must leave a space Terror can still pay for and flip
+    /// (R 2.3.4, 3.1, 4.1; local policy, #563). An owed Santiago Terror already
+    /// guarantees its space under the commitment policy.
+    pub(super) fn terror_owes_space(&self) -> bool {
+        self.action == ActionChoice::Terror
+            && !self.m26_action_ended
+            && self.event.is_none()
+            && self.attack.is_none()
+            && self.terror_resolved.is_empty()
+            && !self.owes_santiago()
+    }
+    /// Whether removing this group's last piece would leave no Underground 26July
+    /// Guerrilla in any Terror space while Terror owes its first space (#563).
+    fn holds_last_terror_guerrilla(&self, id: &str, group: &Group) -> bool {
+        let underground_in = |space: &Space| {
+            space
+                .pieces
+                .iter()
+                .filter(|p| {
+                    p.faction == Faction::M26
+                        && p.kind == Kind::Guerrilla
+                        && p.state == State::Underground
+                })
+                .map(|p| p.count)
+                .sum::<u8>()
+        };
+        self.terror_owes_space()
+            && group.faction == Faction::M26
+            && group.kind == Kind::Guerrilla
+            && group.state == State::Underground
+            && TERROR_SPACES.contains(&id)
+            && self
+                .spaces
+                .iter()
+                .filter(|s| TERROR_SPACES.contains(&s.id.as_str()) && s.id != id)
+                .all(|s| underground_in(s) == 0)
+    }
     /// How many of the executing faction's group may be removed now.
     fn removable(&self, space: &Space, group: &Group) -> u8 {
         let last_attack_group = self.attack == Some(Attack::Selecting)
@@ -5491,7 +5574,9 @@ impl Game {
             && group.kind == Kind::Guerrilla
             && group.count == total(&space.pieces, group.faction, group.kind);
         let keep_one = group.faction == Faction::M26
-            && (self.protects(&space.id, group.state) || last_attack_group);
+            && (self.protects(&space.id, group.state)
+                || last_attack_group
+                || self.holds_last_terror_guerrilla(&space.id, group));
         group.count.saturating_sub(u8::from(keep_one))
     }
     /// Removal mode: every quantity of the executor's groups on the map (R 1.4.1). A
@@ -5525,6 +5610,10 @@ impl Game {
                             Some(Said::words(
                                 "Under local policy, keep one 26July Guerrilla in Santiago until the committed Attack is paid.",
                             ))
+                        } else if self.holds_last_terror_guerrilla(&s.id, p) {
+                            Some(Said::words(format!(
+                                "Terror needs a space before it can end, so {space_name}'s last Underground Guerrilla stays until Terror resolves one ({ORDINARY_POLICY})."
+                            )))
                         } else if limit == 0 {
                             Some(
                                 Said::words(format!(
@@ -6151,6 +6240,10 @@ impl Game {
                         .is_some_and(|rally| self.rally_is_limited(rally)),
                 },
             )
+        } else if giver == Faction::M26 && self.terror_owes_space() && self.effect {
+            // A removal has committed the Terror, so it keeps the Resource its first
+            // space needs (#563).
+            (TERROR_COST, Bound::TerrorPayment)
         } else {
             (
                 u8::from(giver == Faction::M26 && self.owes_santiago()),
@@ -6903,8 +6996,12 @@ mod space_reason_tests {
         assert_eq!(state(&owed, "oriente"), SpaceState::Unpayable);
 
         let mut gone = Game::opening_with_seed(2);
+        // A removal waits for the Resource Terror's first space needs (#563).
         for action in [
             "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
             "remove",
             "remove:oriente:underground:1",
             "done-removal",

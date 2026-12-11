@@ -1069,18 +1069,13 @@ impl Game {
             .then(|| vec!["R 1.4.1: after Done, Assault uses the remaining cubes.".into()])
     }
 
-    /// The rule notes under Finish Assault's ON COMMIT list: what is left or the
-    /// zero-space policy, then the decision it hands over (R 2.3.4).
+    /// The rule notes under Finish Assault's ON COMMIT list: what is left, then the
+    /// decision it hands over (R 2.3.4). Finish follows a paid space (#563).
     pub(super) fn assault_rule_notes(&self, preview: &Preview) -> Vec<String> {
-        let mut notes = vec![];
-        if self.assault_paid().is_empty() {
-            notes.push("No spaces selected. A zero-space Assault costs nothing and earns no Pass Resources (local policy).".into());
-        } else {
-            notes.push(format!(
-                "Government has {} left.",
-                resources(self.resources[Faction::Government.index()])
-            ));
-        }
+        let mut notes = vec![format!(
+            "Government has {} left.",
+            resources(self.resources[Faction::Government.index()])
+        )];
         if let Some(next) = &preview.next {
             notes.push(format!(
                 "{} then has {} as {} (R 2.3.4).",
@@ -1523,12 +1518,20 @@ mod handoff_tests {
         );
     }
 
-    /// 26July's zero-space Terror is Operation Only and Directorio Passes, so Government
+    /// 26July's Terror in Oriente is Operation Only and Directorio Passes, so Government
     /// is 2nd Eligible: its Assault is a Limited Operation (R 2.3.4–5) in exactly one
     /// paid space, and Finish settles the card with nobody to hand over to (R 2.3.7).
     #[test]
     fn a_2nd_eligible_assault_records_a_limited_operation_and_settles_the_card() {
-        let mut game = card_17_after(&["terror", "end-terror", "directorio:pass"]);
+        let mut game = card_17_after(&[
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "end-terror",
+            "directorio:pass",
+        ]);
         let opening = explanation(&game, OPEN);
         assert!(!opening.contains("Syndicate"), "{opening}");
         assert!(

@@ -734,7 +734,15 @@ fn removal_mode_and_a_quantity_removal_resume_exactly_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("quantity.json");
     let mut session = Session::open(&path, None).unwrap();
-    for action in ["terror", "remove", "remove:santiago:underground:2"] {
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in [
+        "terror",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "remove",
+        "remove:santiago:underground:2",
+    ] {
         let v = session.observe();
         session
             .submit(v.owner, v.revision, &format!("{}:{action}", v.revision))
@@ -744,7 +752,10 @@ fn removal_mode_and_a_quantity_removal_resume_exactly_once() {
         drop(session);
         session = Session::open(&path, None).unwrap();
         assert_eq!(session.observe(), after);
-        assert_eq!(session.observe().removal.is_some(), action != "terror");
+        assert_eq!(
+            session.observe().removal.is_some(),
+            action.starts_with("remove")
+        );
         assert!(
             session
                 .submit(v.owner, v.revision, &format!("{}:{action}", v.revision))
@@ -2913,15 +2924,24 @@ fn real_record_replacement_resumes_both_states_and_preserves_previous() {
     let path = dir.path().join("game.json");
     let mut session = Session::open(&path, None).unwrap();
     assert_eq!(session.observe().resources, [6, 0, 5, 15]);
-    act(&mut session, "terror");
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "terror",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+    ] {
+        act(&mut session, action);
+    }
     let initial = std::fs::read(&path).unwrap();
-    session.submit(Faction::M26, 1, "1:end-terror").unwrap();
+    act(&mut session, "end-terror");
     let finished = std::fs::read(&path).unwrap();
     assert_ne!(initial, finished);
     assert_eq!(std::fs::read(previous_path(&path)).unwrap(), initial);
     let resumed = Session::open(&path, None).unwrap();
     assert!(resumed.observe().finished);
-    assert_eq!(resumed.observe().resources, [6, 0, 5, 15]);
+    assert_eq!(resumed.observe().resources, [6, 0, 5, 14]);
     let recovered = Session::open(&dir.path().join("recovered.json"), Some(&path)).unwrap();
     assert!(!recovered.observe().finished);
     assert_eq!(std::fs::read(&path).unwrap(), finished);
@@ -2952,9 +2972,13 @@ fn stale_writer_and_failed_replacement_do_not_publish_an_effect() {
     drop(stale);
     let mut reloaded = Session::open(&path, None).unwrap();
     assert_eq!(reloaded.observe(), first.observe());
-    reloaded.submit(Faction::M26, 1, "1:end-terror").unwrap();
-    assert_eq!(decisions(&path), ["terror", "end-terror"]);
+    reloaded.submit(Faction::M26, 1, "1:transfer").unwrap();
+    assert_eq!(decisions(&path), ["terror", "transfer"]);
     assert_eq!(std::fs::read(previous_path(&path)).unwrap(), valid);
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in ["ask:3:1", "authorize:1", "terror:oriente", "end-terror"] {
+        act(&mut reloaded, action);
+    }
     assert!(Session::open(&path, None).unwrap().observe().finished);
     let blocked = dir.path().join("blocked.json");
     let mut session = Session::open(&blocked, None).unwrap();
@@ -3055,7 +3079,7 @@ fn a_previous_record_that_does_not_replay_refuses_the_next_write_unchanged() {
     let published = session.observe();
 
     let refusal = session
-        .submit(Faction::M26, 1, "1:end-terror")
+        .submit(Faction::M26, 1, "1:back-to-choice")
         .unwrap_err()
         .to_string();
     assert_another_build(&refusal);
@@ -4759,7 +4783,7 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         assert!(
             choice("terror")
                 .explanation
-                .contains("No Terror space qualifies.")
+                .contains("No Terror space has an Underground 26July Guerrilla.")
         );
         assert!(
             choice("terror:kidnap")

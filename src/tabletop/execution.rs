@@ -2048,7 +2048,6 @@ pub(super) fn previewed(
                 entries.push(entry(event_heading(faction), note.text.clone()));
                 continue;
             }
-            NoteKind::ZeroSpaces => "ZERO SPACES",
             NoteKind::OwesTerror => "OWES SANTIAGO'S TERROR",
             NoteKind::PendingRequest => "PENDING REQUEST",
         };
@@ -2507,30 +2506,31 @@ mod tests {
         );
     }
 
-    /// End Terror before anything happened (EX-A state 2): what it records,
-    /// Directorio's options, no Event, the zero-space warning, and that Back is still
-    /// offered.
+    /// End Terror before anything happened (EX-A state 2): refused until Terror has
+    /// resolved a space (R 2.3.4, 3.1, 4.1; #563), with paying for one as its remedy;
+    /// no zero-space warning remains.
     #[test]
-    fn the_zero_space_end_terror_tag_warns_and_names_directorio() {
-        let b = tag_of(&crate::terror_chosen(Game::opening()), "end-terror");
+    fn end_terror_before_a_resolved_space_is_refused_with_its_remedy() {
+        let game = crate::terror_chosen(Game::opening());
+        let view = game.observe();
+        let end = view
+            .choices
+            .iter()
+            .find(|c| c.action() == "end-terror")
+            .unwrap();
+        assert!(!end.supported);
+        assert_eq!(end.rule, "R 2.3.4, 3.1, 4.1");
+        assert_eq!(end.remedies, ["Resolve Terror in one space"]);
+        let b = tag_of(&game, "end-terror");
         let all = words(&b);
-        for fact in [
-            "ON COMMIT: Records Operation Only (R 2.3.4); 26July becomes Ineligible for card 18",
-            "NEXT: Directorio, 2nd Eligible, may: Pass · Limited Operation",
-            "NO EVENT: No Event for Directorio",
-            "ZERO SPACES: No Terror resolved",
-            "no Pass income",
-            "Back to the action choice is still offered",
-        ] {
-            assert!(all.contains(fact), "{fact}: {all}");
-        }
-        let commit = commit(
-            &crate::terror_chosen(Game::opening()).observe(),
-            Some("end-terror"),
-            &Interface::default(),
+        assert!(
+            all.contains(
+                "Resolve Terror in a space before ending Terror (developer clarification, #563)."
+            ),
+            "{all}"
         );
-        assert_eq!(commit.label, "End Terror · records Operation Only");
-        assert_eq!(commit.name, "1:end-terror");
+        assert!(!all.contains("ZERO SPACES"), "{all}");
+        assert!(!all.contains("no Pass income"), "{all}");
     }
 
     /// Kidnap opened (EX-A state 3): the stakes stay on the held Kidnap step; Roll
@@ -2610,7 +2610,11 @@ mod tests {
     #[test]
     fn transfer_and_removal_steps_use_the_glossary_terms() {
         let mut game = crate::terror_chosen(Game::opening());
-        game.submit(Faction::M26, 1, "1:remove").unwrap();
+        // A removal waits for the Resource Terror's first space needs (#563).
+        game.submit(Faction::M26, 1, "1:transfer").unwrap();
+        game.submit(Faction::M26, 2, "2:ask:3:1").unwrap();
+        game.submit(Faction::Syndicate, 3, "3:authorize:1").unwrap();
+        game.submit(Faction::M26, 4, "4:remove").unwrap();
         let view = game.observe();
         assert_eq!(held(&view), Some("remove"));
         let mut state = choice::State::default();
@@ -2657,20 +2661,22 @@ mod tests {
             step(&steps, "transfer").status,
             Status::Note("pending · Syndicate decides".into(), true)
         );
-        for withdraw in ["end-terror", "back-to-choice"] {
-            assert_eq!(
-                step(&steps, withdraw).status,
-                Status::Note("withdraws the request".into(), false)
-            );
-            assert!(step(&steps, withdraw).interactive);
-        }
+        assert_eq!(
+            step(&steps, "back-to-choice").status,
+            Status::Note("withdraws the request".into(), false)
+        );
+        assert!(step(&steps, "back-to-choice").interactive);
+        // Before a resolved space End Terror is refused (#563), so it withdraws nothing;
+        // resolving a space once Syndicate has decided is its remedy.
+        assert_eq!(
+            step(&steps, "end-terror").status,
+            Status::Pill(Pill::NotYet, "NOT YET".into())
+        );
         let open = commit(&view, None, &Interface::default());
         assert_eq!(open.label, "Open the request · Syndicate decides");
         assert_eq!(open.plate, "atlas-transfer-primary-syndicate.png");
         assert_eq!(open.name, "execution-commit");
         assert!(matches!(open.action, Action::Submit(_, 4, ref id) if id == "4:reopen"));
-        let end = commit(&view, Some("end-terror"), &Interface::default());
-        assert_eq!(end.name, "4:end-terror");
         let b = tag_of(&game, "transfer");
         assert!(
             words(&b).contains("26July asked Syndicate for 3"),
@@ -2678,8 +2684,41 @@ mod tests {
             words(&b)
         );
         assert!(b.rules.starts_with("Waiting for Syndicate"));
-        // End Terror withdraws the request: an item under ON COMMIT, and what does not
-        // move a rule note (spec #353).
+        // After Oriente's Terror, End Terror withdraws the request too: an item under ON
+        // COMMIT, and what does not move a rule note (spec #353).
+        let mut game = crate::terror_chosen(Game::opening());
+        for action in [
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "transfer",
+            "ask:3:3",
+            "wait",
+        ] {
+            let view = game.observe();
+            let id = format!("{}:{action}", view.revision);
+            let owner = view
+                .choices
+                .iter()
+                .find(|c| c.id == id)
+                .map_or(view.owner, |c| c.owner);
+            game.submit(owner, view.revision, &id).unwrap();
+        }
+        let view = game.observe();
+        let rows = super::steps(&view);
+        assert_eq!(
+            step(&rows, "end-terror").status,
+            Status::Note("withdraws the request".into(), false)
+        );
+        assert!(step(&rows, "end-terror").interactive);
+        // Oriente's Terror was an effect, so Back is gone (R 2.3.3 · local policy).
+        assert_eq!(
+            step(&rows, "back-to-choice").status,
+            Status::Pill(Pill::Unavailable, "NO LONGER OFFERED".into())
+        );
+        let end = commit(&view, Some("end-terror"), &Interface::default());
+        assert_eq!(end.name, format!("{}:end-terror", view.revision));
         let end = tag_of(&game, "end-terror");
         let list = end
             .entries
@@ -2796,43 +2835,6 @@ mod tests {
             notes[1]
                 .1
                 .starts_with("Next: Directorio, 1st Eligible, may: Pass"),
-            "{notes:?}"
-        );
-
-        // Terror ended with no space: Operation Only (R 2.3.4), which makes 26July
-        // Ineligible once card 17 ends (R 2.3.7); no Event follows it.
-        let mut game = crate::terror_chosen(Game::opening());
-        game.submit(Faction::M26, 1, "1:end-terror").unwrap();
-        let ended = ending(&game.observe()).unwrap();
-        assert_eq!(ended.heading, "26July · Terror ended");
-        let (done, notes) = read(&ended);
-        assert_eq!(
-            done,
-            pairs(&[
-                ("box-record", "Recorded Operation Only (R 2.3.4)"),
-                (
-                    "eligibility-record:26july",
-                    "26July becomes Ineligible for card 18"
-                ),
-            ])
-        );
-        assert_eq!(
-            names(&notes),
-            [
-                "ended-note:no-terror",
-                "ended-note:eligibility",
-                "ended-note:next",
-                "ended-note:event"
-            ]
-        );
-        assert_eq!(notes[1].1, super::super::eligibility::AFTER_THE_CARD);
-        assert!(
-            notes[2]
-                .1
-                .starts_with("Next: Directorio, 2nd Eligible, may:")
-        );
-        assert!(
-            notes[3].1.starts_with("No Event for Directorio"),
             "{notes:?}"
         );
 
@@ -3257,6 +3259,10 @@ mod tests {
         let mut game = Game::opening();
         for action in [
             "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
             "end-terror",
             "directorio:limited-operation",
             "paid-rally:camaguey-province:place:1",
@@ -3297,6 +3303,10 @@ mod tests {
             "Government · Limited Assault ended",
             &[
                 "terror",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "terror:oriente",
                 "end-terror",
                 "directorio:pass",
                 "government:assault",
@@ -3371,7 +3381,12 @@ mod tests {
         );
 
         let mut game = crate::terror_chosen(Game::opening());
-        game.submit(Faction::M26, 1, "1:end-terror").unwrap();
+        // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+        game.submit(Faction::M26, 1, "1:transfer").unwrap();
+        game.submit(Faction::M26, 2, "2:ask:3:1").unwrap();
+        game.submit(Faction::Syndicate, 3, "3:authorize:1").unwrap();
+        game.submit(Faction::M26, 4, "4:terror:oriente").unwrap();
+        game.submit(Faction::M26, 5, "5:end-terror").unwrap();
         let mut view = game.observe();
         assert!(view.kidnap.is_none());
         assert_eq!(view.eligibility.m26_next_card, Some(false));
@@ -3416,8 +3431,11 @@ mod tests {
                 .contains("open to Syndicate")
         );
         // The Terror resolved and what it paid are the authority's record, not the
-        // map's markers counted at 1 Resource each.
-        assert!(view.spaces.iter().all(|s| s.terror == 0));
+        // map's markers counted at 1 Resource each: with no record, Oriente's marker
+        // resolves nothing.
+        assert!(note(&view, "ended-note:no-terror").is_none());
+        assert!(view.spaces.iter().any(|s| s.terror > 0));
+        view.resolved.clear();
         assert!(note(&view, "ended-note:no-terror").is_some());
         view.resolved = vec![crate::Resolved {
             space: "santiago".into(),
@@ -3569,7 +3587,11 @@ mod tests {
     fn the_first_section_s_lines_wait_with_removal_and_the_transfer() {
         for (action, wait) in [("kidnap", false), ("remove", true), ("transfer", true)] {
             let mut game = crate::terror_chosen(Game::opening());
-            game.submit(Faction::M26, 1, &format!("1:{action}"))
+            // A removal waits for the Resource Terror's first space needs (#563).
+            game.submit(Faction::M26, 1, "1:transfer").unwrap();
+            game.submit(Faction::M26, 2, "2:ask:3:1").unwrap();
+            game.submit(Faction::Syndicate, 3, "3:authorize:1").unwrap();
+            game.submit(Faction::M26, 4, &format!("4:{action}"))
                 .unwrap();
             assert_eq!(lines_wait(mode(&game.observe())), wait, "{action}");
         }

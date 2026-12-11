@@ -990,7 +990,16 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
     let path_e = dir.path().join("op-only-refuses-shaded.json");
     let mut s_e = Session::create_seeded(&path_e, 5).unwrap();
     act(&mut s_e, "terror");
-    act(&mut s_e, "end-terror");
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        act(&mut s_e, action);
+    }
     for (faction, pass_action) in [
         (Directorio, "directorio:pass"),
         (Government, "government:pass"),

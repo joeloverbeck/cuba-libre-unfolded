@@ -477,7 +477,16 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
     let op_only_path = dir.path().join("op-only-passes.json");
     let mut op_only = Session::create_seeded(&op_only_path, 5).unwrap();
     act(&mut op_only, "terror");
-    act(&mut op_only, "end-terror");
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        act(&mut op_only, action);
+    }
 
     // #524: Government's Limited Operations are its playable Limited Assault after
     // the other Limited Operations, listed for inspection.
@@ -551,7 +560,8 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
     let op_settled = op_only.game().observe();
     assert_eq!(op_settled.cards.current.status, EventStatus::Unexecuted);
     assert_eq!(op_settled.eligible, [true, false, true, true]);
-    assert_eq!(op_settled.resources, [9, 0, 6, 16]);
+    // Syndicate funded Oriente's Terror (15 → 14) before its Pass (R 2.3.3).
+    assert_eq!(op_settled.resources, [9, 0, 6, 15]);
     assert_eq!(Stands::of(op_only.game()), Stands::BuildEnds);
     assert_eq!(reopen(&op_only_path).game().observe(), op_settled);
 }

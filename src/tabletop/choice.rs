@@ -3952,13 +3952,25 @@ mod tests {
             panel_title(&game.observe(), false)
         };
         assert_eq!(
-            title(&["terror", "end-terror", "directorio:limited-operation"]),
+            title(&[
+                "terror",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "terror:oriente",
+                "end-terror",
+                "directorio:limited-operation"
+            ]),
             "Directorio · Limited Rally"
         );
         assert_eq!(title(&["pass", "directorio:rally"]), "Directorio · Rally");
         assert_eq!(
             title(&[
                 "terror",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "terror:oriente",
                 "end-terror",
                 "directorio:pass",
                 "government:assault"
@@ -4140,9 +4152,23 @@ mod tests {
         // stop. (A presented die holds the keyboard before any of these: `keys`.)
         let opening = Game::opening().observe();
         let mut suspended = vec![opening];
-        for step in ["1:kidnap", "1:transfer", "1:remove", "1:end-terror"] {
+        // Removal and End Terror follow the Resource Terror's first space needs (#563).
+        for steps in [
+            &["kidnap"][..],
+            &["transfer"],
+            &["transfer", "ask:3:1", "authorize:1", "remove"],
+            &[
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "terror:oriente",
+                "end-terror",
+            ],
+        ] {
             let mut game = game.clone();
-            game.submit(Faction::M26, 1, step).unwrap();
+            for step in steps {
+                decide(&mut game, step);
+            }
             suspended.push(game.observe());
         }
         for view in &suspended {
@@ -4265,8 +4291,8 @@ mod tests {
                 "quit"
             ]
         );
-        ui.choice.pinned = Some("end-terror".into());
-        assert!(names(&game.observe(), &ui).contains(&"1:end-terror".to_owned()));
+        ui.choice.pinned = Some("back-to-choice".into());
+        assert!(names(&game.observe(), &ui).contains(&"1:back-to-choice".to_owned()));
     }
 
     /// The row of an agent's own open step that the human pins holds the agent's choice,
@@ -4280,6 +4306,10 @@ mod tests {
             ("remove", "done-removal"),
         ] {
             let mut game = crate::terror_chosen(Game::opening());
+            // A removal waits for the Resource Terror's first space needs (#563).
+            for action in ["transfer", "ask:3:1", "authorize:1"] {
+                decide(&mut game, action);
+            }
             decide(&mut game, step);
             let open = game.observe();
             let mut closed = game.clone();
@@ -4333,6 +4363,10 @@ mod tests {
             "terror",
             "transfer",
             "back",
+            // A removal waits for the Resource Terror's first space needs (#563).
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
             "remove",
             "done-removal",
             "kidnap",

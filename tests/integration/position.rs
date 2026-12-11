@@ -126,10 +126,15 @@ fn prepared_position_exposes_complete_public_state_without_hidden_order() {
     assert!(public.get("draw_deck").is_none());
 }
 
+/// End Terror before a resolved space is refused (R 2.3.4, 3.1, 4.1; #563, replacing
+/// the zero-space Terror policy), as is any wrong owner or revision: none changes the
+/// match. After a funded Oriente Terror, End Terror records Operation Only, earns no
+/// Pass income, keeps card 17 and the deck, and hands Directorio its decision.
 #[test]
-fn zero_space_finish_has_no_pass_income_or_deck_advance_and_refuses_wrong_authority() {
+fn end_terror_needs_a_resolved_space_and_refuses_wrong_authority() {
     let initial = crate::terror_chosen(Game::opening());
     for (owner, revision, choice) in [
+        (Faction::M26, 1, "1:end-terror"),
         (Faction::Government, 1, "1:end-terror"),
         (Faction::M26, 2, "1:end-terror"),
         (Faction::M26, 1, "2:end-terror"),
@@ -140,11 +145,19 @@ fn zero_space_finish_has_no_pass_income_or_deck_advance_and_refuses_wrong_author
         assert_eq!(game, initial);
     }
     let mut game = initial.clone();
-    game.submit(Faction::M26, 1, "1:end-terror").unwrap();
+    for (revision, owner, action) in [
+        (1, Faction::M26, "transfer"),
+        (2, Faction::M26, "ask:3:1"),
+        (3, Faction::Syndicate, "authorize:1"),
+        (4, Faction::M26, "terror:oriente"),
+        (5, Faction::M26, "end-terror"),
+    ] {
+        game.submit(owner, revision, &format!("{revision}:{action}"))
+            .unwrap();
+    }
     let view = game.observe();
-    assert_eq!(view.resources, [6, 0, 5, 15]);
-    assert_eq!(view.spaces, initial.observe().spaces);
-    assert_eq!(view.revision, 2);
+    assert_eq!(view.resources, [6, 0, 5, 14]);
+    assert_eq!(view.revision, 6);
     assert_eq!(view.owner, Faction::Directorio);
     assert_eq!(view.eligible, [true; 4]);
     assert_eq!(view.current_card, 17);
@@ -155,6 +168,6 @@ fn zero_space_finish_has_no_pass_income_or_deck_advance_and_refuses_wrong_author
     );
     assert_eq!(game.random_state(), initial.random_state());
     let finished = game.clone();
-    assert!(game.submit(Faction::M26, 1, "1:end-terror").is_err());
+    assert!(game.submit(Faction::M26, 5, "5:end-terror").is_err());
     assert_eq!(game, finished);
 }

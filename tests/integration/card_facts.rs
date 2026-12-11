@@ -159,7 +159,16 @@ fn during_terror_the_event_waits_on_26july_s_operation() {
 #[test]
 fn an_operation_only_closes_the_event_for_the_card() {
     let mut game = crate::terror_chosen(Game::opening());
-    choose(&mut game, "end-terror");
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        choose(&mut game, action);
+    }
     let card = current(&game);
     assert_eq!(
         card.status,

@@ -389,7 +389,16 @@ fn endpoints_without_26july_and_transfers_outside_execution_are_refused() {
     choose(&mut opening, "pass");
     assert!(opening.observe().transfer_terms.is_empty());
     refused(&mut opening, M26, "transfer");
-    choose(&mut game, "end-terror");
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        choose(&mut game, action);
+    }
     refused(&mut game, M26, "transfer");
     assert!(game.observe().transfer_terms.is_empty());
 }
@@ -411,22 +420,26 @@ fn a_pending_request_is_withdrawn_by_going_back_or_ending_terror() {
     choose(&mut game, "transfer");
     choose(&mut game, "ask:0:1");
     choose(&mut game, "authorize:1");
-    choose(&mut game, "transfer");
-    choose(&mut game, "ask:3:2");
+    let mut back = game.clone();
+    choose(&mut back, "transfer");
+    choose(&mut back, "ask:3:2");
     assert!(
-        actions(&game).contains(&"back-to-choice".to_owned()),
+        actions(&back).contains(&"back-to-choice".to_owned()),
         "a transfer is no effect, so going back still withdraws (#531)"
     );
-    let mut back = game.clone();
     choose(&mut back, "back-to-choice");
     let view = back.observe();
     assert_eq!(view.transfer, None);
     assert_eq!(view.resources, [5, 1, 5, 15], "the transfer stays");
+    // End Terror follows a resolved space (#563); it withdraws the request pending then.
+    choose(&mut game, "terror:oriente");
+    choose(&mut game, "transfer");
+    choose(&mut game, "ask:3:2");
     choose(&mut game, "end-terror");
     let view = game.observe();
     assert!(view.finished);
     assert_eq!(view.transfer, None);
-    assert_eq!(view.resources, [5, 1, 5, 15]);
+    assert_eq!(view.resources, [5, 0, 5, 15]);
 }
 
 /// The reserved state: a request another faction starts, which 26July answers. Nothing

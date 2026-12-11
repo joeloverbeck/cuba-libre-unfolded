@@ -411,7 +411,7 @@ impl Game {
     }
 
     /// The rule notes under a Construct commit's ON COMMIT list: Finish Construct's box
-    /// after an Event and its zero-space policy, and Finish without laundering. `None`
+    /// after an Event, and Finish without laundering. `None`
     /// for another step.
     pub(super) fn construct_rule_notes(
         &self,

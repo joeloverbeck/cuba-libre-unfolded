@@ -161,7 +161,8 @@ fn oriente_terror_previews_a_shift_to_active_opposition_and_standing_plus_2() {
 
 #[test]
 fn removing_a_santiago_guerrilla_before_kidnap_previews_kidnap_becoming_unavailable() {
-    let mut game = crate::terror_chosen(Game::opening());
+    // A removal waits for the Resource Terror's first space needs (#563).
+    let mut game = funded();
     choose(&mut game, "remove");
     let p = preview(&game, "remove:santiago:underground:1");
     let removed: Vec<_> = p
@@ -196,7 +197,7 @@ fn removing_a_santiago_guerrilla_before_kidnap_previews_kidnap_becoming_unavaila
 
 #[test]
 fn removing_the_base_previews_standing_minus_1_and_sierra_maestra_uncontrolled() {
-    let mut game = crate::terror_chosen(Game::opening());
+    let mut game = funded();
     choose(&mut game, "remove");
     let p = preview(&game, "remove:sierra-maestra:base:1");
     assert_eq!(standing(&p, Faction::M26), Some([7, 6, -8, -9]));
@@ -281,22 +282,33 @@ fn kidnap_is_no_remedy_when_government_has_nothing_to_take() {
 
 #[test]
 fn a_target_lost_to_removal_has_no_remedy() {
-    let mut game = crate::terror_chosen(Game::opening());
-    remove(&mut game, "santiago:underground");
-    remove(&mut game, "santiago:underground");
+    // Before Terror resolves a space, the last Underground Guerrilla in Santiago and
+    // Oriente stays (local policy, #563): Oriente's may go, Santiago's last may not.
+    let mut game = funded();
     remove(&mut game, "oriente:underground");
-    for space in ["santiago", "oriente"] {
-        let target = target(&game, space);
-        assert!(!target.supported, "{space}");
-        assert!(
-            target
-                .explanation
-                .contains("no Underground 26July Guerrilla"),
-            "{}",
-            target.explanation
-        );
-        assert!(target.remedies.is_empty(), "{space}: {:?}", target.remedies);
-    }
+    remove(&mut game, "santiago:underground");
+    choose(&mut game, "remove");
+    let last = choice(&game, "remove:santiago:underground:1");
+    assert!(!last.supported, "{}", last.explanation);
+    assert!(
+        last.explanation
+            .contains("last Underground Guerrilla stays"),
+        "{}",
+        last.explanation
+    );
+    choose(&mut game, "done-removal");
+    // Once Santiago's Terror has resolved, Oriente's target has no remedy.
+    choose(&mut game, "terror:santiago");
+    let oriente = target(&game, "oriente");
+    assert!(!oriente.supported);
+    assert!(
+        oriente
+            .explanation
+            .contains("no Underground 26July Guerrilla"),
+        "{}",
+        oriente.explanation
+    );
+    assert!(oriente.remedies.is_empty(), "{:?}", oriente.remedies);
 }
 
 #[test]
@@ -393,7 +405,8 @@ fn the_next_faction_and_its_role_come_with_its_options() {
     );
     assert_eq!(pass.next, Some(next));
 
-    let mut game = crate::terror_chosen(Game::opening());
+    let mut game = funded();
+    choose(&mut game, "terror:oriente");
     assert_eq!(game.observe().next, None);
     let end = choice(&game, "end-terror").preview.unwrap();
     assert_eq!(end.m26_next_card, Some(false));
@@ -488,37 +501,31 @@ fn end_terror_after_kidnap_records_the_special_activity_and_names_card_17_shaded
     assert_eq!(game.observe().eligibility.m26_box, p.records);
 }
 
+/// Before a resolved space, End Terror is refused with no preview of a record: executing
+/// nothing in any space is no Operation (R 2.3.4, 3.1, 4.1; #563, replacing the
+/// zero-space Terror warning). Going back is offered before an effect; after a removal
+/// End Terror stays refused and going back is not offered.
 #[test]
-fn zero_space_end_terror_warns_and_offers_going_back_only_before_an_effect() {
+fn end_terror_before_a_resolved_space_is_refused_and_back_ends_with_an_effect() {
     let game = crate::terror_chosen(Game::opening());
-    let p = preview(&game, "end-terror");
-    assert_eq!(p.records, Some(SequenceBox::OperationOnly));
-    let notes = p.notes.join(" ");
-    for fact in ["No Terror resolved", "no effect", "no Pass income"] {
-        assert!(notes.contains(fact), "{fact}: {notes}");
-    }
-    // What End Terror commits, worded by the authority as items (spec #353): the box
-    // (R 2.3.4) and 26July's Ineligibility (R 2.3.7). Nothing moves on the map.
+    let end = choice(&game, "end-terror");
+    assert!(!end.supported, "{}", end.explanation);
     assert_eq!(
-        p.on_commit
-            .iter()
-            .map(|i| i.text.as_str())
-            .collect::<Vec<_>>(),
-        [
-            "Records Operation Only (R 2.3.4)",
-            "26July becomes Ineligible for card 18"
-        ]
+        end.explanation,
+        "Resolve Terror in a space before ending Terror (developer clarification, #563)."
     );
-    assert!(!notes.contains("Ineligible"), "{notes}");
-    assert!(notes.contains("Back to the action choice"), "{notes}");
+    assert_eq!(end.remedies, ["Resolve Terror in one space"]);
     assert!(choice(&game, "back-to-choice").supported);
-    assert!(p.resources.is_empty() && p.standings.is_empty() && p.terror.is_empty());
-    // After a removal something has happened: the warning stays, going back does not.
-    let mut removed = crate::terror_chosen(Game::opening());
+    let mut removed = funded();
     remove(&mut removed, "oriente:underground");
-    let notes = preview(&removed, "end-terror").notes.join(" ");
-    assert!(notes.contains("No Terror resolved"), "{notes}");
-    assert!(!notes.contains("Back to the action choice"), "{notes}");
+    assert!(!choice(&removed, "end-terror").supported);
+    assert!(
+        removed
+            .observe()
+            .choices
+            .iter()
+            .all(|c| !c.id.ends_with(":back-to-choice"))
+    );
 }
 
 #[test]
@@ -562,7 +569,7 @@ fn reading_every_preview_changes_neither_the_state_nor_the_randomness() {
     let mut owed = crate::terror_chosen(Game::opening_with_seed(19));
     choose(&mut owed, "kidnap");
     choose(&mut owed, "kidnap:roll");
-    let mut removing = crate::terror_chosen(Game::opening());
+    let mut removing = funded();
     choose(&mut removing, "remove");
     let mut confirming = removing.clone();
     choose(&mut confirming, "remove:santiago:underground:1");
@@ -597,9 +604,8 @@ fn reading_every_preview_changes_neither_the_state_nor_the_randomness() {
 
 #[test]
 fn committing_a_previewed_step_produces_the_previewed_resources_and_standings() {
-    let game = funded();
-    for action in ["terror:santiago", "terror:oriente", "end-terror"] {
-        let p = preview(&game, action);
+    let committed_matches = |game: &Game, action: &str| {
+        let p = preview(game, action);
         let mut committed = game.clone();
         choose(&mut committed, action);
         let view = committed.observe();
@@ -610,7 +616,14 @@ fn committing_a_previewed_step_produces_the_previewed_resources_and_standings() 
             let actual = &view.standings[s.faction.index()];
             assert_eq!((actual.score, actual.margin), (s.score_to, s.margin_to));
         }
+    };
+    let mut game = funded();
+    for action in ["terror:santiago", "terror:oriente"] {
+        committed_matches(&game, action);
     }
+    // End Terror follows a resolved space (#563).
+    choose(&mut game, "terror:oriente");
+    committed_matches(&game, "end-terror");
 }
 
 /// #84: the observation says whether the first effect has happened, so a step that

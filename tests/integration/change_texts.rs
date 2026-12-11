@@ -69,6 +69,10 @@ fn a_rally_gives_the_ceiling_alone_where_available_does_not_bind() {
 fn every_removal_message_says_the_pieces_return_to_available() {
     // 26July's voluntary removal during Terror (R 1.4.1).
     let mut terror = crate::terror_chosen(Game::opening());
+    // A removal waits for the Resource Terror's first space needs (#563).
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        choose(&mut terror, action);
+    }
     choose(&mut terror, "remove");
     let one = offered(&terror, "remove:sierra-maestra:base:1");
     assert_eq!(

@@ -569,7 +569,16 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
     let path = dir.path().join("card-17-zero-terror.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
     act(&mut session, "terror");
-    act(&mut session, "end-terror");
+    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        act(&mut session, action);
+    }
     let menu = session.observe();
     let ids: Vec<_> = menu
         .choices

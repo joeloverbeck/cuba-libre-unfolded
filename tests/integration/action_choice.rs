@@ -279,7 +279,16 @@ fn eligibility_shows_order_and_roles_at_the_choice_during_terror_and_after_each_
         (Faction::M26, Some(Faction::Directorio), None)
     );
     let mut only = game.clone();
-    choose(&mut only, "end-terror");
+    // End Terror needs a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        choose(&mut only, action);
+    }
     let view = only.observe();
     assert_eq!(
         (view.eligibility.first, view.eligibility.second),
@@ -333,7 +342,16 @@ fn transfers_are_offered_only_while_26july_executes_terror() {
     assert_eq!(view.executing, Some(Faction::M26));
     choose(&mut game, "decline");
     let mut finished = game.clone();
-    choose(&mut finished, "end-terror");
+    // End Terror needs a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ] {
+        choose(&mut finished, action);
+    }
     assert_eq!(finished.observe().executing, None);
     assert!(
         !finished
@@ -355,7 +373,9 @@ fn going_back_is_allowed_before_the_first_effect_and_restores_the_choice() {
     choose(&mut game, "terror");
     assert!(offered(&game, "back-to-choice"));
     // None of these is an effect: a menu opened and left, a declined request, an
-    // authorized zero, a Wait, and a removal opened and cancelled.
+    // authorized zero, a Wait, and a removal opened and cancelled. A removal waits for
+    // the Resource Terror's first space needs (#563), so 26July borrows 1 from
+    // Syndicate and gives it back.
     choose(&mut game, "transfer");
     choose(&mut game, "back");
     choose(&mut game, "transfer");
@@ -370,8 +390,18 @@ fn going_back_is_allowed_before_the_first_effect_and_restores_the_choice() {
     assert!(offered(&game, "back-to-choice"), "a Wait is no effect");
     choose(&mut game, "reopen");
     choose(&mut game, "decline");
-    choose(&mut game, "remove");
-    choose(&mut game, "done-removal");
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "remove",
+        "done-removal",
+    ] {
+        choose(&mut game, action);
+    }
+    for action in ["transfer", "give:3:1"] {
+        choose(&mut game, action);
+    }
     assert!(offered(&game, "back-to-choice"));
     let revision = game.observe().revision;
     choose(&mut game, "back-to-choice");
@@ -451,11 +481,19 @@ fn ending_the_operation_closes_transfers_and_withdraws_a_pending_request() {
         .find(|c| c.id.ends_with(":end-terror"))
         .unwrap();
     assert_eq!(finish.owner, Faction::M26);
+    // Before a resolved space End Terror is refused (#563), the request still pending.
+    assert!(!finish.supported);
+    refused(&mut game, Faction::M26, &["end-terror"]);
+    // Government gives the 1 asked for, Oriente's Terror resolves, and a second request
+    // is pending when Terror ends.
+    for action in ["authorize:1", "terror:oriente", "transfer", "ask:0:1"] {
+        choose(&mut game, action);
+    }
     choose(&mut game, "end-terror");
     let view = game.observe();
     assert!(view.finished);
     assert_eq!(view.transfer, None);
-    assert_eq!(view.resources, INITIAL);
+    assert_eq!(view.resources, [INITIAL[0] - 1, 0, INITIAL[2], INITIAL[3]]);
     assert_eq!(view.executing, None);
     assert_eq!(view.eligibility.m26_box, Some(SequenceBox::OperationOnly));
 }
@@ -494,8 +532,11 @@ fn going_back_is_refused_after_each_kind_of_effect() {
     choose(&mut game, "kidnap");
     choose(&mut game, "kidnap:roll");
     back_refused(&mut game);
-    // A removal.
+    // A removal (it waits for the Resource Terror's first space needs, #563).
     let mut game = terror();
+    for action in ["transfer", "ask:3:1", "authorize:1"] {
+        choose(&mut game, action);
+    }
     choose(&mut game, "remove");
     choose(&mut game, "remove:sierra-maestra:base:1");
     choose(&mut game, "done-removal");

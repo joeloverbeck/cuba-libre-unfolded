@@ -363,21 +363,37 @@ fn a_kidnap_that_takes_less_than_the_die() {
     );
 }
 
-/// Zero-space Operation Only (accepted local policy; R 3.1 sets no minimum): nothing is
-/// paid and no income is taken.
+/// The smallest complete Terror (R 3.3.4): an Operation needs an executed space (R 2.3.4,
+/// 3.1, 4.1; developer clarification, #563), so Syndicate funds Oriente's.
 #[test]
-fn terror_in_no_space() {
-    let played = Match::played(5, &["terror", "end-terror"]);
+fn terror_in_one_space_funded_by_syndicate() {
+    // The fewest decisions that end Terror: one resolved space (#563), paid with the
+    // Resource Syndicate gives.
+    let played = Match::played(
+        5,
+        &[
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "end-terror",
+        ],
+    );
     assert_report(
         &played,
         &played.last(),
         "[M26 Terror, card 17 Alberto Bayo, 1st Eligible, recorded Operation Only, complete]
-        []
-        26July executes Terror in no space
+        [Oriente]
+        26July executes Terror in Oriente
+        Syndicate gives 26July 1 Resource: 26July asked for 1 Resource. Syndicate 15 → 14, 26July 0 → 1.
+        Terror in Oriente: 26July pays 1 Resource, 1 → 0. 1 Guerrilla turns Underground → Active. 1 Terror marker is placed. Passive Opposition → Active Opposition.
         | Government | 6 | 16 | -2 |
-        | M26 | 0 | 7 | -8 |
+        | M26 | 0 | 7 → 9 | -8 → -6 |
         | Directorio | 5 | 1 | -8 |
-        | Syndicate | 15 | 3 | -15 |
+        | Syndicate | 15 → 14 | 3 | -15 → -16 |
+        Markers: Terror and Sabotage markers available: 20 → 19 of 20.
+        Victory totals: 26July Total Opposition + Bases: 7 → 9.
         Eligibility: 26July is in the Operation Only box. 26July is Ineligible for the next card. Next: Directorio, 2nd Eligible.",
     );
 }
@@ -803,7 +819,14 @@ fn repeated_transfers_are_told_together() {
     let mut played = Match::played(5, &["terror", "transfer", "ask:3:2", "authorize:2"]);
     played.play(&["transfer", "ask:3:4", "decline"]);
     played.play(&["transfer", "give:0:1", "transfer", "give:0:1"]);
-    played.play(&["transfer", "ask:3:1", "authorize:1", "end-terror"]);
+    // End Terror follows a resolved space (#563).
+    played.play(&[
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ]);
     let report = played.last();
     let told: Vec<String> = report
         .articles
@@ -815,6 +838,7 @@ fn repeated_transfers_are_told_together() {
         [
             "Syndicate gives 26July 3 Resources: 26July asked 3 times. They move in 2 transfers. Syndicate answers 1 request with nothing.",
             "26July gives Government 2 Resources: They move in 2 transfers.",
+            "Terror in Oriente: 26July pays 1 Resource, 1 → 0. 1 Guerrilla turns Underground → Active. 1 Terror marker is placed. Passive Opposition → Active Opposition.",
         ]
     );
     reader::check(&played, &report).unwrap();

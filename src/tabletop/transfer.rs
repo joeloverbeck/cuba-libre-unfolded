@@ -377,6 +377,10 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
                     "Assault"
                 }
             ),
+            Bound::TerrorPayment => format!(
+                "Limit {}: pay for a Terror space first to give more",
+                terms.limit
+            ),
             Bound::ProfitConstruct => format!(
                 "Limit {}: {} kept for Construct (Profit committed)",
                 terms.limit,
@@ -2768,6 +2772,13 @@ mod tests {
                 Bound::RallyPayment { limited: false },
                 1,
                 "Limit 5: pay for Rally first to give more",
+            ),
+            (
+                Faction::M26,
+                Faction::Government,
+                Bound::TerrorPayment,
+                1,
+                "Limit 5: pay for a Terror space first to give more",
             ),
             (
                 Faction::Syndicate,
