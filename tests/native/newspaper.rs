@@ -781,9 +781,10 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
         }
         sessions.play(&mut app, &[action]);
     }
+    // The interim edition came first, so this one ends the Assault (reports/words.rs).
     assert_eq!(
         check(&mut app)["headline"],
-        "Government executes Assault in Havana"
+        "Government ends Assault: Havana"
     );
     app.quit();
 }
