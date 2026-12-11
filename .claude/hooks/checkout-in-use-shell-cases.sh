@@ -167,7 +167,8 @@ else
 fi
 
 # before NAME CWD SETUP COMMAND [refused]: the before event for COMMAND, the first a fresh run
-# sees, refuses it (naming the run, the remedy and the override) or stays quiet.
+# sees, refuses it (naming the run, the remedy and the override) or stays quiet. These cases
+# send the payload only: COMMAND never runs.
 before() {
   total=$((total + 1))
   if ! fresh "$3"; then fail "$1" "setup failed"; return; fi
@@ -175,7 +176,7 @@ before() {
   if [[ ${5:-} == refused ]]; then
     if ((rc == 0)) && jq -e --arg wt "$wt" '
       .hookSpecificOutput | select(.hookEventName == "PreToolUse" and .permissionDecision == "deny") |
-      .permissionDecisionReason | contains("A run is reading \($wt): native-shards.cases.service") and
+      .permissionDecisionReason | contains("native-shards.cases.service reads \($wt), and") and
         contains("docs/agents/parallel-work.md") and contains("CUBA_EDIT_DURING_RUN=1")' \
       <<<"$out" > /dev/null 2>&1; then
       pass=$((pass + 1))
@@ -188,17 +189,31 @@ before() {
     fail "$1" "want quiet, exit $rc"
   fi
 }
-ignored='mkdir -p ignored && printf i > ignored/x'
-before "perl script in the busy checkout" "$wt" '' 'perl ../edit.pl' refused
-before "in-place perl on a tracked file" "$wt" '' "perl -0pi -e 's/a/b/' a.txt" refused
-before "in-place perl on an ignored file" "$wt" "$ignored" "perl -0pi -e 's/a/b/' ignored/x"
-before "in-place perl on a file elsewhere" "$wt" '' "perl -pi -e 's/a/b/' $tmp/runs"
-before "sed -i naming the busy checkout" "$repo" '' "sed -i s/a/b/ $wt/a.txt" refused
-before "sed -i in another checkout" "$wt2" '' 'sed -i s/a/b/ a.txt'
-before "read-only sed" "$wt" '' "sed -n 1p a.txt"
-before "cargo fmt" "$wt" '' 'cargo fmt --all' refused
-before "cargo fmt --check" "$wt" '' 'cargo fmt --all --check'
+ignored='mkdir -p ignored && printf i > ignored/x && printf j > ignored/y'
+before "perl script" "$wt" '' 'perl ../edit.pl' refused
+before "quoted perl script, then another command" "$wt" '' "perl '../edit.pl'; pwd" refused
+before "in-place perl on a tracked file" "$wt" '' "perl -0pi -e 's/a/b/;' a.txt" refused
+before "sed --in-place" "$wt" '' 'sed --in-place s/a/b/ a.txt' refused
+before "sed -i naming the busy checkout" "$repo" '' "sed -i s/a/b/ '$wt/a.txt'" refused
+before "sed -i on a sibling-relative path" "$wt2" '' 'sed -i s/a/b/ ../busy/a.txt' refused
+before "cd into the busy checkout, then edit" "$repo" '' "cd '$wt' && sed -i s/a/b/ a.txt" refused
+before "an allowed edit, then cargo fmt" "$wt" "$ignored" 'sed -i s/a/b/ ignored/x && cargo fmt --all' refused
+before "cargo fmt, then cargo fmt --check" "$wt" '' 'cargo fmt --all && cargo fmt --all --check' refused
+before "cargo fmt with --check in a comment" "$wt" '' 'cargo fmt --all # --check' refused
+before "cargo fmt through scripts/heavy" "$wt" '' 'scripts/heavy cargo fmt --all' refused
+before "patch from standard input" "$wt" '' 'patch < fix.diff' refused
 before "git checkout put-back" "$wt" '' 'git checkout -q -- a.txt' refused
+before "override printed, not assigned" "$wt" '' 'echo CUBA_EDIT_DURING_RUN=1; cargo fmt --all' refused
+before "in-place perl on an ignored file" "$wt" "$ignored" "perl -0pi -e 's/a/b/' ignored/x"
+before "sed -i on an ignored glob" "$wt" "$ignored" 'sed -i s/a/b/ ignored/*'
+before "sed -i on a script elsewhere" "$wt" 'printf x > "$tmp/other.sh"' "sed -i s/a/b/ '$tmp/other.sh'"
+before "sed -i in another checkout" "$wt2" '' 'sed -i s/a/b/ a.txt'
+before "read-only sed" "$wt" '' 'sed -n 1p a.txt'
+before "cargo fmt --check" "$wt" '' 'cargo fmt --all --check'
+before "edit words printed" "$wt" '' "printf '%s\n' 'cargo fmt --all'"
+before "git stash list" "$wt" '' 'git stash list'
+before "git apply --check" "$wt" '' 'git apply --check fix.patch'
+before "patch --dry-run" "$wt" '' 'patch --dry-run -i fix.patch'
 before "put-back with the override" "$wt" '' 'CUBA_EDIT_DURING_RUN=1 git checkout -q -- a.txt'
 before "edit with no run" "$wt" 'rm -f -- "$busy_file"' 'cargo fmt --all'
 

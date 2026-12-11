@@ -2,12 +2,9 @@
 # PreToolUse, PostToolUse and PostToolUseFailure hook on Bash: reports a change to a checkout
 # a run is reading (scripts/checkout-runs). checkout-in-use.sh refuses an Edit, Write or
 # NotebookEdit beforehand, but what a shell command writes is known only after it runs.
-# Beforehand, this refuses a command shaped like an edit (a perl script or in-place perl,
-# sed -i, cargo fmt without --check, patch, or a git command that rewrites the working tree)
-# whose working directory or text names a checkout a run reads: in the #563 delivery two perl
-# edit scripts voided two full native suites. An in-place perl or sed whose file arguments are
-# all git-ignored or elsewhere is allowed, and CUBA_EDIT_DURING_RUN=1 in the command allows
-# any, such as a put-back.
+# Beforehand, it refuses a simple command shaped like an edit that reaches such a checkout
+# (docs/agents/parallel-work.md, "Detached local checks", lists the shapes and exceptions): in
+# the #563 delivery two perl edit scripts voided two full native suites.
 # Before a command, this keeps a baseline of each such checkout for each run it has not seen
 # yet: the commit and the content of each path that differs from it. After the command, or
 # after it fails, it reports a checkout that differs from the baseline of its oldest run (a
@@ -27,7 +24,7 @@ input=$(cat)
 mapfile -t field < <(jq -r '.hook_event_name // "", .cwd // "", .session_id // "", .agent_id // ""' \
   <<<"$input" 2> /dev/null)
 event=${field[0]:-} cwd=${field[1]:-}
-text=$(jq -r '.tool_input.command // ""' <<<"$input" 2> /dev/null) || text=''
+command_text=$(jq -r '.tool_input.command // ""' <<<"$input" 2> /dev/null) || command_text=''
 # Who is told: the session, and the subagent within it.
 who=$(printf '%s\t%s' "${field[2]:-}" "${field[3]:-}" | sha256sum | cut -c1-16)
 
@@ -93,68 +90,181 @@ baseline_key() {
   printf '%s\n' "$oldest"
 }
 
-# Whether the command is shaped like an edit; prints "inplace" for an in-place perl or sed,
-# whose file arguments say where it writes, and "other" for the rest.
-edit_shape() {
-  local start='(^|[^[:alnum:]_./-])'
-  local perl_inplace="${start}perl([[:space:]]|[[:space:]][^|;&]*[[:space:]])-[[:alnum:]]*i"
-  local perl_script="${start}perl[[:space:]][^|;&]*\.pl([[:space:]]|$)"
-  local sed_inplace="${start}sed([[:space:]]|[[:space:]][^|;&]*[[:space:]])-[[:alnum:]]*i"
-  local fmt="${start}cargo[[:space:]]+(\+[^[:space:]]+[[:space:]]+)?fmt([[:space:]]|$)"
-  local git_tree="${start}git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?"
-  git_tree+='(checkout|switch|restore|reset|apply|am|merge|rebase|cherry-pick|revert|stash|pull)([[:space:]]|$)'
-  local patch="${start}patch[[:space:]]+-"
-  if [[ $text =~ $perl_script ]]; then
-    echo other
-  elif [[ $text =~ $perl_inplace || $text =~ $sed_inplace ]]; then
-    echo inplace
-  elif [[ $text =~ $fmt && ! $text =~ fmt[^\|\;\&]*--check ]] || [[ $text =~ $git_tree ]] ||
-    [[ $text =~ $patch ]]; then
-    echo other
-  fi
+# Prints the command's simple commands, split at unquoted ; & | and newlines, one per line,
+# each word ended by the unit separator, with quotes, backslashes and comments removed. A
+# heuristic rather than a shell parser: expansions and redirections stay as written.
+simple_commands() {
+  local s=$1 out='' word='' quote='' c i n=${#1} started=''
+  for ((i = 0; i < n; i++)); do
+    c=${s:i:1}
+    if [[ -n $quote ]]; then
+      if [[ $c == "$quote" ]]; then
+        quote=''
+      elif [[ $quote == '"' && $c == '\' ]] && ((i + 1 < n)); then
+        i=$((i + 1))
+        word+=${s:i:1}
+      else
+        word+=$c
+      fi
+      continue
+    fi
+    case $c in
+      "'" | '"') quote=$c started=yes ;;
+      '\')
+        if ((i + 1 < n)); then
+          i=$((i + 1))
+          word+=${s:i:1} started=yes
+        fi
+        ;;
+      ' ' | $'\t') [[ -z $started ]] || out+=$word$'\x1f' word='' started='' ;;
+      ';' | '&' | '|' | $'\n')
+        [[ -z $started ]] || out+=$word$'\x1f' word='' started=''
+        [[ -z $out ]] || printf '%s\n' "$out"
+        out=''
+        ;;
+      '#')
+        if [[ -z $started ]]; then
+          while ((i + 1 < n)) && [[ ${s:i+1:1} != $'\n' ]]; do i=$((i + 1)); done
+        else
+          word+=$c
+        fi
+        ;;
+      *) word+=$c started=yes ;;
+    esac
+  done
+  [[ -z $started ]] || out+=$word$'\x1f'
+  [[ -z $out ]] || printf '%s\n' "$out"
 }
 
-# CHECKOUT: whether the command's existing file arguments all lie outside CHECKOUT's tracked
-# files: git-ignored or elsewhere, with at least one such argument and no script among them.
-writes_elsewhere() {
-  local checkout=$1 word path seen=''
-  local -a words
-  read -ra words <<<"${text//$'\n'/ }"
-  for word in "${words[@]}"; do
-    word=${word//[\'\"]/}
-    [[ $word == /* ]] && path=$word || path=$cwd/$word
-    [[ -f $path ]] || continue
-    [[ $path != *.pl && $path != *.sh && $path != *.py ]] || return 1
-    path=$(realpath -- "$path")
-    if [[ $path == "$checkout"/* ]] && ! git -C "$checkout" check-ignore -q -- "$path" 2> /dev/null; then
-      return 1
-    fi
-    seen=yes
+# WORD...: the shape of one simple command, after its assignments and wrappers: "cd", "inplace"
+# for an in-place perl or sed, "edit" for another command that rewrites files (a perl script,
+# cargo fmt without --check, patch, or git that rewrites the working tree), or nothing.
+# CUBA_EDIT_DURING_RUN=1 among the assignments makes it nothing.
+command_shape() {
+  local -a word=("$@")
+  local i=0 name rest
+  while ((i < ${#word[@]})); do
+    case ${word[i]} in
+      CUBA_EDIT_DURING_RUN=1) return ;;
+      [A-Za-z_]*=* | env | command | nohup | time | scripts/heavy | */scripts/heavy) ;;
+      timeout) i=$((i + 1)) ;;
+      *) break ;;
+    esac
+    i=$((i + 1))
   done
-  [[ -n $seen ]]
+  name=${word[i]:-}
+  rest=("${word[@]:i+1}")
+  case ${name##*/} in
+    cd) echo cd ;;
+    perl)
+      if printf '%s\n' "${rest[@]}" | grep -qE '\.pl$'; then
+        echo edit
+      elif printf '%s\n' "${rest[@]}" | grep -qE '^-[0-9aclnpsw]*i'; then
+        echo inplace
+      fi
+      ;;
+    sed) printf '%s\n' "${rest[@]}" | grep -qE '^(-[nrsuzE]*i|--in-place)' && echo inplace ;;
+    cargo)
+      printf '%s\n' "${rest[@]}" | grep -qxF fmt && ! printf '%s\n' "${rest[@]}" | grep -qxF -- --check &&
+        echo edit
+      ;;
+    patch) printf '%s\n' "${rest[@]}" | grep -qxF -- --dry-run || echo edit ;;
+    git) git_shape "${rest[@]}" ;;
+  esac
+}
+
+# The words after `git`: "edit" for a subcommand that rewrites the working tree.
+git_shape() {
+  while [[ ${1:-} == -* ]]; do
+    case $1 in -C | -c) shift ;; esac
+    shift
+  done
+  local sub=${1:-}
+  shift
+  case $sub in
+    checkout | switch | restore | reset | merge | rebase | cherry-pick | revert | pull | am) echo edit ;;
+    stash) [[ ${1:-} == list || ${1:-} == show ]] || echo edit ;;
+    apply) printf '%s\n' "$@" | grep -qxE -- '--(check|stat|numstat|summary)' || echo edit ;;
+  esac
+}
+
+# CHECKOUT DIR WORD...: whether a simple command run in DIR reaches CHECKOUT: DIR lies in it,
+# or a word names a path in it.
+reaches() {
+  local checkout=$1 dir=$2 word path
+  shift 2
+  [[ $dir == "$checkout" || $dir == "$checkout"/* ]] && return 0
+  for word in "$@"; do
+    [[ $word == *"$checkout"* ]] && return 0
+    [[ $word == -* || $word == *=* ]] && continue
+    [[ $word == /* ]] && path=$word || path=$dir/$word
+    path=$(realpath -m -- "$path" 2> /dev/null) || continue
+    [[ $path == "$checkout" || $path == "$checkout"/* ]] && return 0
+  done
+  return 1
+}
+
+# CHECKOUT DIR WORD...: whether an in-place perl or sed run in DIR names files, globs
+# expanded, and none of them is a file of CHECKOUT that Git does not ignore.
+edits_only_elsewhere() {
+  local checkout=$1 dir=$2 word path named=''
+  shift 2
+  for word in "$@"; do
+    [[ $word == -* ]] && continue
+    while IFS= read -r path; do
+      [[ $path == /* ]] || path=$dir/$path
+      [[ -f $path ]] || continue
+      path=$(realpath -- "$path")
+      if [[ $path == "$checkout"/* ]] && ! git -C "$checkout" check-ignore -q -- "$path" 2> /dev/null; then
+        return 1
+      fi
+      named=yes
+    done < <(cd -- "$dir" 2> /dev/null && compgen -G "$word" 2> /dev/null)
+  done
+  [[ -n $named ]]
+}
+
+# CHECKOUT: the first simple command of this Bash call that would rewrite files of CHECKOUT,
+# following each cd.
+first_edit() {
+  local checkout=$1 dir=$cwd line shape
+  local -a word
+  while IFS= read -r line; do
+    IFS=$'\x1f' read -ra word <<<"$line"
+    shape=$(command_shape "${word[@]}")
+    case $shape in
+      '') ;;
+      cd)
+        local to=${word[-1]}
+        [[ ${word[-1]} != cd ]] || to=$HOME
+        [[ $to == /* ]] || to=$dir/$to
+        dir=$(realpath -m -- "$to")
+        ;;
+      *)
+        reaches "$checkout" "$dir" "${word[@]}" || continue
+        [[ $shape == inplace ]] && edits_only_elsewhere "$checkout" "$dir" "${word[@]}" && continue
+        printf '%s\n' "${word[*]}"
+        return
+        ;;
+    esac
+  done < <(simple_commands "$command_text")
 }
 
 before() {
   [[ -d $records ]] || mkdir -m 700 -- "$records" || return
   # Baselines and reports of runs long ended.
   find "$records" -maxdepth 1 -type f -mmin +1440 -delete 2> /dev/null
-  local checkout units shape here='' listing reason=''
-  shape=$(edit_shape)
-  [[ -z $shape || $text != *CUBA_EDIT_DURING_RUN=1* ]] || shape=''
-  [[ -z $shape || -z $cwd ]] || here=$(git -C "$cwd" rev-parse --show-toplevel 2> /dev/null)
+  local checkout units edit reason=''
   while IFS=$'\t' read -r checkout units; do
     baseline_key "$checkout" "$units" > /dev/null
-    [[ -n $shape ]] || continue
-    [[ $checkout == "$here" || $text == *"$checkout"* ||
-      ($checkout == "$hook_root"/* && $text == *"${checkout#"$hook_root"/}"*) ]] || continue
-    [[ $shape == inplace ]] && writes_elsewhere "$checkout" && continue
-    listing=$("$runs_script" "$checkout" 2> /dev/null |
-      awk -F'\t' '{ printf "%s%s (%s)", (NR > 1 ? "; " : ""), $1, $2 }')
-    reason+="${reason:+ }A run is reading $checkout: $listing."
+    [[ -n $command_text && -n $cwd ]] || continue
+    edit=$(first_edit "$checkout")
+    [[ -n $edit ]] || continue
+    reason+="${reason:+ }$units reads $checkout, and \`${edit:0:120}\` would change it."
   done < <(busy)
   [[ -n $reason ]] || return
-  reason+=" This command looks like it edits files there, which would void the run. Wait for the run, or stop it first (docs/agents/parallel-work.md, \"Detached local checks\")."
-  reason+=" For a command that writes only outside the checkout, or one that puts your change back before the run's next check, add CUBA_EDIT_DURING_RUN=1 to it."
+  reason+=" A detached check or native shard run that finds its checkout changed at its next check ends without evidence."
+  reason+=" Wait for the run, or stop it first; a command that writes only outside the checkout, or puts a change back before the run's next check, may run with CUBA_EDIT_DURING_RUN=1 assigned before it (docs/agents/parallel-work.md, \"Detached local checks\")."
   jq -n --arg r "$reason" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
 }
