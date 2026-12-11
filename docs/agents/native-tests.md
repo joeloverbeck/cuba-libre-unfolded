@@ -113,6 +113,7 @@ It prints changed regressions it does not select (those that require `occupancy-
 | Changed path | Wider focused native selectors |
 |---|---|
 | `src/tabletop/choice.rs` or `src/tabletop/popover.rs` (`map_focusable`, `pieces_focusable`, or Tab stops) | `focus_mark::native_focus_mark_is_on_what_enter_presses` |
+| An opening action changes between inspection-only and playable, or its status pill changes | `native_action_choice_matches_layout_and_briefs_every_option` |
 | `src/game/rally.rs` or `src/game/paid_rally.rs` serialized-shape changes | `rally::`, `card_advance::native_paid_rally_` |
 
 To run one regression alone, use `scripts/heavy scripts/native --test-threads=1 --exact MODULE::TEST`. Read the table from the reply of the request that settled it: every full seat reply carries the whole observation and table, so an `observe` after a `settle` only repeats a request (#314). Give each launch probe its own socket. For a new held-client assertion, inspect the field in an actual retained reply before relying on its JSON path.

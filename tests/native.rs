@@ -5339,6 +5339,25 @@ fn native_map_targets_at_the_owner_s_aspect() {
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect retained action-choice captures"]
 fn native_action_choice_matches_layout_and_briefs_every_option() {
+    /// The opening list draws each status label inside its single-line pill.
+    fn assert_opening_pill_labels_fit(view: &Value) {
+        for part in view["table"]["choice_parts"].as_array().unwrap() {
+            let name = part["part"].as_str().unwrap();
+            if name.starts_with("pill:") && !name.ends_with("-label") {
+                let [left, top, right, bottom] = rect_of(&part["bounds"]);
+                let label = choice_part(view, &format!("{name}-label"));
+                let [x0, y0, x1, y1] = rect_of(&label["bounds"]);
+                assert!(
+                    x0 >= left && y0 >= top && x1 <= right && y1 <= bottom,
+                    "{name}: label {} at {:?} extends outside pill {:?}",
+                    label["text"],
+                    label["bounds"],
+                    part["bounds"]
+                );
+            }
+        }
+    }
+
     let evidence = std::env::var_os("CUBA_NATIVE_EVIDENCE")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("local/verification/issue-69"));
@@ -5560,6 +5579,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     assert_eq!(pinned["table"]["briefing"]["option"], "terror");
     assert_eq!(pinned["table"]["briefing"]["pinned"], true);
     assert_eq!(part_text(&pinned, "choice-commit-label"), "Choose Terror");
+    assert_opening_pill_labels_fit(&pinned);
     compare(&pinned, &layout["parts"], &[0, 1, 2, 3]);
     compare(&pinned, &layout["stretched"], &[0, 1, 2]);
     compare(&pinned, &layout["text"], &[0, 1]);
