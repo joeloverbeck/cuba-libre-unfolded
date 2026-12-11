@@ -22,8 +22,8 @@
 //! `surface_diff::Comparison`. The summary adds the ambiguous keys found in either run and, for up
 //! to 40 differing keys, the first difference, at surface-diff's first changed path inside the
 //! value. FILE, by default `RUN_B.table-diff.txt` beside RUN_B, holds the complete lists; a FILE
-//! inside either run, directly or through a link, is refused. Exits 0 when nothing differs, 1 when
-//! something does, and 2 on any error.
+//! that is a link, or that resolves inside either run, is refused. Exits 0 when nothing differs,
+//! 1 when something does, and 2 on any error.
 
 use crate::surface_diff::{
     Comparison, Dump, LISTED_CHARS, PRINTED_CHARS, cut, cut_value, first_change, resolved,
@@ -283,20 +283,6 @@ impl Run {
     }
 }
 
-/// The file a write to `path` reaches: the end of its chain of links, which may not exist yet,
-/// resolved.
-fn destination(path: &Path) -> Result<PathBuf> {
-    let mut path = path.to_path_buf();
-    // The limit Linux puts on following links.
-    for _ in 0..40 {
-        let Ok(link) = fs::read_link(&path) else {
-            return Ok(resolved(&path));
-        };
-        path = path.parent().unwrap_or(Path::new(".")).join(link);
-    }
-    bail!("{}: too many links", path.display())
-}
-
 fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options, Option<PathBuf>)> {
     let usage = "usage: cuba-tools native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]";
     let [a, b, rest @ ..] = args else {
@@ -331,7 +317,15 @@ pub fn compare(args: &[String], out: &mut impl Write) -> Result<u8> {
             run.with_file_name(format!("{}.table-diff.txt", name.to_string_lossy()))
         }
     };
-    let target = destination(&list)?;
+    // A link could lead anywhere, through any chain: the list must be named as itself. Its
+    // directory may still be reached through links, which resolving the path follows.
+    if fs::symlink_metadata(&list).is_ok_and(|m| m.file_type().is_symlink()) {
+        bail!(
+            "the list {} is a link; name the file itself",
+            list.display()
+        );
+    }
+    let target = resolved(&list);
     for run in [&a, &b] {
         if target.starts_with(resolved(run)) {
             bail!("the list {} is inside a run", list.display());

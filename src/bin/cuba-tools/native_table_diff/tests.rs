@@ -319,12 +319,16 @@ fn a_list_inside_either_run_is_refused() {
     assert!(message.contains("inside a run"), "{message}");
     assert!(!b.join("list.txt").exists());
 
-    // A link outside both runs naming a file not yet made inside one.
-    let link = a.parent().unwrap().join("link.txt");
-    std::os::unix::fs::symlink(&inside, &link).unwrap();
-    let message = error(&a, &b, &["--list", &link.display().to_string()]);
+    // A directory link outside both runs that leads into one.
+    let into = a.parent().unwrap().join("into-b");
+    std::os::unix::fs::symlink(&b, &into).unwrap();
+    let message = error(
+        &a,
+        &b,
+        &["--list", &into.join("list.txt").display().to_string()],
+    );
     assert!(message.contains("inside a run"), "{message}");
-    assert!(!inside.exists());
+    assert!(!b.join("list.txt").exists());
 }
 
 #[test]
@@ -426,17 +430,27 @@ fn a_directory_one_run_lacks_is_named_by_its_position_in_the_set() {
 }
 
 #[test]
-fn a_list_reached_through_a_chain_of_links_into_a_run_is_refused() {
+fn a_list_that_is_a_link_is_refused_wherever_it_leads() {
     let (dir, a, b) = two_runs();
     reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
     reply(&b, "removal-Qq9w0e", "001", true, json!("A"));
     let inside = b.join("new.txt");
+    let outside = dir.path().join("outside.txt");
     let (first, second) = (dir.path().join("first.txt"), dir.path().join("second.txt"));
     std::os::unix::fs::symlink(&inside, &second).unwrap();
     std::os::unix::fs::symlink("second.txt", &first).unwrap();
-    let message = error(&a, &b, &["--list", &first.display().to_string()]);
-    assert!(message.contains("inside a run"), "{message}");
+    let to_outside = dir.path().join("to-outside.txt");
+    std::os::unix::fs::symlink(&outside, &to_outside).unwrap();
+    // A link into a run, a chain of two links into a run, and a link to a file outside both.
+    for link in [&second, &first, &to_outside] {
+        let message = error(&a, &b, &["--list", &link.display().to_string()]);
+        assert!(
+            message.contains("is a link; name the file itself"),
+            "{message}"
+        );
+    }
     assert!(!inside.exists());
+    assert!(!outside.exists());
 }
 
 #[test]
