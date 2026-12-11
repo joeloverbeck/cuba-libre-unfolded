@@ -149,6 +149,15 @@ mod tests {
         Game::raul_fixture()
     }
 
+    /// Opens 26July's Raúl Rally and finishes it after one paid Sierra Maestra space that
+    /// places nothing: Finish needs a paid space (R 2.3.4, 3.1, 4.1; #563). Government
+    /// gives 1 when 26July has no Resource; a Launder that Cash on the map opens is
+    /// declined.
+    fn rally_placing_nothing(game: &mut Game) {
+        game.apply("rally").unwrap();
+        game.finish_rally_placing_nothing();
+    }
+
     /// The preview notes of `action`, offered now.
     fn preview_notes(game: &Game, action: &str) -> Vec<String> {
         let view = game.observe();
@@ -162,20 +171,28 @@ mod tests {
     }
 
     /// #510, defect 1: a Finish on Raúl that opens no Launder states paid Rally's own
-    /// notes, never card 17's Terror removal note: the zero-space policy when no space
-    /// is paid (local policy, #451, as recorded for Raúl), and nothing after a paid space.
+    /// notes, never card 17's Terror removal note. Before a paid space Finish is
+    /// refused (R 2.3.4, 3.1, 4.1; #563); after one it has no note.
     #[test]
     fn raul_rally_finish_states_rallys_notes_not_card_17_removal() {
         let mut game = at_raul();
         game.resources[Faction::M26.index()] = 3;
         game.apply("rally").unwrap();
-        assert_eq!(
-            preview_notes(&game, paid_rally::FINISH),
-            [
-                "Finish without paying for a space. Earns no Pass income; committed side effects stand (local policy, #451)."
-            ]
-        );
         let view = game.observe();
+        let finish = view
+            .choices
+            .iter()
+            .find(|c| c.action() == paid_rally::FINISH)
+            .unwrap();
+        assert!(!finish.supported, "{}", finish.explanation);
+        assert!(
+            finish
+                .explanation
+                .starts_with("Pay for a space on the map before finishing Rally"),
+            "{}",
+            finish.explanation
+        );
+        assert!(game.apply(paid_rally::FINISH).is_err());
         let pay = view
             .choices
             .iter()
@@ -359,8 +376,7 @@ mod tests {
             let mut game = at_raul();
             game.sequence
                 .set_opening([false, true, directorio_passed_fangio, true]);
-            game.apply("rally").unwrap();
-            game.apply("paid-rally:finish").unwrap();
+            rally_placing_nothing(&mut game);
             game.resources[Faction::Syndicate.index()] = RESOURCE_CAP;
 
             let handoff = game.observe();
@@ -489,8 +505,7 @@ mod tests {
             let mut game = at_raul();
             game.sequence
                 .set_opening([false, true, directorio_passed_fangio, true]);
-            game.apply("rally").unwrap();
-            game.apply("paid-rally:finish").unwrap();
+            rally_placing_nothing(&mut game);
             game
         };
 
@@ -742,9 +757,8 @@ mod tests {
     fn syndicate_limited_construct_funding_cap_and_last_legal_space_fixtures() {
         // 1. Cap boundary after a short authorization on card 22.
         let mut cap = at_raul();
-        for action in ["rally", "paid-rally:finish", "syndicate:limited-operation"] {
-            cap.apply(action).unwrap();
-        }
+        rally_placing_nothing(&mut cap);
+        cap.apply("syndicate:limited-operation").unwrap();
         cap.resources = [49, 4, 5, 3];
         for action in ["transfer", "ask:1:2", "authorize:1", "transfer", "ask:0:45"] {
             cap.apply(action).unwrap();
@@ -783,9 +797,8 @@ mod tests {
         // 2. Last legal space blocks pre-payment management; post-payment management
         //    succeeds and cannot reopen the paid-space allowance.
         let mut last_space = at_raul();
-        for action in ["rally", "paid-rally:finish", "syndicate:limited-operation"] {
-            last_space.apply(action).unwrap();
-        }
+        rally_placing_nothing(&mut last_space);
+        last_space.apply("syndicate:limited-operation").unwrap();
         last_space.resources[Faction::Syndicate.index()] = 6;
         // Concentrate all Government pieces into Havana and fill Havana & La Habana with
         // 2 open Casinos each, leaving Pinar del Río's sole open Casino as the only

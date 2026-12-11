@@ -1764,6 +1764,12 @@ mod tests {
             "directorio:pass",
             "advance-card",
             "rally",
+            // Finish needs a paid space (#563): Government funds a Sierra Maestra space
+            // that places nothing.
+            "transfer",
+            "ask:0:1",
+            "authorize:1",
+            "paid-rally:sierra-maestra:place:0",
             "paid-rally:finish",
             "syndicate:pass",
         ]) {

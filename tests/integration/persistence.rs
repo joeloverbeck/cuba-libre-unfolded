@@ -4200,22 +4200,28 @@ fn an_unaffordable_paid_rally_can_resume_the_givers_request_and_recruit() {
     );
     assert_eq!(session.observe(), funded);
 
-    // Deliberately finishing after a transfer applies the zero-space policy
-    // without losing the committed transfer or charging for a space.
-    let zero_space = dir.path().join("funded-zero-space.json");
-    std::fs::copy(&path, &zero_space).unwrap();
-    let mut departed = Session::open(&zero_space, None).unwrap();
+    // A transfer is no Operation effect, so Finish still needs a paid space (#563);
+    // Back keeps the transfer and charges nothing.
+    let unpaid = dir.path().join("funded-unpaid.json");
+    std::fs::copy(&path, &unpaid).unwrap();
+    let mut departed = Session::open(&unpaid, None).unwrap();
+    let finish = funded
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:finish")
+        .unwrap();
+    assert!(!finish.supported, "{}", finish.explanation);
     assert!(
-        funded
-            .choices
-            .iter()
-            .any(|c| c.action() == "back-to-choice")
+        departed
+            .submit(Directorio, funded.revision, &finish.id)
+            .is_err()
     );
-    act(&mut departed, "paid-rally:finish");
+    assert_eq!(departed.observe(), funded);
+    act(&mut departed, "back-to-choice");
     let result = departed.observe();
     assert_eq!(result.resources, funded.resources);
-    assert!(result.paid_rally.as_ref().unwrap().resolutions.is_empty());
-    assert!(!result.eligibility.eligible[Directorio.index()]);
+    assert!(result.paid_rally.is_none());
+    assert!(result.eligibility.eligible[Directorio.index()]);
 
     act(&mut session, payment);
     let recruited = session.observe();
@@ -4385,34 +4391,84 @@ fn paid_rally_withdrawal_keeps_committed_transfers_and_removal_refreshes_the_pla
     assert_eq!(reopened.reports().last(), Some(&report));
 }
 
+/// Card 19's Directorio Rally cannot finish without a paid space: executing nothing in
+/// any space is no Operation (R 2.3.4, 3.1, 4.1; owner's decision of 2026-12-11, #563,
+/// replacing #285's zero-space policy). The refused Finish leaves the match, the save
+/// and its previous record unchanged; Back returns to Directorio's choice, and a
+/// paid Camagüey Province space that places nothing then finishes the card.
 #[test]
-fn directorio_finishes_card_19_without_paying_for_a_space() {
+fn directorio_cannot_finish_card_19_without_paying_for_a_space() {
     use Faction::{Directorio, Government, M26, Syndicate};
 
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("zero-space-rally.json");
+    let path = dir.path().join("empty-rally.json");
     let mut session = open_manifesto(&path);
     for action in [
         "manifesto:decline",
         "manifesto:place:camaguey-province:guerrilla-base",
         "manifesto:decline",
         "manifesto:decline",
-        "directorio:rally",
     ] {
         act(&mut session, action);
     }
+    let menu = session.observe();
+    act(&mut session, "directorio:rally");
     let before = session.observe();
+    let finish = before
+        .choices
+        .iter()
+        .find(|c| c.action() == "paid-rally:finish")
+        .unwrap();
+    assert!(!finish.supported, "{}", finish.explanation);
+    assert!(
+        finish
+            .explanation
+            .starts_with("Pay for a space on the map before finishing Rally"),
+        "{}",
+        finish.explanation
+    );
+    assert_eq!(finish.remedies, ["Pay for one Rally space"]);
+    let bytes = std::fs::read(&path).unwrap();
+    let previous = std::fs::read(previous_path(&path)).ok();
+    assert!(
+        session
+            .submit(Directorio, before.revision, &finish.id)
+            .is_err()
+    );
+    assert_eq!(session.observe(), before);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(std::fs::read(previous_path(&path)).ok(), previous);
+
+    act(&mut session, "back-to-choice");
+    let returned = session.observe();
+    assert_eq!(returned.resources, menu.resources);
+    assert_eq!(returned.spaces, menu.spaces);
+    let actions = |view: &cuba_libre_unfolded::Observation| {
+        view.choices
+            .iter()
+            .map(|c| (c.action().to_owned(), c.supported))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(actions(&returned), actions(&menu));
+
+    act(&mut session, "directorio:rally");
+    act(&mut session, "paid-rally:camaguey-province:place:0");
+    let paid = session.observe();
     act(&mut session, "paid-rally:finish");
     let result = session.observe();
-    assert_eq!(result.manifesto, before.manifesto);
-    assert_eq!(result.resources, before.resources);
     assert_eq!(result.spaces, before.spaces);
-    assert_eq!(result.available, before.available);
-    assert!(result.paid_rally.as_ref().unwrap().resolutions.is_empty());
+    assert_eq!(
+        result.resources[Directorio.index()],
+        before.resources[Directorio.index()] - 1
+    );
+    assert_eq!(result.paid_rally.as_ref().unwrap().resolutions.len(), 1);
     assert_eq!((result.current_card, result.preview_card), (19, 20));
     assert_eq!(result.executing, None);
-    assert_eq!(result.choices.len(), 1);
-    assert!(result.choices[0].turns_the_card() && result.choices[0].supported);
+    assert!(
+        paid.choices
+            .iter()
+            .any(|c| c.action() == "paid-rally:finish" && c.supported)
+    );
     let adjusted = result.eligibility.next_card.unwrap();
     for (faction, eligible) in [
         (Government, true),
@@ -4424,16 +4480,6 @@ fn directorio_finishes_card_19_without_paying_for_a_space() {
         assert_eq!(adjusted[faction.index()].eligible, eligible);
     }
     let reports = session.reports();
-    let report = reports.last().unwrap();
-    assert_eq!(report.faction, Directorio);
-    assert!(report.complete);
-    assert!(
-        report
-            .notes
-            .iter()
-            .flat_map(|note| &note.lines)
-            .any(|note| note.contains("Directorio Ineligible"))
-    );
     drop(session);
     let resumed = Session::open(&path, None).unwrap();
     assert_eq!(resumed.observe(), result);
@@ -4580,9 +4626,15 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         ] {
             act(&mut session, action);
         }
-        if paid {
-            act(&mut session, "paid-rally:camaguey-province:place:2");
-        }
+        // Finish needs a paid space (#563); paying for no piece keeps Havana's lead.
+        act(
+            &mut session,
+            if paid {
+                "paid-rally:camaguey-province:place:2"
+            } else {
+                "paid-rally:camaguey-province:place:0"
+            },
+        );
         session
             .publish_as_human(M26, session.observe().revision, 19, "From the Sierra.")
             .unwrap();
@@ -5160,14 +5212,25 @@ fn the_twelve_returning_two_directorio_keeps_both_syndicate_guerrillas_and_survi
 }
 
 /// Reaches card 20 from the ordinary opening through the given Manifesto placements
-/// (26July, Directorio, Syndicate, Government) and a Directorio Rally that pays for no
-/// space: positions reached by play (#301).
+/// (26July, Directorio, Syndicate, Government) and a Directorio Rally that leaves the
+/// board as it was: positions reached by play (#301). Finish needs a paid space (#563),
+/// so Directorio pays for Matanzas and returns the Guerrilla it placed (R 1.4.1).
+/// A paid Rally space whose Guerrilla Directorio returns, so the board is as it was:
+/// Finish needs a paid space (#563), and the voluntary removal is R 1.4.1.
+const PLACE_AND_RETURN: [&str; 4] = [
+    "paid-rally:matanzas:place:1",
+    "remove",
+    "remove:matanzas:underground:1",
+    "done-removal",
+];
+
 fn played_twelve(path: &Path, placements: [&str; 4]) -> Session {
     let mut session = open_manifesto(path);
-    for action in
-        placements
-            .into_iter()
-            .chain(["directorio:rally", "paid-rally:finish", "advance-card"])
+    for action in placements
+        .into_iter()
+        .chain(["directorio:rally"])
+        .chain(PLACE_AND_RETURN)
+        .chain(["paid-rally:finish", "advance-card"])
     {
         act(&mut session, action);
     }
@@ -5549,6 +5612,10 @@ fn the_twelve_is_selected_with_no_guerrilla_on_the_map() {
         "remove:havana:underground:2",
         "remove:camaguey-province:underground:1",
         "done-removal",
+        "paid-rally:matanzas:place:1",
+        "remove",
+        "remove:matanzas:underground:1",
+        "done-removal",
         "paid-rally:finish",
         "advance-card",
     ] {
@@ -5629,6 +5696,10 @@ fn the_twelve_resolves_at_zero_after_26july_returns_the_last_guerrillas() {
         "remove",
         "remove:havana:underground:2",
         "remove:camaguey-province:underground:1",
+        "done-removal",
+        "paid-rally:matanzas:place:1",
+        "remove",
+        "remove:matanzas:underground:1",
         "done-removal",
         "paid-rally:finish",
         "advance-card",

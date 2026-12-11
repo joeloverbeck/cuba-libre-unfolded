@@ -1036,6 +1036,8 @@ fn settled_cards_never_leave_event_open_or_build_ends_seat_state() {
         "event:unshaded",
         "fangio:shift:havana",
         "directorio:rally",
+        // Finish needs a paid space (#563): Camagüey Province, placing nothing.
+        "paid-rally:camaguey-province:place:0",
         "paid-rally:finish",
         "advance-card",
         "rally",

@@ -6104,10 +6104,10 @@ mod tests {
             "directorio:pass",
             "advance-card",
             "rally",
-            "paid-rally:finish",
         ] {
             game.apply(action).unwrap();
         }
+        game.finish_rally_placing_nothing();
 
         // 1. Syndicate 2nd Eligible inspection-only options use "Inspection only".
         let handoff = game.observe();

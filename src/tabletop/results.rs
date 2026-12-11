@@ -360,6 +360,12 @@ mod tests {
             "paid-rally:finish",
             "advance-card",
             "rally",
+            // Finish needs a paid space (#563): Government funds 26July's Sierra Maestra
+            // space, which places nothing.
+            "transfer",
+            "ask:0:1",
+            "authorize:1",
+            "paid-rally:sierra-maestra:place:0",
             "paid-rally:finish",
             "syndicate:pass",
         ] {
@@ -378,6 +384,10 @@ mod tests {
             "directorio:pass",
             "advance-card",
             "rally",
+            "transfer",
+            "ask:0:1",
+            "authorize:1",
+            "paid-rally:sierra-maestra:place:0",
             "paid-rally:finish",
         ] {
             decide(&mut fangio_unshaded, action);
@@ -455,7 +465,12 @@ mod tests {
         for action in [
             "advance-card",
             "rally",
+            "transfer",
+            "ask:0:1",
+            "authorize:1",
+            "paid-rally:sierra-maestra:place:0",
             "paid-rally:finish",
+            "paid-rally:decline-launder",
             "syndicate:limited-operation",
             "construct:havana:place",
             "end-construct",

@@ -1266,9 +1266,6 @@ fn paid_rally_ended(
         .chain(record.map(|record| ("box-record".to_owned(), record.recorded().text)))
         .chain(super::eligibility::done(card, next_card));
     let mut notes = vec![];
-    if rally.resolutions.is_empty() {
-        notes.push(note("none-paid", "No spaces paid."));
-    }
     // A paid space whose Rally moved nothing (OPS-4 resume, item 7).
     for step in &rally.resolutions {
         if let Some(words) = step.paid_note(space_name(view, &step.space), faction) {
@@ -1446,9 +1443,6 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 .chain([("box-record".to_owned(), recorded.recorded().text)])
                 .chain(super::eligibility::done(card, e.next_card?));
             let mut notes = vec![];
-            if view.construct_paid.is_empty() {
-                notes.push(note("none-paid", "No spaces paid."));
-            }
             if view.current_card == 20 && recorded == SequenceBox::OperationWithSpecialActivity {
                 notes.push(note("box", crate::CARD_20_CONSTRUCT_BOX));
             }
@@ -1588,9 +1582,6 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             .chain([("box-record".to_owned(), recorded.recorded().text)])
             .chain(super::eligibility::done(card, results));
         let mut notes = vec![];
-        if view.construct_paid.is_empty() {
-            notes.push(note("none-paid", "No spaces paid."));
-        }
         let after_event = e
             .card_actions
             .iter()
@@ -3690,15 +3681,14 @@ mod tests {
 
     #[test]
     fn card_21_rally_ended_panel_uses_card_19_boxless_treatment_and_fangio_context() {
-        for (paid_actions, expect_none_paid, expect_rally_none) in [
-            (&[][..], true, false),
-            (&["paid-rally:camaguey-province:place:0"][..], false, true),
+        // Finish needs a paid space (#563), so every ended Rally paid for one.
+        for (paid_actions, expect_rally_none) in [
+            (&["paid-rally:camaguey-province:place:0"][..], true),
             (
                 &[
                     "paid-rally:camaguey-province:place:2",
                     "paid-rally:matanzas:place:1",
                 ][..],
-                false,
                 false,
             ),
         ] {
@@ -3767,9 +3757,8 @@ mod tests {
                 .iter()
                 .map(|l| (l.name.as_str(), l.words.as_str()))
                 .collect();
-            assert_eq!(
-                notes.iter().any(|(p, _)| *p == "ended-note:none-paid"),
-                expect_none_paid,
+            assert!(
+                notes.iter().all(|(p, _)| *p != "ended-note:none-paid"),
                 "{notes:?}"
             );
             assert_eq!(

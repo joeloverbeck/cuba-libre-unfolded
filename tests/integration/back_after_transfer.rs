@@ -208,7 +208,8 @@ fn directorio_s_rally_on_card_17_keeps_back_after_transfers_in_both_directions()
 /// Card 19, Directorio's Rally as 2nd Eligible after 26July's Manifesto: it gives
 /// Syndicate 1 and goes back, keeping the transfer. This build does not execute
 /// Directorio's Pass on card 19 (it is listed for inspection), so Directorio opens
-/// Rally again and finishes it without a space: Syndicate keeps the 1.
+/// Rally again and, as Finish needs a paid space (#563), pays for Camagüey Province
+/// without placing a piece: Syndicate keeps the 1.
 #[test]
 fn directorio_s_rally_on_card_19_keeps_back_after_a_transfer() {
     let dir = tempfile::tempdir().unwrap();
@@ -241,9 +242,10 @@ fn directorio_s_rally_on_card_19_keeps_back_after_a_transfer() {
     assert!(menu.paid_rally.is_none());
     assert!(offered(&menu, "directorio:rally"));
     act(&mut back, "directorio:rally");
+    act(&mut back, "paid-rally:camaguey-province:place:0");
     act(&mut back, "paid-rally:finish");
     let finished = back.observe();
-    assert_eq!(finished.resources, [g, m, d - 1, s + 1]);
+    assert_eq!(finished.resources, [g, m, d - 2, s + 1]);
     let next = finished
         .eligibility
         .next_card

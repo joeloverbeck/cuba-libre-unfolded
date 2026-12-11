@@ -348,9 +348,14 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
         || (view.executing == Some(Faction::Syndicate) && terms.reserved > 0)
     {
         let caption = match terms.bound {
-            Bound::ConstructPayment => format!(
-                "Limit {}: pay for Limited Construct first to give more",
-                terms.limit
+            Bound::ConstructPayment { limited } => format!(
+                "Limit {}: pay for {} first to give more",
+                terms.limit,
+                if limited {
+                    "Limited Construct"
+                } else {
+                    "Construct"
+                }
             ),
             Bound::AttackPayment => {
                 format!(
@@ -358,13 +363,19 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
                     terms.limit
                 )
             }
-            Bound::RallyPayment => format!(
-                "Limit {}: pay for Limited Rally first to give more",
-                terms.limit
+            Bound::RallyPayment { limited } => format!(
+                "Limit {}: pay for {} first to give more",
+                terms.limit,
+                if limited { "Limited Rally" } else { "Rally" }
             ),
-            Bound::AssaultPayment => format!(
-                "Limit {}: pay for Limited Assault first to give more",
-                terms.limit
+            Bound::AssaultPayment { limited } => format!(
+                "Limit {}: pay for {} first to give more",
+                terms.limit,
+                if limited {
+                    "Limited Assault"
+                } else {
+                    "Assault"
+                }
             ),
             Bound::ProfitConstruct => format!(
                 "Limit {}: {} kept for Construct (Profit committed)",
@@ -2719,23 +2730,44 @@ mod tests {
             (
                 Faction::Syndicate,
                 Faction::Government,
-                Bound::ConstructPayment,
+                Bound::ConstructPayment { limited: true },
                 5,
                 "Limit 5: pay for Limited Construct first to give more",
             ),
             (
+                Faction::Syndicate,
+                Faction::Government,
+                Bound::ConstructPayment { limited: false },
+                5,
+                "Limit 5: pay for Construct first to give more",
+            ),
+            (
                 Faction::Government,
                 Faction::M26,
-                Bound::AssaultPayment,
+                Bound::AssaultPayment { limited: true },
                 2,
                 "Limit 5: pay for Limited Assault first to give more",
             ),
             (
+                Faction::Government,
+                Faction::M26,
+                Bound::AssaultPayment { limited: false },
+                2,
+                "Limit 5: pay for Assault first to give more",
+            ),
+            (
                 Faction::Directorio,
                 Faction::Government,
-                Bound::RallyPayment,
+                Bound::RallyPayment { limited: true },
                 1,
                 "Limit 5: pay for Limited Rally first to give more",
+            ),
+            (
+                Faction::Directorio,
+                Faction::Government,
+                Bound::RallyPayment { limited: false },
+                1,
+                "Limit 5: pay for Rally first to give more",
             ),
             (
                 Faction::Syndicate,

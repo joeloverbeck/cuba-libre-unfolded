@@ -1007,19 +1007,19 @@ pub enum Bound {
     /// The Resource 26July keeps for an owed Santiago Terror (accepted commitment
     /// policy, local).
     Reserve,
-    /// The Resources Syndicate keeps for the Limited Construct payment that managing
-    /// its pieces committed.
-    ConstructPayment,
+    /// The Resources Syndicate keeps for the Construct payment that managing its
+    /// pieces committed: a Limited Construct's one space or an ordinary one's first.
+    ConstructPayment { limited: bool },
     /// The Resource kept for Santiago after a voluntary removal commits Attack.
     AttackPayment,
-    /// The Resources Government keeps for the Limited Assault payment that a removal
-    /// committed.
-    AssaultPayment,
+    /// The Resources Government keeps for the Assault payment that a removal
+    /// committed: a Limited Assault's one space or an ordinary one's first.
+    AssaultPayment { limited: bool },
     /// A committed Profit waits for Construct's first paid space (local policy).
     ProfitConstruct,
-    /// The Resource Directorio keeps for the Limited Rally payment that a removal
-    /// committed.
-    RallyPayment,
+    /// The Resource the Rallying faction keeps for the Rally payment that a removal
+    /// committed: a Limited Rally's one space or an ordinary one's first.
+    RallyPayment { limited: bool },
 }
 
 /// The part of the transfer terms that sets the maximum.
@@ -1059,11 +1059,11 @@ impl TransferTerms {
             Bound::Balance => TransferLimitKind::Balance,
             Bound::Cap => TransferLimitKind::Cap,
             Bound::Reserve
-            | Bound::ConstructPayment
+            | Bound::ConstructPayment { .. }
             | Bound::AttackPayment
-            | Bound::AssaultPayment
+            | Bound::AssaultPayment { .. }
             | Bound::ProfitConstruct
-            | Bound::RallyPayment => TransferLimitKind::Reserve,
+            | Bound::RallyPayment { .. } => TransferLimitKind::Reserve,
         }
     }
 
@@ -1085,29 +1085,45 @@ impl TransferTerms {
                 self.reserved,
                 resources(self.balance)
             ),
-            Bound::ConstructPayment => {
+            Bound::ConstructPayment { limited } => {
+                let (operation, space, policy) = if limited {
+                    (
+                        "Limited Construct",
+                        "a legal space",
+                        construct::limited_policy_for_card(current_card),
+                    )
+                } else {
+                    ("Construct", "a legal first space", ORDINARY_POLICY)
+                };
                 return Some(format!(
-                    "{amount} is more than {}. Managing its pieces committed this Limited Construct, which needs a legal space and 5 Resources. Pay first to give more ({}).",
+                    "{amount} is more than {}. Managing its pieces committed this {operation}, which needs {space} and 5 Resources. Pay first to give more ({policy}).",
                     self.limit,
-                    construct::limited_policy_for_card(current_card),
                 ));
             }
-            Bound::RallyPayment => {
+            Bound::RallyPayment { limited } => {
+                let (operation, space, policy) = if limited {
+                    ("Limited Rally", "its one space", paid_rally::LIMITED_POLICY)
+                } else {
+                    ("Rally", "its first space", ORDINARY_POLICY)
+                };
                 return Some(format!(
-                    "{amount} is more than {}. A removal committed this Limited Rally, which needs 1 Resource for its one space. Pay first to give more ({}).",
+                    "{amount} is more than {}. A removal committed this {operation}, which needs 1 Resource for {space}. Pay first to give more ({policy}).",
                     self.limit,
-                    paid_rally::LIMITED_POLICY,
                 ));
             }
             Bound::AttackPayment => {
                 "local policy reserves 1 Resource for the committed Attack in Santiago".into()
             }
-            Bound::AssaultPayment => {
+            Bound::AssaultPayment { limited } => {
+                let (operation, space, policy) = if limited {
+                    ("Limited Assault", "its one space", assault::LIMITED_POLICY)
+                } else {
+                    ("Assault", "its first space", ORDINARY_POLICY)
+                };
                 return Some(format!(
-                    "{amount} is more than {}. A removal committed this Limited Assault, which needs {} for its one space. Pay first to give more ({}).",
+                    "{amount} is more than {}. A removal committed this {operation}, which needs {} for {space}. Pay first to give more ({policy}).",
                     self.limit,
                     resources(self.reserved),
-                    assault::LIMITED_POLICY,
                 ));
             }
             Bound::ProfitConstruct => {
@@ -6091,7 +6107,9 @@ impl Game {
             Some(Bound::ProfitConstruct)
         } else {
             self.construct_owes_committed_payment()
-                .then_some(Bound::ConstructPayment)
+                .then_some(Bound::ConstructPayment {
+                    limited: self.construct_box() == SequenceBox::LimitedOperation,
+                })
         };
         let (reserve, reserve_bound) = if giver == Faction::Syndicate
             && let Some(bound) = owed
@@ -6110,16 +6128,29 @@ impl Game {
         {
             // A removal has committed the Assault, so the space it owes keeps its cost
             // (a Limited Assault's one space; an ordinary one's first, #563).
-            (assault::assault_cost(), Bound::AssaultPayment)
-        } else if self.limited_rally_payment_owed()
+            (
+                assault::assault_cost(),
+                Bound::AssaultPayment {
+                    limited: self.assault_limited(),
+                },
+            )
+        } else if self.rally_payment_owed()
             && self
                 .paid_rally
                 .as_ref()
                 .is_some_and(|r| r.faction == giver && r.committed())
         {
-            // A removal has committed the Limited Rally, so it keeps its one payment's
-            // Resource (#523, #530).
-            (paid_rally::COST, Bound::RallyPayment)
+            // A removal has committed the Rally, so it keeps the Resource its owed space
+            // needs (a Limited Rally's one space, #523, #530; an ordinary one's first, #563).
+            (
+                paid_rally::COST,
+                Bound::RallyPayment {
+                    limited: self
+                        .paid_rally
+                        .as_ref()
+                        .is_some_and(|rally| self.rally_is_limited(rally)),
+                },
+            )
         } else {
             (
                 u8::from(giver == Faction::M26 && self.owes_santiago()),

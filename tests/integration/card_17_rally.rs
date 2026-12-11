@@ -112,8 +112,15 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
     assert!(open.eligibility.card_actions.is_empty());
     assert_eq!(open.operation, "26July executes Rally");
     assert!(offered(&open, "back-to-choice"));
-    assert!(offered(&open, "transfer") && offered(&open, "remove"));
-    assert!(offered(&open, "paid-rally:finish"));
+    assert!(offered(&open, "transfer"));
+    // With no Resource for a space, a removal would commit a Rally that cannot pay, and
+    // Finish needs a paid space (local policy; R 2.3.4, 3.1, 4.1; #563).
+    assert!(!offered(&open, "remove"));
+    assert!(!offered(&open, "paid-rally:finish"));
+    assert_eq!(
+        choice(&open, "paid-rally:finish").remedies,
+        ["Pay for one Rally space"]
+    );
 
     // Spaces: Neutral or Opposition Cities and Provinces, each with a live reason.
     for space in &open.spaces {
@@ -304,34 +311,32 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
     assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
 }
 
-/// Finish with no paid space records Operation Only under the extended zero-space
-/// policy; the last Resource given away still leaves Finish open.
+/// 26July's Rally cannot finish without a paid space: executing nothing in any space is
+/// no Operation (R 2.3.4, 3.1, 4.1; owner's decision of 2026-12-11, #563, replacing
+/// #522's zero-space policy). At the opening the refused Finish names paying as its
+/// remedy once a transfer can fund a space; giving the last Resource away commits
+/// nothing (#531), so 26July goes back from the reopened save and Passes (R 2.3.3).
 #[test]
-fn zero_space_rally_and_giving_away_the_last_resource_still_finish() {
+fn an_unpaid_rally_cannot_finish_and_giving_away_the_last_resource_leaves_back() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("card-17-zero-rally.json");
+    let path = dir.path().join("card-17-unpaid-rally.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
     act(&mut session, "rally");
     let open = session.observe();
     let finish = choice(&open, "paid-rally:finish");
-    assert!(finish.supported);
+    assert!(!finish.supported, "{}", finish.explanation);
     assert!(
         finish
             .explanation
-            .contains("Finish without paying for a space")
+            .starts_with("Pay for a space on the map before finishing Rally"),
+        "{}",
+        finish.explanation
     );
-    assert!(
-        finish
-            .explanation
-            .contains("gives Directorio the 2nd Eligible decision")
-    );
-    act(&mut session, "paid-rally:finish");
-    let done = session.observe();
-    assert_eq!(done.resources, open.resources, "no Pass income");
-    assert_eq!(done.eligibility.m26_box, Some(SequenceBox::OperationOnly));
-    assert_eq!(done.owner, Directorio);
+    let saved = std::fs::read(&path).unwrap();
+    assert!(session.submit(M26, open.revision, &finish.id).is_err());
+    assert_eq!(session.observe(), open);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
 
-    // Fund, give the last Resource away, and finish from the reopened save.
     let path = dir.path().join("card-17-given-away.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
     for action in [
@@ -346,14 +351,17 @@ fn zero_space_rally_and_giving_away_the_last_resource_still_finish() {
     }
     let broke = session.observe();
     assert_eq!(broke.resources, [7, 0, 5, 14]);
+    let finish = choice(&broke, "paid-rally:finish");
+    assert!(!finish.supported, "{}", finish.explanation);
     // Transfers commit no Rally (R 1.5.1; #531): going back is still offered.
     assert!(offered(&broke, "back-to-choice"));
     let mut session = Session::open(&path, None).unwrap();
     assert_eq!(session.observe(), broke);
-    act(&mut session, "paid-rally:finish");
-    let done = session.observe();
-    assert_eq!(done.resources, broke.resources);
-    assert_eq!(done.eligibility.m26_box, Some(SequenceBox::OperationOnly));
+    act(&mut session, "back-to-choice");
+    act(&mut session, "pass");
+    let passed = session.observe();
+    assert_eq!(passed.resources, [7, 1, 5, 14]);
+    assert_eq!(passed.eligibility.m26_box, Some(SequenceBox::Pass));
 }
 
 /// The explored graph's pruning (#522) keeps a representative path through 26July's
@@ -385,7 +393,8 @@ fn the_explored_graph_keeps_a_paid_rally_through_settlement() {
 
 /// Voluntary removal recomputes the legal spaces and procedures (R 1.4.1, 3.3.1): once
 /// 26July removes its Sierra Maestra Base, that space recruits a single Guerrilla, and
-/// the nonzero removal ends going back to the action choice.
+/// the nonzero removal ends going back to the action choice. 26July is funded first: a
+/// removal waits for the Resource Rally's space needs (local policy, #563).
 #[test]
 fn removing_the_sierra_maestra_base_recomputes_its_recruitment() {
     let dir = tempfile::tempdir().unwrap();
@@ -408,17 +417,6 @@ fn removing_the_sierra_maestra_base_recomputes_its_recruitment() {
         sierra_ids(&open)
     );
 
-    for action in ["remove", "remove:sierra-maestra:base:1", "done-removal"] {
-        act(&mut session, action);
-    }
-    let removed = session.observe();
-    assert_eq!(removed.owner, M26);
-    assert_eq!(removed.resources, open.resources);
-    assert!(!offered(&removed, "back-to-choice"));
-    let ids = sierra_ids(&removed);
-    assert!(ids.contains(&place(1)), "no Base: one Guerrilla, {ids:?}");
-    assert!(!ids.contains(&place(2)), "{ids:?}");
-
     for action in [
         "transfer",
         &format!("ask:{}:1", Syndicate.index()),
@@ -426,8 +424,16 @@ fn removing_the_sierra_maestra_base_recomputes_its_recruitment() {
     ] {
         act(&mut session, action);
     }
+    for action in ["remove", "remove:sierra-maestra:base:1", "done-removal"] {
+        act(&mut session, action);
+    }
     let funded = session.observe();
+    assert_eq!(funded.owner, M26);
     assert_eq!(funded.resources, [6, 1, 5, 14]);
+    assert!(!offered(&funded, "back-to-choice"));
+    let ids = sierra_ids(&funded);
+    assert!(ids.contains(&place(1)), "no Base: one Guerrilla, {ids:?}");
+    assert!(!ids.contains(&place(2)), "{ids:?}");
     assert!(offered(&funded, &place(1)));
     // The recomputed preview: one Guerrilla from Available, 1 Resource paid (R 3.3.1).
     let preview = choice(&funded, &place(1))

@@ -201,7 +201,7 @@ fn directorio_s_rally_wakes_syndicate_for_the_transfer_reply() {
         Directorio,
         "directorio:rally",
         Syndicate,
-        "paid-rally:finish",
+        "paid-rally:camaguey-city:place:1",
     );
 }
 
