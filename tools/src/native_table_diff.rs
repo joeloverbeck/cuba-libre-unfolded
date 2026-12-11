@@ -1,4 +1,4 @@
-//! `cuba-tools native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]`:
+//! `cuba-dev native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]`:
 //! compares two native runs' recorded seat tables per test (#571). Captures cannot show that a
 //! change leaves the suite's output unchanged, since two captures of one position can differ;
 //! this shows only that the recorded table values match, never the pixels.
@@ -284,7 +284,7 @@ impl Run {
 }
 
 fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options, Option<PathBuf>)> {
-    let usage = "usage: cuba-tools native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]";
+    let usage = "usage: cuba-dev native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]";
     let [a, b, rest @ ..] = args else {
         bail!("{usage}");
     };
@@ -437,7 +437,7 @@ pub fn compare(args: &[String], out: &mut impl Write) -> Result<u8> {
 /// The command: its exit status, 2 for any error.
 pub fn run(args: &[String]) -> u8 {
     compare(args, &mut std::io::stdout()).unwrap_or_else(|e| {
-        eprintln!("cuba-tools native-table-diff: {e:#}");
+        eprintln!("cuba-dev native-table-diff: {e:#}");
         2
     })
 }

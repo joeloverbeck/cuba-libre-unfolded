@@ -186,6 +186,9 @@ timed "clippy with tabletop" cargo clippy --locked --all-targets --features tabl
 # `occupancy-review` gates the opt-in regressions and the app code behind the
 # read-only occupancy fixture; no other check builds that feature (#367's retrospective).
 timed "clippy with occupancy-review" cargo clippy --locked --all-targets --features occupancy-review -- -D warnings
+# The commands above and below build only the game package. `cuba-dev`, the development
+# commands' crate in `tools/`, has its own lint and tests (#575).
+timed "clippy for cuba-dev" cargo clippy --locked -p cuba-dev --all-targets -- -D warnings
 timed "test build" cargo test --locked --features tabletop --no-run
 run_tests_with_summary() (
   local log summary
@@ -224,6 +227,7 @@ run_tests_with_summary() (
   fi
 )
 timed "tests" run_tests_with_summary
+timed "cuba-dev tests" cargo test --locked -p cuba-dev
 # The execution record's ended panels against their saved FigCraft design (#366). With
 # `tabletop` the test build above already built `cuba-tools`. CI has no FigCraft, so it
 # says the check did not run rather than pass it.

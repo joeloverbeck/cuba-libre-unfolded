@@ -242,12 +242,12 @@ fi
 
 # Cargo trusts file times, so a target moved or copied from another checkout can serve
 # that checkout's binaries as fresh. A target last used from another checkout, or never
-# stamped, loses this crate's build.
+# stamped, loses the builds of this workspace's two crates, the game and `cuba-dev`.
 target=${CARGO_TARGET_DIR:-$checkout/target}
 stamp=$target/.heavy-checkout
 if [[ -d $target ]] && [[ ! -f $stamp || $(<"$stamp") != "$checkout" ]]; then
-  echo "scripts/heavy: $target is not stamped for this checkout; discarding this crate's build" >&2
-  cargo clean --quiet --locked -p cuba-libre-unfolded
+  echo "scripts/heavy: $target is not stamped for this checkout; discarding this workspace's builds" >&2
+  cargo clean --quiet --locked -p cuba-libre-unfolded -p cuba-dev
 fi
 if [[ ! -d $target ]]; then
   mkdir -p -- "$target"

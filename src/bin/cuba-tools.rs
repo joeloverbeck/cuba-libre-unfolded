@@ -1,12 +1,3 @@
-// In a directory beside the binary, not directly in `src/bin/`, where Cargo would take the
-// file for another binary.
-#[path = "cuba-tools/native_changes.rs"]
-mod native_changes;
-#[path = "cuba-tools/native_table_diff.rs"]
-mod native_table_diff;
-#[path = "cuba-tools/surface_diff.rs"]
-mod surface_diff;
-
 use anyhow::{Context, Result, anyhow, bail};
 use cuba_libre_unfolded::{
     assets::{inspect, prepare_play_cards},
@@ -36,9 +27,6 @@ const USAGE: &str = "Usage: cuba-tools seat [--brief] SOCKET [JSON_REQUEST ...]
        cuba-tools replay-save OUTPUT [--seed N] [--stdin | - | DECISION ...]
        cuba-tools session-costs FILE
        cuba-tools layout-record check|derive [--record RECORD] [--source FIGCRAFT]
-       cuba-tools native-changes REVISION CHANGED_PATHS APP_LIST LIBRARY_LIST NAMES_OUT
-       cuba-tools surface-diff BASE CAND [--list FILE]
-       cuba-tools native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]
 
 seat: Without requests, reads JSON lines from stdin. Exits nonzero for refused/missed/skipped/malformed or missing replies.
 --brief prints each reply as one short JSON line: its status, revision, settled and error, and each rules choice's id, label and supported, with the explanation of an unsupported one.
@@ -57,13 +45,7 @@ replay-save: creates a new save at OUTPUT from the opening position with --seed 
 
 session-costs: reports observed model calls against this session's limits from a JSON file (docs/agents/seat.md, Reporting a real session's call limits). Exits 0 for a pass, 1 for failure or invalid input, 3 for incomplete evidence.
 
-layout-record: derives the execution record's ended and passed rectangles from FigCraft's absoluteBounds in the saved design, through the installed figcraft-cli at or above the minimum version in src/layout_record.rs (art/atlas/EXECUTION.md, Layout record). check compares them with the committed record; derive prints them as record sections. Reads both files and writes neither. RECORD defaults to art/atlas/atlas-execution.layout.json and FIGCRAFT to the record's source beside it. Run from the checkout root. Exits 0 when every rectangle matches, 1 otherwise, naming each stale rectangle or missing node.
-
-native-changes: for scripts/native --changed-since (docs/agents/native-tests.md, \"Evidence for exact review\"). Reads the repository paths that differ from REVISION and the runner's app and library listings, one name per line in each file. Prints which native regressions changed since REVISION, by their own code or a test-source item they name, and what it cannot tell. Writes a TARGET<TAB>NAME line to NAMES_OUT for each listed one. Run from the checkout root.
-
-surface-diff: compares two JSONL dumps taken at two revisions (docs/agents/library-tests.md, \"Seat-text parity\"). Each line has a string key, an optional label and a record, or same_as naming an earlier line's key. Pairs records by key and prints the keys found on one side only, then the differing JSON paths, array indices as [*], each with the number of records and up to three different examples. Output stays bounded; every distinct change goes to FILE, by default CAND.diff.txt. Exits 0 when nothing differs, 1 when something does, 2 on any error.
-
-native-table-diff: compares two native runs' recorded seat tables per test, table.NAME or the whole table, settled replies only unless --all-replies (docs/agents/native-tests.md, \"Comparing complete runs\"; the rules are in the native_table_diff module's documentation). FILE, by default RUN_B.table-diff.txt beside RUN_B, holds the complete lists. Shows only that the recorded values match, not the pixels. Exits 0 when nothing differs, 1 when something does, 2 on any error.";
+layout-record: derives the execution record's ended and passed rectangles from FigCraft's absoluteBounds in the saved design, through the installed figcraft-cli at or above the minimum version in src/layout_record.rs (art/atlas/EXECUTION.md, Layout record). check compares them with the committed record; derive prints them as record sections. Reads both files and writes neither. RECORD defaults to art/atlas/atlas-execution.layout.json and FIGCRAFT to the record's source beside it. Run from the checkout root. Exits 0 when every rectangle matches, 1 otherwise, naming each stale rectangle or missing node.";
 
 /// How long past its time a seat that stopped answering is waited for.
 const GRACE: Duration = Duration::from_secs(10);
@@ -305,31 +287,6 @@ fn layout_record(args: &[String]) -> Result<u8> {
     }
 }
 
-fn changed_regressions(args: &[String]) -> Result<u8> {
-    let lines = |path: &str| -> Result<Vec<String>> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?;
-        Ok(text
-            .lines()
-            .filter(|l| !l.is_empty())
-            .map(String::from)
-            .collect())
-    };
-    let revision = &args[0];
-    let report = native_changes::analyse(
-        &native_changes::Git {
-            root: Path::new("."),
-            revision,
-        },
-        &lines(&args[1])?,
-        &lines(&args[2])?,
-        &lines(&args[3])?,
-    )?;
-    print!("{}", native_changes::render(&report, revision));
-    std::fs::write(&args[4], native_changes::names(&report))
-        .with_context(|| format!("writing {}", args[4]))?;
-    Ok(0)
-}
-
 #[derive(Debug, PartialEq, Eq)]
 enum DecisionSource<'a> {
     Positional(&'a [String]),
@@ -505,10 +462,6 @@ fn run() -> Result<u8> {
         "replay-save" => replay_save(&args),
         "session-costs" if args.len() == 1 => session_costs(Path::new(&args[0])),
         "layout-record" => layout_record(&args),
-        "native-changes" if args.len() == 5 => changed_regressions(&args),
-        // Its own statuses: an error exits 2, not 1, since 1 means differences.
-        "surface-diff" => Ok(surface_diff::run(&args)),
-        "native-table-diff" => Ok(native_table_diff::run(&args)),
         _ => bail!("{USAGE}"),
     }
 }

@@ -6,6 +6,12 @@ rust-version = "1.100.0"
 license = "MIT"
 publish = false
 
+# `tools` is `cuba-dev`, the development commands that the native harness never builds or runs
+# (docs/adr/0005-development-commands-live-in-their-own-crate.md). Commands run in this
+# directory still build only this package unless they name `-p cuba-dev` or `--workspace`.
+[workspace]
+members = ["tools"]
+
 [features]
 default = []
 tabletop = ["dep:arboard", "dep:bevy", "dep:unfolded-hover", "dep:unfolded-lettering", "unfolded-tabletop/seat"]
@@ -18,7 +24,6 @@ occupancy-review = ["tabletop"]
 # and `unfolded-tabletop` come with `tabletop`.
 unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "1097ea652f9cad37673cc8cf960e57417902c856" }
 unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "1097ea652f9cad37673cc8cf960e57417902c856" }
-unfolded-dev-tools = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "1097ea652f9cad37673cc8cf960e57417902c856" }
 unfolded-hover = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "1097ea652f9cad37673cc8cf960e57417902c856", optional = true }
 unfolded-lettering = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "1097ea652f9cad37673cc8cf960e57417902c856", optional = true }
 unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "1097ea652f9cad37673cc8cf960e57417902c856" }
@@ -28,10 +33,6 @@ unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop",
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-# `cuba-tools native-changes` reads Rust sources for `scripts/native --changed-since` (#369).
-proc-macro2 = "1"
-quote = "1"
-syn = { version = "2", features = ["full"] }
 anyhow = "1"
 tempfile = "3"
 # The desktop's clipboard, for a seat's line (#206): text only.
@@ -47,6 +48,10 @@ bevy = { version = "=0.20.0", optional = true, default-features = false, feature
 [dev-dependencies]
 anstream = { version = "1", default-features = false }
 rustix = { version = "1", features = ["fs", "event"] }
+# The persistence tests read the save types' Rust sources.
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
 
 [[bin]]
 name = "cuba-libre"

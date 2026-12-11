@@ -915,25 +915,31 @@ fn a_deleted_path_cannot_be_told() {
 }
 
 #[test]
-fn changes_in_this_tool_and_the_integration_crate_are_not_native_changing() {
-    let sources = crates()
-        .now(
-            "src/bin/cuba-tools/native_changes.rs",
-            "pub fn report() { todo!() }",
-        )
-        .now(
-            "tests/integration/flow.rs",
-            "#[test]\nfn flows() { assert!(true) }",
-        );
-    let changed = [
-        "src/bin/cuba-tools/native_changes.rs",
+fn changes_in_the_integration_crate_are_not_native_changing() {
+    let sources = crates().now(
         "tests/integration/flow.rs",
-    ];
-    let (kind, native, unclassified) = verdict(&sources, &changed);
+        "#[test]\nfn flows() { assert!(true) }",
+    );
+    let (kind, native, unclassified) = verdict(&sources, &["tests/integration/flow.rs"]);
     assert_eq!(
         (kind, native, unclassified),
         (Kind::NotNativeChanging, vec![], vec![])
     );
+}
+
+/// Every module of `cuba-tools` is game code, one named `native_changes` included: that
+/// module's exemption ended when its command moved to `cuba-dev` (#575).
+#[test]
+fn a_change_in_any_cuba_tools_module_is_native_changing() {
+    let sources = crates().now(
+        "src/bin/cuba-tools/native_changes.rs",
+        "pub fn report() { todo!() }",
+    );
+    let (kind, native, unclassified) = verdict(&sources, &["src/bin/cuba-tools/native_changes.rs"]);
+    assert_eq!(kind, Kind::NativeChanging);
+    assert_eq!(native.len(), 1, "{native:?}");
+    assert!(native[0].contains("`report`"), "{native:?}");
+    assert_eq!(unclassified, Vec::<String>::new());
 }
 
 #[test]

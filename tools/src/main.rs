@@ -1,0 +1,70 @@
+//! `cuba-dev`: development commands that the native harness never builds or runs (#575,
+//! docs/adr/0005-development-commands-live-in-their-own-crate.md). A new development command
+//! that the harness does not run belongs here rather than in `cuba-tools`, whose `seat` and
+//! `seat-wait` commands the harness runs.
+mod native_changes;
+mod native_table_diff;
+mod surface_diff;
+
+use anyhow::{Context, Result, bail};
+use std::path::Path;
+
+const USAGE: &str = "Usage: cuba-dev native-changes REVISION CHANGED_PATHS APP_LIST LIBRARY_LIST NAMES_OUT
+       cuba-dev surface-diff BASE CAND [--list FILE]
+       cuba-dev native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]
+
+native-changes: for scripts/native --changed-since (docs/agents/native-tests.md, \"Evidence for exact review\"). Reads the repository paths that differ from REVISION and the runner's app and library listings, one name per line in each file. Prints which native regressions changed since REVISION, by their own code or a test-source item they name, and what it cannot tell. Writes a TARGET<TAB>NAME line to NAMES_OUT for each listed one. Run from the checkout root.
+
+surface-diff: compares two JSONL dumps taken at two revisions (docs/agents/library-tests.md, \"Seat-text parity\"). Each line has a string key, an optional label and a record, or same_as naming an earlier line's key. Pairs records by key and prints the keys found on one side only, then the differing JSON paths, array indices as [*], each with the number of records and up to three different examples. Output stays bounded; every distinct change goes to FILE, by default CAND.diff.txt. Exits 0 when nothing differs, 1 when something does, 2 on any error.
+
+native-table-diff: compares two native runs' recorded seat tables per test, table.NAME or the whole table, settled replies only unless --all-replies (docs/agents/native-tests.md, \"Comparing complete runs\"; the rules are in the native_table_diff module's documentation). FILE, by default RUN_B.table-diff.txt beside RUN_B, holds the complete lists. Shows only that the recorded values match, not the pixels. Exits 0 when nothing differs, 1 when something does, 2 on any error.";
+
+fn changed_regressions(args: &[String]) -> Result<u8> {
+    let lines = |path: &str| -> Result<Vec<String>> {
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?;
+        Ok(text
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(String::from)
+            .collect())
+    };
+    let revision = &args[0];
+    let report = native_changes::analyse(
+        &native_changes::Git {
+            root: Path::new("."),
+            revision,
+        },
+        &lines(&args[1])?,
+        &lines(&args[2])?,
+        &lines(&args[3])?,
+    )?;
+    print!("{}", native_changes::render(&report, revision));
+    std::fs::write(&args[4], native_changes::names(&report))
+        .with_context(|| format!("writing {}", args[4]))?;
+    Ok(0)
+}
+
+fn run() -> Result<u8> {
+    let mut args = std::env::args().skip(1);
+    let Some(command) = args.next() else {
+        bail!("{USAGE}");
+    };
+    let args: Vec<String> = args.collect();
+    match command.as_str() {
+        "native-changes" if args.len() == 5 => changed_regressions(&args),
+        // Its own statuses: an error exits 2, not 1, since 1 means differences.
+        "surface-diff" => Ok(surface_diff::run(&args)),
+        "native-table-diff" => Ok(native_table_diff::run(&args)),
+        _ => bail!("{USAGE}"),
+    }
+}
+
+fn main() {
+    match run() {
+        Ok(status) => std::process::exit(status.into()),
+        Err(e) => {
+            eprintln!("cuba-dev: {e:#}");
+            std::process::exit(1);
+        }
+    }
+}

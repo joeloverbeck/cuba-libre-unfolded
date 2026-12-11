@@ -4,7 +4,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 check_native_inputs() (
-  local scratch fixture hash asset_hash launcher_hash launcher record
+  local scratch fixture hash asset_hash launcher_hash manifest_hash launcher record
   local runtime=(scripts/detached scripts/native scripts/native-shards)
   scratch=$(mktemp -d)
   trap 'rm -rf -- "$scratch"' EXIT
@@ -67,6 +67,23 @@ check_native_inputs() (
   expect_fingerprint "$hash"
   git -C "$fixture" add -- scripts/detached-wait
   commit_fixture 'Observer-only change'
+  expect_fingerprint "$hash"
+  # `cuba-dev`'s sources are outside the native build (#575): new, committed and changed
+  # files there leave the fingerprint alone, a new command's module and dispatch included.
+  mkdir -p -- "$fixture/tools/src"
+  printf 'mod native_changes;\nfn main() {}\n' > "$fixture/tools/src/main.rs"
+  printf 'pub fn report() {}\n' > "$fixture/tools/src/native_changes.rs"
+  expect_fingerprint "$hash"
+  git -C "$fixture" add -- tools/src
+  commit_fixture 'Development crate'
+  expect_fingerprint "$hash"
+  printf 'pub fn run() -> u8 { 0 }\n' > "$fixture/tools/src/table_diff.rs"
+  printf 'mod native_changes;\nmod table_diff;\nfn main() { table_diff::run(); }\n' \
+    > "$fixture/tools/src/main.rs"
+  printf 'pub fn report() { todo!() }\n' > "$fixture/tools/src/native_changes.rs"
+  expect_fingerprint "$hash"
+  git -C "$fixture" add -- tools/src
+  commit_fixture 'New development command'
   expect_fingerprint "$hash"
 
   # Exercise the real runner's three coverage paths with a small libtest log.
@@ -145,6 +162,15 @@ CARGO
     expect_fingerprint "$launcher_hash"
     asset_hash=$launcher_hash
   done
+  # Cargo reads every workspace member's manifest, so `cuba-dev`'s stays a suite input.
+  printf '[package]\nname = "cuba-dev"\n' > "$fixture/tools/Cargo.toml"
+  expect_unavailable 'an untracked tools/Cargo.toml'
+  git -C "$fixture" add -- tools/Cargo.toml
+  commit_fixture 'Development crate manifest'
+  manifest_hash=$(git -C "$fixture" ls-files -s -- "${runtime[@]}" table.asset tools/Cargo.toml |
+    git -C "$fixture" hash-object --stdin)
+  [[ $manifest_hash != "$asset_hash" ]]
+  expect_fingerprint "$manifest_hash"
 )
 check_native_inputs
 echo 'native inputs: check and observer edits preserve the hash, real inputs invalidate it'
@@ -397,7 +423,7 @@ BASH
 check_heavy_sccache
 echo 'heavy sccache: Cargo-configured server starts without holding local/heavy.lock and the caller target stamp is preserved'
 
-# `--changed-since` hands the runner's listings and the changed paths to `cuba-tools
+# `--changed-since` hands the runner's listings and the changed paths to `cuba-dev
 # native-changes`, here a fake that names regressions from CUBA_FIXTURE_CHANGES and prints a
 # native-changing verdict, and runs exactly those, one at a time; both modes show the verdict.
 check_native_changed() (
@@ -411,7 +437,9 @@ check_native_changed() (
   printf 'fn main() {}\n' > "$fixture/game.rs"
   printf 'fn old() {}\n' > "$fixture/old.rs"
   printf '# A guide outside the native inputs\n' > "$fixture/guide.md"
-  git -C "$fixture" add -- scripts game.rs old.rs guide.md
+  mkdir -p -- "$fixture/tools/src"
+  printf 'fn main() {}\n' > "$fixture/tools/src/main.rs"
+  git -C "$fixture" add -- scripts game.rs old.rs guide.md tools/src/main.rs
   git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
     -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Runner'
   cat > "$scratch/bin/cargo" <<'CARGO'
@@ -460,11 +488,14 @@ CARGO
   }
 
   # Listing only: the tool sees both listings and the changed suite paths, a deleted one
-  # included, and nothing runs.
+  # included, and nothing runs. `cuba-dev`'s sources are not suite paths; its manifest is.
   printf 'fn main() { }\n' > "$fixture/game.rs"
   printf 'fn added() {}\n' > "$fixture/added.rs"
   rm -- "$fixture/old.rs" "$fixture/guide.md"
   printf '# Notes outside the native inputs\n' > "$fixture/notes.md"
+  printf 'mod table_diff;\nfn main() {}\n' > "$fixture/tools/src/main.rs"
+  printf 'pub fn run() {}\n' > "$fixture/tools/src/table_diff.rs"
+  printf '[package]\nname = "cuba-dev"\n' > "$fixture/tools/Cargo.toml"
   CUBA_FIXTURE_CHANGES='app\talpha\nlibrary\tgamma\n' \
     "$fixture/scripts/native" --changed-since HEAD --list > "$scratch/output" || fail '--list failed'
   grep -Fxq 'fake report since HEAD' "$scratch/output" || fail '--list printed no report'
@@ -475,9 +506,13 @@ CARGO
   fi
   [[ $(cat "$scratch/seen/app") == $'alpha\nbeta' && $(cat "$scratch/seen/library") == gamma ]] ||
     fail 'the tool did not receive both listings'
-  [[ $(cat "$scratch/seen/paths") == $'added.rs\ngame.rs\nold.rs' ]] || fail 'changed paths are wrong'
-  rm -- "$fixture/added.rs" "$fixture/notes.md"
-  git -C "$fixture" checkout --quiet -- game.rs old.rs guide.md
+  [[ $(cat "$scratch/seen/paths") == $'added.rs\ngame.rs\nold.rs\ntools/Cargo.toml' ]] ||
+    fail 'changed paths are wrong'
+  grep -Fq -- 'run --locked --quiet -p cuba-dev -- native-changes HEAD ' "$scratch/seen/cargo" ||
+    fail 'the runner did not ask cuba-dev for the changes'
+  rm -- "$fixture/added.rs" "$fixture/notes.md" "$fixture/tools/src/table_diff.rs" \
+    "$fixture/tools/Cargo.toml"
+  git -C "$fixture" checkout --quiet -- game.rs old.rs guide.md tools/src/main.rs
 
   # Running: exactly the named regressions, each binary with its own, one app at a time.
   check_changed() {

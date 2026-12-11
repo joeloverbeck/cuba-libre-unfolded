@@ -1,4 +1,4 @@
-//! `cuba-tools surface-diff BASE CAND [--list FILE]`: compares two JSONL dumps of the same kind
+//! `cuba-dev surface-diff BASE CAND [--list FILE]`: compares two JSONL dumps of the same kind
 //! taken at two revisions, a change detector for promises of unchanged behaviour (#517, #513). It
 //! never says which side is right.
 //!
@@ -499,7 +499,7 @@ fn compare(args: &[String]) -> Result<u8> {
     let (base, candidate, list) = match args {
         [base, candidate] => (base, candidate, None),
         [base, candidate, flag, list] if flag == "--list" => (base, candidate, Some(list)),
-        _ => bail!("usage: cuba-tools surface-diff BASE CAND [--list FILE]"),
+        _ => bail!("usage: cuba-dev surface-diff BASE CAND [--list FILE]"),
     };
     let (base, candidate) = (PathBuf::from(base), PathBuf::from(candidate));
     let list = list.map_or_else(
@@ -526,7 +526,7 @@ fn compare(args: &[String]) -> Result<u8> {
 /// The command: its exit status, 2 for any error.
 pub fn run(args: &[String]) -> u8 {
     compare(args).unwrap_or_else(|e| {
-        eprintln!("cuba-tools surface-diff: {e:#}");
+        eprintln!("cuba-dev surface-diff: {e:#}");
         2
     })
 }
