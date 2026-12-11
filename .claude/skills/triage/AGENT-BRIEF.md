@@ -42,9 +42,9 @@ Make a preferred design an acceptance criterion, or name it the implementer's ch
 
 An exception to a general rule names only the property that departs. #567's brief listed holder rows as "`NotYet` with no remedies" while promising that no builder drops a remedy; "no remedies" described that day's row, and both reviewers flagged the clash.
 
-A premise that nothing of a kind exists ("no Casino choice carries a remedy") names the search that found none and its scope. #567's premise came from too narrow a search: two choices outside those popovers carried one.
+A premise that nothing of a kind exists ("no Casino choice carries a remedy") names the search that found none and its scope. #567's premise rested on a list of the code that attaches remedies, read as if it covered every removal and Casino choice; integration tests assert a remedy on Assault's `remove` entry and on `construct:havana:open`.
 
-A criterion that the native suite renders the same reads "no seat table change in the native suite", which [native-tests.md](../../../docs/agents/native-tests.md#comparing-complete-runs) shows how to check. Two captures of one position can differ, because the table animates.
+A criterion that the native suite's output stays the same names its evidence: "no seat table change in the native suite" for recorded values, and a region pixel comparison where pixels matter ([native-tests.md](../../../docs/agents/native-tests.md#comparing-complete-runs)).
 
 ### Explicit scope boundaries
 
