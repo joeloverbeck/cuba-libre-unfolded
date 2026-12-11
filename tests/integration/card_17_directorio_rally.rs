@@ -482,6 +482,20 @@ fn rally_after_the_event_records_the_box_policy_and_settles_once() {
     assert!(!offered(&menu, "event:unshaded"), "no second Event");
 
     act(&mut session, "directorio:rally");
+    // As 2nd Eligible after the Event, an unpaid Finish is refused with nothing changed
+    // (R 2.3.4, 3.1, 4.1; #563).
+    let open = session.observe();
+    assert_eq!(
+        choice(&open, "paid-rally:finish").remedies,
+        ["Pay for one Rally space"]
+    );
+    refuse(
+        &mut session,
+        &path,
+        Directorio,
+        open.revision,
+        "paid-rally:finish",
+    );
     act(&mut session, &place(CAMAGUEY, 1));
     act(&mut session, &place(MATANZAS, 1));
     let paid = session.observe();

@@ -6131,3 +6131,54 @@ fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
         assert_eq!(Session::open(&path, None).unwrap().observe(), done);
     }
 }
+
+/// On card 18, Government's empty Assault and then, after Back and Government's Pass,
+/// Syndicate's empty Construct are refused with the observation, the save and its
+/// recovery copy unchanged (R 2.3.4, 3.1, 4.1; #563).
+#[test]
+fn card_18_empty_assault_and_construct_refusals_leave_both_save_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-18-empty.json");
+    let mut session = Session::create_seeded(&path, 2).unwrap();
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "event:shaded",
+        "resolve-shaded",
+        "advance-card",
+    ] {
+        act(&mut session, action);
+    }
+    let refuse = |session: &mut Session, finish: &str| {
+        let view = session.observe();
+        let offered = view.choices.iter().find(|c| c.action() == finish).unwrap();
+        assert!(!offered.supported, "{finish}: {}", offered.explanation);
+        let (bytes, previous) = (
+            std::fs::read(&path).unwrap(),
+            std::fs::read(previous_path(&path)).ok(),
+        );
+        let error = session
+            .submit(offered.owner, view.revision, &offered.id)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Remedies: "), "{finish}: {error}");
+        assert_eq!(session.observe(), view, "{finish}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "{finish}");
+        assert_eq!(
+            std::fs::read(previous_path(&path)).ok(),
+            previous,
+            "{finish}"
+        );
+    };
+    act(&mut session, "government:assault");
+    refuse(&mut session, "end-assault");
+    act(&mut session, "back-to-choice");
+    act(&mut session, "government:pass");
+    act(&mut session, "syndicate:construct");
+    refuse(&mut session, "end-construct");
+    let reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.observe(), session.observe());
+}
