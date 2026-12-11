@@ -2947,6 +2947,41 @@ fn real_record_replacement_resumes_both_states_and_preserves_previous() {
     assert_eq!(std::fs::read(&path).unwrap(), finished);
 }
 
+/// End Terror before a resolved space, and a removal 26July cannot yet fund, are refused
+/// by the saved match (R 2.3.4, 3.1, 4.1; developer clarification, #563; the removal
+/// wait is local policy): the observation, the save and its previous record stay as
+/// they were, and a reopen shows the same position, from which Back is still offered.
+#[test]
+fn a_refused_end_terror_or_unfunded_removal_leaves_the_save_and_previous_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("refused.json");
+    let mut session = Session::open(&path, None).unwrap();
+    act(&mut session, "terror");
+    let before = session.observe();
+    let bytes = std::fs::read(&path).unwrap();
+    let previous = std::fs::read(previous_path(&path)).unwrap();
+    for action in ["end-terror", "remove"] {
+        let id = format!("{}:{action}", before.revision);
+        let refusal = session
+            .submit(Faction::M26, before.revision, &id)
+            .unwrap_err()
+            .to_string();
+        assert!(refusal.contains("#563"), "{action}: {refusal}");
+        assert_eq!(session.observe(), before, "{action}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "{action}");
+        assert_eq!(
+            std::fs::read(previous_path(&path)).unwrap(),
+            previous,
+            "{action}"
+        );
+    }
+    drop(session);
+    let mut reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.observe(), before);
+    act(&mut reopened, "back-to-choice");
+    assert_eq!(reopened.observe().resources, [6, 0, 5, 15]);
+}
+
 #[test]
 fn stale_writer_and_failed_replacement_do_not_publish_an_effect() {
     let dir = tempfile::tempdir().unwrap();
