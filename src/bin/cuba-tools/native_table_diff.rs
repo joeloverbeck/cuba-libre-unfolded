@@ -1,5 +1,27 @@
-//! `cuba-tools native-table-diff RUN_A RUN_B`: compares two native runs' recorded seat tables
-//! per test (#571).
+//! `cuba-tools native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]`:
+//! compares two native runs' recorded seat tables per test (#571). Captures cannot show that a
+//! change leaves the suite's output unchanged, since two captures of one position can differ;
+//! this shows only that the recorded table values match, never the pixels.
+//!
+//! A run is a native evidence directory, or a `scripts/native-shards` directory whose
+//! subdirectories are all `shard-N`; the shard a test ran in is ignored. Each test directory is a
+//! `tempfile` directory, its prefix and a random `-XXXXXX`, so a test's key is its name without
+//! that suffix, and a subdirectory holding replies adds its path (`donated-terror/late-oriente-first`).
+//! A test directory with no replies below it, such as a capture-only test, has no key and is
+//! counted.
+//!
+//! A directory's replies, `NNN[-…]-response.jsonl`, are read in request order. By default only
+//! settled replies count. Their `table.NAME` (the whole `table` without `--field`) values, with
+//! consecutive repeats collapsed and `null` kept, form the directory's sequence; request numbers,
+//! which shift when a step settles in more requests, never enter it. A reply without a `settled`
+//! flag, a `table` or the named field is an error. When several directories share a key, as when
+//! a test loops or two tests share a prefix, their sequences compare as a set.
+//!
+//! Each run becomes a `surface-diff` dump in memory, one line per key, compared by
+//! `surface_diff::Comparison`. The summary adds the ambiguous keys and each differing key's first
+//! difference, at the first JSON path that differs. FILE, by default `RUN_B.table-diff.txt`
+//! beside RUN_B, holds the complete lists; a FILE inside either run is refused. Exits 0 when
+//! nothing differs, 1 when something does, and 2 on any error.
 
 use crate::surface_diff::{
     Comparison, Dump, LISTED_CHARS, PRINTED_CHARS, cut, cut_value, resolved,
