@@ -414,12 +414,12 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
         [
             ("Rally", "R 3.3.1", M26_RALLY),
             ("March", "R 3.3.2", NOT),
-            ("Attack", "R 3.3.3", NOT),
+            ("Attack", "R 3.3.3", "on card 17"),
             ("Terror", "R 3.3.4", "on card 17"),
         ],
         [
             ("Infiltrate", "R 4.3.1", "Rally or March", NOT),
-            ("Ambush", "R 4.3.2", "Attack", NOT),
+            ("Ambush", "R 4.3.2", "Attack", "on card 17"),
             ("Kidnap", "R 4.3.3", "Terror", "on card 17"),
         ],
     ),
@@ -555,6 +555,9 @@ fn what_differs_by_faction_in_the_rules_differs_in_the_briefs() {
 /// fails here until it is.
 fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
     match choice.action() {
+        "attack:ambush" => vec![(choice.owner, "Ambush")],
+        "attack" => vec![(choice.owner, "Attack")],
+        action if action.starts_with("attack:") => vec![],
         "government:assault" => vec![(choice.owner, "Assault")],
         "syndicate:limited-operation" | "syndicate:construct" => {
             vec![(choice.owner, "Construct")]
@@ -1175,7 +1178,7 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
             ("dealings", "R 1.4.1"),
             (
                 "dealings",
-                "26July executes Terror, an Event, the Event's free Rally, or paid Rally on cards 17 and 22",
+                "26July executes Attack, Terror, an Event, the Event's free Rally, or paid Rally on cards 17 and 22",
             ),
             ("dealings", "Directorio executes the Event"),
             ("dealings", "the Government executes Assault"),

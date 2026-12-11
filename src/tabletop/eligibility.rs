@@ -394,15 +394,21 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
             operation.name(),
             first.faction.name()
         ),
-        kind if kind.special_activity() == Some(SpecialActivity::Kidnap) => {
+        kind if let Some(activity @ (SpecialActivity::Kidnap | SpecialActivity::Ambush)) =
+            kind.special_activity() =>
+        {
             let carry = carry_forward(later_pass);
             format!(
-                "Using Kidnap made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation.{carry}"
+                "Using {} made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation.{carry}",
+                activity.name()
             )
         }
         _ => {
             let carry = carry_forward(later_pass);
-            let zero_note = if action.faction == Faction::M26 && view.resolved.is_empty() {
+            let zero_note = if action.kind.operation() == Some(Operation::Terror)
+                && action.faction == Faction::M26
+                && view.resolved.is_empty()
+            {
                 " Ending Terror with no space resolved also records Operation Only (local policy)."
             } else {
                 ""

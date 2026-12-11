@@ -352,6 +352,12 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
                 "Limit {}: pay for Limited Construct first to give more",
                 terms.limit
             ),
+            Bound::AttackPayment => {
+                format!(
+                    "Limit {} · local policy reserves 1 for Santiago",
+                    terms.limit
+                )
+            }
             Bound::RallyPayment => format!(
                 "Limit {}: pay for Limited Rally first to give more",
                 terms.limit

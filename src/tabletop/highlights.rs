@@ -73,7 +73,7 @@ impl Targeting {
 /// pieces nor opens a popover.
 pub(super) fn refresh(play: Res<Play>, roll: Res<die::Roll>, mut targeting: ResMut<Targeting>) {
     let game = play.game();
-    let die = die::presented(game.revision, game.kidnap.as_ref(), &roll).is_some();
+    let die = die::presented(game.revision, game.kidnap.as_ref(), game.attack, &roll).is_some();
     let key = (play.session.is_some(), game.revision, die);
     if targeting.key == Some(key) {
         return;

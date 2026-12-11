@@ -19,6 +19,8 @@ mod assault_map;
 mod assault_side;
 #[path = "native/available_forces.rs"]
 mod available_forces;
+#[path = "native/card_17_attack.rs"]
+mod card_17_attack;
 #[path = "native/card_17_construct.rs"]
 mod card_17_construct;
 #[path = "native/card_17_directorio_rally.rs"]
@@ -5373,15 +5375,15 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
             .clone();
         rect_of(&found["bounds"])
     };
-    // #503 and #504 made both opening Alberto Bayo Event texts playable, and #522
-    // 26July's Rally, so those rows no longer draw the historical inspection-only pills
-    // from `atlas-action-choice`.
-    const PLAYABLE_EVENT_PILLS: [&str; 5] = [
+    // Both Event texts (#503, #504), Rally (#522), and Attack (#543) are now
+    // playable on Alberto Bayo. Their old inspection-only pills must be absent.
+    const FORMER_INSPECTION_PILLS: [&str; 6] = [
         "pill:event:unshaded",
         "pill:event:shaded",
         "pill:event:unshaded-label",
         "pill:event:shaded-label",
         "pill:rally",
+        "pill:attack",
     ];
     let has_part = |view: &Value, name: &str| {
         view["table"]["choice_parts"]
@@ -5397,7 +5399,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
         let playable_label_dx = pass_label[0].as_f64().unwrap() - pass_row[0].as_f64().unwrap();
         let playable_label_dy = pass_label[1].as_f64().unwrap() - pass_row[1].as_f64().unwrap();
         for (name, r) in group.as_object().unwrap() {
-            if PLAYABLE_EVENT_PILLS.contains(&name.as_str()) {
+            if FORMER_INSPECTION_PILLS.contains(&name.as_str()) {
                 assert!(
                     !has_part(view, name),
                     "{name} must be absent now that its opening row is playable"
@@ -5563,12 +5565,23 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
     compare(&pinned, &layout["text"], &[0, 1]);
     compare(&pinned, &layout["right_text"], &[1, 2]);
     compare(&pinned, &layout["centered_text"], &[1, 4]);
-    for pill in PLAYABLE_EVENT_PILLS {
+    for pill in FORMER_INSPECTION_PILLS {
         assert!(
             !has_part(&pinned, pill),
             "{pill} must be absent now that its opening row is playable"
         );
     }
+    assert!(
+        pinned["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|choice| choice["id"] == "0:attack" && choice["supported"] == true)
+    );
+    assert_eq!(
+        part_text(&pinned, "pill:attack:ambush-label"),
+        "DURING ATTACK"
+    );
     let terror = briefing(&pinned);
     // R 3.3.4 charges 26July one Resource per Terror space.
     assert_eq!(

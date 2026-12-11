@@ -114,7 +114,7 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
             ("0:rally:infiltrate", false, Some("0:rally")),
             ("0:march", false, None),
             ("0:march:infiltrate", false, Some("0:march")),
-            ("0:attack", false, None),
+            ("0:attack", true, None),
             ("0:attack:ambush", false, Some("0:attack")),
             ("0:terror", true, None),
             ("0:terror:kidnap", false, Some("0:terror")),
@@ -130,13 +130,7 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
     assert!(label("0:event:shaded").contains("All 26July Guerrillas Active"));
     // Rally is playable (#522); Infiltrate with it stays inspection-only.
     assert!(!label("0:rally").contains("not in this task"));
-    for id in [
-        "0:rally:infiltrate",
-        "0:march",
-        "0:march:infiltrate",
-        "0:attack",
-        "0:attack:ambush",
-    ] {
+    for id in ["0:rally:infiltrate", "0:march", "0:march:infiltrate"] {
         assert!(label(id).contains("not in this task"), "{id}");
     }
     // Kidnap is part of this task, chosen during Terror rather than refused as absent.
@@ -151,7 +145,7 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
     assert!(
         view.choices
             .iter()
-            .filter(|c| c.id != "0:terror:kidnap")
+            .filter(|c| !matches!(c.id.as_str(), "0:terror:kidnap" | "0:attack:ambush"))
             .all(|c| c.remedies.is_empty())
     );
     let terror = view.choices.iter().find(|c| c.id == "0:terror").unwrap();
@@ -170,7 +164,6 @@ fn unsupported_options_and_execution_choices_are_refused_without_effect() {
             "rally:infiltrate",
             "march",
             "march:infiltrate",
-            "attack",
             "attack:ambush",
             "terror:kidnap",
             // Execution choices exist only once Terror is chosen.

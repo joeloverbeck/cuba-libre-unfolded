@@ -39,6 +39,7 @@ pub enum Action {
     Undecided,
     Pass,
     Terror,
+    Attack,
     EventUnshaded,
     EventShaded,
     Manifesto,
@@ -203,6 +204,7 @@ struct Moment {
     actor: Option<Faction>,
     executing: Option<Faction>,
     action: ActionChoice,
+    attack: Option<crate::Attack>,
     event_executor: Option<Faction>,
     event: Option<EventProgress>,
     manifesto: Option<Manifesto>,
@@ -254,6 +256,7 @@ impl Moment {
             actor,
             executing: seen.executing,
             action: seen.action,
+            attack: seen.attack,
             event_executor: seen.event_executor,
             event: seen.event.clone(),
             manifesto: seen.manifesto.clone(),
@@ -327,6 +330,14 @@ impl Moment {
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,
             Faction::M26 if self.manifesto.is_some() => Action::Manifesto,
             Faction::M26 if self.the_twelve.is_some() => Action::EventShaded,
+            Faction::M26
+                if self.attack.is_some()
+                    || self.eligibility.card_actions.iter().any(|a| {
+                        a.faction == faction && a.kind.operation() == Some(crate::Operation::Attack)
+                    }) =>
+            {
+                Action::Attack
+            }
             Faction::M26 => match self.action {
                 ActionChoice::Open => Action::Undecided,
                 ActionChoice::Pass => Action::Pass,
@@ -416,6 +427,22 @@ struct Balance {
 
 /// One thing an action did. A `space` is a space's name.
 enum Item {
+    AttackPayment {
+        space: String,
+    },
+    AttackResolution {
+        space: String,
+        face: Option<u8>,
+        strength: u8,
+        activated: u8,
+    },
+    AttackGoods {
+        space: String,
+    },
+    AttackTarget {
+        space: String,
+        kind: Kind,
+    },
     WentBack {
         /// The giver of the request it withdrew.
         request: Option<Faction>,
@@ -665,7 +692,10 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
     let left_assault = before.executing == Some(Faction::Government)
         && after.executing.is_none()
         && after.eligibility.card_actions.len() == before.eligibility.card_actions.len();
-    if left_terror || left_construct || left_rally || left_assault {
+    let left_attack = before.attack.is_some()
+        && after.attack.is_none()
+        && before.eligibility.card_actions == after.eligibility.card_actions;
+    if left_attack || left_terror || left_construct || left_rally || left_assault {
         // Back is offered only before the first Operation effect. No Operation's
         // transfer is one (#530, #531), so a Resource that moved stays told: a
         // Resource transfer is never erased (R 1.5.1). Requests that moved nothing are
@@ -694,6 +724,49 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             space: name(id),
             kidnap: kidnap.clone(),
         });
+    }
+    if before.attack != after.attack {
+        let city = "santiago";
+        let space = name(city);
+        match (before.attack, after.attack) {
+            (Some(crate::Attack::Selecting), Some(crate::Attack::Paid)) => {
+                items.push(Item::AttackPayment { space })
+            }
+            (Some(crate::Attack::Paid), Some(crate::Attack::Resolved { face, strength, .. })) => {
+                let active = |moment: &Moment| {
+                    moment
+                        .space(city)
+                        .pieces
+                        .iter()
+                        .filter(|g| g.piece() == (Faction::M26, Kind::Guerrilla, State::Active))
+                        .map(|g| g.count)
+                        .sum::<u8>()
+                };
+                items.push(Item::AttackResolution {
+                    space,
+                    face,
+                    strength,
+                    activated: active(after) - active(before),
+                });
+            }
+            (Some(crate::Attack::Resolved { .. }), Some(crate::Attack::Resolved { .. })) => {
+                for group in lost(before.space(city), after.space(city))
+                    .into_iter()
+                    .filter(|g| g.faction == Faction::Government)
+                {
+                    items.push(Item::AttackTarget {
+                        space: space.clone(),
+                        kind: group.kind,
+                    });
+                }
+            }
+            _ => {}
+        }
+        if crate::game::total(&after.available, Faction::M26, Kind::Guerrilla)
+            < crate::game::total(&before.available, Faction::M26, Kind::Guerrilla)
+        {
+            items.push(Item::AttackGoods { space: name(city) });
+        }
     }
     for resolved in after.resolved.iter().skip(before.resolved.len()) {
         let (was, is) = (before.space(&resolved.space), after.space(&resolved.space));
@@ -1044,7 +1117,11 @@ fn spaces(items: &[Item]) -> Vec<String> {
     let mut names: Vec<String> = vec![];
     for item in items {
         let here: Vec<&String> = match item {
-            Item::Kidnap { space, .. }
+            Item::AttackPayment { space }
+            | Item::AttackResolution { space, .. }
+            | Item::AttackGoods { space }
+            | Item::AttackTarget { space, .. }
+            | Item::Kidnap { space, .. }
             | Item::Terror { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }

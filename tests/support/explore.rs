@@ -51,7 +51,7 @@
 //! Exploring dominates these tests, so a test process explores each start once, in
 //! parallel (`explored`, `all_explored`), and the tests read the same graphs.
 #![allow(dead_code)]
-use super::{Choice, Faction, Game, Observation, TransferChoice};
+use super::{Attack, Choice, Faction, Game, Observation, Operation, TransferChoice};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -188,6 +188,22 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
         .choices
         .iter()
         .find(|c| c.supported && c.space().is_some());
+    // #543 plays each die face, Ambush, removal choice and reopen separately.
+    // The survey follows both resolutions through Directorio's offer. Its replies
+    // are already explored after Terror with or without Kidnap.
+    if view
+        .eligibility
+        .card_actions
+        .iter()
+        .any(|a| a.kind.operation() == Some(Operation::Attack))
+    {
+        return true;
+    }
+    if view.attack.is_some() {
+        return choice.action() == "remove"
+            || (choice.action() == "transfer"
+                && (view.attack != Some(Attack::Selecting) || first_payable.is_some()));
+    }
     if let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) {
         // A 2nd Eligible Rally (#523): another faction's action is already recorded.
         let second = view

@@ -91,6 +91,36 @@ fn timing(remedy: &str) -> (&str, Option<&str>) {
 /// limit, which it authorizes in full.
 fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
     match remedy {
+        "Remove the remaining Government cubes" => {
+            let mut resolving = game.clone();
+            let mut removals = vec![];
+            while let Some(action) = ["attack:police", "attack:troop"]
+                .into_iter()
+                .find(|action| choice_offered(&resolving, action))
+            {
+                choose(&mut resolving, action);
+                removals.push(action.into());
+            }
+            vec![removals]
+        }
+        "Choose Attack and pay for Santiago" => {
+            let mut opened = game.clone();
+            choose(&mut opened, "attack");
+            let funding = if choice_offered(&opened, "attack:santiago") {
+                vec![vec![]]
+            } else {
+                performances(&opened, "Request a Resource transfer")
+            };
+            funding
+                .into_iter()
+                .map(|funding| {
+                    let mut decisions = vec!["attack".into()];
+                    decisions.extend(funding);
+                    decisions.push("attack:santiago".into());
+                    decisions
+                })
+                .collect()
+        }
         "Choose Terror" => vec![vec!["terror".into()]],
         "Resolve Santiago's Terror" => vec![vec!["terror:santiago".into()]],
         // #524: a Limited Assault's Finish waits for its one paid space, funded first

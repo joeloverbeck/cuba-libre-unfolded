@@ -698,6 +698,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), String::new())
         } else if free_rally.is_some() {
             (choice.label.clone(), "Free Rally".into())
+        } else if view.attack.is_some() {
+            ("Attack".into(), "Operation".into())
         } else if choice.action() == "kidnap" {
             ("Kidnap · from Government".into(), "Special Activity".into())
         } else {
@@ -763,6 +765,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     } else {
                         format!("Free · {}", choice.label)
                     }
+                } else if view.attack.is_some() {
+                    format!("Pay 1 · Attack in {}", place.name)
                 } else if choice.action() == "kidnap" {
                     "Open Kidnap · nothing rolled yet".into()
                 } else {
@@ -900,8 +904,13 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             rally.beneficiary.name()
         )
     } else {
+        let operation = if view.attack.is_some() {
+            "Attack"
+        } else {
+            "Terror"
+        };
         format!(
-            "{terrain} · 26July executing Terror · 26July has {}",
+            "{terrain} · 26July executing {operation} · 26July has {}",
             plural(m26, "Resource")
         )
     };

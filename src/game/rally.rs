@@ -491,7 +491,7 @@ fn shifted(count: u8, delta: i16) -> Result<u8, String> {
     u8::try_from(i16::from(count) + delta).map_err(|_| "Rally piece count is impossible.".into())
 }
 
-fn adjust(
+pub(super) fn adjust(
     pieces: &mut Vec<Group>,
     faction: Faction,
     kind: Kind,

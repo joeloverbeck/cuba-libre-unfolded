@@ -453,7 +453,10 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
         entries.push(entry(heading, text));
         entries.push(entry(
             "WHY DIRECTORIO MAY CHOOSE",
-            "Kidnap made Terror an Operation with Special Activity, opening the Event to the 2nd Eligible faction.",
+            match view.eligibility.m26_special_activity() {
+                Some(crate::SpecialActivity::Ambush) => "Ambush made Attack an Operation with Special Activity, opening the Event to the 2nd Eligible faction.",
+                _ => "Kidnap made Terror an Operation with Special Activity, opening the Event to the 2nd Eligible faction.",
+            },
         ));
         if let Some(roll) = &view.kidnap {
             let targets: Vec<_> = view
@@ -559,6 +562,18 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
+    if view.attack.is_some()
+        && let Some(choice) = listed(view, option)
+    {
+        let (entries, rules) = option_entries(choice, "OPTION");
+        return Some(Briefing {
+            option: option.into(),
+            title: choice.label.clone(),
+            rule: choice.rule,
+            entries,
+            rules,
+        });
+    }
     if view.syndicate_constructs() || view.construct_launder_pending {
         return construct_content(view, option);
     }
@@ -824,7 +839,6 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         });
     }
     let m26 = view.resources[Faction::M26.index()];
-    let per_space = format!("1 Resource per space · 26July has {m26}.");
     let free = format!("No Resource beyond its Operation · 26July has {m26}.");
     Some(match option {
         "pass" => pass(view, m26)?,
@@ -872,6 +886,35 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 rules,
             }
         }
+        "attack" | "attack:ambush" => {
+            let rule = row_rule(view, option)?;
+            let (title, effect, cost) = if option == "attack" {
+                (
+                    "Attack",
+                    "Activate all friendly Guerrillas and roll. On success, remove or close two targeted enemy pieces if possible. On a 1, then place an Available Guerrilla.",
+                    format!(
+                        "1 Resource per space · 26July has {m26}. A transfer can fund the Operation."
+                    ),
+                )
+            } else {
+                (
+                    "Ambush",
+                    "In a paid Attack space, activate one Underground Guerrilla. Succeed without rolling. Remove or close two targeted enemy pieces if possible, then place an Available Guerrilla.",
+                    free,
+                )
+            };
+            Briefing {
+                option: option.into(),
+                title: title.into(),
+                rule,
+                entries: vec![
+                    entry("PURPOSE", effect),
+                    entry("COST", cost),
+                    entry("NEXT", second_after_operation(view)),
+                ],
+                rules: format!("Rules: {rule}, {NEXT_RULE}."),
+            }
+        }
         "rally" => rally(view, m26)?,
         "rally:infiltrate" => absent(
             view,
@@ -896,22 +939,6 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             option,
             "Infiltrate",
             "Replaces 1 Police or Troops cube with a 26July Guerrilla in a space without Support.",
-            free,
-            second_after_operation(view),
-        )?,
-        "attack" => absent(
-            view,
-            option,
-            "Attack",
-            "Activates 26July Guerrillas in a space and rolls to remove up to 2 enemy pieces there.",
-            per_space,
-            second_after_operation(view),
-        )?,
-        "attack:ambush" => absent(
-            view,
-            option,
-            "Ambush",
-            "Makes one Attack space succeed without a roll, Activating only 1 Underground Guerrilla.",
             free,
             second_after_operation(view),
         )?,

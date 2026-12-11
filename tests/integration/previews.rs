@@ -644,7 +644,7 @@ fn the_observation_reports_the_first_effect() {
 fn effect(choice: &Choice) -> bool {
     let action = choice.action();
     match action.split(':').collect::<Vec<_>>()[..] {
-        ["pass"] | ["kidnap", "roll"] => true,
+        ["pass"] | ["kidnap", "roll"] | ["attack", "santiago"] => true,
         ["terror", space] => space != "kidnap",
         ["remove", _, _, n] => n != "0",
         // A paid Rally space pays its Resource (#523). A Base exchange of Guerrillas

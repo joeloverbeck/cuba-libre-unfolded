@@ -39,7 +39,7 @@
 #[path = "../../tests/support/explore.rs"]
 mod explore;
 use super::{Interface, briefing, choice, execution, popover};
-use crate::{Choice, Faction, Game, Observation, TransferChoice};
+use crate::{Attack, Choice, Faction, Game, Observation, Operation, TransferChoice};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
