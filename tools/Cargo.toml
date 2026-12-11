@@ -7,8 +7,8 @@ license = "MIT"
 publish = false
 # The one target is named here and Cargo looks for no others, so loading the workspace, as
 # every game build does, reads no file under `src/`. That keeps `tools/src` outside the
-# native suite inputs (`scripts/native`; docs/adr/0005-…). Without this, a missing
-# `src/main.rs` or a stray `src/bin/` file would break the game's build.
+# native suite inputs (`scripts/native`; docs/adr/0005-…). With discovery on, a missing
+# `src/main.rs` failed the game's workspace load.
 autolib = false
 autobins = false
 autoexamples = false
