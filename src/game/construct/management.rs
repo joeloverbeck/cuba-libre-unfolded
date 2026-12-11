@@ -120,8 +120,13 @@ impl Game {
             Said::words(OWED_POLICY)
         } else {
             Said::words(format!(
-                "Unpaid Limited Construct must retain an affordable legal space ({}).",
-                self.limited_policy()
+                "Unpaid {} must retain an affordable legal space ({}).",
+                if self.construct_box() == SequenceBox::LimitedOperation {
+                    "Limited Construct"
+                } else {
+                    "Construct"
+                },
+                self.construct_policy()
             ))
         };
         Some(reason.then(need).then(until).gist(Gist::Until))

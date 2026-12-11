@@ -29,8 +29,6 @@ pub(super) const FINISH: &str = "end-construct";
 pub(crate) const DECLINE_LAUNDER: &str = "construct:decline-launder";
 pub(crate) const LAUNDER_OWN: &str = "construct:launder:own";
 pub(crate) const LAUNDER_OTHER: &str = "construct:launder:other";
-pub(super) const EMPTY_FINISH_POLICY: &str =
-    "Finishing with zero paid spaces earns no Pass income (local policy, #215).";
 const BACK: &str = "back-to-choice";
 const SYNDICATE: Faction = Faction::Syndicate;
 const CASINO_LIMIT: u8 = 2;
@@ -221,16 +219,27 @@ impl Game {
             .is_some_and(|op| !op.paid.is_empty() || op.side_effect_committed)
     }
 
+    /// Whether Syndicate may leave its open Construct for the action choice: before
+    /// the first committed effect (local policy, #215 for Limited Construct, extended to
+    /// ordinary Construct by #563).
     pub(super) fn construct_may_go_back(&self) -> bool {
-        self.construct_is_open()
-            && self.construct_box() == SequenceBox::LimitedOperation
-            && !self.construct_committed()
+        self.construct_is_open() && !self.construct_committed()
     }
 
+    /// Whether the open Construct still owes a paid space: a Limited Construct its one
+    /// space (R 2.3.5), an ordinary one at least one, since executing nothing in any
+    /// space is no Operation (R 2.3.4, 3.1, 4.1; #563).
     pub(super) fn construct_payment_owed(&self) -> bool {
-        self.construct_is_open()
-            && self.construct_box() == SequenceBox::LimitedOperation
-            && self.construct_paid().is_empty()
+        self.construct_is_open() && self.construct_paid().is_empty()
+    }
+
+    /// The local policy an open Construct's Back and piece-management wait cite.
+    pub(super) fn construct_policy(&self) -> &'static str {
+        if self.construct_box() == SequenceBox::LimitedOperation {
+            self.limited_policy()
+        } else {
+            ORDINARY_POLICY
+        }
     }
 
     /// Whether an Operation effect has committed the unpaid Limited Construct: its
@@ -423,9 +432,6 @@ impl Game {
         {
             notes.push(CARD_20_CONSTRUCT_BOX.into());
         }
-        if self.construct_paid().is_empty() {
-            notes.push(EMPTY_FINISH_POLICY.into());
-        }
         Some(notes)
     }
 
@@ -529,8 +535,8 @@ impl Game {
         if action == BACK && self.construct_committed() {
             return Some(if self.construct_payment_owed() {
                 format!(
-                    "A Construct effect has committed. Finish Construct after paying in one space ({}).",
-                    self.limited_policy()
+                    "A Construct effect has committed. Finish Construct after paying for a space ({}).",
+                    self.construct_policy()
                 )
             } else {
                 "A Construct effect has committed. Finish Construct to record the Operation.".into()
@@ -645,7 +651,7 @@ impl Game {
                 )
             }
             (false, None) => format!(
-                "Record {record}. {EMPTY_FINISH_POLICY} Syndicate becomes Ineligible for card {next} (R 2.3.7)."
+                "Pay for a space on the map before finishing Construct ({NEEDS_A_SPACE_SOURCE}). Finish then records {record}, and Syndicate becomes Ineligible for card {next}."
             ),
             (false, Some(_)) => {
                 let count = paid.len();
@@ -675,7 +681,9 @@ impl Game {
         choices.extend(self.use_profit_choice());
         // A Finish that waits for a payment names it when some space can be paid now
         // or after a Resource transfer (honest hints, #525; as Assault's, #524).
-        let owes = (limited && paid.is_empty()) || self.profit_owes_space();
+        // Every Construct owes a paid space: a Limited one its one space (R 2.3.5), an
+        // ordinary one at least one (R 2.3.4, 3.1, 4.1; #563), and Profit's too (R 4.1).
+        let owes = paid.is_empty();
         let payable = choices.iter().any(|c| {
             c.action().starts_with("construct:") && (c.supported || !c.remedies.is_empty())
         });
@@ -687,6 +695,8 @@ impl Game {
             // Limited Operation (2.3.5) or an Operation (2.3.4) is.
             if limited && launder_opportunity && !paid.is_empty() {
                 "R 2.3.6, 3.3.5"
+            } else if owes && !limited && !self.profit_committed() {
+                NEEDS_A_SPACE_RULE
             } else if limited {
                 "R 2.3.5, 3.3.5"
             } else {
@@ -719,7 +729,12 @@ impl Game {
         } else {
             ""
         };
-        let policy = self.limited_policy();
+        let policy = self.construct_policy();
+        let rule = if self.construct_box() == SequenceBox::LimitedOperation {
+            LIMITED_BACK_RULE
+        } else {
+            ORDINARY_BACK_RULE
+        };
         let mut left = self.clone();
         left.leave_construct();
         let options = Self::back_options(&left, SYNDICATE);
@@ -727,7 +742,7 @@ impl Game {
             BACK,
             "Back to the action choice",
             true,
-            LIMITED_BACK_RULE,
+            rule,
             format!("Leave before the first Operation effect.{withdrawal} {} Syndicate may choose {options} ({policy}).", TRANSFERS_STAND),
         );
         choice.owner = SYNDICATE;
@@ -906,9 +921,6 @@ impl Game {
             ],
             construct::FINISH => {
                 let mut notes = vec![];
-                if self.construct_paid().is_empty() {
-                    notes.push(construct::EMPTY_FINISH_POLICY.into());
-                }
                 if after.card_adjustment().is_some() {
                     notes.push(ends);
                 }

@@ -419,27 +419,48 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
     assert_eq!(resumed.reports(), reports);
 }
 
+/// Card 20's Construct after 26July's Event needs a paid space (R 2.3.4, 3.1, 4.1;
+/// owner's decision of 2026-12-11, #563, replacing the zero-space policy #343 applied
+/// here): the empty Finish is refused with the save unchanged, and Back returns to
+/// Syndicate's 2nd Eligible choice with nothing moved (local policy, #563).
 #[test]
-fn construct_may_finish_with_no_space_under_the_zero_space_policy() {
+fn an_empty_construct_is_refused_and_syndicate_may_go_back() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("empty.json");
     let mut session = syndicate_decision(&path);
+    let menu = session.observe();
     act(&mut session, "syndicate:construct");
     let open = session.observe();
-    // No Back: this Operation has no going back to the action choice.
-    assert!(open.choices.iter().all(|c| c.action() != "back-to-choice"));
     let finish = choice(&open, "end-construct");
-    assert!(finish.supported);
+    assert!(!finish.supported, "{}", finish.explanation);
     assert!(
-        finish.explanation.contains("earns no Pass income"),
+        finish
+            .explanation
+            .starts_with("Pay for a space on the map before finishing Construct"),
         "{}",
         finish.explanation
     );
-    act(&mut session, "end-construct");
-    let ended = session.observe();
-    assert_eq!(ended.resources, open.resources);
-    assert_eq!(ended.eligible, [true, false, true, false]);
-    assert_eq!(ended.passed, [false; 4]);
+    let at = open.revision;
+    refused(
+        &mut session,
+        &path,
+        Syndicate,
+        at,
+        &format!("{at}:end-construct"),
+    );
+    assert!(choice(&open, "back-to-choice").supported);
+    act(&mut session, "back-to-choice");
+    let returned = session.observe();
+    assert_eq!(returned.resources, menu.resources);
+    assert_eq!(returned.owner, Syndicate);
+    assert_eq!(
+        returned
+            .choices
+            .iter()
+            .map(|c| c.action())
+            .collect::<Vec<_>>(),
+        menu.choices.iter().map(|c| c.action()).collect::<Vec<_>>()
+    );
 }
 
 #[test]

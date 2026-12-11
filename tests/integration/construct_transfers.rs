@@ -112,8 +112,11 @@ fn government_pass_and_pact_status_remain_accurate_during_construct() {
     );
 }
 
+/// Transfers commit no Construct (#530, #531): Syndicate may give away its last Resource.
+/// It then cannot pay for a space, so it cannot finish (R 2.3.4, 3.1, 4.1; #563), but it
+/// may go back, keep what moved, and Pass for +1 (R 2.3.3; local policy, #563).
 #[test]
-fn operation_only_construct_can_transfer_its_last_resource_and_finish() {
+fn operation_only_construct_can_transfer_its_last_resource_and_go_back() {
     let mut game = card_18();
     for action in [
         "government:pass",
@@ -129,13 +132,18 @@ fn operation_only_construct_can_transfer_its_last_resource_and_finish() {
     // Government's Pass adds 3 (R 2.3.3).
     assert_eq!(game.observe().resources, [4, 19, 4, 1]);
     assert!(game.observe().construct_paid.is_empty());
-    for action in ["transfer", "give:0:1", "end-construct"] {
+    for action in ["transfer", "give:0:1"] {
         choose(&mut game, action);
     }
-    let complete = game.observe();
-    assert_eq!(complete.resources, [5, 19, 4, 0]);
-    assert_eq!(complete.eligible, [true, true, true, false]);
-    assert!(complete.construct_paid.is_empty());
+    assert!(refuse(&mut game, SYNDICATE, "end-construct").contains("Pay for a space"));
+    choose(&mut game, "back-to-choice");
+    let returned = game.observe();
+    assert_eq!(returned.resources, [5, 19, 4, 0]);
+    assert!(returned.construct_paid.is_empty());
+    choose(&mut game, "syndicate:pass");
+    let passed = game.observe();
+    assert_eq!(passed.resources, [5, 19, 4, 1]);
+    assert_eq!(passed.eligible, [true; 4]);
 }
 
 #[test]

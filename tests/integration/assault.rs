@@ -811,54 +811,52 @@ fn operation_only_construct_pays_for_distinct_spaces_in_the_chosen_order() {
     assert!(articles[1].lines.iter().any(|line| line.contains("10 → 5")));
 }
 
+/// After Government's Pass on card 18, Syndicate's Construct cannot finish with no space:
+/// executing nothing in any space is no Operation (R 2.3.4, 3.1, 4.1; owner's decision
+/// of 2026-12-11, #563, replacing #215's zero-space policy). The refused Finish changes
+/// nothing; Back is offered before the first effect, and Syndicate may then Pass for +1
+/// and stay Eligible (R 2.3.3).
 #[test]
-fn operation_only_construct_can_finish_without_a_payment_or_pass_income() {
+fn operation_only_construct_cannot_finish_without_a_paid_space_and_may_go_back() {
     for event in [&SHADED[..], &RALLY[..]] {
         let mut game = card_18_after(0, event);
         choose(&mut game, "government:pass");
         let before = game.observe();
-        let mut pass = game.clone();
-        choose(&mut pass, "syndicate:pass");
-        assert_eq!(pass.observe().resources[3], 16);
-        assert_eq!(pass.observe().eligible, [true; 4]);
-
-        let mut reports = Reports::new(&before);
         choose(&mut game, "syndicate:construct");
         let open = game.observe();
-        reports.record(&open);
         let finish = open
             .choices
             .iter()
             .find(|c| c.action() == "end-construct")
             .unwrap();
-        assert!(finish.supported, "{}", finish.explanation);
-        assert!(finish.explanation.contains("local policy"));
-        assert!(finish.explanation.contains("no Pass income"));
-        let preview = finish.preview.as_ref().unwrap();
-        assert_eq!(preview.records, Some(SequenceBox::OperationOnly));
-        assert!(preview.resources.is_empty());
-        let eligibility = preview.next_card.unwrap();
-        assert_eq!(eligibility.map(|r| r.eligible), [true, true, true, false]);
-        choose(&mut game, "end-construct");
-        let after = game.observe();
-        reports.record(&after);
-        assert_eq!(after.eligible, [true, true, true, false]);
-        assert_eq!(after.resources, before.resources);
-        assert_eq!(after.spaces, before.spaces);
-        assert_eq!(after.available, before.available);
-        assert!(!after.passed[3]);
+        assert!(!finish.supported, "{}", finish.explanation);
         assert!(
-            after.construct_paid.is_empty()
-                && matches!(after.choices.as_slice(), [choice] if choice.turns_the_card())
+            finish
+                .explanation
+                .starts_with("Pay for a space on the map before finishing Construct"),
+            "{}",
+            finish.explanation
         );
-        let report = &reports.all()[0];
-        assert_eq!(
-            report.action,
-            cuba_libre_unfolded::reports::Action::Construct
+        assert!(
+            !finish.explanation.contains("zero"),
+            "{}",
+            finish.explanation
         );
-        assert_eq!(report.recorded, Some("Operation Only"));
-        assert_eq!(report.headline, "Syndicate executes Construct in no space");
-        assert!(report.articles.is_empty());
+        assert_eq!(finish.remedies, ["Pay for one space"]);
+        let unchanged = game.clone();
+        assert!(
+            game.submit(finish.owner, open.revision, &finish.id)
+                .is_err()
+        );
+        assert_eq!(game, unchanged);
+        choose(&mut game, "back-to-choice");
+        let returned = game.observe();
+        assert_eq!(returned.resources, before.resources);
+        assert_eq!(returned.owner, Faction::Syndicate);
+        choose(&mut game, "syndicate:pass");
+        let passed = game.observe();
+        assert_eq!(passed.resources[3], before.resources[3] + 1);
+        assert_eq!(passed.eligible, [true; 4]);
     }
 }
 

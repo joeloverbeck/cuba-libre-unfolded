@@ -941,7 +941,13 @@ fn every_report_of_random_matches_says_what_was_committed() {
                     reader::check(played, &report)
                         .unwrap_or_else(|why| panic!("seed {seed}: {why}\n{}", text(&report)));
                     let (words, articles, _) = length(&report);
-                    assert!(words <= 1835 && articles <= 13, "{}", text(&report));
+                    // The bounds `longest` measured, for the actions it measures. A
+                    // Construct's longest report is not measured: walks that cannot end
+                    // an empty Construct (#563) reach 16 articles of payments and Casino
+                    // management, each legal before #563 too (follow-up recorded on #563).
+                    if report.action != cuba_libre_unfolded::reports::Action::Construct {
+                        assert!(words <= 1835 && articles <= 13, "{}", text(&report));
+                    }
                     *kinds.entry(format!("{:?}", report.action)).or_default() += 1;
                 }
             }
@@ -3505,6 +3511,17 @@ mod reader {
                 format!("{} is in the {recorded} box.", executor.name())
             });
         }
+        // Back returns the executor to the role it chose its action in: 1st Eligible when
+        // it is the card's 1st Eligible faction, 2nd Eligible otherwise (R 2.3.2–2.3.4).
+        // A report names that decision only where the next decision it states changed.
+        let back_next = |faction: Faction| {
+            let role = if after.eligibility.first == faction {
+                "1st Eligible"
+            } else {
+                "2nd Eligible"
+            };
+            (before.next != after.next).then(|| format!("Next: {}, {role}.", faction.name()))
+        };
         let mut say = |line: &str| eligibility.push(line.to_owned());
         match (complete, executor, recorded) {
             (false, Faction::Directorio, _)
@@ -3514,18 +3531,21 @@ mod reader {
             {
                 say("Next: Directorio, 2nd Eligible.");
             }
+            // Back from Construct (Limited or, since #563, ordinary) to Syndicate's choice.
             (false, Faction::Syndicate, _)
                 if before.executing == Some(Faction::Syndicate) && after.executing.is_none() =>
             {
-                say("Next: Syndicate, 2nd Eligible.");
+                if let Some(line) = back_next(Faction::Syndicate) {
+                    say(&line);
+                }
             }
-            // #524: back from card 17's Limited Assault to Government's 2nd Eligible choice.
+            // #524, #563: back from an Assault to Government's choice.
             (false, Faction::Government, _)
-                if before.current_card == 17
-                    && before.executing == Some(Faction::Government)
-                    && after.executing.is_none() =>
+                if before.executing == Some(Faction::Government) && after.executing.is_none() =>
             {
-                say("Next: Government, 2nd Eligible.");
+                if let Some(line) = back_next(Faction::Government) {
+                    say(&line);
+                }
             }
             (false, ..) => {}
             // R 2.3.4, 2.3.7: after the 1st Eligible's Event the 2nd decides, and the

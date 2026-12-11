@@ -230,6 +230,7 @@ fn syndicate_s_construct_wakes_government_for_the_transfer_reply() {
         Syndicate,
         "syndicate:construct",
         Government,
-        "end-construct",
+        // Finish waits for a paid space (#563); the reply resumes Construct's payment.
+        "construct:havana:place",
     );
 }
