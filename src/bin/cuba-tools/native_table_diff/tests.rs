@@ -424,3 +424,58 @@ fn a_directory_one_run_lacks_is_named_by_its_position_in_the_set() {
         "{out}"
     );
 }
+
+#[test]
+fn a_list_reached_through_a_chain_of_links_into_a_run_is_refused() {
+    let (dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    reply(&b, "removal-Qq9w0e", "001", true, json!("A"));
+    let inside = b.join("new.txt");
+    let (first, second) = (dir.path().join("first.txt"), dir.path().join("second.txt"));
+    std::os::unix::fs::symlink(&inside, &second).unwrap();
+    std::os::unix::fs::symlink("second.txt", &first).unwrap();
+    let message = error(&a, &b, &["--list", &first.display().to_string()]);
+    assert!(message.contains("inside a run"), "{message}");
+    assert!(!inside.exists());
+}
+
+#[test]
+fn an_array_that_grows_is_shown_at_its_first_differing_element() {
+    let (_dir, a, b) = two_runs();
+    let rows = |n: usize| -> Vec<Value> {
+        (0..n)
+            .map(|i| json!({"head": format!("row {i} {}", "x".repeat(200))}))
+            .collect()
+    };
+    let mut grown = rows(3);
+    grown.push(json!({"head": "Terror"}));
+    reply(&a, "removal-Ab3xYz", "001", true, json!({"rows": rows(3)}));
+    reply(&b, "removal-Qq9w0e", "001", true, json!({"rows": grown}));
+    let mut changed = rows(3);
+    changed[1] = json!({"head": "Rally"});
+    reply(
+        &a,
+        "rally-Ab3xYz",
+        "001",
+        true,
+        json!([rows(3)[0], rows(3)[1]]),
+    );
+    reply(
+        &b,
+        "rally-Qq9w0e",
+        "001",
+        true,
+        json!([rows(3)[0], changed[1], rows(3)[2]]),
+    );
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 1, "{out}");
+    assert!(
+        out.contains(r#"removal: value 1 at rows[3]: (absent) → {"head":"Terror"}"#),
+        "{out}"
+    );
+    assert!(
+        out.contains(r#"rally: value 1 at [1].head: "row 1 "#),
+        "{out}"
+    );
+    assert!(out.contains(r#"→ "Rally""#), "{out}");
+}

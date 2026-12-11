@@ -194,6 +194,34 @@ fn read_reply(path: &Path, options: &Options) -> Result<Option<Value>> {
 /// Keys printed for each list on standard output; the rest are only in the complete list.
 const PRINTED_KEYS: usize = 40;
 
+/// Where two differing values first differ, as a written path (empty for the values themselves)
+/// and the two values there: surface-diff's first change, followed into arrays of unequal length,
+/// which it reports whole, to their first differing element.
+fn locate(x: &Value, y: &Value) -> (String, Option<Value>, Option<Value>) {
+    let (path, old, new) = match first_change(x, y) {
+        Some((path, old, new)) if path != "(record)" => (path, old, new),
+        _ => (String::new(), Some(x.clone()), Some(y.clone())),
+    };
+    if let (Some(Value::Array(p)), Some(Value::Array(q))) = (&old, &new)
+        && let Some(n) = (0..p.len().max(q.len())).find(|&n| p.get(n) != q.get(n))
+    {
+        let here = format!("{path}[{n}]");
+        return match (p.get(n), q.get(n)) {
+            (Some(e), Some(f)) => {
+                let (inner, old, new) = locate(e, f);
+                let path = match inner.chars().next() {
+                    None => here,
+                    Some('[') => format!("{here}{inner}"),
+                    Some(_) => format!("{here}.{inner}"),
+                };
+                (path, old, new)
+            }
+            (e, f) => (here, e.cloned(), f.cloned()),
+        };
+    }
+    (path, old, new)
+}
+
 /// Where two keys' records first differ: the directory (when either side has several) and the
 /// value, both counted from 1, with the two values there.
 fn first_difference(a: &[Vec<Value>], b: &[Vec<Value>], limit: usize) -> Option<String> {
@@ -210,14 +238,12 @@ fn first_difference(a: &[Vec<Value>], b: &[Vec<Value>], limit: usize) -> Option<
     };
     Some(match i {
         Some(i) => {
-            // Where both have a value, show surface-diff's first change inside it, so that a
-            // long value shows its change rather than its common start.
+            // Where both have a value, show where inside it they differ, so that a long value
+            // shows its change rather than its common start.
             let (at, old, new) = match (sa.get(i), sb.get(i)) {
-                (Some(x), Some(y)) => match first_change(x, y) {
-                    Some((path, old, new)) if path != "(record)" => {
-                        (format!(" at {path}"), old, new)
-                    }
-                    _ => (String::new(), Some(x.clone()), Some(y.clone())),
+                (Some(x), Some(y)) => match locate(x, y) {
+                    (path, old, new) if !path.is_empty() => (format!(" at {path}"), old, new),
+                    (_, old, new) => (String::new(), old, new),
                 },
                 (x, y) => (String::new(), x.cloned(), y.cloned()),
             };
@@ -257,6 +283,20 @@ impl Run {
     }
 }
 
+/// The file a write to `path` reaches: the end of its chain of links, which may not exist yet,
+/// resolved.
+fn destination(path: &Path) -> Result<PathBuf> {
+    let mut path = path.to_path_buf();
+    // The limit Linux puts on following links.
+    for _ in 0..40 {
+        let Ok(link) = fs::read_link(&path) else {
+            return Ok(resolved(&path));
+        };
+        path = path.parent().unwrap_or(Path::new(".")).join(link);
+    }
+    bail!("{}: too many links", path.display())
+}
+
 fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options, Option<PathBuf>)> {
     let usage = "usage: cuba-tools native-table-diff RUN_A RUN_B [--field NAME] [--all-replies] [--list FILE]";
     let [a, b, rest @ ..] = args else {
@@ -291,17 +331,9 @@ pub fn compare(args: &[String], out: &mut impl Write) -> Result<u8> {
             run.with_file_name(format!("{}.table-diff.txt", name.to_string_lossy()))
         }
     };
-    // The file written is the list itself or, for a link, the file it names, which may not
-    // exist yet: neither may lie inside a run.
-    let mut targets = vec![resolved(&list)];
-    if let Ok(link) = fs::read_link(&list) {
-        targets.push(resolved(
-            &list.parent().unwrap_or(Path::new(".")).join(link),
-        ));
-    }
+    let target = destination(&list)?;
     for run in [&a, &b] {
-        let run = resolved(run);
-        if targets.iter().any(|t| t.starts_with(&run)) {
+        if target.starts_with(resolved(run)) {
             bail!("the list {} is inside a run", list.display());
         }
     }
