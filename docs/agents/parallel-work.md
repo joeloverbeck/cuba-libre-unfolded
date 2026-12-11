@@ -51,7 +51,7 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
 
 ### Detached local checks
 
-Start a long check from its clean candidate checkout with `scripts/detached`, which runs `scripts/heavy` with its arguments as a user service and prints the service and evidence directory. The service survives the launching shell while the user systemd manager stays active. It uses the existing heavy lock and memory scope.
+Start a long check from its clean candidate checkout with `scripts/detached`, which runs `scripts/heavy` with its arguments as a user service and prints the service, the evidence directory and the wait command described below. The service survives the launching shell while the user systemd manager stays active. It uses the existing heavy lock and memory scope.
 
 Keep that checkout fixed until the check ends: while `scripts/checkout-runs` lists a run reading it (any `scripts/heavy` command for it, a detached check or a native shard run), the pre-commit hook refuses a commit there. In Claude Code, `.claude/hooks/checkout-in-use.sh` also refuses an Edit, Write or NotebookEdit to any of its files Git does not ignore.
 
@@ -82,7 +82,7 @@ scripts/detached --setenv="CUBA_TEST_CARDS=$CUBA_TEST_CARDS" \
   scripts/native --test-threads=2 rally::
 ```
 
-To be notified when it ends, run the wait as a background command in a client that reports command completion, with `RUN` the evidence directory from the launch output. It prints `exit`, the revision and working-tree lines and the end of `run.log`, and exits with the run's status:
+To be notified when it ends, run the wait as a background command in a client that reports command completion, with `RUN` the evidence directory; the launch output's `Wait` line gives the whole command. It prints `exit`, the revision and working-tree lines and the end of `run.log`, and exits with the run's status:
 
 ```bash
 scripts/detached --wait RUN
