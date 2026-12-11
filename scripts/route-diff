@@ -18,7 +18,7 @@
 # public API the dumper cannot use fails to build, and that is reported; no revision is patched.
 #
 # Each side writes one JSON line per route step (the full Observation), and
-# `cuba-tools surface-diff` compares them. Standard output is its summary; the dumps, the
+# `cuba-dev surface-diff` compares them. Standard output is its summary; the dumps, the
 # complete list (list.txt), the logs and the timings (times.txt) stay in DIR, by default a new
 # directory under local/verification/route-diff/. Exits 0 when nothing differs, 1 when
 # something does and 2 on any error.

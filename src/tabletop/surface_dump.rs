@@ -1,5 +1,5 @@
 //! The seat-visible text of every explored state, written as JSON lines for
-//! `cuba-tools surface-diff` (#517). A parity claim, that a change left the text a seat reads
+//! `cuba-dev surface-diff` (#517). A parity claim, that a change left the text a seat reads
 //! unchanged, compares this dump at the base and at the candidate. When to cite it and how to
 //! produce both dumps: `docs/agents/library-tests.md`, "Seat-text parity".
 //!
@@ -411,7 +411,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Writes the seat-surface dump to `$CUBA_SURFACE_DUMP` for `cuba-tools surface-diff`, and
+/// Writes the seat-surface dump to `$CUBA_SURFACE_DUMP` for `cuba-dev surface-diff`, and
 /// does nothing without it.
 #[test]
 fn dump_seat_surface() {
