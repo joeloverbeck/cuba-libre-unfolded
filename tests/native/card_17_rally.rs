@@ -68,7 +68,9 @@ fn native_card_17_funded_sierra_maestra_rally_hands_off_and_settles_at_4k() {
     let blocked = app.table();
     let rally = &blocked["table"]["popover"]["card"]["rally"];
     assert!(rally["refusal"].is_null(), "{rally}");
-    assert_eq!(rally["remedies"], json!(["Request a Resource transfer"]));
+    let row = &blocked["table"]["popover"]["card"]["rows"][0];
+    assert_eq!(row["remedies"], json!(["Request a Resource transfer"]));
+    assert_eq!(row["mark"], "not-yet");
     app.capture("card-17-rally-unaffordable-popover");
     app.key("Escape");
     hover(

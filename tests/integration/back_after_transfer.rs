@@ -457,3 +457,120 @@ fn a_rally_back_after_a_transfer_reaches_the_seat_view_and_the_edition() {
         "{titles:?}"
     );
 }
+
+/// Ordinary Assault (cards 17 and 18) and ordinary Construct (cards 17 and 18): after
+/// receiving 1 Resource the faction goes back and Passes, keeping the transfer
+/// (R 1.5.1, 2.3.3; #530, #531): Government's Pass earns 3, Syndicate's 1 (#563).
+#[test]
+fn ordinary_assault_and_construct_go_back_after_a_received_transfer_and_pass() {
+    use cuba_libre_unfolded::Game;
+    let apply = |game: &mut Game, action: &str| {
+        let view = game.observe();
+        let choice = view
+            .choices
+            .iter()
+            .find(|c| c.action() == action)
+            .unwrap_or_else(|| panic!("{action} is offered"));
+        game.submit(choice.owner, view.revision, &choice.id)
+            .unwrap_or_else(|e| panic!("{action}: {e}"));
+    };
+    let card_18 = [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+        "event:shaded",
+        "resolve-shaded",
+        "advance-card",
+    ];
+    /// A position's name, seed and route; the Operation it opens; who acts and who
+    /// gives; and the acting faction's Pass income.
+    type Case<'a> = (&'a str, u64, &'a [&'a str], &'a str, Faction, Faction, u8);
+    let cases: [Case; 4] = [
+        (
+            "card 17 Assault",
+            5,
+            &["pass", "directorio:pass"],
+            "government:assault",
+            Government,
+            Syndicate,
+            3,
+        ),
+        (
+            "card 18 Assault",
+            2,
+            &card_18,
+            "government:assault",
+            Government,
+            Syndicate,
+            3,
+        ),
+        (
+            "card 17 Construct",
+            5,
+            &["pass", "directorio:pass", "government:pass"],
+            "syndicate:construct",
+            Syndicate,
+            Government,
+            1,
+        ),
+        (
+            "card 18 Construct",
+            2,
+            &card_18,
+            "syndicate:construct",
+            Syndicate,
+            Government,
+            1,
+        ),
+    ];
+    for (case, seed, route, open, faction, giver, income) in cases {
+        let mut game = Game::opening_with_seed(seed);
+        for action in route {
+            apply(&mut game, action);
+        }
+        if faction == Syndicate && game.observe().owner == Government {
+            apply(&mut game, "government:pass");
+        }
+        let start = game.observe().resources;
+        apply(&mut game, open);
+        apply(&mut game, "transfer");
+        apply(&mut game, &format!("ask:{}:1", giver.index()));
+        apply(&mut game, "authorize:1");
+        let given = game.observe();
+        assert_eq!(
+            given.resources[faction.index()],
+            start[faction.index()] + 1,
+            "{case}"
+        );
+        assert_eq!(
+            given.resources[giver.index()],
+            start[giver.index()] - 1,
+            "{case}"
+        );
+        apply(&mut game, "back-to-choice");
+        apply(
+            &mut game,
+            &format!(
+                "{}:pass",
+                if faction == Government {
+                    "government"
+                } else {
+                    "syndicate"
+                }
+            ),
+        );
+        let passed = game.observe();
+        assert_eq!(
+            passed.resources[faction.index()],
+            start[faction.index()] + 1 + income,
+            "{case}"
+        );
+        assert_eq!(
+            passed.resources[giver.index()],
+            start[giver.index()] - 1,
+            "{case}"
+        );
+    }
+}

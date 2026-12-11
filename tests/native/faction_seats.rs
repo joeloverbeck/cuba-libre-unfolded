@@ -339,14 +339,22 @@ fn native_an_agent_session_plays_a_handed_over_faction() {
     let _ = waiting.ended();
 
     // Save · quit ends every session, and after a relaunch the human plays every faction.
+    // An empty Assault cannot finish (#563): Government's agent goes back and Passes,
+    // then waits for its next decision.
+    let (code, answer) = app.ask(&["choose", &government, "9", "9:back-to-choice"]);
+    assert_eq!(
+        (code, &answer["status"]),
+        (0, &json!("applied")),
+        "{answer}"
+    );
     let mut waits = app.player(
         "g2",
-        &["choose", &government, "9", "9:end-assault", "--wait"],
+        &["choose", &government, "10", "10:government:pass", "--wait"],
     );
     app.until_waiting("Government");
     app.key("Escape");
     let revision = app.revision();
-    assert_eq!(revision, 10);
+    assert_eq!(revision, 11);
     let quit = app.request(
         json!({"op":"activate","revision":revision,"component":"quit"}),
         true,

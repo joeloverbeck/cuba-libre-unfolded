@@ -763,3 +763,38 @@ fn construct_with_profit_closes_la_habana_for_resources_and_restarts_exactly() {
     assert_eq!(std::fs::read(&recovered).unwrap(), pre_finish);
     drop(recovery);
 }
+
+/// Card 20's Construct after the Event: a received transfer commits nothing (#530,
+/// #531), so Syndicate, given 1 by Government, may still go back and Pass for +1
+/// (R 2.3.3), keeping the transfer (local policy, #563).
+#[test]
+fn a_received_transfer_leaves_back_and_syndicate_passes_keeping_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("given.json");
+    let mut session = syndicate_decision(&path);
+    let start = session.observe().resources;
+    for action in ["syndicate:construct", "transfer", "ask:0:1", "authorize:1"] {
+        act(&mut session, action);
+    }
+    let given = session.observe();
+    assert_eq!(
+        given.resources[Syndicate.index()],
+        start[Syndicate.index()] + 1
+    );
+    assert_eq!(
+        given.resources[Government.index()],
+        start[Government.index()] - 1
+    );
+    assert!(choice(&given, "back-to-choice").supported);
+    act(&mut session, "back-to-choice");
+    act(&mut session, "syndicate:pass");
+    let passed = session.observe();
+    assert_eq!(
+        passed.resources[Syndicate.index()],
+        start[Syndicate.index()] + 2
+    );
+    assert_eq!(
+        passed.resources[Government.index()],
+        start[Government.index()] - 1
+    );
+}
