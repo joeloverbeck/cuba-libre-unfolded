@@ -60,6 +60,7 @@ pub(super) mod fig {
     /// A playable option's bold label inside its row, and its size.
     pub const LABEL: [f32; 2] = [40.5, 17.2];
     pub const LABEL_SIZE: f32 = 43.2;
+    pub const LABEL_LINE: f32 = 54.;
     /// An unavailable option's label; a Special Activity's starts after its connector.
     pub const QUIET_LABEL: [f32; 2] = [37.8, 18.7];
     pub const QUIET_SIZE: f32 = 40.5;
@@ -406,6 +407,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 "event:shaded" => "Choose shaded Event".into(),
                 "event:unshaded" => "Choose unshaded Event".into(),
                 crate::game::MANIFESTO_EVENT => "Choose Event".into(),
+                act if act.starts_with("march:undo:") => "Remove plan".into(),
                 _ => c.label.clone(),
             },
             action: Action::Commit(c.owner, view.revision),
@@ -824,6 +826,21 @@ pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
         || view.event.as_ref().is_some_and(EventProgress::pending)
 }
 
+fn march_plan_lines(choice: &Choice) -> Option<Vec<String>> {
+    choice.action().starts_with("march:undo:").then(|| {
+        Column {
+            size: fig::LABEL_SIZE,
+            width: fig::ROW_W - 2. * fig::LABEL[0],
+            naming: Naming::Names,
+        }
+        .lines_in(lettering::Face::Bold, &choice.label, &[false; 4])
+    })
+}
+
+fn row_height(lines: Option<&[String]>) -> f32 {
+    fig::ROW_H + lines.map_or(0, |lines| lines.len().saturating_sub(1)) as f32 * fig::LABEL_LINE
+}
+
 pub(super) fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
     let tops = if view.current_card == 18
         || view.manifesto.is_some()
@@ -846,7 +863,13 @@ pub(super) fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f
     let tops = tops.into_iter().enumerate().filter_map(|(i, top)| {
         (view.current_card != 19 || view.manifesto.is_some() || i != 2).then_some(top)
     });
-    panel_options(view).zip(tops)
+    panel_options(view)
+        .zip(tops)
+        .scan(0., |down, (choice, top)| {
+            let top = top + *down;
+            *down += row_height(march_plan_lines(choice).as_deref()) - fig::ROW_H;
+            Some((choice, top))
+        })
 }
 
 /// The bottom of the panel's last option row (frame units), the pending withdrawal's
@@ -855,9 +878,8 @@ fn last_row_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
     let withdrawal =
         pending_withdrawal(view, ui).map(|_| record_rows_top(view).unwrap_or(fig::ROWS[0]));
     panel_rows(view)
-        .map(|(_, top)| top)
-        .chain(withdrawal)
-        .map(|top| top + fig::ROW_H)
+        .map(|(choice, top)| top + row_height(march_plan_lines(choice).as_deref()))
+        .chain(withdrawal.map(|top| top + fig::ROW_H))
         .reduce(f32::max)
 }
 
@@ -2686,7 +2708,13 @@ pub(super) fn panel(
         } else {
             listing(act)
         };
-        let row = rect(fig::ROW_X, top, fig::ROW_W, fig::ROW_H);
+        let plan_lines = march_plan_lines(choice);
+        let row = rect(
+            fig::ROW_X,
+            top,
+            fig::ROW_W,
+            row_height(plan_lines.as_deref()),
+        );
         // A playable option has the paper plate; the others only a pickable area, and so
         // does an agent's, which the human may read (#206).
         let offered = ui.can_confirm(choice);
@@ -2758,10 +2786,11 @@ pub(super) fn panel(
         } else {
             fig::ROW_W
         };
+        let wrapped_plan = plan_lines.as_ref().map(|lines| lines.join("\n"));
         let words = text(
             commands,
             art,
-            Prose::named(label),
+            Prose::named(wrapped_plan.as_deref().unwrap_or(label)),
             rx(fig::ROW_X + lx),
             ry(top + ly),
             rs(label_right - lx),
@@ -2773,7 +2802,18 @@ pub(super) fn panel(
         commands
             .entity(words)
             .insert(TextColor(if choice.supported { INK } else { QUIET }));
-        style(commands, words, art, offered, rs(size) * s, 0., None);
+        if wrapped_plan.is_some() {
+            commands.entity(words).insert(TextLayout::no_wrap());
+        }
+        style(
+            commands,
+            words,
+            art,
+            offered,
+            rs(size) * s,
+            0.,
+            wrapped_plan.map(|_| rs(fig::LABEL_LINE) * s),
+        );
         part(commands, words, &format!("{name}-label"));
         if let Some(pill) = pill {
             let left = fig::ROW_X + fig::PILL_RIGHT - pill_width;
@@ -3634,7 +3674,14 @@ pub(super) fn draw(
     let row = if choosing {
         panel_rows(&view)
             .find(|(c, _)| c.action() == option)
-            .map(|(_, top)| [fig::ROW_X, top, fig::ROW_W, fig::ROW_H])
+            .map(|(choice, top)| {
+                [
+                    fig::ROW_X,
+                    top,
+                    fig::ROW_W,
+                    row_height(march_plan_lines(choice).as_deref()),
+                ]
+            })
     } else if super::execution::held(&view) == Some(option.as_str()) {
         None
     } else {

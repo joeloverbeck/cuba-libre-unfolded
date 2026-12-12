@@ -39,9 +39,6 @@ const ITALIC: &[u8] = include_bytes!("../../art/atlas/Lato-Italic.ttf");
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Face {
     Regular,
-    // No production text is measured in Lato Bold since The Twelve's result became a
-    // list (#362); the admission test still holds the compiled face to its hash.
-    #[allow(dead_code)]
     Bold,
     Italic,
 }

@@ -1,5 +1,10 @@
 //! #547: Infiltrate through the native table and the faction seat.
-use super::{construct::choose_row, faction_seats::M26, *};
+use super::{
+    construct::choose_row,
+    faction_seats::M26,
+    map_keys::{press, tab_to},
+    *,
+};
 
 fn funded_open_operation(app: &Native, operation: &str) {
     let mut play = cuba_libre_unfolded::save::Session::create_seeded(&app.save, SEED).unwrap();
@@ -103,7 +108,16 @@ fn assert_march_panel(view: &Value, actions: &[&str]) {
             .unwrap();
         let label = choice_part(view, &format!("option:{action}-label"));
         assert_eq!(
-            label["text"], choice["label"],
+            label["text"]
+                .as_str()
+                .unwrap()
+                .split_whitespace()
+                .collect::<Vec<_>>(),
+            choice["label"]
+                .as_str()
+                .unwrap()
+                .split_whitespace()
+                .collect::<Vec<_>>(),
             "drawn March label for {action}"
         );
         assert!(
@@ -137,7 +151,7 @@ fn native_faction_seat_infiltrates_after_march_opens_las_villas() {
         ],
     );
     app.capture("march-opening-panel");
-    let player = app.seat_agent(M26, "26july");
+    let mut player = app.seat_agent(M26, "26july");
     for action in [
         "march:origin:oriente",
         "march:destination:camaguey-province",
@@ -158,6 +172,31 @@ fn native_faction_seat_infiltrates_after_march_opens_las_villas() {
                     "march:undo:0",
                 ],
             );
+            let revision = app.revision();
+            let human = app.activate("seat-strip:take-back", revision);
+            let row = choice_part(&human, "option:march:undo:0");
+            let label = choice_part(&human, "option:march:undo:0-label");
+            let back = choice_part(&human, "option:back-to-choice");
+            let bottom = row["bounds"][3].as_f64().unwrap();
+            assert!(
+                label["ink"][2].as_f64().unwrap() <= row["bounds"][2].as_f64().unwrap()
+                    && label["ink"][3].as_f64().unwrap() <= bottom,
+                "the full Remove plan label must fit in its row"
+            );
+            assert!(
+                bottom < back["bounds"][1].as_f64().unwrap(),
+                "Back to the action choice must start below the plan row"
+            );
+            tab_to(&mut app, "option:march:undo:0");
+            press(&mut app, "Enter", "option:march:undo:0");
+            let pinned = app.settled_table();
+            assert_eq!(
+                choice_part(&pinned, "choice-commit-label")["text"],
+                "Remove plan"
+            );
+            app.capture("march-planned-group");
+            app.key("Escape");
+            player = app.seat_agent(M26, "26july");
         }
     }
     let continued = app.table();
