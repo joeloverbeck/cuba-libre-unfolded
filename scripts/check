@@ -275,11 +275,10 @@ fi
 echo "native filters: both binaries discovered, missing name and benchmark-only run refused"
 timings+=", native filters $((SECONDS - began)) s"
 
-began=$SECONDS
-scripts/check-native-fixtures
-timings+=", native fixtures $((SECONDS - began)) s"
+timed 'native fixtures' scripts/check-native-fixtures
 
 began=$SECONDS
+echo 'check phase: native caller logs'
 # These paths reach the real Cargo/libtest entry point without running a native test.
 check_native_caller_log() (
   local label=$1 expected_status=$2 diagnostic=$3

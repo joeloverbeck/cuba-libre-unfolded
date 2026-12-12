@@ -114,7 +114,10 @@ If a check at the 6G/7G limit stops making progress, use `scripts/checkout-runs`
   fi
   {
     printf 'memory snapshot: %s %s\n' "$(date -Iseconds)" "$scope"
-    awk '/^check phase: / { phase = $0 } END { if (phase) print "snapshot " phase }' "$run/run.log"
+    awk '
+      /^check phase: / { phase = $0 }
+      END { print phase ? "snapshot " phase : "snapshot phase: no check phase recorded" }
+    ' "$run/run.log"
     for metric in memory.high memory.max memory.events memory.pressure; do
       printf '%s\n' "$metric"
       cat -- "/sys/fs/cgroup$cgroup/$metric" || exit 1
@@ -123,7 +126,7 @@ If a check at the 6G/7G limit stops making progress, use `scripts/checkout-runs`
 )
 ```
 
-Read `memory.events` and `memory.pressure` together. The `high` count is cumulative. If needed, take a second snapshot to see whether it is still growing. When continued pressure stalls the phase, stop the selected scope with `systemctl --user stop "$scope"` and retry after the competing build exits or memory becomes available. The retained `exit` file gives the run's result.
+If the log shows the command is still waiting for the shared build lock, check the lock holder first. Read `memory.events` and `memory.pressure` together. The `high` count is cumulative. If needed, take a second snapshot to see whether it is still growing. When continued pressure stalls the phase, stop the selected scope with `systemctl --user stop "$scope"` and retry after the competing build exits or memory becomes available. The retained `exit` file gives the run's result.
 
 ### Detached native shards
 
