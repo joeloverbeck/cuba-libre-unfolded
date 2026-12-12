@@ -920,9 +920,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         "rally:infiltrate" | "march:infiltrate" => {
             let rule = row_rule(view, option)?;
             let when = if option == "rally:infiltrate" {
-                "Open Rally and keep enough Resources for its first space. Infiltrate before Finish Rally."
+                "Available in Rally before Finish. Early Infiltrate needs the Resource for the first Rally space."
             } else {
-                "Open March. If moving first makes a target legal, move the planned groups before Infiltrate."
+                "Available in March before Finish. Committing planned groups can open a new target."
             };
             Briefing {
                 option: option.into(),
@@ -931,13 +931,16 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 entries: vec![
                     entry(
                         "PURPOSE",
-                        "Remove 1 Police or, if none, 1 Troop. You may replace it with an Available Underground Guerrilla. The space needs no Support and an Underground 26July Guerrilla here or adjacent.",
+                        "Removes 1 Police or, if none, 1 Troop, optionally replacing it with an Available Underground Guerrilla. The space needs no Support and an Underground 26July Guerrilla here or adjacent.",
                     ),
                     entry("WHEN", when),
                     entry("COST", free),
                     entry(
                         "NEXT",
-                        "The 2nd Eligible faction may Pass, choose a Limited Operation, or play the Event.",
+                        format!(
+                            "{}, 2nd Eligible: Pass, a Limited Operation, or the Event.",
+                            card_17_second(view).name()
+                        ),
                     ),
                 ],
                 rules: format!("Rules: {rule}, {NEXT_RULE}."),
