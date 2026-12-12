@@ -50,11 +50,11 @@ Run [`scripts/detached scripts/check`](../../../docs/agents/parallel-work.md#det
 
 ## Review and fixes
 
-Before exact review, record the candidate revision, selectors, elapsed time, result, played-vs-fixture provenance, and covered routes and reopens in the ticket handoff. Link the executed evidence and give the reviewers the revision and handoff together. Mark a [qualifying small follow-up](../implement-spec/SKILL.md#small-follow-up) in the handoff for single-reviewer treatment.
+Before exact review, record the candidate revision, selectors, elapsed time and result in the ticket handoff. For each required native route, point from the ticket's acceptance criteria to the [executed assertions and observations](../../../docs/agents/native-tests.md#evidence-for-exact-review), including the committed reopen and successor decision when required. Give reviewers the revision and handoff together. Mark a [qualifying small follow-up](../implement-spec/SKILL.md#small-follow-up) in the handoff for single-reviewer treatment.
 
 When a finding names one member of a family, such as one path alias, encoding or boundary value, fix the family with a closed rule and test its representative members. In #571 (PR #574), three review passes found a single link that escaped the refusal (and untested path aliases), then a chain of links, then the chain's limit, until an `OPS-4` stop; the closed rule (a list that is a link is refused) passed its first review.
 
-Before exact review of a standalone native delivery, read [Tickets and deliveries](../../../docs/agents/native-tests.md#tickets-and-deliveries). To start the complete suite alongside review, which that section allows, follow [Launch the standalone native suite](#launch-the-standalone-native-suite).
+Before exact review of a standalone native delivery, apply the [suite timing guidance](../../../docs/agents/native-tests.md#tickets-and-deliveries). When the focused routes are evidenced and you choose to overlap, follow [Launch the standalone native suite](#launch-the-standalone-native-suite).
 
 Keep one current status at the top of the existing handoff. Replace it in place when requesting review, starting a follow-up pass, or closing out. Record the current candidate or delivery revision, the current safe return point, the revision the checks ran on, the native fingerprint when applicable, and the follow-up pass status. At closeout, reread the opening and confirm its return point matches the delivered state. Keep earlier review and run records under their own revisions.
 

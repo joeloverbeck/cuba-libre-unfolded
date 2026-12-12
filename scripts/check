@@ -13,6 +13,7 @@ if [[ -z $changes ]]; then
 else
   echo "working tree: $(wc -l <<<"$changes") changed path(s) differ from the revision; this log checks uncommitted source"
 fi
+echo 'check phase: source checks'
 # A merge's conflict markers left in any tracked text file (#71 committed some in
 # README) fail before anything is built. `git grep` exits 0 on a match, 1 on none,
 # and above 1 on an error, which must not pass as "none".
@@ -173,6 +174,7 @@ trap 'echo "timings: ${timings:-none}; everything $SECONDS s"' EXIT
 timed() {
   local name=$1 began=$SECONDS
   shift
+  printf 'check phase: %s\n' "$name"
   "$@"
   timings+="${timings:+, }$name $((SECONDS - began)) s"
 }
@@ -238,6 +240,7 @@ else
   echo "layout record: not run, figcraft-cli is absent (art/atlas/EXECUTION.md, Layout record)"
 fi
 began=$SECONDS
+echo 'check phase: native discovery and filters'
 # Exercise focused native discovery in CI with the real libtest binaries.
 # Listing needs neither the private card faces nor a renderer.
 default_catalogue=$(awk -F '`' '/^- `native_[a-z0-9_]+`/ && !/ \(requires `occupancy-review`\)/ {print $2}' \
@@ -272,11 +275,10 @@ fi
 echo "native filters: both binaries discovered, missing name and benchmark-only run refused"
 timings+=", native filters $((SECONDS - began)) s"
 
-began=$SECONDS
-scripts/check-native-fixtures
-timings+=", native fixtures $((SECONDS - began)) s"
+timed 'native fixtures' scripts/check-native-fixtures
 
 began=$SECONDS
+echo 'check phase: native caller logs'
 # These paths reach the real Cargo/libtest entry point without running a native test.
 check_native_caller_log() (
   local label=$1 expected_status=$2 diagnostic=$3
