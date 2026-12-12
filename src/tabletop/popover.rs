@@ -2067,7 +2067,7 @@ fn commit(
         .observe(click)
         .id();
     plate(commands, ink.art, button, plate::PRIMARY, s);
-    words(
+    let caption = words(
         commands,
         ink,
         button,
@@ -2079,7 +2079,10 @@ fn commit(
         PAPER,
         false,
     );
+    commands.entity(caption).insert(Part(COMMIT_LABEL.into()));
 }
+
+const COMMIT_LABEL: &str = "popover-commit-label";
 
 /// A-P1/A-P3/A-P4: one row per action in the space.
 fn space_rows(
@@ -2870,7 +2873,13 @@ pub(super) fn observe(world: &mut World) -> Option<serde_json::Value> {
     // text a part draws: the words a line drawn by `words` stands for, or the text a
     // node draws, its lines as drawn.
     // A line's kind (spec #353) is reported as `line_kind`, beside the row's `kind`.
-    type Drawn = (String, [f32; 4], Option<String>, Option<LineKind>);
+    type Drawn = (
+        String,
+        [f32; 4],
+        Option<String>,
+        Option<LineKind>,
+        Option<[f32; 4]>,
+    );
     let mut parts: Vec<Drawn> = world
         .query::<(
             &Part,
@@ -2879,24 +2888,31 @@ pub(super) fn observe(world: &mut World) -> Option<serde_json::Value> {
             Option<&Text>,
             Option<&emblems::Plain>,
             Option<&LineKind>,
+            Option<&bevy::text::TextLayoutInfo>,
         )>()
         .iter(world)
-        .map(|(part, node, at, text, plain, kind)| {
+        .map(|(part, node, at, text, plain, kind, layout)| {
             // A line drawn by `words` reports all its words, those beside its inline
             // emblems included.
             let text = plain
                 .map(|p| p.0.clone())
                 .or_else(|| text.map(|t| t.0.clone()));
-            (part.0.clone(), bounds(node, at), text, kind.copied())
+            let ink = layout
+                .filter(|_| part.0 == COMMIT_LABEL)
+                .and_then(|layout| super::seat::ink_bounds(node, at, layout));
+            (part.0.clone(), bounds(node, at), text, kind.copied(), ink)
         })
         .collect();
     parts.sort_by(|a, b| a.0.cmp(&b.0).then(a.1[1].total_cmp(&b.1[1])));
     let parts: Vec<_> = parts
         .into_iter()
-        .map(|(part, bounds, text, kind)| {
+        .map(|(part, bounds, text, kind, ink)| {
             let mut part = serde_json::json!({"part": part, "bounds": bounds, "text": text});
             if let Some(kind) = kind {
                 part["line_kind"] = serde_json::json!(kind);
+            }
+            if let Some(ink) = ink {
+                part["ink"] = serde_json::json!(ink);
             }
             part
         })

@@ -10,6 +10,7 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
 - `native_26july_faction_seat_can_plan_and_finish_free_march` (#546) uses the 26July faction seat to March from Oriente to the Oriente–Sierra Maestra EC at zero Resources and hands play to Directorio.
 - `native_infiltrate_before_rally_reopens_the_target_and_owed_space` (#547) previews replacing Santiago's Police at 3840×2160, reopens the target decision, commits replacement through the map, pays the owed Rally space and plays Directorio's earned Event choice.
 - `native_faction_seat_infiltrates_after_march_opens_las_villas` (#547) stages the move from Oriente, opens Las Villas, removes one of its Troops, reopens the save and finishes March through the 26July faction seat. Directorio receives the Event or Limited Operation offer.
+- `native_human_march_captions_fit_through_infiltrate` (#547) checks the human March panel from opening through destination and quantity selection at 3840×2160. It measures the Plan move button’s glyphs, one and two planned groups, and the pinned confirmations. It removes the second plan, moves the first to Camagüey Province and Infiltrates in Las Villas before handing off to Directorio.
 - `native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k` (#504)
   exercises unshaded *Alberto Bayo* (card 17) through the development seat and
   real `cuba-player` faction sockets at 3840×2160 with zero headless lead-up.

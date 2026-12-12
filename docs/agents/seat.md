@@ -390,6 +390,8 @@ Count model calls during the ticket's required quiet interval, the most waiting 
 
 ## What the table reports
 
+The popover's `popover-commit-label` part reports its drawn glyph rectangle as `ink` in logical pixels `[left, top, right, bottom]` when the caption has glyphs. Compare it with the `popover-commit` part's `bounds` to check that the caption fits.
+
 The full reply's `table` describes what is drawn. Drawn parts are reported by name; they are not activated.
 
 **Line kinds** (spec #353). Each line that the decision panel, the execution panel, a briefing tag or a popover draws is written with its kind: `instruction`, `done-result`, `on-commit-result` or `rule-note` (the last three are [glossary](../../GLOSSARY.md) terms); nothing reads the kind from the words. A drawn line's part carries it as `line_kind`, in `table.choice_parts` and `table.popover.parts`, and so does each entry of `table.briefing.entries`; headings, subtitles, list headings, marks, rules and option rows carry none. A popover row's `lines` give it as the first of each pair. The instruction comes first, then the results, DONE before ON COMMIT, then the rule notes. `table.result_lists` reports every drawn list and names its parts.

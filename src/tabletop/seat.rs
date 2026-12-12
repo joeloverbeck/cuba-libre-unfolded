@@ -164,7 +164,7 @@ fn logical_bounds_at_scale(node: &ComputedNode, at: &UiGlobalTransform, scale: f
 /// right, bottom], or `None` before it has glyphs. Unlike its node's bounds, it ends
 /// where the drawn letters end, so a right-aligned text's left edge is its first
 /// letter's (#355).
-fn ink_bounds(
+pub(super) fn ink_bounds(
     node: &ComputedNode,
     at: &UiGlobalTransform,
     layout: &bevy::text::TextLayoutInfo,
