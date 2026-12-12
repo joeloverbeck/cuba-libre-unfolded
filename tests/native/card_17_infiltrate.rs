@@ -30,6 +30,35 @@ fn native_infiltrate_before_rally_reopens_the_target_and_owed_space() {
     choose_row(&mut app, "infiltrate");
     let selection = app.settled_table();
     assert_eq!(selection["observation"]["infiltrate_open"], true);
+    // One space per distinct tag reason, hovered: each fits its one-line row (#548's
+    // retrospective; "Needs an Underground 26July Guerrilla here or adjacent." wrapped).
+    let mut reasons = std::collections::BTreeMap::new();
+    for entry in selection["observation"]["space_reasons"]
+        .as_array()
+        .unwrap()
+    {
+        let reason = entry["reason"].as_str().unwrap().to_owned();
+        reasons
+            .entry(reason)
+            .or_insert(entry["space"].as_str().unwrap().to_owned());
+    }
+    assert!(
+        reasons.contains_key("No Underground Guerrilla near"),
+        "{reasons:?}"
+    );
+    for (reason, space) in &reasons {
+        let state = selection["table"]["map_targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|target| target["space"] == space.as_str())
+            .unwrap()["state"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let name = format!("infiltrate-tag-{space}");
+        space_reason::hover(&mut app, space, &state, Some(reason), &name);
+    }
     let actions = selection["observation"]["choices"].as_array().unwrap();
     assert!(actions.iter().any(|choice| {
         choice["id"]

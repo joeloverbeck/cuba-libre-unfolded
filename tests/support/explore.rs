@@ -260,7 +260,8 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
             .any(|a| a.faction != rally.faction && !a.kind.is_pass());
         let representative = first_payable.is_some_and(|first| first.id == choice.id);
         // The played #547 and #548 routes (`card_17_infiltrate`, `card_17_subvert`)
-        // exercise Infiltrate and Subvert. This graph follows plain Rally.
+        // exercise Infiltrate and Subvert. This graph follows plain Rally; their
+        // target choices' space reasons are checked one step past (`pruned_openers`).
         return matches!(choice.action(), "remove" | "infiltrate" | "subvert")
             || (!rally.resolutions.is_empty() && choice.space().is_some())
             || (second
@@ -311,6 +312,18 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
 /// Whether `choice` makes a Resource transfer: a nonzero give or authorization.
 /// A representative group selection followed through settlement. The played March tests
 /// cover the paid, free, multi-group, quantity-change and reopen paths separately.
+/// The pruned choices at `view` that name no space, such as opening Subvert or
+/// Infiltrate, removal or a transfer: the graph does not follow them, so an invariant
+/// over the state one step past (its space reasons) applies them itself (#548's
+/// retrospective: Subvert's refusal reason wrapped out of its tag). Kept out of `Node`:
+/// storing those states' reasons in every node exhausted the integration tests' memory.
+pub fn pruned_openers(view: &Observation) -> Vec<&Choice> {
+    followed(&view.choices)
+        .into_iter()
+        .filter(|choice| choice.space().is_none() && pruned_in_card_17_operation(view, choice))
+        .collect()
+}
+
 pub fn representative_march_step(view: &Observation) -> Option<&Choice> {
     let march = view.march.as_ref()?;
     let empty_balance = view.resources[march.faction().index()] == 0;

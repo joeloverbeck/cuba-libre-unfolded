@@ -222,7 +222,9 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 ///   briefing-tag choice panel resolves to `Some(briefing)`;
 /// - pending card 17 Events never emit Construct panel lines or Construct briefing
 ///   rules (`3.3.5`);
-/// - every emitted `space_reasons` entry fits strictly on one row of the space tag;
+/// - every emitted `space_reasons` entry fits strictly on one row of the space tag,
+///   including one step past each pruned choice that names no space (#548's
+///   retrospective);
 /// - a decision panel with no option rows (`choice::panel_rows`) never labels its
 ///   unpinned commit "Click an option …" (#545 retrospective).
 #[test]
@@ -245,11 +247,33 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
             let view = node.game.observe();
             let mut batch = Batch::default();
 
-            for sr in &view.space_reasons {
+            // This state's reasons, then those one step past each pruned choice that
+            // names no space (Subvert, Infiltrate, removal), which the graph does not
+            // follow (#548's retrospective).
+            let mut reasons: Vec<_> = view
+                .space_reasons
+                .iter()
+                .map(|sr| ("here", sr.clone()))
+                .collect();
+            for choice in explore::pruned_openers(&view) {
+                let mut after = node.game.clone();
+                after
+                    .submit(choice.owner, view.revision, &choice.id)
+                    .unwrap_or_else(|e| panic!("{start}: pruned {}: {e}", choice.id));
+                let action = choice.action();
+                reasons.extend(
+                    after
+                        .observe()
+                        .space_reasons
+                        .into_iter()
+                        .map(|sr| (action, sr)),
+                );
+            }
+            for (after, sr) in reasons {
                 batch.space_reasons += 1;
                 if let Err(error) = status::check_reason_fits_single_row(&sr.reason) {
                     batch.violations.push(format!(
-                        "{start} (card {}, owner {:?}, op {:?}, space {}): {error}",
+                        "{start} (card {}, owner {:?}, op {:?}, after {after}, space {}): {error}",
                         view.current_card, view.owner, view.operation, sr.space
                     ));
                 }
