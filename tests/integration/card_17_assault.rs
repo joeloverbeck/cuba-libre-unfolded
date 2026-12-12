@@ -19,7 +19,7 @@
 //!   an Operation. R 2.3.7: an executing faction becomes Ineligible.
 use cuba_libre_unfolded::{
     CardEndEligibility, Choice, EligibilityReason, Faction, Kind, Observation, SequenceBox, State,
-    faction_seats::Stands, reports::Action, save::Session,
+    reports::Action, save::Session,
 };
 use std::path::Path;
 use unfolded_record_replacement::previous_path;
@@ -129,7 +129,8 @@ fn next_card(view: &Observation) -> Vec<(Faction, bool, EligibilityReason)> {
 /// Eligible. It pays 2 (6 → 4), its Police close Syndicate's Casino and Directorio's two
 /// Underground Guerrillas stay; Santiago is choosable but quiet. Finish records
 /// Operation Only, Syndicate is 2nd Eligible with Pass or a Limited Operation, and its
-/// Pass settles the card with Government Ineligible, at the build boundary.
+/// Pass settles the card with Government Ineligible; the advance opens Pact of Caracas,
+/// where this build stops (#545).
 #[test]
 fn a_1st_eligible_havana_assault_closes_the_casino_and_hands_syndicate_its_limited_options() {
     let dir = tempfile::tempdir().unwrap();
@@ -255,9 +256,6 @@ fn a_1st_eligible_havana_assault_closes_the_casino_and_hands_syndicate_its_limit
             (Syndicate, true, EligibilityReason::Passed),
         ]
     );
-    // This settled position is not one the build continues from.
-    assert!(settled.choices.is_empty());
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
     assert_eq!(reopen(&path).game().observe(), settled);
 
     let reports = session.reports();
@@ -279,6 +277,8 @@ fn a_1st_eligible_havana_assault_closes_the_casino_and_hands_syndicate_its_limit
             true
         )
     );
+    // 26July, Directorio and Syndicate Passed: 26July opens Pact of Caracas (#545).
+    super::card_17_advance::advance_to_pact(&mut session, &path, &[M26, Directorio, Syndicate]);
 }
 
 /// Government's 1st Eligible Assault on card 17 cannot finish before a paid space
@@ -455,7 +455,6 @@ fn a_limited_assault_in_santiago_removes_only_the_activated_guerrilla() {
             (Syndicate, true, EligibilityReason::NoOperationOrEvent),
         ]
     );
-    assert!(settled.choices.is_empty());
     assert_eq!(reopen(&path).game().observe(), settled);
     let assault = session
         .reports()
@@ -466,6 +465,8 @@ fn a_limited_assault_in_santiago_removes_only_the_activated_guerrilla() {
         (assault.action, assault.role, assault.recorded),
         (Action::Assault, "2nd Eligible", Some("Limited Operation"))
     );
+    // Directorio Passed and Syndicate did not act: Directorio opens Pact of Caracas.
+    super::card_17_advance::advance_to_pact(&mut session, &path, &[Directorio, Syndicate]);
 }
 
 /// Leaving Limited Construct, extended to Limited Assault, under the owner's decision of
@@ -660,8 +661,10 @@ fn a_2nd_eligible_assault_after_the_event_takes_two_spaces_and_settles_the_card_
     );
     assert!(settled.eligibility.next_card.is_some());
     assert_eq!(settled.next, None);
-    assert!(settled.choices.is_empty());
     assert_eq!(reopen(&path).game().observe(), settled);
+    // The Event leaves 26July Ineligible through card 18 and Government executed
+    // Assault: Directorio opens Pact of Caracas (#545).
+    super::card_17_advance::advance_to_pact(&mut session, &path, &[Directorio, Syndicate]);
 }
 
 /// After Terror with Kidnap (Operation + Special Activity) and Directorio's Pass,

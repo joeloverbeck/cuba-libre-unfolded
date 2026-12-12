@@ -181,6 +181,11 @@ fn directorio_attacks_after_either_event_and_settles() {
             Some(SequenceBox::OperationWithSpecialActivity)
         );
         assert_eq!(Session::open(&path, None).unwrap().observe(), done);
+        // 26July's Event and Directorio's Attack: Government opens Pact of Caracas on a
+        // board this build has not played, and the advance stops there (#545).
+        let opening =
+            super::card_17_advance::advance_to_pact(&mut play, &path, &[Government, Syndicate]);
+        assert_eq!(opening.attack, None);
     }
 }
 
@@ -241,6 +246,10 @@ fn limited_attack_has_one_space_and_refuses_ambush() {
         );
         assert!(done.eligibility.next_card.is_some());
         assert_eq!(havana(&done, Syndicate, Kind::Casino, State::Open), 1);
+        // Both Attacks settled card 17: Government opens Pact of Caracas (#545).
+        let opening =
+            super::card_17_advance::advance_to_pact(&mut play, &path, &[Government, Syndicate]);
+        assert_eq!(havana(&opening, Syndicate, Kind::Casino, State::Open), 1);
     }
 }
 
@@ -346,4 +355,7 @@ fn limited_attack_can_choose_camaguey_after_a_26july_rally_there() {
         Some(SequenceBox::LimitedOperation)
     );
     assert!(settled.eligibility.next_card.is_some());
+    // 26July's Rally and Directorio's Attack: Government opens Pact of Caracas on a
+    // board this build has not played, and the advance stops there (#545).
+    super::card_17_advance::advance_to_pact(&mut play, &path, &[Government, Syndicate]);
 }

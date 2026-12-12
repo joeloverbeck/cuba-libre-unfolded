@@ -316,10 +316,13 @@ impl Decision {
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
                 "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
             ),
-            Stands::BuildEnds if seen.card_17_complete() => {
-                "Alberto Bayo is settled. Eligibility is adjusted for Pact of Caracas, which remains in preview (R 2.3.7). This build stops here."
+            Stands::BuildEnds if seen.current_card == 18 && seen.owner == faction => {
+                "You are 1st Eligible on Pact of Caracas. This build stops here, at your decision, and plays none of its options."
                     .to_owned()
             }
+            Stands::BuildEnds if seen.current_card == 18 => format!(
+                "{decider} is 1st Eligible on Pact of Caracas. This build stops here, at that faction's decision. No faction can act."
+            ),
             Stands::BuildEnds if seen.card_22_complete() => {
                 "Raúl is settled. Eligibility is adjusted for Radio Rebelde, which remains in preview (R 2.3.7). This build stops here."
                     .to_owned()
@@ -448,10 +451,7 @@ impl Decision {
             note.push_str(" Government’s Fangio Event remains open during this decision.");
         }
         Self {
-            faction: (!(seen.card_17_complete() && stands == Stands::BuildEnds)
-                && !seen.card_21_complete()
-                && !seen.card_22_complete())
-            .then_some(seen.owner),
+            faction: (!seen.card_21_complete() && !seen.card_22_complete()).then_some(seen.owner),
             stands,
             yours,
             note,

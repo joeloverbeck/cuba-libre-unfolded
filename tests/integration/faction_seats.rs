@@ -1394,12 +1394,25 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
 /// A seat waiting as play ends or the human has to turn the card stays asleep.
 #[test]
 fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
-    for (from, ending, decider) in [
-        // Two ends settle card 17 without an Event at the Pact build boundary (R 2.3.3, 2.3.7).
+    /// Where each case's ending leaves the table.
+    #[derive(PartialEq)]
+    enum Endpoint {
+        /// Card 17 settles; the human's advance opens Pact of Caracas, where the build
+        /// stops at the 1st Eligible's decision (#545).
+        PactStops,
+        /// Card 18 settles on the route this build plays on; the human turns the card.
+        Card18Settles,
+    }
+    use Endpoint::{Card18Settles, PactStops};
+    for (from, ending, decider, endpoint) in [
+        // Two ends settle card 17 without an Event; after the human's advance, Pact of
+        // Caracas opens at its 1st Eligible's decision, where this build stops (R 2.3.3,
+        // 2.3.7–8; #545).
         (
             &["pass", "directorio:pass", "government:pass"][..],
             "syndicate:pass",
             M26,
+            PactStops,
         ),
         (
             // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
@@ -1415,6 +1428,7 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
             ][..],
             "syndicate:pass",
             Directorio,
+            PactStops,
         ),
         (
             &[
@@ -1430,6 +1444,7 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
             ],
             "syndicate:pass",
             Syndicate,
+            Card18Settles,
         ),
         (
             &[
@@ -1452,6 +1467,7 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
             ],
             "syndicate:pass",
             Syndicate,
+            Card18Settles,
         ),
     ] {
         let mut s = Sitting::new();
@@ -1465,26 +1481,33 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
         s.human(ending);
         s.pass(3600);
         assert!(s.answer(waiting).is_none(), "{ending} woke {decider:?}");
+        if endpoint == PactStops {
+            // Settled card 17 waits for the human's advance, which no seat may take.
+            assert_eq!(s.observe(&player)["decision"]["stands"], "card");
+            let request = s.choice(&player, "advance-card");
+            s.refused(request);
+            s.human("advance-card");
+            s.pass(3600);
+            assert!(s.answer(waiting).is_none(), "the advance woke Government");
+        }
         let view = s.observe(&player);
-        let (stands, state, wire, words, expected_faction) = if decider == Syndicate {
-            (
+        let (stands, state, wire, words) = match endpoint {
+            Card18Settles => (
                 Stands::Card,
                 SeatState::AtTable,
                 "card",
                 "The human turns the card",
-                json!(decider),
-            )
-        } else {
-            (
+            ),
+            // The 1st Eligible's seat shows where the build ends.
+            PactStops => (
                 Stands::BuildEnds,
-                SeatState::AtTable,
+                SeatState::BuildEnds,
                 "build-ends",
-                "This build stops here",
-                Value::Null,
-            )
+                "You are 1st Eligible on Pact of Caracas. This build stops here",
+            ),
         };
         assert_eq!(view["decision"]["stands"], wire, "{ending}");
-        assert_eq!(view["decision"]["faction"], expected_faction);
+        assert_eq!(view["decision"]["faction"], json!(decider));
         assert_eq!(view["decision"]["yours"], false);
         let note = view["decision"]["note"].as_str().unwrap();
         assert!(note.contains(words), "{note}");
@@ -1495,7 +1518,7 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
         assert_eq!(Stands::of(s.room.session.game()), stands);
         // Every other view says so too, and no submission is taken.
         assert_eq!(s.observe(&government)["decision"]["stands"], wire);
-        if decider == Syndicate {
+        if endpoint == Card18Settles {
             let request = s.choice(&player, "syndicate:pass");
             s.refused(request);
         }

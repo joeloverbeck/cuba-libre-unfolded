@@ -15,7 +15,7 @@ The native task begins with 26July's decision as 1st Eligible on card 17, *Alber
 - **Event texts and 2nd Eligible menus:** after a 1st Eligible Event (unshaded or shaded, when another Eligible faction remains), the next Eligible receives Pass and its Operations/Special Activities, with no second Event offered (R 2.3.4): Directorio can Attack or Rally, Government can Assault, Syndicate can Construct, with or without Profit, and the others' Operations are for inspection.
   After 26July uses Ambush or Kidnap, Directorio can execute either text of *Alberto Bayo*, take a Limited Attack or Limited Rally, or Pass to Government and then Syndicate (each of whom can execute either text of *Alberto Bayo* or Pass; Government can also play Limited Assault and Syndicate Limited Construct, while other Limited Operations remain inspection-only).
   After 26July's ordinary Attack, Terror without Kidnap or Rally (Operation Only), Directorio can Pass or take a Limited Attack or Limited Rally, and Government and Syndicate, as replacement 2nd Eligible factions, can Pass, play Government's Limited Assault or Syndicate's Limited Construct, or inspect Limited Operation, with no Event offered.
-- **Shaded restriction and settlement:** shaded keeps 26July Ineligible through Pact of Caracas even if 26July Passed earlier. When card 17 settles outside Directorio's supported 2nd Eligible advance, it shows all four Eligibility reasons and stops at the build boundary.
+- **Shaded restriction and settlement:** shaded keeps 26July Ineligible through Pact of Caracas even if 26July Passed earlier. When card 17 settles, it shows all four Eligibility reasons and offers [Advance to Pact of Caracas](#advancing-to-pact-of-caracas) from any ending.
 
 ## Reading the table
 
@@ -45,7 +45,7 @@ Hover an option, or focus it with Tab, to open its briefing beside the panel: wh
 
 Before the first paid space or removal, **Back to the action choice** returns to the opening and withdraws a pending request; a Resource transfer does not close it and stays ([local policy](local-rule-policies.md#leaving-26julys-paid-rally-on-alberto-bayo-and-raúl)).
 
-**Finish Rally** needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)); it records Operation Only and earns no Pass income. Directorio becomes 2nd Eligible with Pass or a Limited Rally; the Event is not offered (R 2.3.4). Government and then Syndicate follow if Directorio Passes. When no Eligible faction remains, the card settles once with 26July Ineligible for *Pact of Caracas* and stops at the build boundary.
+**Finish Rally** needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)); it records Operation Only and earns no Pass income. Directorio becomes 2nd Eligible with Pass or a Limited Rally; the Event is not offered (R 2.3.4). Government and then Syndicate follow if Directorio Passes. When no Eligible faction remains, the card settles once with 26July Ineligible for *Pact of Caracas*, ready to [advance](#advancing-to-pact-of-caracas).
 
 ## Directorio's Attack on Alberto Bayo
 
@@ -65,7 +65,7 @@ Directorio's Rally works as on *Fangio*: choose a Neutral or Passive City or Pro
 
 Before the first paid space or removal, **Back to the action choice** returns to Directorio's menu ([local policy](local-rule-policies.md#leaving-directorios-paid-rally-on-cards-17-19-and-21)); a Resource transfer does not close it, in a Rally or a Limited Rally, and stays. A Limited Rally follows the [Limited Rally policy](local-rule-policies.md#limited-rally-on-alberto-bayo).
 
-When Directorio's Rally settles the card, its panel lists the paid spaces, the recorded box and each faction's Eligibility for *Pact of Caracas*, recalls 26July's action, and explains that this build stops here. In the worked case, 26July's Rally in Sierra Maestra followed by Directorio's Limited Rally in Camagüey Province (5 → 4 Resources, one Guerrilla) leaves Government 1st Eligible for *Pact of Caracas*.
+When Directorio's Rally settles the card, its panel lists the paid spaces, the recorded box and each faction's Eligibility for *Pact of Caracas*, recalls 26July's action, and names the faction at whose *Pact of Caracas* decision this build stops. In the worked case, 26July's Rally in Sierra Maestra followed by Directorio's Limited Rally in Camagüey Province (5 → 4 Resources, one Guerrilla) leaves Government 1st Eligible for *Pact of Caracas*.
 
 ## Reading results
 
@@ -164,7 +164,9 @@ At the prepared opening, Place Cash reaches Havana alone, the one open Casino wi
 
 At the completed Alberto Bayo result, inspect the board, the Event effects and each faction's eligibility. Choose **Advance to Pact of Caracas** to play card 18. The advance is saved at once, and then you see it: Pact of Caracas lifts off the draw deck and crosses to the played pile, and the card under it, Sierra Maestra Manifesto, turns over where it lies, its back showing as it turns ([the card advance](../art/atlas/MAIN-VIEW.md#the-card-advance)). The count discs are not shown while a card is in the air; they are back as the cards land, reading 19 and 33. A click anywhere, Space or Enter lands the cards at once and does nothing else. No card or pile tag shows while a card is in the air; a pinned one is back as the cards land. Pact of Caracas then lies on the played pile as the current card and Sierra Maestra Manifesto on the draw deck as the preview, and each card's tag reads it. The Pact's Capability takes effect only if its Event executes.
 
-Government is 1st Eligible and Syndicate is 2nd Eligible. Both skipped an Operation or Event on card 17. Terror and the Event made 26July and Directorio Ineligible. On the shaded branch, Alberto Bayo expressly keeps 26July Ineligible through card 18.
+The advance carries the board, Resources, Cash and its holders, Control and card 17's Event restriction unchanged; each faction's Eligibility on card 18 is the one shown at settlement (R 2.3.7–2.3.8). The 1st Eligible is the leftmost Eligible faction in Pact of Caracas's order (26July, Directorio, Government, Syndicate). Only one ending plays on into card 18: 26July's Terror with Kidnap followed by Directorio's Event, described below. After any other ending, Pact of Caracas opens at its 1st Eligible faction's decision and this build stops there: the table and every faction seat say so, and no faction can act. Depending on the ending, that faction is 26July (after all Pass, for example), Directorio, Government or Syndicate (when the shaded text holds 26July Ineligible after its Pass and Directorio and Government both acted). Restarting resumes the same opening, and a repeated advance is refused.
+
+After 26July's Terror with Kidnap and Directorio's Event, Government is 1st Eligible and Syndicate is 2nd Eligible: neither had a decision on card 17, whose two acting factions were 26July and Directorio. Terror and the Event made 26July and Directorio Ineligible. On the shaded branch, Alberto Bayo expressly keeps 26July Ineligible through card 18.
 
 Hover or focus Government's options to see what the rules allow and why a choice is unavailable. Pin **Pass** to review the current balance, the 3-Resource income and the balance after the 49-Resource cap. Select the **Pass** button to commit. Government's marker moves to the Pass box, and the next decision shows the credited income.
 

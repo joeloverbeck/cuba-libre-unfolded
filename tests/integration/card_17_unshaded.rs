@@ -531,9 +531,10 @@ fn delegated_directorio_and_government_unshaded_preserve_eligibility_and_no_rest
             },
         ])
     );
-    // New settled outcome reaches build boundary (no advance-card), reopens cleanly.
-    assert!(settled.choices.iter().all(|c| c.action() != "advance-card"));
+    // The settled outcome reopens cleanly, then advances: the free Rally left 26July
+    // Eligible (R 3.1.2), so 26July opens Pact of Caracas, Government 2nd (#545).
     assert_eq!(reopen(&path1).game().observe(), settled);
+    super::card_17_advance::advance_to_pact(&mut session, &path1, &[Government, M26, Syndicate]);
 
     // Route 2: 26July Pass -> Directorio Pass -> Government unshaded -> grant to 26July -> Syn Pass.
     let path2 = dir.path().join("gov-first-unshaded-no-restriction.json");
@@ -585,20 +586,17 @@ fn delegated_directorio_and_government_unshaded_preserve_eligibility_and_no_rest
             },
         ])
     );
-    assert!(
-        gov_settled
-            .choices
-            .iter()
-            .all(|c| c.action() != "advance-card")
-    );
     assert_eq!(reopen(&path2).game().observe(), gov_settled);
+    // 26July opens Pact of Caracas, Directorio 2nd, where this build stops (#545).
+    super::card_17_advance::advance_to_pact(&mut gov_s, &path2, &[M26, Directorio, Syndicate]);
 }
 
 /// AC 1 & AC 3: Government as replacement 2nd Eligible executes unshaded *Alberto Bayo*
 /// (`Terror+Kidnap -> Directorio Pass -> Government unshaded`), both granting Rally to
 /// 26July (delegated placement -> settles once) and granting Rally to Directorio
-/// (no qualifying Base -> settles at once), reaching `Stands::BuildEnds` with Directorio
-/// and Syndicate Eligible and 26July and Government Ineligible.
+/// (no qualifying Base -> settles at once), with Directorio and Syndicate Eligible and
+/// 26July and Government Ineligible; each advances to Pact of Caracas, which stops at
+/// Directorio's opening decision (#545).
 #[test]
 fn government_replacement_second_eligible_unshaded_settles_card_17() {
     let dir = tempfile::tempdir().unwrap();
@@ -669,17 +667,10 @@ fn government_replacement_second_eligible_unshaded_settles_card_17() {
             },
         ])
     );
-    assert!(
-        settled_a
-            .choices
-            .iter()
-            .all(|c| c.action() != "advance-card")
-    );
-    assert_eq!(
-        cuba_libre_unfolded::faction_seats::Stands::of(s_a.game()),
-        cuba_libre_unfolded::faction_seats::Stands::BuildEnds
-    );
     assert_eq!(reopen(&path_a).game().observe(), settled_a);
+    // Terror with Kidnap, but Government's Event: Directorio opens Pact of Caracas,
+    // Syndicate 2nd, where this build stops (#545).
+    super::card_17_advance::advance_to_pact(&mut s_a, &path_a, &[Directorio, Syndicate]);
 
     // Branch B: Terror+Kidnap -> DR Pass -> Gov unshaded -> grant to Directorio (no Base) -> settles at once.
     let path_b = dir.path().join("gov-second-unshaded-dr-nobase.json");
@@ -702,17 +693,8 @@ fn government_replacement_second_eligible_unshaded_settles_card_17() {
         settled_a.eligibility.next_card
     );
     assert_eq!(available_count(&settled_b, M26, Kind::Guerrilla), 12);
-    assert!(
-        settled_b
-            .choices
-            .iter()
-            .all(|c| c.action() != "advance-card")
-    );
-    assert_eq!(
-        cuba_libre_unfolded::faction_seats::Stands::of(s_b.game()),
-        cuba_libre_unfolded::faction_seats::Stands::BuildEnds
-    );
     assert_eq!(reopen(&path_b).game().observe(), settled_b);
+    super::card_17_advance::advance_to_pact(&mut s_b, &path_b, &[Directorio, Syndicate]);
 }
 
 /// AC 1, AC 3, AC 4 & AC 5: Syndicate as 1st Eligible (after 3 Passes) and replacement
@@ -843,16 +825,12 @@ fn syndicate_unshaded_first_and_second_eligible_with_casino_management_and_trans
             },
         ])
     );
-    assert!(
-        settled_a
-            .choices
-            .iter()
-            .all(|c| c.action() != "advance-card")
-    );
     assert_eq!(reopen(&path_a).game().observe(), settled_a);
+    // 26July opens Pact of Caracas, Directorio 2nd, where this build stops (#545).
+    super::card_17_advance::advance_to_pact(&mut session, &path_a, &[Government, M26, Directorio]);
 
     // Route B: Terror with Kidnap -> DR Pass -> Gov Pass -> Syndicate 2nd Eligible unshaded ->
-    // grant to 26July -> place 4 -> settles once at build boundary with 4 chronological actions.
+    // grant to 26July -> place 4 -> settles once with 4 chronological actions.
     let path_b = dir.path().join("syn-second-unshaded.json");
     let mut s_b = Session::create_seeded(&path_b, 5).unwrap();
     for step in [
@@ -902,13 +880,10 @@ fn syndicate_unshaded_first_and_second_eligible_with_casino_management_and_trans
             },
         ])
     );
-    assert!(
-        settled_b
-            .choices
-            .iter()
-            .all(|c| c.action() != "advance-card")
-    );
     assert_eq!(reopen(&path_b).game().observe(), settled_b);
+    // Terror with Kidnap, but Syndicate's Event: Directorio opens Pact of Caracas,
+    // Government 2nd, where this build stops (#545).
+    super::card_17_advance::advance_to_pact(&mut s_b, &path_b, &[Government, Directorio]);
 
     // Route C: Preserve Directorio's supported 2nd Eligible unshaded advance to Pact of Caracas.
     let path_c = dir.path().join("dr-second-unshaded-advance.json");
@@ -1164,7 +1139,8 @@ fn faction_seat_host_wakes_executor_beneficiary_giver_and_attributes_reports_and
     );
     d.editions.put_away();
 
-    // Government Passes, human Syndicate Passes -> card 17 settles at build-ends.
+    // Government Passes, human Syndicate Passes -> card 17 settles and waits for the
+    // human to turn the card (#545).
     let r = d.send(
         json!({"op":"choose","player":players[&Government],"revision":7,"id":"7:government:pass"}),
     );
@@ -1176,8 +1152,8 @@ fn faction_seat_host_wakes_executor_beneficiary_giver_and_attributes_reports_and
         .unwrap();
     let view_m26 = d.send(json!({"op":"observe","player":players[&M26]}));
     let observed = d.answers.remove(&view_m26).unwrap();
-    assert_eq!(observed["view"]["decision"]["stands"], "build-ends");
-    assert_eq!(observed["view"]["decision"]["faction"], Value::Null);
+    assert_eq!(observed["view"]["decision"]["stands"], "card");
+    assert_eq!(observed["view"]["decision"]["yours"], false);
     assert_eq!(
         observed["view"]["state"]["eligibility"]["next_card"][1]["eligible"],
         json!(true),

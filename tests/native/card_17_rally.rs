@@ -199,7 +199,7 @@ fn native_card_17_funded_sierra_maestra_rally_hands_off_and_settles_at_4k() {
     );
     assert!(!ids.iter().any(|(id, ok)| id.contains(":event:") && *ok));
 
-    // The three Passes settle the card once at the build boundary.
+    // The three Passes settle the card once.
     // Each agent's Pass opens its Edition for the human, who closes it.
     app.decide(&directorio, "directorio:pass", "applied");
     let edition = app.settle_for_agents();
@@ -229,14 +229,14 @@ fn native_card_17_funded_sierra_maestra_rally_hands_off_and_settles_at_4k() {
         .map(|r| r["eligible"].as_bool().unwrap())
         .collect();
     assert_eq!(eligible, [true, false, true, true]);
-    assert!(end["choices"].as_array().unwrap().is_empty());
+    assert_only_advance(end);
     assert_eq!(
         note_words(&settled, "ended-note:no-event"),
         "Card 17 settled without an Event after 26July's Rally and three Passes."
     );
     assert_eq!(
         note_words(&settled, "ended-note:boundary"),
-        "Pact of Caracas opens with Directorio as 1st Eligible. This build stops here."
+        "Pact of Caracas opens with Directorio as 1st Eligible. This build stops at that decision."
     );
     app.capture("card-17-rally-settled");
     let end = end.clone();

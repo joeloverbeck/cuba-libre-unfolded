@@ -1260,6 +1260,10 @@ pub struct Observation {
     /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub construct_launder_pending: bool,
+    /// [`Game::pact_plays_on`]: on settled card 17 and on card 18, whether this build
+    /// plays on from Pact of Caracas's opening rather than stopping at it (#545).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pact_plays_on: bool,
     pub special_activity: Option<String>,
     pub owed_terror: Option<String>,
     pub transfer: Option<Transfer>,
@@ -2171,6 +2175,12 @@ impl Game {
         } else {
             None
         };
+        let pact_stop_status = self.pact_stops().then(|| {
+            format!(
+                "{} is 1st Eligible on card 18. This build stops at that decision.",
+                eligibility.first.name()
+            )
+        });
         Observation {
             revision: self.revision,
             owner: self.owner(),
@@ -2240,6 +2250,7 @@ impl Game {
             choices,
             next: self.next(),
             operation: match self.action {
+                _ if let Some(status) = pact_stop_status.as_deref() => status,
                 _ if current_card == 22 && self.sequence.passed(Faction::M26) => {
                     "26July Passed: Syndicate is 1st Eligible on Raúl"
                 }
@@ -2384,6 +2395,7 @@ impl Game {
             },
             construct_box: self.construct_is_open().then(|| self.construct_box()),
             construct_launder_pending: self.construct_launder_pending(),
+            pact_plays_on: self.pact_plays_on(),
             special_activity: if self.profit_committed() {
                 Some("Profit".into())
             } else {
@@ -3515,11 +3527,21 @@ impl Game {
         self.current_card == 17 && rally_recorded(self.sequence.actions(), faction)
     }
 
-    /// Whether card 17 settled into the Pact of Caracas opening this build continues
-    /// into: 26July's Terror with Kidnap followed by Directorio's 2nd Eligible Event
-    /// (Government 1st Eligible, Syndicate 2nd Eligible).
-    pub(crate) fn card_17_supports_advance(&self) -> bool {
-        self.current_card == 17
+    /// Whether this build plays on from card 18's opening: card 17 settled after
+    /// 26July's Terror with Kidnap and Directorio's 2nd Eligible Event, leaving
+    /// Government 1st Eligible and Syndicate 2nd Eligible. Every other settled card 17
+    /// advances to card 18's opening decision, where this build stops (#545). Card 17's
+    /// action, Kidnap and Event stay recorded through card 18, so this reads the same
+    /// before and after the advance.
+    pub(crate) fn pact_plays_on(&self) -> bool {
+        let pact_opening = match self.current_card {
+            17 => self
+                .card_adjustment()
+                .map(|results| results.map(|r| r.eligible)),
+            18 => Some(self.sequence.opening()),
+            _ => None,
+        };
+        pact_opening == Some([true, false, false, true])
             && self.action == ActionChoice::Terror
             && self.kidnap.is_some()
             && self.event_executor == Some(Faction::Directorio)
@@ -3528,9 +3550,11 @@ impl Game {
                 .as_ref()
                 .and_then(EventProgress::outcome)
                 .is_some()
-            && self
-                .card_adjustment()
-                .is_some_and(|results| results.map(|r| r.eligible) == [true, false, false, true])
+    }
+
+    /// Card 18's opening decision when this build stops there (#545).
+    fn pact_stops(&self) -> bool {
+        self.current_card == 18 && !self.pact_plays_on()
     }
 
     pub(crate) fn eligibility(&self) -> Eligibility {
@@ -4658,6 +4682,9 @@ impl Game {
             return self.manifesto_choices();
         }
         if self.current_card == 18 {
+            if self.pact_stops() {
+                return vec![];
+            }
             if self.sequence.acted(Faction::Syndicate) {
                 return vec![self.advance_choice()];
             }
@@ -4679,11 +4706,7 @@ impl Game {
             return self.government_choices();
         }
         if self.card_17_settled() {
-            return if self.card_17_supports_advance() {
-                vec![self.advance_choice()]
-            } else {
-                vec![]
-            };
+            return vec![self.advance_choice()];
         }
         if self.construct_is_open() {
             return self.construct_choices();
@@ -5901,6 +5924,18 @@ impl Game {
                 // The adjustment becomes the opening Eligibility of the card now turned
                 // up, and its action record starts empty (R 2.3.7).
                 self.sequence.advance(adjustment);
+                if next == 18 {
+                    // Card 17's Operations end with the card: none may open, own or
+                    // describe a decision on Pact of Caracas (#545). Its action, Kidnap
+                    // and Event stay recorded: card 18 reads the Event's restriction and
+                    // whether this build plays on (`pact_plays_on`).
+                    self.paid_rally = None;
+                    self.attack = None;
+                    self.assault = None;
+                    self.construct = None;
+                    self.transfer = None;
+                    self.removal = None;
+                }
                 if next == 22 {
                     self.paid_rally = None;
                     self.fangio = None;
@@ -6773,6 +6808,79 @@ mod pass_tests {
             assert_eq!(game.resources[Faction::Syndicate.index()], to);
             assert!(game.card_17_complete());
         }
+    }
+
+    /// Plays `actions` from the opening dealt with `seed`, each by the choice's owner.
+    fn play(seed: u64, actions: &[&str]) -> Game {
+        let mut game = Game::opening_with_seed(seed);
+        for action in actions {
+            let view = game.observe();
+            let id = format!("{}:{action}", view.revision);
+            let owner = view
+                .choices
+                .iter()
+                .find(|choice| choice.id == id)
+                .unwrap_or_else(|| panic!("{id} is not offered"))
+                .owner;
+            game.submit(owner, view.revision, &id).unwrap();
+        }
+        game
+    }
+
+    /// #545: the paid Rally, Assault and Construct still held when card 17 settles are
+    /// cleared by the advance to Pact of Caracas, so none reaches card 18 (R 2.3.8: the
+    /// next card starts a new Sequence of Play). Attack ends its own state at Finish.
+    #[test]
+    fn the_advance_to_pact_clears_card_17_working_state() {
+        let advance = |game: &mut Game| {
+            assert!(game.card_17_complete());
+            let view = game.observe();
+            let [choice] = view.choices.as_slice() else {
+                panic!("{:?}", view.choices);
+            };
+            game.submit(choice.owner, view.revision, &choice.id)
+                .unwrap();
+            assert_eq!(game.current_card, 18);
+        };
+        // 26July's paid Rally, then Directorio's Limited Attack in Camagüey Province.
+        let mut game = play(
+            19,
+            &[
+                "rally",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "paid-rally:camaguey-province:place:1",
+                "paid-rally:finish",
+                "directorio:attack",
+                "attack:camaguey-province",
+                "attack:roll",
+                "attack:guerrilla",
+                "attack:finish",
+            ],
+        );
+        // 26July's finished Rally is still held; Attack's Finish already ended its own.
+        assert!(game.paid_rally.is_some() && game.attack.is_none());
+        advance(&mut game);
+        assert!(game.paid_rally.is_none() && game.attack.is_none());
+        // Government's Havana Assault, then Syndicate's Limited Construct there.
+        let mut game = play(
+            5,
+            &[
+                "pass",
+                "directorio:pass",
+                "government:assault",
+                "assault:havana:syndicate",
+                "end-assault",
+                "syndicate:limited-operation",
+                "construct:havana:open",
+                "end-construct",
+            ],
+        );
+        assert!(game.assault.is_some() && game.construct.is_some());
+        advance(&mut game);
+        assert!(game.assault.is_none() && game.construct.is_none());
+        assert!(game.transfer.is_none() && game.removal.is_none());
     }
 
     #[test]
