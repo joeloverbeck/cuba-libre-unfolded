@@ -122,6 +122,7 @@ pub fn action(choice: &Choice) -> Action {
     let name = match choice.action() {
         "terror:kidnap" => "kidnap",
         "rally:infiltrate" | "march:infiltrate" => "infiltrate",
+        "directorio:subvert" => "subvert",
         "directorio:ambush" => "attack:ambush",
         other => other,
     };
@@ -258,8 +259,9 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
             .iter()
             .any(|a| a.faction != rally.faction && !a.kind.is_pass());
         let representative = first_payable.is_some_and(|first| first.id == choice.id);
-        // The played #547 routes exercise Infiltrate. This graph follows plain Rally.
-        return matches!(choice.action(), "remove" | "infiltrate")
+        // The played #547 and #548 routes (`card_17_infiltrate`, `card_17_subvert`)
+        // exercise Infiltrate and Subvert. This graph follows plain Rally.
+        return matches!(choice.action(), "remove" | "infiltrate" | "subvert")
             || (!rally.resolutions.is_empty() && choice.space().is_some())
             || (second
                 && (choice.action() == "transfer"

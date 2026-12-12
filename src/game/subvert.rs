@@ -1,0 +1,234 @@
+//! Directorio's Subvert with Rally or March on Alberto Bayo (R 4.1, 4.4.1).
+use super::*;
+
+pub(super) const OPEN: &str = "subvert";
+pub(super) const CANCEL: &str = "subvert:cancel";
+pub(super) const PREFIX: &str = "subvert:";
+const RULE: &str = "R 4.1, 4.4.1";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) enum Subvert {
+    Selecting,
+    Used,
+}
+
+/// Whether `action` resolves Subvert in a space (not opening or leaving it).
+pub(super) fn resolves(action: &str) -> bool {
+    action.starts_with(PREFIX) && action != CANCEL
+}
+
+impl Game {
+    pub(crate) fn selecting_subvert(&self) -> bool {
+        self.subvert == Some(Subvert::Selecting)
+    }
+
+    pub(super) fn subverted(&self) -> bool {
+        self.subvert == Some(Subvert::Used)
+    }
+
+    /// Why `space` cannot be Subverted now, read from the board as it stands (R 1.7).
+    fn subvert_refusal(space: &Space) -> Option<&'static str> {
+        if matches!(space.terrain, Terrain::City | Terrain::EconomicCenter) {
+            Some("Subvert needs a Province.")
+        } else if space.control() != Some(Faction::Directorio) {
+            Some("Directorio does not Control this Province.")
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn subvert_reason(&self, space: &Space) -> String {
+        match Self::subvert_refusal(space) {
+            // Short enough for the map's status row.
+            None => format!("Subvert · +{}", resources(self.subvert_gain(space))),
+            Some(reason) => reason.to_owned(),
+        }
+    }
+
+    /// On card 17, this action has not used Subvert yet. Callers check the Operation,
+    /// Limited status and targets.
+    pub(super) fn subvert_unused_on_card_17(&self) -> bool {
+        self.current_card == 17 && self.subvert.is_none()
+    }
+
+    fn subvert_gain(&self, space: &Space) -> u8 {
+        let balance = self.resources[Faction::Directorio.index()];
+        balance.saturating_add(space.population).min(RESOURCE_CAP) - balance
+    }
+
+    /// The Subvert offer inside Directorio's Rally or March. A Limited Operation takes
+    /// no Special Activity (R 2.3.5), so there the offer states its refusal.
+    /// `space_possible` reports whether the accompanying Operation can still execute a
+    /// space once Directorio holds that many more Resources.
+    pub(super) fn subvert_offer(
+        &self,
+        limited: bool,
+        space_possible: impl Fn(u8) -> bool,
+    ) -> Option<Choice> {
+        if !self.subvert_unused_on_card_17() {
+            return None;
+        }
+        if limited {
+            return Some(self.offer(
+                OPEN,
+                "Subvert",
+                false,
+                "R 2.3.5, 4.1, 4.4.1",
+                "A Limited Operation takes no Special Activity.",
+            ));
+        }
+        // As Infiltrate does, Subvert is offered once a target exists: Control is read
+        // when it executes, so a Rally space or March move can create one (R 1.7).
+        let targets: Vec<&Space> = self
+            .spaces
+            .iter()
+            .filter(|space| Self::subvert_refusal(space).is_none())
+            .collect();
+        if targets.is_empty() {
+            return None;
+        }
+        let possible = targets
+            .iter()
+            .any(|space| space_possible(self.subvert_gain(space)));
+        let mut choice = self.offer(
+            OPEN,
+            "Subvert",
+            possible,
+            RULE,
+            if possible {
+                "Choose one Directorio-Controlled Province on the map: add its Population to Directorio Resources and set it to Neutral."
+            } else {
+                "Keep an affordable accompanying Operation space before committing Subvert."
+            },
+        );
+        if !possible && self.balance_after_transfers(Faction::Directorio) > 0 {
+            choice.remedies.push(TRANSFER_REMEDY.into());
+        }
+        Some(choice)
+    }
+
+    pub(super) fn subvert_choices(&self) -> Vec<Choice> {
+        let before = self.resources[Faction::Directorio.index()];
+        let support = total_support(&self.spaces);
+        let opposition = total_opposition(&self.spaces);
+        let mut choices: Vec<Choice> = self
+            .spaces
+            .iter()
+            .filter(|space| Self::subvert_refusal(space).is_none())
+            .map(|space| {
+                let gain = self.subvert_gain(space);
+                let neutral = space.opinion_contribution_at(0);
+                let now = space.opinion_contribution();
+                let totals = Self::fangio_totals_line(
+                    space.population,
+                    support,
+                    support - now.support + neutral.support,
+                    opposition,
+                    opposition - now.opposition + neutral.opposition,
+                );
+                let cap = if gain < space.population {
+                    format!(" (the cap of {RESOURCE_CAP})")
+                } else {
+                    String::new()
+                };
+                self.offer(
+                    &format!("{PREFIX}{}", space.id),
+                    format!("Subvert · +{} · Neutral", resources(gain)),
+                    true,
+                    RULE,
+                    format!(
+                        "Directorio Resources {before} → {}{cap}. {}: {} → Neutral. {totals}",
+                        before + gain,
+                        space.name,
+                        support_level(space.support),
+                    ),
+                )
+                .at(&space.id, true)
+            })
+            .collect();
+        choices.push(self.offer(
+            CANCEL,
+            "Back to Operation",
+            true,
+            RULE,
+            "Return to the Operation.",
+        ));
+        choices
+    }
+
+    pub(super) fn apply_subvert(&mut self, action: &str) -> Result<(), String> {
+        let target = action
+            .strip_prefix(PREFIX)
+            .ok_or("Unknown Subvert choice.")?;
+        let index = self
+            .spaces
+            .iter()
+            .position(|space| space.id == target)
+            .ok_or("Unknown Subvert space.")?;
+        if let Some(reason) = Self::subvert_refusal(&self.spaces[index]) {
+            return Err(reason.into());
+        }
+        let gain = self.subvert_gain(&self.spaces[index]);
+        self.resources[Faction::Directorio.index()] += gain;
+        self.spaces[index].support = 0;
+        self.subvert = Some(Subvert::Used);
+        if let Some(rally) = &mut self.paid_rally {
+            rally.committed_side_effect = true;
+        }
+        if let Some(march) = &mut self.march {
+            march.committed_side_effect = true;
+        }
+        Ok(())
+    }
+
+    /// Records Directorio's finished Operation with Subvert, when used (R 2.3.4, 4.1).
+    pub(super) fn record_with_subvert(&mut self, faction: Faction, operation: Operation) -> bool {
+        if faction == Faction::Directorio && self.subverted() {
+            self.subvert = None;
+            self.sequence.record(
+                faction,
+                CardActionKind::OperationWithSpecialActivity {
+                    operation,
+                    special_activity: Some(SpecialActivity::Subvert),
+                },
+            );
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// R 1.8 caps Resources at 49. Card 17's played routes cannot bring Directorio near
+    /// it (every faction's Resources together total about 26), so this prepared
+    /// position starts Directorio at 49 after 26July's Pass.
+    #[test]
+    fn subvert_at_the_resource_cap_still_sets_the_province_neutral() {
+        let mut game = Game::opening();
+        for action in ["pass", paid_rally::START] {
+            game.apply(action).unwrap();
+        }
+        game.resources[Faction::Directorio.index()] = RESOURCE_CAP;
+        game.apply(OPEN).unwrap();
+        let offer = game
+            .subvert_choices()
+            .into_iter()
+            .find(|choice| choice.action() == "subvert:camaguey-province")
+            .unwrap();
+        assert_eq!(offer.label, "Subvert · +0 Resources · Neutral");
+        assert!(offer.explanation.contains("49 → 49 (the cap of 49)"));
+        game.apply("subvert:camaguey-province").unwrap();
+        assert_eq!(game.resources[Faction::Directorio.index()], RESOURCE_CAP);
+        let camaguey = game
+            .spaces
+            .iter()
+            .find(|s| s.id == "camaguey-province")
+            .unwrap();
+        assert_eq!(camaguey.support, 0);
+    }
+}

@@ -15,6 +15,7 @@ mod infiltrate;
 mod launder;
 pub(crate) mod manifesto;
 mod march;
+mod subvert;
 pub use march::March;
 pub(crate) mod paid_rally;
 mod pass;
@@ -883,6 +884,9 @@ pub struct Game {
     march: Option<March>,
     #[serde(deserialize_with = "Option::deserialize")]
     infiltrate: Option<infiltrate::Infiltrate>,
+    /// Directorio's Subvert in its open Rally or March: selecting, or used (R 4.4.1).
+    #[serde(deserialize_with = "Option::deserialize")]
+    subvert: Option<subvert::Subvert>,
     #[serde(deserialize_with = "Option::deserialize")]
     assault: Option<assault::Assault>,
     /// Syndicate's Construct on card 18, 20 or 22 (cleared at the turn to card 20, 21 or 22).
@@ -1292,6 +1296,8 @@ pub struct Observation {
     pub kidnap_open: bool,
     /// Infiltrate is open and awaits a map decision or Back to Operation.
     pub infiltrate_open: bool,
+    /// Subvert is open and awaits a map decision or Back to Operation.
+    pub subvert_open: bool,
     pub removal: Option<Removal>,
     /// Whether the first effect has happened in the open Operation: in Terror, a
     /// resolved Terror, a Kidnap roll or a removal; in another Operation, a paid space,
@@ -2084,6 +2090,7 @@ impl Game {
             attack: None,
             march: None,
             infiltrate: None,
+            subvert: None,
             assault: None,
             construct: None,
             the_twelve: None,
@@ -2385,6 +2392,15 @@ impl Game {
                 _ if self
                     .sequence
                     .action_of(Faction::Directorio)
+                    .is_some_and(|kind| {
+                        kind.special_activity() == Some(SpecialActivity::Subvert)
+                    }) =>
+                {
+                    "Directorio finished its Operation with Subvert"
+                }
+                _ if self
+                    .sequence
+                    .action_of(Faction::Directorio)
                     .and_then(|kind| kind.operation())
                     == Some(Operation::March) =>
                 {
@@ -2453,6 +2469,8 @@ impl Game {
             pact_plays_on: self.pact_plays_on(),
             special_activity: if self.infiltrated() {
                 Some("Infiltrate".into())
+            } else if self.subverted() {
+                Some("Subvert".into())
             } else if self.profit_committed() {
                 Some("Profit".into())
             } else {
@@ -2465,6 +2483,7 @@ impl Game {
             kidnap,
             kidnap_open: !after_card_18 && self.kidnap_open,
             infiltrate_open: self.selecting_infiltrate(),
+            subvert_open: self.selecting_subvert(),
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
                 self.construct_committed()
@@ -2509,6 +2528,7 @@ impl Game {
                 && self.removal.is_none()
         });
         if !self.selecting_infiltrate()
+            && !self.selecting_subvert()
             && rally.is_none()
             && choices.iter().all(|c| c.site.is_none())
         {
@@ -2523,6 +2543,8 @@ impl Game {
                     .collect();
                 let reason = if self.selecting_infiltrate() {
                     Some(self.infiltrate_reason(space))
+                } else if self.selecting_subvert() {
+                    Some(self.subvert_reason(space))
                 } else if let Some(rally) = rally {
                     Some(self.paid_rally_space_reason(rally, space, &here))
                 } else if let Some(Attack::Selecting { faction, .. }) = self.attack
@@ -2853,6 +2875,7 @@ impl Game {
                 || action == paid_rally::DECLINE_LAUNDER
                 || manifesto::is_placement(action)
                 || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
+                || subvert::resolves(action)
                 || choice.removal().is_some()
                 || choice.casino_closure().is_some() =>
             {
@@ -3076,6 +3099,7 @@ impl Game {
             || the_twelve::resolves(action)
             || action.starts_with("rally:")
             || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
+            || subvert::resolves(action)
             || paid_rally::payment(action).is_some()
             || Faction::from_pass_action(action).is_some()
             || matches!(
@@ -3185,6 +3209,12 @@ impl Game {
                 notes.push("26July still owes a paid Rally space (R 4.1).");
             } else if after.march.as_ref().is_some_and(|march| !march.has_moved()) {
                 notes.push("26July still owes a March destination (R 4.1).");
+            }
+        } else if after.subverted() && !self.subverted() {
+            if after.rally_payment_owed() {
+                notes.push("Directorio still owes a paid Rally space (R 4.1).");
+            } else if after.march.as_ref().is_some_and(|march| !march.has_moved()) {
+                notes.push("Directorio still owes a March destination (R 4.1).");
             }
         } else if let Some(rally) = self.paid_rally_notes(after, action) {
             notes.extend(rally);
@@ -3527,7 +3557,9 @@ impl Game {
     /// card-20 local policy #521 extends). Cards 19 and 21 keep Operation Only for
     /// Directorio's Rally after an Event, and card 22's Rally is 1st Eligible.
     fn record_paid_rally(&mut self, faction: Faction) {
-        if self.record_with_infiltrate(faction, Operation::Rally) {
+        if self.record_with_infiltrate(faction, Operation::Rally)
+            || self.record_with_subvert(faction, Operation::Rally)
+        {
             return;
         }
         let kind = if self.current_card == 17 {
@@ -4249,18 +4281,18 @@ impl Game {
         match faction {
             Faction::Directorio => {
                 // 1st Eligible, or 2nd Eligible after 26July's Event (R 2.3.4): a full
-                // Rally without a Special Activity, which this build does not play.
+                // Rally, with or without Subvert (R 4.4.1).
                 let record = if self.sequence.first_non_pass().is_some() {
                     "It is recorded in the Operation + Special Activity box (local policy, #523)"
                 } else {
-                    "It is recorded as Operation Only"
+                    "Without Subvert it is recorded as Operation Only"
                 };
                 let rally = self.offer(
                     paid_rally::START,
                     "Rally · Operation",
                     true,
                     "R 3.3.1",
-                    Said::colon("pay 1 Resource in each selected Neutral or Passive City or Province (not Active Support or Active Opposition) to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base. No Special Activity.")
+                    Said::colon("pay 1 Resource in each selected Neutral or Passive City or Province (not Active Support or Active Opposition) to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base. Subvert may accompany it (R 4.4.1).")
                         .then(format!("{record}. While Directorio executes Rally, Resource transfers are open (R 1.5.1). Going back to this choice is allowed until the first effect (local policy, #284).")),
                 );
                 self.directorio_operations_and_activities(rally).into()
@@ -4308,12 +4340,16 @@ impl Game {
             march,
             attack,
             terror,
-            inspect(
-                "directorio:subvert",
-                "Subvert · Special Activity",
-                "R 4.1, 4.4.1",
-                "with Rally or March, in 1 Directorio-Controlled Province, add its Population to Directorio Resources and set it to Neutral.",
-            ),
+            if self.current_card == 17 {
+                self.directorio_subvert_preview()
+            } else {
+                inspect(
+                    "directorio:subvert",
+                    "Subvert · Special Activity",
+                    "R 4.1, 4.4.1",
+                    "with Rally or March, in 1 Directorio-Controlled Province, add its Population to Directorio Resources and set it to Neutral.",
+                )
+            },
             if self.current_card == 17 {
                 self.directorio_ambush_preview()
             } else {
@@ -4331,6 +4367,21 @@ impl Game {
                 "with Terror, in 1 Terror space where Directorio Guerrillas outnumber Police, remove or close any 1 enemy piece and commandeer any removed Cash.",
             ),
         ]
+    }
+
+    /// Subvert at Directorio's action choice: chosen from within Rally or March, so the
+    /// row's explanation and remedy name both Operations (R 4.1, 4.4.1). It sets no
+    /// `accompanies` link, which names a single Operation.
+    fn directorio_subvert_preview(&self) -> Choice {
+        let mut choice = self.offer(
+            "directorio:subvert",
+            "Subvert · Special Activity",
+            false,
+            "R 4.1, 4.4.1",
+            Said::colon("choose Rally or March, then Subvert before, during or after it in 1 Directorio-Controlled Province, adding its Population to Directorio Resources and setting it to Neutral."),
+        );
+        choice.remedies.push("Choose Rally or March".into());
+        choice
     }
 
     fn directorio_ambush_preview(&self) -> Choice {
@@ -4816,6 +4867,9 @@ impl Game {
         }
         if self.selecting_infiltrate() {
             return self.infiltrate_choices();
+        }
+        if self.selecting_subvert() {
+            return self.subvert_choices();
         }
         if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
             return self.open_paid_rally_choices(rally);
@@ -6126,6 +6180,11 @@ impl Game {
             infiltrate::CANCEL => self.infiltrate = None,
             _ if self.selecting_infiltrate() && action.starts_with("infiltrate:") => {
                 self.apply_infiltrate(action)?;
+            }
+            subvert::OPEN => self.subvert = Some(subvert::Subvert::Selecting),
+            subvert::CANCEL => self.subvert = None,
+            _ if self.selecting_subvert() && subvert::resolves(action) => {
+                self.apply_subvert(action)?;
             }
             paid_rally::FINISH => {
                 let open_launder = self

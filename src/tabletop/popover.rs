@@ -666,7 +666,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     }
     let place = view.spaces.iter().find(|s| s.id == space)?;
     let infiltrate = view.infiltrate_open;
+    let subvert = view.subvert_open;
     if !infiltrate
+        && !subvert
         && view
             .paid_rally
             .as_ref()
@@ -717,6 +719,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let head = |choice: &Choice| -> (String, String) {
         if infiltrate {
             (choice.label.clone(), "Infiltrate".into())
+        } else if subvert {
+            (choice.label.clone(), "Subvert".into())
         } else if profit {
             // A holder row names the piece and who would own the Cash.
             let owner = holder(choice).map_or(String::new(), |row| {
@@ -810,7 +814,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     }
                 } else if view.march.is_some() && choice.action().starts_with("march:group:") {
                     "Plan move".into()
-                } else if infiltrate || view.march.is_some() {
+                } else if infiltrate || subvert || view.march.is_some() {
                     choice.label.clone()
                 } else if view.attack.is_some() {
                     format!("Pay 1 · Attack in {}", place.name)
@@ -896,6 +900,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let m26 = view.resources[Faction::M26.index()];
     let mut subtitle = if infiltrate {
         format!("{terrain} · Infiltrate · 0 Resources")
+    } else if subvert {
+        format!("{terrain} · Subvert · gains Resources")
     } else if profit {
         "Profit · who holds the Cash".to_owned()
     } else if fangio_shaded {

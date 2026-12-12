@@ -126,6 +126,11 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                 })
                 .collect()
         }
+        // Directorio's Subvert is chosen inside its Rally or March (#548).
+        "Choose Rally or March" => vec![
+            vec!["directorio:rally".into()],
+            vec!["directorio:march".into()],
+        ],
         "Plan a March group" => {
             let at = |game: &Game, prefix: &str| -> Vec<String> {
                 game.observe()
