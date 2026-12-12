@@ -222,7 +222,9 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 ///   briefing-tag choice panel resolves to `Some(briefing)`;
 /// - pending card 17 Events never emit Construct panel lines or Construct briefing
 ///   rules (`3.3.5`);
-/// - every emitted `space_reasons` entry fits strictly on one row of the space tag.
+/// - every emitted `space_reasons` entry fits strictly on one row of the space tag;
+/// - a decision panel with no option rows (`choice::panel_rows`) never labels its
+///   unpinned commit "Click an option …" (#545 retrospective).
 #[test]
 fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states() {
     #[derive(Default)]
@@ -288,6 +290,17 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                         ));
                     }
                 }
+            }
+
+            // A panel with no option rows offers nothing to click, so its commit must not
+            // invite a click (#545's retrospective: a stopping card 18 read "Click an
+            // option to inspect it" over an empty panel).
+            let label = choice::commit_label(&view, &Interface::default());
+            if rows.is_empty() && label.starts_with("Click an option") {
+                batch.violations.push(format!(
+                    "{start} (card {}, owner {:?}, op {:?}): commit reads {label:?} with no option rows",
+                    view.current_card, view.owner, view.operation
+                ));
             }
 
             let pending_card_17_event =
