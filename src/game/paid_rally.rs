@@ -1226,7 +1226,8 @@ impl Game {
 
     /// On card 17, a 2nd Eligible Rally after 26July's Event is recorded in the
     /// Operation + Special Activity box, the card-20 local policy #521 extends; cards 19
-    /// and 21 keep their Operation Only record.
+    /// and 21 keep their Operation Only record. With Subvert (#548) the box is the
+    /// rule's own (R 2.3.4).
     fn card_17_rally_box_note(&self) -> &'static str {
         if self.current_card == 17
             && matches!(
@@ -1234,7 +1235,11 @@ impl Game {
                 Some(CardActionKind::Event(_))
             )
         {
-            " Records the Operation + Special Activity box, without a Special Activity (local policy, #523)."
+            if self.subverted() {
+                " Records the Operation + Special Activity box, with Subvert (R 2.3.4)."
+            } else {
+                " Records the Operation + Special Activity box, without a Special Activity (local policy, #523)."
+            }
         } else {
             ""
         }

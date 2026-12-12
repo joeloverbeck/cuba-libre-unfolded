@@ -46,8 +46,9 @@ impl Game {
         }
     }
 
-    /// Directorio's open Rally or March on card 17 may still take Subvert.
-    pub(super) fn may_use_subvert(&self) -> bool {
+    /// On card 17, this action has not used Subvert yet. Callers check the Operation,
+    /// Limited status and targets.
+    pub(super) fn subvert_unused_on_card_17(&self) -> bool {
         self.current_card == 17 && self.subvert.is_none()
     }
 
@@ -65,7 +66,7 @@ impl Game {
         limited: bool,
         space_possible: impl Fn(u8) -> bool,
     ) -> Option<Choice> {
-        if !self.may_use_subvert() {
+        if !self.subvert_unused_on_card_17() {
             return None;
         }
         if limited {

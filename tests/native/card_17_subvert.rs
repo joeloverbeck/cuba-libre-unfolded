@@ -146,19 +146,89 @@ fn native_faction_seat_subverts_la_habana_after_moving_both_guerrillas() {
             )
     );
     app.capture("march-subvert-la-habana");
-    app.quit();
-
-    app.launch_size("3840x2160");
-    let reopened = app.settled_table();
-    assert_eq!(reopened["observation"], continued["observation"]);
-    let player = app.seat_agent(DIRECTORIO, "directorio");
     app.decide(&player, "subvert", "refused");
     app.decide(&player, "march:finish", "applied");
-    let offer = app.settle_for_agents();
+    // The agent's finished March opens its Edition for the human: the whole action,
+    // with the Subvert article.
+    let edition = app.settle_for_agents();
+    let report = &edition["table"]["newspaper"]["open"]["report"];
+    let subvert = report["articles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|article| article["title"] == "Subvert in La Habana")
+        .unwrap_or_else(|| panic!("no Subvert article: {report}"));
+    assert_eq!(
+        subvert["lines"],
+        json!([
+            "Directorio gained 1 Resource (4 → 5).",
+            "Passive Support → Neutral."
+        ])
+    );
+    app.capture("march-subvert-edition");
+    let at = app.revision();
+    app.activate("edition", at);
+    let offer = app.table();
     assert_eq!(offer["observation"]["owner"], "Government");
     assert_eq!(
         offer["observation"]["eligibility"]["directorio_box"],
         "OperationWithSpecialActivity"
     );
     app.capture("march-subvert-government-offer");
+    app.quit();
+
+    app.launch_size("3840x2160");
+    assert_eq!(app.settled_table()["observation"], offer["observation"]);
+}
+
+#[test]
+#[ignore = "requires admitted card faces and Vulkan"]
+fn native_limited_rally_shows_subvert_refused_with_its_reason() {
+    let mut app = available_forces::unlaunched("subvert-limited-", "issue-548");
+    let mut play = cuba_libre_unfolded::save::Session::create_seeded(&app.save, SEED).unwrap();
+    for action in [
+        "rally",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "paid-rally:oriente:place:1",
+        "paid-rally:finish",
+        "directorio:limited-operation",
+    ] {
+        let seen = play.observe();
+        let choice = seen
+            .choices
+            .iter()
+            .find(|choice| choice.action() == action)
+            .unwrap();
+        play.submit(choice.owner, seen.revision, &choice.id)
+            .unwrap();
+    }
+    drop(play);
+    app.launch_size("3840x2160");
+    let opened = app.settle();
+    let subvert = opened["observation"]["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|choice| choice["id"].as_str().unwrap().ends_with(":subvert"))
+        .unwrap();
+    assert_eq!(subvert["supported"], false);
+    let revision = app.revision();
+    let pinned = app.activate("option:subvert", revision);
+    assert!(
+        pinned["table"]["choice_parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|part| {
+                part["text"].as_str().is_some_and(|text| {
+                    text.contains("A Limited Operation takes no Special Activity")
+                })
+            }),
+        "{}",
+        pinned["table"]["choice_parts"]
+    );
+    assert_eq!(pinned["observation"], opened["observation"]);
+    app.capture("limited-rally-subvert-refused");
 }

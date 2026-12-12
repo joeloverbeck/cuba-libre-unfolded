@@ -394,6 +394,18 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
             operation.name(),
             first.faction.name()
         ),
+        // #548: Subvert accompanies a 2nd Eligible Operation after the Event; that
+        // finish settles card 17 too (R 2.3.4, 2.3.7).
+        CardActionKind::OperationWithSpecialActivity {
+            operation,
+            special_activity: Some(activity),
+        } if let Some(first) = earlier_non_pass => format!(
+            "{} executed {} with {} as 2nd Eligible after {}'s Event. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.4, 2.3.7).",
+            action.faction.name(),
+            operation.name(),
+            activity.name(),
+            first.faction.name()
+        ),
         kind if let Some(
             activity @ (SpecialActivity::Kidnap
             | SpecialActivity::Ambush
@@ -1544,6 +1556,54 @@ mod tests {
         assert_eq!(
             detail(&["event:shaded", "resolve-shaded", "directorio:pass"]),
             "Government executed Assault without a Special Activity as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7)."
+        );
+    }
+
+    /// Directorio's Rally with Subvert (#548): as 1st Eligible it opens the Event to
+    /// Government; as 2nd Eligible after 26July's Event it settles card 17, and Finish
+    /// says it records the rule's box with Subvert.
+    #[test]
+    fn directorio_subvert_records_what_its_role_allowed() {
+        let detail = |lead: &[&str]| {
+            let mut game = Game::opening();
+            for action in lead.iter().chain(&[
+                "subvert",
+                "subvert:camaguey-province",
+                "paid-rally:matanzas:place:1",
+            ]) {
+                submit(&mut game, action);
+            }
+            let finish = game
+                .observe()
+                .choices
+                .into_iter()
+                .find(|c| c.action() == "paid-rally:finish")
+                .unwrap();
+            submit(&mut game, "paid-rally:finish");
+            let track = track(&game.observe());
+            let last = track.actions.last().expect("Directorio's Rally").clone();
+            assert_eq!(last.faction, Faction::Directorio);
+            (finish.explanation, last.detail)
+        };
+        let (_, first) = detail(&["pass", "directorio:rally"]);
+        assert!(
+            first.starts_with("Using Subvert made the Event available to the 2nd Eligible faction"),
+            "{first}"
+        );
+        let (finish, second) = detail(&[
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:4",
+            "directorio:rally",
+        ]);
+        assert!(
+            finish
+                .ends_with("Records the Operation + Special Activity box, with Subvert (R 2.3.4)."),
+            "{finish}"
+        );
+        assert_eq!(
+            second,
+            "Directorio executed Rally with Subvert as 2nd Eligible after 26July's Event. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.4, 2.3.7)."
         );
     }
 

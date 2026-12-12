@@ -162,7 +162,7 @@ fn rally_in_matanzas_makes_it_a_subvert_target_only_afterwards() {
 #[test]
 fn subvert_before_march_keeps_camaguey_as_the_target_the_march_would_remove() {
     let dir = tempfile::tempdir().unwrap();
-    let mut play = session(
+    let play = session(
         &dir,
         "march-before.json",
         &[
@@ -172,6 +172,15 @@ fn subvert_before_march_keeps_camaguey_as_the_target_the_march_would_remove() {
             "subvert:camaguey-province",
         ],
     );
+    // A March destination is still owed: Finish and Back are refused, and the save
+    // reopens to the same decision.
+    let owed = play.observe();
+    assert_eq!(owed.resources[DR], 6);
+    assert!(!offered(&owed, "march:finish"));
+    assert!(!listed(&owed, "back-to-choice"));
+    drop(play);
+    let mut play = Session::open(&dir.path().join("march-before.json"), None).unwrap();
+    assert_eq!(play.observe(), owed);
     for action in [
         "march:origin:camaguey-province",
         "march:destination:las-villas",
@@ -267,6 +276,60 @@ fn both_havana_guerrillas_marching_into_la_habana_create_a_subvert_target() {
 }
 
 #[test]
+fn march_continues_after_subvert_between_its_moves() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("during.json");
+    let play = session(
+        &dir,
+        "during.json",
+        &[
+            "pass",
+            "directorio:march",
+            "march:origin:havana",
+            "march:destination:la-habana",
+            "march:group:2:0",
+            "march:resolve-plan",
+            "subvert",
+            "subvert:la-habana",
+        ],
+    );
+    let between = play.observe();
+    // 5, less La Habana's destination, plus its Population.
+    assert_eq!(between.resources[DR], 5);
+    assert_eq!(between.special_activity.as_deref(), Some("Subvert"));
+    assert!(!listed(&between, "subvert"));
+    drop(play);
+    let mut play = Session::open(&path, None).unwrap();
+    assert_eq!(play.observe(), between);
+    for action in [
+        "march:origin:camaguey-province",
+        "march:destination:las-villas",
+        "march:group:1:0",
+        "march:finish",
+    ] {
+        act(&mut play, action);
+    }
+    let result = play.observe();
+    assert_eq!(result.resources[DR], 4);
+    assert_eq!(support(&result, "la-habana"), 0);
+    assert_eq!(support(&result, "camaguey-province"), -1);
+    assert_eq!(
+        result
+            .eligibility
+            .card_actions
+            .iter()
+            .find(|a| a.faction == Faction::Directorio)
+            .unwrap()
+            .kind,
+        CardActionKind::OperationWithSpecialActivity {
+            operation: Operation::March,
+            special_activity: Some(SpecialActivity::Subvert),
+        }
+    );
+    assert_eq!(result.owner, Faction::Government);
+}
+
+#[test]
 fn subvert_funds_a_sixth_rally_space_only_once_it_has_happened() {
     // R 3.3.1: Directorio Rallies in Neutral or Passive Cities and Provinces. Of the
     // opening's spaces, Havana and Pinar del Río are at Active Support, Sierra Maestra
@@ -298,6 +361,51 @@ fn subvert_funds_a_sixth_rally_space_only_once_it_has_happened() {
 }
 
 #[test]
+fn subvert_before_rally_pays_for_one_more_space_than_5_resources_allow() {
+    // The seven qualifying spaces of the test above; Subvert sets Camagüey Province
+    // Neutral, which still qualifies.
+    let dir = tempfile::tempdir().unwrap();
+    let mut play = session(
+        &dir,
+        "six.json",
+        &[
+            "pass",
+            "directorio:rally",
+            "subvert",
+            "subvert:camaguey-province",
+        ],
+    );
+    assert_eq!(play.observe().resources[DR], 6);
+    for space in [
+        "camaguey-city",
+        "santiago",
+        "la-habana",
+        "matanzas",
+        "las-villas",
+        "camaguey-province",
+    ] {
+        act(&mut play, &format!("paid-rally:{space}:place:1"));
+    }
+    let paid = play.observe();
+    assert_eq!(paid.resources[DR], 0);
+    assert!(!offered(&paid, "paid-rally:oriente:place:1"));
+    act(&mut play, "paid-rally:finish");
+    assert_eq!(
+        play.observe()
+            .eligibility
+            .card_actions
+            .iter()
+            .find(|a| a.faction == Faction::Directorio)
+            .unwrap()
+            .kind,
+        CardActionKind::OperationWithSpecialActivity {
+            operation: Operation::Rally,
+            special_activity: Some(SpecialActivity::Subvert),
+        }
+    );
+}
+
+#[test]
 fn limited_rally_and_march_refuse_subvert_with_the_reason() {
     let dir = tempfile::tempdir().unwrap();
     let opening = [
@@ -308,11 +416,37 @@ fn limited_rally_and_march_refuse_subvert_with_the_reason() {
         "paid-rally:oriente:place:1",
         "paid-rally:finish",
     ];
-    for (name, operation) in [
-        ("limited-rally.json", "directorio:limited-operation"),
-        ("limited-march.json", "directorio:march"),
+    // 26July's Rally with Infiltrate (Operation + Special Activity) also leaves
+    // Directorio only a Limited Operation among its Operations (R 2.3.4).
+    let infiltrated = [
+        "rally",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "infiltrate",
+        "infiltrate:santiago:replace",
+        "paid-rally:oriente:place:1",
+        "paid-rally:finish",
+    ];
+    for (name, before, operation) in [
+        (
+            "limited-rally.json",
+            &opening[..],
+            "directorio:limited-operation",
+        ),
+        ("limited-march.json", &opening[..], "directorio:march"),
+        (
+            "infiltrated-rally.json",
+            &infiltrated[..],
+            "directorio:limited-operation",
+        ),
+        (
+            "infiltrated-march.json",
+            &infiltrated[..],
+            "directorio:march",
+        ),
     ] {
-        let mut actions = opening.to_vec();
+        let mut actions = before.to_vec();
         actions.push(operation);
         let mut play = session(&dir, name, &actions);
         let view = play.observe();
@@ -369,6 +503,50 @@ fn directorio_subverts_as_2nd_eligible_after_the_unshaded_event() {
             .kind,
         CardActionKind::OperationWithSpecialActivity {
             operation: Operation::Rally,
+            special_activity: Some(SpecialActivity::Subvert),
+        }
+    );
+    assert_eq!(result.eligibility.card_actions.len(), 2);
+}
+
+#[test]
+fn directorio_subverts_before_march_as_2nd_eligible_after_the_shaded_event() {
+    // The shaded text Activates 26July's Guerrillas only, so Camagüey Province stays
+    // Directorio's.
+    let dir = tempfile::tempdir().unwrap();
+    let mut play = session(
+        &dir,
+        "after-shaded.json",
+        &[
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:march",
+            "subvert",
+        ],
+    );
+    assert_eq!(targets(&play.observe()), ["subvert:camaguey-province"]);
+    for action in [
+        "subvert:camaguey-province",
+        "march:origin:havana",
+        "march:destination:la-habana",
+        "march:group:2:0",
+        "march:finish",
+    ] {
+        act(&mut play, action);
+    }
+    let result = play.observe();
+    assert_eq!(result.resources[DR], 5);
+    assert_eq!(support(&result, "camaguey-province"), 0);
+    assert_eq!(
+        result
+            .eligibility
+            .card_actions
+            .iter()
+            .find(|a| a.faction == Faction::Directorio)
+            .unwrap()
+            .kind,
+        CardActionKind::OperationWithSpecialActivity {
+            operation: Operation::March,
             special_activity: Some(SpecialActivity::Subvert),
         }
     );

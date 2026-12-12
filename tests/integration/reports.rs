@@ -980,6 +980,68 @@ fn government_assault_begins_at_the_directorio_attack_handoff() {
     }
 }
 
+/// #548: the random matches prune Subvert (`tests/support/explore.rs`), so these played
+/// routes give the reader its Subvert cases: before Rally, and between March's moves.
+#[test]
+fn directorio_subvert_reports_its_gain_and_neutral_province() {
+    for (actions, space, lines) in [
+        (
+            &[
+                "pass",
+                "directorio:rally",
+                "subvert",
+                "subvert:camaguey-province",
+                "paid-rally:matanzas:place:1",
+                "paid-rally:finish",
+            ][..],
+            "Camagüey Province",
+            [
+                "Directorio gained 1 Resource (5 → 6).",
+                "Passive Opposition → Neutral.",
+            ],
+        ),
+        (
+            &[
+                "pass",
+                "directorio:march",
+                "march:origin:havana",
+                "march:destination:la-habana",
+                "march:group:2:0",
+                "march:resolve-plan",
+                "subvert",
+                "subvert:la-habana",
+                "march:origin:camaguey-province",
+                "march:destination:las-villas",
+                "march:group:1:0",
+                "march:finish",
+            ][..],
+            "La Habana",
+            [
+                "Directorio gained 1 Resource (4 → 5).",
+                "Passive Support → Neutral.",
+            ],
+        ),
+    ] {
+        let played = Match::played(5, actions);
+        let reports = played.reports.since(0);
+        let directorio = reports
+            .iter()
+            .find(|report| report.faction == Faction::Directorio)
+            .expect("Directorio's report");
+        // The report's existing label, shared with Infiltrate (#547).
+        assert_eq!(directorio.recorded, Some("Operation with Special Activity"));
+        let article = directorio
+            .articles
+            .iter()
+            .find(|article| article.title == format!("Subvert in {space}"))
+            .unwrap_or_else(|| panic!("no Subvert article: {:?}", directorio.articles));
+        assert_eq!(article.lines, lines);
+        for report in &reports {
+            reader::check(&played, report).unwrap();
+        }
+    }
+}
+
 /// Every report of many matches played at random, whole and from any revision, at any
 /// moment, says what was committed and nothing else, and each starts where the last ended.
 #[test]

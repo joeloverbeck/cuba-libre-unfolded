@@ -4370,7 +4370,8 @@ impl Game {
     }
 
     /// Subvert at Directorio's action choice: chosen from within Rally or March, so the
-    /// row names the Operations it accompanies (R 4.1, 4.4.1).
+    /// row's explanation and remedy name both Operations (R 4.1, 4.4.1). It sets no
+    /// `accompanies` link, which names a single Operation.
     fn directorio_subvert_preview(&self) -> Choice {
         let mut choice = self.offer(
             "directorio:subvert",
@@ -4379,7 +4380,6 @@ impl Game {
             "R 4.1, 4.4.1",
             Said::colon("choose Rally or March, then Subvert before, during or after it in 1 Directorio-Controlled Province, adding its Population to Directorio Resources and setting it to Neutral."),
         );
-        choice.accompanies = Some(format!("{}:{}", self.revision, paid_rally::START));
         choice.remedies.push("Choose Rally or March".into());
         choice
     }
