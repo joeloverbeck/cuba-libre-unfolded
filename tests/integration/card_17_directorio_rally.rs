@@ -155,7 +155,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
         [
             ("directorio:pass", "Pass · +1 Resource (5 → 6)", true),
             (LIMITED, "Rally · Limited Operation", true),
-            ("directorio:march", "March · Limited Operation", false),
+            ("directorio:march", "March · Limited Operation", true),
             ("directorio:attack", "Attack · Limited Operation", true),
             ("directorio:terror", "Terror · Limited Operation", false),
         ]
@@ -163,7 +163,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
     assert!(
         choice(&menu, "directorio:march")
             .explanation
-            .contains("Limited to one space (R 2.3.5).")
+            .contains("one final destination")
     );
     refuse(&mut session, &path, M26, menu.revision, LIMITED);
     refuse(&mut session, &path, Directorio, menu.revision - 1, LIMITED);
@@ -576,6 +576,7 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
             "event:unshaded",
             "event:shaded",
             LIMITED,
+            "directorio:march",
             "directorio:attack"
         ]
     );
@@ -612,7 +613,15 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
         .filter(|c| c.supported)
         .map(|c| c.action())
         .collect();
-    assert_eq!(ids, ["directorio:pass", LIMITED, "directorio:attack"]);
+    assert_eq!(
+        ids,
+        [
+            "directorio:pass",
+            LIMITED,
+            "directorio:march",
+            "directorio:attack"
+        ]
+    );
     act(&mut session, LIMITED);
     act(&mut session, &place(CAMAGUEY, 1));
     act(&mut session, "paid-rally:finish");
@@ -811,7 +820,12 @@ fn limited_rally_after_terror_without_kidnap_pays_one_space_and_settles() {
     assert_eq!(menu.owner, Directorio);
     assert_eq!(
         supported(&menu),
-        ["directorio:pass", LIMITED, "directorio:attack"]
+        [
+            "directorio:pass",
+            LIMITED,
+            "directorio:march",
+            "directorio:attack"
+        ]
     );
     let before = guerrillas_in(&menu, CAMAGUEY, Directorio);
     act(&mut session, LIMITED);

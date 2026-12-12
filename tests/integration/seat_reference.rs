@@ -43,6 +43,18 @@ fn family(choice: &Choice) -> String {
         return "close-casino:<space>:open-casino:<n>".into();
     }
     let action = choice.action();
+    let march_family = match action.split(':').collect::<Vec<_>>().as_slice() {
+        ["march", "origin", _] => Some("march:origin:<space>"),
+        ["march", "destination", _] => Some("march:destination:<space>"),
+        ["march", "quantity", _, _] => Some("march:quantity:<face>:<count>"),
+        ["march", "group", _, _] => Some("march:group:<underground>:<active>"),
+        ["march", "undo", _] => Some("march:undo:<group>"),
+        _ => None,
+    };
+    if let Some(family) = march_family {
+        return family.into();
+    }
+
     if action
         .strip_prefix("terror:")
         .is_some_and(|space| choice.space() == Some(space))

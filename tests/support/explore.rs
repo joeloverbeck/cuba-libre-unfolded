@@ -241,6 +241,9 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     {
         return true;
     }
+    if view.march.is_some() {
+        return representative_march_step(view).is_none_or(|picked| picked.id != choice.id);
+    }
     if view.attack.is_some() {
         return choice.action() == "remove"
             || (choice.action() == "transfer"
@@ -302,6 +305,33 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
 }
 
 /// Whether `choice` makes a Resource transfer: a nonzero give or authorization.
+/// A representative group selection followed through settlement. The played March tests
+/// cover the paid, free, multi-group, quantity-change and reopen paths separately.
+pub fn representative_march_step(view: &Observation) -> Option<&Choice> {
+    let march = view.march.as_ref()?;
+    let empty_balance = view.resources[march.faction().index()] == 0;
+    let supported = || view.choices.iter().filter(|c| c.supported);
+    supported()
+        .find(|c| c.action() == "march:finish")
+        .or_else(|| {
+            empty_balance
+                .then(|| {
+                    supported().find(|c| {
+                        c.action() == "march:origin:oriente"
+                            || c.action().starts_with("march:destination:ec-")
+                    })
+                })
+                .flatten()
+        })
+        .or_else(|| {
+            supported().find(|c| {
+                ["march:origin:", "march:destination:", "march:group:"]
+                    .iter()
+                    .any(|prefix| c.action().starts_with(prefix))
+            })
+        })
+}
+
 pub fn transfers(choice: &Choice) -> bool {
     matches!(
         choice.transfer(),

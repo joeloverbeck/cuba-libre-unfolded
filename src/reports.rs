@@ -40,6 +40,7 @@ pub enum Action {
     Pass,
     Terror,
     Attack,
+    March,
     EventUnshaded,
     EventShaded,
     Manifesto,
@@ -205,6 +206,7 @@ struct Moment {
     executing: Option<Faction>,
     action: ActionChoice,
     attack: Option<crate::Attack>,
+    march: Option<crate::March>,
     event_executor: Option<Faction>,
     event: Option<EventProgress>,
     manifesto: Option<Manifesto>,
@@ -257,6 +259,7 @@ impl Moment {
             executing: seen.executing,
             action: seen.action,
             attack: seen.attack,
+            march: seen.march.clone(),
             event_executor: seen.event_executor,
             event: seen.event.clone(),
             manifesto: seen.manifesto.clone(),
@@ -338,6 +341,16 @@ impl Moment {
                 }) =>
             {
                 Action::Attack
+            }
+            _ if self
+                .march
+                .as_ref()
+                .is_some_and(|march| march.faction() == faction)
+                || self.eligibility.card_actions.iter().any(|a| {
+                    a.faction == faction && a.kind.operation() == Some(crate::Operation::March)
+                }) =>
+            {
+                Action::March
             }
             Faction::M26 => match self.action {
                 ActionChoice::Open => Action::Undecided,
@@ -430,6 +443,11 @@ struct Balance {
 enum Item {
     AttackPayment {
         space: String,
+    },
+    March {
+        destinations: Vec<String>,
+        groups: Vec<String>,
+        paid: u8,
     },
     AttackResolution {
         space: String,
@@ -696,7 +714,10 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
     let left_attack = before.attack.is_some()
         && after.attack.is_none()
         && before.eligibility.card_actions == after.eligibility.card_actions;
-    if left_attack || left_terror || left_construct || left_rally || left_assault {
+    let left_march = before.march.is_some()
+        && after.march.is_none()
+        && before.eligibility.card_actions == after.eligibility.card_actions;
+    if left_march || left_attack || left_terror || left_construct || left_rally || left_assault {
         // Back is offered only before the first Operation effect. No Operation's
         // transfer is one (#530, #531), so a Resource that moved stays told: a
         // Resource transfer is never erased (R 1.5.1). Requests that moved nothing are
@@ -714,6 +735,16 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             });
         }
         return;
+    }
+    if let Some(march) = &before.march
+        && after.march.is_none()
+    {
+        let faction = march.faction();
+        items.push(Item::March {
+            destinations: march.destinations().map(name).collect(),
+            groups: march.group_texts(&before.spaces),
+            paid: before.resources(faction) - after.resources(faction),
+        });
     }
     for faction in Faction::ALL {
         if after.passed[faction.index()] && !before.passed[faction.index()] {
@@ -1146,6 +1177,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::Transfers(_)
             | Item::Granted(_)
             | Item::NoRally(_) => vec![],
+            Item::March { destinations, .. } => destinations.iter().collect(),
         };
         for space in here {
             if !names.contains(space) {

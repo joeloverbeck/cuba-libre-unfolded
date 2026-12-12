@@ -27,6 +27,8 @@ mod card_17_construct;
 mod card_17_directorio_rally;
 #[path = "native/card_17_limited.rs"]
 mod card_17_limited;
+#[path = "native/card_17_march.rs"]
+mod card_17_march;
 #[path = "native/card_17_rally.rs"]
 mod card_17_rally;
 #[path = "native/card_advance.rs"]
@@ -272,7 +274,7 @@ fn assert_inspection_only(app: &mut Native) {
         .filter(|c| {
             c["id"]
                 .as_str()
-                .and_then(|id| id.split(':').nth(1))
+                .and_then(|id| id.split_once(':').map(|(_, action)| action))
                 .is_some_and(|a| a == action)
         })
         .map(|c| c["supported"] == true)
@@ -561,7 +563,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         assert_eq!(std::fs::read(&app.save).unwrap(), saved);
         app.capture(option.replace(':', "-").as_str());
     }
-    app.activate("option:directorio:march", revision);
+    app.activate("option:directorio:terror", revision);
     app.activate("choice-commit", revision);
     assert_eq!(app.table()["observation"], *position);
     let shown = app.point("option:directorio:pass");
@@ -592,7 +594,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     let shown = app.point("option:directorio:march");
     let contents = tag_text(&shown["table"]["briefing"]);
     assert!(
-        contents.contains("Limited to one space") && contents.contains("inspection only"),
+        contents.contains("one final destination") && !contents.contains("inspection only"),
         "{contents}"
     );
     assert_eq!(shown["observation"], *position);
@@ -5428,15 +5430,16 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
             .clone();
         rect_of(&found["bounds"])
     };
-    // Both Event texts (#503, #504), Rally (#522), and Attack (#543) are now
+    // Both Event texts (#503, #504), Rally (#522), Attack (#543), and March (#546) are now
     // playable on Alberto Bayo. Their old inspection-only pills must be absent.
-    const FORMER_INSPECTION_PILLS: [&str; 6] = [
+    const FORMER_INSPECTION_PILLS: [&str; 7] = [
         "pill:event:unshaded",
         "pill:event:shaded",
         "pill:event:unshaded-label",
         "pill:event:shaded-label",
         "pill:rally",
         "pill:attack",
+        "pill:march",
     ];
     let has_part = |view: &Value, name: &str| {
         view["table"]["choice_parts"]
@@ -5582,7 +5585,12 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
         assert!(words.contains("26July has 0"), "{option}: {words}");
         no_advice(&words);
         assert_eq!(view["observation"], open["observation"]);
-        if option == "pass" || option == "rally" {
+        if option == "march" {
+            assert_eq!(view["table"]["briefing"]["title"], "March");
+            assert!(words.contains("0 per economic center"), "{words}");
+            assert!(!words.contains("not in this task"), "{words}");
+        }
+        if matches!(option.as_str(), "pass" | "rally" | "march") {
             app.capture(&format!("hover-{}", option.replace(':', "-")));
         }
     }

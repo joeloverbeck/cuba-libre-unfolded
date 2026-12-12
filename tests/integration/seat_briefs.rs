@@ -413,7 +413,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
         M26,
         [
             ("Rally", "R 3.3.1", M26_RALLY),
-            ("March", "R 3.3.2", NOT),
+            ("March", "R 3.3.2", "on card 17"),
             ("Attack", "R 3.3.3", "on card 17"),
             ("Terror", "R 3.3.4", "on card 17"),
         ],
@@ -427,7 +427,11 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
         Directorio,
         [
             ("Rally", "R 3.3.1", DIRECTORIO_RALLY),
-            ("March", "R 3.3.2", NOT),
+            (
+                "March",
+                "R 3.3.2",
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation",
+            ),
             (
                 "Attack",
                 "R 3.3.3",
@@ -580,6 +584,8 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
             vec![(choice.owner, "Profit")]
         }
         "directorio:rally" | "directorio:limited-operation" => vec![(choice.owner, "Rally")],
+        "march" | "directorio:march" => vec![(choice.owner, "March")],
+        march if march.starts_with("march:") => vec![],
         "paid-rally:finish" => vec![],
         paid if paid.starts_with("paid-rally:") => vec![(choice.owner, "Rally")],
         "government:pass" | "syndicate:pass" | "directorio:pass" | "kidnap:cancel"
@@ -1194,7 +1200,7 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
             ("dealings", "R 1.4.1"),
             (
                 "dealings",
-                "26July executes Attack, Terror, an Event, the Event's free Rally, or paid Rally on cards 17 and 22",
+                "26July executes March, Attack, Terror, an Event, the Event's free Rally, or paid Rally on cards 17 and 22",
             ),
             ("dealings", "Directorio executes the Event"),
             ("dealings", "the Government executes Assault"),

@@ -668,7 +668,7 @@ fn the_observation_reports_the_first_effect() {
 fn effect(choice: &Choice) -> bool {
     let action = choice.action();
     match action.split(':').collect::<Vec<_>>()[..] {
-        ["pass"] | ["kidnap", "roll"] | ["attack", "santiago"] => true,
+        ["pass"] | ["kidnap", "roll"] | ["attack", "santiago"] | ["march", "finish"] => true,
         ["terror", space] => space != "kidnap",
         ["remove", _, _, n] => n != "0",
         // A paid Rally space pays its Resource (#523). A Base exchange of Guerrillas
@@ -693,7 +693,7 @@ fn effect(choice: &Choice) -> bool {
 fn operation_effect(choice: &Choice) -> bool {
     let action = choice.action();
     match action.split(':').collect::<Vec<_>>()[..] {
-        ["assault", _, _] | ["attack", "havana"] => true,
+        ["assault", _, _] | ["attack", "havana"] | ["march", "finish"] => true,
         ["construct", "launder", _] => false,
         ["construct", _, _] => true,
         ["profit", "commit"] | ["close-casino", ..] => true,
@@ -708,8 +708,9 @@ fn operation_effect(choice: &Choice) -> bool {
 /// The decisions that open another faction's Operation on card 17: Directorio's Rally
 /// and Limited Rally, Government's Assault (Limited or not) and Syndicate's Construct,
 /// with Profit or Limited.
-const OPENINGS: [&str; 7] = [
+const OPENINGS: [&str; 8] = [
     "directorio:attack",
+    "directorio:march",
     "directorio:rally",
     "directorio:limited-operation",
     "government:assault",
@@ -804,6 +805,15 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                         .and_then(|n| n.parse::<u8>().ok())
                         .is_some_and(|n| n > 2))
         }) {
+            // The staged quantities are reversible. Follow one group, plus
+            // the existing side choices, at this first-effect seam.
+            if view.march.is_some()
+                && choice.action().starts_with("march:")
+                && crate::explore::representative_march_step(&view)
+                    .is_none_or(|picked| picked.id != choice.id)
+            {
+                continue;
+            }
             let mut after = game.clone();
             after
                 .submit(choice.owner, view.revision, &choice.id)
@@ -924,7 +934,7 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
         [
             ("directorio:pass", true),
             ("directorio:limited-operation", true),
-            ("directorio:march", false),
+            ("directorio:march", true),
             ("directorio:attack", true),
             ("directorio:terror", false),
         ]

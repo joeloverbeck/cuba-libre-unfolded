@@ -79,7 +79,8 @@ fn turned(count: u8, from: &str, to: &str) -> String {
 fn operation_spaces(items: &[Item]) -> Vec<String> {
     items
         .iter()
-        .filter_map(|item| match item {
+        .flat_map(|item| match item {
+            Item::March { destinations, .. } => destinations.clone(),
             Item::AttackPayment { space }
             | Item::Terror { space, .. }
             | Item::Assault { space, .. }
@@ -88,8 +89,8 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
                 space,
                 payment: Some(_),
                 ..
-            } => Some(space.clone()),
-            _ => None,
+            } => vec![space.clone()],
+            _ => Vec::new(),
         })
         .collect()
 }
@@ -111,6 +112,7 @@ pub(super) fn headline(
         Action::Manifesto => ("Sierra Maestra Manifesto", false),
         Action::EventShaded => ("the Event, shaded text", false),
         Action::Attack => ("Attack", true),
+        Action::March => ("March", true),
         Action::Terror => ("Terror", true),
         Action::PaidRally => ("Rally", true),
         Action::Assault => ("Assault", true),
@@ -315,6 +317,11 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 let mut lines = vec![effect, "0 Resources · no Profit.".into()];
                 lines.extend(casino_effects(space, effects));
                 Some(article(format!("Casino management in {space}"), lines))
+            }
+            Item::March { groups, paid, .. } => {
+                let mut lines = groups.clone();
+                lines.push(format!("{} paid {}.", faction.name(), crate::resources(*paid)));
+                Some(article("March", lines))
             }
             Item::AttackPayment { space } => Some(article(format!("Attack in {space}"), vec![format!("{} paid 1 Resource.", faction.name())])),
             Item::AttackResolution { space, face, strength, activated } => {

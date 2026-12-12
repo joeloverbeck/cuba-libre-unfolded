@@ -1702,6 +1702,14 @@ mod reader {
         effects: Vec<String>,
     }
 
+    struct MarchMove {
+        origin: String,
+        destination: String,
+        underground: i32,
+        active: i32,
+        activates: bool,
+    }
+
     /// What the decisions of a span did, in order.
     #[derive(Default)]
     struct Done {
@@ -1724,6 +1732,7 @@ mod reader {
         /// Unshaded Fangio (card 21): the City shifted, from/to support and 26July presence.
         fangio_shift: Option<(String, i8, i8, bool)>,
         kidnapped: bool,
+        march: Option<(Vec<MarchMove>, u8)>,
         attack_paid: bool,
         attack_city: Option<String>,
         attack_resolution: Option<(Option<u8>, i32)>,
@@ -1813,6 +1822,51 @@ mod reader {
                         } else {
                             told.unmet += 1;
                         }
+                    }
+                    ("march", _) if action == "march:finish" => {
+                        let plan = serde_json::to_value(seen.march.as_ref().unwrap()).unwrap();
+                        let mut paid_destinations = std::collections::BTreeSet::new();
+                        let groups: Vec<MarchMove> = plan["groups"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|group| {
+                                let origin = group["origin"].as_str().unwrap();
+                                let destination = group["destination"].as_str().unwrap();
+                                let space = seen
+                                    .spaces
+                                    .iter()
+                                    .find(|space| space.id == destination)
+                                    .unwrap();
+                                let underground = group["count"][0].as_i64().unwrap() as i32;
+                                let active = group["count"][1].as_i64().unwrap() as i32;
+                                let cubes: i32 = space
+                                    .pieces
+                                    .iter()
+                                    .filter(|piece| {
+                                        matches!(piece.kind, Kind::Troops | Kind::Police)
+                                    })
+                                    .map(|piece| i32::from(piece.count))
+                                    .sum();
+                                let ec =
+                                    space.terrain == cuba_libre_unfolded::Terrain::EconomicCenter;
+                                if !ec {
+                                    paid_destinations.insert(destination);
+                                }
+                                MarchMove {
+                                    origin: name(origin),
+                                    destination: name(destination),
+                                    underground,
+                                    active,
+                                    activates: (ec || space.support > 0)
+                                        && underground + active + cubes > 3,
+                                }
+                            })
+                            .collect();
+                        for group in &groups {
+                            done.at(&group.destination);
+                        }
+                        done.march = Some((groups, paid_destinations.len() as u8));
                     }
                     ("back-to-choice", _) => {
                         // Back is offered only before the first Operation effect. A
@@ -2246,7 +2300,7 @@ mod reader {
             && played.decisions[..from].iter().any(|(_, a)| {
                 matches!(
                     a.as_str(),
-                    "end-terror" | "attack:finish" | "paid-rally:finish"
+                    "end-terror" | "march:finish" | "attack:finish" | "paid-rally:finish"
                 )
             });
         // #524: Government's finished 1st Eligible Assault hands Syndicate the card
@@ -2360,6 +2414,7 @@ mod reader {
                     .find_map(|(_, action)| match action.as_str() {
                         "rally" => Some(Some("Rally")),
                         "attack" => Some(Some("Attack")),
+                        "march" => Some(Some("March")),
                         "terror" => Some(Some("Terror")),
                         "back-to-choice" => Some(None),
                         _ => None,
@@ -2389,6 +2444,7 @@ mod reader {
                                 Some(Some("Rally"))
                             }
                             "directorio:attack" => Some(Some("Attack")),
+                            "directorio:march" => Some(Some("March")),
                             "event:shaded" => Some(Some("the Event, shaded text")),
                             "event:unshaded" => Some(Some("the Event, unshaded text")),
                             "back-to-choice" => Some(None),
@@ -2468,6 +2524,7 @@ mod reader {
                     "pass",
                     "end-terror",
                     "attack:finish",
+                    "march:finish",
                     "paid-rally:finish",
                     "resolve-shaded",
                 ],
@@ -2475,7 +2532,12 @@ mod reader {
             Faction::Government if card == 17 => directorio_attack_handoff.unwrap_or_else(|| {
                 ended_by(
                     Faction::Directorio,
-                    &["directorio:pass", "resolve-shaded", "paid-rally:finish"],
+                    &[
+                        "directorio:pass",
+                        "resolve-shaded",
+                        "paid-rally:finish",
+                        "march:finish",
+                    ],
                 )
             }),
             Faction::Government if fangio => 1 + all().rposition(|a| a == "advance-card").unwrap(),
@@ -2508,6 +2570,7 @@ mod reader {
             "pass"
                 | "end-terror"
                 | "attack:finish"
+                | "march:finish"
                 | "government:pass"
                 | "end-assault"
                 | "syndicate:pass"
@@ -2535,14 +2598,14 @@ mod reader {
                 && before.event.as_ref().is_some_and(|e| e.outcome().is_some()));
         let recorded = match last {
             "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
-            "attack:finish" if card_17_after_terror => Some("Limited Operation"),
-            "attack:finish" if card_17_after_first => {
+            "march:finish" | "attack:finish" if card_17_after_terror => Some("Limited Operation"),
+            "march:finish" | "attack:finish" if card_17_after_first => {
                 Some("Operation + Special Activity (local policy)")
             }
             "attack:finish" if all().any(|a| a == "attack:ambush") => {
                 Some("Operation with Special Activity")
             }
-            "attack:finish" => Some("Operation Only"),
+            "march:finish" | "attack:finish" => Some("Operation Only"),
             "end-terror" if kidnapped => Some("Operation with Special Activity"),
             // R 2.3.4–5: card 17's Assault after 26July's Operation is a Limited
             // Operation; after another faction's Event it takes the Operation + Special
@@ -2577,7 +2640,11 @@ mod reader {
                     && all().any(|a| {
                         matches!(
                             a,
-                            "end-terror" | "attack:finish" | "paid-rally:finish" | "end-assault"
+                            "end-terror"
+                                | "march:finish"
+                                | "attack:finish"
+                                | "paid-rally:finish"
+                                | "end-assault"
                         )
                     }) =>
             {
@@ -2734,7 +2801,7 @@ mod reader {
         if action == "Pass" {
             return format!("{name} Passes");
         }
-        let names: Vec<String> = done
+        let mut names: Vec<String> = done
             .executed
             .iter()
             .map(|(space, _)| space)
@@ -2745,6 +2812,13 @@ mod reader {
             )
             .cloned()
             .collect();
+        if let Some((groups, _)) = &done.march {
+            for group in groups {
+                if !names.contains(&group.destination) {
+                    names.push(group.destination.clone());
+                }
+            }
+        }
         let named = match names.len() {
             0 => String::new(),
             1..=3 => listing(&names),
@@ -2828,6 +2902,9 @@ mod reader {
             due.push("Back to the action choice".into());
         }
         let attack_city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");
+        if done.march.is_some() {
+            due.push("March".into());
+        }
         if let Some((face, _)) = done.attack_resolution {
             let procedure = if face.is_some() { "Attack" } else { "Ambush" };
             due.push(format!("{procedure} in {attack_city}"));
@@ -3066,6 +3143,47 @@ mod reader {
                 .map(|(_, balance)| *balance)
                 .ok_or("no such space")
         };
+        if title == "March" {
+            let (groups, paid) = done.march.as_ref().ok_or("no committed March")?;
+            same("die", &article.die, &None)?;
+            let mut expected = Vec::new();
+            for group in groups {
+                let (underground, active) = if group.activates {
+                    (0, group.underground + group.active)
+                } else {
+                    (group.underground, group.active)
+                };
+                let counts = match (underground, active) {
+                    (0, active) => format!("{active} Active"),
+                    (underground, 0) => format!("{underground} Underground"),
+                    (underground, active) => format!("{underground} Underground, {active} Active"),
+                };
+                expected.push(format!(
+                    "{} → {} · {counts}",
+                    group.origin, group.destination
+                ));
+                for (location, underground, active) in [
+                    (&group.origin, -group.underground, -group.active),
+                    (&group.destination, underground, active),
+                ] {
+                    position.add(
+                        location,
+                        reporter,
+                        Kind::Guerrilla,
+                        State::Underground,
+                        underground,
+                    );
+                    position.add(location, reporter, Kind::Guerrilla, State::Active, active);
+                }
+            }
+            expected.push(format!(
+                "{} paid {}.",
+                reporter.name(),
+                cuba_libre_unfolded::resources(*paid)
+            ));
+            position.pay(reporter, i32::from(*paid));
+            return same("March lines", &article.lines, &expected);
+        }
         let city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");
         let attack = format!("Attack in {city}");
         if title == attack && lines == [format!("{} paid 1 Resource.", reporter.name())] {
