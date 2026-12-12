@@ -1700,12 +1700,25 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         && last.kind.operation() == Some(crate::Operation::Attack)
         && let Some(operation) = last.kind.operation_label()
     {
+        let eligibility = results.into_iter().map(|result| {
+            let item = if result.faction == Faction::Directorio
+                && result.reason == crate::EligibilityReason::ExecutedOperation
+            {
+                result.item_with_reason(card, "executed Attack")
+            } else {
+                result.item(card)
+            };
+            (
+                format!("eligibility-record:{}", result.faction.slug()),
+                item.text,
+            )
+        });
         let done = [(
             "box-record".to_owned(),
             last.kind.sequence_box().recorded().text,
         )]
         .into_iter()
-        .chain(super::eligibility::done(card, results));
+        .chain(eligibility);
         return Some(Ended::new(
             format!("Directorio · {operation} ended"),
             "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
@@ -2299,6 +2312,10 @@ mod tests {
             )
         );
         assert_eq!(done.len(), 5);
+        assert!(done.iter().any(|(id, text)| {
+            id == "eligibility-record:directorio"
+                && text == "Directorio · Ineligible for card 18 · executed Attack"
+        }));
         assert!(notes.iter().any(|(id, text)| {
             id == "ended-note:earlier-action" && text.contains("26July executed the shaded Event")
         }));

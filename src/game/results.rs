@@ -23,15 +23,18 @@ impl CardEndEligibility {
     /// one item: "Syndicate · Ineligible for card 19 · executed Construct". The card's
     /// completion preview lists the four on commit, and its ended panel as done.
     pub fn item(&self, card: u8) -> ResultItem {
+        self.item_with_reason(card, self.reason.text())
+    }
+
+    pub(crate) fn item_with_reason(&self, card: u8, reason: &str) -> ResultItem {
         let status = if self.eligible {
             "Eligible"
         } else {
             "Ineligible"
         };
         ResultItem::new(format!(
-            "{} · {status} for card {card} · {}",
-            self.faction.name(),
-            self.reason.text()
+            "{} · {status} for card {card} · {reason}",
+            self.faction.name()
         ))
     }
 }

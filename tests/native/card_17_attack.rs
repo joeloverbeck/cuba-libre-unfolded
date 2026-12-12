@@ -396,10 +396,9 @@ fn native_camaguey_limited_attack_after_rally() {
                 .as_str()
                 .is_some_and(|text| text.contains("Eligibility adjusted"))
     }));
-    assert!(
-        parts
-            .iter()
-            .any(|part| part["part"] == "eligibility-record:directorio")
-    );
+    assert!(parts.iter().any(|part| {
+        part["part"] == "eligibility-record:directorio"
+            && part["text"] == "Directorio · Ineligible for card 18 · executed Attack"
+    }));
     app.capture("limited-attack-ended-panel");
 }
