@@ -51,7 +51,7 @@ Before the first paid space or removal, **Back to the action choice** returns to
 
 Choose **March**, then choose an origin and an adjacent destination on the map. In the destination popover, adjust the numbers of Underground and Active Guerrillas and confirm **Plan**. The row shows the group's faces on arrival. Choose another origin or finish, or remove a planned group and select it again. A Limited March can move Guerrillas from several origins into one destination.
 
-**Finish March** shows the total cost and commits the moves together. Each City or Province costs 1 Resource even if several groups enter it, and an EC costs 0. For a paid move at 26July's opening, request Resources before finishing. A selected group is counted once and only Guerrillas already in an origin can be selected. A restart of this build restores the current plan. Returning a piece to Available Forces commits March and clears the plan so you can select the remaining Guerrillas.
+**Finish March** shows the total cost and commits the moves together. Each City or Province costs 1 Resource even if several groups enter it, and an EC costs 0. For a paid move at 26July's opening, request Resources before finishing. A selected group is counted once and only Guerrillas already in an origin can be selected. A restart of this build restores the current plan. Returning a piece to Available Forces clears the plan so you can select the remaining Guerrillas. See the [commitment policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space).
 
 ## Directorio's Attack on Alberto Bayo
 

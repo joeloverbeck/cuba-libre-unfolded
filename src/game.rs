@@ -2364,10 +2364,34 @@ impl Game {
                     }
                     None => "Directorio executes Attack",
                 },
+                _ if self.card_17_settled()
+                    && self
+                        .sequence
+                        .last()
+                        .is_some_and(|last| last.kind.operation() == Some(Operation::March)) =>
+                {
+                    "March ended: card 17 Eligibility adjusted"
+                }
                 _ if let Some(status) = card_17_event_status.as_deref() => status,
                 _ if matches!(self.event, Some(EventProgress::Rally(_))) => "executing free Rally",
                 _ if self.card_17_settled() => "Card 17 ended: Eligibility adjusted",
                 _ if self.non_m26_passed_last() => "Passed: stays Eligible",
+                _ if self
+                    .sequence
+                    .action_of(Faction::Directorio)
+                    .and_then(|kind| kind.operation())
+                    == Some(Operation::March) =>
+                {
+                    "Directorio finished March: Operation Only recorded"
+                }
+                _ if self
+                    .sequence
+                    .action_of(Faction::M26)
+                    .and_then(|kind| kind.operation())
+                    == Some(Operation::March) =>
+                {
+                    "26July finished March: Operation Only recorded"
+                }
                 // A 1st Eligible Rally on card 17, 26July's or Directorio's, awaiting the
                 // 2nd Eligible decision.
                 _ if self.card_17_rally_recorded(Faction::M26)
@@ -5817,6 +5841,7 @@ impl Game {
                     } else if self.current_card >= 18
                         || self.event.is_some()
                         || self.attack.is_some()
+                        || self.march.is_some()
                     {
                         Said::colon(format!(
                             "return {n} {pieces} in {} to Available Forces.",

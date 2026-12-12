@@ -1667,6 +1667,12 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 "no-event",
                 "Card 17 settled without an Event after Directorio's Rally; the other three factions Passed.",
             ));
+        } else if e
+            .card_actions
+            .iter()
+            .any(|a| a.kind.operation() == Some(crate::Operation::March))
+        {
+            notes.push(note("earlier-action", card_17_first_action_words(view)));
         } else {
             notes.push(note(
                 "no-event",
@@ -1680,6 +1686,28 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             Faction::Syndicate,
             done,
             notes,
+        ));
+    }
+    if view.card_17_complete()
+        && let (Some(last), Some(results)) = (e.card_actions.last(), e.next_card)
+        && last.kind.operation() == Some(crate::Operation::March)
+        && let Some(operation) = last.kind.operation_label()
+    {
+        let done = [(
+            "box-record".to_owned(),
+            last.kind.sequence_box().recorded().text,
+        )]
+        .into_iter()
+        .chain(super::eligibility::done(card, results));
+        return Some(Ended::new(
+            format!("{} · {operation} ended", last.faction.name()),
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            last.faction,
+            done,
+            vec![
+                note("earlier-action", card_17_first_action_words(view)),
+                card_17_boundary_note(view, e),
+            ],
         ));
     }
     // A 2nd Eligible Directorio Attack ends the card after either the first

@@ -246,10 +246,19 @@ fn voluntary_removal_releases_the_plan_and_keeps_march_committed() {
         "march:group:2:0",
         "remove",
         "remove:havana:underground:1",
-        "done-removal",
+        "remove:camaguey-province:underground:1",
     ] {
         act(&mut play, action);
     }
+    let removal = play.observe();
+    let last = removal
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "remove:havana:underground:1")
+        .unwrap();
+    assert!(!last.supported);
+    assert!(last.explanation.contains("affordable March move"));
+    act(&mut play, "done-removal");
     drop(play);
     let mut play = Session::open(&path, None).unwrap();
     let ready = play.observe();
@@ -257,6 +266,14 @@ fn voluntary_removal_releases_the_plan_and_keeps_march_committed() {
     assert!(!offered(&ready, "back-to-choice"));
     assert!(!offered(&ready, "march:finish"));
     assert_eq!(directorio_underground(&ready, "havana"), 1);
+    act(&mut play, "transfer");
+    assert!(
+        play.observe()
+            .transfer_terms
+            .iter()
+            .any(|terms| { terms.giver == Faction::Directorio && terms.reserved == 1 })
+    );
+    act(&mut play, "back");
     for action in [
         "march:origin:havana",
         "march:destination:la-habana",

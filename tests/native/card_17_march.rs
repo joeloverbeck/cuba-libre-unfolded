@@ -97,7 +97,33 @@ fn native_limited_march_plans_on_the_map_and_finishes_from_the_faction_seat() {
                     && count["text"] == "2"
             })
     );
+    assert_eq!(
+        choice_part(&settled, "execution-heading")["text"],
+        "Directorio · Limited March ended"
+    );
     app.capture("limited-march-settled");
+    app.quit();
+    app.launch_size("3840x2160");
+    let reopened = app.settled_table();
+    assert_eq!(reopened["observation"], settled["observation"]);
+    assert_eq!(
+        choice_part(&reopened, "execution-heading")["text"],
+        "Directorio · Limited March ended"
+    );
+    if !reopened["table"]["newspaper"]["open"].is_null() {
+        app.key("Escape");
+    }
+    let pact = app.choose("advance-card");
+    assert_eq!(pact["observation"]["current_card"], 18);
+    assert_eq!(pact["observation"]["owner"], "Government");
+    assert_eq!(pact["observation"]["resources"][2], 4);
+    assert!(
+        pact["observation"]["operation"]
+            .as_str()
+            .unwrap()
+            .contains("Government is 1st Eligible on card 18")
+    );
+    app.capture("march-pact-government-opening");
 }
 
 #[test]
@@ -119,6 +145,12 @@ fn native_26july_faction_seat_can_plan_and_finish_free_march() {
     }
     let done = app.table();
     assert_eq!(done["observation"]["owner"], "Directorio");
+    assert_eq!(
+        done["observation"]["operation"],
+        "26July finished March: Operation Only recorded"
+    );
+    assert_eq!(done["observation"]["next"]["role"], "2nd Eligible");
+
     assert_eq!(done["observation"]["resources"][1], 0);
     assert!(
         done["table"]["counts"]

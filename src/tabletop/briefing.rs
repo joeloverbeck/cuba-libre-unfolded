@@ -924,13 +924,35 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             free,
             second_after_operation(view),
         )?,
+        "march" if listed(view, option)?.supported => {
+            let rule = row_rule(view, option)?;
+            Briefing {
+                option: option.into(),
+                title: "March".into(),
+                rule,
+                entries: vec![
+                    entry(
+                        "PURPOSE",
+                        "Move 26July Guerrillas into adjacent spaces. A group may Activate on arrival.",
+                    ),
+                    entry(
+                        "COST",
+                        format!(
+                            "1 Resource per City or Province destination, 0 per economic center · 26July has {m26}."
+                        ),
+                    ),
+                    entry("NEXT", second_after_operation(view)),
+                ],
+                rules: format!("Rules: {rule}, {NEXT_RULE}."),
+            }
+        }
         "march" => absent(
             view,
             option,
             "March",
             "Moves 26July Guerrillas into adjacent spaces.",
             format!(
-                "1 Resource per City or Province destination (0 for an economic center) · 26July has {m26}."
+                "1 Resource per City or Province destination, 0 per economic center · 26July has {m26}."
             ),
             second_after_operation(view),
         )?,

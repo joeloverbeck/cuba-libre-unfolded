@@ -31,6 +31,7 @@ The app cites these Finish refusals as "R 2.3.4, 3.1, 4.1; developer clarificati
 **Safeguards (local policy):** so that no side decision strands an Operation that has committed but executed no space:
 - A voluntary removal before the first space waits until the faction holds that space's cost: 1 Resource for Terror or Rally, 2 for Assault. The Resource transfer remedy is offered where a giver can make it up. This follows [Committing a voluntary removal before 26July pays for Attack on Alberto Bayo](#committing-a-voluntary-removal-before-26july-pays-for-attack-on-alberto-bayo).
 - Once a removal has committed the Operation, the faction's outgoing transfers keep that cost until it pays: the Resource transfer limit names the reserve.
+- March applies the same safeguard to its first move on card 17. A voluntary removal clears the uncommitted plan and must leave an affordable legal move. If only paid destinations remain, the committed March keeps 1 Resource until Finish. A move into an EC counts when it commits at zero cost (R 3.3.2). See [#546](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/546) and `card_17_march::voluntary_removal_releases_the_plan_and_keeps_march_committed`.
 - While Terror has no resolved space, 26July's last Underground Guerrilla in a Terror space stays until Terror resolves one.
 - Before its first paid space, Syndicate's own-piece management must leave an affordable legal Construct space, as before a Limited Construct's payment ([Partial funding for Limited Construct](#partial-funding-for-limited-construct)).
 
