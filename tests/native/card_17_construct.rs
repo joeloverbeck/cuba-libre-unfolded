@@ -229,7 +229,7 @@ fn native_card_17_construct_with_profit_and_limited_construct_settle_at_4k() {
         settled["observation"]["eligibility"]["syndicate_box"],
         "LimitedOperation"
     );
-    assert!(choices(&settled).is_empty());
+    assert_only_advance(&settled["observation"]);
     assert_eq!(
         choice_part(&settled, "execution-heading")["text"],
         "Syndicate · Limited Construct"
