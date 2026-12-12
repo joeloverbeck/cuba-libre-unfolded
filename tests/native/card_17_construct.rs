@@ -165,7 +165,7 @@ fn native_card_17_construct_with_profit_and_limited_construct_settle_at_4k() {
         "OperationWithSpecialActivity"
     );
     assert_eq!(after["cash_available"], 3);
-    assert!(choices(&settled).is_empty(), "the build stops here");
+    assert_only_advance(&settled["observation"]);
     assert_eq!(
         choice_part(&settled, "execution-heading")["text"],
         "Syndicate · Construct"

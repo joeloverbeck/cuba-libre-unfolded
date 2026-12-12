@@ -290,6 +290,20 @@ fn activate_inspection_only(app: &mut Native) {
     app.activate(&inspection_only_option(), 0);
 }
 
+/// A settled card 17 offers only the human's advance to Pact of Caracas (#545).
+#[track_caller]
+fn assert_only_advance(observation: &Value) {
+    let offered = observation["choices"].as_array().unwrap();
+    assert_eq!(offered.len(), 1, "{offered:?}");
+    assert!(
+        offered[0]["id"]
+            .as_str()
+            .unwrap()
+            .ends_with(":advance-card"),
+        "{offered:?}"
+    );
+}
+
 fn choice_part<'a>(view: &'a Value, name: &str) -> &'a Value {
     view["table"]["choice_parts"]
         .as_array()
@@ -7548,7 +7562,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     );
     complete_remaining_passes(&mut app);
     let settled = app.table();
-    assert_eq!(settled["observation"]["choices"], json!([]));
+    assert_only_advance(&settled["observation"]);
     assert_eq!(
         settled["observation"]["eligible"],
         json!([true, true, true, true])
@@ -7580,7 +7594,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     );
     assert_eq!(
         note_words(&settled, "ended-note:boundary"),
-        "Pact of Caracas opens with 26July as 1st Eligible. This build stops here."
+        "Pact of Caracas opens with 26July as 1st Eligible. This build stops at that decision."
     );
     // Check fixed header/DONE anchors against `layout["passed"]` within 2 px; items below
     // the first DONE row shift vertically because the settled panel lists Syndicate's
@@ -7704,7 +7718,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     );
     complete_remaining_passes(&mut app);
     let ended = app.table();
-    assert_eq!(ended["observation"]["choices"], json!([]));
+    assert_only_advance(&ended["observation"]);
     assert_eq!(
         ended["observation"]["eligible"],
         json!([true, false, true, true])
@@ -7736,7 +7750,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     );
     assert_eq!(
         note_words(&ended, "ended-note:boundary"),
-        "Pact of Caracas opens with Directorio as 1st Eligible. This build stops here."
+        "Pact of Caracas opens with Directorio as 1st Eligible. This build stops at that decision."
     );
     compare_part(
         &ended,

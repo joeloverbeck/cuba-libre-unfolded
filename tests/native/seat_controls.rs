@@ -964,7 +964,8 @@ fn native_a_seat_changes_hands_by_keyboard_and_at_any_time() {
 
     // After 26July's Pass, Directorio holds 1st Eligible with a supported Pass (#501):
     // handing Directorio over puts its strip below the compact choice panel; after all
-    // four Pass, card 17 settles at the build boundary with the ended panel and no strip.
+    // four Pass, card 17 settles with the ended panel, its note naming where Pact of
+    // Caracas stops (#545), and no strip.
     app.save = app.root.join("passed.json");
     app.launch_size("3840x2160");
     app.choose("pass");

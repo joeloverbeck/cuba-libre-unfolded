@@ -15,7 +15,7 @@
 //!   finish), adjust Eligibility once for Pact of Caracas (card 18).
 use cuba_libre_unfolded::{
     CardEndEligibility, EligibilityReason, EventStatus, Faction, Game, Role, SequenceBox,
-    faction_seats::{Host, SeatState, Stands, Table},
+    faction_seats::{Host, SeatState, Table},
     reports::{Action, Report},
     save::{Proclamation, Session},
 };
@@ -292,18 +292,26 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
             },
         ])
     );
-    // Build boundary: Pact opening with 26July 1st Eligible is unsupported.
-    assert!(settled.choices.is_empty());
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
-    // Refusals at settlement: repeated Pass, stale Pass, and advance-card all leave state intact.
+    // Refusals at settlement: repeated and stale Passes leave state intact.
     assert_refused_without_mutation(&mut session, &path, Syndicate, 4, "4:syndicate:pass");
     assert_refused_without_mutation(&mut session, &path, Syndicate, 3, "3:syndicate:pass");
-    assert_refused_without_mutation(&mut session, &path, Syndicate, 4, "4:advance-card");
-    assert_refused_without_mutation(&mut session, &path, M26, 4, "4:advance-card");
 
     // Reopen at settlement: exact replay preserves resources, 4 reasons, and history.
     let reopened = reopen(&path);
     assert_eq!(reopened.game().observe(), settled);
+
+    // All four Passed and stay Eligible: 26July is 1st Eligible on Pact of Caracas and
+    // Directorio 2nd, where this build stops (#545).
+    let opening = super::card_17_advance::advance_to_pact(
+        &mut session,
+        &path,
+        &[M26, Directorio, Government, Syndicate],
+    );
+    assert_eq!(opening.resources, [9, 1, 6, 16]);
+    assert_eq!(
+        (opening.eligibility.first, opening.eligibility.second),
+        (M26, Some(Directorio))
+    );
 
     // Reports credit all four passers in order, each as 1st Eligible.
     let reports = reopened.reports();
@@ -470,8 +478,15 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
             },
         ])
     );
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
     assert_eq!(reopen(&kidnap_path).game().observe(), settled);
+    // 26July's Terror with Kidnap, then three Passes: Directorio opens Pact of Caracas
+    // and Government is 2nd Eligible; the Kidnap stays recorded (#545).
+    let opening = super::card_17_advance::advance_to_pact(
+        &mut session,
+        &kidnap_path,
+        &[Directorio, Government, Syndicate],
+    );
+    assert_eq!(opening.kidnap, settled.kidnap);
 
     // Route B: Operation Only control (Terror without Kidnap).
     let op_only_path = dir.path().join("op-only-passes.json");
@@ -562,8 +577,12 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
     assert_eq!(op_settled.eligible, [true, false, true, true]);
     // Syndicate funded Oriente's Terror (15 → 14) before its Pass (R 2.3.3).
     assert_eq!(op_settled.resources, [9, 0, 6, 15]);
-    assert_eq!(Stands::of(op_only.game()), Stands::BuildEnds);
     assert_eq!(reopen(&op_only_path).game().observe(), op_settled);
+    super::card_17_advance::advance_to_pact(
+        &mut op_only,
+        &op_only_path,
+        &[Directorio, Government, Syndicate],
+    );
 }
 
 struct Room {
@@ -728,15 +747,21 @@ fn faction_seat_host_wakes_each_passer_and_credits_reports() {
             .any(|c| c["id"] == "3:syndicate:pass" && c["supported"] == true)
     );
 
-    // Syndicate Passes -> card 17 settles, all seats see BuildEnds, no faction decides,
-    // proclamations closed, and all four Pass reports present.
+    // Syndicate Passes -> card 17 settles, all seats wait for the human to turn the card
+    // (#545), no faction decides, proclamations closed, and all four Pass reports present.
     let syn_pass = d.send(
         json!({"op":"choose","player":players[&Syndicate],"revision":3,"id":"3:syndicate:pass"}),
     );
     let syn_applied = d.answers.remove(&syn_pass).unwrap();
     assert_eq!(syn_applied["status"], "applied");
-    assert_eq!(syn_applied["view"]["decision"]["stands"], "build-ends");
-    assert_eq!(syn_applied["view"]["decision"]["faction"], Value::Null);
+    assert_eq!(syn_applied["view"]["decision"]["stands"], "card");
+    assert_eq!(syn_applied["view"]["decision"]["yours"], false);
+    assert!(
+        syn_applied["view"]["decision"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("The human turns the card")
+    );
     assert_eq!(syn_applied["view"]["proclamations"]["can_publish"], false);
     assert_eq!(
         syn_applied["view"]["state"]["resources"],

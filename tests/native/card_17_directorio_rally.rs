@@ -7,6 +7,8 @@ use super::{
     map_keys::{press, tab_to},
     space_reason::hover,
 };
+use std::fs;
+use unfolded_record_replacement::previous_path;
 
 fn guerrillas_in(view: &Value, space: &str, faction: &str) -> u64 {
     view["spaces"]
@@ -108,9 +110,11 @@ fn native_card_17_directorio_first_eligible_rally_hands_government_the_decision_
 /// After 26July's funded Rally in Sierra Maestra, Directorio's socket seat wakes as
 /// 2nd Eligible and plays the Limited Rally in Camagüey Province (5 → 4, one
 /// Guerrilla). Its second space and stale submissions are refused, and **Finish Rally**
-/// settles the card with 26July and Directorio Ineligible at the build boundary; the
-/// table shows the Limited Rally panel, the one-space tag and the ended panel, and the
-/// settled save reopens exactly.
+/// settles the card with 26July and Directorio Ineligible; the table shows the Limited
+/// Rally panel, the one-space tag and the ended panel, and the settled save reopens
+/// exactly. The human then advances by keyboard to Pact of Caracas, which stops at
+/// Government's opening decision; Directorio's seat can advance neither before nor
+/// after, and a restart resumes card 18's opening (#545).
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; play Directorio's card-17 Limited Rally at 4K"]
 fn native_card_17_directorio_limited_rally_settles_at_the_boundary_at_4k() {
@@ -201,19 +205,67 @@ fn native_card_17_directorio_limited_rally_settles_at_the_boundary_at_4k() {
         .map(|r| r["eligible"].as_bool().unwrap())
         .collect();
     assert_eq!(eligible, [true, false, false, true]);
-    assert!(end["choices"].as_array().unwrap().is_empty());
+    assert_only_advance(end);
     assert_eq!(
         note_words(&settled, "ended-note:earlier-action"),
         "26July executed Rally (R 2.3.4)."
     );
     assert_eq!(
         note_words(&settled, "ended-note:boundary"),
-        "Pact of Caracas opens with Government as 1st Eligible. This build stops here."
+        "Pact of Caracas opens with Government as 1st Eligible. This build stops at that decision."
     );
     app.capture("card-17-limited-rally-settled");
     let end = end.clone();
     app.quit();
     app.launch_size("3840x2160");
     assert_eq!(app.settle()["observation"], end);
+
+    // #545: Government is 1st Eligible for Pact of Caracas on a board this build has
+    // not played on card 18. Directorio's seat cannot turn the card; the human turns it
+    // by keyboard, and the build stops at Government's opening decision.
+    let directorio = app.seat_agent(DIRECTORIO, "directorio");
+    app.decide(&directorio, "advance-card", "refused");
+    let revision = app.revision();
+    let saved = fs::read(&app.save).unwrap();
+    let advanced = app.press_by_keyboard(&format!("{revision}:advance-card"));
+    assert_eq!(advanced["observation"]["revision"], revision + 1);
+    assert_eq!(fs::read(previous_path(&app.save)).unwrap(), saved);
+    let landed = app.table();
+    card_piles::assert_piles(&landed, 19, 33, 18, 19);
+    let opening = &landed["observation"];
+    assert_eq!(opening["owner"], "Government");
+    assert_eq!(opening["eligibility"]["first"], "Government");
+    assert_eq!(opening["eligibility"]["second"], "Syndicate");
+    assert_eq!(opening["resources"], end["resources"]);
+    assert_eq!(opening["spaces"], end["spaces"]);
+    assert!(opening["choices"].as_array().unwrap().is_empty());
+    assert!(opening["paid_rally"].is_null());
+    assert_eq!(
+        opening["operation"],
+        "Government is 1st Eligible on card 18. This build stops at that decision."
+    );
+    assert_eq!(
+        landed["table"]["notice"],
+        "Pact of Caracas is current. Government is 1st Eligible; this build stops at that decision. Saved."
+    );
+    app.capture("card-18-stops-at-government");
+    card_piles::assert_piles_drawn(&app, "card-18-stops-at-government", &landed);
+    // The faction seat is told where the build stops and cannot act or advance again.
+    let mut observed = app.player("dir-observe", &["observe", &directorio]);
+    let (_, told) = app.answered(&mut observed);
+    assert_eq!(told["view"]["decision"]["stands"], "build-ends");
+    assert_eq!(told["view"]["decision"]["faction"], "Government");
+    assert!(
+        told["view"]["decision"]["note"]
+            .as_str()
+            .unwrap()
+            .starts_with("Government is 1st Eligible on Pact of Caracas. This build stops here")
+    );
+    app.decide(&directorio, "advance-card", "refused");
+    let opening = opening.clone();
+    app.quit();
+    // A restart resumes card 18's opening without turning another card.
+    app.launch_size("3840x2160");
+    assert_eq!(app.settle()["observation"], opening);
     app.quit();
 }

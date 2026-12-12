@@ -20,8 +20,8 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   factual Edition crediting the grant to Directorio, reopens same-build saves
   during delegated Rally, during the Transfer request, and at card end without
   duplicating placements, transfers or settlement, refuses wrong-seat and
-  stale-revision submissions without mutation, and settles at the build boundary
-  (`no advance-card`) with 26July still Eligible for *Pact of Caracas*. Direct-run
+  stale-revision submissions without mutation, and settles with only the human's
+  advance offered and 26July still Eligible for *Pact of Caracas*. Direct-run
   evidence goes to `local/verification/issue-504/`.
 
 - `native_prepared_multi_base_free_rally_selects_spaces_on_map_by_pointer_and_keyboard` (#504)
@@ -50,8 +50,8 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   a factual Edition attributed to Government, hands Syndicate 2nd Eligible (no
   second Event), refuses stale and wrong-seat submissions, settles on Syndicate
   Pass with Directorio and Syndicate Eligible for Pact and 26July Ineligible
-  (`EventMakesIneligible`) despite its Pass at the build boundary (no
-  `advance-card`), and reopens settled without duplicating flips or Eligibility
+  (`EventMakesIneligible`) despite its Pass, offering only the human's
+  `advance-card`, and reopens settled without duplicating flips or Eligibility
   adjustment. On `Terror with Kidnap -> Directorio Pass -> Government Pass ->
   Syndicate shaded`, Syndicate plays shaded as replacement 2nd Eligible,
   exercises Syndicate Casino management (`close-casino:havana:open-casino:1`),
@@ -183,7 +183,10 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   Guerrilla); its second space is refused and the map marks Matanzas "Limited
   Rally: 1 space". The save reopens with the payment; **Finish Rally** settles
   the card with 26July and Directorio Ineligible, the ended panel recalls
-  26July's Rally and the build boundary, and the settled save reopens exactly.
+  26July's Rally and Government's Pact of Caracas decision, where the build stops,
+  and the settled save reopens exactly. The human then advances by keyboard (#545):
+  Directorio's socket is refused the advance before and after, card 18 opens with
+  Government 1st Eligible, no choices and the stop notice, and a restart resumes it.
 
 - `native_card_17_limited_assault_back_and_transfer_texts_fit_by_keyboard_at_4k`
   (#530, #524) opens Government's Limited Assault after Terror and Directorio's

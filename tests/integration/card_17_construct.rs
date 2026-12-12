@@ -24,7 +24,7 @@
 //!   Operation without a Special Activity, which card 17 never has.
 use cuba_libre_unfolded::{
     CardEndEligibility, Choice, EligibilityReason, Faction, Kind, Observation, SequenceBox, State,
-    faction_seats::Stands, reports::Action, save::Session,
+    reports::Action, save::Session,
 };
 use std::path::Path;
 use unfolded_record_replacement::previous_path;
@@ -290,8 +290,6 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
             (Syndicate, false, EligibilityReason::ExecutedConstruct),
         ]
     );
-    assert!(settled.choices.is_empty());
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
     assert_eq!(settled.operation, "Card 17 ended: Eligibility adjusted");
     assert_eq!(
         syndicate_report(&session),
@@ -308,6 +306,16 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
     let recovered = dir.path().join("recovered.json");
     drop(Session::open(&recovered, Some(&path)).unwrap());
     assert_eq!(std::fs::read(&recovered).unwrap(), pre_finish);
+
+    // The Cash carries through the advance: Syndicate's Profit settled card 17, and
+    // the three Passers open Pact of Caracas with 26July 1st Eligible (#545).
+    let mut session = reopen(&path);
+    let opening = super::card_17_advance::advance_to_pact(
+        &mut session,
+        &path,
+        &[M26, Directorio, Government],
+    );
+    assert_eq!(opening.cash_available, 3);
 }
 
 /// Card 17's Construct cannot finish with no space: executing nothing in any space is
@@ -395,8 +403,14 @@ fn a_1st_eligible_construct_closes_its_own_casino_in_place_as_on_card_20() {
         settled.eligibility.syndicate_box,
         Some(SequenceBox::OperationOnly)
     );
-    assert!(settled.choices.is_empty());
     assert_eq!(reopen(&path).game().observe(), settled);
+    // The closed Casino carries through the advance (#545).
+    let opening = super::card_17_advance::advance_to_pact(
+        &mut session,
+        &path,
+        &[M26, Directorio, Government],
+    );
+    assert_eq!(casinos(&opening, "pinar-del-rio"), (0, 1));
 }
 
 /// Profit before Construct and An empty Profit Close, rechecked on card 17 (`EVID-9`):
@@ -543,7 +557,6 @@ fn a_limited_construct_after_terror_pays_one_space_and_settles_the_card() {
             (Syndicate, false, EligibilityReason::ExecutedConstruct),
         ]
     );
-    assert!(settled.choices.is_empty());
     assert_eq!(
         syndicate_report(&session),
         (
@@ -561,6 +574,8 @@ fn a_limited_construct_after_terror_pays_one_space_and_settles_the_card() {
         .unwrap();
     assert_eq!(report.construct, "Limited Construct");
     assert_eq!(reopen(&path).game().observe(), settled);
+    // Directorio and Government Passed: Directorio opens Pact of Caracas (#545).
+    super::card_17_advance::advance_to_pact(&mut session, &path, &[Directorio, Government]);
 }
 
 /// Card 17, Syndicate's Limited Construct after 26July's Terror and two Passes, from
@@ -804,8 +819,10 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
             true
         )
     );
-    assert!(settled.choices.is_empty());
     assert_eq!(reopen(&path).game().observe(), settled);
+    // The shaded Event keeps 26July Ineligible through card 18; Directorio and
+    // Government Passed: Directorio opens Pact of Caracas (#545).
+    super::card_17_advance::advance_to_pact(&mut session, &path, &[Directorio, Government]);
 }
 
 /// `EVID-9` challenge for Profit before Construct on card 17: Syndicate gives 26July

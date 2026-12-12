@@ -297,10 +297,6 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
     );
     let m26 = adjustment.iter().find(|r| r.faction == M26).unwrap();
     assert_eq!(m26.reason, EligibilityReason::ExecutedRally);
-    assert!(
-        settled.choices.is_empty(),
-        "no advance from this settlement"
-    );
     assert_eq!(settled.operation, "Card 17 ended: Eligibility adjusted");
     let rallies = session
         .reports()
@@ -309,6 +305,13 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
         .count();
     assert!(rallies >= 1);
     assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
+    // 26July's finished Rally does not reach card 18: Directorio opens Pact of Caracas,
+    // Government 2nd, where this build stops (#545).
+    super::card_17_advance::advance_to_pact(
+        &mut session,
+        &path,
+        &[Government, Directorio, Syndicate],
+    );
 }
 
 /// 26July's Rally cannot finish without a paid space: executing nothing in any space is

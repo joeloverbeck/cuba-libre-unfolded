@@ -1318,6 +1318,30 @@ impl Observation {
         self.current_card == 17 && self.eligibility.next_card.is_some()
     }
 
+    /// [`Game::pact_plays_on`] as this observation shows it: on settled card 17 or card
+    /// 18, whether this build plays on from Pact of Caracas's opening, or stops there
+    /// (#545). Card 17's 26July action, Kidnap and Event stay shown through card 18.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn pact_plays_on(&self) -> bool {
+        let pact_eligible = match self.current_card {
+            17 => self
+                .eligibility
+                .next_card
+                .map(|results| results.map(|r| r.eligible)),
+            18 => Some(self.eligible),
+            _ => None,
+        };
+        pact_eligible == Some([true, false, false, true])
+            && self.action == ActionChoice::Terror
+            && self.kidnap.is_some()
+            && self.event_executor == Some(Faction::Directorio)
+            && self
+                .event
+                .as_ref()
+                .and_then(EventProgress::outcome)
+                .is_some()
+    }
+
     /// Whether Syndicate executes Construct: its one executing decision on cards 18,
     /// 20 and 22, and on card 17 while its Construct is open (#525).
     #[cfg(feature = "tabletop")]
@@ -2171,6 +2195,12 @@ impl Game {
         } else {
             None
         };
+        let pact_stop_status = self.pact_stops().then(|| {
+            format!(
+                "{} is 1st Eligible on card 18. This build stops at that decision.",
+                eligibility.first.name()
+            )
+        });
         Observation {
             revision: self.revision,
             owner: self.owner(),
@@ -2240,6 +2270,7 @@ impl Game {
             choices,
             next: self.next(),
             operation: match self.action {
+                _ if let Some(status) = pact_stop_status.as_deref() => status,
                 _ if current_card == 22 && self.sequence.passed(Faction::M26) => {
                     "26July Passed: Syndicate is 1st Eligible on Raúl"
                 }
@@ -3515,11 +3546,21 @@ impl Game {
         self.current_card == 17 && rally_recorded(self.sequence.actions(), faction)
     }
 
-    /// Whether card 17 settled into the Pact of Caracas opening this build continues
-    /// into: 26July's Terror with Kidnap followed by Directorio's 2nd Eligible Event
-    /// (Government 1st Eligible, Syndicate 2nd Eligible).
-    pub(crate) fn card_17_supports_advance(&self) -> bool {
-        self.current_card == 17
+    /// Whether this build plays on from card 18's opening: card 17 settled after
+    /// 26July's Terror with Kidnap and Directorio's 2nd Eligible Event, leaving
+    /// Government 1st Eligible and Syndicate 2nd Eligible. Every other settled card 17
+    /// advances to card 18's opening decision, where this build stops (#545). Card 17's
+    /// action, Kidnap and Event stay recorded through card 18, so this reads the same
+    /// before and after the advance.
+    pub(crate) fn pact_plays_on(&self) -> bool {
+        let pact_opening = match self.current_card {
+            17 => self
+                .card_adjustment()
+                .map(|results| results.map(|r| r.eligible)),
+            18 => Some(self.sequence.opening()),
+            _ => None,
+        };
+        pact_opening == Some([true, false, false, true])
             && self.action == ActionChoice::Terror
             && self.kidnap.is_some()
             && self.event_executor == Some(Faction::Directorio)
@@ -3528,9 +3569,11 @@ impl Game {
                 .as_ref()
                 .and_then(EventProgress::outcome)
                 .is_some()
-            && self
-                .card_adjustment()
-                .is_some_and(|results| results.map(|r| r.eligible) == [true, false, false, true])
+    }
+
+    /// Card 18's opening decision when this build stops there (#545).
+    fn pact_stops(&self) -> bool {
+        self.current_card == 18 && !self.pact_plays_on()
     }
 
     pub(crate) fn eligibility(&self) -> Eligibility {
@@ -4658,6 +4701,9 @@ impl Game {
             return self.manifesto_choices();
         }
         if self.current_card == 18 {
+            if self.pact_stops() {
+                return vec![];
+            }
             if self.sequence.acted(Faction::Syndicate) {
                 return vec![self.advance_choice()];
             }
@@ -4679,11 +4725,7 @@ impl Game {
             return self.government_choices();
         }
         if self.card_17_settled() {
-            return if self.card_17_supports_advance() {
-                vec![self.advance_choice()]
-            } else {
-                vec![]
-            };
+            return vec![self.advance_choice()];
         }
         if self.construct_is_open() {
             return self.construct_choices();
@@ -5901,6 +5943,18 @@ impl Game {
                 // The adjustment becomes the opening Eligibility of the card now turned
                 // up, and its action record starts empty (R 2.3.7).
                 self.sequence.advance(adjustment);
+                if next == 18 {
+                    // Card 17's Operations end with the card: none may open, own or
+                    // describe a decision on Pact of Caracas (#545). Its action, Kidnap
+                    // and Event stay recorded: card 18 reads the Event's restriction and
+                    // whether this build plays on (`pact_plays_on`).
+                    self.paid_rally = None;
+                    self.attack = None;
+                    self.assault = None;
+                    self.construct = None;
+                    self.transfer = None;
+                    self.removal = None;
+                }
                 if next == 22 {
                     self.paid_rally = None;
                     self.fangio = None;

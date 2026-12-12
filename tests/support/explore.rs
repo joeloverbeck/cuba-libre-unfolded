@@ -45,8 +45,13 @@
 //! piece (76,700 and 92,756 states), and #522's
 //! `the_explored_graph_keeps_a_paid_rally_through_settlement` holding every node's
 //! observation at once. Which one alone exceeded the scope was not measured.
-//! Card 18 opens a separate Operation. Its seat documentation uses checked
-//! representative paths instead of folding that Operation into this graph.
+//! Card 18 opens a separate Operation. Every settled card 17 offers the advance, so
+//! each ending adds its Pact of Caracas opening (#545), but no card-18 choice is
+//! followed: card 18's seat documentation uses checked representative paths instead
+//! of folding that Operation into this graph. On #545's candidate (based on
+//! `8712d8e4`) the five starts held 76,331, 86,503, 28,486, 1,242 and 28,122 states,
+//! of which 12,101, 13,879, 3,884, 78 and 6,126 were card-18 openings (measured by a
+//! temporary count before its commit).
 //!
 //! Exploring dominates these tests, so a test process explores each start once, in
 //! parallel (`explored`, `all_explored`), and the tests read the same graphs.
@@ -201,7 +206,9 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
 /// - Construct's other spaces, Profit and Limited Construct after Terror:
 ///   `card_17_construct`.
 fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
-    if view.current_card != 17 || view.removal.is_some() {
+    // Every settled card 17 turns to its Pact of Caracas opening (#545): one successor,
+    // which the graph does not expand.
+    if view.current_card != 17 || view.removal.is_some() || choice.action() == "advance-card" {
         return false;
     }
     // Its first payable space: the one representative paid space a path follows where

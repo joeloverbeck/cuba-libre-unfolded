@@ -130,10 +130,11 @@ fn after_m26_rally(session: &mut Session) {
 /// The spec's second worked case: after 26July's Rally, Directorio's Limited Rally in
 /// Camagüey Province pays 1 (5 → 4) and places one Guerrilla. A second space is
 /// refused without mutation, Finish records Limited Operation, and the card settles
-/// once with 26July and Directorio Ineligible, stopping at the build boundary. Stale
-/// and wrong-seat submissions and reopening run along the way.
+/// once with 26July and Directorio Ineligible. Pact of Caracas then opens with Government
+/// 1st Eligible, where this build stops (#545). Stale and wrong-seat submissions and
+/// reopening run along the way.
 #[test]
-fn limited_rally_in_camaguey_after_m26_rally_settles_at_the_boundary() {
+fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_the_boundary() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("card-17-limited-rally.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
@@ -305,10 +306,6 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_at_the_boundary() {
         .find(|r| r.faction == Directorio)
         .unwrap();
     assert_eq!(directorio.reason, EligibilityReason::ExecutedRally);
-    assert!(
-        settled.choices.is_empty(),
-        "no advance from this settlement"
-    );
     assert_eq!(settled.operation, "Card 17 ended: Eligibility adjusted");
     refuse(
         &mut session,
@@ -335,6 +332,11 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_at_the_boundary() {
         Some("Limited Operation")
     );
     assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
+    // Government is 1st Eligible on a board this build has not played on card 18:
+    // the advance stops at its opening decision (#545).
+    let opening =
+        super::card_17_advance::advance_to_pact(&mut session, &path, &[Government, Syndicate]);
+    assert_eq!(opening.resources, settled.resources);
 }
 
 /// After 26July Passes, Directorio Rallies as 1st Eligible in two spaces, records
@@ -426,7 +428,8 @@ fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision()
             (Syndicate, true)
         ]
     );
-    assert!(settled.choices.is_empty());
+    // 26July, Government and Syndicate Passed: 26July opens Pact of Caracas (#545).
+    super::card_17_advance::advance_to_pact(&mut session, &path, &[M26, Government, Syndicate]);
 
     // An unpaid Finish is refused (R 2.3.4, 3.1, 4.1; #563): the match is unchanged,
     // and Back returns to Directorio's 1st Eligible choice.
@@ -529,7 +532,6 @@ fn rally_after_the_event_records_the_box_policy_and_settles_once() {
         .find(|r| r.faction == Directorio)
         .unwrap();
     assert!(!directorio.eligible);
-    assert!(settled.choices.is_empty());
     refuse(
         &mut session,
         &path,
@@ -538,6 +540,9 @@ fn rally_after_the_event_records_the_box_policy_and_settles_once() {
         "government:pass",
     );
     assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
+    // The Event leaves 26July Ineligible through card 18 and Directorio executed Rally:
+    // Government opens Pact of Caracas, where this build stops (#545).
+    super::card_17_advance::advance_to_pact(&mut session, &path, &[Government, Syndicate]);
 }
 
 /// Limited Rally after 26July's Terror: beside the Event after Terror with Kidnap, alone
@@ -582,11 +587,10 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
         settled.eligibility.directorio_box,
         Some(SequenceBox::LimitedOperation)
     );
-    assert!(settled.eligibility.next_card.is_some());
-    assert!(
-        settled.choices.is_empty(),
-        "only Directorio's Event advances"
-    );
+    // Terror with Kidnap, but Directorio Rallied instead of executing the Event:
+    // Government is 1st Eligible on a board this build has not played on card 18, so
+    // the advance stops at its opening decision (#545).
+    super::card_17_advance::advance_to_pact(&mut session, &path, &[Government, Syndicate]);
 
     let path = dir.path().join("card-17-zero-terror.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();

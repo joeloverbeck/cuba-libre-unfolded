@@ -946,7 +946,7 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
     assert_eq!(syn_ed["observation"]["revision"], 4);
     assert_eq!(syn_ed["observation"]["current_card"], 17);
     assert_eq!(syn_ed["observation"]["resources"], json!([9, 1, 6, 16]));
-    assert_eq!(syn_ed["observation"]["choices"], json!([]));
+    assert_only_advance(&syn_ed["observation"]);
     assert_eq!(
         syn_ed["observation"]["cards"]["current"]["status"],
         "Unexecuted"
@@ -991,11 +991,12 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
         ])
     );
 
-    // Settled faction view respects build boundary; repeated/advance/wrong-seat submissions are refused.
+    // The settled card waits for the human's advance (#545); repeated, advance and
+    // wrong-seat submissions from faction seats are refused.
     let (obs_code, syn_obs) = app.ask(&["observe", &syndicate]);
     assert_eq!((obs_code, &syn_obs["status"]), (0, &json!("observed")));
-    assert_eq!(syn_obs["view"]["decision"]["stands"], "build-ends");
-    assert_eq!(syn_obs["view"]["decision"]["faction"], Value::Null);
+    assert_eq!(syn_obs["view"]["decision"]["stands"], "card");
+    assert_eq!(syn_obs["view"]["decision"]["yours"], false);
     assert_eq!(syn_obs["view"]["proclamations"]["can_publish"], false);
 
     let saved_settled = app.save_bytes();
@@ -1133,7 +1134,7 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
 ///    attributed to Government, hands Syndicate 2nd Eligible (no second Event), refuses
 ///    stale/wrong-seat/illegal second-Event submissions, settles on Syndicate Pass with
 ///    Directorio and Syndicate Eligible for Pact and 26July Ineligible (`EventMakesIneligible`)
-///    despite its Pass, stops at the build boundary (no `advance-card`), and reopens settled
+///    despite its Pass, offers only the human's `advance-card`, and reopens settled
 ///    without duplicating flips or Eligibility adjustment.
 /// 2. Part B (`Terror with Kidnap -> Directorio Pass -> Government Pass -> Syndicate shaded`):
 ///    Syndicate plays shaded as replacement 2nd Eligible, verifies Event and piece-management
@@ -1268,12 +1269,12 @@ fn native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k() {
     app.decide(&government, "event:shaded", "refused");
     assert_eq!(app.save_bytes(), syn_bytes);
 
-    // Human Syndicate Passes -> settles card 17 once at build boundary!
+    // Human Syndicate Passes -> settles card 17 once, offering only the advance (#545).
     app.activate("option:syndicate:pass", 4);
     app.choose("syndicate:pass");
     let settled = app.table();
     assert_eq!(settled["observation"]["revision"], 5);
-    assert_eq!(settled["observation"]["choices"], json!([]));
+    assert_only_advance(&settled["observation"]);
     assert_eq!(
         settled["observation"]["eligible"],
         json!([false, false, true, true])
@@ -1402,7 +1403,7 @@ fn native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k() {
     app.activate("option:resolve-shaded", 11);
     app.choose("resolve-shaded");
     let panel3 = app.table();
-    assert_eq!(panel3["observation"]["choices"], json!([]));
+    assert_only_advance(&panel3["observation"]);
     assert_eq!(
         panel3["observation"]["eligible"],
         json!([true, false, true, false])
@@ -1481,7 +1482,7 @@ fn native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k() {
 ///    grant to Directorio, reopens same-build save during delegated Rally and during the
 ///    pending Government transfer, refuses wrong-seat (Directorio on 26July's Rally;
 ///    stale revision) without mutation, verifies Directorio becomes Ineligible while 26July
-///    stays Eligible for Pact, settles card 17 once at `Stands::BuildEnds` (no `advance-card`),
+///    stays Eligible for Pact, settles card 17 once with only the human's `advance-card` offered,
 ///    and reopens settled without duplicating placements, transfers or settlement.
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect the retained card 17 unshaded captures"]
@@ -1700,7 +1701,7 @@ fn native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k
     let settled = app.table();
     assert_eq!(settled["observation"]["revision"], 9);
     assert_eq!(settled["observation"]["resources"], json!([8, 2, 5, 16]));
-    assert_eq!(settled["observation"]["choices"], json!([]));
+    assert_only_advance(&settled["observation"]);
     assert!(settled["observation"]["eligibility"]["event_restriction"].is_null());
     assert_eq!(
         settled["observation"]["eligibility"]["next_card"],

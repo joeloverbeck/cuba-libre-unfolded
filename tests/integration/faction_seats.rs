@@ -1395,7 +1395,9 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
 #[test]
 fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
     for (from, ending, decider) in [
-        // Two ends settle card 17 without an Event at the Pact build boundary (R 2.3.3, 2.3.7).
+        // Two ends settle card 17 without an Event; after the human's advance, Pact of
+        // Caracas opens at its 1st Eligible's decision, where this build stops (R 2.3.3,
+        // 2.3.7–8; #545).
         (
             &["pass", "directorio:pass", "government:pass"][..],
             "syndicate:pass",
@@ -1465,6 +1467,15 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
         s.human(ending);
         s.pass(3600);
         assert!(s.answer(waiting).is_none(), "{ending} woke {decider:?}");
+        if decider != Syndicate {
+            // Settled card 17 waits for the human's advance, which no seat may take.
+            assert_eq!(s.observe(&player)["decision"]["stands"], "card");
+            let request = s.choice(&player, "advance-card");
+            s.refused(request);
+            s.human("advance-card");
+            s.pass(3600);
+            assert!(s.answer(waiting).is_none(), "the advance woke Government");
+        }
         let view = s.observe(&player);
         let (stands, state, wire, words, expected_faction) = if decider == Syndicate {
             (
@@ -1475,12 +1486,13 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
                 json!(decider),
             )
         } else {
+            // The 1st Eligible's seat shows where the build ends.
             (
                 Stands::BuildEnds,
-                SeatState::AtTable,
+                SeatState::BuildEnds,
                 "build-ends",
-                "This build stops here",
-                Value::Null,
+                "You are 1st Eligible on Pact of Caracas. This build stops here",
+                json!(decider),
             )
         };
         assert_eq!(view["decision"]["stands"], wire, "{ending}");

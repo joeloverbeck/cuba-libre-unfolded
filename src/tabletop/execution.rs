@@ -1317,7 +1317,9 @@ fn card_17_first_action_words(view: &Observation) -> String {
     format!("{} executed {what} (R 2.3.4).", first.faction.name())
 }
 
-/// Build-boundary note for settled card 17 outcomes that do not advance into Pact of Caracas.
+/// For a settled card 17 whose advance stops at Pact of Caracas's opening decision
+/// (#545): the faction that decides there. No panel that pushes it ends the route the
+/// build plays on, 26July's Terror with Kidnap and Directorio's Event.
 fn card_17_boundary_note(view: &Observation, e: &crate::Eligibility) -> (String, String) {
     let first_next = view
         .cards
@@ -1329,7 +1331,7 @@ fn card_17_boundary_note(view: &Observation, e: &crate::Eligibility) -> (String,
     note(
         "boundary",
         format!(
-            "Pact of Caracas opens with {} as 1st Eligible. This build stops here.",
+            "Pact of Caracas opens with {} as 1st Eligible. This build stops at that decision.",
             first_next.name()
         ),
     )
@@ -1545,13 +1547,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 ),
             ));
         }
-        if !view
-            .choices
-            .iter()
-            .any(|choice| choice.action() == "advance-card")
-        {
-            notes.push(card_17_boundary_note(view, e));
-        }
+        notes.push(card_17_boundary_note(view, e));
         return Some(Ended::new(
             format!(
                 "Government · {} ended",
@@ -1591,13 +1587,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 resources(view.resources[Faction::Syndicate.index()])
             ),
         ));
-        if !view
-            .choices
-            .iter()
-            .any(|choice| choice.action() == "advance-card")
-        {
-            notes.push(card_17_boundary_note(view, e));
-        }
+        notes.push(card_17_boundary_note(view, e));
         return Some(Ended::new(
             format!("Syndicate · {}", e.construct_name()),
             "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
@@ -1826,11 +1816,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 restriction.item(view.current_card).text,
             )
         });
-        if !view
-            .choices
-            .iter()
-            .any(|choice| choice.action() == "advance-card")
-        {
+        if !view.pact_plays_on() {
             notes.push(card_17_boundary_note(view, e));
         }
         return Some(Ended::new(
@@ -3925,7 +3911,7 @@ mod tests {
         );
         assert!(
             notes.iter().any(|(name, words)| name == "ended-note:boundary"
-                && words == "Pact of Caracas opens with Directorio as 1st Eligible. This build stops here."),
+                && words == "Pact of Caracas opens with Directorio as 1st Eligible. This build stops at that decision."),
             "{notes:?}"
         );
     }

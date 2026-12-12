@@ -19,8 +19,9 @@
 //! - Shaded overrides 26July's Pass so 26July is Ineligible through card 18 (Pact of
 //!   Caracas) despite Passing earlier.
 //! - Settle exactly once when the 2nd acting faction finishes or when the last Eligible
-//!   faction acts, preserving Directorio's supported shaded advance into Pact and showing
-//!   the true upcoming order + build boundary (`Stands::BuildEnds`) for other outcomes.
+//!   faction acts, showing the true upcoming order and offering the human's advance
+//!   into Pact of Caracas, which stops at its 1st Eligible faction's decision unless
+//!   26July's Terror with Kidnap preceded Directorio's Event (#545).
 use cuba_libre_unfolded::{
     CardActionKind, CardEndEligibility, EligibilityReason, EligibilityRestriction, EventOutcome,
     EventProgress, EventStatus, EventText, Faction, Game, Kind, Operation, SpecialActivity, State,
@@ -347,14 +348,13 @@ fn opening_26july_shaded_previews_transfers_removes_flips_and_hands_to_directori
         );
     }
 
-    // Remaining three factions Pass -> settles once at build boundary.
+    // Remaining three factions Pass -> settles once; only the advance is offered (#545).
     act(&mut session, "directorio:pass");
     act(&mut session, "government:pass");
     act(&mut session, "syndicate:pass");
     let settled = session.game().observe();
     assert!(settled.eligibility.next_card.is_some());
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
-    assert!(settled.choices.is_empty(), "no premature advance-card");
+    assert_eq!(Stands::of(session.game()), Stands::Card);
     assert_eq!(
         settled.eligibility.next_card,
         Some([
@@ -390,6 +390,20 @@ fn opening_26july_shaded_previews_transfers_removes_flips_and_hands_to_directori
     assert_eq!(m26_report.role, "1st Eligible");
     assert!(m26_report.complete);
     assert_eq!(reopen(&path).game().observe(), settled);
+    // The Event keeps 26July Ineligible through card 18; the three Passers stay
+    // Eligible: Directorio opens Pact of Caracas, Government 2nd (#545).
+    let opening = super::card_17_advance::advance_to_pact(
+        &mut session,
+        &path,
+        &[Directorio, Government, Syndicate],
+    );
+    assert_eq!(
+        opening
+            .eligibility
+            .event_restriction
+            .map(|r| (r.faction, r.through_card)),
+        Some((M26, 18))
+    );
 }
 
 /// AC 3, 4, 5: Play `26July Pass -> Directorio Pass -> Government shaded -> Syndicate Pass`.
@@ -560,8 +574,6 @@ fn government_shaded_after_two_passes_overrides_26july_pass_and_hands_to_syndica
     act(&mut session, "syndicate:pass");
     let settled = session.game().observe();
     assert!(settled.eligibility.next_card.is_some());
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
-    assert!(settled.choices.is_empty());
     assert_eq!(settled.resources, [6, 1, 6, 16]);
     assert_eq!(settled.eligibility.eligible, [false, false, true, true]);
     assert_eq!(
@@ -612,6 +624,17 @@ fn government_shaded_after_two_passes_overrides_26july_pass_and_hands_to_syndica
         .find(|r| r.faction == Syndicate && r.action == Action::Pass)
         .expect("Syndicate Pass report");
     assert_eq!(syn_report.role, "2nd Eligible");
+    // 26July Passed earlier, but the shaded text keeps it Ineligible through card 18:
+    // Directorio opens Pact of Caracas, Syndicate 2nd (#545).
+    let opening =
+        super::card_17_advance::advance_to_pact(&mut session, &path, &[Directorio, Syndicate]);
+    assert_eq!(
+        opening
+            .eligibility
+            .event_restriction
+            .map(|r| (r.faction, r.through_card)),
+        Some((M26, 18))
+    );
 }
 
 /// AC 1, 2, 4, 5: After three Passes, Syndicate is 1st Eligible and the last faction left.
@@ -736,8 +759,6 @@ fn syndicate_shaded_after_three_passes_exercises_casino_management_and_settles_o
     act(&mut session, "resolve-shaded");
     let settled = session.game().observe();
     assert!(settled.eligibility.next_card.is_some());
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
-    assert!(settled.choices.is_empty());
     assert_eq!(
         piece_count(&settled, "santiago", M26, Kind::Guerrilla, State::Active),
         2
@@ -792,6 +813,9 @@ fn syndicate_shaded_after_three_passes_exercises_casino_management_and_settles_o
         syn_report.articles
     );
     assert_eq!(reopen(&path).game().observe(), settled);
+    // The flipped Guerrillas and managed Casinos carry through the advance; Directorio
+    // opens Pact of Caracas, Government 2nd (#545).
+    super::card_17_advance::advance_to_pact(&mut session, &path, &[Government, Directorio]);
 }
 
 /// AC 1, 3, 4: Replacement 2nd Eligible (Government & Syndicate after Terror with Kidnap),
@@ -839,8 +863,6 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
     act(&mut s_a, "resolve-shaded");
     let settled_a = s_a.game().observe();
     assert!(settled_a.eligibility.next_card.is_some());
-    assert_eq!(Stands::of(s_a.game()), Stands::BuildEnds);
-    assert!(settled_a.choices.is_empty());
     assert_eq!(
         settled_a
             .eligibility
@@ -887,6 +909,9 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
     );
     assert_eq!(settled_a.eligibility.eligible, [true, false, true, false]);
     assert_eq!(reopen(&path_a).game().observe(), settled_a);
+    // Terror with Kidnap, but Syndicate's Event: Directorio opens Pact of Caracas,
+    // Government 2nd, where this build stops (#545).
+    super::card_17_advance::advance_to_pact(&mut s_a, &path_a, &[Government, Directorio]);
 
     // Branch B: Terror with Kidnap -> Directorio Pass -> Government shaded!
     let path_b = dir.path().join("kidnap-gov-shaded.json");
@@ -905,7 +930,6 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
     }
     let settled_b = s_b.game().observe();
     assert!(settled_b.eligibility.next_card.is_some());
-    assert_eq!(Stands::of(s_b.game()), Stands::BuildEnds);
     assert_eq!(settled_b.event_executor, Some(Government));
     assert_eq!(
         settled_b.eligibility.next_card,
@@ -932,10 +956,13 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
             },
         ])
     );
+    // Terror with Kidnap, but Government's Event: Directorio opens Pact of Caracas,
+    // Syndicate 2nd, where this build stops (#545).
+    super::card_17_advance::advance_to_pact(&mut s_b, &path_b, &[Directorio, Syndicate]);
 
     // Branch C: 26July Pass -> Directorio 1st Eligible shaded -> Gov Pass -> Syndicate Pass.
     // Even though [Gov, Syndicate] are Eligible for Pact, 26July did NOT take Terror+Kidnap,
-    // so this is a new Pact branch and must stop at the build boundary (NO premature advance!).
+    // so the advance reaches a new Pact opening and stops at Government's decision (#545).
     let path_c = dir.path().join("dr-first-shaded.json");
     let mut s_c = Session::create_seeded(&path_c, 5).unwrap();
     for action in [
@@ -950,11 +977,7 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
     let settled_c = s_c.game().observe();
     assert!(settled_c.eligibility.next_card.is_some());
     assert_eq!(settled_c.eligibility.eligible, [true, false, false, true]);
-    assert_eq!(Stands::of(s_c.game()), Stands::BuildEnds);
-    assert!(
-        settled_c.choices.is_empty(),
-        "new Pact branch after 26July Pass + Directorio shaded must not prematurely advance"
-    );
+    super::card_17_advance::advance_to_pact(&mut s_c, &path_c, &[Government, Syndicate]);
 
     // Branch D: Directorio's supported 2nd Eligible shaded Event after Terror with Kidnap
     // preserves its supported advance into Pact of Caracas.
