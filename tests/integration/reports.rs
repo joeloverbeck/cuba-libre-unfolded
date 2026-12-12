@@ -1664,6 +1664,7 @@ mod reader {
         fangio_shift: Option<(String, i8, i8, bool)>,
         kidnapped: bool,
         attack_paid: bool,
+        attack_city: Option<String>,
         attack_resolution: Option<(Option<u8>, i32)>,
         attack_goods: bool,
         attack_targets: Vec<Kind>,
@@ -1802,12 +1803,21 @@ mod reader {
                         done.at("Santiago de Cuba");
                     }
                     ("attack", _) if parts.len() == 2 && parts[1] != "finish" => {
-                        let city = "Santiago de Cuba";
-                        done.at(city);
+                        let space_id = match parts[1] {
+                            payment @ ("santiago" | "havana" | "camaguey-province") => payment,
+                            _ => seen
+                                .attack
+                                .and_then(cuba_libre_unfolded::Attack::site)
+                                .expect("Attack step has a paid space")
+                                .id(),
+                        };
+                        let city = name(space_id);
+                        done.at(&city);
+                        done.attack_city = Some(city.clone());
                         match parts[1] {
-                            "santiago" => {
+                            "santiago" | "havana" | "camaguey-province" => {
                                 done.attack_paid = true;
-                                done.executed.push((city.into(), held(Faction::M26)));
+                                done.executed.push((city, held(*owner)));
                             }
                             "roll" | "ambush" => {
                                 let face = match next.attack {
@@ -1819,25 +1829,24 @@ mod reader {
                                 let n = seen
                                     .spaces
                                     .iter()
-                                    .find(|space| space.id == "santiago")
+                                    .find(|space| space.id == space_id)
                                     .unwrap()
                                     .pieces
                                     .iter()
-                                    .filter(|g| {
-                                        g.faction == Faction::M26 && g.kind == Kind::Guerrilla
-                                    })
+                                    .filter(|g| g.faction == *owner && g.kind == Kind::Guerrilla)
                                     .map(|g| i32::from(g.count))
                                     .sum();
                                 done.attack_resolution = Some((face, n));
                             }
                             "troop" => done.attack_targets.push(Kind::Troops),
                             "police" => done.attack_targets.push(Kind::Police),
+                            "guerrilla" => done.attack_targets.push(Kind::Guerrilla),
                             step => panic!("unexpected Attack step {step}"),
                         }
                         let supply = |view: &Observation| {
                             view.available
                                 .iter()
-                                .filter(|g| g.faction == Faction::M26 && g.kind == Kind::Guerrilla)
+                                .filter(|g| g.faction == *owner && g.kind == Kind::Guerrilla)
                                 .map(|g| g.count)
                                 .sum::<u8>()
                         };
@@ -2189,6 +2198,19 @@ mod reader {
             && played.decisions[..from]
                 .iter()
                 .any(|(_, a)| a == "directorio:pass");
+        // A first-Eligible Directorio Attack ends at Finish. The next revision
+        // belongs to Government and is the start of its report.
+        let directorio_attack_handoff = (card == 17
+            && played.decisions[card_start..from].contains(&(Faction::M26, "pass".into())))
+        .then(|| {
+            played.decisions[card_start..from]
+                .iter()
+                .position(|(faction, action)| {
+                    *faction == Faction::Directorio && action == "attack:finish"
+                })
+                .map(|offset| card_start + offset + 1)
+        })
+        .flatten();
         let executor = if fangio {
             Faction::Government
         } else if fangio_directorio {
@@ -2215,6 +2237,7 @@ mod reader {
             Faction::Syndicate
         } else if card == 17
             && (card_17_dir_passed
+                || directorio_attack_handoff.is_some()
                 || (before.event_executor == Some(Faction::Directorio)
                     && before.event.as_ref().is_some_and(|e| e.outcome().is_some())))
         {
@@ -2244,11 +2267,6 @@ mod reader {
                 played.decisions[since..upto]
                     .iter()
                     .any(|(_, a)| a == action)
-            };
-            let made_by = |faction: Faction, action: &str| {
-                played.decisions[since..upto]
-                    .iter()
-                    .any(|(f, a)| *f == faction && a == action)
             };
             if card == 17 && seen.event_executor == Some(executor) {
                 if made("event:shaded") {
@@ -2297,31 +2315,27 @@ mod reader {
                     .rev()
                     .find(|(_, a)| matches!(a.as_str(), "directorio:rally" | "back-to-choice"))
                     .and_then(|(_, a)| (a == "directorio:rally").then_some("Rally")),
-                // Directorio's Rally or Limited Rally on card 17 (#523): its latest
-                // choice, unless it went back from it.
-                Faction::Directorio
-                    if card == 17
-                        && played.decisions[since..upto]
-                            .iter()
-                            .rev()
-                            .find(|(_, a)| {
-                                matches!(
-                                    a.as_str(),
-                                    "directorio:rally"
-                                        | "directorio:limited-operation"
-                                        | "back-to-choice"
-                                )
-                            })
-                            .is_some_and(|(_, a)| a != "back-to-choice") =>
-                {
-                    Some("Rally")
-                }
-                // Directorio's own Event, not 26July's before its Rally (#523).
-                Faction::Directorio if made_by(Faction::Directorio, "event:shaded") => {
-                    Some("the Event, shaded text")
-                }
-                Faction::Directorio => made_by(Faction::Directorio, "event:unshaded")
-                    .then_some("the Event, unshaded text"),
+                // Directorio can reconsider and open a different Operation before its first effect.
+                Faction::Directorio if card == 17 => played.decisions[since..upto]
+                    .iter()
+                    .rev()
+                    .find_map(|(actor, action)| {
+                        if *actor != Faction::Directorio {
+                            return None;
+                        }
+                        match action.as_str() {
+                            "directorio:rally" | "directorio:limited-operation" => {
+                                Some(Some("Rally"))
+                            }
+                            "directorio:attack" => Some(Some("Attack")),
+                            "event:shaded" => Some(Some("the Event, shaded text")),
+                            "event:unshaded" => Some(Some("the Event, unshaded text")),
+                            "back-to-choice" => Some(None),
+                            _ => None,
+                        }
+                    })
+                    .flatten(),
+                Faction::Directorio => None,
                 Faction::Government if fangio && made("event:shaded") => {
                     Some("the Event, shaded text")
                 }
@@ -2397,13 +2411,12 @@ mod reader {
                     "resolve-shaded",
                 ],
             ),
-            Faction::Government if card == 17 => {
-                // Directorio's Pass, Event or Rally as 1st Eligible (#523).
+            Faction::Government if card == 17 => directorio_attack_handoff.unwrap_or_else(|| {
                 ended_by(
                     Faction::Directorio,
                     &["directorio:pass", "resolve-shaded", "paid-rally:finish"],
                 )
-            }
+            }),
             Faction::Government if fangio => 1 + all().rposition(|a| a == "advance-card").unwrap(),
             Faction::Government => 1 + all().position(|a| a == "advance-card").unwrap_or(0),
             Faction::Syndicate if card == 17 => ended_by(
@@ -2461,6 +2474,10 @@ mod reader {
                 && before.event.as_ref().is_some_and(|e| e.outcome().is_some()));
         let recorded = match last {
             "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
+            "attack:finish" if card_17_after_terror => Some("Limited Operation"),
+            "attack:finish" if card_17_after_first => {
+                Some("Operation + Special Activity (local policy)")
+            }
             "attack:finish" if all().any(|a| a == "attack:ambush") => {
                 Some("Operation with Special Activity")
             }
@@ -2749,15 +2766,10 @@ mod reader {
         if done.back.is_some() {
             due.push("Back to the action choice".into());
         }
+        let attack_city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");
         if let Some((face, _)) = done.attack_resolution {
-            due.push(
-                if face.is_some() {
-                    "Attack in Santiago de Cuba"
-                } else {
-                    "Ambush in Santiago de Cuba"
-                }
-                .into(),
-            );
+            let procedure = if face.is_some() { "Attack" } else { "Ambush" };
+            due.push(format!("{procedure} in {attack_city}"));
         }
         due.extend(
             done.attack_targets
@@ -2765,7 +2777,7 @@ mod reader {
                 .map(|_| "Target removed".to_owned()),
         );
         if done.attack_goods {
-            due.push("Captured goods in Santiago de Cuba".into());
+            due.push(format!("Captured goods in {attack_city}"));
         }
         for (pair, told) in &done.transfers {
             if told.moves.len() as i32 + told.unmet + told.withdrawn > 0 {
@@ -2782,7 +2794,7 @@ mod reader {
             due.push("Kidnap in Santiago de Cuba".into());
         }
         let operation = match executor {
-            Faction::M26 if done.attack_paid => "Attack",
+            _ if done.attack_paid => "Attack",
             Faction::M26 => "Terror",
             Faction::Syndicate => "Construct",
             _ => "Assault",
@@ -2993,16 +3005,14 @@ mod reader {
                 .map(|(_, balance)| *balance)
                 .ok_or("no such space")
         };
-        let city = "Santiago de Cuba";
-        if title == "Attack in Santiago de Cuba" && lines == ["26July paid 1 Resource."] {
+        let city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");
+        let attack = format!("Attack in {city}");
+        if title == attack && lines == [format!("{} paid 1 Resource.", reporter.name())] {
             same("die", &article.die, &None)?;
-            position.pay(Faction::M26, 1);
+            position.pay(reporter, 1);
             return Ok(());
         }
-        if matches!(
-            title,
-            "Attack in Santiago de Cuba" | "Ambush in Santiago de Cuba"
-        ) {
+        if title == attack || title == format!("Ambush in {city}") {
             let (face, strength) = done.attack_resolution.ok_or("no resolution")?;
             same("face", &article.die, &face)?;
             let n = if face.is_some() { strength } else { 1 };
@@ -3010,7 +3020,7 @@ mod reader {
                 "Activated {n} {}.",
                 if n == 1 { "Guerrilla" } else { "Guerrillas" }
             )];
-            position.turn(city, Faction::M26, State::Underground, State::Active, n);
+            position.turn(city, reporter, State::Underground, State::Active, n);
             sentences.push(match face {
                 Some(die) => format!(
                     "Rolled {die} against {strength}: {}.",
@@ -3024,24 +3034,36 @@ mod reader {
             });
             return same("sentences", &article.lines, &sentences);
         }
-        if title == "Captured goods in Santiago de Cuba" {
+        if title == format!("Captured goods in {city}") {
             same("die", &article.die, &None)?;
             same(
                 "placement",
                 &lines,
-                &vec!["26July placed one Available Guerrilla Underground."],
+                &vec![
+                    format!(
+                        "{} placed one Available Guerrilla Underground.",
+                        reporter.name()
+                    )
+                    .as_str(),
+                ],
             )?;
-            position.add(city, Faction::M26, Kind::Guerrilla, State::Underground, 1);
+            position.add(city, reporter, Kind::Guerrilla, State::Underground, 1);
             return Ok(());
         }
         if title == "Target removed" {
             let kind = match lines.as_slice() {
                 ["One Troop returned to Government Available Forces."] => Kind::Troops,
                 ["One Police cube returned to Government Available Forces."] => Kind::Police,
+                ["One Guerrilla returned to 26July Available Forces."] => Kind::Guerrilla,
                 _ => return Err("unrecognized Attack target".into()),
             };
             same("die", &article.die, &None)?;
-            position.add(city, Faction::Government, kind, State::Ordinary, -1);
+            let (faction, state) = if kind == Kind::Guerrilla {
+                (Faction::M26, State::Underground)
+            } else {
+                (Faction::Government, State::Ordinary)
+            };
+            position.add(city, faction, kind, state, -1);
             return Ok(());
         }
         if !title.starts_with("Kidnap") {

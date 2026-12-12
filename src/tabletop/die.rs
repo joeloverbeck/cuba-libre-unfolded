@@ -268,7 +268,11 @@ impl Roll {
 #[derive(Clone, Copy)]
 pub(super) enum Presented<'a> {
     Kidnap(&'a crate::Kidnap),
-    Attack { face: u8, strength: u8 },
+    Attack {
+        site: crate::AttackSite,
+        face: u8,
+        strength: u8,
+    },
 }
 impl Presented<'_> {
     fn face(self) -> u8 {
@@ -286,12 +290,17 @@ impl Presented<'_> {
             Self::Attack {
                 face: 1,
                 strength: 0,
+                ..
             } => "Attack fails · captured goods".into(),
             Self::Attack { face: 1, .. } => {
                 "Attack succeeds · captured goods after removals".into()
             }
-            Self::Attack { face, strength } if face <= strength => {
-                "Attack succeeds · choose Government cubes".into()
+            Self::Attack {
+                site,
+                face,
+                strength,
+            } if face <= strength => {
+                format!("Attack succeeds · choose {}", site.target_summary())
             }
             Self::Attack { .. } => "Attack fails · no pieces removed".into(),
         }
@@ -309,6 +318,7 @@ pub(super) fn presented<'a>(
         return None;
     }
     if let Some(crate::Attack::Resolved {
+        site,
         face: Some(face),
         strength,
         revision: rolled,
@@ -316,7 +326,11 @@ pub(super) fn presented<'a>(
     }) = attack
         && rolled == revision
     {
-        return Some(Presented::Attack { face, strength });
+        return Some(Presented::Attack {
+            site,
+            face,
+            strength,
+        });
     }
     kidnap
         .filter(|k| k.revision == revision)
@@ -666,13 +680,20 @@ pub(super) fn panel(
     let (s, o) = (scale, offset);
     picture(commands, art, "atlas-panel.png", PANEL, s, o, 2);
     let [x, y, size] = TITLE;
+    let (faction, title) = match outcome {
+        Presented::Kidnap(_) => (Faction::M26, "26July · Kidnap · Santiago".into()),
+        Presented::Attack { site, .. } => {
+            let faction = site.faction();
+            (
+                faction,
+                format!("{} · Attack · {}", faction.name(), site.name()),
+            )
+        }
+    };
     let title = styled(
         commands,
         art,
-        Prose::named(match outcome {
-            Presented::Kidnap(_) => "26July · Kidnap · Santiago",
-            Presented::Attack { .. } => "26July · Attack · Santiago",
-        }),
+        Prose::named(title),
         &art.font,
         INK,
         [x, y, TITLE_WIDTH, size],
@@ -712,7 +733,7 @@ pub(super) fn panel(
     let result = styled(
         commands,
         art,
-        format!("26July rolls {}", outcome.face()),
+        format!("{} rolls {}", faction.name(), outcome.face()),
         &art.bold,
         INK,
         [x, y, 450., size],

@@ -777,15 +777,16 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
         .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
 }
 
-/// Event execution, card 18+, and card 17 decisions after 26July's opening (other
-/// than Directorio's Kidnap handoff) use rows without section headings.
+/// Active Attack, Event execution, card 18+, and card 17 decisions after 26July's
+/// opening use rows without section headings. Directorio's Kidnap handoff keeps the
+/// menu sections until it starts an action.
 /// During Assault the rows follow the map line and the record of paid spaces (#169).
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
-        && !view.eligibility.directorio_handoff()
         && (view.attack.is_some()
-            || view.owner != Faction::M26
-            || view.event.as_ref().is_some_and(EventProgress::pending))
+            || (!view.eligibility.directorio_handoff()
+                && (view.owner != Faction::M26
+                    || view.event.as_ref().is_some_and(EventProgress::pending))))
 }
 
 /// Whether hovering or focusing a panel option reads [`briefing::content`]
@@ -1181,19 +1182,21 @@ const TWELVE_NONE: &str =
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if let Some(attack) = view.attack {
+        let site = attack.site();
+        let space = site.map_or("", crate::AttackSite::name);
         let instruction = match attack {
-            crate::Attack::Selecting => {
+            crate::Attack::Selecting { .. } => {
                 "Choose an Attack space on the map. Pay 1 Resource per space.".into()
             }
-            crate::Attack::Paid
+            crate::Attack::Paid(_)
                 if view
                     .choices
                     .iter()
                     .any(|c| c.action() == "attack:ambush" && c.supported) =>
             {
-                "Santiago is paid. Roll for Attack or choose Ambush.".into()
+                format!("{space} is paid. Roll for Attack or choose Ambush.")
             }
-            crate::Attack::Paid => "Santiago is paid. Roll for Attack.".into(),
+            crate::Attack::Paid(_) => format!("{space} is paid. Roll for Attack."),
             crate::Attack::Resolved {
                 face,
                 strength,
@@ -1206,11 +1209,13 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     format!("Attack rolled {die} and failed. Finish the Operation.")
                 } else {
                     match remaining {
-                        2 => "Choose two Government cubes to remove in Santiago.",
-                        1 => "Remove the remaining Government cube in Santiago.",
-                        _ => "Removals are complete. Finish Attack.",
+                        2 => format!("Choose two Government cubes to remove in {space}."),
+                        1 if site == Some(crate::AttackSite::CamagueyProvince) => {
+                            format!("Remove the 26July Guerrilla in {space}.")
+                        }
+                        1 => format!("Remove the remaining Government cube in {space}."),
+                        _ => "Removals are complete. Finish Attack.".into(),
                     }
-                    .into()
                 }
             }
         };
@@ -1941,10 +1946,22 @@ pub(super) fn panel_subtitle(
     directorio: bool,
     agent: bool,
 ) -> String {
-    if view.attack.is_some() {
+    if let Some(attack) = view.attack {
+        let faction = attack.faction();
+        let role = if view.eligibility.first == faction {
+            "1st Eligible"
+        } else {
+            "2nd Eligible"
+        };
+        let separator = if faction == Faction::Directorio {
+            " · "
+        } else {
+            "\n"
+        };
         return format!(
-            "Alberto Bayo · 1st Eligible\n26July has {}",
-            resources(view.resources[Faction::M26.index()])
+            "Alberto Bayo · {role}{separator}{} has {}",
+            faction.name(),
+            resources(view.resources[faction.index()])
         );
     }
     if view.current_card == 22 && view.construct_launder_pending {
@@ -2220,8 +2237,13 @@ pub(super) fn operation_heading(view: &Observation, faction: Faction, operation:
 /// The decision panel's heading: the faction and what it is doing. `agent` is whether an
 /// agent's faction decides (#206).
 pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
-    if view.attack.is_some() {
-        return "26July · Attack".into();
+    if let Some(attack) = view.attack {
+        let faction = attack.faction();
+        return format!(
+            "{} · {}",
+            faction.name(),
+            operation_heading(view, faction, "Attack")
+        );
     }
     let directorio = view.eligibility.directorio_handoff();
     let card_18 = view.current_card == 18;
@@ -2568,7 +2590,11 @@ pub(super) fn panel(
             } else {
                 choice.label.as_str()
             };
-            let status = (!choice.supported).then_some("NOT IN THIS TASK");
+            let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
+                Some("WITH ATTACK")
+            } else {
+                (!choice.supported).then_some("NOT IN THIS TASK")
+            };
             (label, status)
         } else if view.current_card == 17 && view.owner != Faction::M26 {
             let label = if Faction::from_pass_action(act).is_some() {
@@ -2576,7 +2602,12 @@ pub(super) fn panel(
             } else {
                 choice.label.as_str()
             };
-            (label, (!choice.supported).then_some("INSPECT"))
+            let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
+                Some("WITH ATTACK")
+            } else {
+                (!choice.supported).then_some("INSPECT")
+            };
+            (label, status)
         } else if view.current_card == 17 && (view.attack.is_some() || shown_rally(view).is_some())
         {
             // 26July's paid Rally lists its procedure rows by their own labels, as on

@@ -927,14 +927,17 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             "{terrain} · {} free Rally · 0 Resources (as if Neutral)",
             rally.beneficiary.name()
         )
-    } else {
-        let operation = if view.attack.is_some() {
-            "Attack"
-        } else {
-            "Terror"
-        };
+    } else if let Some(attack) = view.attack {
+        let faction = attack.faction();
+        let name = faction.name();
+        let operation = super::choice::operation_heading(view, faction, "Attack");
         format!(
-            "{terrain} · 26July executing {operation} · 26July has {}",
+            "{terrain} · {name} executing {operation} · {name} has {}",
+            plural(view.resources[faction.index()], "Resource")
+        )
+    } else {
+        format!(
+            "{terrain} · 26July executing Terror · 26July has {}",
             plural(m26, "Resource")
         )
     };

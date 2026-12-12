@@ -38,6 +38,7 @@ mod available_forces;
 mod back_after_transfer;
 mod card_17_assault;
 mod card_17_construct;
+mod card_17_directorio_attack;
 mod card_17_directorio_rally;
 mod card_17_passes;
 mod card_17_rally;

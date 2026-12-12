@@ -427,8 +427,8 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
         "directorio:pass" => ("Pass", None),
         // Limited Rally (#523), under its own label.
         "directorio:limited-operation" => (choice.label.as_str(), None),
-        // The other Limited Operations, listed for inspection (#523).
-        "directorio:march" | "directorio:attack" | "directorio:terror" => {
+        // Attack and the inspection rows for the other Limited Operations.
+        "directorio:march" | "directorio:attack" | "directorio:terror" | "directorio:ambush" => {
             let (entries, rules) = option_entries(choice, "IN THIS BUILD");
             return Some(Briefing {
                 option: option.into(),

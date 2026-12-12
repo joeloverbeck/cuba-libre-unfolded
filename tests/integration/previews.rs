@@ -693,7 +693,7 @@ fn effect(choice: &Choice) -> bool {
 fn operation_effect(choice: &Choice) -> bool {
     let action = choice.action();
     match action.split(':').collect::<Vec<_>>()[..] {
-        ["assault", _, _] => true,
+        ["assault", _, _] | ["attack", "havana"] => true,
         ["construct", "launder", _] => false,
         ["construct", _, _] => true,
         ["profit", "commit"] | ["close-casino", ..] => true,
@@ -708,7 +708,8 @@ fn operation_effect(choice: &Choice) -> bool {
 /// The decisions that open another faction's Operation on card 17: Directorio's Rally
 /// and Limited Rally, Government's Assault (Limited or not) and Syndicate's Construct,
 /// with Profit or Limited.
-const OPENINGS: [&str; 6] = [
+const OPENINGS: [&str; 7] = [
+    "directorio:attack",
     "directorio:rally",
     "directorio:limited-operation",
     "government:assault",
@@ -924,7 +925,7 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
             ("directorio:pass", true),
             ("directorio:limited-operation", true),
             ("directorio:march", false),
-            ("directorio:attack", false),
+            ("directorio:attack", true),
             ("directorio:terror", false),
         ]
     );

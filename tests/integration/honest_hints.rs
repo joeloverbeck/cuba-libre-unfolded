@@ -91,10 +91,10 @@ fn timing(remedy: &str) -> (&str, Option<&str>) {
 /// limit, which it authorizes in full.
 fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
     match remedy {
-        "Remove the remaining Government cubes" => {
+        "Remove the remaining Government cubes" | "Remove the 26July Guerrilla" => {
             let mut resolving = game.clone();
             let mut removals = vec![];
-            while let Some(action) = ["attack:police", "attack:troop"]
+            while let Some(action) = ["attack:police", "attack:troop", "attack:guerrilla"]
                 .into_iter()
                 .find(|action| choice_offered(&resolving, action))
             {
@@ -103,10 +103,15 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             }
             vec![removals]
         }
-        "Choose Attack and pay for Santiago" => {
+        "Choose Attack and pay for Santiago" | "Choose Attack and pay for Havana" => {
+            let (open, pay) = if remedy.ends_with("Havana") {
+                ("directorio:attack", "attack:havana")
+            } else {
+                ("attack", "attack:santiago")
+            };
             let mut opened = game.clone();
-            choose(&mut opened, "attack");
-            let funding = if choice_offered(&opened, "attack:santiago") {
+            choose(&mut opened, open);
+            let funding = if choice_offered(&opened, pay) {
                 vec![vec![]]
             } else {
                 performances(&opened, "Request a Resource transfer")
@@ -114,9 +119,9 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             funding
                 .into_iter()
                 .map(|funding| {
-                    let mut decisions = vec!["attack".into()];
+                    let mut decisions = vec![open.into()];
                     decisions.extend(funding);
-                    decisions.push("attack:santiago".into());
+                    decisions.push(pay.into());
                     decisions
                 })
                 .collect()

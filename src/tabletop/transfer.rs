@@ -357,12 +357,11 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
                     "Construct"
                 }
             ),
-            Bound::AttackPayment => {
-                format!(
-                    "Limit {} · local policy reserves 1 for Santiago",
-                    terms.limit
-                )
-            }
+            Bound::AttackPayment { site } => format!(
+                "Limit {} · local policy reserves 1 for {}",
+                terms.limit,
+                site.map_or("an Attack space", crate::AttackSite::name)
+            ),
             Bound::RallyPayment { limited } => format!(
                 "Limit {}: pay for {} first to give more",
                 terms.limit,

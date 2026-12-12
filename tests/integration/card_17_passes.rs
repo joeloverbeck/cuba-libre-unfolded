@@ -115,7 +115,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
             ("event:shaded", Directorio, true),
             ("directorio:rally", Directorio, true),
             ("directorio:march", Directorio, false),
-            ("directorio:attack", Directorio, false),
+            ("directorio:attack", Directorio, true),
             ("directorio:terror", Directorio, false),
             ("directorio:subvert", Directorio, false),
             ("directorio:ambush", Directorio, false),
@@ -362,7 +362,7 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
             ("event:shaded", true),
             ("directorio:limited-operation", true),
             ("directorio:march", false),
-            ("directorio:attack", false),
+            ("directorio:attack", true),
             ("directorio:terror", false),
         ]
     );
@@ -505,7 +505,7 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
             &[
                 ("directorio:limited-operation", true),
                 ("directorio:march", false),
-                ("directorio:attack", false),
+                ("directorio:attack", true),
                 ("directorio:terror", false),
             ][..],
         ),

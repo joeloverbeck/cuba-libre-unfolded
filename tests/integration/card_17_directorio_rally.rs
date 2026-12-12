@@ -153,9 +153,9 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_at_the_boundary() {
         rows,
         [
             ("directorio:pass", "Pass · +1 Resource (5 → 6)", true),
-            (LIMITED, "Limited Operation · Rally", true),
+            (LIMITED, "Rally · Limited Operation", true),
             ("directorio:march", "March · Limited Operation", false),
-            ("directorio:attack", "Attack · Limited Operation", false),
+            ("directorio:attack", "Attack · Limited Operation", true),
             ("directorio:terror", "Terror · Limited Operation", false),
         ]
     );
@@ -566,7 +566,13 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
         .collect();
     assert_eq!(
         ids,
-        ["directorio:pass", "event:unshaded", "event:shaded", LIMITED]
+        [
+            "directorio:pass",
+            "event:unshaded",
+            "event:shaded",
+            LIMITED,
+            "directorio:attack"
+        ]
     );
     act(&mut session, LIMITED);
     act(&mut session, &place(CAMAGUEY, 1));
@@ -602,7 +608,7 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
         .filter(|c| c.supported)
         .map(|c| c.action())
         .collect();
-    assert_eq!(ids, ["directorio:pass", LIMITED]);
+    assert_eq!(ids, ["directorio:pass", LIMITED, "directorio:attack"]);
 }
 
 /// Limited Construct's policies at a cost of 1: with no Resource, Directorio may go
@@ -789,7 +795,10 @@ fn limited_rally_after_terror_without_kidnap_pays_one_space_and_settles() {
     );
     let menu = session.observe();
     assert_eq!(menu.owner, Directorio);
-    assert_eq!(supported(&menu), ["directorio:pass", LIMITED]);
+    assert_eq!(
+        supported(&menu),
+        ["directorio:pass", LIMITED, "directorio:attack"]
+    );
     let before = guerrillas_in(&menu, CAMAGUEY, Directorio);
     act(&mut session, LIMITED);
     act(&mut session, &place(CAMAGUEY, 1));
