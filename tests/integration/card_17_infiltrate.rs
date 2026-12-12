@@ -100,6 +100,14 @@ fn march_can_infiltrate_after_moving_and_carry_the_new_guerrilla_onward() {
         "transfer",
         "ask:3:1",
         "authorize:1",
+        "remove",
+        "remove:santiago:underground:2",
+        "done-removal",
+    ] {
+        act(&mut play, action);
+    }
+    assert!(!offered(&play.observe(), "infiltrate"));
+    for action in [
         "march:origin:oriente",
         "march:destination:camaguey-province",
         "march:group:1:0",

@@ -381,17 +381,15 @@ impl Game {
                             || self.march_minimum_cost(march.faction, None).is_some_and(
                                 |minimum| minimum <= self.resources[march.faction.index()],
                             );
-                    if let Some(infiltrate) = self.infiltrate_offer(can_move) {
-                        choices.push(infiltrate);
-                        if !march.groups.is_empty() {
-                            choices.push(self.offer(
-                                RESOLVE_PLAN,
-                                format!("Move groups before Infiltrate · {}", resources(cost)),
-                                funded,
-                                "R 3.3.2, 4.1",
-                                "Commit these moves and keep March open. Infiltrate targets are checked on the new board.",
-                            ));
-                        }
+                    choices.extend(self.infiltrate_offer(can_move));
+                    if self.may_use_infiltrate() && !march.groups.is_empty() {
+                        choices.push(self.offer(
+                            RESOLVE_PLAN,
+                            format!("Move groups before Infiltrate · {}", resources(cost)),
+                            funded,
+                            "R 3.3.2, 4.1",
+                            "Commit these moves and keep March open. Infiltrate targets are checked on the new board.",
+                        ));
                     }
                 }
                 for (index, group) in march.groups.iter().enumerate() {

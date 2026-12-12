@@ -67,27 +67,34 @@ impl Game {
         }
     }
 
+    pub(super) fn may_use_infiltrate(&self) -> bool {
+        self.current_card == 17 && self.infiltrate.is_none()
+    }
+
     pub(super) fn infiltrate_offer(&self, accompanying_space_possible: bool) -> Option<Choice> {
-        if self.current_card != 17 || self.infiltrate.is_some() {
+        if !self.may_use_infiltrate()
+            || !self
+                .spaces
+                .iter()
+                .any(|space| self.infiltrate_cube(space).is_ok())
+        {
             return None;
         }
-        let target = self
-            .spaces
-            .iter()
-            .any(|space| self.infiltrate_cube(space).is_ok());
-        Some(self.offer(
+        let mut choice = self.offer(
             OPEN,
             "Infiltrate",
-            target && accompanying_space_possible,
+            accompanying_space_possible,
             RULE,
-            if !target {
-                "No space currently has an eligible cube, no Support and an Underground 26July Guerrilla here or adjacent."
-            } else if !accompanying_space_possible {
-                "Keep an affordable accompanying Operation space before committing Infiltrate."
-            } else {
+            if accompanying_space_possible {
                 "Choose one space on the map. Remove Police first, otherwise Troops, or replace that cube with an Available 26July Guerrilla."
+            } else {
+                "Keep an affordable accompanying Operation space before committing Infiltrate."
             },
-        ))
+        );
+        if !accompanying_space_possible && self.balance_after_transfers(Faction::M26) > 0 {
+            choice.remedies.push(TRANSFER_REMEDY.into());
+        }
+        Some(choice)
     }
 
     pub(super) fn infiltrate_choices(&self) -> Vec<Choice> {

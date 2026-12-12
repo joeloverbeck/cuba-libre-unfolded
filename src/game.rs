@@ -4062,7 +4062,7 @@ impl Game {
                     supported: false,
                     rule: opening_row_rule("rally:infiltrate"),
                     said: Said::stop("Choose Rally, then Infiltrate before Finish Rally when a legal target and an affordable or played Rally space are available."),
-                    remedies: vec!["Choose Rally".into()],
+                    remedies: vec!["Choose Rally and fund its first space".into()],
                 },
                 M26FirstAction::March => {
                     let offer = self.march_offer(Faction::M26, false);

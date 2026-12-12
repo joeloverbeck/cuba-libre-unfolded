@@ -121,6 +121,7 @@ pub type Action = (Faction, String);
 pub fn action(choice: &Choice) -> Action {
     let name = match choice.action() {
         "terror:kidnap" => "kidnap",
+        "rally:infiltrate" | "march:infiltrate" => "infiltrate",
         "directorio:ambush" => "attack:ambush",
         other => other,
     };

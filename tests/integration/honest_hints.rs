@@ -151,6 +151,19 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             Vec::new()
         }
         "Choose Terror" => vec![vec!["terror".into()]],
+        "Choose March" => vec![vec!["march".into()]],
+        "Choose Rally and fund its first space" => {
+            let mut opened = game.clone();
+            choose(&mut opened, "rally");
+            if choice_offered(&opened, "infiltrate") {
+                vec![vec!["rally".into()]]
+            } else {
+                performances(&opened, "Request a Resource transfer")
+                    .into_iter()
+                    .map(|funding| std::iter::once("rally".into()).chain(funding).collect())
+                    .collect()
+            }
+        }
         "Resolve Santiago's Terror" => vec![vec!["terror:santiago".into()]],
         // #524: a Limited Assault's Finish waits for its one paid space, funded first
         // by a Resource transfer when Government cannot pay. #525: so does a Limited
