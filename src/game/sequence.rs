@@ -53,6 +53,7 @@ impl Operation {
 pub enum SpecialActivity {
     Ambush,
     Kidnap,
+    Infiltrate,
     Profit,
 }
 impl SpecialActivity {
@@ -60,6 +61,7 @@ impl SpecialActivity {
         match self {
             Self::Ambush => "Ambush",
             Self::Kidnap => "Kidnap",
+            Self::Infiltrate => "Infiltrate",
             Self::Profit => "Profit",
         }
     }

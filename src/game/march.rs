@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use super::*;
 
 pub(super) const FINISH: &str = "march:finish";
+pub(super) const RESOLVE_PLAN: &str = "march:resolve-plan";
 const RULE: &str = "R 3.3.2";
 const FACES: [State; 2] = [State::Underground, State::Active];
 
@@ -26,7 +27,7 @@ const BORDERS: [(&str, &str); 15] = [
     ("sierra-maestra", "ec-oriente-sierra"),
 ];
 
-fn adjacent(origin: &str, destination: &str) -> bool {
+pub(super) fn adjacent(origin: &str, destination: &str) -> bool {
     BORDERS.contains(&(origin, destination)) || BORDERS.contains(&(destination, origin))
 }
 
@@ -54,13 +55,22 @@ struct MovingGroup {
     count: [u8; 2],
 }
 
+/// One resolved origin/destination group. Its survivors have spent their move.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResolvedGroup {
+    moved: MovingGroup,
+    remaining_at_destination: [u8; 2],
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct March {
     pub(super) faction: Faction,
     groups: Vec<MovingGroup>,
+    resolved: Vec<ResolvedGroup>,
     selection: MarchSelection,
-    pub(super) removal_committed: bool,
+    pub(super) committed_side_effect: bool,
 }
 
 impl March {
@@ -68,8 +78,9 @@ impl March {
         Self {
             faction,
             groups: Vec::new(),
+            resolved: Vec::new(),
             selection: MarchSelection::Origin,
-            removal_committed: false,
+            committed_side_effect: false,
         }
     }
 
@@ -77,9 +88,26 @@ impl March {
         self.faction
     }
 
+    pub(super) fn has_moved(&self) -> bool {
+        !self.resolved.is_empty()
+    }
+
+    pub(super) fn committed(&self) -> bool {
+        self.committed_side_effect || self.has_moved()
+    }
+
+    fn moved_to(&self, destination: &str) -> bool {
+        self.resolved
+            .iter()
+            .any(|group| group.moved.destination == destination)
+    }
+
     #[cfg(feature = "tabletop")]
     pub(crate) fn instruction(&self) -> &'static str {
         match self.selection {
+            MarchSelection::Origin if self.has_moved() => {
+                "Choose another March origin, Infiltrate if available, or finish March."
+            }
             MarchSelection::Origin if self.groups.is_empty() => "Choose a March origin on the map.",
             MarchSelection::Origin => "Choose another origin or finish March.",
             MarchSelection::Destination { .. } => "Choose an adjacent destination on the map.",
@@ -98,6 +126,10 @@ impl March {
             .iter()
             .map(|group| group_text(find(&group.origin), find(&group.destination), group.count))
             .collect()
+    }
+
+    pub(crate) fn resolved_group_count(&self) -> usize {
+        self.resolved.len()
     }
 
     pub(crate) fn destinations(&self) -> impl Iterator<Item = &str> {
@@ -121,7 +153,13 @@ impl March {
             .filter(|group| group.origin == origin.id)
             .map(|group| group.count[face])
             .sum();
-        present - assigned
+        let already_moved: u8 = self
+            .resolved
+            .iter()
+            .filter(|group| group.moved.destination == origin.id)
+            .map(|group| group.remaining_at_destination[face])
+            .sum();
+        present - assigned - already_moved
     }
 
     fn destination_allowed(&self, origin: &Space, destination: &Space, limited: bool) -> bool {
@@ -132,8 +170,10 @@ impl March {
                     .first()
                     .is_none_or(|group| group.destination == destination.id))
             && !self
-                .groups
+                .resolved
                 .iter()
+                .map(|group| &group.moved)
+                .chain(&self.groups)
                 .any(|group| group.origin == origin.id && group.destination == destination.id)
     }
 }
@@ -204,7 +244,9 @@ impl Game {
     fn march_cost(&self, march: &March) -> u8 {
         march
             .destinations()
-            .filter(|id| self.march_space(id).terrain != Terrain::EconomicCenter)
+            .filter(|id| {
+                !march.moved_to(id) && self.march_space(id).terrain != Terrain::EconomicCenter
+            })
             .count() as u8
     }
 
@@ -233,11 +275,28 @@ impl Game {
             .min()
     }
 
-    pub(super) fn clear_march_plan_after_removal(&mut self) {
+    pub(super) fn clear_march_plan_after_removal(&mut self, selection: &str) {
         if let Some(march) = &mut self.march {
+            let (space, piece, quantity) = piece_selection(selection).expect("accepted removal");
+            if let Some((Kind::Guerrilla, state)) = removal_piece(piece) {
+                let face = usize::from(state == State::Active);
+                let mut left = quantity;
+                // Moved and unmoved Guerrillas of this face are indistinguishable here.
+                // Return moved ones first so voluntarily removing one preserves every
+                // move still possible with the surviving pieces.
+                for group in march
+                    .resolved
+                    .iter_mut()
+                    .filter(|group| group.moved.destination == space)
+                {
+                    let removed = left.min(group.remaining_at_destination[face]);
+                    left -= removed;
+                    group.remaining_at_destination[face] -= removed;
+                }
+            }
             march.groups.clear();
             march.selection = MarchSelection::Origin;
-            march.removal_committed = true;
+            march.committed_side_effect = true;
         }
     }
 
@@ -288,7 +347,9 @@ impl Game {
                     }
                 }
                 let funded = self.resources[march.faction.index()] >= cost;
-                let caption = if march.groups.is_empty() {
+                let caption = if march.groups.is_empty() && march.has_moved() {
+                    "Settle March with the moves and Activity already resolved.".to_owned()
+                } else if march.groups.is_empty() {
                     "Choose a moving group on the map before finishing.".to_owned()
                 } else if !funded {
                     format!("The plan costs {cost}. Request Resources or remove a planned move.")
@@ -301,11 +362,12 @@ impl Game {
                 let mut finish = self.offer(
                     FINISH,
                     format!("Finish March · {}", resources(cost)),
-                    !march.groups.is_empty() && funded,
+                    (!march.groups.is_empty() || march.has_moved()) && funded,
                     RULE,
                     caption,
                 );
                 if march.groups.is_empty()
+                    && !march.has_moved()
                     && self
                         .march_minimum_cost(march.faction(), None)
                         .is_some_and(|minimum| minimum <= self.resources[march.faction().index()])
@@ -313,6 +375,23 @@ impl Game {
                     finish.remedies.push("Plan a March group".into());
                 }
                 choices.push(finish);
+                if march.faction == Faction::M26 && !limited {
+                    let can_move =
+                        march.has_moved()
+                            || self.march_minimum_cost(march.faction, None).is_some_and(
+                                |minimum| minimum <= self.resources[march.faction.index()],
+                            );
+                    choices.extend(self.infiltrate_offer(can_move));
+                    if self.may_use_infiltrate() && !march.groups.is_empty() {
+                        choices.push(self.offer(
+                            RESOLVE_PLAN,
+                            format!("Move groups before Infiltrate · {}", resources(cost)),
+                            funded,
+                            "R 3.3.2, 4.1",
+                            "Commit these moves and keep March open. Infiltrate targets are checked on the new board.",
+                        ));
+                    }
+                }
                 for (index, group) in march.groups.iter().enumerate() {
                     choices.push(self.offer(
                         &format!("march:undo:{index}"),
@@ -334,10 +413,11 @@ impl Game {
                 let origin = self.march_space(origin);
                 for destination in &self.spaces {
                     if march.destination_allowed(origin, destination, limited) {
-                        let paid = march
-                            .groups
-                            .iter()
-                            .any(|group| group.destination == destination.id);
+                        let paid = march.moved_to(&destination.id)
+                            || march
+                                .groups
+                                .iter()
+                                .any(|group| group.destination == destination.id);
                         let price =
                             u8::from(!paid && destination.terrain != Terrain::EconomicCenter);
                         choices.push(
@@ -406,7 +486,7 @@ impl Game {
                 "Return to choosing an origin. Planned groups stay selected.",
             ));
         }
-        if !march.removal_committed {
+        if !march.committed() {
             choices.push(self.offer(
                 "back-to-choice",
                 "Back to the action choice",
@@ -475,6 +555,10 @@ impl Game {
                 MarchSelection::Origin
             }
             (_, ["march", "cancel-selection"]) => MarchSelection::Origin,
+            (MarchSelection::Origin, ["march", "resolve-plan"]) => {
+                self.resolve_march_plan(&mut march)?;
+                MarchSelection::Origin
+            }
             (MarchSelection::Origin, ["march", "finish"]) => return self.finish_march(march),
             _ => return Err("Unknown March choice.".into()),
         };
@@ -482,8 +566,8 @@ impl Game {
         Ok(())
     }
 
-    fn finish_march(&mut self, march: March) -> Result<(), String> {
-        self.resources[march.faction.index()] -= self.march_cost(&march);
+    fn resolve_march_plan(&mut self, march: &mut March) -> Result<(), String> {
+        self.resources[march.faction.index()] -= self.march_cost(march);
         // Take all groups from their origins before adding any arrivals. This
         // keeps the plan independent of the order the player selected the groups.
         for group in &march.groups {
@@ -503,15 +587,18 @@ impl Game {
             }
             origin.pieces.retain(|group| group.count > 0);
         }
-        for group in &march.groups {
+        for group in std::mem::take(&mut march.groups) {
             let destination = self
                 .spaces
                 .iter_mut()
                 .find(|space| space.id == group.destination)
                 .unwrap();
-            let flip = activates(destination, group.count);
-            for (face, amount) in FACES.into_iter().zip(group.count).filter(|(_, n)| *n > 0) {
-                let face = if flip { State::Active } else { face };
+            let arrived = if activates(destination, group.count) {
+                [0, group.count.iter().sum()]
+            } else {
+                group.count
+            };
+            for (face, amount) in FACES.into_iter().zip(arrived).filter(|(_, n)| *n > 0) {
                 rally::adjust(
                     &mut destination.pieces,
                     march.faction,
@@ -520,11 +607,22 @@ impl Game {
                     i16::from(amount),
                 )?;
             }
+            march.resolved.push(ResolvedGroup {
+                moved: group,
+                remaining_at_destination: arrived,
+            });
         }
-        self.sequence.record(
-            march.faction,
-            self.sequence.operation_without_activity(Operation::March),
-        );
+        Ok(())
+    }
+
+    fn finish_march(&mut self, mut march: March) -> Result<(), String> {
+        self.resolve_march_plan(&mut march)?;
+        if !self.record_with_infiltrate(march.faction, Operation::March) {
+            self.sequence.record(
+                march.faction,
+                self.sequence.operation_without_activity(Operation::March),
+            );
+        }
         if march.faction == Faction::M26 {
             self.m26_action_ended = true;
             self.effect = true;

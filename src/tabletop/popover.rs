@@ -665,10 +665,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         return None;
     }
     let place = view.spaces.iter().find(|s| s.id == space)?;
-    if view
-        .paid_rally
-        .as_ref()
-        .is_some_and(|rally| rally.payment_open())
+    let infiltrate = view.infiltrate_open;
+    if !infiltrate
+        && view
+            .paid_rally
+            .as_ref()
+            .is_some_and(|rally| rally.payment_open())
     {
         return paid_rally::content(view, place, &here, selected);
     }
@@ -713,7 +715,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             .find(|row| row.action == choice.action())
     };
     let head = |choice: &Choice| -> (String, String) {
-        if profit {
+        if infiltrate {
+            (choice.label.clone(), "Infiltrate".into())
+        } else if profit {
             // A holder row names the piece and who would own the Cash.
             let owner = holder(choice).map_or(String::new(), |row| {
                 format!("{} owns it", row.placement.faction.name())
@@ -804,7 +808,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     } else {
                         format!("Free · {}", choice.label)
                     }
-                } else if view.march.is_some() {
+                } else if view.march.is_some() && choice.action().starts_with("march:group:") {
+                    "Plan move".into()
+                } else if infiltrate || view.march.is_some() {
                     choice.label.clone()
                 } else if view.attack.is_some() {
                     format!("Pay 1 · Attack in {}", place.name)
@@ -888,7 +894,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     }
     let terrain = super::status::kind(place.terrain);
     let m26 = view.resources[Faction::M26.index()];
-    let mut subtitle = if profit {
+    let mut subtitle = if infiltrate {
+        format!("{terrain} · Infiltrate · 0 Resources")
+    } else if profit {
         "Profit · who holds the Cash".to_owned()
     } else if fangio_shaded {
         "Fangio · open a closed Casino or place 1 Cash".to_owned()

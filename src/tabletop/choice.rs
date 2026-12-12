@@ -60,6 +60,7 @@ pub(super) mod fig {
     /// A playable option's bold label inside its row, and its size.
     pub const LABEL: [f32; 2] = [40.5, 17.2];
     pub const LABEL_SIZE: f32 = 43.2;
+    pub const LABEL_LINE: f32 = 54.;
     /// An unavailable option's label; a Special Activity's starts after its connector.
     pub const QUIET_LABEL: [f32; 2] = [37.8, 18.7];
     pub const QUIET_SIZE: f32 = 40.5;
@@ -315,9 +316,9 @@ fn listing(action: &str) -> (&'static str, Option<&'static str>) {
         "event:unshaded" => ("Event · unshaded", None),
         "event:shaded" => ("Event · shaded", None),
         "rally" => ("Rally", None),
-        "rally:infiltrate" => ("Infiltrate · with Rally", Some("NOT IN THIS TASK")),
+        "rally:infiltrate" => ("Infiltrate · with Rally", Some("DURING RALLY")),
         "march" => ("March", None),
-        "march:infiltrate" => ("Infiltrate · with March", Some("NOT IN THIS TASK")),
+        "march:infiltrate" => ("Infiltrate · with March", Some("DURING MARCH")),
         "attack" => ("Attack", None),
         "attack:ambush" => ("Ambush · with Attack", Some("DURING ATTACK")),
         "terror" => ("Terror · Operation", None),
@@ -406,6 +407,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 "event:shaded" => "Choose shaded Event".into(),
                 "event:unshaded" => "Choose unshaded Event".into(),
                 crate::game::MANIFESTO_EVENT => "Choose Event".into(),
+                act if act.starts_with("march:undo:") => "Remove plan".into(),
                 _ => c.label.clone(),
             },
             action: Action::Commit(c.owner, view.revision),
@@ -444,6 +446,8 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 }
             } else if c.action() == "profit" {
                 "Profit is unavailable now".into()
+            } else if view.march.is_some() {
+                c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
             } else if view.current_card >= 18
                 || (view.current_card == 17
                     && !view.eligibility.directorio_handoff()
@@ -454,6 +458,10 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 format!("{} is outside this task", c.label)
             } else if c.action() == "attack:ambush" {
                 "Select an Attack space first".into()
+            } else if c.action() == "rally:infiltrate" {
+                "Choose Rally first".into()
+            } else if c.action() == "march:infiltrate" {
+                "Choose March first".into()
             } else if c.action() == "terror:kidnap" {
                 "Kidnap is offered once Terror is chosen".into()
             } else {
@@ -793,13 +801,14 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
         .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
 }
 
-/// Active Attack, Event execution, card 18+, and card 17 decisions after 26July's
+/// Active Attack or March, Event execution, card 18+, and card 17 decisions after 26July's
 /// opening use rows without section headings. Directorio's Kidnap handoff keeps the
 /// menu sections until it starts an action.
 /// During Assault the rows follow the map line and the record of paid spaces (#169).
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
         && (view.attack.is_some()
+            || view.march.is_some()
             || (!view.eligibility.directorio_handoff()
                 && (view.owner != Faction::M26
                     || view.event.as_ref().is_some_and(EventProgress::pending))))
@@ -815,6 +824,21 @@ pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
         || view.action == ActionChoice::Open
         || view.eligibility.directorio_handoff()
         || view.event.as_ref().is_some_and(EventProgress::pending)
+}
+
+fn march_plan_lines(choice: &Choice) -> Option<Vec<String>> {
+    choice.action().starts_with("march:undo:").then(|| {
+        Column {
+            size: fig::LABEL_SIZE,
+            width: fig::ROW_W - 2. * fig::LABEL[0],
+            naming: Naming::Names,
+        }
+        .lines_in(lettering::Face::Bold, &choice.label, &[false; 4])
+    })
+}
+
+fn row_height(lines: Option<&[String]>) -> f32 {
+    fig::ROW_H + lines.map_or(0, |lines| lines.len().saturating_sub(1)) as f32 * fig::LABEL_LINE
 }
 
 pub(super) fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f32)> {
@@ -839,7 +863,13 @@ pub(super) fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f
     let tops = tops.into_iter().enumerate().filter_map(|(i, top)| {
         (view.current_card != 19 || view.manifesto.is_some() || i != 2).then_some(top)
     });
-    panel_options(view).zip(tops)
+    panel_options(view)
+        .zip(tops)
+        .scan(0., |down, (choice, top)| {
+            let top = top + *down;
+            *down += row_height(march_plan_lines(choice).as_deref()) - fig::ROW_H;
+            Some((choice, top))
+        })
 }
 
 /// The bottom of the panel's last option row (frame units), the pending withdrawal's
@@ -848,9 +878,8 @@ fn last_row_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
     let withdrawal =
         pending_withdrawal(view, ui).map(|_| record_rows_top(view).unwrap_or(fig::ROWS[0]));
     panel_rows(view)
-        .map(|(_, top)| top)
-        .chain(withdrawal)
-        .map(|top| top + fig::ROW_H)
+        .map(|(choice, top)| top + row_height(march_plan_lines(choice).as_deref()))
+        .chain(withdrawal.map(|top| top + fig::ROW_H))
         .reduce(f32::max)
 }
 
@@ -1197,6 +1226,12 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
+    if view.infiltrate_open {
+        return PanelText::instructed(
+            "infiltrate-map-line",
+            "Choose an Infiltrate space on the map.".into(),
+        );
+    }
     if let Some(march) = &view.march
         && view.removal.is_none()
         && view.transfer.is_none()
@@ -1968,6 +2003,9 @@ pub(super) fn panel_subtitle(
     directorio: bool,
     agent: bool,
 ) -> String {
+    if view.infiltrate_open {
+        return "Special Activity · 0 Resources".into();
+    }
     if let Some(attack) = view.attack {
         let faction = attack.faction();
         let role = if view.eligibility.first == faction {
@@ -2043,8 +2081,17 @@ pub(super) fn panel_subtitle(
         if view.removal.is_some() {
             return format!("Choose a {} piece to remove.", faction.name());
         }
+        let detail = if view.current_card == 17 && faction == Faction::M26 {
+            if view.special_activity.as_deref() == Some("Infiltrate") {
+                "Infiltrate used"
+            } else {
+                "1 Resource per Rally space"
+            }
+        } else {
+            "Without a Special Activity"
+        };
         return format!(
-            "Without a Special Activity · {} left",
+            "{detail} · {} left",
             resources(view.resources[faction.index()])
         );
     }
@@ -2240,6 +2287,7 @@ pub(super) fn panel_subtitle(
                 "Click a marked piece, or select Done".into()
             }
         }
+        None if view.march.is_some() => return position,
         None if matches!(view.event, Some(EventProgress::Rally(_)))
             && view.choices.iter().any(|c| c.site.is_some()) =>
         {
@@ -2265,6 +2313,9 @@ pub(super) fn operation_heading(view: &Observation, faction: Faction, operation:
 /// The decision panel's heading: the faction and what it is doing. `agent` is whether an
 /// agent's faction decides (#206).
 pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
+    if view.infiltrate_open {
+        return "26July · Infiltrate".into();
+    }
     if let Some(march) = &view.march {
         let faction = march.faction();
         return format!(
@@ -2620,6 +2671,8 @@ pub(super) fn panel(
                 label
             };
             (label, (!choice.supported).then_some("INSPECT"))
+        } else if view.march.is_some() {
+            (choice.label.as_str(), None)
         } else if directorio || event_pending {
             let label = if act == "directorio:pass" {
                 "Pass"
@@ -2655,7 +2708,13 @@ pub(super) fn panel(
         } else {
             listing(act)
         };
-        let row = rect(fig::ROW_X, top, fig::ROW_W, fig::ROW_H);
+        let plan_lines = march_plan_lines(choice);
+        let row = rect(
+            fig::ROW_X,
+            top,
+            fig::ROW_W,
+            row_height(plan_lines.as_deref()),
+        );
         // A playable option has the paper plate; the others only a pickable area, and so
         // does an agent's, which the human may read (#206).
         let offered = ui.can_confirm(choice);
@@ -2727,10 +2786,11 @@ pub(super) fn panel(
         } else {
             fig::ROW_W
         };
+        let wrapped_plan = plan_lines.as_ref().map(|lines| lines.join("\n"));
         let words = text(
             commands,
             art,
-            Prose::named(label),
+            Prose::named(wrapped_plan.as_deref().unwrap_or(label)),
             rx(fig::ROW_X + lx),
             ry(top + ly),
             rs(label_right - lx),
@@ -2742,7 +2802,18 @@ pub(super) fn panel(
         commands
             .entity(words)
             .insert(TextColor(if choice.supported { INK } else { QUIET }));
-        style(commands, words, art, offered, rs(size) * s, 0., None);
+        if wrapped_plan.is_some() {
+            commands.entity(words).insert(TextLayout::no_wrap());
+        }
+        style(
+            commands,
+            words,
+            art,
+            offered,
+            rs(size) * s,
+            0.,
+            wrapped_plan.map(|_| rs(fig::LABEL_LINE) * s),
+        );
         part(commands, words, &format!("{name}-label"));
         if let Some(pill) = pill {
             let left = fig::ROW_X + fig::PILL_RIGHT - pill_width;
@@ -3603,7 +3674,14 @@ pub(super) fn draw(
     let row = if choosing {
         panel_rows(&view)
             .find(|(c, _)| c.action() == option)
-            .map(|(_, top)| [fig::ROW_X, top, fig::ROW_W, fig::ROW_H])
+            .map(|(choice, top)| {
+                [
+                    fig::ROW_X,
+                    top,
+                    fig::ROW_W,
+                    row_height(march_plan_lines(choice).as_deref()),
+                ]
+            })
     } else if super::execution::held(&view) == Some(option.as_str()) {
         None
     } else {

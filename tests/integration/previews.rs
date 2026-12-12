@@ -662,13 +662,18 @@ fn the_observation_reports_the_first_effect() {
 }
 
 /// Whether `choice` is a real effect under local policy #58: a Pass's Resource, a
-/// Kidnap roll, a resolved Terror, a paid Rally space or a returned piece. Opening a
+/// Kidnap roll, committed Infiltrate, a resolved Terror, a paid Rally space,
+/// a committed March move or a returned piece. Opening a
 /// menu, asking, waiting, a Resource transfer (R 1.5.1; #531), choosing Terror and
 /// going back are not.
 fn effect(choice: &Choice) -> bool {
     let action = choice.action();
     match action.split(':').collect::<Vec<_>>()[..] {
-        ["pass"] | ["kidnap", "roll"] | ["attack", "santiago"] | ["march", "finish"] => true,
+        ["pass"]
+        | ["kidnap", "roll"]
+        | ["attack", "santiago"]
+        | ["march", "finish" | "resolve-plan"]
+        | ["infiltrate", _, "remove" | "replace"] => true,
         ["terror", space] => space != "kidnap",
         ["remove", _, _, n] => n != "0",
         // A paid Rally space pays its Resource (#523). A Base exchange of Guerrillas
@@ -809,6 +814,7 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
             // the existing side choices, at this first-effect seam.
             if view.march.is_some()
                 && choice.action().starts_with("march:")
+                && choice.action() != "march:resolve-plan"
                 && crate::explore::representative_march_step(&view)
                     .is_none_or(|picked| picked.id != choice.id)
             {

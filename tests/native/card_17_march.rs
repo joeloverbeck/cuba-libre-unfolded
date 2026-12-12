@@ -41,6 +41,15 @@ fn native_limited_march_plans_on_the_map_and_finishes_from_the_faction_seat() {
     let revision = app.revision();
     app.activate("space:la-habana", revision);
     app.activate("popover:row:march:group:2:0", revision);
+    let quantity = app.settled_table();
+    let plan = quantity["table"]["popover"]["card"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["chosen"] == true)
+        .unwrap();
+    assert_eq!(plan["head"], "Plan · Havana → La Habana · 2 Underground");
+    assert_eq!(plan["button"], "Plan move");
     app.capture("march-quantity-and-activation");
     app.activate("popover:commit", revision);
 

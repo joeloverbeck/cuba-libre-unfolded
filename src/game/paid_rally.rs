@@ -802,6 +802,14 @@ impl Game {
             return choices;
         }
         let mut choices = self.paid_rally_choices(rally);
+        if rally.faction == Faction::M26
+            && !self.rally_is_limited(rally)
+            && rally.pending_exchange.is_none()
+        {
+            choices.extend(self.infiltrate_offer(
+                !self.rally_payment_owed() || self.resources[Faction::M26.index()] >= COST,
+            ));
+        }
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
@@ -1177,6 +1185,13 @@ impl Game {
                 "Pay for a space on the map before finishing Rally ({}).",
                 super::NEEDS_A_SPACE_SOURCE
             )
+        } else if let Some(next) = handoff
+            && self.infiltrated()
+        {
+            format!(
+                "Record Operation with Special Activity. {} can Pass, choose a Limited Operation, or play the Event as 2nd Eligible (R 2.3.4–5).",
+                next.name()
+            )
         } else if let Some(next) = handoff {
             format!(
                 "Record Operation Only. {} can Pass or choose a Limited Operation as 2nd Eligible. {} remains open (R 2.3.4–5).",
@@ -1266,7 +1281,7 @@ impl Game {
     /// Resources for at least one Rally space (including a paid no-effect procedure)
     /// without a Special Activity, and at least one faction holds Cash on the map.
     pub(super) fn paid_rally_launder_opportunity(&self, rally: &PaidRally) -> bool {
-        self.launder_opportunity(!rally.resolutions.is_empty())
+        !self.infiltrated() && self.launder_opportunity(!rally.resolutions.is_empty())
     }
 
     /// Choices offered while the R 2.3.6 Launder decision is pending after

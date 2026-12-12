@@ -1710,6 +1710,25 @@ mod reader {
         activates: bool,
     }
 
+    impl MarchMove {
+        fn arrival(&self) -> (i32, i32) {
+            if self.activates {
+                (0, self.underground + self.active)
+            } else {
+                (self.underground, self.active)
+            }
+        }
+
+        fn line(&self) -> String {
+            let counts = match self.arrival() {
+                (0, active) => format!("{active} Active"),
+                (underground, 0) => format!("{underground} Underground"),
+                (underground, active) => format!("{underground} Underground, {active} Active"),
+            };
+            format!("{} → {} · {counts}", self.origin, self.destination)
+        }
+    }
+
     /// What the decisions of a span did, in order.
     #[derive(Default)]
     struct Done {
@@ -1732,7 +1751,8 @@ mod reader {
         /// Unshaded Fangio (card 21): the City shifted, from/to support and 26July presence.
         fangio_shift: Option<(String, i8, i8, bool)>,
         kidnapped: bool,
-        march: Option<(Vec<MarchMove>, u8)>,
+        march: Vec<(Vec<MarchMove>, u8)>,
+        infiltrate: Option<(String, Kind, bool)>,
         attack_paid: bool,
         attack_city: Option<String>,
         attack_resolution: Option<(Option<u8>, i32)>,
@@ -1823,8 +1843,16 @@ mod reader {
                             told.unmet += 1;
                         }
                     }
-                    ("march", _) if action == "march:finish" => {
+                    ("march", _)
+                        if matches!(action.as_str(), "march:finish" | "march:resolve-plan") =>
+                    {
                         let plan = serde_json::to_value(seen.march.as_ref().unwrap()).unwrap();
+                        let already_paid: std::collections::BTreeSet<&str> = plan["resolved"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|group| group["moved"]["destination"].as_str().unwrap())
+                            .collect();
                         let mut paid_destinations = std::collections::BTreeSet::new();
                         let groups: Vec<MarchMove> = plan["groups"]
                             .as_array()
@@ -1850,7 +1878,7 @@ mod reader {
                                     .sum();
                                 let ec =
                                     space.terrain == cuba_libre_unfolded::Terrain::EconomicCenter;
-                                if !ec {
+                                if !ec && !already_paid.contains(destination) {
                                     paid_destinations.insert(destination);
                                 }
                                 MarchMove {
@@ -1866,7 +1894,22 @@ mod reader {
                         for group in &groups {
                             done.at(&group.destination);
                         }
-                        done.march = Some((groups, paid_destinations.len() as u8));
+                        if !groups.is_empty() {
+                            done.march.push((groups, paid_destinations.len() as u8));
+                        }
+                    }
+                    ("infiltrate", _) if let ["infiltrate", id, procedure] = parts.as_slice() => {
+                        let target = seen.spaces.iter().find(|space| space.id == *id).unwrap();
+                        let cube = if target.pieces.iter().any(|piece| {
+                            piece.faction == Faction::Government && piece.kind == Kind::Police
+                        }) {
+                            Kind::Police
+                        } else {
+                            Kind::Troops
+                        };
+                        done.at(&target.name);
+                        done.infiltrate =
+                            Some((target.name.clone(), cube, *procedure == "replace"));
                     }
                     ("back-to-choice", _) => {
                         // Back is offered only before the first Operation effect. A
@@ -2585,6 +2628,8 @@ mod reader {
             || (twelve && last.starts_with("the-twelve:remove"))
             || (fangio && (last == "fangio:shaded:commit" || last.starts_with("fangio:shift:")));
         let kidnapped = all().any(|a| a == "kidnap:roll");
+        let infiltrated = executor == Faction::M26
+            && all().any(|a| a.starts_with("infiltrate:") && a != "infiltrate:cancel");
         // R 2.3.4: the box of a recorded action. A 1st Eligible Event records `Event`
         // (cards 17, 19, 20, 21); a 2nd Eligible Event settles card 17 without a box.
         let card_17_first_event = card == 17
@@ -2598,6 +2643,9 @@ mod reader {
                 && before.event.as_ref().is_some_and(|e| e.outcome().is_some()));
         let recorded = match last {
             "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
+            "march:finish" | "paid-rally:finish" if infiltrated => {
+                Some("Operation with Special Activity")
+            }
             "march:finish" | "attack:finish" if card_17_after_terror => Some("Limited Operation"),
             "march:finish" | "attack:finish" if card_17_after_first => {
                 Some("Operation + Special Activity (local policy)")
@@ -2812,11 +2860,9 @@ mod reader {
             )
             .cloned()
             .collect();
-        if let Some((groups, _)) = &done.march {
-            for group in groups {
-                if !names.contains(&group.destination) {
-                    names.push(group.destination.clone());
-                }
+        for group in done.march.iter().flat_map(|(groups, _)| groups) {
+            if !names.contains(&group.destination) {
+                names.push(group.destination.clone());
             }
         }
         let named = match names.len() {
@@ -2902,8 +2948,9 @@ mod reader {
             due.push("Back to the action choice".into());
         }
         let attack_city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");
-        if done.march.is_some() {
-            due.push("March".into());
+        due.extend(done.march.iter().map(|_| "March".to_owned()));
+        if let Some((space, _, _)) = &done.infiltrate {
+            due.push(format!("Infiltrate in {space}"));
         }
         if let Some((face, _)) = done.attack_resolution {
             let procedure = if face.is_some() { "Attack" } else { "Ambush" };
@@ -3144,24 +3191,21 @@ mod reader {
                 .ok_or("no such space")
         };
         if title == "March" {
-            let (groups, paid) = done.march.as_ref().ok_or("no committed March")?;
+            let (groups, paid) = done
+                .march
+                .iter()
+                .find(|(groups, _)| {
+                    article
+                        .lines
+                        .first()
+                        .is_some_and(|first| first == &groups[0].line())
+                })
+                .ok_or("no committed March batch")?;
             same("die", &article.die, &None)?;
             let mut expected = Vec::new();
             for group in groups {
-                let (underground, active) = if group.activates {
-                    (0, group.underground + group.active)
-                } else {
-                    (group.underground, group.active)
-                };
-                let counts = match (underground, active) {
-                    (0, active) => format!("{active} Active"),
-                    (underground, 0) => format!("{underground} Underground"),
-                    (underground, active) => format!("{underground} Underground, {active} Active"),
-                };
-                expected.push(format!(
-                    "{} → {} · {counts}",
-                    group.origin, group.destination
-                ));
+                let (underground, active) = group.arrival();
+                expected.push(group.line());
                 for (location, underground, active) in [
                     (&group.origin, -group.underground, -group.active),
                     (&group.destination, underground, active),
@@ -3183,6 +3227,27 @@ mod reader {
             ));
             position.pay(reporter, i32::from(*paid));
             return same("March lines", &article.lines, &expected);
+        }
+        if let Some(space) = title.strip_prefix("Infiltrate in ") {
+            let (target, cube, replaced) =
+                done.infiltrate.as_ref().ok_or("no committed Infiltrate")?;
+            same("Infiltrate space", &space, &target.as_str())?;
+            same("die", &article.die, &None)?;
+            let piece = if *cube == Kind::Police {
+                "Police cube"
+            } else {
+                "Troop"
+            };
+            let effect = if *replaced {
+                position.add(space, Faction::M26, Kind::Guerrilla, State::Underground, 1);
+                format!(
+                    "26July returned one Government {piece} to Available Forces and placed one Available Underground Guerrilla."
+                )
+            } else {
+                format!("26July returned one Government {piece} to Available Forces.")
+            };
+            position.add(space, Faction::Government, *cube, State::Ordinary, -1);
+            return same("Infiltrate lines", &article.lines, &vec![effect]);
         }
         let city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");
         let attack = format!("Attack in {city}");

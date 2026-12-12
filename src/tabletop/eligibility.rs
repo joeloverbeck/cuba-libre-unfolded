@@ -394,8 +394,11 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
             operation.name(),
             first.faction.name()
         ),
-        kind if let Some(activity @ (SpecialActivity::Kidnap | SpecialActivity::Ambush)) =
-            kind.special_activity() =>
+        kind if let Some(
+            activity @ (SpecialActivity::Kidnap
+            | SpecialActivity::Ambush
+            | SpecialActivity::Infiltrate),
+        ) = kind.special_activity() =>
         {
             let carry = carry_forward(later_pass);
             format!(

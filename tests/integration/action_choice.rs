@@ -27,8 +27,7 @@ use crate::inspection_only::INSPECTION_ONLY;
 const INITIAL: [u8; 4] = [6, 0, 5, 15];
 
 /// The native regressions' refused option (`tests/support/inspection_only.rs`) is offered
-/// to 26July at the opening, and every choice of it is unsupported and refused as not in
-/// this task. When a change makes it playable, this fails here, in `scripts/check`: change
+/// to 26July at the opening, and completing it requires choosing its Operation first. When a change makes it playable, this fails here, in `scripts/check`: change
 /// the constant, and `scripts/native --changed-since` selects the regressions that use it.
 #[test]
 fn the_inspection_only_option_is_offered_and_refused_at_the_opening() {
@@ -50,7 +49,7 @@ fn the_inspection_only_option_is_offered_and_refused_at_the_opening() {
     let refusal = game
         .submit(Faction::M26, 0, &format!("0:{INSPECTION_ONLY}"))
         .unwrap_err();
-    assert!(refusal.contains("not in this task"), "{refusal}");
+    assert!(refusal.contains("Choose March"), "{refusal}");
     assert_eq!(game, Game::opening());
 }
 
@@ -128,11 +127,10 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
     };
     assert!(label("0:event:unshaded").contains("free Rallies in each space it has a Base"));
     assert!(label("0:event:shaded").contains("All 26July Guerrillas Active"));
-    // Rally is playable (#522); Infiltrate with it stays inspection-only.
+    // Infiltrate is a live choice inside its Operation, not an opening commitment.
     assert!(!label("0:rally").contains("not in this task"));
-    for id in ["0:rally:infiltrate", "0:march:infiltrate"] {
-        assert!(label(id).contains("not in this task"), "{id}");
-    }
+    assert!(label("0:rally:infiltrate").contains("Choose Rally"));
+    assert!(label("0:march:infiltrate").contains("Choose March"));
     // Kidnap is part of this task, chosen during Terror rather than refused as absent.
     assert!(!label("0:terror:kidnap").contains("not in this task"));
     let kidnap = view
@@ -145,7 +143,10 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
     assert!(
         view.choices
             .iter()
-            .filter(|c| !matches!(c.id.as_str(), "0:terror:kidnap" | "0:attack:ambush"))
+            .filter(|c| !matches!(
+                c.id.as_str(),
+                "0:terror:kidnap" | "0:attack:ambush" | "0:rally:infiltrate" | "0:march:infiltrate"
+            ))
             .all(|c| c.remedies.is_empty())
     );
     let terror = view.choices.iter().find(|c| c.id == "0:terror").unwrap();

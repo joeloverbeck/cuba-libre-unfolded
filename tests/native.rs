@@ -25,6 +25,8 @@ mod card_17_attack;
 mod card_17_construct;
 #[path = "native/card_17_directorio_rally.rs"]
 mod card_17_directorio_rally;
+#[path = "native/card_17_infiltrate.rs"]
+mod card_17_infiltrate;
 #[path = "native/card_17_limited.rs"]
 mod card_17_limited;
 #[path = "native/card_17_march.rs"]
@@ -4295,12 +4297,12 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
         refused["table"]["notice"]
             .as_str()
             .unwrap()
-            .contains("not in this task")
+            .contains("Choose March")
     );
     assert_eq!(refused["observation"], open["observation"]);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
     app.capture(&format!(
-        "{}-not-in-this-task",
+        "{}-requires-operation",
         inspection_only::INSPECTION_ONLY
     ));
     // Unpins it.

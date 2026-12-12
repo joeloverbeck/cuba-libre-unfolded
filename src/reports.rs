@@ -230,6 +230,7 @@ struct Moment {
     /// Where Kidnap could be rolled.
     kidnap_space: Option<String>,
     kidnap: Option<Kidnap>,
+    infiltrated: bool,
     resolved: Vec<Resolved>,
     assault_paid: Vec<AssaultResolution>,
     construct_paid: Vec<ConstructResolution>,
@@ -281,6 +282,7 @@ impl Moment {
             removal: seen.removal.clone(),
             kidnap_space: seen.kidnap_stakes.as_ref().map(|s| s.space.clone()),
             kidnap: seen.kidnap.clone(),
+            infiltrated: seen.special_activity.as_deref() == Some("Infiltrate"),
             resolved: seen.resolved.clone(),
             assault_paid: seen.assault_paid.clone(),
             construct_paid: seen.construct_paid.clone(),
@@ -481,6 +483,11 @@ enum Item {
         group: Group,
         closed_in_place: bool,
         effects: CasinoEffects,
+    },
+    Infiltrate {
+        space: String,
+        cube: Kind,
+        replaced: bool,
     },
     Kidnap {
         space: String,
@@ -737,7 +744,12 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         return;
     }
     if let Some(march) = &before.march
-        && after.march.is_none()
+        && (after.march.is_none()
+            || after
+                .march
+                .as_ref()
+                .is_some_and(|next| next.resolved_group_count() > march.resolved_group_count()))
+        && march.destinations().next().is_some()
     {
         let faction = march.faction();
         items.push(Item::March {
@@ -756,6 +768,21 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             space: name(id),
             kidnap: kidnap.clone(),
         });
+    }
+    if !before.infiltrated && after.infiltrated {
+        for (was, is) in before.spaces.iter().zip(&after.spaces) {
+            if let Some(cube) = lost(was, is)
+                .into_iter()
+                .find(|group| group.faction == Faction::Government)
+            {
+                items.push(Item::Infiltrate {
+                    space: is.name.clone(),
+                    cube: cube.kind,
+                    replaced: crate::game::total(&is.pieces, Faction::M26, Kind::Guerrilla)
+                        > crate::game::total(&was.pieces, Faction::M26, Kind::Guerrilla),
+                });
+            }
+        }
     }
     if let Some(attack) = after.attack
         && let Some(site) = attack.site()
@@ -1157,6 +1184,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::AttackResolution { space, .. }
             | Item::AttackGoods { space }
             | Item::AttackTarget { space, .. }
+            | Item::Infiltrate { space, .. }
             | Item::Kidnap { space, .. }
             | Item::Terror { space, .. }
             | Item::Assault { space, .. }

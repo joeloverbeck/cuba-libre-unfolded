@@ -374,7 +374,7 @@ fn operations(faction: Faction) -> [Operation; 4] {
             (
                 "Rally",
                 "R 3.3.1",
-                "In Provinces and Cities at Neutral, Passive Support or Passive Opposition: places Guerrillas or replaces 2 with a Base; where it has a Base, may instead flip all its Guerrillas there Underground. On card 17, Directorio may take it as 1st Eligible after 26July Passes (Operation Only), as 2nd Eligible after 26July's Event (recorded in the Operation + Special Activity box, local policy), or as a Limited Operation in 1 space after 26July's Operation, beside the Event after Terror with Kidnap (R 2.3.4–5).",
+                "In Provinces and Cities at Neutral, Passive Support or Passive Opposition: places Guerrillas or replaces 2 with a Base; where it has a Base, may instead flip all its Guerrillas there Underground. On card 17, Directorio may take it as 1st Eligible after 26July Passes (Operation Only), as 2nd Eligible after 26July's Event (recorded in the Operation + Special Activity box, local policy), or as a Limited Operation in 1 space after 26July's Operation, beside the Event if 26July used a Special Activity (R 2.3.4–5).",
             ),
             MARCH,
             ATTACK,
@@ -431,7 +431,7 @@ fn special_activities(faction: Faction) -> [SpecialActivity; 3] {
                 "Infiltrate",
                 "R 4.3.1",
                 "Rally or March",
-                "In 1 space without Support that has or is adjacent to an Underground 26July Guerrilla: removes 1 Police, or 1 Troops if no Police are there, or replaces it with a 26July Guerrilla.",
+                "Before, during, or after Rally or March: in 1 space without Support, including an Economic Center, with an Underground 26July Guerrilla there or adjacent, remove 1 Police, or 1 Troop if no Police are there, or replace it with an Available Underground Guerrilla. Using Infiltrate as 1st Eligible opens the Event to the 2nd Eligible faction.",
             ),
             ("Ambush", "R 4.3.2", "Attack", AMBUSH),
             (

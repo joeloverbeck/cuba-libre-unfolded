@@ -49,6 +49,8 @@ fn family(choice: &Choice) -> String {
         ["march", "quantity", _, _] => Some("march:quantity:<face>:<count>"),
         ["march", "group", _, _] => Some("march:group:<underground>:<active>"),
         ["march", "undo", _] => Some("march:undo:<group>"),
+        ["infiltrate", _, "remove"] => Some("infiltrate:<space>:remove"),
+        ["infiltrate", _, "replace"] => Some("infiltrate:<space>:replace"),
         _ => None,
     };
     if let Some(family) = march_family {
@@ -199,6 +201,18 @@ fn explored_items(extract: fn(&Observation) -> BTreeSet<String>) -> BTreeSet<Str
 
 fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     let mut observe = |game: &Game| visit(&game.observe());
+    let mut march_infiltrate = Game::opening_with_seed(19);
+    for action in [
+        "march",
+        "march:origin:oriente",
+        "march:destination:ec-oriente-sierra",
+        "march:group:1:0",
+        "march:resolve-plan",
+        "infiltrate",
+    ] {
+        explore::choose(&mut march_infiltrate, action);
+        observe(&march_infiltrate);
+    }
     let mut camaguey_attack = Game::opening_with_seed(19);
     for action in [
         "rally",
