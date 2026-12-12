@@ -438,7 +438,10 @@ impl Game {
             .iter()
             .map(|r| resources_item(r).text)
             .collect();
-        let march = self.march.as_ref().filter(|_| action == march::FINISH);
+        let march = self
+            .march
+            .as_ref()
+            .filter(|_| matches!(action, march::FINISH | march::RESOLVE_PLAN));
         if let Some(march) = march {
             items.extend(march.group_texts(&self.spaces));
         }

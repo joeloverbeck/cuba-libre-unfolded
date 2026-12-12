@@ -323,6 +323,15 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 lines.push(format!("{} paid {}.", faction.name(), crate::resources(*paid)));
                 Some(article("March", lines))
             }
+            Item::Infiltrate { space, cube, replaced } => {
+                let piece = super::kind_name(*cube, 1);
+                let effect = if *replaced {
+                    format!("26July returned one Government {piece} to Available Forces and placed one Available Underground Guerrilla.")
+                } else {
+                    format!("26July returned one Government {piece} to Available Forces.")
+                };
+                Some(article(format!("Infiltrate in {space}"), vec![effect]))
+            }
             Item::AttackPayment { space } => Some(article(format!("Attack in {space}"), vec![format!("{} paid 1 Resource.", faction.name())])),
             Item::AttackResolution { space, face, strength, activated } => {
                 let (title, outcome) = match face {

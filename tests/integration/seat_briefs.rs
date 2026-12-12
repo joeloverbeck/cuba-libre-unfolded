@@ -418,7 +418,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
             ("Terror", "R 3.3.4", "on card 17"),
         ],
         [
-            ("Infiltrate", "R 4.3.1", "Rally or March", NOT),
+            ("Infiltrate", "R 4.3.1", "Rally or March", "on card 17"),
             ("Ambush", "R 4.3.2", "Attack", "on card 17"),
             ("Kidnap", "R 4.3.3", "Terror", "on card 17"),
         ],
@@ -594,6 +594,7 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         action => match action.split(':').next().unwrap() {
             "terror" => vec![(choice.owner, "Terror")],
             "kidnap" => vec![(choice.owner, "Kidnap")],
+            "infiltrate" => vec![(choice.owner, "Infiltrate")],
             "rally" => vec![(choice.owner, "Rally")],
             "assault" => vec![(choice.owner, "Assault")],
             "construct" => vec![(choice.owner, "Construct")],

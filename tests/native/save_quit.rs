@@ -187,7 +187,7 @@ fn native_save_quit_and_the_notice_slip_match_layout_and_resume_the_save() {
     assert_eq!(rest["table"]["slip"]["shown"], false);
     corner(&mut app, "rest");
 
-    // A refusal: the inspection-only option is not in this task. The slip shows the
+    // A refusal: the inspection row requires its Operation first. The slip shows the
     // reported notice word for word, as a refusal, above the plate with their right
     // edges aligned.
     super::activate_inspection_only(&mut app);
@@ -195,7 +195,7 @@ fn native_save_quit_and_the_notice_slip_match_layout_and_resume_the_save() {
     let refused = app.table();
     assert_eq!(refused["observation"]["revision"], 0);
     let notice = refused["table"]["notice"].as_str().unwrap().to_owned();
-    assert!(notice.contains("not in this task"), "{notice}");
+    assert!(notice.contains("Choose March"), "{notice}");
     let slip = &refused["table"]["slip"];
     assert_eq!(slip["shown"], true);
     assert_eq!(slip["kind"], "refusal");

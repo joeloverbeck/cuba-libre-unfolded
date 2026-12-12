@@ -17,5 +17,5 @@
 //! another position and is not covered here.
 
 /// 26July's action at the card-17 opening that is offered for inspection only: every choice
-/// of it is refused as not in this task.
+/// of it is refused at the opening with the prerequisite to choose March.
 pub(crate) const INSPECTION_ONLY: &str = "march:infiltrate";

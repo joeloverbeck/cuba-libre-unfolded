@@ -455,6 +455,7 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
             "WHY DIRECTORIO MAY CHOOSE",
             match view.eligibility.m26_special_activity() {
                 Some(crate::SpecialActivity::Ambush) => "Ambush made Attack an Operation with Special Activity, opening the Event to the 2nd Eligible faction.",
+                Some(crate::SpecialActivity::Infiltrate) => "Infiltrate opened the Event to the 2nd Eligible faction, alongside a Limited Operation.",
                 _ => "Kidnap made Terror an Operation with Special Activity, opening the Event to the 2nd Eligible faction.",
             },
         ));
@@ -916,14 +917,32 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             }
         }
         "rally" => rally(view, m26)?,
-        "rally:infiltrate" => absent(
-            view,
-            option,
-            "Infiltrate",
-            "Replaces 1 Police or Troops cube with a 26July Guerrilla in a space without Support.",
-            free,
-            second_after_operation(view),
-        )?,
+        "rally:infiltrate" | "march:infiltrate" => {
+            let rule = row_rule(view, option)?;
+            let when = if option == "rally:infiltrate" {
+                "Open Rally and keep enough Resources for its first space. Infiltrate before Finish Rally."
+            } else {
+                "Open March. If moving first makes a target legal, move the planned groups before Infiltrate."
+            };
+            Briefing {
+                option: option.into(),
+                title: "Infiltrate".into(),
+                rule,
+                entries: vec![
+                    entry(
+                        "PURPOSE",
+                        "Remove 1 Police or, if none, 1 Troop. You may replace it with an Available Underground Guerrilla. The space needs no Support and an Underground 26July Guerrilla here or adjacent.",
+                    ),
+                    entry("WHEN", when),
+                    entry("COST", free),
+                    entry(
+                        "NEXT",
+                        "The 2nd Eligible faction may Pass, choose a Limited Operation, or play the Event.",
+                    ),
+                ],
+                rules: format!("Rules: {rule}, {NEXT_RULE}."),
+            }
+        }
         "march" if listed(view, option).is_none_or(|choice| choice.supported) => {
             let rule = row_rule(view, option)?;
             Briefing {
@@ -954,14 +973,6 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             format!(
                 "1 Resource per City or Province destination, 0 per economic center · 26July has {m26}."
             ),
-            second_after_operation(view),
-        )?,
-        "march:infiltrate" => absent(
-            view,
-            option,
-            "Infiltrate",
-            "Replaces 1 Police or Troops cube with a 26July Guerrilla in a space without Support.",
-            free,
             second_after_operation(view),
         )?,
         _ => return None,

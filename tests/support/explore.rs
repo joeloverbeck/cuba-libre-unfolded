@@ -257,7 +257,8 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
             .iter()
             .any(|a| a.faction != rally.faction && !a.kind.is_pass());
         let representative = first_payable.is_some_and(|first| first.id == choice.id);
-        return choice.action() == "remove"
+        // The played #547 routes exercise Infiltrate. This graph follows plain Rally.
+        return matches!(choice.action(), "remove" | "infiltrate")
             || (!rally.resolutions.is_empty() && choice.space().is_some())
             || (second
                 && (choice.action() == "transfer"

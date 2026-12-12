@@ -315,9 +315,9 @@ fn listing(action: &str) -> (&'static str, Option<&'static str>) {
         "event:unshaded" => ("Event · unshaded", None),
         "event:shaded" => ("Event · shaded", None),
         "rally" => ("Rally", None),
-        "rally:infiltrate" => ("Infiltrate · with Rally", Some("NOT IN THIS TASK")),
+        "rally:infiltrate" => ("Infiltrate · with Rally", Some("DURING RALLY")),
         "march" => ("March", None),
-        "march:infiltrate" => ("Infiltrate · with March", Some("NOT IN THIS TASK")),
+        "march:infiltrate" => ("Infiltrate · with March", Some("DURING MARCH")),
         "attack" => ("Attack", None),
         "attack:ambush" => ("Ambush · with Attack", Some("DURING ATTACK")),
         "terror" => ("Terror · Operation", None),
@@ -454,6 +454,10 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 format!("{} is outside this task", c.label)
             } else if c.action() == "attack:ambush" {
                 "Select an Attack space first".into()
+            } else if c.action() == "rally:infiltrate" {
+                "Choose Rally first".into()
+            } else if c.action() == "march:infiltrate" {
+                "Choose March first".into()
             } else if c.action() == "terror:kidnap" {
                 "Kidnap is offered once Terror is chosen".into()
             } else {
@@ -1197,6 +1201,12 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
+    if view.selecting_infiltrate() {
+        return PanelText::instructed(
+            "infiltrate-map-line",
+            "Choose an Infiltrate space on the map.".into(),
+        );
+    }
     if let Some(march) = &view.march
         && view.removal.is_none()
         && view.transfer.is_none()
@@ -1968,6 +1978,9 @@ pub(super) fn panel_subtitle(
     directorio: bool,
     agent: bool,
 ) -> String {
+    if view.selecting_infiltrate() {
+        return "Special Activity · 0 Resources".into();
+    }
     if let Some(attack) = view.attack {
         let faction = attack.faction();
         let role = if view.eligibility.first == faction {
@@ -2043,8 +2056,17 @@ pub(super) fn panel_subtitle(
         if view.removal.is_some() {
             return format!("Choose a {} piece to remove.", faction.name());
         }
+        let detail = if view.current_card == 17 && faction == Faction::M26 {
+            if view.special_activity.as_deref() == Some("Infiltrate") {
+                "Infiltrate used"
+            } else {
+                "1 Resource per Rally space"
+            }
+        } else {
+            "Without a Special Activity"
+        };
         return format!(
-            "Without a Special Activity · {} left",
+            "{detail} · {} left",
             resources(view.resources[faction.index()])
         );
     }
@@ -2265,6 +2287,9 @@ pub(super) fn operation_heading(view: &Observation, faction: Faction, operation:
 /// The decision panel's heading: the faction and what it is doing. `agent` is whether an
 /// agent's faction decides (#206).
 pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
+    if view.selecting_infiltrate() {
+        return "26July · Infiltrate".into();
+    }
     if let Some(march) = &view.march {
         let faction = march.faction();
         return format!(

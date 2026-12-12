@@ -11,6 +11,7 @@ mod construct;
 mod counts;
 pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
+mod infiltrate;
 mod launder;
 pub(crate) mod manifesto;
 mod march;
@@ -881,6 +882,8 @@ pub struct Game {
     #[serde(deserialize_with = "Option::deserialize")]
     march: Option<March>,
     #[serde(deserialize_with = "Option::deserialize")]
+    infiltrate: Option<infiltrate::Infiltrate>,
+    #[serde(deserialize_with = "Option::deserialize")]
     assault: Option<assault::Assault>,
     /// Syndicate's Construct on card 18, 20 or 22 (cleared at the turn to card 20, 21 or 22).
     #[serde(deserialize_with = "Option::deserialize")]
@@ -1319,6 +1322,13 @@ pub struct Observation {
     pub profit: Option<ProfitView>,
 }
 impl Observation {
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn selecting_infiltrate(&self) -> bool {
+        self.choices
+            .iter()
+            .any(|choice| choice.action() == infiltrate::CANCEL)
+    }
+
     /// Whether Government executes Assault: its one executing decision on card 18, and
     /// on card 17 whenever no Event it executes is pending.
     #[cfg(feature = "tabletop")]
@@ -2078,6 +2088,7 @@ impl Game {
             event_executor: None,
             attack: None,
             march: None,
+            infiltrate: None,
             assault: None,
             construct: None,
             the_twelve: None,
@@ -2384,6 +2395,12 @@ impl Game {
                 {
                     "Directorio finished March: Operation Only recorded"
                 }
+                _ if self.sequence.action_of(Faction::M26).is_some_and(|kind| {
+                    kind.special_activity() == Some(SpecialActivity::Infiltrate)
+                }) =>
+                {
+                    "26July finished its Operation with Infiltrate"
+                }
                 _ if self
                     .sequence
                     .action_of(Faction::M26)
@@ -2439,7 +2456,9 @@ impl Game {
             construct_box: self.construct_is_open().then(|| self.construct_box()),
             construct_launder_pending: self.construct_launder_pending(),
             pact_plays_on: self.pact_plays_on(),
-            special_activity: if self.profit_committed() {
+            special_activity: if self.infiltrated() {
+                Some("Infiltrate".into())
+            } else if self.profit_committed() {
                 Some("Profit".into())
             } else {
                 kidnap.as_ref().map(|_| "Kidnap".into())
@@ -2458,7 +2477,7 @@ impl Game {
             } else if let Some(attack) = self.attack {
                 attack.committed()
             } else if let Some(march) = &self.march {
-                march.removal_committed
+                march.committed()
             } else if let Some(rally) = paid_rally {
                 rally.committed()
             } else {
@@ -2493,7 +2512,10 @@ impl Game {
                 && self.transfer.is_none()
                 && self.removal.is_none()
         });
-        if rally.is_none() && choices.iter().all(|c| c.site.is_none()) {
+        if !self.selecting_infiltrate()
+            && rally.is_none()
+            && choices.iter().all(|c| c.site.is_none())
+        {
             return vec![];
         }
         self.spaces
@@ -2503,7 +2525,9 @@ impl Game {
                     .iter()
                     .filter(|c| c.space() == Some(space.id.as_str()))
                     .collect();
-                let reason = if let Some(rally) = rally {
+                let reason = if self.selecting_infiltrate() {
+                    Some(self.infiltrate_reason(space))
+                } else if let Some(rally) = rally {
                     Some(self.paid_rally_space_reason(rally, space, &here))
                 } else if let Some(Attack::Selecting { faction, .. }) = self.attack
                     && self.removal.is_none()
@@ -2812,7 +2836,11 @@ impl Game {
             // Choosing card 17's shaded Event only opens it: Resolve shaded Event
             // is the commit that flips and ends the card (OPS-4 resume, item 1).
             _ if Faction::from_pass_action(action).is_some() => &[action],
-            "end-terror" | "resolve-shaded" | "event:shaded" | march::FINISH => &[action],
+            "end-terror"
+            | "resolve-shaded"
+            | "event:shaded"
+            | march::FINISH
+            | march::RESOLVE_PLAN => &[action],
             _ if action.starts_with("terror:")
                 || (action.starts_with("rally:")
                     && matches!(self.event, Some(EventProgress::Rally(_))))
@@ -2828,6 +2856,7 @@ impl Game {
                 || action == paid_rally::FINISH
                 || action == paid_rally::DECLINE_LAUNDER
                 || manifesto::is_placement(action)
+                || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
                 || choice.removal().is_some()
                 || choice.casino_closure().is_some() =>
             {
@@ -3050,6 +3079,7 @@ impl Game {
             || fangio::resolves(action)
             || the_twelve::resolves(action)
             || action.starts_with("rally:")
+            || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
             || paid_rally::payment(action).is_some()
             || Faction::from_pass_action(action).is_some()
             || matches!(
@@ -3154,6 +3184,12 @@ impl Game {
                 NoteKind::Procedure,
                 format!("R 3.3.4: pay 1 Resource, {TERROR_EFFECTS}."),
             ));
+        } else if after.infiltrated() && !self.infiltrated() {
+            if after.rally_payment_owed() {
+                notes.push("26July still owes a paid Rally space (R 4.1).");
+            } else if after.march.as_ref().is_some_and(|march| !march.has_moved()) {
+                notes.push("26July still owes a March destination (R 4.1).");
+            }
         } else if let Some(rally) = self.paid_rally_notes(after, action) {
             notes.extend(rally);
         } else if let Some(construct) = self.construct_notes(after, action) {
@@ -3426,7 +3462,7 @@ impl Game {
         if let Some(march) = &self.march {
             return Some(march.faction);
         }
-        if let Some(rally) = &self.paid_rally {
+        if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
             return rally.payment_open().then_some(rally.faction);
         }
         match &self.event {
@@ -3488,13 +3524,16 @@ impl Game {
         self.card_complete(22)
     }
 
-    /// Records a finished paid Rally, which no Special Activity accompanies in this build
-    /// (R 3.3.1). On card 17 its box comes from the card's
+    /// Records a finished paid Rally (R 3.3.1), with Infiltrate when used on card 17.
+    /// Otherwise on card 17 its box comes from the card's
     /// Sequence of Play (R 2.3.4–5): Operation Only as 1st Eligible, Limited Operation
     /// after an Operation, and the Operation + Special Activity box after an Event (the
     /// card-20 local policy #521 extends). Cards 19 and 21 keep Operation Only for
     /// Directorio's Rally after an Event, and card 22's Rally is 1st Eligible.
     fn record_paid_rally(&mut self, faction: Faction) {
+        if self.record_with_infiltrate(faction, Operation::Rally) {
+            return;
+        }
         let kind = if self.current_card == 17 {
             self.sequence.operation_without_activity(Operation::Rally)
         } else {
@@ -3978,17 +4017,8 @@ impl Game {
     /// Event's two texts and its four Operations, each Special Activity under the
     /// Operations it may accompany (R 4.3.1–4.3.3).
     fn opening_choices(&self) -> Vec<Choice> {
-        const ABSENT: &str =
-            "Listed so the option set is complete; not in this task, so it cannot be chosen here.";
         let balance = self.resources[Faction::M26.index()];
         let after_pass = Self::pass_balance(Faction::M26, balance);
-        let absent_row = |label: &str, rule: &'static str, what: &str| M26FirstRow {
-            label: format!("{label} · not in this task"),
-            supported: false,
-            rule,
-            said: Said::colon(what).then(ABSENT),
-            remedies: vec![],
-        };
         let mut choices = vec![
             self.offer(
                 "pass",
@@ -4023,15 +4053,17 @@ impl Game {
                     supported: true,
                     rule: opening_row_rule("rally"),
                     said: Said::colon(
-                        "pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal 26July forces. Rally is recorded as Operation Only. While 26July executes Rally, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy).",
+                        "pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal 26July forces. Choose Infiltrate during Rally if its conditions are met. While 26July executes Rally, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy).",
                     ),
                     remedies: vec![],
                 },
-                M26FirstAction::RallyInfiltrate => absent_row(
-                    label,
-                    opening_row_rule("rally:infiltrate"),
-                    "Infiltrate accompanies Rally or March.",
-                ),
+                M26FirstAction::RallyInfiltrate => M26FirstRow {
+                    label: label.to_owned(),
+                    supported: false,
+                    rule: opening_row_rule("rally:infiltrate"),
+                    said: Said::stop("Choose Rally, then Infiltrate before Finish Rally when a legal target and an affordable or played Rally space are available."),
+                    remedies: vec!["Choose Rally".into()],
+                },
                 M26FirstAction::March => {
                     let offer = self.march_offer(Faction::M26, false);
                     M26FirstRow {
@@ -4042,11 +4074,13 @@ impl Game {
                         remedies: offer.remedies,
                     }
                 }
-                M26FirstAction::MarchInfiltrate => absent_row(
-                    label,
-                    opening_row_rule("march:infiltrate"),
-                    "Infiltrate accompanies Rally or March. It needs Underground 26July Guerrillas in or adjacent to a space without Support.",
-                ),
+                M26FirstAction::MarchInfiltrate => M26FirstRow {
+                    label: label.to_owned(),
+                    supported: false,
+                    rule: opening_row_rule("march:infiltrate"),
+                    said: Said::stop("Choose March, then Infiltrate before Finish March. A target needs Underground 26July Guerrillas in or adjacent to it. Move groups first to open a target."),
+                    remedies: vec!["Choose March".into()],
+                },
                 M26FirstAction::Attack => M26FirstRow {
                     label: label.to_owned(),
                     supported: true,
@@ -4784,6 +4818,9 @@ impl Game {
         if self.assault_open() {
             return self.assault_choices();
         }
+        if self.selecting_infiltrate() {
+            return self.infiltrate_choices();
+        }
         if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
             return self.open_paid_rally_choices(rally);
         }
@@ -4838,9 +4875,10 @@ impl Game {
         };
         let executor = self.executing().unwrap();
         let remove_choice = if self.march.is_some() {
-            let can_pay = self
-                .march_minimum_cost(executor, None)
-                .is_some_and(|cost| cost <= self.resources[executor.index()]);
+            let can_pay = self.march.as_ref().is_some_and(March::has_moved)
+                || self
+                    .march_minimum_cost(executor, None)
+                    .is_some_and(|cost| cost <= self.resources[executor.index()]);
             self.offer(
                 "remove", "Remove own pieces", can_pay, "R 1.4.1; local policy",
                 if can_pay {
@@ -5752,7 +5790,8 @@ impl Game {
             false
         };
         let last_march_group = self.march.as_ref().is_some_and(|march| {
-            group.kind == Kind::Guerrilla
+            !march.has_moved()
+                && group.kind == Kind::Guerrilla
                 && group.faction == march.faction()
                 && self
                     .march_minimum_cost(group.faction, Some((space, group)))
@@ -6087,6 +6126,11 @@ impl Game {
             "rally" if matches!(self.current_card, 17 | 22) => {
                 self.paid_rally = Some(PaidRally::new(Faction::M26));
             }
+            infiltrate::OPEN => self.infiltrate = Some(infiltrate::Infiltrate::Selecting),
+            infiltrate::CANCEL => self.infiltrate = None,
+            _ if self.selecting_infiltrate() && action.starts_with("infiltrate:") => {
+                self.apply_infiltrate(action)?;
+            }
             paid_rally::FINISH => {
                 let open_launder = self
                     .paid_rally
@@ -6233,7 +6277,7 @@ impl Game {
             } else {
                 let selection = action.strip_prefix("remove:").ok_or("Unknown choice.")?;
                 self.return_pieces_with_cash(executor, selection)?;
-                self.clear_march_plan_after_removal();
+                self.clear_march_plan_after_removal(selection);
                 if let Some(Attack::Selecting {
                     removal_committed, ..
                 }) = &mut self.attack
@@ -6391,10 +6435,7 @@ impl Game {
     /// #531).
     pub(super) fn operation_may_go_back(&self) -> bool {
         self.attack.is_some_and(|attack| !attack.committed())
-            || self
-                .march
-                .as_ref()
-                .is_some_and(|march| !march.removal_committed)
+            || self.march.as_ref().is_some_and(|march| !march.committed())
             || (self.action == ActionChoice::Terror && !self.m26_action_ended && !self.effect)
             || self.construct_may_go_back()
             || self.assault_may_go_back()
@@ -6462,7 +6503,8 @@ impl Game {
             (1, Bound::AttackPayment { site: one })
         } else if self.march.as_ref().is_some_and(|march| {
             march.faction() == giver
-                && march.removal_committed
+                && march.committed()
+                && !march.has_moved()
                 && self.march_minimum_cost(giver, None) == Some(1)
         }) {
             (1, Bound::MarchPayment)
