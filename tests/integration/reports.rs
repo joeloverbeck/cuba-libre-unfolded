@@ -944,6 +944,42 @@ fn walk(seed: u64, most: usize, mut at: impl FnMut(&Match, &mut Picks)) {
     }
 }
 
+#[test]
+fn government_assault_begins_at_the_directorio_attack_handoff() {
+    let mut played = Match::played(
+        19,
+        &[
+            "pass",
+            "directorio:attack",
+            "attack:havana",
+            "attack:roll",
+            "attack:troop",
+            "attack:police",
+            "attack:finish",
+        ],
+    );
+    let handoff = played.revision();
+    played.play(&["government:assault"]);
+    let after_choice = played.revision();
+    played.play(&["assault:havana:directorio", "end-assault"]);
+
+    for (from, continues) in [(handoff, false), (after_choice, true)] {
+        let reports = played.reports.since(from);
+        let [report] = reports.as_slice() else {
+            panic!("expected one Government report since revision {from}: {reports:?}");
+        };
+        assert_eq!(report.faction, Faction::Government);
+        assert_eq!(report.action, Action::Assault);
+        assert_eq!(report.role, "2nd Eligible");
+        assert_eq!(report.from_revision, from);
+        assert_eq!(report.to_revision, played.revision());
+        assert_eq!(report.continues, continues);
+        assert_eq!(report.recorded, Some("Limited Operation"));
+        assert!(report.complete);
+        reader::check(&played, report).unwrap();
+    }
+}
+
 /// Every report of many matches played at random, whole and from any revision, at any
 /// moment, says what was committed and nothing else, and each starts where the last ended.
 #[test]
@@ -956,14 +992,35 @@ fn every_report_of_random_matches_says_what_was_committed() {
             for from in [0, cut] {
                 let mut at = from;
                 for report in played.reports.since(from) {
-                    assert!(report.from_revision >= at && report.to_revision > at);
+                    let failure = |why: &str| {
+                        format!(
+                            "seed {seed}: {why}\n\
+                             queried since revision {from} at revision {}, report {}..{}\n\
+                             committed decisions (faction, action): {:?}\n{}",
+                            played.revision(),
+                            report.from_revision,
+                            report.to_revision,
+                            played.decisions,
+                            text(&report)
+                        )
+                    };
+                    assert!(
+                        report.from_revision >= at && report.to_revision > at,
+                        "{}",
+                        failure("report overlaps an earlier report or fails to advance")
+                    );
                     // What no report covers: turning the card.
                     for left in at..report.from_revision {
-                        assert_eq!(played.decisions[left as usize].1, "advance-card");
+                        assert_eq!(
+                            played.decisions[left as usize].1,
+                            "advance-card",
+                            "{}",
+                            failure("reported actions leave a gap before this report")
+                        );
                     }
                     at = report.to_revision;
                     reader::check(played, &report)
-                        .unwrap_or_else(|why| panic!("seed {seed}: {why}\n{}", text(&report)));
+                        .unwrap_or_else(|why| panic!("{}", failure(&why)));
                     let (words, articles, _) = length(&report);
                     // The bounds `longest` measured. A Construct may reach 16 articles:
                     // walks that cannot end an empty Construct (#563) pay and manage
@@ -974,7 +1031,11 @@ fn every_report_of_random_matches_says_what_was_committed() {
                     } else {
                         13
                     };
-                    assert!(words <= 1835 && articles <= most, "{}", text(&report));
+                    assert!(
+                        words <= 1835 && articles <= most,
+                        "{}",
+                        failure("report exceeds its word or article limit")
+                    );
                     *kinds.entry(format!("{:?}", report.action)).or_default() += 1;
                 }
             }
