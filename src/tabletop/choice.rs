@@ -1948,8 +1948,13 @@ pub(super) fn panel_subtitle(
         } else {
             "2nd Eligible"
         };
+        let separator = if faction == Faction::Directorio {
+            " · "
+        } else {
+            "\n"
+        };
         return format!(
-            "Alberto Bayo · {role}\n{} has {}",
+            "Alberto Bayo · {role}{separator}{} has {}",
             faction.name(),
             resources(view.resources[faction.index()])
         );
