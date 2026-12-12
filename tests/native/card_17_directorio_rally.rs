@@ -248,6 +248,19 @@ fn native_card_17_directorio_limited_rally_settles_at_the_boundary_at_4k() {
         landed["table"]["notice"],
         "Pact of Caracas is current. Government is 1st Eligible; this build stops at that decision. Saved."
     );
+    // The panel itself says where the build stops, after the notice fades.
+    assert!(
+        choice_part(&landed, "choice-subtitle")["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("\nThis build stops at this decision"),
+        "{}",
+        choice_part(&landed, "choice-subtitle")
+    );
+    assert_eq!(
+        choice_part(&landed, "choice-commit-label")["text"],
+        "This build stops here"
+    );
     app.capture("card-18-stops-at-government");
     card_piles::assert_piles_drawn(&app, "card-18-stops-at-government", &landed);
     // The faction seat is told where the build stops and cannot act or advance again.

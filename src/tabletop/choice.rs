@@ -530,6 +530,15 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             name: "choice-commit".into(),
             enabled: false,
         },
+        None if view.current_card == 18 && !view.pact_plays_on() => Commit {
+            label: "This build stops here".into(),
+            action: Action::Unsupported(format!(
+                "{} is 1st Eligible on card 18. This build stops at that decision.",
+                view.eligibility.first.name()
+            )),
+            name: "choice-commit".into(),
+            enabled: false,
+        },
         None => Commit {
             label: if view.current_card >= 18 || view.eligibility.directorio_handoff() {
                 "Click an option to inspect it"
@@ -2109,6 +2118,12 @@ pub(super) fn panel_subtitle(
     }
     if view.current_card == 18 {
         let balance = resources(view.resources[view.owner.index()]);
+        // An opening this build does not play: say where it stops (#545).
+        if !view.pact_plays_on() {
+            return format!(
+                "1st Eligible on card 18 · {balance}\nThis build stops at this decision"
+            );
+        }
         if let Some(next) = &view.next {
             // Government's recorded action is the subtitle note.
             return format!("{} on card 18 · {balance}", next.role);
@@ -5543,6 +5558,51 @@ mod tests {
                 .collect();
             assert_eq!(drawn, [seat], "{option}");
         }
+    }
+
+    /// #545: after four Passes, Pact of Caracas opens at 26July's decision, which this
+    /// build does not play. The panel says so in its subtitle and on its disabled
+    /// commit, rather than inviting a click on options that are not there; card 18
+    /// reached by the one route that plays on keeps its usual subtitle.
+    #[test]
+    fn a_stopping_card_18_opening_says_where_the_build_stops() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:pass",
+            "advance-card",
+        ] {
+            decide(&mut game, action);
+        }
+        let view = game.observe();
+        assert_eq!((view.current_card, view.owner), (18, Faction::M26));
+        assert!(view.choices.is_empty());
+        assert!(!view.pact_plays_on());
+        let subtitle = panel_subtitle(&view, Faction::M26, false, false);
+        assert_eq!(
+            subtitle,
+            format!(
+                "1st Eligible on card 18 · {}\nThis build stops at this decision",
+                resources(view.resources[Faction::M26.index()])
+            )
+        );
+        let stop = commit(&view, &Interface::default());
+        assert_eq!(stop.label, "This build stops here");
+        assert!(!stop.enabled);
+        assert!(matches!(
+            &stop.action,
+            Action::Unsupported(why)
+                if why == "26July is 1st Eligible on card 18. This build stops at that decision."
+        ));
+
+        // The play-on route (Terror with Kidnap, then Directorio's Event).
+        let view = played(9).observe();
+        assert_eq!(view.current_card, 18);
+        assert!(view.pact_plays_on());
+        let subtitle = panel_subtitle(&view, view.owner, false, false);
+        assert!(!subtitle.contains("stops"), "{subtitle}");
     }
 
     /// #360, #359's Exception 1: on card 18 Syndicate decides after Government's Pass.
