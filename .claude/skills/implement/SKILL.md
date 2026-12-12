@@ -46,7 +46,15 @@ For a native rules ticket with unchanged launcher, harness and assets, commit th
 
 For a display defect with a recorded reproduction, replay it on the candidate and inspect the affected control in the resulting capture before starting `scripts/check`.
 
-Run [`scripts/detached scripts/check`](../../../docs/agents/parallel-work.md#detached-local-checks) on the clean candidate and wait for exit 0. For a native ticket, then run `scripts/native --changed-since REV` (with the ticket's base as REV) through the [detached launcher](../../../docs/agents/parallel-work.md#detached-local-checks), forwarding `CUBA_TEST_CARDS` and renderer settings as that section describes so its `native-changing verdict:` log is retained under `local/verification/` for exact review. Run the [wider focused selectors](../../../docs/agents/native-tests.md#evidence-for-exact-review) through the [detached launcher](../../../docs/agents/parallel-work.md#detached-local-checks). Require recorded exit 0 with the matching clean candidate and the required selectors. When extending play past the previous build end, include the [worked handoff and seat-state checks](../../../docs/agents/native-tests.md#card-advances-and-event-decisions). If a repair changes the candidate, rerun those required checks on the replacement commit (including `scripts/native --changed-since REV` through `scripts/detached` for a native ticket) before requesting follow-up review.
+Run [`scripts/detached scripts/check`](../../../docs/agents/parallel-work.md#detached-local-checks) on the clean candidate. Set `check_run` to the printed evidence directory and use its waiter as the gate before launching focused native runs or package builds. A failed or interrupted check leaves those jobs unstarted. For a native ticket, set `base` to the ticket's base and use the admitted card directory and renderer settings:
+
+```bash
+scripts/detached --wait "$check_run" &&
+  scripts/detached --setenv="CUBA_TEST_CARDS=$CUBA_TEST_CARDS" \
+    --setenv="WGPU_BACKEND=${WGPU_BACKEND:-vulkan}" scripts/native --changed-since "$base"
+```
+
+Keep the `native-changing verdict:` log for exact review. Run the [wider focused selectors](../../../docs/agents/native-tests.md#evidence-for-exact-review) through the [detached launcher](../../../docs/agents/parallel-work.md#detached-local-checks) after the repository check passes. Require recorded exit 0 with the matching clean candidate and the required selectors. When extending play past the previous build end, include the [worked handoff and seat-state checks](../../../docs/agents/native-tests.md#card-advances-and-event-decisions). If a repair changes the candidate, rerun those required checks on the replacement commit (including `scripts/native --changed-since REV` through `scripts/detached` for a native ticket) before requesting follow-up review.
 
 ## Review and fixes
 
