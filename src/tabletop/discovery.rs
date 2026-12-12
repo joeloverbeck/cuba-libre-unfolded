@@ -290,6 +290,17 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                 }
             }
 
+            // A panel with no option rows offers nothing to click: its commit says what
+            // happens instead (#545's retrospective: a stopping card 18 read "Click an
+            // option to inspect it" over an empty panel).
+            let label = choice::commit_label(&view, &Interface::default());
+            if rows.is_empty() && label.starts_with("Click an option") {
+                batch.violations.push(format!(
+                    "{start} (card {}, owner {:?}, op {:?}): commit reads {label:?} with no option rows",
+                    view.current_card, view.owner, view.operation
+                ));
+            }
+
             let pending_card_17_event =
                 view.current_card == 17 && view.event.as_ref().is_some_and(EventProgress::pending);
             if pending_card_17_event {

@@ -371,6 +371,12 @@ pub(super) fn held_confirmation(owner: Faction) -> (String, String) {
     )
 }
 
+/// What the commit at the panel's foot reads, for the panel invariants (`discovery`).
+#[cfg(test)]
+pub(super) fn commit_label(view: &Observation, ui: &Interface) -> String {
+    commit(view, ui).label
+}
+
 fn commit(view: &Observation, ui: &Interface) -> Commit {
     let choice = ui
         .choice
