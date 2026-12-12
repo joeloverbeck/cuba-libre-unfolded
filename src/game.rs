@@ -4021,7 +4021,7 @@ impl Game {
                 M26FirstAction::MarchInfiltrate => absent_row(
                     label,
                     opening_row_rule("march:infiltrate"),
-                    "Infiltrate accompanies Rally or March.",
+                    "Infiltrate accompanies Rally or March. It needs Underground 26July Guerrillas in or adjacent to a space without Support.",
                 ),
                 M26FirstAction::Attack => M26FirstRow {
                     label: label.to_owned(),

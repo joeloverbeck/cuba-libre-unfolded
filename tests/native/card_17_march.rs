@@ -126,7 +126,7 @@ fn native_26july_faction_seat_can_plan_and_finish_free_march() {
             .unwrap()
             .iter()
             .any(|count| {
-                count["name"] == "count:ec-oriente-sierra 26July Guerrilla Underground"
+                count["name"] == "count:ec-oriente-sierra M26 Guerrilla Underground"
                     && count["text"] == "1"
             })
     );
