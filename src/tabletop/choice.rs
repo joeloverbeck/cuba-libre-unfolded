@@ -444,6 +444,8 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 }
             } else if c.action() == "profit" {
                 "Profit is unavailable now".into()
+            } else if view.march.is_some() {
+                c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
             } else if view.current_card >= 18
                 || (view.current_card == 17
                     && !view.eligibility.directorio_handoff()
@@ -797,13 +799,14 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
         .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
 }
 
-/// Active Attack, Event execution, card 18+, and card 17 decisions after 26July's
+/// Active Attack or March, Event execution, card 18+, and card 17 decisions after 26July's
 /// opening use rows without section headings. Directorio's Kidnap handoff keeps the
 /// menu sections until it starts an action.
 /// During Assault the rows follow the map line and the record of paid spaces (#169).
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
         && (view.attack.is_some()
+            || view.march.is_some()
             || (!view.eligibility.directorio_handoff()
                 && (view.owner != Faction::M26
                     || view.event.as_ref().is_some_and(EventProgress::pending))))
@@ -2262,6 +2265,7 @@ pub(super) fn panel_subtitle(
                 "Click a marked piece, or select Done".into()
             }
         }
+        None if view.march.is_some() => return position,
         None if matches!(view.event, Some(EventProgress::Rally(_)))
             && view.choices.iter().any(|c| c.site.is_some()) =>
         {
@@ -2645,6 +2649,8 @@ pub(super) fn panel(
                 label
             };
             (label, (!choice.supported).then_some("INSPECT"))
+        } else if view.march.is_some() {
+            (choice.label.as_str(), None)
         } else if directorio || event_pending {
             let label = if act == "directorio:pass" {
                 "Pass"
