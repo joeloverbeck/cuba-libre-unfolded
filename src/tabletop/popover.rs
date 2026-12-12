@@ -808,6 +808,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     } else {
                         format!("Free · {}", choice.label)
                     }
+                } else if view.march.is_some() && choice.action().starts_with("march:group:") {
+                    "Plan move".into()
                 } else if infiltrate || view.march.is_some() {
                     choice.label.clone()
                 } else if view.attack.is_some() {

@@ -131,6 +131,8 @@ Clicking a selectable or blocked space opens its popover (#58: "clicking a selec
 
 **During the Manifesto (#241)** the rows are the legal piece mixes, in the authority's order. The subtitle names the deciding faction's pieces that qualify the space. The chosen row shows the pieces to be placed, their Available counts, and what happens to Control and standings. The same commit control labels the addition of one piece or two.
 
+**During March planning** the group row names the origin, destination and selected Guerrillas. Its button reads **Plan move**.
+
 The [selected paid Rally design](paid-rally/README.md) groups Directorio’s choices by procedure and shows the selected quantity and payment preview in the space popover.
 
 The [selected design for The Twelve’s shaded Event](the-twelve/README.md) gives 26July one quantity control per faction and face in a tied space, previews the complete mix and commits it only through Remove.
