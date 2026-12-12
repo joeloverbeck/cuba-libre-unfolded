@@ -4,8 +4,9 @@
 # (docs/principles/ aside) with a prose line over 1,000 characters
 # (`scripts/markdown-lines --staged`), or while the index to be committed uses an avoided
 # Glossary term (`scripts/check-glossary --staged`), or while the index's
-# docs/local-rule-policies.md lacks a field its header requires or, in a narrowing entry,
-# cites a Rust test path that the index's src/ and tests/ do not define
+# docs/local-rule-policies.md lacks a field its header requires or, from an entry's
+# "Narrowing and scope" line up to its "Decided" line, cites a backticked lowercase test
+# path (`mod::…::test_fn`) that the index's src/ and tests/ do not define
 # (`scripts/check-rule-policies`, run on the index's copies; in #545 a test rename broke a
 # citation that only scripts/check caught). scripts/check and CI refuse all four too. It
 # also refuses a commit while a run reads this checkout (`scripts/checkout-runs`), since the
