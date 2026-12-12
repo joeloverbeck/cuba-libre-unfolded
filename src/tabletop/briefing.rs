@@ -924,7 +924,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             free,
             second_after_operation(view),
         )?,
-        "march" if listed(view, option)?.supported => {
+        "march" if listed(view, option).is_none_or(|choice| choice.supported) => {
             let rule = row_rule(view, option)?;
             Briefing {
                 option: option.into(),
