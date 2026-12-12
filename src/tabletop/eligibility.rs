@@ -394,13 +394,13 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
             operation.name(),
             first.faction.name()
         ),
-        // #548: Subvert accompanies a 2nd Eligible Operation after the Event; that
-        // finish settles card 17 too (R 2.3.4, 2.3.7).
+        // #548: Subvert accompanies a 2nd Eligible Operation after the Event (R 2.3.4);
+        // the box is the same local policy, and the finish settles card 17 (R 2.3.7).
         CardActionKind::OperationWithSpecialActivity {
             operation,
             special_activity: Some(activity),
         } if let Some(first) = earlier_non_pass => format!(
-            "{} executed {} with {} as 2nd Eligible after {}'s Event. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.4, 2.3.7).",
+            "{} executed {} with {} as 2nd Eligible after {}'s Event, recorded in Operation + Special Activity (local policy). Card 17 settled and Eligibility adjusted for card 18 (R 2.3.4, 2.3.7).",
             action.faction.name(),
             operation.name(),
             activity.name(),
@@ -1561,7 +1561,7 @@ mod tests {
 
     /// Directorio's Rally with Subvert (#548): as 1st Eligible it opens the Event to
     /// Government; as 2nd Eligible after 26July's Event it settles card 17, and Finish
-    /// says it records the rule's box with Subvert.
+    /// says the local-policy box records it with Subvert.
     #[test]
     fn directorio_subvert_records_what_its_role_allowed() {
         let detail = |lead: &[&str]| {
@@ -1597,13 +1597,14 @@ mod tests {
             "directorio:rally",
         ]);
         assert!(
-            finish
-                .ends_with("Records the Operation + Special Activity box, with Subvert (R 2.3.4)."),
+            finish.ends_with(
+                "Records the Operation + Special Activity box, with Subvert (local policy, #548)."
+            ),
             "{finish}"
         );
         assert_eq!(
             second,
-            "Directorio executed Rally with Subvert as 2nd Eligible after 26July's Event. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.4, 2.3.7)."
+            "Directorio executed Rally with Subvert as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card 17 settled and Eligibility adjusted for card 18 (R 2.3.4, 2.3.7)."
         );
     }
 

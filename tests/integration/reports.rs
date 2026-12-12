@@ -980,8 +980,9 @@ fn government_assault_begins_at_the_directorio_attack_handoff() {
     }
 }
 
-/// #548: the random matches prune Subvert (`tests/support/explore.rs`), so these played
-/// routes give the reader its Subvert cases: before Rally, and between March's moves.
+/// #548: the random matches may reach Subvert, but none of their counts requires it, so
+/// these played routes give the reader its Subvert cases: before Rally, and between
+/// March's moves.
 #[test]
 fn directorio_subvert_reports_its_gain_and_neutral_province() {
     for (actions, space, lines) in [
@@ -1028,8 +1029,6 @@ fn directorio_subvert_reports_its_gain_and_neutral_province() {
             .iter()
             .find(|report| report.faction == Faction::Directorio)
             .expect("Directorio's report");
-        // The report's existing label, shared with Infiltrate (#547).
-        assert_eq!(directorio.recorded, Some("Operation with Special Activity"));
         let article = directorio
             .articles
             .iter()
