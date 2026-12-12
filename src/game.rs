@@ -6827,9 +6827,9 @@ mod pass_tests {
         game
     }
 
-    /// #545: each Operation's working state, still held when card 17 settles, is
-    /// cleared by the advance to Pact of Caracas, so none of it reaches card 18 (R 2.3.8:
-    /// the next card starts a new Sequence of Play).
+    /// #545: the paid Rally, Assault and Construct still held when card 17 settles are
+    /// cleared by the advance to Pact of Caracas, so none reaches card 18 (R 2.3.8: the
+    /// next card starts a new Sequence of Play). Attack ends its own state at Finish.
     #[test]
     fn the_advance_to_pact_clears_card_17_working_state() {
         let advance = |game: &mut Game| {

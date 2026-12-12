@@ -69,8 +69,8 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   attribution (Resources `6, 0, 5, 15` → `9, 1, 6, 16`), reopens the same-build
   save after 26July's Pass and after settlement without duplicating income or
   settlement, verifies all-Eligible *Pact of Caracas* settlement without an
-  Event, with only the human's `advance-card` offered (`stands: card`,
-  `yours: false` for every faction seat), and
+  Event, with only the human's `advance-card` offered (Syndicate's seat reports
+  `stands: card` and `yours: false`), and
   refuses wrong-seat, stale, unsupported and repeated submissions without
   mutating state or save bytes. On the Terror-with-Kidnap route, it drives
   Directorio's human Pass and Government's socket Pass to wake Syndicate as 2nd
