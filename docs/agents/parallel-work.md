@@ -102,6 +102,29 @@ rg -l -Fx -- "revision: $revision" "$main"/local/verification/check.*/start
 
 Identify the run by checkout and start time in `start`. With `run` set to that file's directory, its service is `cuba-${run##*/}.service`. Read `exit` for the command's status. For a delivery pass, require exit `0` and check that `scripts/check` recorded a clean working tree and the same full revision in `run.log`. For nonzero exit, read `run.log`. While `exit` is absent, check `systemctl --user is-active SERVICE`. If the service ended before recording an exit, inspect `journalctl --user -u SERVICE` and treat the result as unverified. After a host OOM, compare the launch time with the kernel journal to distinguish the killed process from the check's outcome.
 
+If a check at the 6G/7G limit stops making progress, use `scripts/checkout-runs` from the check's checkout to find its heavy `.scope`. If several commands are listed, match the running command to this check with `systemctl --user status SCOPE`. Set `scope` to that unit and `run` to the check's evidence directory. Append a snapshot to its log while the scope is active.
+
+```bash
+(
+  set -euo pipefail
+  cgroup=$(systemctl --user show --property=ControlGroup --value "$scope")
+  if [[ $cgroup != */"$scope" || ! -f $run/run.log ]]; then
+    echo 'Active heavy scope or check log missing.' >&2
+    exit 1
+  fi
+  {
+    printf 'memory snapshot: %s %s\n' "$(date -Iseconds)" "$scope"
+    awk '/^check phase: / { phase = $0 } END { if (phase) print phase }' "$run/run.log"
+    for metric in memory.high memory.max memory.events memory.pressure; do
+      printf '%s\n' "$metric"
+      cat -- "/sys/fs/cgroup$cgroup/$metric"
+    done
+  } | tee -a -- "$run/run.log"
+)
+```
+
+Read `memory.events` and `memory.pressure` together. The `high` count is cumulative. If needed, take a second snapshot to see whether it is still growing. When continued pressure stalls the phase, use `scripts/heavy --stop` and retry after the competing build exits or memory becomes available. The retained `exit` file gives the run's result.
+
 ### Detached native shards
 
 From the candidate checkout, set `CUBA_TEST_CARDS` as in the [native test guide](native-tests.md) and start the detached sequence. With no option, each shard uses one app worker.

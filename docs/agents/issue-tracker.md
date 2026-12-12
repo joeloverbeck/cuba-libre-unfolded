@@ -107,6 +107,23 @@ With `run` set to that directory, read `run.log` for the result and GitHub link.
 
 ## Closing issues
 
+For a standalone native delivery, verify the pulled primary `main` before closing its issue. Set `merged` to the verified PR merge SHA, `reviewed` to its exact reviewed head, and `reviewed_inputs` to the full `suite inputs: …` line from the passing native receipt. Run this from the primary checkout after `git pull --ff-only origin main`.
+
+```bash
+(
+  set -euo pipefail
+  [[ $(git branch --show-current) == main ]]
+  [[ -z $(git status --porcelain) ]]
+  [[ $(git rev-parse --verify HEAD) == "$merged" ]]
+  [[ $(git rev-parse --verify origin/main) == "$merged" ]]
+  [[ $(git rev-parse --verify 'HEAD^{tree}') == "$(git rev-parse --verify "${reviewed}^{tree}")" ]]
+  [[ $(scripts/native --inputs) == "$reviewed_inputs" ]]
+  printf 'Pulled main matches the reviewed tree and native inputs.\n'
+)
+```
+
+If it fails, check the pulled revision, reviewed tree and recorded input line before closing. Use the existing delivery verification rules if the accepted evidence no longer applies.
+
 With `git config core.hooksPath .githooks` enabled, the commit-message hook checks the issue reference on `issue-<number>` branches before the candidate can be committed. Start a message line with `For #N` or `Part of #N`, using the branch's number. After the number, the hook accepts one optional period, then a space, a tab or the line's end, as in `For #N. Responds to review.`; it refuses `For #N,`. Git merge commits can keep Git's generated message.
 
 Reference issues from commits and PRs with `For #N` or `Part of #N`. Merging never closes an issue: the owner turned off **Auto-close issues with merged linked pull requests** (Settings → General → Issues) on 2026-11-16, and the API does not expose that setting. After the merge, close an issue as **Close** above describes, and only when every one of its acceptance criteria is met and no owner acceptance is still outstanding, such as a requested playtest. Then prune its native captures ([parallel-work.md](parallel-work.md#builds), "Disk"). Publication authority never stands in for gameplay or visual acceptance; an issue awaiting it stays open. When the owner asks, a ticket whose criteria are met and reviewed on an integration branch closes before that branch's pull request merges, and its closing comment says that `main` gets the code with that pull request ([#197](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/197#issuecomment-7182142721), 2026-11-26).
