@@ -136,9 +136,13 @@ To add a step to an existing regression, first find the later assertions that co
 
 Before exact review, link an executed run in the ticket handoff for each procedure and player route the ticket requires. Identify how the position was reached, including any headless lead-up before native launch or a prepared rule fixture. For a preview, name the case shown. For a route that commits a decision, name the committed case and show the submission and resulting player observation. When the ticket requires reopening, say which committed case was reopened and in which run.
 
+Choose preceding actions that change a legal choice, carry a different menu into execution, or change the completed result's wording. For #544, 26July's Rally adds a Camagüey Attack target. Its Attack with Ambush leaves an Event offer in Directorio's opening menu and must still be credited as Attack when Directorio finishes.
+
 For an authored layout comparison, link the measured bounds and the native capture. Check each required fixed detail using the rendered pixels when the seat reports no bounds for it. The [paid Rally exchange regression](../../tests/native/card_advance.rs) checks the divider above the selected row this way.
 
 When the ticket promises an owner package, link the [complete packaged rehearsal](seat.md#native-owner-handoff) before review. Show the promised previews, a committed result and reopening of its isolated run copy when the route includes those steps. Verify that reopening preserves the package seed.
+
+For a changed decision panel, verify the bounds in that rehearsal at each step that changes the instruction, rows or headings. Check that the instruction clears the first control, the rows stay in order and clear one another, and any heading labels the choices still offered. The [Santiago-to-Havana regression](../../tests/native/card_17_attack.rs) checks these during selection, after payment, after the roll, with a removal left, and at Finish.
 
 When extending a playable endpoint, check both the open action and the completed result. If the action can remain open after its last legal map choice, reach that state before completing it. Verify that no legal map choices remain and inspect the paid and excluded spaces, as applicable. At completion, check decision ownership in the held client, the map state and the recorded actions on the Sequence of Play. When the ticket requires reopening, compare the same observations after reopen.
 
