@@ -5,7 +5,7 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
 - `native_santiago_attack_and_ambush_handoff` (#543) pays for Santiago with a transfer, selects the space by keyboard and pointer, reopens the committed ordinary roll, and resolves Ambush through the 26July socket seat. Both routes reach Directorio at 3840×2160.
 - `native_havana_attack_and_ambush_handoff` (#544) selects Havana by keyboard and pointer, reopens Directorio's committed ordinary roll, and resolves Ambush through the Directorio socket. Both routes check the protected open Casino and Government's earned offer at 3840×2160.
 - `native_camaguey_limited_attack_after_rally` (#544) uses an opening played through 26July's Rally in Camagüey Province. It checks Back, one-space payment, the absent Ambush, stale and premature faction-seat refusals, the Guerrilla target and settlement at 3840×2160.
-- `native_limited_attack_after_santiago_attack` (#544) starts after 26July's Attack with Ambush in Santiago and plays Directorio's Limited Attack in Havana. The unobstructed 3840×2160 result panel credits Attack in both factions' Eligibility rows.
+- `native_limited_attack_after_santiago_attack` (#544) starts after 26July's Attack with Ambush in Santiago and plays Directorio's Limited Attack in Havana at 3840×2160. It checks matching Limited Operation labels in the menu, Back, space payment, Roll, separate removal rows below the instruction without Event headings, Finish, and the correct Attack reason for both factions in the result.
 - `native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k` (#504)
   exercises unshaded *Alberto Bayo* (card 17) through the development seat and
   real `cuba-player` faction sockets at 3840×2160 with zero headless lead-up.

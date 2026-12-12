@@ -153,7 +153,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_at_the_boundary() {
         rows,
         [
             ("directorio:pass", "Pass · +1 Resource (5 → 6)", true),
-            (LIMITED, "Limited Operation · Rally", true),
+            (LIMITED, "Rally · Limited Operation", true),
             ("directorio:march", "March · Limited Operation", false),
             ("directorio:attack", "Attack · Limited Operation", true),
             ("directorio:terror", "Terror · Limited Operation", false),

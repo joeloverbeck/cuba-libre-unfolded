@@ -426,19 +426,44 @@ fn native_limited_attack_after_santiago_attack() {
     }
     drop(play);
     app.launch_size("3840x2160");
-    app.settle();
+    let opening = app.settled_table();
+    for (action, operation) in [
+        ("limited-operation", "Rally"),
+        ("march", "March"),
+        ("attack", "Attack"),
+        ("terror", "Terror"),
+    ] {
+        let label = format!("option:directorio:{action}-label");
+        assert_eq!(
+            choice_part(&opening, &label)["text"],
+            format!("{operation} · Limited Operation")
+        );
+    }
+    choice_part(&opening, "section:event");
+    choose_row(&mut app, "directorio:attack");
+    check_attack_panel(&app.settled_table(), &["back-to-choice"]);
+    app.capture("santiago-havana-attack-selecting-panel");
+    choose_row(&mut app, "back-to-choice");
+    assert!(app.settled_table()["observation"]["attack"].is_null());
     choose_row(&mut app, "directorio:attack");
     let before_pay = app.revision();
     app.activate("space:havana", before_pay);
     app.activate("popover:commit", before_pay);
+    check_attack_panel(&app.settled_table(), &["attack:roll"]);
+    app.capture("santiago-havana-attack-paid-panel");
     choose_row(&mut app, "attack:roll");
     let landed = app.settled_table();
     assert_eq!(landed["table"]["die"]["face"], 1);
     let rolled = app.revision();
     app.activate("kidnap-die:continue", rolled);
-    for action in ["attack:troop", "attack:police", "attack:finish"] {
-        choose_row(&mut app, action);
-    }
+    check_attack_panel(&app.settled_table(), &["attack:troop", "attack:police"]);
+    app.capture("santiago-havana-attack-removals-panel");
+    choose_row(&mut app, "attack:troop");
+    check_attack_panel(&app.settled_table(), &["attack:police"]);
+    choose_row(&mut app, "attack:police");
+    check_attack_panel(&app.settled_table(), &["attack:finish"]);
+    app.capture("santiago-havana-attack-finish-panel");
+    choose_row(&mut app, "attack:finish");
     let finished = app.settled_table();
     if !finished["table"]["newspaper"]["open"].is_null() {
         app.key("Escape");
@@ -456,5 +481,26 @@ fn native_limited_attack_after_santiago_attack() {
             row["text"],
             format!("{name} · Ineligible for card 18 · executed Attack")
         );
+    }
+}
+
+fn check_attack_panel(view: &Value, actions: &[&str]) {
+    let parts = view["table"]["choice_parts"].as_array().unwrap();
+    assert!(
+        parts.iter().all(|part| {
+            part["part"] != "section:event" && part["part"] != "section:operations"
+        }),
+        "active Attack should have no menu section headings"
+    );
+    let instruction = choice_part(view, "attack instruction");
+    let mut bottom = rect_of(&instruction["bounds"])[3];
+    for action in actions {
+        let row = choice_part(view, &format!("option:{action}"));
+        let [_, top, _, row_bottom] = rect_of(&row["bounds"]);
+        assert!(
+            top >= bottom,
+            "{action} at {top} overlaps the preceding content ending at {bottom}"
+        );
+        bottom = row_bottom;
     }
 }

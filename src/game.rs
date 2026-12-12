@@ -4291,7 +4291,7 @@ impl Game {
     fn limited_rally_choice(&self) -> Choice {
         self.offer(
             paid_rally::LIMITED,
-            "Limited Operation · Rally",
+            "Rally · Limited Operation",
             true,
             "R 2.3.4–5, 3.3.1",
             Said::words("Choose one Neutral or Passive City or Province on the map and pay 1 Resource to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base. No Special Activity.")

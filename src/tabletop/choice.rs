@@ -777,15 +777,16 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
         .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
 }
 
-/// Event execution, card 18+, and card 17 decisions after 26July's opening (other
-/// than Directorio's Kidnap handoff) use rows without section headings.
+/// Active Attack, Event execution, card 18+, and card 17 decisions after 26July's
+/// opening use rows without section headings. Directorio's Kidnap handoff keeps the
+/// menu sections until it starts an action.
 /// During Assault the rows follow the map line and the record of paid spaces (#169).
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
-        && !view.eligibility.directorio_handoff()
         && (view.attack.is_some()
-            || view.owner != Faction::M26
-            || view.event.as_ref().is_some_and(EventProgress::pending))
+            || (!view.eligibility.directorio_handoff()
+                && (view.owner != Faction::M26
+                    || view.event.as_ref().is_some_and(EventProgress::pending))))
 }
 
 /// Whether hovering or focusing a panel option reads [`briefing::content`]
