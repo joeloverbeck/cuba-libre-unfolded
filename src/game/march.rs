@@ -251,14 +251,14 @@ impl Game {
             .into();
         }
         match &march.selection {
-            MarchSelection::Origin => "No unassigned group can move from here",
+            MarchSelection::Origin => "No group left to move",
             MarchSelection::Destination { .. }
                 if self.march_limited() && !march.groups.is_empty() =>
             {
                 "Limited March: one destination"
             }
-            MarchSelection::Destination { .. } => "Not an available adjacent destination",
-            MarchSelection::Quantity { .. } => "Choose the group at its destination",
+            MarchSelection::Destination { .. } => "No adjacent destination",
+            MarchSelection::Quantity { .. } => "Choose at destination",
         }
         .into()
     }

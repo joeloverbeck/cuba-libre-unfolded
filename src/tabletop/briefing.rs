@@ -562,7 +562,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
-    if view.attack.is_some()
+    if (view.attack.is_some() || view.march.is_some())
         && let Some(choice) = listed(view, option)
     {
         let (entries, rules) = option_entries(choice, "OPTION");
