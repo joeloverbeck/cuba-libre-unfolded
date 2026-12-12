@@ -134,7 +134,7 @@ fn after_m26_rally(session: &mut Session) {
 /// 1st Eligible, where this build stops (#545). Stale and wrong-seat submissions and
 /// reopening run along the way.
 #[test]
-fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_the_boundary() {
+fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("card-17-limited-rally.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();

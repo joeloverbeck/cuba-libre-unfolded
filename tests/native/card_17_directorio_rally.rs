@@ -117,7 +117,7 @@ fn native_card_17_directorio_first_eligible_rally_hands_government_the_decision_
 /// after, and a restart resumes card 18's opening (#545).
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; play Directorio's card-17 Limited Rally at 4K"]
-fn native_card_17_directorio_limited_rally_settles_at_the_boundary_at_4k() {
+fn native_card_17_directorio_limited_rally_settles_and_stops_at_pact_at_4k() {
     let mut app = available_forces::unlaunched("card-17-limited-rally-", "issue-523");
     app.launch_size("3840x2160");
     app.settle();

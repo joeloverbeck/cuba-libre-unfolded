@@ -176,7 +176,7 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   socket as 2nd Eligible with Pass or a Limited Operation, its report recording
   Operation Only.
 
-- `native_card_17_directorio_limited_rally_settles_at_the_boundary_at_4k` (#523)
+- `native_card_17_directorio_limited_rally_settles_and_stops_at_pact_at_4k` (#523, #545)
   funds 26July's Sierra Maestra Rally by keyboard with Syndicate's Resource, then
   wakes Directorio's real faction socket as 2nd Eligible with Limited Rally
   supported. Over the socket Directorio pays Camagüey Province (5 → 4, one
