@@ -13,9 +13,9 @@
 //!
 //! In #521, #522 made the opening Rally playable, and the natives that used Rally as their
 //! refused option failed only in later native runs. Directorio's 2nd Eligible refusal in
-//! `native_directorio_previews_the_inherited_kidnap_handoff` (`directorio:march`) is
+//! `native_directorio_previews_the_inherited_kidnap_handoff` (`directorio:terror`) is
 //! another position and is not covered here.
 
 /// 26July's action at the card-17 opening that is offered for inspection only: every choice
 /// of it is refused as not in this task.
-pub(crate) const INSPECTION_ONLY: &str = "march";
+pub(crate) const INSPECTION_ONLY: &str = "march:infiltrate";

@@ -357,6 +357,9 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
                     "Construct"
                 }
             ),
+            Bound::MarchPayment => {
+                format!("Limit {} · keep 1 for a March destination", terms.limit)
+            }
             Bound::AttackPayment { site } => format!(
                 "Limit {} · local policy reserves 1 for {}",
                 terms.limit,

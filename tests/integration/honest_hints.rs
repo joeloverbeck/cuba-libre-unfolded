@@ -126,6 +126,30 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                 })
                 .collect()
         }
+        "Plan a March group" => {
+            let at = |game: &Game, prefix: &str| -> Vec<String> {
+                game.observe()
+                    .choices
+                    .into_iter()
+                    .filter(|c| c.supported && c.action().starts_with(prefix))
+                    .map(|c| c.action().to_owned())
+                    .collect()
+            };
+            for origin in at(game, "march:origin:") {
+                let mut from = game.clone();
+                choose(&mut from, &origin);
+                for destination in at(&from, "march:destination:") {
+                    let mut to = from.clone();
+                    choose(&mut to, &destination);
+                    let group = at(&to, "march:group:").pop().unwrap();
+                    choose(&mut to, &group);
+                    if choice_offered(&to, "march:finish") {
+                        return vec![vec![origin, destination, group]];
+                    }
+                }
+            }
+            Vec::new()
+        }
         "Choose Terror" => vec![vec!["terror".into()]],
         "Resolve Santiago's Terror" => vec![vec!["terror:santiago".into()]],
         // #524: a Limited Assault's Finish waits for its one paid space, funded first

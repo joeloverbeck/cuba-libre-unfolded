@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub enum Operation {
     Attack,
+    March,
     Terror,
     Assault,
     Rally,
@@ -26,6 +27,7 @@ impl Operation {
     pub fn name(self) -> &'static str {
         match self {
             Self::Attack => "Attack",
+            Self::March => "March",
             Self::Terror => "Terror",
             Self::Assault => "Assault",
             Self::Rally => "Rally",
@@ -37,6 +39,7 @@ impl Operation {
     fn reason(self) -> EligibilityReason {
         match self {
             Self::Attack | Self::Terror => EligibilityReason::ExecutedOperation,
+            Self::March => EligibilityReason::ExecutedMarch,
             Self::Assault => EligibilityReason::ExecutedAssault,
             Self::Rally => EligibilityReason::ExecutedRally,
             Self::Construct => EligibilityReason::ExecutedConstruct,

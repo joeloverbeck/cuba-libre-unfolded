@@ -740,6 +740,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), String::new())
         } else if free_rally.is_some() {
             (choice.label.clone(), "Free Rally".into())
+        } else if view.march.is_some() {
+            (choice.label.clone(), "March".into())
         } else if view.attack.is_some() {
             ("Attack".into(), "Operation".into())
         } else if choice.action() == "kidnap" {
@@ -802,6 +804,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     } else {
                         format!("Free · {}", choice.label)
                     }
+                } else if view.march.is_some() {
+                    choice.label.clone()
                 } else if view.attack.is_some() {
                     format!("Pay 1 · Attack in {}", place.name)
                 } else if choice.action() == "kidnap" {
@@ -926,6 +930,14 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         format!(
             "{terrain} · {} free Rally · 0 Resources (as if Neutral)",
             rally.beneficiary.name()
+        )
+    } else if let Some(march) = &view.march {
+        let faction = march.faction();
+        let name = faction.name();
+        let operation = super::choice::operation_heading(view, faction, "March");
+        format!(
+            "{terrain} · {name} executing {operation} · {name} has {}",
+            plural(view.resources[faction.index()], "Resource")
         )
     } else if let Some(attack) = view.attack {
         let faction = attack.faction();

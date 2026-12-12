@@ -989,7 +989,7 @@ fn a_choice_that_is_not_the_sessions_to_make_is_refused_and_changes_nothing() {
     s.refused(choose(&player, 5, "4:event:shaded"));
     // Not offered, offered but not played by this build, and no session.
     s.refused(choose(&player, 5, "5:terror"));
-    let answer = s.refused(choose(&player, 5, "5:directorio:march"));
+    let answer = s.refused(choose(&player, 5, "5:directorio:terror"));
     assert!(error(&answer).contains("inspection only"), "{answer}");
     s.refused(choose("nobody", 5, "5:event:shaded"));
     // No request at all.
@@ -1618,7 +1618,7 @@ fn an_illegal_choice_is_refused_while_the_table_moves() {
     s.room.settled = false;
     assert_eq!(s.choose(&player, "event:shaded")["status"], "held");
     for (who, action) in [
-        (&player, "directorio:march"),
+        (&player, "directorio:terror"),
         (&player, "terror"),
         (&government, "event:shaded"),
     ] {
@@ -1828,7 +1828,7 @@ fn a_submission_that_waits_is_answered_with_what_comes_next() {
     let mut s = Sitting::at_the_handoff();
     let player = s.seat(Directorio);
     // A refusal is answered at once, and so is a decision of its own that follows.
-    let sent = s.choose_and_wait(&player, "directorio:march");
+    let sent = s.choose_and_wait(&player, "directorio:terror");
     assert_eq!(s.answer(sent).unwrap()["status"], "refused");
     let sent = s.choose_and_wait(&player, "event:unshaded");
     let answer = s.answer(sent).unwrap();

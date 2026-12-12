@@ -13,6 +13,8 @@ pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
 mod launder;
 pub(crate) mod manifesto;
+mod march;
+pub use march::March;
 pub(crate) mod paid_rally;
 mod pass;
 mod pile_facts;
@@ -500,10 +502,8 @@ pub struct Standing {
 /// 26July's decision as 1st Eligible on Alberto Bayo or Raúl (R 2.3.2–2.3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionChoice {
-    /// The action choice is open: on card 17, Pass, Terror, Rally and both Event
-    /// texts (unshaded and shaded) are playable, while March, Attack, and the
-    /// accompanying Special Activities are listed for inspection; on card 22,
-    /// Pass and Rally are playable. A paid Rally leaves the choice `Open`; it is
+    /// At the action choice, or while a separately tracked Operation is open.
+    /// A paid Rally leaves the choice `Open`; it is
     /// read from `paid_rally` and the card's action record.
     Open,
     /// R 2.3.3: +1 Resource up to the cap, 26July stays Eligible, and the next
@@ -696,6 +696,7 @@ pub enum EligibilityReason {
     NoOperationOrEvent,
     Passed,
     ExecutedOperation,
+    ExecutedMarch,
     ExecutedEvent,
     ExecutedAssault,
     ExecutedConstruct,
@@ -709,6 +710,7 @@ impl EligibilityReason {
             Self::NoOperationOrEvent => "took no Operation or Event",
             Self::Passed => "Passed",
             Self::ExecutedOperation => "executed Terror",
+            Self::ExecutedMarch => "executed March",
             Self::ExecutedEvent => "executed the Event",
             Self::ExecutedAssault => "executed Assault",
             Self::ExecutedConstruct => "executed Construct",
@@ -875,6 +877,9 @@ pub struct Game {
     /// The opening Attack from its funding decision through the committed resolution.
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) attack: Option<Attack>,
+    /// March's pending selections and planned groups, saved before the moves commit.
+    #[serde(deserialize_with = "Option::deserialize")]
+    march: Option<March>,
     #[serde(deserialize_with = "Option::deserialize")]
     assault: Option<assault::Assault>,
     /// Syndicate's Construct on card 18, 20 or 22 (cleared at the turn to card 20, 21 or 22).
@@ -1018,6 +1023,8 @@ pub enum Bound {
     ConstructPayment { limited: bool },
     /// The Resource kept for a legal Attack space once a voluntary removal commits it.
     AttackPayment { site: Option<AttackSite> },
+    /// A voluntary removal has committed a March that needs a paid destination.
+    MarchPayment,
     /// The Resources Government keeps for the Assault payment that a removal
     /// committed: a Limited Assault's one space or an ordinary one's first.
     AssaultPayment { limited: bool },
@@ -1039,6 +1046,7 @@ impl From<Bound> for &'static str {
             Bound::Reserve => "Reserve",
             Bound::ConstructPayment { .. } => "ConstructPayment",
             Bound::AttackPayment { .. } => "AttackPayment",
+            Bound::MarchPayment => "MarchPayment",
             Bound::AssaultPayment { .. } => "AssaultPayment",
             Bound::TerrorPayment => "TerrorPayment",
             Bound::ProfitConstruct => "ProfitConstruct",
@@ -1086,6 +1094,7 @@ impl TransferTerms {
             Bound::Reserve
             | Bound::ConstructPayment { .. }
             | Bound::AttackPayment { .. }
+            | Bound::MarchPayment
             | Bound::AssaultPayment { .. }
             | Bound::TerrorPayment
             | Bound::ProfitConstruct
@@ -1137,6 +1146,7 @@ impl TransferTerms {
                     self.limit,
                 ));
             }
+            Bound::MarchPayment => "Local policy keeps 1 Resource for a March destination after a voluntary removal committed the Operation.".into(),
             Bound::AttackPayment { site } => format!(
                 "local policy reserves 1 Resource for the committed Attack in {}",
                 site.map_or("an eligible space", AttackSite::name)
@@ -1198,6 +1208,9 @@ pub struct Observation {
     /// The opening 26July Attack while the faction is executing it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attack: Option<Attack>,
+    /// The current March plan, while the faction is still choosing its groups.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub march: Option<March>,
     /// The shaded Event of The Twelve on card 20 once selected: the spaces tied for
     /// the most Guerrillas with each one's quota and groups, and the committed return.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2064,6 +2077,7 @@ impl Game {
             event: None,
             event_executor: None,
             attack: None,
+            march: None,
             assault: None,
             construct: None,
             the_twelve: None,
@@ -2208,6 +2222,7 @@ impl Game {
             fangio: self.fangio_view(),
             paid_rally: paid_rally.cloned(),
             attack: self.attack,
+            march: self.march.clone(),
             eligible: eligibility.eligible,
             eligibility,
             event,
@@ -2333,6 +2348,10 @@ impl Game {
                 }
                 _ if let Some(status) = assault_handoff_status.as_deref() => status,
                 _ if self.assault_open() => "Government executes Assault",
+                _ if self.march.is_some() && self.march_limited() => {
+                    "Limited March · one destination"
+                }
+                _ if self.march.is_some() => "March · choose groups on the map",
                 _ if self.current_card == 18 => "Government is 1st Eligible on card 18",
                 _ if let Some(attack) = self.attack => match attack.site() {
                     Some(AttackSite::Santiago) => "26July executes Attack in Santiago",
@@ -2414,6 +2433,8 @@ impl Game {
                 self.assault_committed()
             } else if let Some(attack) = self.attack {
                 attack.committed()
+            } else if let Some(march) = &self.march {
+                march.removal_committed
             } else if let Some(rally) = paid_rally {
                 rally.committed()
             } else {
@@ -2464,6 +2485,8 @@ impl Game {
                     && self.removal.is_none()
                 {
                     Some(self.attack_space_reason(faction, space))
+                } else if let Some(march) = &self.march {
+                    Some(self.march_space_reason(march, &here))
                 } else if self.fangio_shaded_open() {
                     Some(self.fangio_shaded_reason(space))
                 } else if self.fangio_unshaded_open() {
@@ -2597,6 +2620,7 @@ impl Game {
                 && (self.event.is_some()
                     || self.card_17_settled()
                     || self.attack.is_some()
+                    || self.march.is_some()
                     || self.assault_open()
                     || self.construct_is_open()))
             || (self.current_card == 22 && (self.construct_is_open() || self.card_22_complete()))
@@ -2764,7 +2788,7 @@ impl Game {
             // Choosing card 17's shaded Event only opens it: Resolve shaded Event
             // is the commit that flips and ends the card (OPS-4 resume, item 1).
             _ if Faction::from_pass_action(action).is_some() => &[action],
-            "end-terror" | "resolve-shaded" | "event:shaded" => &[action],
+            "end-terror" | "resolve-shaded" | "event:shaded" | march::FINISH => &[action],
             _ if action.starts_with("terror:")
                 || (action.starts_with("rally:")
                     && matches!(self.event, Some(EventProgress::Rally(_))))
@@ -2805,6 +2829,11 @@ impl Game {
                 });
             }
         }
+        let marching = if action == march::FINISH {
+            self.march.as_ref().map(March::faction)
+        } else {
+            None
+        };
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
             let id = || before.id.clone();
             for f in Faction::ALL {
@@ -2815,6 +2844,11 @@ impl Game {
                     Kind::Base,
                     Kind::Casino,
                 ] {
+                    // March moves groups between spaces. The plan describes that movement
+                    // directly; local count differences are neither returns nor in-place flips.
+                    if Some(f) == marching && kind == Kind::Guerrilla {
+                        continue;
+                    }
                     let count = |space: &Space, state: Option<State>| -> u8 {
                         space
                             .pieces
@@ -3364,6 +3398,9 @@ impl Game {
         }
         if let Some(attack) = self.attack {
             return Some(attack.faction());
+        }
+        if let Some(march) = &self.march {
+            return Some(march.faction);
         }
         if let Some(rally) = &self.paid_rally {
             return rally.payment_open().then_some(rally.faction);
@@ -3971,11 +4008,16 @@ impl Game {
                     opening_row_rule("rally:infiltrate"),
                     "Infiltrate accompanies Rally or March.",
                 ),
-                M26FirstAction::March => absent_row(
-                    label,
-                    opening_row_rule("march"),
-                    "March moves 26July Guerrillas.",
-                ),
+                M26FirstAction::March => {
+                    let offer = self.march_offer(Faction::M26, false);
+                    M26FirstRow {
+                        label: offer.label,
+                        supported: offer.supported,
+                        rule: offer.rule,
+                        said: offer.said,
+                        remedies: offer.remedies,
+                    }
+                }
                 M26FirstAction::MarchInfiltrate => absent_row(
                     label,
                     opening_row_rule("march:infiltrate"),
@@ -4254,7 +4296,7 @@ impl Game {
         choice
     }
 
-    /// The Directorio Attack choice and its inspection rows for March and Terror.
+    /// Directorio’s March, Attack and Terror offers in the earned role.
     fn directorio_other_operations(&self, limited: bool) -> [Choice; 3] {
         let inspect = |id: &str, label: &str, rule: &'static str, what: &str| {
             let (label, restriction) = if limited {
@@ -4276,12 +4318,16 @@ impl Game {
             )
         };
         [
-            inspect(
-                "directorio:march",
-                "March",
-                "R 3.3.2",
-                "move Directorio Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.",
-            ),
+            if self.current_card == 17 {
+                self.march_offer(Faction::Directorio, limited)
+            } else {
+                inspect(
+                    "directorio:march",
+                    "March",
+                    "R 3.3.2",
+                    "move Directorio Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.",
+                )
+            },
             if self.current_card == 17 {
                 self.offer(
                 attack::DIRECTORIO_ATTACK,
@@ -4345,7 +4391,7 @@ impl Game {
         }
         // 26July is leftmost on card 17, and Directorio's menu is `directorio_choices`.
         debug_assert_eq!(faction, Faction::Syndicate);
-        // Rally, March and Terror as Limited Operations for inspection, then the
+        // The Limited Operation menu, then the
         // playable Limited Construct, as on Raúl (R 2.3.4–5; #525).
         choices.extend(self.syndicate_operations(true, self.limited_construct_choice()));
         choices.extend(self.voluntary_cash_transfer_choice());
@@ -4763,10 +4809,23 @@ impl Game {
             Some(EventProgress::ChooseRallyBeneficiary) => self.rally_beneficiary_choices(),
             Some(EventProgress::Rally(rally)) => self.rally_choices(rally),
             _ if let Some(attack) = self.attack => self.attack_choices(attack),
+            _ if let Some(march) = &self.march => self.march_choices(march),
             _ => self.terror_choices(),
         };
         let executor = self.executing().unwrap();
-        let remove_choice = if let Some(Attack::Selecting { faction, .. }) = self.attack
+        let remove_choice = if self.march.is_some() {
+            let can_pay = self
+                .march_minimum_cost(executor, None)
+                .is_some_and(|cost| cost <= self.resources[executor.index()]);
+            self.offer(
+                "remove", "Remove own pieces", can_pay, "R 1.4.1; local policy",
+                if can_pay {
+                    "Returning a piece commits March and clears the planned groups. You can plan the moves again after Done."
+                } else {
+                    "A removal commits March. Keep at least one affordable move before returning a piece."
+                },
+            )
+        } else if let Some(Attack::Selecting { faction, .. }) = self.attack
             && self.resources[executor.index()] == 0
         {
             let mut choice = self.offer("remove", "Remove own pieces", false, "R 1.4.1, 3.3.3; local policy, #543",
@@ -5668,7 +5727,15 @@ impl Game {
         } else {
             false
         };
+        let last_march_group = self.march.as_ref().is_some_and(|march| {
+            group.kind == Kind::Guerrilla
+                && group.faction == march.faction()
+                && self
+                    .march_minimum_cost(group.faction, Some((space, group)))
+                    .is_none_or(|cost| cost > self.resources[group.faction.index()])
+        });
         let keep_one = last_attack_group
+            || last_march_group
             || (group.faction == Faction::M26
                 && (self.protects(&space.id, group.state)
                     || self.holds_last_terror_guerrilla(&space.id, group)));
@@ -5707,6 +5774,10 @@ impl Game {
                                 faction.name(),
                                 space_name
                             )))
+                        } else if self.march.is_some() {
+                            Some(Said::words(
+                                "Keep a Guerrilla that can make an affordable March move after a voluntary removal.",
+                            ))
                         } else if self.holds_last_terror_guerrilla(&s.id, p) {
                             Some(Said::words(format!(
                                 "Terror needs a space before it can end, so {space_name}'s last Underground Guerrilla stays until Terror resolves one ({ORDINARY_POLICY})."
@@ -5931,6 +6002,7 @@ impl Game {
                     // whether this build plays on (`pact_plays_on`).
                     self.paid_rally = None;
                     self.attack = None;
+                    self.march = None;
                     self.assault = None;
                     self.construct = None;
                     self.transfer = None;
@@ -6044,6 +6116,13 @@ impl Game {
             _ if self.construct_is_open() => return self.apply_construct(action, next_revision),
             assault::OPEN => return self.apply_assault(action, next_revision),
             _ if self.assault_open() => return self.apply_assault(action, next_revision),
+            "march" => self.march = Some(March::open(Faction::M26)),
+            "directorio:march" => self.march = Some(March::open(Faction::Directorio)),
+            _ if action.starts_with("march:") => self.apply_march(action)?,
+            "back-to-choice" if self.march.is_some() => {
+                self.march = None;
+                self.transfer = None;
+            }
             "attack" => self.attack = Some(Attack::open(Faction::M26)),
             attack::DIRECTORIO_ATTACK => self.attack = Some(Attack::open(Faction::Directorio)),
             _ if action.starts_with("attack:") => self.apply_attack(action, next_revision)?,
@@ -6129,6 +6208,7 @@ impl Game {
             } else {
                 let selection = action.strip_prefix("remove:").ok_or("Unknown choice.")?;
                 self.return_pieces_with_cash(executor, selection)?;
+                self.clear_march_plan_after_removal();
                 if let Some(Attack::Selecting {
                     removal_committed, ..
                 }) = &mut self.attack
@@ -6286,6 +6366,10 @@ impl Game {
     /// #531).
     pub(super) fn operation_may_go_back(&self) -> bool {
         self.attack.is_some_and(|attack| !attack.committed())
+            || self
+                .march
+                .as_ref()
+                .is_some_and(|march| !march.removal_committed)
             || (self.action == ActionChoice::Terror && !self.m26_action_ended && !self.effect)
             || self.construct_may_go_back()
             || self.assault_may_go_back()
@@ -6351,6 +6435,12 @@ impl Game {
             let mut sites = self.attack_sites(faction);
             let one = sites.next().filter(|_| sites.next().is_none());
             (1, Bound::AttackPayment { site: one })
+        } else if self.march.as_ref().is_some_and(|march| {
+            march.faction() == giver
+                && march.removal_committed
+                && self.march_minimum_cost(giver, None) == Some(1)
+        }) {
+            (1, Bound::MarchPayment)
         } else if giver == Faction::Government
             && self.assault_payment_owed()
             && self.assault_committed()

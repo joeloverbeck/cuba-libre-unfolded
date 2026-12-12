@@ -37,7 +37,7 @@ fn the_inspection_only_option_is_offered_and_refused_at_the_opening() {
     let choices: Vec<_> = view
         .choices
         .iter()
-        .filter(|c| c.action().split(':').next() == Some(INSPECTION_ONLY))
+        .filter(|c| c.action() == INSPECTION_ONLY)
         .collect();
     assert!(!choices.is_empty(), "{INSPECTION_ONLY} is not offered");
     for choice in &choices {
@@ -112,7 +112,7 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
             ("0:event:shaded", true, None),
             ("0:rally", true, None),
             ("0:rally:infiltrate", false, Some("0:rally")),
-            ("0:march", false, None),
+            ("0:march", true, None),
             ("0:march:infiltrate", false, Some("0:march")),
             ("0:attack", true, None),
             ("0:attack:ambush", false, Some("0:attack")),
@@ -130,7 +130,7 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
     assert!(label("0:event:shaded").contains("All 26July Guerrillas Active"));
     // Rally is playable (#522); Infiltrate with it stays inspection-only.
     assert!(!label("0:rally").contains("not in this task"));
-    for id in ["0:rally:infiltrate", "0:march", "0:march:infiltrate"] {
+    for id in ["0:rally:infiltrate", "0:march:infiltrate"] {
         assert!(label(id).contains("not in this task"), "{id}");
     }
     // Kidnap is part of this task, chosen during Terror rather than refused as absent.
@@ -162,7 +162,6 @@ fn unsupported_options_and_execution_choices_are_refused_without_effect() {
         Faction::M26,
         &[
             "rally:infiltrate",
-            "march",
             "march:infiltrate",
             "attack:ambush",
             "terror:kidnap",
@@ -207,7 +206,7 @@ fn pass_gains_one_resource_keeps_26july_eligible_and_makes_directorio_first_elig
             ("1:event:unshaded", true),
             ("1:event:shaded", true),
             ("1:directorio:rally", true),
-            ("1:directorio:march", false),
+            ("1:directorio:march", true),
             ("1:directorio:attack", true),
             ("1:directorio:terror", false),
             ("1:directorio:subvert", false),

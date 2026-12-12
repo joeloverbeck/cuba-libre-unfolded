@@ -27,6 +27,8 @@ mod card_17_construct;
 mod card_17_directorio_rally;
 #[path = "native/card_17_limited.rs"]
 mod card_17_limited;
+#[path = "native/card_17_march.rs"]
+mod card_17_march;
 #[path = "native/card_17_rally.rs"]
 mod card_17_rally;
 #[path = "native/card_advance.rs"]
@@ -272,7 +274,7 @@ fn assert_inspection_only(app: &mut Native) {
         .filter(|c| {
             c["id"]
                 .as_str()
-                .and_then(|id| id.split(':').nth(1))
+                .and_then(|id| id.split_once(':').map(|(_, action)| action))
                 .is_some_and(|a| a == action)
         })
         .map(|c| c["supported"] == true)
@@ -561,7 +563,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         assert_eq!(std::fs::read(&app.save).unwrap(), saved);
         app.capture(option.replace(':', "-").as_str());
     }
-    app.activate("option:directorio:march", revision);
+    app.activate("option:directorio:terror", revision);
     app.activate("choice-commit", revision);
     assert_eq!(app.table()["observation"], *position);
     let shown = app.point("option:directorio:pass");
@@ -592,7 +594,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     let shown = app.point("option:directorio:march");
     let contents = tag_text(&shown["table"]["briefing"]);
     assert!(
-        contents.contains("Limited to one space") && contents.contains("inspection only"),
+        contents.contains("one final destination") && !contents.contains("inspection only"),
         "{contents}"
     );
     assert_eq!(shown["observation"], *position);

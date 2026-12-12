@@ -316,7 +316,7 @@ fn listing(action: &str) -> (&'static str, Option<&'static str>) {
         "event:shaded" => ("Event · shaded", None),
         "rally" => ("Rally", None),
         "rally:infiltrate" => ("Infiltrate · with Rally", Some("NOT IN THIS TASK")),
-        "march" => ("March", Some("NOT IN THIS TASK")),
+        "march" => ("March", None),
         "march:infiltrate" => ("Infiltrate · with March", Some("NOT IN THIS TASK")),
         "attack" => ("Attack", None),
         "attack:ambush" => ("Ambush · with Attack", Some("DURING ATTACK")),
@@ -402,6 +402,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                     }),
                 "terror" => "Choose Terror".into(),
                 "rally" if view.current_card == 17 => "Choose Rally".into(),
+                "march" => "Choose March".into(),
                 "event:shaded" => "Choose shaded Event".into(),
                 "event:unshaded" => "Choose unshaded Event".into(),
                 crate::game::MANIFESTO_EVENT => "Choose Event".into(),
@@ -1196,6 +1197,12 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
+    if let Some(march) = &view.march
+        && view.removal.is_none()
+        && view.transfer.is_none()
+    {
+        return PanelText::instructed("march instruction", march.instruction().into());
+    }
     if let Some(attack) = view.attack {
         let site = attack.site();
         let space = site.map_or("", crate::AttackSite::name);
@@ -2258,6 +2265,14 @@ pub(super) fn operation_heading(view: &Observation, faction: Faction, operation:
 /// The decision panel's heading: the faction and what it is doing. `agent` is whether an
 /// agent's faction decides (#206).
 pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
+    if let Some(march) = &view.march {
+        let faction = march.faction();
+        return format!(
+            "{} · {}",
+            faction.name(),
+            operation_heading(view, faction, "March")
+        );
+    }
     if let Some(attack) = view.attack {
         let faction = attack.faction();
         return format!(
@@ -4091,12 +4106,8 @@ mod tests {
         );
         ui.choice.pinned = Some("march".into());
         let march = commit(&view, &ui);
-        assert!(!march.enabled);
-        assert_eq!(march.label, "March is not in this task");
-        let Action::Unsupported(reason) = march.action else {
-            panic!("March commits nothing")
-        };
-        assert!(reason.contains("not in this task"), "{reason}");
+        assert!(march.enabled);
+        assert_eq!(march.label, "Choose March");
         ui.choice.pinned = Some("terror:kidnap".into());
         assert_eq!(
             commit(&view, &ui).label,

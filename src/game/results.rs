@@ -438,11 +438,20 @@ impl Game {
             .iter()
             .map(|r| resources_item(r).text)
             .collect();
+        let march = self.march.as_ref().filter(|_| action == march::FINISH);
+        if let Some(march) = march {
+            items.extend(march.group_texts(&self.spaces));
+        }
         // Pieces placed: a kind whose number in a space grows, each face that grows.
         let mut placed = vec![];
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
             for faction in Faction::ALL {
                 for kind in KINDS {
+                    if kind == Kind::Guerrilla
+                        && march.is_some_and(|march| march.faction() == faction)
+                    {
+                        continue;
+                    }
                     let count = |space: &super::Space, state: Option<State>| -> u8 {
                         space
                             .pieces
