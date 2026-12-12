@@ -1232,6 +1232,12 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             "Choose an Infiltrate space on the map.".into(),
         );
     }
+    if view.subvert_open {
+        return PanelText::instructed(
+            "subvert-map-line",
+            "Choose a Directorio-Controlled Province on the map to Subvert.".into(),
+        );
+    }
     if let Some(march) = &view.march
         && view.removal.is_none()
         && view.transfer.is_none()
@@ -2006,6 +2012,9 @@ pub(super) fn panel_subtitle(
     if view.infiltrate_open {
         return "Special Activity · 0 Resources".into();
     }
+    if view.subvert_open {
+        return "Special Activity · gains Resources".into();
+    }
     if let Some(attack) = view.attack {
         let faction = attack.faction();
         let role = if view.eligibility.first == faction {
@@ -2315,6 +2324,9 @@ pub(super) fn operation_heading(view: &Observation, faction: Faction, operation:
 pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
     if view.infiltrate_open {
         return "26July · Infiltrate".into();
+    }
+    if view.subvert_open {
+        return "Directorio · Subvert".into();
     }
     if let Some(march) = &view.march {
         let faction = march.faction();

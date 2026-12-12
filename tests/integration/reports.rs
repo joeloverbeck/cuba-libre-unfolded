@@ -980,6 +980,67 @@ fn government_assault_begins_at_the_directorio_attack_handoff() {
     }
 }
 
+/// #548: the random matches may reach Subvert, but none of their counts requires it, so
+/// these played routes give the reader its Subvert cases: before Rally, and between
+/// March's moves.
+#[test]
+fn directorio_subvert_reports_its_gain_and_neutral_province() {
+    for (actions, space, lines) in [
+        (
+            &[
+                "pass",
+                "directorio:rally",
+                "subvert",
+                "subvert:camaguey-province",
+                "paid-rally:matanzas:place:1",
+                "paid-rally:finish",
+            ][..],
+            "Camagüey Province",
+            [
+                "Directorio gained 1 Resource (5 → 6).",
+                "Passive Opposition → Neutral.",
+            ],
+        ),
+        (
+            &[
+                "pass",
+                "directorio:march",
+                "march:origin:havana",
+                "march:destination:la-habana",
+                "march:group:2:0",
+                "march:resolve-plan",
+                "subvert",
+                "subvert:la-habana",
+                "march:origin:camaguey-province",
+                "march:destination:las-villas",
+                "march:group:1:0",
+                "march:finish",
+            ][..],
+            "La Habana",
+            [
+                "Directorio gained 1 Resource (4 → 5).",
+                "Passive Support → Neutral.",
+            ],
+        ),
+    ] {
+        let played = Match::played(5, actions);
+        let reports = played.reports.since(0);
+        let directorio = reports
+            .iter()
+            .find(|report| report.faction == Faction::Directorio)
+            .expect("Directorio's report");
+        let article = directorio
+            .articles
+            .iter()
+            .find(|article| article.title == format!("Subvert in {space}"))
+            .unwrap_or_else(|| panic!("no Subvert article: {:?}", directorio.articles));
+        assert_eq!(article.lines, lines);
+        for report in &reports {
+            reader::check(&played, report).unwrap();
+        }
+    }
+}
+
 /// Every report of many matches played at random, whole and from any revision, at any
 /// moment, says what was committed and nothing else, and each starts where the last ended.
 #[test]
@@ -1753,6 +1814,9 @@ mod reader {
         kidnapped: bool,
         march: Vec<(Vec<MarchMove>, u8)>,
         infiltrate: Option<(String, Kind, bool)>,
+        /// Subvert (R 4.4.1): the Province, its level and Population, and Directorio's
+        /// Resources before it.
+        subvert: Option<(String, i8, u8, u8)>,
         attack_paid: bool,
         attack_city: Option<String>,
         attack_resolution: Option<(Option<u8>, i32)>,
@@ -1910,6 +1974,19 @@ mod reader {
                         done.at(&target.name);
                         done.infiltrate =
                             Some((target.name.clone(), cube, *procedure == "replace"));
+                    }
+                    ("subvert", _)
+                        if let ["subvert", id] = parts.as_slice()
+                            && *id != "cancel" =>
+                    {
+                        let target = seen.spaces.iter().find(|space| space.id == *id).unwrap();
+                        done.at(&target.name);
+                        done.subvert = Some((
+                            target.name.clone(),
+                            target.support,
+                            target.population,
+                            seen.resources[Faction::Directorio.index()],
+                        ));
                     }
                     ("back-to-choice", _) => {
                         // Back is offered only before the first Operation effect. A
@@ -2630,6 +2707,8 @@ mod reader {
         let kidnapped = all().any(|a| a == "kidnap:roll");
         let infiltrated = executor == Faction::M26
             && all().any(|a| a.starts_with("infiltrate:") && a != "infiltrate:cancel");
+        let subverted = executor == Faction::Directorio
+            && all().any(|a| a.starts_with("subvert:") && a != "subvert:cancel");
         // R 2.3.4: the box of a recorded action. A 1st Eligible Event records `Event`
         // (cards 17, 19, 20, 21); a 2nd Eligible Event settles card 17 without a box.
         let card_17_first_event = card == 17
@@ -2643,7 +2722,10 @@ mod reader {
                 && before.event.as_ref().is_some_and(|e| e.outcome().is_some()));
         let recorded = match last {
             "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
-            "march:finish" | "paid-rally:finish" if infiltrated => {
+            // After another faction's Event the rules name no box, Subvert or not.
+            "march:finish" | "paid-rally:finish"
+                if infiltrated || (subverted && !card_17_after_first) =>
+            {
                 Some("Operation with Special Activity")
             }
             "march:finish" | "attack:finish" if card_17_after_terror => Some("Limited Operation"),
@@ -2952,6 +3034,9 @@ mod reader {
         if let Some((space, _, _)) = &done.infiltrate {
             due.push(format!("Infiltrate in {space}"));
         }
+        if let Some((space, ..)) = &done.subvert {
+            due.push(format!("Subvert in {space}"));
+        }
         if let Some((face, _)) = done.attack_resolution {
             let procedure = if face.is_some() { "Attack" } else { "Ambush" };
             due.push(format!("{procedure} in {attack_city}"));
@@ -3248,6 +3333,35 @@ mod reader {
             };
             position.add(space, Faction::Government, *cube, State::Ordinary, -1);
             return same("Infiltrate lines", &article.lines, &vec![effect]);
+        }
+        if let Some(space) = title.strip_prefix("Subvert in ") {
+            let (target, level, population, before) =
+                done.subvert.as_ref().ok_or("no committed Subvert")?;
+            same("Subvert space", &space, &target.as_str())?;
+            same("die", &article.die, &None)?;
+            // R 1.8: Resources stop at 49.
+            let gain = (i32::from(*before) + i32::from(*population)).min(49) - i32::from(*before);
+            let level = match level {
+                2 => "Active Support",
+                1 => "Passive Support",
+                0 => "Neutral",
+                -1 => "Passive Opposition",
+                _ => "Active Opposition",
+            };
+            position.pay(Faction::Directorio, -gain);
+            position.support.insert(space.to_owned(), 0);
+            return same(
+                "Subvert lines",
+                &article.lines,
+                &vec![
+                    format!(
+                        "Directorio gained {} ({before} → {}).",
+                        resources(gain),
+                        i32::from(*before) + gain
+                    ),
+                    format!("{level} → Neutral."),
+                ],
+            );
         }
         let city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");
         let attack = format!("Attack in {city}");

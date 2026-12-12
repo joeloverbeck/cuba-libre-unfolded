@@ -440,7 +440,12 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
             ("Terror", "R 3.3.4", NOT),
         ],
         [
-            ("Subvert", "R 4.4.1", "Rally or March", NOT),
+            (
+                "Subvert",
+                "R 4.4.1",
+                "Rally or March",
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event",
+            ),
             (
                 "Ambush",
                 "R 4.4.2",
@@ -595,6 +600,7 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
             "terror" => vec![(choice.owner, "Terror")],
             "kidnap" => vec![(choice.owner, "Kidnap")],
             "infiltrate" => vec![(choice.owner, "Infiltrate")],
+            "subvert" => vec![(choice.owner, "Subvert")],
             "rally" => vec![(choice.owner, "Rally")],
             "assault" => vec![(choice.owner, "Assault")],
             "construct" => vec![(choice.owner, "Construct")],

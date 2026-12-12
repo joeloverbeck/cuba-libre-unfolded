@@ -231,6 +231,7 @@ struct Moment {
     kidnap_space: Option<String>,
     kidnap: Option<Kidnap>,
     infiltrated: bool,
+    subverted: bool,
     resolved: Vec<Resolved>,
     assault_paid: Vec<AssaultResolution>,
     construct_paid: Vec<ConstructResolution>,
@@ -283,6 +284,7 @@ impl Moment {
             kidnap_space: seen.kidnap_stakes.as_ref().map(|s| s.space.clone()),
             kidnap: seen.kidnap.clone(),
             infiltrated: seen.special_activity.as_deref() == Some("Infiltrate"),
+            subverted: seen.special_activity.as_deref() == Some("Subvert"),
             resolved: seen.resolved.clone(),
             assault_paid: seen.assault_paid.clone(),
             construct_paid: seen.construct_paid.clone(),
@@ -488,6 +490,12 @@ enum Item {
         space: String,
         cube: Kind,
         replaced: bool,
+    },
+    Subvert {
+        space: String,
+        /// The Province's level before Subvert set it to Neutral (R 1.6).
+        level: i8,
+        resources: FromTo,
     },
     Kidnap {
         space: String,
@@ -782,6 +790,27 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
                         > crate::game::total(&was.pieces, Faction::M26, Kind::Guerrilla),
                 });
             }
+        }
+    }
+    if !before.subverted && after.subverted {
+        let index = Faction::Directorio.index();
+        // Subvert sets one Province to Neutral, so the space whose level changed names
+        // it. Every Province Directorio can Control on card 17 starts at Support or
+        // Opposition; a Neutral target would shift nothing and report no item here.
+        if let Some((was, is)) = before
+            .spaces
+            .iter()
+            .zip(&after.spaces)
+            .find(|(was, is)| was.support != is.support)
+        {
+            items.push(Item::Subvert {
+                space: is.name.clone(),
+                level: was.support,
+                resources: FromTo {
+                    from: i16::from(before.resources[index]),
+                    to: i16::from(after.resources[index]),
+                },
+            });
         }
     }
     if let Some(attack) = after.attack
@@ -1185,6 +1214,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::AttackGoods { space }
             | Item::AttackTarget { space, .. }
             | Item::Infiltrate { space, .. }
+            | Item::Subvert { space, .. }
             | Item::Kidnap { space, .. }
             | Item::Terror { space, .. }
             | Item::Assault { space, .. }

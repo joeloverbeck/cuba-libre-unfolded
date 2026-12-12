@@ -248,7 +248,7 @@ impl Game {
             .collect()
     }
 
-    fn fangio_totals_line(
+    pub(super) fn fangio_totals_line(
         population: u8,
         ts_before: i16,
         ts_after: i16,

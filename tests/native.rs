@@ -33,6 +33,8 @@ mod card_17_limited;
 mod card_17_march;
 #[path = "native/card_17_rally.rs"]
 mod card_17_rally;
+#[path = "native/card_17_subvert.rs"]
+mod card_17_subvert;
 #[path = "native/card_advance.rs"]
 mod card_advance;
 #[path = "native/card_piles.rs"]
