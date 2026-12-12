@@ -38,11 +38,15 @@ impl Game {
         }
     }
 
+    /// The map tag's one-line reason, a short phrase like the other Operations' ("No
+    /// enemy piece"); a refused submission keeps [`Self::subvert_refusal`]'s sentence.
     pub(super) fn subvert_reason(&self, space: &Space) -> String {
-        match Self::subvert_refusal(space) {
-            // Short enough for the map's status row.
-            None => format!("Subvert · +{}", resources(self.subvert_gain(space))),
-            Some(reason) => reason.to_owned(),
+        if matches!(space.terrain, Terrain::City | Terrain::EconomicCenter) {
+            "Not a Province".into()
+        } else if space.control() != Some(Faction::Directorio) {
+            "No Directorio Control".into()
+        } else {
+            format!("Subvert · +{}", resources(self.subvert_gain(space)))
         }
     }
 

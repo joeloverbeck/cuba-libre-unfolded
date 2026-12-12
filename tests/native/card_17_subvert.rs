@@ -94,6 +94,22 @@ fn native_subvert_before_rally_reopens_the_target_and_owed_space() {
         .filter(|action| action.starts_with("subvert:") && action != "subvert:cancel")
         .collect();
     assert_eq!(targets, ["subvert:camaguey-province"]);
+    // Each kind of Subvert tag reason fits its one-line row: the target, a Province
+    // Directorio does not Control, and a City (the owner's #548 playtest found the
+    // full refusal sentence wrapping out of the tag).
+    for (space, state, reason) in [
+        ("camaguey-province", "selectable", "Subvert · +1 Resource"),
+        ("oriente", "not-involved", "No Directorio Control"),
+        ("havana", "not-involved", "Not a Province"),
+    ] {
+        space_reason::hover(
+            &mut app,
+            space,
+            state,
+            Some(reason),
+            &format!("subvert-tag-{space}"),
+        );
+    }
     let revision = app.revision();
     app.activate("space:camaguey-province", revision);
     let preview = app.activate("popover:row:subvert:camaguey-province", revision);
