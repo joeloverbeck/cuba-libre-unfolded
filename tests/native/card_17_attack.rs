@@ -402,3 +402,59 @@ fn native_camaguey_limited_attack_after_rally() {
     }));
     app.capture("limited-attack-ended-panel");
 }
+
+#[test]
+#[ignore = "requires admitted card faces and Vulkan"]
+fn native_limited_attack_after_santiago_attack() {
+    let mut app = available_forces::unlaunched("two-attacks-", "issue-544");
+    let mut play = cuba_libre_unfolded::save::Session::create_seeded(&app.save, 19).unwrap();
+    for action in [
+        "attack",
+        "transfer",
+        "ask:0:1",
+        "authorize:1",
+        "attack:santiago",
+        "attack:ambush",
+        "attack:troop",
+        "attack:police",
+        "attack:finish",
+    ] {
+        let view = play.observe();
+        let choice = view.choices.iter().find(|c| c.action() == action).unwrap();
+        play.submit(choice.owner, view.revision, &choice.id)
+            .unwrap();
+    }
+    drop(play);
+    app.launch_size("3840x2160");
+    app.settle();
+    choose_row(&mut app, "directorio:attack");
+    let before_pay = app.revision();
+    app.activate("space:havana", before_pay);
+    app.activate("popover:commit", before_pay);
+    choose_row(&mut app, "attack:roll");
+    let landed = app.settled_table();
+    assert_eq!(landed["table"]["die"]["face"], 1);
+    let rolled = app.revision();
+    app.activate("kidnap-die:continue", rolled);
+    for action in ["attack:troop", "attack:police", "attack:finish"] {
+        choose_row(&mut app, action);
+    }
+    let finished = app.settled_table();
+    if !finished["table"]["newspaper"]["open"].is_null() {
+        app.key("Escape");
+    }
+    let panel = app.settled_table();
+    assert!(panel["table"]["newspaper"]["open"].is_null());
+    app.capture("santiago-havana-attack-ended-panel");
+    let parts = panel["table"]["choice_parts"].as_array().unwrap();
+    for (faction, name) in [("26july", "26July"), ("directorio", "Directorio")] {
+        let row = parts
+            .iter()
+            .find(|part| part["part"] == format!("eligibility-record:{faction}"))
+            .unwrap();
+        assert_eq!(
+            row["text"],
+            format!("{name} · Ineligible for card 18 · executed Attack")
+        );
+    }
+}

@@ -1701,9 +1701,11 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         && let Some(operation) = last.kind.operation_label()
     {
         let eligibility = results.into_iter().map(|result| {
-            let item = if result.faction == Faction::Directorio
-                && result.reason == crate::EligibilityReason::ExecutedOperation
-            {
+            let item = if result.reason == crate::EligibilityReason::ExecutedOperation
+                && e.card_actions.iter().any(|action| {
+                    action.faction == result.faction
+                        && action.kind.operation() == Some(crate::Operation::Attack)
+                }) {
                 result.item_with_reason(card, "executed Attack")
             } else {
                 result.item(card)
