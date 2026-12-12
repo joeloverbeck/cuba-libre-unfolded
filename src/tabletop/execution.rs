@@ -1816,7 +1816,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 restriction.item(view.current_card).text,
             )
         });
-        if !view.pact_plays_on() {
+        if !view.pact_plays_on {
             notes.push(card_17_boundary_note(view, e));
         }
         return Some(Ended::new(

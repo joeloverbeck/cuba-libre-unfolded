@@ -69,7 +69,8 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   attribution (Resources `6, 0, 5, 15` → `9, 1, 6, 16`), reopens the same-build
   save after 26July's Pass and after settlement without duplicating income or
   settlement, verifies all-Eligible *Pact of Caracas* settlement without an
-  Event and build-boundary stop (`stands: build-ends`, no `advance-card`), and
+  Event, with only the human's `advance-card` offered (`stands: card`,
+  `yours: false` for every faction seat), and
   refuses wrong-seat, stale, unsupported and repeated submissions without
   mutating state or save bytes. On the Terror-with-Kidnap route, it drives
   Directorio's human Pass and Government's socket Pass to wake Syndicate as 2nd
@@ -185,8 +186,10 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   the card with 26July and Directorio Ineligible, the ended panel recalls
   26July's Rally and Government's Pact of Caracas decision, where the build stops,
   and the settled save reopens exactly. The human then advances by keyboard (#545):
-  Directorio's socket is refused the advance before and after, card 18 opens with
-  Government 1st Eligible, no choices and the stop notice, and a restart resumes it.
+  Directorio's socket is refused the advance before and after; one second into
+  the turn card 18 has landed and card 19 turns over; card 18 opens with Government
+  1st Eligible, no choices, the stop notice, and a panel whose subtitle and disabled
+  commit say the build stops there; and a restart resumes it.
 
 - `native_card_17_limited_assault_back_and_transfer_texts_fit_by_keyboard_at_4k`
   (#530, #524) opens Government's Limited Assault after Terror and Directorio's

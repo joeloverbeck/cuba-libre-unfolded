@@ -1859,7 +1859,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             format!("{} declined placement. {next} Saved.", owner.name())
         }
         // A Pact of Caracas opening this build does not play stops there (#545).
-        "advance-card" if after.current_card == 18 && !after.pact_plays_on() => format!(
+        "advance-card" if after.current_card == 18 && !after.pact_plays_on => format!(
             "{} is current. {} is 1st Eligible; this build stops at that decision. Saved.",
             after.cards.current.title,
             after.eligibility.first.name(),

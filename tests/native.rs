@@ -7527,7 +7527,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     };
     // Pass (#365, #501): 26July's Pass hands 1st Eligible to Directorio; completing the
     // remaining three Passes settles card 17 with Syndicate's Pass done results, all four
-    // factions' card-18 Eligibility under DONE, and the Pact of Caracas build-boundary note.
+    // factions' card-18 Eligibility under DONE, and the note naming the Pact of Caracas decision where the build stops (#545).
     let mut app = Native {
         cards: std::env::var_os("CUBA_TEST_CARDS").unwrap().into(),
         socket: socket_dir.path().join("seat-pass.sock"),

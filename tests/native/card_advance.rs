@@ -3263,7 +3263,7 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
 
 /// Steps the seat's clock until the advance is `seconds` old, to the nearest step,
 /// and returns what the table shows then. The table is still unsettled.
-fn advance_to(app: &mut Native, seconds: f64) -> Value {
+pub(super) fn advance_to(app: &mut Native, seconds: f64) -> Value {
     let elapsed = app.observe()["table"]["piles"]["advance"]["elapsed"]
         .as_f64()
         .expect("a card is in the air");

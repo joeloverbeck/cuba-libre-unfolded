@@ -530,7 +530,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             name: "choice-commit".into(),
             enabled: false,
         },
-        None if view.current_card == 18 && !view.pact_plays_on() => Commit {
+        None if view.current_card == 18 && !view.pact_plays_on => Commit {
             label: "This build stops here".into(),
             action: Action::Unsupported(format!(
                 "{} is 1st Eligible on card 18. This build stops at that decision.",
@@ -2119,7 +2119,7 @@ pub(super) fn panel_subtitle(
     if view.current_card == 18 {
         let balance = resources(view.resources[view.owner.index()]);
         // An opening this build does not play: say where it stops (#545).
-        if !view.pact_plays_on() {
+        if !view.pact_plays_on {
             return format!(
                 "1st Eligible on card 18 · {balance}\nThis build stops at this decision"
             );
@@ -5579,7 +5579,7 @@ mod tests {
         let view = game.observe();
         assert_eq!((view.current_card, view.owner), (18, Faction::M26));
         assert!(view.choices.is_empty());
-        assert!(!view.pact_plays_on());
+        assert!(!view.pact_plays_on);
         let subtitle = panel_subtitle(&view, Faction::M26, false, false);
         assert_eq!(
             subtitle,
@@ -5600,9 +5600,24 @@ mod tests {
         // The play-on route (Terror with Kidnap, then Directorio's Event).
         let view = played(9).observe();
         assert_eq!(view.current_card, 18);
-        assert!(view.pact_plays_on());
+        assert!(view.pact_plays_on);
         let subtitle = panel_subtitle(&view, view.owner, false, false);
         assert!(!subtitle.contains("stops"), "{subtitle}");
+
+        // Card 18 settled on that route, Syndicate having Passed: card 19's Eligibility
+        // is shown, but the opening still played on and the advance is offered.
+        let view = played(10).observe();
+        assert_eq!(view.current_card, 18);
+        assert!(view.eligibility.next_card.is_some());
+        assert!(view.pact_plays_on);
+        assert_eq!(
+            view.choices.iter().map(Choice::action).collect::<Vec<_>>(),
+            ["advance-card"]
+        );
+        let subtitle = panel_subtitle(&view, view.owner, false, false);
+        assert!(!subtitle.contains("stops"), "{subtitle}");
+        let turn = commit(&view, &Interface::default());
+        assert_ne!(turn.label, "This build stops here");
     }
 
     /// #360, #359's Exception 1: on card 18 Syndicate decides after Government's Pass.

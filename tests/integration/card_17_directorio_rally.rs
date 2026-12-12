@@ -613,6 +613,16 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
         .map(|c| c.action())
         .collect();
     assert_eq!(ids, ["directorio:pass", LIMITED, "directorio:attack"]);
+    act(&mut session, LIMITED);
+    act(&mut session, &place(CAMAGUEY, 1));
+    act(&mut session, "paid-rally:finish");
+    assert_eq!(
+        session.observe().eligibility.directorio_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    // Terror without Kidnap: the same two actors leave Government 1st Eligible and
+    // Syndicate 2nd, and the advance stops at Government's decision (#545).
+    super::card_17_advance::advance_to_pact(&mut session, &path, &[Government, Syndicate]);
 }
 
 /// Limited Construct's policies at a cost of 1: with no Resource, Directorio may go

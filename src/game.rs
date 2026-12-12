@@ -1260,6 +1260,10 @@ pub struct Observation {
     /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub construct_launder_pending: bool,
+    /// [`Game::pact_plays_on`]: on settled card 17 and on card 18, whether this build
+    /// plays on from Pact of Caracas's opening rather than stopping at it (#545).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pact_plays_on: bool,
     pub special_activity: Option<String>,
     pub owed_terror: Option<String>,
     pub transfer: Option<Transfer>,
@@ -1316,30 +1320,6 @@ impl Observation {
 
     pub(crate) fn card_17_complete(&self) -> bool {
         self.current_card == 17 && self.eligibility.next_card.is_some()
-    }
-
-    /// [`Game::pact_plays_on`] as this observation shows it: on settled card 17 or card
-    /// 18, whether this build plays on from Pact of Caracas's opening, or stops there
-    /// (#545). Card 17's 26July action, Kidnap and Event stay shown through card 18.
-    #[cfg(feature = "tabletop")]
-    pub(crate) fn pact_plays_on(&self) -> bool {
-        let pact_eligible = match self.current_card {
-            17 => self
-                .eligibility
-                .next_card
-                .map(|results| results.map(|r| r.eligible)),
-            18 => Some(self.eligible),
-            _ => None,
-        };
-        pact_eligible == Some([true, false, false, true])
-            && self.action == ActionChoice::Terror
-            && self.kidnap.is_some()
-            && self.event_executor == Some(Faction::Directorio)
-            && self
-                .event
-                .as_ref()
-                .and_then(EventProgress::outcome)
-                .is_some()
     }
 
     /// Whether Syndicate executes Construct: its one executing decision on cards 18,
@@ -2415,6 +2395,7 @@ impl Game {
             },
             construct_box: self.construct_is_open().then(|| self.construct_box()),
             construct_launder_pending: self.construct_launder_pending(),
+            pact_plays_on: self.pact_plays_on(),
             special_activity: if self.profit_committed() {
                 Some("Profit".into())
             } else {
@@ -6827,6 +6808,79 @@ mod pass_tests {
             assert_eq!(game.resources[Faction::Syndicate.index()], to);
             assert!(game.card_17_complete());
         }
+    }
+
+    /// Plays `actions` from the opening dealt with `seed`, each by the choice's owner.
+    fn play(seed: u64, actions: &[&str]) -> Game {
+        let mut game = Game::opening_with_seed(seed);
+        for action in actions {
+            let view = game.observe();
+            let id = format!("{}:{action}", view.revision);
+            let owner = view
+                .choices
+                .iter()
+                .find(|choice| choice.id == id)
+                .unwrap_or_else(|| panic!("{id} is not offered"))
+                .owner;
+            game.submit(owner, view.revision, &id).unwrap();
+        }
+        game
+    }
+
+    /// #545: each Operation's working state, still held when card 17 settles, is
+    /// cleared by the advance to Pact of Caracas, so none of it reaches card 18 (R 2.3.8:
+    /// the next card starts a new Sequence of Play).
+    #[test]
+    fn the_advance_to_pact_clears_card_17_working_state() {
+        let advance = |game: &mut Game| {
+            assert!(game.card_17_complete());
+            let view = game.observe();
+            let [choice] = view.choices.as_slice() else {
+                panic!("{:?}", view.choices);
+            };
+            game.submit(choice.owner, view.revision, &choice.id)
+                .unwrap();
+            assert_eq!(game.current_card, 18);
+        };
+        // 26July's paid Rally, then Directorio's Limited Attack in Camagüey Province.
+        let mut game = play(
+            19,
+            &[
+                "rally",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "paid-rally:camaguey-province:place:1",
+                "paid-rally:finish",
+                "directorio:attack",
+                "attack:camaguey-province",
+                "attack:roll",
+                "attack:guerrilla",
+                "attack:finish",
+            ],
+        );
+        // 26July's finished Rally is still held; Attack's Finish already ended its own.
+        assert!(game.paid_rally.is_some() && game.attack.is_none());
+        advance(&mut game);
+        assert!(game.paid_rally.is_none() && game.attack.is_none());
+        // Government's Havana Assault, then Syndicate's Limited Construct there.
+        let mut game = play(
+            5,
+            &[
+                "pass",
+                "directorio:pass",
+                "government:assault",
+                "assault:havana:syndicate",
+                "end-assault",
+                "syndicate:limited-operation",
+                "construct:havana:open",
+                "end-construct",
+            ],
+        );
+        assert!(game.assault.is_some() && game.construct.is_some());
+        advance(&mut game);
+        assert!(game.assault.is_none() && game.construct.is_none());
+        assert!(game.transfer.is_none() && game.removal.is_none());
     }
 
     #[test]

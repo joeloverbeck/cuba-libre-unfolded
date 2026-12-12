@@ -112,8 +112,8 @@ fn native_card_17_directorio_first_eligible_rally_hands_government_the_decision_
 /// Guerrilla). Its second space and stale submissions are refused, and **Finish Rally**
 /// settles the card with 26July and Directorio Ineligible; the table shows the Limited
 /// Rally panel, the one-space tag and the ended panel, and the settled save reopens
-/// exactly. The human then advances by keyboard to Pact of Caracas, which stops at
-/// Government's opening decision; Directorio's seat can advance neither before nor
+/// exactly. The human then advances by keyboard to Pact of Caracas (one second in,
+/// card 19 turns over), which stops at Government's opening decision; Directorio's seat can advance neither before nor
 /// after, and a restart resumes card 18's opening (#545).
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; play Directorio's card-17 Limited Rally at 4K"]
@@ -227,10 +227,25 @@ fn native_card_17_directorio_limited_rally_settles_and_stops_at_pact_at_4k() {
     app.decide(&directorio, "advance-card", "refused");
     let revision = app.revision();
     let saved = fs::read(&app.save).unwrap();
-    let advanced = app.press_by_keyboard(&format!("{revision}:advance-card"));
-    assert_eq!(advanced["observation"]["revision"], revision + 1);
+    let control = format!("{revision}:advance-card");
+    tab_to(&mut app, &control);
+    app.request(
+        json!({"op":"key","revision":revision,"key":"Enter","focused":control}),
+        true,
+    );
+    // One second in, card 18 has landed on the played pile and card 19 turns over.
+    let turning = card_advance::advance_to(&mut app, 1.0);
+    assert_eq!(turning["observation"]["revision"], revision + 1);
+    let flying = &turning["table"]["piles"]["advance"];
+    assert_eq!(
+        (&flying["card"], &flying["step"]),
+        (&json!(19), &json!("turning"))
+    );
+    app.capture("card-18-turning");
+    app.request(json!({"op":"settle"}), true);
     assert_eq!(fs::read(previous_path(&app.save)).unwrap(), saved);
     let landed = app.table();
+    assert_eq!(landed["table"]["piles"]["advance"], Value::Null);
     card_piles::assert_piles(&landed, 19, 33, 18, 19);
     let opening = &landed["observation"];
     assert_eq!(opening["owner"], "Government");

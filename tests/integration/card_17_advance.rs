@@ -6,9 +6,9 @@
 //! - R 2.3.7: the settled card's adjustment leaves every faction that executed an
 //!   Operation or Event Ineligible and every other faction Eligible; card 17's shaded
 //!   text keeps 26July Ineligible through card 18 even after an earlier Pass.
-//! - R 2.3.8: the draw deck's top card, *Pact of Caracas*, moves to the played pile
-//!   and the next card, *Sierra Maestra Manifesto*, is revealed: 19 played, 33 in
-//!   the deck.
+//! - R 2.3.8: the preview card, *Pact of Caracas*, moves to the played pile and
+//!   *Sierra Maestra Manifesto* is revealed as the new preview card: 19 played, 33 in
+//!   the draw deck.
 //! - R 2.3.2 and card 18's printed order (26July, Directorio, Government, Syndicate):
 //!   the 1st Eligible is the leftmost Eligible faction, the 2nd Eligible the next.
 //! - The advance moves no piece, Resource or Cash and changes no Control.
@@ -19,7 +19,8 @@
 //! 2026-12-12).
 use super::explore::{Explored, all_explored, parallel};
 use cuba_libre_unfolded::{
-    ActionChoice, EventProgress, Faction, Observation, faction_seats::Stands, save::Session,
+    CardAction, CardActionKind, EventText, Faction, Observation, Operation, SpecialActivity,
+    faction_seats::Stands, save::Session,
 };
 use std::{collections::HashMap, path::Path};
 use unfolded_record_replacement::previous_path;
@@ -57,7 +58,8 @@ pub(super) fn advance_to_pact(
         settled.eligibility.next_card.is_some(),
         "card 17 has settled"
     );
-    // At settlement the human's advance is the only choice (R 2.3.8).
+    // At settlement the advance is the only choice, and the human's: faction seats
+    // never turn the card (`decision.stands: card`, docs/agents/seat.md).
     let [advance] = settled.choices.as_slice() else {
         panic!("settled card 17 offers {:?}", settled.choices);
     };
@@ -147,6 +149,7 @@ pub(super) fn advance_to_pact(
     assert_eq!(opening.next, None);
 
     // The build stops at the opening decision: no faction can act.
+    assert!(!opening.pact_plays_on);
     assert!(opening.choices.is_empty(), "{:?}", opening.choices);
     assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
     assert_eq!(
@@ -176,57 +179,108 @@ pub(super) fn advance_to_pact(
     opening
 }
 
-/// Whether `opening`, a card 18 opening, is the one this build plays on: card 17's
-/// Terror with Kidnap and Directorio's Event, which card 18 still shows.
-fn pact_plays_on(opening: &Observation) -> bool {
-    opening.action == ActionChoice::Terror
-        && opening.kidnap.is_some()
-        && opening.event_executor == Some(Directorio)
-        && opening
-            .event
-            .as_ref()
-            .and_then(EventProgress::outcome)
-            .is_some()
+/// The factions R 2.3.7 leaves Eligible for card 18, worked from card 17's public
+/// action record at settlement: each faction that executed an Operation or Event is
+/// Ineligible, each that Passed or had no decision stays Eligible (all four began card
+/// 17 Eligible), and the executed shaded text keeps 26July Ineligible through card 18.
+fn eligible_after(actions: &[CardAction]) -> [bool; 4] {
+    let mut eligible = [true; 4];
+    for action in actions {
+        if !action.kind.is_pass() {
+            eligible[action.faction.index()] = false;
+        }
+        if action.kind == CardActionKind::Event(Some(EventText::Shaded)) {
+            eligible[M26.index()] = false;
+        }
+    }
+    eligible
+}
+
+/// Whether card 17's action record is the one route this build plays on into card 18:
+/// 26July's Terror with Kidnap, then Directorio's Event.
+fn plays_on(actions: &[CardAction]) -> bool {
+    matches!(
+        actions,
+        [
+            CardAction {
+                faction: M26,
+                kind: CardActionKind::OperationWithSpecialActivity {
+                    operation: Operation::Terror,
+                    special_activity: Some(SpecialActivity::Kidnap),
+                },
+            },
+            CardAction {
+                faction: Directorio,
+                kind: CardActionKind::Event(_),
+            },
+        ]
+    )
 }
 
 /// Across the explored card-17 graph, every settled position offers the human's advance
-/// alone, and the card it turns to opens with its leftmost Eligible faction (R 2.3.7–8).
-/// Only the route this build already plays on offers a card-18 choice; every other
-/// opening stops at its 1st Eligible's decision. Each faction can open card 18:
-/// Syndicate when 26July's Pass is overridden by the shaded text and Directorio and
-/// Government both act.
+/// alone, and the card it turns to opens with the leftmost faction R 2.3.7 leaves
+/// Eligible, worked from that settlement's action record (R 2.3.7–8). Only the route this
+/// build already plays on offers a card-18 choice; every other opening stops at its 1st
+/// Eligible's decision. Each faction can open card 18: Syndicate when 26July's Pass is
+/// overridden by the shaded text and Directorio and Government both act.
+///
+/// The graph is in memory: saving and reopening an advance is checked on played routes
+/// (`advance_to_pact`), one or more per ending family.
 #[test]
 fn every_explored_settlement_advances_once_to_its_pact_opening() {
     let mut openers: HashMap<(Faction, bool), usize> = HashMap::new();
     for Explored { start, nodes } in all_explored() {
         let found = parallel(nodes, |_, node| {
-            let view = node.game.observe();
-            let settled = view.current_card == 17 && view.eligibility.next_card.is_some();
-            if settled {
-                let actions: Vec<_> = view.choices.iter().map(|c| c.action()).collect();
-                assert_eq!(actions, ["advance-card"], "{start}: settled card 17");
-                assert_eq!(node.next.len(), 1, "{start}: the advance leads on");
-            }
-            if view.current_card != 18 || !view.eligibility.card_actions.is_empty() {
+            let settled = node.game.observe();
+            if settled.current_card != 17 || settled.eligibility.next_card.is_none() {
                 return None;
             }
-            let (first, second) = pact_roles(|faction| view.eligible[faction.index()]);
-            assert_eq!(view.owner, first, "{start}");
+            let actions: Vec<_> = settled.choices.iter().map(|c| c.action()).collect();
+            assert_eq!(actions, ["advance-card"], "{start}: settled card 17");
+            let [next] = node.next.as_slice() else {
+                panic!("{start}: the advance leads to {:?}", node.next);
+            };
+            let record = &settled.eligibility.card_actions;
+            let eligible = eligible_after(record);
+            let shown: Vec<bool> = settled
+                .eligibility
+                .next_card
+                .unwrap()
+                .map(|r| r.eligible)
+                .to_vec();
+            let worked: Vec<bool> = settled
+                .eligibility
+                .next_card
+                .unwrap()
+                .map(|r| eligible[r.faction.index()])
+                .to_vec();
+            assert_eq!(shown, worked, "{start}: {record:?}");
+
+            let opening = nodes[*next].game.observe();
+            assert_eq!(opening.current_card, 18, "{start}");
+            assert!(opening.eligibility.card_actions.is_empty(), "{start}");
+            let (first, second) = pact_roles(|faction| eligible[faction.index()]);
+            assert_eq!(opening.eligible, eligible, "{start}: {record:?}");
+            assert_eq!(opening.owner, first, "{start}");
             assert_eq!(
-                (view.eligibility.first, view.eligibility.second),
+                (opening.eligibility.first, opening.eligibility.second),
                 (first, second),
                 "{start}"
             );
-            let plays_on = pact_plays_on(&view);
+            let plays_on = plays_on(record);
+            assert_eq!(opening.pact_plays_on, plays_on, "{start}: {record:?}");
             if plays_on {
                 assert_eq!(first, Government, "{start}");
-                assert!(!view.choices.is_empty(), "{start}: Government's decision");
+                assert!(
+                    !opening.choices.is_empty(),
+                    "{start}: Government's decision"
+                );
             } else {
-                assert!(view.choices.is_empty(), "{start}: {:?}", view.choices);
+                assert!(opening.choices.is_empty(), "{start}: {:?}", opening.choices);
             }
-            assert_eq!(view.attack, None, "{start}");
-            assert_eq!(view.paid_rally, None, "{start}");
-            assert!(view.assault_paid.is_empty() && view.construct_paid.is_empty());
+            assert_eq!(opening.attack, None, "{start}");
+            assert_eq!(opening.paid_rally, None, "{start}");
+            assert!(opening.assault_paid.is_empty() && opening.construct_paid.is_empty());
             Some((first, plays_on))
         });
         for opener in found.into_iter().flatten() {

@@ -307,8 +307,9 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
     drop(Session::open(&recovered, Some(&path)).unwrap());
     assert_eq!(std::fs::read(&recovered).unwrap(), pre_finish);
 
-    // The Cash carries through the advance: Syndicate's Profit settled card 17, and
-    // the three Passers open Pact of Caracas with 26July 1st Eligible (#545).
+    // The Cash carries through the advance: Syndicate's Construct with Profit settled
+    // card 17 (Finish), and the three Passers open Pact of Caracas with 26July 1st
+    // Eligible (#545).
     let mut session = reopen(&path);
     let opening = super::card_17_advance::advance_to_pact(
         &mut session,

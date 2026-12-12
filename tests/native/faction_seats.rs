@@ -753,7 +753,7 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
 /// 1. Opening all-four-Pass succession (26July human -> Directorio, Government, Syndicate
 ///    via real faction sockets), verifying each wake, legal options, brief/table/Edition
 ///    attribution, Resources (6,0,5,15 -> 9,1,6,16), all-Eligible Pact settlement without an
-///    Event, build-boundary stop without panic, same-build reopen after a Pass and at
+///    Event offering only the human's advance (#545), same-build reopen after a Pass and at
 ///    settlement, and wrong-seat / stale / repeated refusals without mutating state or save.
 /// 2. 2nd Eligible Pass succession after 26July Terror + Kidnap (Directorio human ->
 ///    Government real socket -> Syndicate wakes as 2nd Eligible with Pass, Limited Operation

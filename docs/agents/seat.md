@@ -490,6 +490,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.construct_paid` | Paid Construct spaces and Casino plans on the current card. |
 | `observation.construct_box` | Sequence of Play box Construct's Finish records while Construct is open (omitted when null). |
 | `observation.construct_launder_pending` | Whether R 2.3.6 Launder is pending after a paid Limited Construct on card 22 (omitted when false). |
+| `observation.pact_plays_on` | On settled card 17 and on card 18: `true` when this build plays on from Pact of Caracas's opening (26July's Terror with Kidnap, then Directorio's Event). Omitted when false; every other opening stops at its 1st Eligible faction's decision (#545). |
 | `observation.special_activity` | Name of the committed Special Activity (`"Kidnap"` or `"Profit"`), or null before commit. |
 | `observation.owed_terror` | Space where Terror is owed after an early Kidnap, or null. |
 | `observation.transfer` | Active Resource transfer modal or pending request, or null. |
