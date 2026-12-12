@@ -1692,6 +1692,31 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             notes,
         ));
     }
+    // A 2nd Eligible Directorio Attack ends the card after either the first
+    // Operation or the Event. The completed action records the box and any Ambush.
+    if view.card_17_complete()
+        && let (Some(last), Some(results)) = (e.card_actions.last(), e.next_card)
+        && last.faction == Faction::Directorio
+        && last.kind.operation() == Some(crate::Operation::Attack)
+        && let Some(operation) = last.kind.operation_label()
+    {
+        let done = [(
+            "box-record".to_owned(),
+            last.kind.sequence_box().recorded().text,
+        )]
+        .into_iter()
+        .chain(super::eligibility::done(card, results));
+        return Some(Ended::new(
+            format!("Directorio · {operation} ended"),
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            Faction::Directorio,
+            done,
+            vec![
+                note("earlier-action", card_17_first_action_words(view)),
+                card_17_boundary_note(view, e),
+            ],
+        ));
+    }
     // Directorio's Rally as 2nd Eligible settles card 17: after 26July's Operation, a
     // Limited Rally; after its Event, a Rally in the Operation + Special Activity box
     // (local policy, #523).
@@ -2244,6 +2269,40 @@ fn name_of(view: &Observation, id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_17_attack_after_event_owns_the_ended_panel() {
+        let mut game = Game::opening();
+        for action in [
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:attack",
+            "attack:havana",
+            "attack:ambush",
+            "attack:police",
+            "attack:troop",
+            "attack:finish",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let ended = ending(&view).expect("Attack settled card 17");
+        assert_eq!(ended.heading, "Directorio · Attack with Ambush ended");
+        assert_eq!(ended.faction, Faction::Directorio);
+        assert!(ended.subtitle.contains("Eligibility adjusted"));
+        let (done, notes) = read(&ended);
+        assert_eq!(
+            done[0],
+            (
+                "box-record".to_owned(),
+                SequenceBox::OperationWithSpecialActivity.recorded().text
+            )
+        );
+        assert_eq!(done.len(), 5);
+        assert!(notes.iter().any(|(id, text)| {
+            id == "ended-note:earlier-action" && text.contains("26July executed the shaded Event")
+        }));
+    }
 
     fn tag_of(game: &Game, action: &str) -> Briefing {
         tag(&game.observe(), &Interface::default(), action)

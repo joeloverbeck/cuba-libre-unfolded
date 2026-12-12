@@ -381,4 +381,25 @@ fn native_camaguey_limited_attack_after_rally() {
         "LimitedOperation"
     );
     app.capture("limited-attack-settlement");
+    if !done["table"]["newspaper"]["open"].is_null() {
+        app.key("Escape");
+    }
+    let panel = app.settled_table();
+    assert!(panel["table"]["newspaper"]["open"].is_null());
+    let parts = panel["table"]["choice_parts"].as_array().unwrap();
+    assert!(parts.iter().any(|part| {
+        part["part"] == "execution-heading" && part["text"] == "Directorio · Limited Attack ended"
+    }));
+    assert!(parts.iter().any(|part| {
+        part["part"] == "execution-subtitle"
+            && part["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("Eligibility adjusted"))
+    }));
+    assert!(
+        parts
+            .iter()
+            .any(|part| part["part"] == "eligibility-record:directorio")
+    );
+    app.capture("limited-attack-ended-panel");
 }
