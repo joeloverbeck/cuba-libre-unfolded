@@ -113,11 +113,15 @@ For a standalone native delivery, verify the pulled primary `main` before closin
 (
   set -euo pipefail
   [[ $(git branch --show-current) == main ]]
-  [[ -z $(git status --porcelain) ]]
+  status=$(git status --porcelain)
+  [[ -z $status ]]
   [[ $(git rev-parse --verify HEAD) == "$merged" ]]
   [[ $(git rev-parse --verify origin/main) == "$merged" ]]
-  [[ $(git rev-parse --verify 'HEAD^{tree}') == "$(git rev-parse --verify "${reviewed}^{tree}")" ]]
-  [[ $(scripts/native --inputs) == "$reviewed_inputs" ]]
+  pulled_tree=$(git rev-parse --verify 'HEAD^{tree}')
+  reviewed_tree=$(git rev-parse --verify "${reviewed}^{tree}")
+  [[ $pulled_tree == "$reviewed_tree" ]]
+  inputs=$(scripts/native --inputs)
+  [[ $inputs == "$reviewed_inputs" ]]
   printf 'Pulled main matches the reviewed tree and native inputs.\n'
 )
 ```

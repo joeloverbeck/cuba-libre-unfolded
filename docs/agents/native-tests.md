@@ -136,7 +136,7 @@ To add a step to an existing regression, first find the later assertions that co
 
 Before exact review, link an executed run in the ticket handoff for each procedure and player route the ticket requires. Identify how the position was reached, including any headless lead-up before native launch or a prepared rule fixture. For a preview, name the case shown. For a route that commits a decision, name the committed case and show the submission and resulting player observation. When the ticket requires reopening, say which committed case was reopened and in which run.
 
-Point to the assertion or captured observation for each player-visible transition the ticket changes, including changed opening briefings. In [#546's Limited March regression](../../tests/native/card_17_march.rs), follow the map choices, settlement, the reopened committed result and Government's first decision on card 18. The same test also reopens the plan before commit, covering recovery at that earlier boundary.
+Point to the assertion or captured observation for each player-visible transition the ticket changes, including changed opening briefings. In [#546's Limited March regression](../../tests/native/card_17_march.rs), follow the map choices, settlement, the reopened committed result and the opening of Government's decision on card 18. The same test also reopens the plan before commit, covering recovery at that earlier boundary.
 
 Choose preceding actions that change a legal choice, carry a different menu into execution, or change the completed result's wording. For #544, 26July's Rally adds a Camagüey Attack target. Its Attack with Ambush leaves an Event offer in Directorio's opening menu and must still be credited as Attack when Directorio finishes.
 
