@@ -51,6 +51,7 @@ fn family(choice: &Choice) -> String {
         ["march", "undo", _] => Some("march:undo:<group>"),
         ["infiltrate", _, "remove"] => Some("infiltrate:<space>:remove"),
         ["infiltrate", _, "replace"] => Some("infiltrate:<space>:replace"),
+        ["subvert", space] if *space != "cancel" => Some("subvert:<space>"),
         _ => None,
     };
     if let Some(family) = march_family {
@@ -212,6 +213,17 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     ] {
         explore::choose(&mut march_infiltrate, action);
         observe(&march_infiltrate);
+    }
+    // #548: Subvert opens inside Directorio's Rally after 26July's Pass.
+    let mut subvert = Game::opening_with_seed(19);
+    for action in [
+        "pass",
+        "directorio:rally",
+        "subvert",
+        "subvert:camaguey-province",
+    ] {
+        explore::choose(&mut subvert, action);
+        observe(&subvert);
     }
     let mut camaguey_attack = Game::opening_with_seed(19);
     for action in [

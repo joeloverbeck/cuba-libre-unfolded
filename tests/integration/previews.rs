@@ -698,10 +698,13 @@ fn effect(choice: &Choice) -> bool {
 fn operation_effect(choice: &Choice) -> bool {
     let action = choice.action();
     match action.split(':').collect::<Vec<_>>()[..] {
-        ["assault", _, _] | ["attack", "havana"] | ["march", "finish"] => true,
+        // Directorio's moves before Subvert commit too (#548).
+        ["assault", _, _] | ["attack", "havana"] | ["march", "finish" | "resolve-plan"] => true,
         ["construct", "launder", _] => false,
         ["construct", _, _] => true,
         ["profit", "commit"] | ["close-casino", ..] => true,
+        // Directorio's committed Subvert (#548) gains Resources and shifts a Province.
+        ["subvert", space] => space != "cancel",
         ["paid-rally", _, "place" | "flip" | "base", _] | ["paid-rally", "exchange", "commit"] => {
             true
         }
@@ -850,6 +853,11 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                     effected || operation_effect(choice),
                     transferred || crate::explore::transfers(choice),
                 )),
+                // The decision that ends the Operation still counts its own effect, so
+                // finishing March agrees with moving first and then finishing (#548).
+                (_, Some((executor, effected, transferred))) => {
+                    Some((executor, effected || operation_effect(choice), transferred))
+                }
                 // Back returns to an action choice between Operations, which is not
                 // compared; after a transfer (#530, #531) it is a new one.
                 (_, other) => other,

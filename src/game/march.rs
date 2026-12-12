@@ -105,6 +105,9 @@ impl March {
     #[cfg(feature = "tabletop")]
     pub(crate) fn instruction(&self) -> &'static str {
         match self.selection {
+            MarchSelection::Origin if self.has_moved() && self.faction == Faction::Directorio => {
+                "Choose another March origin, Subvert if available, or finish March."
+            }
             MarchSelection::Origin if self.has_moved() => {
                 "Choose another March origin, Infiltrate if available, or finish March."
             }
@@ -375,22 +378,35 @@ impl Game {
                     finish.remedies.push("Plan a March group".into());
                 }
                 choices.push(finish);
-                if march.faction == Faction::M26 && !limited {
-                    let can_move =
-                        march.has_moved()
-                            || self.march_minimum_cost(march.faction, None).is_some_and(
-                                |minimum| minimum <= self.resources[march.faction.index()],
-                            );
-                    choices.extend(self.infiltrate_offer(can_move));
-                    if self.may_use_infiltrate() && !march.groups.is_empty() {
-                        choices.push(self.offer(
-                            RESOLVE_PLAN,
-                            format!("Move groups before Infiltrate · {}", resources(cost)),
-                            funded,
-                            "R 3.3.2, 4.1",
-                            "Commit these moves and keep March open. Infiltrate targets are checked on the new board.",
-                        ));
+                let minimum = self.march_minimum_cost(march.faction, None);
+                let balance = self.resources[march.faction.index()];
+                let can_move = |gain: u8| {
+                    march.has_moved()
+                        || minimum.is_some_and(|minimum| minimum <= balance.saturating_add(gain))
+                };
+                let before = match march.faction {
+                    Faction::M26 if !limited => {
+                        choices.extend(self.infiltrate_offer(can_move(0)));
+                        self.may_use_infiltrate().then_some("Infiltrate")
                     }
+                    Faction::Directorio => {
+                        choices.extend(self.subvert_offer(limited, can_move));
+                        (!limited && self.may_use_subvert()).then_some("Subvert")
+                    }
+                    _ => None,
+                };
+                if let Some(activity) = before
+                    && !march.groups.is_empty()
+                {
+                    choices.push(self.offer(
+                        RESOLVE_PLAN,
+                        format!("Move groups before {activity} · {}", resources(cost)),
+                        funded,
+                        "R 3.3.2, 4.1",
+                        format!(
+                            "Commit these moves and keep March open. {activity} targets are checked on the new board."
+                        ),
+                    ));
                 }
                 for (index, group) in march.groups.iter().enumerate() {
                     choices.push(self.offer(
@@ -617,7 +633,9 @@ impl Game {
 
     fn finish_march(&mut self, mut march: March) -> Result<(), String> {
         self.resolve_march_plan(&mut march)?;
-        if !self.record_with_infiltrate(march.faction, Operation::March) {
+        if !self.record_with_infiltrate(march.faction, Operation::March)
+            && !self.record_with_subvert(march.faction, Operation::March)
+        {
             self.sequence.record(
                 march.faction,
                 self.sequence.operation_without_activity(Operation::March),

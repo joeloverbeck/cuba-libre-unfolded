@@ -810,6 +810,12 @@ impl Game {
                 !self.rally_payment_owed() || self.resources[Faction::M26.index()] >= COST,
             ));
         }
+        if rally.faction == Faction::Directorio && rally.pending_exchange.is_none() {
+            let balance = self.resources[Faction::Directorio.index()];
+            choices.extend(self.subvert_offer(self.rally_is_limited(rally), |gain| {
+                !self.rally_payment_owed() || balance.saturating_add(gain) >= COST
+            }));
+        }
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
@@ -1186,7 +1192,7 @@ impl Game {
                 super::NEEDS_A_SPACE_SOURCE
             )
         } else if let Some(next) = handoff
-            && self.infiltrated()
+            && (self.infiltrated() || self.subverted())
         {
             format!(
                 "Record Operation with Special Activity. {} can Pass, choose a Limited Operation, or play the Event as 2nd Eligible (R 2.3.4–5).",
@@ -1281,7 +1287,9 @@ impl Game {
     /// Resources for at least one Rally space (including a paid no-effect procedure)
     /// without a Special Activity, and at least one faction holds Cash on the map.
     pub(super) fn paid_rally_launder_opportunity(&self, rally: &PaidRally) -> bool {
-        !self.infiltrated() && self.launder_opportunity(!rally.resolutions.is_empty())
+        !self.infiltrated()
+            && !self.subverted()
+            && self.launder_opportunity(!rally.resolutions.is_empty())
     }
 
     /// Choices offered while the R 2.3.6 Launder decision is pending after
