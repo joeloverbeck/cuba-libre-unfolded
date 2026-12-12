@@ -39,7 +39,9 @@ impl Game {
     }
 
     /// The map tag's one-line reason, a short phrase like the other Operations' ("No
-    /// enemy piece"); a refused submission keeps [`Self::subvert_refusal`]'s sentence.
+    /// enemy piece"). [`Self::subvert_refusal`]'s sentences stay in `apply_subvert`'s
+    /// execution guard; the checked submission never reaches it for an unoffered space,
+    /// refusing it as a stale or unknown choice.
     pub(super) fn subvert_reason(&self, space: &Space) -> String {
         if matches!(space.terrain, Terrain::City | Terrain::EconomicCenter) {
             "Not a Province".into()
