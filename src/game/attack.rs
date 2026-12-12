@@ -1,6 +1,6 @@
-//! Attack on Alberto Bayo. The prepared routes give 26July an enemy in
-//! Santiago and Directorio an enemy in Havana. In both, cubes are the only
-//! removable pieces: Havana starts with ten cubes protecting its Casino.
+//! Attack in the positions playable on Alberto Bayo. Santiago starts with
+//! Government cubes. Havana's cubes protect its Casino. A prior 26July Rally
+//! can also place an enemy Guerrilla in Camagüey Province for a Limited Attack.
 use super::*;
 
 pub(super) const DIRECTORIO_ATTACK: &str = "directorio:attack";
@@ -9,20 +9,24 @@ pub(super) const DIRECTORIO_ATTACK: &str = "directorio:attack";
 pub enum AttackSite {
     Santiago,
     Havana,
+    CamagueyProvince,
 }
 
 impl AttackSite {
+    const ALL: [Self; 3] = [Self::Santiago, Self::Havana, Self::CamagueyProvince];
+
     pub fn id(self) -> &'static str {
         match self {
             Self::Santiago => "santiago",
             Self::Havana => "havana",
+            Self::CamagueyProvince => "camaguey-province",
         }
     }
 
     pub fn faction(self) -> Faction {
         match self {
             Self::Santiago => Faction::M26,
-            Self::Havana => Faction::Directorio,
+            Self::Havana | Self::CamagueyProvince => Faction::Directorio,
         }
     }
 
@@ -30,14 +34,69 @@ impl AttackSite {
         match self {
             Self::Santiago => "Santiago",
             Self::Havana => "Havana",
+            Self::CamagueyProvince => "Camagüey Province",
         }
     }
 
     fn ambush_rule(self) -> &'static str {
         match self {
             Self::Santiago => "R 4.1, 4.3.2",
-            Self::Havana => "R 4.1, 4.3.2, 4.4.2",
+            Self::Havana | Self::CamagueyProvince => "R 4.1, 4.3.2, 4.4.2",
         }
+    }
+
+    fn targets(self) -> &'static [AttackTarget] {
+        match self {
+            Self::CamagueyProvince => &[AttackTarget {
+                action: "attack:guerrilla",
+                label: "Remove the 26July Guerrilla",
+                faction: Faction::M26,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+            }],
+            Self::Santiago | Self::Havana => &[
+                AttackTarget {
+                    action: "attack:troop",
+                    label: "Remove one Troop",
+                    faction: Faction::Government,
+                    kind: Kind::Troops,
+                    state: State::Ordinary,
+                },
+                AttackTarget {
+                    action: "attack:police",
+                    label: "Remove one Police",
+                    faction: Faction::Government,
+                    kind: Kind::Police,
+                    state: State::Ordinary,
+                },
+            ],
+        }
+    }
+
+    pub(crate) fn target_summary(self) -> &'static str {
+        match self {
+            Self::CamagueyProvince => "the 26July Guerrilla",
+            Self::Santiago | Self::Havana => "eligible Government cubes",
+        }
+    }
+}
+
+struct AttackTarget {
+    action: &'static str,
+    label: &'static str,
+    faction: Faction,
+    kind: Kind,
+    state: State,
+}
+
+impl AttackTarget {
+    fn count(&self, space: &Space) -> u8 {
+        space
+            .pieces
+            .iter()
+            .filter(|group| group.piece() == (self.faction, self.kind, self.state))
+            .map(|group| group.count)
+            .sum()
     }
 }
 
@@ -46,7 +105,7 @@ impl AttackSite {
 #[serde(deny_unknown_fields)]
 pub enum Attack {
     Selecting {
-        site: AttackSite,
+        faction: Faction,
         removal_committed: bool,
     },
     Paid(AttackSite),
@@ -62,18 +121,27 @@ pub enum Attack {
 }
 
 impl Attack {
-    pub fn site(self) -> AttackSite {
+    pub fn site(self) -> Option<AttackSite> {
         match self {
-            Self::Selecting { site, .. } | Self::Paid(site) | Self::Resolved { site, .. } => site,
+            Self::Selecting { .. } => None,
+            Self::Paid(site) | Self::Resolved { site, .. } => Some(site),
+        }
+    }
+
+    pub fn faction(self) -> Faction {
+        match self {
+            Self::Selecting { faction, .. } => faction,
+            Self::Paid(site) | Self::Resolved { site, .. } => site.faction(),
         }
     }
 
     pub fn selecting(self) -> bool {
         matches!(self, Self::Selecting { .. })
     }
-    pub(super) fn open(site: AttackSite) -> Self {
+
+    pub(super) fn open(faction: Faction) -> Self {
         Self::Selecting {
-            site,
+            faction,
             removal_committed: false,
         }
     }
@@ -108,21 +176,27 @@ impl Game {
             "local policy",
             "Reconsider before the first Operation effect. A pending request is withdrawn and completed transfers stand.",
         );
-        back.owner = attack.site().faction();
+        back.owner = attack.faction();
         back
     }
 
-    pub(super) fn attack_space_reason(&self, site: AttackSite, space: &Space) -> String {
-        let faction = site.faction();
+    pub(super) fn attack_sites(&self, faction: Faction) -> impl Iterator<Item = AttackSite> + '_ {
+        AttackSite::ALL.into_iter().filter(move |site| {
+            let space = self.space_named(site.id());
+            site.faction() == faction
+                && total(&space.pieces, faction, Kind::Guerrilla) > 0
+                && space
+                    .pieces
+                    .iter()
+                    .any(|g| g.faction != faction && g.count > 0)
+        })
+    }
+
+    pub(super) fn attack_space_reason(&self, faction: Faction, space: &Space) -> String {
         if total(&space.pieces, faction, Kind::Guerrilla) == 0 {
             return format!("No {} Guerrilla", faction.name());
         }
-        if space.id != site.id()
-            || !space
-                .pieces
-                .iter()
-                .any(|g| g.faction != faction && g.count > 0)
-        {
+        if !self.attack_sites(faction).any(|site| site.id() == space.id) {
             return "No enemy piece".into();
         }
         if self.resources[faction.index()] == 0 {
@@ -133,31 +207,12 @@ impl Game {
     }
 
     pub(super) fn attack_choices(&self, attack: Attack) -> Vec<Choice> {
-        let site = attack.site();
-        let faction = site.faction();
-        let space = self.space_named(site.id());
+        let faction = attack.faction();
         let mut choices = Vec::new();
-        let protected_casino = site == AttackSite::Havana
-            && total(&space.pieces, Faction::Government, Kind::Troops)
-                + total(&space.pieces, Faction::Government, Kind::Police)
-                > 0
-            && space.pieces.iter().any(|g| {
-                g.piece() == (Faction::Syndicate, Kind::Casino, State::Open) && g.count > 0
-            });
-        match attack {
-            Attack::Selecting { .. } => {
-                let guerrilla = total(&space.pieces, faction, Kind::Guerrilla) > 0;
-                let enemy = space
-                    .pieces
-                    .iter()
-                    .any(|g| g.faction != faction && g.count > 0);
-                let funded = self.resources[faction.index()] > 0;
-                let reason = if !guerrilla || !enemy {
-                    format!(
-                        "Attack requires a {} Guerrilla and an enemy piece in this space.",
-                        faction.name()
-                    )
-                } else if !funded {
+        let Some(site) = attack.site() else {
+            let funded = self.resources[faction.index()] > 0;
+            for site in self.attack_sites(faction) {
+                let reason = if !funded {
                     "Request 1 Resource during execution to pay for this space.".into()
                 } else if self.attack_limited() {
                     format!(
@@ -174,27 +229,44 @@ impl Game {
                     .offer(
                         &format!("attack:{}", site.id()),
                         format!("Attack · {}", site.name()),
-                        guerrilla && enemy && funded,
+                        funded,
                         RULE,
                         reason,
                     )
                     .at(site.id(), true);
-                if guerrilla && enemy && !funded && self.balance_after_transfers(faction) > 0 {
+                if !funded && self.balance_after_transfers(faction) > 0 {
                     pay.remedies.push("Request a Resource transfer".into());
                 }
                 choices.push(pay);
-                if !attack.committed() {
-                    choices.push(self.attack_back_choice(attack));
-                }
             }
+            if !attack.committed() {
+                choices.push(self.attack_back_choice(attack));
+            }
+            return choices;
+        };
+        let space = self.space_named(site.id());
+        let protected_casino = site == AttackSite::Havana
+            && total(&space.pieces, Faction::Government, Kind::Troops)
+                + total(&space.pieces, Faction::Government, Kind::Police)
+                > 0
+            && space.pieces.iter().any(|g| {
+                g.piece() == (Faction::Syndicate, Kind::Casino, State::Open) && g.count > 0
+            });
+        match attack {
+            Attack::Selecting { .. } => unreachable!("site selection returned above"),
             Attack::Paid(_) => {
                 let strength = total(&space.pieces, faction, Kind::Guerrilla);
                 let mut outcome = if strength == 0 {
                     "No attackers remain. Every roll fails. A 1 still places an Available Guerrilla.".to_owned()
                 } else {
                     format!(
-                        "Activate every {} Guerrilla. A roll of {strength} or less removes two eligible Government cubes. After removals, a 1 places an Available Guerrilla.",
-                        faction.name()
+                        "Activate every {} Guerrilla. A roll of {strength} or less removes {}. After removals, a 1 places an Available Guerrilla.",
+                        faction.name(),
+                        if site == AttackSite::CamagueyProvince {
+                            site.target_summary()
+                        } else {
+                            "two eligible Government cubes"
+                        }
                     )
                 };
                 if protected_casino {
@@ -223,18 +295,22 @@ impl Game {
             }
             Attack::Resolved { remaining, .. } => {
                 if remaining > 0 {
-                    let mut reason = "Return this Government cube to Available Forces. Targeting Government requires removing two cubes if possible.".to_owned();
-                    if protected_casino {
-                        reason.push(' ');
-                        reason.push_str(PROTECTED_CASINO);
-                    }
-                    for (kind, id, label) in [
-                        (Kind::Troops, "attack:troop", "Remove one Troop"),
-                        (Kind::Police, "attack:police", "Remove one Police"),
-                    ] {
-                        if total(&space.pieces, Faction::Government, kind) > 0 {
-                            choices.push(self.offer(id, label, true, RULE, reason.clone()));
+                    for target in site
+                        .targets()
+                        .iter()
+                        .filter(|target| target.count(space) > 0)
+                    {
+                        let mut reason = if site == AttackSite::CamagueyProvince {
+                            "Return the Underground 26July Guerrilla to Available Forces."
+                                .to_owned()
+                        } else {
+                            "Return this Government cube to Available Forces. Targeting Government requires removing two cubes if possible.".to_owned()
+                        };
+                        if protected_casino {
+                            reason.push(' ');
+                            reason.push_str(PROTECTED_CASINO);
                         }
+                        choices.push(self.offer(target.action, target.label, true, RULE, reason));
                     }
                 }
                 let mut finish = self.offer(
@@ -243,6 +319,9 @@ impl Game {
                     remaining == 0,
                     "R 1.4.1, 3.1, 3.3.3",
                     match remaining {
+                        1 if site == AttackSite::CamagueyProvince => {
+                            "Remove the 26July Guerrilla in Camagüey Province before finishing Attack.".into()
+                        }
                         2 => format!(
                             "Remove two Government cubes in {} before finishing Attack.",
                             site.name()
@@ -263,7 +342,11 @@ impl Game {
                 if remaining > 0 {
                     finish
                         .remedies
-                        .push("Remove the remaining Government cubes".into());
+                        .push(if site == AttackSite::CamagueyProvince {
+                            "Remove the 26July Guerrilla".into()
+                        } else {
+                            "Remove the remaining Government cubes".into()
+                        });
                 }
                 choices.push(finish);
             }
@@ -273,17 +356,18 @@ impl Game {
 
     pub(super) fn apply_attack(&mut self, action: &str, revision: u64) -> Result<(), String> {
         let attack = self.attack.ok_or("Attack is not open.")?;
-        let site = attack.site();
-        let faction = site.faction();
+        let faction = attack.faction();
         match (attack, action) {
-            (Attack::Selecting { .. }, target)
-                if target.strip_prefix("attack:") == Some(site.id()) =>
-            {
+            (Attack::Selecting { .. }, target) => {
+                let site = self
+                    .attack_sites(faction)
+                    .find(|site| target.strip_prefix("attack:") == Some(site.id()))
+                    .ok_or("Unknown Attack space.")?;
                 self.resources[faction.index()] -= 1;
                 self.effect |= faction == Faction::M26;
                 self.attack = Some(Attack::Paid(site));
             }
-            (Attack::Paid(_), "attack:roll" | "attack:ambush") => {
+            (Attack::Paid(site), "attack:roll" | "attack:ambush") => {
                 let face = if action == "attack:roll" {
                     let mut random = SeededRandom::new(self.random);
                     let die = (random.index(6) + 1) as u8;
@@ -315,9 +399,11 @@ impl Game {
                 }
                 space.pieces.retain(|p| p.count > 0);
                 let remaining = if face.is_none_or(|die| die <= strength) {
-                    (total(&space.pieces, Faction::Government, Kind::Troops)
-                        + total(&space.pieces, Faction::Government, Kind::Police))
-                    .min(2)
+                    site.targets()
+                        .iter()
+                        .map(|target| target.count(space))
+                        .sum::<u8>()
+                        .min(2)
                 } else {
                     0
                 };
@@ -334,18 +420,20 @@ impl Game {
             }
             (
                 Attack::Resolved {
+                    site,
                     face,
                     remaining: 1..,
                     ..
                 },
-                "attack:troop" | "attack:police",
+                action,
             ) => {
-                let kind = if action == "attack:troop" {
-                    "troops"
-                } else {
-                    "police"
-                };
-                self.return_own_pieces(Faction::Government, &format!("{}:{kind}:1", site.id()))?;
+                let target = site
+                    .targets()
+                    .iter()
+                    .find(|target| target.action == action)
+                    .ok_or("Unknown Attack target.")?;
+                let group = removal_group(target.kind, target.state);
+                self.return_own_pieces(target.faction, &format!("{}:{group}:1", site.id()))?;
                 if let Some(Attack::Resolved { remaining, .. }) = &mut self.attack {
                     *remaining -= 1;
                     if *remaining == 0 {

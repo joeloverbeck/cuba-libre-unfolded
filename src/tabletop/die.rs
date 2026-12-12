@@ -295,8 +295,12 @@ impl Presented<'_> {
             Self::Attack { face: 1, .. } => {
                 "Attack succeeds · captured goods after removals".into()
             }
-            Self::Attack { face, strength, .. } if face <= strength => {
-                "Attack succeeds · choose Government cubes".into()
+            Self::Attack {
+                site,
+                face,
+                strength,
+            } if face <= strength => {
+                format!("Attack succeeds · choose {}", site.target_summary())
             }
             Self::Attack { .. } => "Attack fails · no pieces removed".into(),
         }

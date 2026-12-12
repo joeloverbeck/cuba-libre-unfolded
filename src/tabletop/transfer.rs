@@ -360,7 +360,7 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
             Bound::AttackPayment { site } => format!(
                 "Limit {} · local policy reserves 1 for {}",
                 terms.limit,
-                site.name()
+                site.map_or("an Attack space", crate::AttackSite::name)
             ),
             Bound::RallyPayment { limited } => format!(
                 "Limit {}: pay for {} first to give more",

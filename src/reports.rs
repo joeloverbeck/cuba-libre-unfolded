@@ -332,7 +332,7 @@ impl Moment {
             Faction::M26 if self.the_twelve.is_some() => Action::EventShaded,
             _ if self
                 .attack
-                .is_some_and(|attack| attack.site().faction() == faction)
+                .is_some_and(|attack| attack.faction() == faction)
                 || self.eligibility.card_actions.iter().any(|a| {
                     a.faction == faction && a.kind.operation() == Some(crate::Operation::Attack)
                 }) =>
@@ -442,7 +442,7 @@ enum Item {
     },
     AttackTarget {
         space: String,
-        kind: Kind,
+        group: Group,
     },
     WentBack {
         /// The giver of the request it withdrew.
@@ -727,9 +727,9 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         });
     }
     if let Some(attack) = after.attack
+        && let Some(site) = attack.site()
         && before.attack != after.attack
     {
-        let site = attack.site();
         let city = site.id();
         let faction = site.faction();
         let space = name(city);
@@ -757,11 +757,11 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             (Some(crate::Attack::Resolved { .. }), crate::Attack::Resolved { .. }) => {
                 for group in lost(before.space(city), after.space(city))
                     .into_iter()
-                    .filter(|g| g.faction == Faction::Government)
+                    .filter(|g| g.faction != faction)
                 {
                     items.push(Item::AttackTarget {
                         space: space.clone(),
-                        kind: group.kind,
+                        group,
                     });
                 }
             }

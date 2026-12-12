@@ -351,4 +351,4 @@ Spec #521 extends it to Syndicate's Construct with Profit on card 17. Rechecked 
 
 **Decided:** The implementing agent applied the existing reconsideration and payment commitments to this position in [#543](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/543). The owner supplied the two forum discussions. The strength-zero result is the agent’s reading of §3.3.3.
 
-[#544](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/544) uses the same commitment in Directorio's Havana Attack, including its Limited Operation. After payment, a voluntary return can leave no Directorio Guerrilla. Ambush then has no qualifying Underground Guerrilla and the ordinary roll uses the resulting strength.
+[#544](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/544) uses the same commitment for Directorio. A prepayment return must leave one legal Attack space. One Resource is reserved after a return commits the Operation. After payment, a voluntary return can leave no Directorio Guerrilla. Ambush then has no qualifying Underground Guerrilla and the ordinary roll uses the resulting strength.

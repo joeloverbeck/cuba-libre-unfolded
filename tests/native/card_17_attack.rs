@@ -298,3 +298,87 @@ fn native_havana_attack_and_ambush_handoff() {
         app.capture("havana-resolved-government-offer");
     }
 }
+
+#[test]
+#[ignore = "requires admitted card faces and Vulkan"]
+fn native_camaguey_limited_attack_after_rally() {
+    let mut app = available_forces::unlaunched("camaguey-attack-", "issue-544");
+    // Make the Limited offer using the checked decisions from the prepared opening.
+    let mut play = cuba_libre_unfolded::save::Session::create_seeded(&app.save, 19).unwrap();
+    for action in [
+        "rally",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "paid-rally:camaguey-province:place:1",
+        "paid-rally:finish",
+    ] {
+        let view = play.observe();
+        let choice = view.choices.iter().find(|c| c.action() == action).unwrap();
+        play.submit(choice.owner, view.revision, &choice.id)
+            .unwrap();
+    }
+    drop(play);
+    app.launch_size("3840x2160");
+    app.settle();
+    choose_row(&mut app, "directorio:attack");
+    let open = app.settled_table();
+    let choices = open["observation"]["choices"].as_array().unwrap();
+    for action in ["attack:havana", "attack:camaguey-province"] {
+        assert!(
+            choices
+                .iter()
+                .any(|c| { c["id"].as_str().unwrap().ends_with(action) && c["supported"] == true })
+        );
+    }
+    choose_row(&mut app, "back-to-choice");
+    assert_eq!(app.table()["observation"]["attack"], Value::Null);
+    assert_eq!(app.table()["observation"]["resources"][2], 5);
+    choose_row(&mut app, "directorio:attack");
+    let before_pay = app.revision();
+    app.activate("space:camaguey-province", before_pay);
+    app.capture("limited-attack-camaguey-payment");
+    app.activate("popover:commit", before_pay);
+    let paid = app.settled_table();
+    assert_eq!(paid["observation"]["resources"][2], 4);
+    assert!(paid["table"]["map_targets"].is_null());
+    assert!(
+        !paid["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| { c["id"].as_str().unwrap().ends_with("attack:ambush") })
+    );
+    app.capture("limited-attack-paid-no-ambush");
+
+    let player = app.seat_agent(super::faction_seats::DIRECTORIO, "directorio");
+    app.offers_nothing();
+    let saved = app.save_bytes();
+    let (code, stale) = app.ask(&[
+        "choose",
+        &player,
+        &before_pay.to_string(),
+        &format!("{before_pay}:attack:havana"),
+    ]);
+    assert_eq!((code, &stale["status"]), (1, &json!("refused")), "{stale}");
+    assert_eq!(app.save_bytes(), saved);
+    app.decide(&player, "attack:roll", "applied");
+    let landed = app.settle_for_agents();
+    assert_eq!(landed["table"]["die"]["face"], 1);
+    let at = app.revision();
+    app.activate("kidnap-die:continue", at);
+    let saved = app.save_bytes();
+    app.decide(&player, "attack:finish", "refused");
+    assert_eq!(app.save_bytes(), saved);
+    app.capture("limited-attack-guerrilla-target");
+    app.decide(&player, "attack:guerrilla", "applied");
+    app.settle_for_agents();
+    app.decide(&player, "attack:finish", "applied");
+    let done = app.settle_for_agents();
+    assert!(done["observation"]["eligibility"]["next_card"].is_array());
+    assert_eq!(
+        done["observation"]["eligibility"]["directorio_box"],
+        "LimitedOperation"
+    );
+    app.capture("limited-attack-settlement");
+}

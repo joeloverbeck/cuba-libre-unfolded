@@ -1664,6 +1664,7 @@ mod reader {
         fangio_shift: Option<(String, i8, i8, bool)>,
         kidnapped: bool,
         attack_paid: bool,
+        attack_city: Option<String>,
         attack_resolution: Option<(Option<u8>, i32)>,
         attack_goods: bool,
         attack_targets: Vec<Kind>,
@@ -1802,16 +1803,21 @@ mod reader {
                         done.at("Santiago de Cuba");
                     }
                     ("attack", _) if parts.len() == 2 && parts[1] != "finish" => {
-                        let (space_id, city) = if *owner == Faction::Directorio {
-                            ("havana", "Havana")
-                        } else {
-                            ("santiago", "Santiago de Cuba")
+                        let space_id = match parts[1] {
+                            payment @ ("santiago" | "havana" | "camaguey-province") => payment,
+                            _ => seen
+                                .attack
+                                .and_then(cuba_libre_unfolded::Attack::site)
+                                .expect("Attack step has a paid space")
+                                .id(),
                         };
-                        done.at(city);
+                        let city = name(space_id);
+                        done.at(&city);
+                        done.attack_city = Some(city.clone());
                         match parts[1] {
-                            "santiago" | "havana" => {
+                            "santiago" | "havana" | "camaguey-province" => {
                                 done.attack_paid = true;
-                                done.executed.push((city.into(), held(*owner)));
+                                done.executed.push((city, held(*owner)));
                             }
                             "roll" | "ambush" => {
                                 let face = match next.attack {
@@ -1834,6 +1840,7 @@ mod reader {
                             }
                             "troop" => done.attack_targets.push(Kind::Troops),
                             "police" => done.attack_targets.push(Kind::Police),
+                            "guerrilla" => done.attack_targets.push(Kind::Guerrilla),
                             step => panic!("unexpected Attack step {step}"),
                         }
                         let supply = |view: &Observation| {
@@ -2759,11 +2766,7 @@ mod reader {
         if done.back.is_some() {
             due.push("Back to the action choice".into());
         }
-        let attack_city = if executor == Faction::Directorio {
-            "Havana"
-        } else {
-            "Santiago de Cuba"
-        };
+        let attack_city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");
         if let Some((face, _)) = done.attack_resolution {
             let procedure = if face.is_some() { "Attack" } else { "Ambush" };
             due.push(format!("{procedure} in {attack_city}"));
@@ -3002,11 +3005,7 @@ mod reader {
                 .map(|(_, balance)| *balance)
                 .ok_or("no such space")
         };
-        let city = if reporter == Faction::Directorio {
-            "Havana"
-        } else {
-            "Santiago de Cuba"
-        };
+        let city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");
         let attack = format!("Attack in {city}");
         if title == attack && lines == [format!("{} paid 1 Resource.", reporter.name())] {
             same("die", &article.die, &None)?;
@@ -3055,10 +3054,16 @@ mod reader {
             let kind = match lines.as_slice() {
                 ["One Troop returned to Government Available Forces."] => Kind::Troops,
                 ["One Police cube returned to Government Available Forces."] => Kind::Police,
+                ["One Guerrilla returned to 26July Available Forces."] => Kind::Guerrilla,
                 _ => return Err("unrecognized Attack target".into()),
             };
             same("die", &article.die, &None)?;
-            position.add(city, Faction::Government, kind, State::Ordinary, -1);
+            let (faction, state) = if kind == Kind::Guerrilla {
+                (Faction::M26, State::Underground)
+            } else {
+                (Faction::Government, State::Ordinary)
+            };
+            position.add(city, faction, kind, state, -1);
             return Ok(());
         }
         if !title.starts_with("Kidnap") {

@@ -1181,7 +1181,8 @@ const TWELVE_NONE: &str =
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if let Some(attack) = view.attack {
-        let space = attack.site().name();
+        let site = attack.site();
+        let space = site.map_or("", crate::AttackSite::name);
         let instruction = match attack {
             crate::Attack::Selecting { .. } => {
                 "Choose an Attack space on the map. Pay 1 Resource per space.".into()
@@ -1208,6 +1209,9 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 } else {
                     match remaining {
                         2 => format!("Choose two Government cubes to remove in {space}."),
+                        1 if site == Some(crate::AttackSite::CamagueyProvince) => {
+                            format!("Remove the 26July Guerrilla in {space}.")
+                        }
                         1 => format!("Remove the remaining Government cube in {space}."),
                         _ => "Removals are complete. Finish Attack.".into(),
                     }
@@ -1942,7 +1946,7 @@ pub(super) fn panel_subtitle(
     agent: bool,
 ) -> String {
     if let Some(attack) = view.attack {
-        let faction = attack.site().faction();
+        let faction = attack.faction();
         let role = if view.eligibility.first == faction {
             "1st Eligible"
         } else {
@@ -2233,7 +2237,7 @@ pub(super) fn operation_heading(view: &Observation, faction: Faction, operation:
 /// agent's faction decides (#206).
 pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
     if let Some(attack) = view.attack {
-        let faction = attack.site().faction();
+        let faction = attack.faction();
         return format!(
             "{} · {}",
             faction.name(),

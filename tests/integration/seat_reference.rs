@@ -187,6 +187,23 @@ fn explored_items(extract: fn(&Observation) -> BTreeSet<String>) -> BTreeSet<Str
 
 fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     let mut observe = |game: &Game| visit(&game.observe());
+    let mut camaguey_attack = Game::opening_with_seed(19);
+    for action in [
+        "rally",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "paid-rally:camaguey-province:place:1",
+        "paid-rally:finish",
+        "directorio:attack",
+        "attack:camaguey-province",
+        "attack:roll",
+        "attack:guerrilla",
+        "attack:finish",
+    ] {
+        explore::choose(&mut camaguey_attack, action);
+        observe(&camaguey_attack);
+    }
     let [mut opening, _] = explore::event_starts();
     observe(&opening);
     for action in ["resolve-shaded", "advance-card"] {

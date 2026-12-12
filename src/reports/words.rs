@@ -326,7 +326,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 Some(Article { title: format!("{title} in {space}"), lines, die: *face })
             }
             Item::AttackGoods { space } => Some(article(format!("Captured goods in {space}"), vec![format!("{} placed one Available Guerrilla Underground.", faction.name())])),
-            Item::AttackTarget { kind, .. } => Some(article("Target removed", vec![format!("One {} returned to Government Available Forces.", super::kind_name(*kind, 1))])),
+            Item::AttackTarget { group, .. } => Some(article("Target removed", vec![format!("One {} returned to {} Available Forces.", super::kind_name(group.kind, 1), group.faction.name())])),
             Item::Kidnap { space, kidnap } => Some(kidnapped(space, kidnap)),
             Item::Terror {
                 space,

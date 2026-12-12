@@ -49,7 +49,7 @@ Before the first paid space or removal, **Back to the action choice** returns to
 
 ## Directorio's Attack on Alberto Bayo
 
-After 26July Passes or plays either Event text, choose **Attack · Operation**. After a 26July Operation, choose **Attack · Limited Operation**. Select Havana on the map by mouse or keyboard and pay one Resource. The Limited Operation pays for one space and offers only the ordinary roll.
+After 26July Passes or plays either Event text, choose **Attack · Operation**. After a 26July Operation, choose **Attack · Limited Operation**. Select Havana on the map by mouse or keyboard and pay one Resource. The Limited Operation pays for one space and offers only the ordinary roll. If 26July's Rally placed its Guerrilla in Camagüey Province, choose either that province or Havana. In Camagüey Province, Directorio's one Guerrilla succeeds on a 1, removing the opposing 26July Guerrilla and placing one Available Directorio Guerrilla Underground.
 
 With both prepared Guerrillas present, the ordinary roll Activates both and succeeds on 1 or 2. Ambush, when offered in the paid unresolved space, Activates one Underground Guerrilla and succeeds without a roll. The six Troops and four Police protect Havana's open Casino. Choose either kind for each of the two removals. A roll of 1 or an Ambush places an Available Directorio Guerrilla Underground when the removals are complete.
 

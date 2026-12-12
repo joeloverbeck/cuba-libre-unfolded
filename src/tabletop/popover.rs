@@ -928,7 +928,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             rally.beneficiary.name()
         )
     } else if let Some(attack) = view.attack {
-        let faction = attack.site().faction();
+        let faction = attack.faction();
         let name = faction.name();
         let operation = super::choice::operation_heading(view, faction, "Attack");
         format!(

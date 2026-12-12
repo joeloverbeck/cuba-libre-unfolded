@@ -289,3 +289,61 @@ fn attack_after_rally_owns_its_back_choice_and_leaves_the_earlier_action_recorde
     assert!(next.attack.is_none());
     assert_eq!(Session::open(&path, None).unwrap().observe(), next);
 }
+
+#[test]
+fn limited_attack_can_choose_camaguey_after_a_26july_rally_there() {
+    // Camagüey Province is at Passive Opposition and contains a Directorio
+    // Guerrilla. 26July's paid Rally can place one Underground enemy there.
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("camaguey-limited-attack.json");
+    let mut play = Session::create_seeded(&path, 19).unwrap();
+    for action in [
+        "rally",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "paid-rally:camaguey-province:place:1",
+        "paid-rally:finish",
+        "directorio:attack",
+    ] {
+        act(&mut play, action);
+    }
+    let selecting = play.observe();
+    assert!(offered(&selecting, "attack:havana"));
+    assert!(offered(&selecting, "attack:camaguey-province"));
+    act(&mut play, "attack:camaguey-province");
+    let paid = play.observe();
+    assert_eq!(paid.resources[Directorio.index()], 4);
+    assert!(!offered(&paid, "attack:havana") && !offered(&paid, "attack:ambush"));
+    assert_eq!(Session::open(&path, None).unwrap().observe(), paid);
+
+    act(&mut play, "attack:roll");
+    let rolled = play.observe();
+    assert!(offered(&rolled, "attack:guerrilla"));
+    assert!(!offered(&rolled, "attack:troop"));
+    assert!(!offered(&rolled, "attack:finish"));
+    act(&mut play, "attack:guerrilla");
+    act(&mut play, "attack:finish");
+    let settled = play.observe();
+    let camaguey = settled
+        .spaces
+        .iter()
+        .find(|space| space.id == "camaguey-province")
+        .unwrap();
+    let count = |faction, state| {
+        camaguey
+            .pieces
+            .iter()
+            .filter(|g| g.piece() == (faction, Kind::Guerrilla, state))
+            .map(|g| g.count)
+            .sum::<u8>()
+    };
+    assert_eq!(count(Faction::M26, State::Underground), 0);
+    assert_eq!(count(Directorio, State::Active), 1);
+    assert_eq!(count(Directorio, State::Underground), 1);
+    assert_eq!(
+        settled.eligibility.directorio_box,
+        Some(SequenceBox::LimitedOperation)
+    );
+    assert!(settled.eligibility.next_card.is_some());
+}

@@ -208,9 +208,9 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | Choice | Meaning |
 |---|---|
 | `<revision>:attack`, `<revision>:attack:santiago` | Open Attack at the card-17 opening, then pay 1 Resource on the map with `space:santiago` and `popover:commit`. |
-| `<revision>:directorio:attack`, `<revision>:attack:havana` | Open Directorio Attack in its earned role on card 17. Pay 1 Resource on the map with `space:havana` and `popover:commit`. A Limited Attack offers the ordinary roll. |
+| `<revision>:directorio:attack`, `<revision>:attack:havana`, `<revision>:attack:camaguey-province` | Open Directorio Attack in its earned role on card 17. Pay 1 Resource in an offered space on the map. A Limited Attack offers the ordinary roll. |
 | `<revision>:attack:roll`, `<revision>:attack:ambush` | Resolve the paid space by ordinary roll or by Ambush. The ordinary roll uses the committed-face tray and its Continue control. |
-| `<revision>:attack:troop`, `<revision>:attack:police`, `<revision>:attack:finish` | Choose legal cube targets or finish as offered. Follow the earned next decision or card settlement. |
+| `<revision>:attack:troop`, `<revision>:attack:police`, `<revision>:attack:guerrilla`, `<revision>:attack:finish` | Choose legal enemy targets or finish as offered. Follow the earned next decision or card settlement. |
 | `<revision>:m26:event` | Pin `option:m26:event` for the Sierra Maestra Manifesto. Commit using the offered choice to start the Event. |
 | `<revision>:manifesto:decline` | Pin `option:manifesto:decline` for the decision owner's decline and next handoff. Commit using the offered choice. |
 | `<revision>:manifesto:place:<space>:<mix>` | Open `space:<space>`, select `popover:row:manifesto:place:<space>:<mix>`, then activate `popover:commit`. Read the offered ID for the chosen faction and mix, for example `<revision>:manifesto:place:santiago:guerrilla-base`. `preview.placement_available_forces` reports each piece group and its Available count before and after the move. The preview also gives changes in `control` and `standings`. |
