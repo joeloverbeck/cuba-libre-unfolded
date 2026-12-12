@@ -505,6 +505,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.transfer_terms` | Legal Resource transfer directions and limits for the current state. |
 | `observation.kidnap` | Committed Kidnap roll and proceeds on the current card, or null. |
 | `observation.kidnap_open` | Whether Kidnap is open awaiting its roll or cancel. |
+| `observation.infiltrate_open` | Whether Infiltrate is open awaiting a map decision or Back to Operation. |
 | `observation.removal` | Active voluntary piece-removal mode state, or null. |
 | `observation.effected` | Whether the first real effect has occurred in the open Operation. A Resource transfer is not one (#530, #531). |
 | `observation.recorded_resources` | Each committed Pass on the current card, in play order, with the balances before and after it (capped at 49, R 1.8), as `eligibility.card_actions` records them. Raúl's Pass preview shows the balance before confirmation. |

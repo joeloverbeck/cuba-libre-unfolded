@@ -1290,6 +1290,8 @@ pub struct Observation {
     pub kidnap: Option<Kidnap>,
     /// Kidnap is opened: its stakes are shown and it awaits the roll or a cancel.
     pub kidnap_open: bool,
+    /// Infiltrate is open and awaits a map decision or Back to Operation.
+    pub infiltrate_open: bool,
     pub removal: Option<Removal>,
     /// Whether the first effect has happened in the open Operation: in Terror, a
     /// resolved Terror, a Kidnap roll or a removal; in another Operation, a paid space,
@@ -1322,13 +1324,6 @@ pub struct Observation {
     pub profit: Option<ProfitView>,
 }
 impl Observation {
-    #[cfg(feature = "tabletop")]
-    pub(crate) fn selecting_infiltrate(&self) -> bool {
-        self.choices
-            .iter()
-            .any(|choice| choice.action() == infiltrate::CANCEL)
-    }
-
     /// Whether Government executes Assault: its one executing decision on card 18, and
     /// on card 17 whenever no Event it executes is pending.
     #[cfg(feature = "tabletop")]
@@ -2469,6 +2464,7 @@ impl Game {
             transfer_terms: self.transfer_terms(),
             kidnap,
             kidnap_open: !after_card_18 && self.kidnap_open,
+            infiltrate_open: self.selecting_infiltrate(),
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
                 self.construct_committed()

@@ -665,7 +665,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         return None;
     }
     let place = view.spaces.iter().find(|s| s.id == space)?;
-    let infiltrate = view.selecting_infiltrate();
+    let infiltrate = view.infiltrate_open;
     if !infiltrate
         && view
             .paid_rally

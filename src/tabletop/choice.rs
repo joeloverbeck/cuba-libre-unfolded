@@ -1201,7 +1201,7 @@ const TWELVE_NONE: &str =
 /// Manifesto's records, shown while the next faction decides, record 26July's ended
 /// Event, not this decision's action, so they are rule notes (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
-    if view.selecting_infiltrate() {
+    if view.infiltrate_open {
         return PanelText::instructed(
             "infiltrate-map-line",
             "Choose an Infiltrate space on the map.".into(),
@@ -1978,7 +1978,7 @@ pub(super) fn panel_subtitle(
     directorio: bool,
     agent: bool,
 ) -> String {
-    if view.selecting_infiltrate() {
+    if view.infiltrate_open {
         return "Special Activity · 0 Resources".into();
     }
     if let Some(attack) = view.attack {
@@ -2287,7 +2287,7 @@ pub(super) fn operation_heading(view: &Observation, faction: Faction, operation:
 /// The decision panel's heading: the faction and what it is doing. `agent` is whether an
 /// agent's faction decides (#206).
 pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
-    if view.selecting_infiltrate() {
+    if view.infiltrate_open {
         return "26July · Infiltrate".into();
     }
     if let Some(march) = &view.march {

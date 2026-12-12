@@ -24,6 +24,7 @@ fn native_infiltrate_before_rally_reopens_the_target_and_owed_space() {
     app.settle();
     choose_row(&mut app, "infiltrate");
     let selection = app.settled_table();
+    assert_eq!(selection["observation"]["infiltrate_open"], true);
     let actions = selection["observation"]["choices"].as_array().unwrap();
     assert!(actions.iter().any(|choice| {
         choice["id"]
@@ -46,6 +47,7 @@ fn native_infiltrate_before_rally_reopens_the_target_and_owed_space() {
     app.launch_size("3840x2160");
     assert_eq!(app.settled_table()["observation"], selection["observation"]);
     let result = app.pick("santiago", "infiltrate:santiago:replace");
+    assert_eq!(result["observation"]["infiltrate_open"], false);
     let counts = result["table"]["counts"].as_array().unwrap();
     assert!(counts.iter().any(
         |count| count["name"] == "count:santiago M26 Guerrilla Underground" && count["text"] == "3"
