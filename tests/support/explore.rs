@@ -116,6 +116,7 @@ pub type Action = (Faction, String);
 pub fn action(choice: &Choice) -> Action {
     let name = match choice.action() {
         "terror:kidnap" => "kidnap",
+        "directorio:ambush" => "attack:ambush",
         other => other,
     };
     (choice.owner, name.into())
@@ -220,10 +221,23 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     {
         return true;
     }
+    // The checked #544 routes play Limited Attack after both first-operation kinds,
+    // including the case in which a finished Rally still has a record. Repeating
+    // the same paid Havana decision after each prerequisite permutation adds no
+    // further coverage here. Keep normal Attack to exercise Directorio Ambush.
+    if choice.action() == "directorio:attack"
+        && view
+            .eligibility
+            .card_actions
+            .iter()
+            .any(|a| a.faction == Faction::M26 && a.kind.operation().is_some())
+    {
+        return true;
+    }
     if view.attack.is_some() {
         return choice.action() == "remove"
             || (choice.action() == "transfer"
-                && (view.attack != Some(Attack::Selecting) || first_payable.is_some()));
+                && (!view.attack.is_some_and(Attack::selecting) || first_payable.is_some()));
     }
     if let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) {
         // A 2nd Eligible Rally (#523): another faction's action is already recorded.
@@ -358,7 +372,15 @@ fn explore(start: Game) -> Vec<Node> {
                 let mut after = game.clone();
                 after
                     .submit(choice.owner, view.revision, &choice.id)
-                    .unwrap_or_else(|e| panic!("{}: {e}", choice.id));
+                    .unwrap_or_else(|e| {
+                        let same_id: Vec<_> = view.choices.iter()
+                            .filter(|c| c.id == choice.id)
+                            .map(|c| (c.owner, c.label.as_str()))
+                            .collect();
+                        panic!("{} ({:?}) on card {} with {:?} executing, Attack {:?}, transfer {:?}, actions {:?}, matches {:?}: {e}",
+                            choice.id, choice.owner, view.current_card, view.executing,
+                            view.attack, view.transfer, view.eligibility.card_actions, same_id);
+                    });
                 let id = state_id(&after, *transferred || transfers(choice));
                 // Back from an Operation is followed only to a state already found:
                 // the action choice it opened from. A transfer leaves Back offered

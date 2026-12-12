@@ -428,12 +428,21 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
         [
             ("Rally", "R 3.3.1", DIRECTORIO_RALLY),
             ("March", "R 3.3.2", NOT),
-            ("Attack", "R 3.3.3", NOT),
+            (
+                "Attack",
+                "R 3.3.3",
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation",
+            ),
             ("Terror", "R 3.3.4", NOT),
         ],
         [
             ("Subvert", "R 4.4.1", "Rally or March", NOT),
-            ("Ambush", "R 4.4.2", "Attack", NOT),
+            (
+                "Ambush",
+                "R 4.4.2",
+                "Attack",
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event",
+            ),
             ("Assassinate", "R 4.4.3", "Terror", NOT),
         ],
     ),
@@ -556,7 +565,7 @@ fn what_differs_by_faction_in_the_rules_differs_in_the_briefs() {
 fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
     match choice.action() {
         "attack:ambush" => vec![(choice.owner, "Ambush")],
-        "attack" => vec![(choice.owner, "Attack")],
+        "attack" | "directorio:attack" => vec![(choice.owner, "Attack")],
         action if action.starts_with("attack:") => vec![],
         "government:assault" => vec![(choice.owner, "Assault")],
         "syndicate:limited-operation" | "syndicate:construct" => {

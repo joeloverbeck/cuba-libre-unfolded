@@ -975,7 +975,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "33", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "34", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -1018,7 +1018,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "33",
+        saved["identity"]["format"], "34",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     let format = saved["identity"]["format"]
@@ -1451,7 +1451,7 @@ fn save_format_matches_all_persisted_type_shapes() {
     let _session = Session::create_seeded(&path, 5).unwrap();
     let saved = record(&path);
     assert_eq!(
-        saved["identity"]["format"], "33",
+        saved["identity"]["format"], "34",
         "Bump FORMAT in src/save.rs and update the expected persisted type shapes below together (ADR 0003)."
     );
 
@@ -1481,7 +1481,8 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game/assault.rs::Assault #[serde(deny_unknown_fields)] { finished: bool, paid: Vec < AssaultResolution >, side_effect_committed: bool }",
         "src/game/assault.rs::AssaultDetail #[serde(deny_unknown_fields)] { closed: u8, removed: Vec < Group >, space: String }",
         "src/game/assault.rs::AssaultResolution #[serde(deny_unknown_fields)] { detail: AssaultDetail, paid: u8, returned: u8, space: String }",
-        r#"src/game/attack.rs::Attack #[serde(deny_unknown_fields)] = Paid | Resolved { #[serde(deserialize_with = "Option::deserialize")] face: Option < u8 >, remaining: u8, revision: u64, strength: u8 } | Selecting"#,
+        r#"src/game/attack.rs::Attack #[serde(deny_unknown_fields)] = Paid(AttackSite) | Resolved { #[serde(deserialize_with = "Option::deserialize")] face: Option < u8 >, remaining: u8, revision: u64, site: AttackSite, strength: u8 } | Selecting { removal_committed: bool, site: AttackSite }"#,
+        "src/game/attack.rs::AttackSite = Havana | Santiago",
         "src/game/cards.rs::EventText = Shaded | Unshaded",
         "src/game/construct.rs::Construct #[serde(deny_unknown_fields)] { launder_pending: bool, paid: Vec < ConstructResolution >, side_effect_committed: bool, special: Special }",
         "src/game/construct.rs::ConstructPlan = Open | Place",
@@ -6030,6 +6031,7 @@ fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
         assert_eq!(
             resolved.attack,
             Some(Attack::Resolved {
+                site: cuba_libre_unfolded::AttackSite::Santiago,
                 face,
                 revision: resolved.revision,
                 strength: 2,

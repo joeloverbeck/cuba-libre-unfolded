@@ -519,11 +519,13 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     assert_eq!(position["resolved"], json!([{"space":"santiago","paid":1}]));
     app.capture("directorio-handoff");
 
-    // Pass, both Event texts, the playable Limited Rally and March, Attack and Terror
-    // for inspection (#523).
+    // Kidnap earns both Event texts as well as Directorio's Limited Operations.
     let choices = position["choices"].as_array().unwrap();
     assert_eq!(choices.len(), 7);
     assert!(choices.iter().all(|choice| choice["owner"] == "Directorio"));
+    assert!(choices.iter().any(|choice| {
+        choice["id"] == format!("{revision}:directorio:attack") && choice["supported"] == true
+    }));
     let saved = std::fs::read(&app.save).unwrap();
     for (option, expected) in [
         (

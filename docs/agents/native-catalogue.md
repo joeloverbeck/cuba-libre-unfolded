@@ -3,6 +3,7 @@
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
 - `native_santiago_attack_and_ambush_handoff` (#543) pays for Santiago with a transfer, selects the space by keyboard and pointer, reopens the committed ordinary roll, and resolves Ambush through the 26July socket seat. Both routes reach Directorio at 3840×2160.
+- `native_havana_attack_and_ambush_handoff` (#544) selects Havana by keyboard and pointer, reopens Directorio's committed ordinary roll, and resolves Ambush through the Directorio socket. Both routes check the protected open Casino and Government's earned offer at 3840×2160.
 - `native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k` (#504)
   exercises unshaded *Alberto Bayo* (card 17) through the development seat and
   real `cuba-player` faction sockets at 3840×2160 with zero headless lead-up.

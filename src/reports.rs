@@ -330,11 +330,12 @@ impl Moment {
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,
             Faction::M26 if self.manifesto.is_some() => Action::Manifesto,
             Faction::M26 if self.the_twelve.is_some() => Action::EventShaded,
-            Faction::M26
-                if self.attack.is_some()
-                    || self.eligibility.card_actions.iter().any(|a| {
-                        a.faction == faction && a.kind.operation() == Some(crate::Operation::Attack)
-                    }) =>
+            _ if self
+                .attack
+                .is_some_and(|attack| attack.site().faction() == faction)
+                || self.eligibility.card_actions.iter().any(|a| {
+                    a.faction == faction && a.kind.operation() == Some(crate::Operation::Attack)
+                }) =>
             {
                 Action::Attack
             }
@@ -725,20 +726,24 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             kidnap: kidnap.clone(),
         });
     }
-    if before.attack != after.attack {
-        let city = "santiago";
+    if let Some(attack) = after.attack
+        && before.attack != after.attack
+    {
+        let site = attack.site();
+        let city = site.id();
+        let faction = site.faction();
         let space = name(city);
-        match (before.attack, after.attack) {
-            (Some(crate::Attack::Selecting), Some(crate::Attack::Paid)) => {
+        match (before.attack, attack) {
+            (Some(crate::Attack::Selecting { .. }), crate::Attack::Paid(_)) => {
                 items.push(Item::AttackPayment { space })
             }
-            (Some(crate::Attack::Paid), Some(crate::Attack::Resolved { face, strength, .. })) => {
+            (Some(crate::Attack::Paid(_)), crate::Attack::Resolved { face, strength, .. }) => {
                 let active = |moment: &Moment| {
                     moment
                         .space(city)
                         .pieces
                         .iter()
-                        .filter(|g| g.piece() == (Faction::M26, Kind::Guerrilla, State::Active))
+                        .filter(|g| g.piece() == (faction, Kind::Guerrilla, State::Active))
                         .map(|g| g.count)
                         .sum::<u8>()
                 };
@@ -749,7 +754,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
                     activated: active(after) - active(before),
                 });
             }
-            (Some(crate::Attack::Resolved { .. }), Some(crate::Attack::Resolved { .. })) => {
+            (Some(crate::Attack::Resolved { .. }), crate::Attack::Resolved { .. }) => {
                 for group in lost(before.space(city), after.space(city))
                     .into_iter()
                     .filter(|g| g.faction == Faction::Government)
@@ -762,8 +767,8 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             }
             _ => {}
         }
-        if crate::game::total(&after.available, Faction::M26, Kind::Guerrilla)
-            < crate::game::total(&before.available, Faction::M26, Kind::Guerrilla)
+        if crate::game::total(&after.available, faction, Kind::Guerrilla)
+            < crate::game::total(&before.available, faction, Kind::Guerrilla)
         {
             items.push(Item::AttackGoods { space: name(city) });
         }

@@ -182,3 +182,119 @@ fn native_santiago_attack_and_ambush_handoff() {
         app.quit();
     }
 }
+
+#[test]
+#[ignore = "requires admitted card faces and Vulkan"]
+fn native_havana_attack_and_ambush_handoff() {
+    for ambush in [false, true] {
+        let prefix = if ambush {
+            "havana-ambush-"
+        } else {
+            "havana-attack-"
+        };
+        let mut app = available_forces::unlaunched(prefix, "issue-544");
+        app.launch_size("3840x2160");
+        app.settle();
+        choose_row(&mut app, "pass");
+        choose_row(&mut app, "directorio:attack");
+        if ambush {
+            let at = app.revision();
+            app.activate("space:havana", at);
+            assert_eq!(
+                app.table()["table"]["popover"]["card"]["subtitle"],
+                "City · Directorio executing Attack · Directorio has 5 Resources"
+            );
+            app.capture("pay-for-havana-pointer");
+            app.activate("popover:commit", at);
+        } else {
+            tab_to(&mut app, "space:havana");
+            press(&mut app, "Enter", "space:havana");
+            assert_eq!(
+                app.table()["table"]["popover"]["card"]["subtitle"],
+                "City · Directorio executing Attack · Directorio has 5 Resources"
+            );
+            app.capture("pay-for-havana-keyboard");
+            tab_to(&mut app, "popover:commit");
+            press(&mut app, "Enter", "popover:commit");
+        }
+        let paid = app.settled_table();
+        assert_eq!(paid["observation"]["owner"], "Directorio");
+        assert_eq!(paid["observation"]["resources"], json!([6, 1, 4, 15]));
+        app.capture("havana-ordinary-or-ambush");
+
+        if ambush {
+            let player = app.seat_agent(super::faction_seats::DIRECTORIO, "directorio");
+            app.settle_for_agents();
+            let (code, before) = app.ask(&["observe", &player]);
+            assert_eq!(code, 0);
+            let (_, left) = app.ask(&["leave", &player]);
+            assert_eq!(left["status"], "left");
+            let (_, joined) = app.ask(&["join", "directorio"]);
+            assert_eq!(joined["status"], "joined");
+            for field in ["revision", "decision", "state"] {
+                assert_eq!(joined["view"][field], before["view"][field]);
+            }
+            let player = joined["player"].as_str().unwrap();
+            app.decide(player, "attack:ambush", "applied");
+            app.settle_for_agents();
+            app.capture("havana-ambush-targets");
+            for action in ["attack:police", "attack:troop", "attack:finish"] {
+                app.decide(player, action, "applied");
+                app.settle_for_agents();
+            }
+        } else {
+            choose_row(&mut app, "attack:roll");
+            let landed = app.table();
+            assert_eq!(landed["table"]["die"]["face"], 1);
+            let rolled = landed["observation"].clone();
+            let die = landed["table"]["die"]["text"].as_array().unwrap();
+            assert!(die.iter().any(|part| {
+                part["part"] == "kidnap-result title" && part["text"] == "Directorio rolls 1"
+            }));
+            assert!(die.iter().any(|part| {
+                part["part"] == "panel title" && part["text"] == "Directorio · Attack · Havana"
+            }));
+            app.capture("havana-committed-roll");
+            app.quit();
+            app.launch_size("3840x2160");
+            assert_eq!(app.settle()["observation"], rolled);
+            let at = app.revision();
+            app.activate("kidnap-die:continue", at);
+            for action in ["attack:troop", "attack:police", "attack:finish"] {
+                choose_row(&mut app, action);
+            }
+        }
+        let done = app.settled_table();
+        assert_eq!(done["observation"]["owner"], "Government");
+        let choices = done["observation"]["choices"].as_array().unwrap();
+        assert_eq!(
+            choices
+                .iter()
+                .any(|c| c["id"].as_str().unwrap().ends_with("event:shaded")
+                    && c["supported"] == true),
+            ambush
+        );
+        let counts = done["table"]["counts"].as_array().unwrap();
+        for (name, value) in [
+            ("count:havana Government Troops Ordinary", "5"),
+            ("count:havana Government Police Ordinary", "3"),
+            ("count:havana Syndicate Casino Open", "1"),
+            (
+                "count:havana Directorio Guerrilla Active",
+                if ambush { "1" } else { "2" },
+            ),
+            (
+                "count:havana Directorio Guerrilla Underground",
+                if ambush { "2" } else { "1" },
+            ),
+        ] {
+            assert!(
+                counts
+                    .iter()
+                    .any(|count| count["name"] == name && count["text"] == value),
+                "{name} should show {value}"
+            );
+        }
+        app.capture("havana-resolved-government-offer");
+    }
+}
