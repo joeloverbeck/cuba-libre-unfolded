@@ -9,9 +9,11 @@
 # backticked lowercase test path (`mod::…::test_fn`) that the index's src/ and tests/ do
 # not define
 # (`scripts/check-rule-policies`, run on the index's copies; in #545 a test rename broke a
-# citation that only scripts/check caught). scripts/check and CI refuse all four too. It
-# also refuses a commit while a run reads this checkout (`scripts/checkout-runs`), since the
-# commit voids that run.
+# citation that only scripts/check caught), or while the commit changes a `.figcraft` file
+# or art/atlas/palette-sources.sha256 and a layout listed there no longer has its recorded
+# hash in the index (in #591 a re-saved layout failed only scripts/check's palette test).
+# scripts/check and CI refuse all five too. It also refuses a commit while a run reads this
+# checkout (`scripts/checkout-runs`), since the commit voids that run.
 # Enable once per clone: git config core.hooksPath .githooks
 set -euo pipefail
 cd -- "$(git rev-parse --show-toplevel)"
@@ -52,4 +54,16 @@ if ! output=$("$policies/scripts/check-rule-policies" 2>&1); then
   echo "pre-commit: docs/local-rule-policies.md fails its checks (a renamed test it cites?):" >&2
   printf '%s\n' "$output" >&2
   exit 1
+fi
+palette=art/atlas/palette-sources.sha256
+if [[ -n $(git diff --cached --name-only -- '*.figcraft' "$palette") ]]; then
+  stale=()
+  while read -r hash path; do
+    [[ $(git show ":$path" 2>/dev/null | sha256sum) == "$hash  -" ]] || stale+=("$path")
+  done < <(git show ":$palette")
+  if ((${#stale[@]})); then
+    echo "pre-commit: changed since its Atlas export, by $palette: ${stale[*]}" >&2
+    echo "Re-export its variables and rewrite the hashes (art/atlas/README.md, \"Interface palette\")." >&2
+    exit 1
+  fi
 fi
