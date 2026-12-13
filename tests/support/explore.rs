@@ -243,8 +243,27 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     {
         return true;
     }
+    // The full first-Eligible route represents Terror here. The checked
+    // card_17_terror routes cover full and Limited play as second Eligible
+    // without adding the same resolution to every preceding Operation.
+    if choice.action() == "directorio:terror" && view.eligibility.first != Faction::Directorio {
+        return true;
+    }
     if view.march.is_some() {
         return representative_march_step(view).is_none_or(|picked| picked.id != choice.id);
+    }
+    // Keep an offered Directorio Terror through one payment and Finish. The two-space
+    // route and the Limited boundary are played in card_17_terror. Positive Assassinate
+    // and Sabotage require worked positions outside this graph's opening.
+    if let Some(resolved) = &view.directorio_terror {
+        return match choice.action() {
+            "remove" => true,
+            "transfer" => !resolved.is_empty() || first_payable.is_some(),
+            _ if choice.space().is_some() => {
+                !resolved.is_empty() || first_payable.is_none_or(|first| first.id != choice.id)
+            }
+            _ => false,
+        };
     }
     if view.attack.is_some() {
         return choice.action() == "remove"

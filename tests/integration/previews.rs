@@ -702,6 +702,7 @@ fn operation_effect(choice: &Choice) -> bool {
         ["assault", _, _] | ["attack", "havana"] | ["march", "finish" | "resolve-plan"] => true,
         ["construct", "launder", _] => false,
         ["construct", _, _] => true,
+        ["directorio", "terror", space] => space != "finish",
         ["profit", "commit"] | ["close-casino", ..] => true,
         // Directorio's committed Subvert (#548) gains Resources and shifts a Province.
         ["subvert", space] => space != "cancel",
@@ -716,11 +717,12 @@ fn operation_effect(choice: &Choice) -> bool {
 /// The decisions that open another faction's Operation on card 17: Directorio's Rally
 /// and Limited Rally, Government's Assault (Limited or not) and Syndicate's Construct,
 /// with Profit or Limited.
-const OPENINGS: [&str; 8] = [
+const OPENINGS: [&str; 9] = [
     "directorio:attack",
     "directorio:march",
     "directorio:rally",
     "directorio:limited-operation",
+    "directorio:terror",
     "government:assault",
     "syndicate:construct",
     "syndicate:construct-profit",
@@ -950,7 +952,7 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
             ("directorio:limited-operation", true),
             ("directorio:march", true),
             ("directorio:attack", true),
-            ("directorio:terror", false),
+            ("directorio:terror", true),
         ]
     );
 

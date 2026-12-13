@@ -409,6 +409,7 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
         kind if let Some(
             activity @ (SpecialActivity::Kidnap
             | SpecialActivity::Ambush
+            | SpecialActivity::Assassinate
             | SpecialActivity::Infiltrate
             | SpecialActivity::Subvert),
         ) = kind.special_activity() =>

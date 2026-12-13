@@ -512,6 +512,13 @@ impl Game {
                 .map(|space| format!("{}: Terror marker placed", name(space))),
         );
         items.extend(
+            self.spaces
+                .iter()
+                .zip(&after.spaces)
+                .filter(|(before, now)| !before.sabotage && now.sabotage)
+                .map(|(_, now)| format!("{}: Sabotage marker placed", now.name)),
+        );
+        items.extend(
             preview
                 .support
                 .iter()

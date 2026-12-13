@@ -1,5 +1,12 @@
 # Native regression catalogue
 
+- `native_directorio_terror_reopens_havana_and_reaches_governments_limited_offer` (#549)
+  opens full Terror after 26July Passes, pays for Havana on the map, reopens the
+  same save, resolves Camagüey Province and checks Government's Limited offer.
+- `native_faction_seat_directorio_terror_after_the_event_settles` (#549) uses the
+  Directorio faction seat after the shaded Event, checks the Assassinate refusal,
+  pays for two spaces and checks the resulting Edition and settlement.
+
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
 - `native_santiago_attack_and_ambush_handoff` (#543) pays for Santiago with a transfer, selects the space by keyboard and pointer, reopens the committed ordinary roll, and resolves Ambush through the 26July socket seat. Both routes reach Directorio at 3840×2160.

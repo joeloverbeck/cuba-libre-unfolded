@@ -1238,6 +1238,59 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             "Choose a Directorio-Controlled Province on the map to Subvert.".into(),
         );
     }
+    if let Some(resolved) = &view.directorio_terror
+        && view.removal.is_none()
+        && view.transfer.is_none()
+    {
+        let instructions = if view
+            .choices
+            .iter()
+            .any(|c| c.action().starts_with("directorio:assassinate:space:"))
+        {
+            "Choose an Assassinate space on the map."
+        } else if view
+            .choices
+            .iter()
+            .any(|c| c.action().starts_with("directorio:assassinate:target:"))
+        {
+            "Choose one enemy piece to remove or close."
+        } else if view
+            .choices
+            .iter()
+            .any(|c| c.action().starts_with("directorio:assassinate:cash:"))
+        {
+            "Transfer the target's Cash or remove it for Directorio."
+        } else if view
+            .choices
+            .iter()
+            .any(|c| c.action().starts_with("directorio:assassinate:commandeer:"))
+        {
+            "Choose a Directorio Guerrilla to hold the removed Cash."
+        } else if view.owed_terror.is_some() {
+            "Resolve the Terror that Assassinate owes."
+        } else if view
+            .choices
+            .iter()
+            .any(|c| c.supported && c.space().is_some())
+        {
+            super::execution::MAP_LINE
+        } else {
+            "Finish Terror to record Directorio's action."
+        };
+        let mut text = PanelText::instructed("directorio-terror-map-line", instructions.into());
+        text.done(resolved.iter().filter_map(|step| {
+            let space = view.spaces.iter().find(|space| space.id == step.space)?;
+            Some((
+                format!("directorio-terror-done:{}", space.id),
+                format!(
+                    "Terror in {} · paid {} · 1 Guerrilla Activated",
+                    space.name,
+                    resources(step.paid)
+                ),
+            ))
+        }));
+        return text;
+    }
     if let Some(march) = &view.march
         && view.removal.is_none()
         && view.transfer.is_none()
@@ -2404,6 +2457,10 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
             None => view.cards.current.title.into(),
         },
         _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
+        _ if view.directorio_terror.is_some() => format!(
+            "Directorio · {}",
+            operation_heading(view, Faction::Directorio, "Terror")
+        ),
         _ if view.government_assaults() => format!(
             "Government · {}",
             operation_heading(view, Faction::Government, "Assault")

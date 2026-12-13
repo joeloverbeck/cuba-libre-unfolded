@@ -52,6 +52,9 @@ fn family(choice: &Choice) -> String {
         ["infiltrate", _, "remove"] => Some("infiltrate:<space>:remove"),
         ["infiltrate", _, "replace"] => Some("infiltrate:<space>:replace"),
         ["subvert", space] if *space != "cancel" => Some("subvert:<space>"),
+        ["directorio", "terror", space] if choice.space() == Some(*space) => {
+            Some("directorio:terror:<space>")
+        }
         _ => None,
     };
     if let Some(family) = march_family {

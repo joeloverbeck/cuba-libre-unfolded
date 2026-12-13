@@ -178,6 +178,7 @@ pub struct Space {
     pub control: Option<Faction>,
     pub pieces: Vec<Group>,
     pub terror: u8,
+    pub sabotage: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -530,6 +531,7 @@ impl Space {
             control: space.control(),
             pieces: space.pieces.clone(),
             terror: space.terror,
+            sabotage: space.sabotage,
         }
     }
 }

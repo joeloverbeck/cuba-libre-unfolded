@@ -2091,6 +2091,13 @@ mod reader {
                         done.at(&name(parts[1]));
                         done.executed.push((name(parts[1]), held(Faction::M26)));
                     }
+                    ("directorio", _)
+                        if parts.len() == 3 && parts[1] == "terror" && parts[2] != "finish" =>
+                    {
+                        done.at(&name(parts[2]));
+                        done.executed
+                            .push((name(parts[2]), held(Faction::Directorio)));
+                    }
                     ("assault", _) => {
                         let here = name(parts[1]);
                         done.at(&here);
@@ -2420,7 +2427,11 @@ mod reader {
             && played.decisions[..from].iter().any(|(_, a)| {
                 matches!(
                     a.as_str(),
-                    "end-terror" | "march:finish" | "attack:finish" | "paid-rally:finish"
+                    "end-terror"
+                        | "march:finish"
+                        | "attack:finish"
+                        | "paid-rally:finish"
+                        | "directorio:terror:finish"
                 )
             });
         // #524: Government's finished 1st Eligible Assault hands Syndicate the card
@@ -2565,6 +2576,7 @@ mod reader {
                             }
                             "directorio:attack" => Some(Some("Attack")),
                             "directorio:march" => Some(Some("March")),
+                            "directorio:terror" => Some(Some("Terror")),
                             "event:shaded" => Some(Some("the Event, shaded text")),
                             "event:unshaded" => Some(Some("the Event, unshaded text")),
                             "back-to-choice" => Some(None),
@@ -2654,6 +2666,7 @@ mod reader {
                     Faction::Directorio,
                     &[
                         "directorio:pass",
+                        "directorio:terror:finish",
                         "resolve-shaded",
                         "paid-rally:finish",
                         "march:finish",
@@ -2689,6 +2702,7 @@ mod reader {
             last,
             "pass"
                 | "end-terror"
+                | "directorio:terror:finish"
                 | "attack:finish"
                 | "march:finish"
                 | "government:pass"
@@ -2744,7 +2758,11 @@ mod reader {
             "end-assault" if card_17_after_first => {
                 Some("Operation + Special Activity (local policy)")
             }
-            "end-terror" | "end-assault" => Some("Operation Only"),
+            "directorio:terror:finish" if card_17_after_terror => Some("Limited Operation"),
+            "directorio:terror:finish" if card_17_after_first => {
+                Some("Operation + Special Activity (local policy)")
+            }
+            "end-terror" | "end-assault" | "directorio:terror:finish" => Some("Operation Only"),
             // Directorio's Rally on card 17 (#523): after 26July's Event, the box policy;
             // after its Operation, a Limited Operation; as 1st Eligible, Operation Only.
             "paid-rally:finish"
@@ -3065,7 +3083,7 @@ mod reader {
         }
         let operation = match executor {
             _ if done.attack_paid => "Attack",
-            Faction::M26 => "Terror",
+            Faction::M26 | Faction::Directorio => "Terror",
             Faction::Syndicate => "Construct",
             _ => "Assault",
         };
@@ -3507,9 +3525,9 @@ mod reader {
             let [payment, turn, rest @ ..] = &lines[..] else {
                 return Err("sentences left out".into());
             };
-            pays(payment, Faction::M26, balance(space)?, position)?;
+            pays(payment, reporter, balance(space)?, position)?;
             let turn = turn.strip_suffix('.').ok_or("no stop")?;
-            turns(turn, space, Faction::M26, position)?;
+            turns(turn, space, reporter, position)?;
             for line in rest {
                 if let Some(held) = scan(line, "{} → {}.") {
                     let now = position.support.get_mut(space).unwrap();

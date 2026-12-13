@@ -362,6 +362,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 balance,
                 activated,
                 markers,
+                sabotage,
                 support,
             } => {
                 let mut lines = vec![
@@ -373,6 +374,9 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                         "{markers} Terror {} placed.",
                         verb(*markers, "marker is", "markers are")
                     ));
+                }
+                if *sabotage {
+                    lines.push("A Sabotage marker is placed.".into());
                 }
                 lines.extend(
                     support.map(|(from, to)| {

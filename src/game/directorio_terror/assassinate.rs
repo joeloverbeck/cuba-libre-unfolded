@@ -1,0 +1,306 @@
+use super::*;
+use crate::game::construct::cash_holders;
+
+pub(in crate::game) const OPEN: &str = "directorio:assassinate";
+pub(in crate::game) const PREFIX: &str = "directorio:assassinate:";
+const RULE: &str = "R 1.4.5, 4.1, 4.4.3";
+const CANCEL: &str = "directorio:assassinate:cancel";
+const REMOVE_CASH: &str = "directorio:assassinate:cash:remove";
+const CASH: &str = "directorio:assassinate:cash:";
+const COMMANDEER: &str = "directorio:assassinate:commandeer:";
+const SELECT_SPACE: &str = "directorio:assassinate:space:";
+const TARGET: &str = "directorio:assassinate:target:";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) enum Assassinate {
+    #[default]
+    Available,
+    ChoosingSpace,
+    ChoosingTarget(String),
+    Cash(CashPlacement),
+    Commandeer(CashPlacement),
+    Used(String),
+}
+
+impl Assassinate {
+    pub(super) fn used_space(&self) -> Option<&str> {
+        match self {
+            Self::Used(space) => Some(space),
+            _ => None,
+        }
+    }
+
+    pub(super) fn used(&self) -> bool {
+        self.used_space().is_some()
+    }
+}
+
+fn enemy_piece(group: &Group) -> bool {
+    group.faction != FACTION
+        && group.count > 0
+        && (group.kind != Kind::Casino || group.state == State::Open)
+}
+
+fn original_piece(target: &CashPlacement) -> String {
+    format!(
+        "{}:{}:1:holder:{}",
+        target.space,
+        removal_group(target.kind, target.state),
+        target.holder.expect("a pending Assassinate Cash holder"),
+    )
+}
+
+fn target_label(faction: Faction, kind: Kind, state: State) -> String {
+    let piece = match (kind, state) {
+        (Kind::Troops, _) => "Troop",
+        (Kind::Police, _) => "Police",
+        (Kind::Base, _) => "Base",
+        (Kind::Casino, State::Open) => "open Casino",
+        (Kind::Casino, _) => "closed Casino",
+        (Kind::Guerrilla, State::Active) => "Active Guerrilla",
+        (Kind::Guerrilla, _) => "Underground Guerrilla",
+    };
+    format!("{} {piece}", faction.name())
+}
+
+impl Game {
+    fn assassination_block(
+        &self,
+        terror: &DirectorioTerror,
+        space: &Space,
+    ) -> Option<&'static str> {
+        if total(&space.pieces, FACTION, Kind::Guerrilla)
+            <= total(&space.pieces, Faction::Government, Kind::Police)
+        {
+            Some("Directorio Guerrillas must outnumber Police.")
+        } else if !space.pieces.iter().any(enemy_piece) {
+            Some("No enemy piece here can be removed or closed.")
+        } else if terror.resolved.contains(&space.id) {
+            None
+        } else if underground(space) == 0 {
+            Some("Select a Terror space with an Underground Directorio Guerrilla.")
+        } else if cost(space) > self.resources[FACTION.index()] {
+            Some("Keep enough Resources to resolve the accompanying Terror here.")
+        } else {
+            None
+        }
+    }
+
+    pub(in crate::game) fn directorio_assassinate_offer(&self, limited: bool) -> Choice {
+        let mut row = self.assassinate_offer(self.directorio_terror.as_ref(), limited);
+        row.accompanies = Some(format!("{}:{}", self.revision, super::OPEN));
+        row
+    }
+
+    pub(super) fn assassinate_offer(
+        &self,
+        terror: Option<&DirectorioTerror>,
+        limited: bool,
+    ) -> Choice {
+        let available = terror
+            .filter(|t| !t.assassinate.used() && !limited)
+            .is_some_and(|t| {
+                self.spaces
+                    .iter()
+                    .any(|space| self.assassination_block(t, space).is_none())
+            });
+        self.offer(OPEN, "Assassinate · Special Activity", available, RULE,
+            if limited {
+                "A Limited Operation takes no Special Activity (R 2.3.5)."
+            } else if terror.is_some_and(|t| t.assassinate.used()) {
+                "Assassinate has already resolved."
+            } else if terror.is_none() {
+                "May accompany full Directorio Terror once. In a selected Terror space where Directorio Guerrillas outnumber Police, remove one enemy piece or close one open Casino and commandeer any removed Cash (R 4.4.3)."
+            } else if available {
+                "Select a Terror space where Directorio Guerrillas outnumber Police, then choose one enemy piece to remove or one open Casino to close."
+            } else {
+                "No qualifying Terror space with a removable enemy piece or an open Casino."
+            })
+    }
+
+    pub(in crate::game) fn assassination_owner(&self) -> Option<Faction> {
+        let Assassinate::Cash(target) = &self.directorio_terror.as_ref()?.assassinate else {
+            return None;
+        };
+        Some(target.faction)
+    }
+
+    pub(in crate::game) fn assassination_choices(&self) -> Option<Vec<Choice>> {
+        let terror = self.directorio_terror.as_ref()?;
+        let mut choices = match &terror.assassinate {
+            Assassinate::Available | Assassinate::Used(_) => return None,
+            Assassinate::ChoosingSpace => self
+                .spaces
+                .iter()
+                .map(|space| {
+                    let blocked = self.assassination_block(terror, space);
+                    self.offer(
+                        &format!("{SELECT_SPACE}{}", space.id),
+                        format!("Assassinate · {}", space.name),
+                        blocked.is_none(),
+                        RULE,
+                        blocked.unwrap_or("Choose which enemy piece to remove or close here."),
+                    )
+                    .at(&space.id, true)
+                })
+                .collect(),
+            Assassinate::ChoosingTarget(id) => self.assassination_targets(self.space_named(id)),
+            Assassinate::Cash(target) => {
+                let mut choices = self.assassination_cash_choices(target, false);
+                choices.push(self.offer(
+                    REMOVE_CASH,
+                    "Remove the Cash",
+                    true,
+                    "R 4.4.3, 4.5.2",
+                    "Directorio will place the removed Cash under one of its Guerrillas here.",
+                ));
+                return Some(choices);
+            }
+            Assassinate::Commandeer(target) => {
+                return Some(self.assassination_cash_choices(target, true));
+            }
+        };
+        choices.push(self.offer(
+            CANCEL,
+            "Leave Assassinate",
+            true,
+            RULE,
+            "Return to Terror without using Assassinate.",
+        ));
+        Some(choices)
+    }
+
+    fn assassination_targets(&self, space: &Space) -> Vec<Choice> {
+        let mut choices = Vec::new();
+        for group in space.pieces.iter().filter(|group| enemy_piece(group)) {
+            let key = format!(
+                "{TARGET}{}:{}",
+                group.faction.slug(),
+                removal_group(group.kind, group.state)
+            );
+            let target = target_label(group.faction, group.kind, group.state);
+            let held = space.cash.iter().filter(|holder| holder.of(group)).count();
+            if usize::from(group.count) > held {
+                let (verb, explanation) = if group.kind == Kind::Casino {
+                    (
+                        "Close",
+                        "The Casino stays in this space with its closed face up.",
+                    )
+                } else {
+                    (
+                        "Remove",
+                        "Return one chosen enemy piece to its Available Forces.",
+                    )
+                };
+                let label = if held == 0 {
+                    format!("{verb} {target}")
+                } else {
+                    format!("{verb} {target} holding no Cash")
+                };
+                choices.push(self.offer(&key, label, true, RULE, explanation));
+            }
+            for ordinal in 1..=held {
+                choices.push(self.offer(&format!("{key}:{ordinal}"),
+                    format!("Remove {target} · Cash holder {ordinal}"), true, RULE,
+                    "The Cash owner chooses to transfer or remove its Cash before the piece leaves (R 4.5.2)."));
+            }
+        }
+        choices
+    }
+
+    fn assassination_cash_choices(&self, target: &CashPlacement, commandeer: bool) -> Vec<Choice> {
+        let mut preview = self.clone();
+        preview
+            .return_pieces_with_cash(
+                target.faction,
+                &format!("{}:cash:available", original_piece(target)),
+            )
+            .expect("the pending Cash holder still occupies its space");
+        cash_holders(preview.space_named(&target.space))
+            .into_iter()
+            .filter(|to| !commandeer || to.faction == FACTION)
+            .map(|to| {
+                let prefix = if commandeer { COMMANDEER } else { CASH };
+                let verb = if commandeer { "Place" } else { "Transfer" };
+                let piece = target_label(to.faction, to.kind, to.state);
+                let piece = to
+                    .holder
+                    .map_or(piece.clone(), |n| format!("{piece} · Cash holder {n}"));
+                self.offer(
+                    &format!("{prefix}{}", to.slug()),
+                    format!("{verb} Cash with {piece}"),
+                    true,
+                    "R 4.4.3, 4.5.2",
+                    "Return the targeted piece to Available and move its Cash to this piece.",
+                )
+            })
+            .collect()
+    }
+
+    pub(in crate::game) fn apply_assassinate(&mut self, action: &str) -> Result<(), String> {
+        let terror = self
+            .directorio_terror
+            .as_ref()
+            .ok_or("Open Terror before Assassinate.")?;
+        let next = match (&terror.assassinate, action) {
+            (Assassinate::Available, OPEN) => Assassinate::ChoosingSpace,
+            (Assassinate::ChoosingSpace | Assassinate::ChoosingTarget(_), CANCEL) => {
+                Assassinate::Available
+            }
+            (Assassinate::ChoosingSpace, _) => Assassinate::ChoosingTarget(
+                action
+                    .strip_prefix(SELECT_SPACE)
+                    .ok_or("Choose an Assassinate space.")?
+                    .into(),
+            ),
+            (Assassinate::ChoosingTarget(space), _) => {
+                let id = action
+                    .strip_prefix(TARGET)
+                    .ok_or("Choose an enemy piece.")?;
+                let (faction, piece) = id.split_once(':').ok_or("Unknown target.")?;
+                let faction = Faction::ALL
+                    .into_iter()
+                    .find(|f| f.slug() == faction)
+                    .ok_or("Unknown faction.")?;
+                let space = space.clone();
+                if piece.contains(':') {
+                    Assassinate::Cash(
+                        CashPlacement::from_slug(&space, id).ok_or("Unknown Cash holder.")?,
+                    )
+                } else {
+                    if piece == "open-casino" {
+                        self.spaces
+                            .iter_mut()
+                            .find(|target| target.id == space)
+                            .ok_or("Unknown space.")?
+                            .close_casinos(1)
+                            .map_err(|_| "There is no open Casino to close.")?;
+                    } else {
+                        self.return_own_pieces(faction, &format!("{space}:{piece}:1"))?;
+                    }
+                    Assassinate::Used(space)
+                }
+            }
+            (Assassinate::Cash(target), REMOVE_CASH) => Assassinate::Commandeer(target.clone()),
+            (Assassinate::Cash(target), _) | (Assassinate::Commandeer(target), _) => {
+                let target = target.clone();
+                let to = action
+                    .strip_prefix(CASH)
+                    .or_else(|| action.strip_prefix(COMMANDEER))
+                    .ok_or("Choose who receives the Cash.")?;
+                self.return_pieces_with_cash(
+                    target.faction,
+                    &format!("{}:cash:{to}", original_piece(&target)),
+                )?;
+                Assassinate::Used(target.space)
+            }
+            _ => return Err("Assassinate is unavailable.".into()),
+        };
+        self.directorio_terror
+            .as_mut()
+            .expect("Assassinate accompanies Terror")
+            .assassinate = next;
+        Ok(())
+    }
+}
