@@ -56,7 +56,7 @@ For source-only documents/research, collect the applicable documentation, source
 
 For native changes, use [Tickets and deliveries](../../../docs/agents/native-tests.md#tickets-and-deliveries) to identify the handoff. Find the focused runs in the ticket handoff. For integration branch review, identify the affected children from the spec and candidate commits, then read their handoffs. Use [Evidence for exact review](../../../docs/agents/native-tests.md#evidence-for-exact-review) to check that the runs cover the candidate's affected routes and required observations, captures and reopens. For a standalone or grouped delivery to `main`, report the full hardware gate as pending until the PR records complete evidence applicable to the reviewed delivery head.
 
-When a handoff makes an inherited choice playable, follow one played route from the menu into the new Operation and past its first payment. Check the rendered instruction and result bounds and open each changed **Inspect** control for its rule text. The existing [4K handoff step](../../../docs/agents/seat.md#native-owner-handoff) applies to these states. Use #549's [Limited Terror regression](../../../tests/native.rs) as the example.
+When a handoff makes an inherited paid Operation playable, follow one played route from the menu into the Operation and past its first payment. Check the rendered instruction and result bounds and open each changed **Inspect** control for its rule text. The existing [4K handoff step](../../../docs/agents/seat.md#native-owner-handoff) applies to these states. Use #549's [Limited Terror regression](../../../tests/native.rs) as the example.
 For executable changes, the Standards axis also carries the **smell baseline** below: a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Two rules bind it:
 
 - **The repo overrides.** A documented repo standard always wins; where it endorses something the baseline would flag, suppress the smell.
@@ -90,6 +90,7 @@ launch_review() {
   systemd-run --user --collect --property=Type=exec --expand-environment=no \
     --unit="$unit" --working-directory="$worktree" --setenv="PATH=$PATH" \
     /bin/bash -c '
+      set -eu
       prompt=$1 log=$2 receipt=$3
       shift 3
       status=0

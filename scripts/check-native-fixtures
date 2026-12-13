@@ -606,7 +606,7 @@ CARGO
 
   # Refused combinations.
   for request in '--changed-since' '--changed-since no-such-revision' '--changed-since HEAD --exact alpha' \
-    '--changed-since HEAD --choice --list' \
+    '--changed-since HEAD --choice --list' '--changed-since HEAD --choice --test-threads=1 directorio:terror --list' \
     '--test-threads=2 --changed-since HEAD' '--shard 1/2 --changed-since HEAD'; do
     local status=0
     # shellcheck disable=SC2086
@@ -1039,6 +1039,12 @@ BASH
   CUBA_FIXTURE_CHECK_RUN="$check_run" CUBA_FIXTURE_OBSERVED="$fixture/observed" \
     timeout 5 scripts/detached --wait "$check_run" > "$fixture/observed" 2>&1
   grep -Fxq 'exit: 0' "$fixture/observed"
+
+  printf '7\n' > "$check_run/exit"
+  status=0
+  scripts/detached --wait "$check_run" > "$fixture/observed" 2>&1 || status=$?
+  [[ $status == 7 ]]
+  grep -q '^scripts/heavy: memory scope 6G/7G: .*fixture$' "$fixture/observed"
 )
 check_detached_wait
 echo 'detached wait: native progress, local memory allowance and result, retained success and interruption, missing exit, denied observation'

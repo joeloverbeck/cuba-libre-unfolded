@@ -28,6 +28,13 @@ follow_native_log() {
   fi
 }
 
+report_memory_scope() {
+  if ! "$scope_reported" && [[ -f $run/run.log ]] &&
+    grep -m1 '^scripts/heavy: memory scope ' "$run/run.log"; then
+    scope_reported=true
+  fi
+}
+
 [[ $# == 1 ]] || die "usage: scripts/detached --wait RUN"
 run=${1%/}
 native=false
@@ -42,12 +49,10 @@ else
   scope_reported=false
   while [[ ! -f $run/exit ]] &&
     observation_error=$(systemctl --user is-active --quiet "$service" 2>&1); do
-    if ! "$scope_reported" && [[ -f $run/run.log ]] &&
-      grep -m1 '^scripts/heavy: memory scope ' "$run/run.log"; then
-      scope_reported=true
-    fi
+    report_memory_scope
     sleep 15
   done
+  report_memory_scope
 fi
 if [[ ! -f $run/exit ]]; then
   if [[ -n $observation_error ]]; then

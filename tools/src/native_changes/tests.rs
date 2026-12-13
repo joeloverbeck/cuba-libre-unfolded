@@ -149,7 +149,9 @@ fn choice_literals_add_unchanged_regressions_in_listing_order() {
             r##"
             #[test] #[ignore] fn handoff() { click(r#"option:directorio:terror"#); }
             #[test] #[ignore] fn successor() { choose("7:directorio:terror"); }
+            #[test] #[ignore] fn plain() { choose("directorio:terror"); }
             #[test] #[ignore] fn other() { click("option:directorio:terror:finish"); }
+            #[test] #[ignore = "directorio:terror"] fn attribute_only() {}
             "##,
         )
         .both(
@@ -163,18 +165,24 @@ fn choice_literals_add_unchanged_regressions_in_listing_order() {
     let report = analyse(
         &s,
         &[],
-        &["successor".into(), "other".into(), "handoff".into()],
+        &[
+            "successor".into(),
+            "other".into(),
+            "handoff".into(),
+            "attribute_only".into(),
+            "plain".into(),
+        ],
         &["tests::inspection".into()],
         &["directorio:terror".into(), "directorio:assassinate".into()],
     )
     .unwrap();
     assert_eq!(
         names_of(&report),
-        ["successor", "handoff", "tests::inspection"]
+        ["successor", "handoff", "plain", "tests::inspection"]
     );
     assert_eq!(report.run[1].reason, "quotes choice `directorio:terror`");
     assert_eq!(
-        report.run[2].reason,
+        report.run[3].reason,
         "quotes choice `directorio:assassinate`"
     );
 }

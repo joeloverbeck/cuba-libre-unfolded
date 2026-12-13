@@ -96,6 +96,10 @@ args=()
 while (($#)); do
   case $1 in
     --) args+=("$@"); break ;;
+    --choice)
+      # Keep the next argument in place so the choice parser can reject an intervening option.
+      args+=("$1")
+      if (($# > 1)); then args+=("$2"); shift; fi ;;
     --test-threads)
       if (($# < 2)); then echo "--test-threads needs a number" >&2; exit 2; fi
       apps=$2

@@ -865,11 +865,12 @@ impl<'u> Graph<'u> {
                         if choices.is_empty() {
                             continue;
                         }
-                        let choice = s
-                            .tokens
-                            .parse()
-                            .ok()
-                            .and_then(|tokens| matching_choice(tokens, choices));
+                        let choice =
+                            syn::parse_str::<syn::ItemFn>(&s.tokens)
+                                .ok()
+                                .and_then(|test| {
+                                    matching_choice(test.block.to_token_stream(), choices)
+                                });
                         let Some(choice) = choice else { continue };
                         format!("quotes choice `{choice}`")
                     }
