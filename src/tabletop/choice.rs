@@ -6871,9 +6871,7 @@ mod tests {
         );
         check_view("PlacingCubes(Santiago 2T+2P)", &placing_view);
 
-        // Confirm Santiago (6 -> 4 Resources, now 4 Troops + 4 Police in Santiago).
-        // Pay Las Villas too (4 -> 2 Resources) so Civic Action is unfunded (2 < 4) while
-        // Base follow-up is also checked.
+        // Confirm Santiago (6 -> 4 Resources, now 4 Troops + 3 Police in Santiago).
         game.apply("train:place:confirm").unwrap();
         check_view("SelectingSpace(after Santiago)", &game.observe());
 
@@ -6975,7 +6973,8 @@ mod tests {
         cash_game.apply("train:base:cash:1:available").unwrap();
         check_view("AssigningBaseCash(Santiago commit)", &cash_game.observe());
 
-        // Also check numbered Cash-holding destination ("To Directorio Guerrilla #2 (Cash)").
+        // Also check Active vs Underground Guerrillas and 1st / 2nd Cash-holding
+        // destinations ("Directorio Guerrilla · Underground · 2nd Cash").
         let mut dir_cash = Game::opening_with_seed(5);
         for action in [
             "pass",
@@ -6992,7 +6991,7 @@ mod tests {
                 .iter_mut()
                 .find(|g| g.faction == Faction::Directorio && g.kind == crate::Kind::Guerrilla)
                 .unwrap();
-            dir_avail.count -= 2;
+            dir_avail.count -= 3;
             let santiago = dir_cash
                 .spaces
                 .iter_mut()
@@ -7002,6 +7001,12 @@ mod tests {
                 faction: Faction::Directorio,
                 kind: crate::Kind::Guerrilla,
                 state: crate::State::Active,
+                count: 1,
+            });
+            santiago.pieces.push(crate::Group {
+                faction: Faction::Directorio,
+                kind: crate::Kind::Guerrilla,
+                state: crate::State::Underground,
                 count: 2,
             });
             santiago.cash.push(crate::CashHolder {
@@ -7013,13 +7018,13 @@ mod tests {
             santiago.cash.push(crate::CashHolder {
                 faction: Faction::Directorio,
                 kind: crate::Kind::Guerrilla,
-                state: crate::State::Active,
+                state: crate::State::Underground,
                 cash: 1,
             });
             santiago.cash.push(crate::CashHolder {
                 faction: Faction::Directorio,
                 kind: crate::Kind::Guerrilla,
-                state: crate::State::Active,
+                state: crate::State::Underground,
                 cash: 1,
             });
         }
@@ -7030,7 +7035,55 @@ mod tests {
         ] {
             dir_cash.apply(action).unwrap();
         }
-        check_view("AssigningBaseCash(Directorio #2 Cash)", &dir_cash.observe());
+        let dir_view = dir_cash.observe();
+        check_view("AssigningBaseCash(Directorio faces & 2nd Cash)", &dir_view);
+        let active_choice = dir_view
+            .choices
+            .iter()
+            .find(|c| c.action() == "train:base:cash:0:directorio:active")
+            .expect("Active Directorio Guerrilla Cash destination");
+        let under_first = dir_view
+            .choices
+            .iter()
+            .find(|c| c.action() == "train:base:cash:0:directorio:underground:1")
+            .expect("1st Underground Directorio Guerrilla Cash destination");
+        let under_second = dir_view
+            .choices
+            .iter()
+            .find(|c| c.action() == "train:base:cash:0:directorio:underground:2")
+            .expect("2nd Underground Directorio Guerrilla Cash destination");
+        assert!(
+            active_choice.label.contains("Active"),
+            "{:?}",
+            active_choice.label
+        );
+        assert!(
+            active_choice.explanation.contains("(Active)"),
+            "{:?}",
+            active_choice.explanation
+        );
+        assert!(
+            under_first.label.contains("Underground"),
+            "{:?}",
+            under_first.label
+        );
+        assert!(
+            !under_first.label.contains("1st") && !under_first.label.contains("#1"),
+            "{:?}",
+            under_first.label
+        );
+        assert!(
+            under_first.explanation.contains("(Underground)"),
+            "{:?}",
+            under_first.explanation
+        );
+        assert!(
+            under_second.label.contains("2nd"),
+            "{:?}",
+            under_second.label
+        );
+        assert_ne!(active_choice.label, under_first.label);
+        assert_ne!(active_choice.explanation, under_first.explanation);
 
         // 3. Unsupported FOLLOWUP_BASE (no Available Bases left -> INSPECT pill).
         let mut no_base = Game::opening_with_seed(5);

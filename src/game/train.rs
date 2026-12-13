@@ -315,27 +315,16 @@ fn short_cube_mix_words(troops: u8, police: u8) -> String {
     }
 }
 
-fn short_holder_label(
-    kind: Kind,
-    ord: u8,
-    total_holders: usize,
-    cash: u8,
-    compact: bool,
-) -> String {
+fn short_holder_label(kind: Kind, ord: u8, cash: u8) -> String {
     let name = if kind == Kind::Troops {
         "Troop"
     } else {
         "Police"
     };
-    let index = if total_holders <= 1 && ord == 1 {
-        String::new()
+    if ord <= 1 {
+        format!("{name} ({})", cash_words(cash))
     } else {
-        format!(" #{ord}")
-    };
-    if compact {
-        format!("{name}{index} ({cash})")
-    } else {
-        format!("{name}{index} ({})", cash_words(cash))
+        format!("{} {name} ({})", ordinal(ord), cash_words(cash))
     }
 }
 
@@ -347,8 +336,29 @@ fn short_cash_destination(to: &CashPlacement) -> String {
         Kind::Base => "Base",
         Kind::Casino => "Casino",
     };
-    let holder = to.holder.map_or(String::new(), |n| format!(" #{n} (Cash)"));
-    format!("To {} {kind}{holder}", to.faction.name())
+    let face = match (to.kind, to.state) {
+        (Kind::Guerrilla, State::Active) => " · Active",
+        (Kind::Guerrilla, _) => " · Underground",
+        _ => "",
+    };
+    let held = match to.holder {
+        None => String::new(),
+        Some(1) => {
+            if to.kind == Kind::Guerrilla {
+                " · Cash".into()
+            } else {
+                " · holding Cash".into()
+            }
+        }
+        Some(n) => {
+            if to.kind == Kind::Guerrilla {
+                format!(" · {} Cash", ordinal(n))
+            } else {
+                format!(" · {} holding Cash", ordinal(n))
+            }
+        }
+    };
+    format!("{} {kind}{face}{held}", to.faction.name())
 }
 
 fn non_casino_bases(space: &Space) -> u8 {
@@ -512,10 +522,7 @@ fn push_same_kind_mix_options(
             let cash = space.cash[holders[usize::from(idx - 1)]].cash;
             out.push(BaseMixOption {
                 action: format!("{BASE_MIX_PREFIX}{slug}:h:{}", holder_tag(kind, idx)),
-                label: format!(
-                    "{short_single} + {}",
-                    short_holder_label(kind, idx, holders.len(), cash, false)
-                ),
+                label: format!("{short_single} + {}", short_holder_label(kind, idx, cash)),
                 detail: format!(
                     "Replace {single} and {} ({}) with 1 Government Base.",
                     cube_holder_words(kind, idx, holders.len()),
@@ -539,8 +546,8 @@ fn push_same_kind_mix_options(
                 ),
                 label: format!(
                     "{} + {}",
-                    short_holder_label(kind, i, holders.len(), cash_i, true),
-                    short_holder_label(kind, j, holders.len(), cash_j, true)
+                    short_holder_label(kind, i, cash_i),
+                    short_holder_label(kind, j, cash_j)
                 ),
                 detail: format!(
                     "Replace {} ({}) and {} ({}) with 1 Government Base.",
@@ -594,10 +601,7 @@ fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
                 let cash = space.cash[t_holders[usize::from(i - 1)]].cash;
                 out.push(BaseMixOption {
                     action: format!("{BASE_MIX_PREFIX}1t1p:h:{}", holder_tag(Kind::Troops, i)),
-                    label: format!(
-                        "{} + 1 Police",
-                        short_holder_label(Kind::Troops, i, t_holders.len(), cash, false)
-                    ),
+                    label: format!("{} + 1 Police", short_holder_label(Kind::Troops, i, cash)),
                     detail: format!(
                         "Replace {} ({}) and 1 Police cube with 1 Government Base.",
                         cube_holder_words(Kind::Troops, i, t_holders.len()),
@@ -614,10 +618,7 @@ fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
                 let cash = space.cash[p_holders[usize::from(j - 1)]].cash;
                 out.push(BaseMixOption {
                     action: format!("{BASE_MIX_PREFIX}1t1p:h:{}", holder_tag(Kind::Police, j)),
-                    label: format!(
-                        "1 Troop + {}",
-                        short_holder_label(Kind::Police, j, p_holders.len(), cash, false)
-                    ),
+                    label: format!("1 Troop + {}", short_holder_label(Kind::Police, j, cash)),
                     detail: format!(
                         "Replace 1 Troop and {} ({}) with 1 Government Base.",
                         cube_holder_words(Kind::Police, j, p_holders.len()),
@@ -641,8 +642,8 @@ fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
                     ),
                     label: format!(
                         "{} + {}",
-                        short_holder_label(Kind::Troops, i, t_holders.len(), cash_i, true),
-                        short_holder_label(Kind::Police, j, p_holders.len(), cash_j, true)
+                        short_holder_label(Kind::Troops, i, cash_i),
+                        short_holder_label(Kind::Police, j, cash_j)
                     ),
                     detail: format!(
                         "Replace {} ({}) and {} ({}) with 1 Government Base.",
@@ -1261,16 +1262,23 @@ impl Game {
                                 space.name
                             ),
                         ),
-                        CashDestination::Holder(to) => (
-                            short_cash_destination(to),
-                            format!(
-                                "Transfer {} from the replaced Government {source_kind} in {} {} ({} owns it). {CASH_MOVES}",
-                                cash_words(holder.cash),
-                                space.name,
-                                to.under(),
-                                to.faction.name()
-                            ),
-                        ),
+                        CashDestination::Holder(to) => {
+                            let face = match (to.kind, to.state) {
+                                (Kind::Guerrilla, State::Active) => " (Active)",
+                                (Kind::Guerrilla, _) => " (Underground)",
+                                _ => "",
+                            };
+                            (
+                                short_cash_destination(to),
+                                format!(
+                                    "Transfer {} from the replaced Government {source_kind} in {} {}{face} ({} owns it). {CASH_MOVES}",
+                                    cash_words(holder.cash),
+                                    space.name,
+                                    to.under(),
+                                    to.faction.name()
+                                ),
+                            )
+                        }
                     };
                     choices.push(self.offer(
                         &format!("{BASE_CASH_PREFIX}{slot}:{}", dest.slug()),
