@@ -223,7 +223,7 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 /// - pending card 17 Events never emit Construct panel lines or Construct briefing
 ///   rules (`3.3.5`);
 /// - every emitted `space_reasons` entry fits strictly on one row of the space tag,
-///   including one step past each pruned choice that names no space (#548's
+///   including one step past each choice `explore::pruned_openers` returns (#548's
 ///   retrospective);
 /// - a decision panel with no option rows (`choice::panel_rows`) never labels its
 ///   unpinned commit "Click an option …" (#545 retrospective).
@@ -247,9 +247,9 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
             let view = node.game.observe();
             let mut batch = Batch::default();
 
-            // This state's reasons, then those one step past each pruned choice that
-            // names no space (Subvert, Infiltrate, removal), which the graph does not
-            // follow (#548's retrospective).
+            // This state's reasons, then those one step past each pruned opener, such
+            // as opening Subvert or Infiltrate, which the graph does not follow (#548's
+            // retrospective).
             let mut reasons: Vec<_> = view
                 .space_reasons
                 .iter()
