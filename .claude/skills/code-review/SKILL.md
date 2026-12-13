@@ -96,7 +96,7 @@ launch_review() {
       status=0
       "$@" < "$prompt" > "$log" 2>&1 || status=$?
       printf "%s\n" "$status" > "$receipt.tmp"
-      mv -- "$receipt.tmp" "$receipt"
+      mv -T -- "$receipt.tmp" "$receipt"
       exit "$status"
     ' review "$prompt" "$log" "$receipt" "$@"
 }
