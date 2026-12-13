@@ -40,7 +40,9 @@ impl Game {
                         && piece.count > 0
                 })
         }) {
-            return Err("Needs an Underground 26July Guerrilla here or adjacent.");
+            // Short enough for the space tag's one-line reason row (#548's retrospective);
+            // "nearby" is the space or one adjacent to it (R 4.3.1).
+            return Err("No Underground 26July nearby");
         }
         let cube = [Kind::Police, Kind::Troops]
             .into_iter()

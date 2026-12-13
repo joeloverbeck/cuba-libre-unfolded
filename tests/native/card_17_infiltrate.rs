@@ -6,6 +6,39 @@ use super::{
     *,
 };
 
+/// Hovers one space per distinct tag reason in `view`'s open selection, so each is
+/// checked to fit its one-line row, and returns each reason with the space hovered
+/// (#548's retrospective: "Needs an Underground 26July Guerrilla here or adjacent."
+/// wrapped). The in-process discovery check does not reach every selection, such as
+/// Infiltrate opened after a March move.
+fn hover_each_reason(
+    app: &mut Native,
+    view: &Value,
+    prefix: &str,
+) -> std::collections::BTreeMap<String, String> {
+    let mut reasons = std::collections::BTreeMap::new();
+    for entry in view["observation"]["space_reasons"].as_array().unwrap() {
+        let reason = entry["reason"].as_str().unwrap().to_owned();
+        reasons
+            .entry(reason)
+            .or_insert(entry["space"].as_str().unwrap().to_owned());
+    }
+    for (reason, space) in &reasons {
+        let state = view["table"]["map_targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|target| target["space"] == space.as_str())
+            .unwrap()["state"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let name = format!("{prefix}-{space}");
+        space_reason::hover(app, space, &state, Some(reason), &name);
+    }
+    reasons
+}
+
 fn funded_open_operation(app: &Native, operation: &str) {
     let mut play = cuba_libre_unfolded::save::Session::create_seeded(&app.save, SEED).unwrap();
     for action in [operation, "transfer", "ask:3:1", "authorize:1"] {
@@ -30,6 +63,11 @@ fn native_infiltrate_before_rally_reopens_the_target_and_owed_space() {
     choose_row(&mut app, "infiltrate");
     let selection = app.settled_table();
     assert_eq!(selection["observation"]["infiltrate_open"], true);
+    let reasons = hover_each_reason(&mut app, &selection, "infiltrate-tag");
+    assert!(
+        reasons.contains_key("No Underground 26July nearby"),
+        "{reasons:?}"
+    );
     let actions = selection["observation"]["choices"].as_array().unwrap();
     assert!(actions.iter().any(|choice| {
         choice["id"]
@@ -302,6 +340,14 @@ fn native_faction_seat_infiltrates_after_march_opens_las_villas() {
     ] {
         app.decide(&player, action, "applied");
         let settled = app.settle_for_agents();
+        if action == "infiltrate" {
+            // Opened after a March move, which the in-process check does not reach.
+            let reasons = hover_each_reason(&mut app, &settled, "march-infiltrate-tag");
+            assert!(
+                reasons.contains_key("No Underground 26July nearby"),
+                "{reasons:?}"
+            );
+        }
         if action == "march:group:1:0" {
             assert_march_panel(
                 &settled,
