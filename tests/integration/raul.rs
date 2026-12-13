@@ -3993,7 +3993,7 @@ fn raul_wake_rejoin_takeover_proclamations_briefs_and_unavailable_labels() {
 
     // 26July finishes Rally -> Syndicate wakes with card 22 Pass & Limited Construct choices.
     finish_rally_placing_nothing(&mut session_pass);
-    let woke = wake_host.poll(&mut SessionTable(&mut session_pass), now);
+    let woke = wake_host.poll(&mut SessionTable(&mut session_pass), |_| false, now);
     assert_eq!(woke.len(), 1, "expected Syndicate wait to wake: {woke:?}");
     assert_eq!(woke[0].0, 11);
     assert_eq!(woke[0].1["status"], "decision", "{}", woke[0].1);

@@ -146,7 +146,7 @@ mod over_the_socket {
             let (human, asked) = mpsc::channel::<Human>();
             let frames = thread::spawn(move || {
                 let mut room = Room(session);
-                let mut host = Host::new();
+                let mut host = Host::with_hung_up(Reply::hung_up);
                 let send = |answers: Vec<Answer<Reply>>| {
                     for (reply, answer) in answers {
                         reply.send(answer.to_string());
@@ -159,11 +159,10 @@ mod over_the_socket {
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
                     let now = Instant::now();
-                    host.end_hung_up(Reply::hung_up, now);
                     for incoming in transport.take() {
                         send(host.receive(&incoming.line, incoming.reply, &mut room, now));
                     }
-                    send(host.poll(&mut room, now));
+                    send(host.poll(&mut room, Reply::hung_up, now));
                 }
                 send(host.close("The table closed."));
             });

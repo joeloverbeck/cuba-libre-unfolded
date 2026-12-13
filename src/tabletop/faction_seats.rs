@@ -62,7 +62,7 @@ impl Clipboard {
 impl FactionSeats {
     pub(super) fn new(socket: Option<PathBuf>, windowless: bool) -> Self {
         Self {
-            host: Host::new(),
+            host: Host::with_hung_up(Reply::hung_up),
             transport: None,
             socket: socket.unwrap_or_else(seats::default_socket),
             clipboard: if windowless {
@@ -317,8 +317,6 @@ pub(super) fn serve(world: &mut World) {
                 ui: &mut ui,
                 settled,
             };
-            // Before anything is told to it.
-            seats.host.end_hung_up(Reply::hung_up, now);
             for incoming in transport.take() {
                 send(
                     seats
@@ -326,7 +324,7 @@ pub(super) fn serve(world: &mut World) {
                         .receive(&incoming.line, incoming.reply, &mut sitting, now),
                 );
             }
-            send(seats.host.poll(&mut sitting, now));
+            send(seats.host.poll(&mut sitting, Reply::hung_up, now));
             show(seats, &play, &mut ui, now);
         });
     });
@@ -405,8 +403,9 @@ pub(super) fn due(world: &mut World) -> bool {
     let now = Instant::now();
     seats.transport.as_ref().is_some_and(Transport::waiting)
         || world.resource::<Interface>().seats != seats.host.states(session.game(), now)
-        || seats.host.hung_up(Reply::hung_up)
-        || seats.host.due(session.game(), holding.is_empty(), now)
+        || seats
+            .host
+            .due(session.game(), holding.is_empty(), Reply::hung_up, now)
         || (held && showing)
 }
 

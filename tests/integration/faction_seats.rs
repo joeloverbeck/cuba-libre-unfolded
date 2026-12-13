@@ -134,7 +134,7 @@ impl Sitting {
         self.answer(sent).expect("answered at once")
     }
     fn poll(&mut self) {
-        let answers = self.host.poll(&mut self.room, self.now);
+        let answers = self.host.poll(&mut self.room, |_| false, self.now);
         self.collect(answers);
     }
     /// Let this much time pass.
@@ -1602,12 +1602,12 @@ fn a_choice_waits_for_the_table_and_is_applied_when_it_settles() {
     assert_eq!(answer["status"], "held", "{answer}");
     assert_eq!(s.standing(), before);
     assert!(s.host.holds_choice(Directorio));
-    assert!(!s.host.due(s.room.session.game(), false, s.now));
+    assert!(!s.host.due(s.room.session.game(), false, |_| false, s.now));
     s.pass(600);
     assert_eq!(s.standing(), before);
     assert_eq!(s.state(Directorio), SeatState::Thinking, "its choice is in");
     s.room.settled = true;
-    assert!(s.host.due(s.room.session.game(), true, s.now));
+    assert!(s.host.due(s.room.session.game(), true, |_| false, s.now));
     s.poll();
     assert_eq!(s.revision(), 6);
     assert_eq!(s.room.commits.len(), 1);
@@ -1884,9 +1884,12 @@ fn a_dead_clients_wait_ends_and_its_event_is_told_to_the_next() {
     let mut s = Sitting::new();
     let player = s.seat(Directorio);
     let dead = s.wait(&player);
-    assert!(!s.host.hung_up(|_| false));
-    assert!(s.host.hung_up(|reply| *reply == dead));
-    s.host.end_hung_up(|reply| *reply == dead, s.now);
+    assert!(!s.host.due(s.room.session.game(), true, |_| false, s.now));
+    assert!(
+        s.host
+            .due(s.room.session.game(), true, |reply| *reply == dead, s.now)
+    );
+    let _ = s.host.poll(&mut s.room, |reply| *reply == dead, s.now);
     assert!(!s.host.waits(Directorio));
     for action in HANDOFF {
         s.human(action);
