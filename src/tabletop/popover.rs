@@ -896,13 +896,22 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             ..row
         });
     }
-    // The rolled Kidnap is history of 26July's Terror: Assault and Train popovers list
-    // only Government's choices.
-    if !assault
-        && view.train.is_none()
-        && !construct
-        && manifesto.is_none()
-        && free_rally.is_none()
+    // The rolled Kidnap is history of 26July's Terror only (#550 retrospective): match
+    // `active_operation` exhaustively so future Operations never inherit it by omission.
+    let show_rolled_kidnap = match view.active_operation() {
+        Some(crate::ActiveOperation::Terror26July) => manifesto.is_none() && free_rally.is_none(),
+        Some(
+            crate::ActiveOperation::Attack
+            | crate::ActiveOperation::March
+            | crate::ActiveOperation::PaidRally
+            | crate::ActiveOperation::DirectorioTerror
+            | crate::ActiveOperation::GovernmentTrain
+            | crate::ActiveOperation::GovernmentAssault
+            | crate::ActiveOperation::SyndicateConstruct,
+        )
+        | None => false,
+    };
+    if show_rolled_kidnap
         && space == KIDNAP_SPACE
         && let Some(kidnap) = &view.kidnap
     {

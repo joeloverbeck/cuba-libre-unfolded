@@ -1123,24 +1123,27 @@ fn executor(view: &Observation) -> Faction {
 
 /// The Operation, Special Activity or Event whose execution opens the transfer
 /// (R 1.5.1), as the header and the executing account name it.
-fn activity(view: &Observation) -> &'static str {
-    // Syndicate executes only Construct on cards 18, 20 and 22, and on card 17 while
-    // its Construct is open (the game's `executing`). Government executing on card 17
-    // outside its Event executes Train or Assault.
+pub(super) fn activity(view: &Observation) -> &'static str {
+    if let Some(op) = view.active_operation() {
+        return match op {
+            crate::ActiveOperation::Terror26July | crate::ActiveOperation::DirectorioTerror => {
+                "Terror"
+            }
+            crate::ActiveOperation::Attack => "Attack",
+            crate::ActiveOperation::March => "March",
+            crate::ActiveOperation::PaidRally => "Rally",
+            crate::ActiveOperation::GovernmentTrain => "Train",
+            crate::ActiveOperation::GovernmentAssault => "Assault",
+            crate::ActiveOperation::SyndicateConstruct => "Construct",
+        };
+    }
     match (view.current_card, &view.event) {
-        (18 | 20 | 22, _) if executor(view) == Faction::Syndicate => "Construct",
-        (17, _) if view.construct_box.is_some() => "Construct",
-        (17, _) if view.train.is_some() => "Train",
-        (17, _) if view.government_assaults() => "Assault",
-        (21 | 22, _) if view.paid_rally.is_some() => "Rally",
-        (17, None) if view.paid_rally.is_some() => "Rally",
         (21, _) => "Fangio",
         (20, _) => "The Twelve",
-        (19, _) if view.paid_rally.is_some() => "Rally",
         (19, _) => "the Manifesto",
-        (18, _) => "Assault",
         (_, Some(crate::EventProgress::Rally(_))) => "the free Rally",
         (_, Some(_)) => "Alberto Bayo",
+        (18, None) => "Assault",
         (_, None) => "Terror",
     }
 }

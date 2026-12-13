@@ -1367,18 +1367,73 @@ pub struct Observation {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profit: Option<ProfitView>,
 }
+/// Which Operation is currently executing in [`Observation`], when any (#550 retrospective).
+/// Exhaustive matching replaces negative boolean chains across tabletop surfaces so
+/// adding a future Operation fails at compile time wherever a surface does not handle it.
+#[cfg(feature = "tabletop")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ActiveOperation {
+    Terror26July,
+    Attack,
+    March,
+    PaidRally,
+    DirectorioTerror,
+    GovernmentTrain,
+    GovernmentAssault,
+    SyndicateConstruct,
+}
+
 impl Observation {
-    /// Whether Government executes Assault: its one executing decision on card 18, and
-    /// on card 17 whenever neither Train nor an Event it executes is pending.
+    /// The Operation currently executing, if any.
     #[cfg(feature = "tabletop")]
-    pub(crate) fn government_assaults(&self) -> bool {
-        self.executing == Some(Faction::Government)
-            && self.train.is_none()
+    pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
+        if self.train.is_some() {
+            return Some(ActiveOperation::GovernmentTrain);
+        }
+        if self.directorio_terror.is_some() {
+            return Some(ActiveOperation::DirectorioTerror);
+        }
+        if self.attack.is_some() {
+            return Some(ActiveOperation::Attack);
+        }
+        if self.march.is_some() {
+            return Some(ActiveOperation::March);
+        }
+        if self
+            .paid_rally
+            .as_ref()
+            .is_some_and(|rally| !rally.finished)
+            && self.executing.is_some()
+        {
+            return Some(ActiveOperation::PaidRally);
+        }
+        if self.syndicate_constructs() {
+            return Some(ActiveOperation::SyndicateConstruct);
+        }
+        if self.executing == Some(Faction::Government)
             && match self.current_card {
                 18 => true,
                 17 => !self.event.as_ref().is_some_and(EventProgress::pending),
                 _ => false,
             }
+        {
+            return Some(ActiveOperation::GovernmentAssault);
+        }
+        if self.current_card == 17
+            && self.action == ActionChoice::Terror
+            && !self.finished
+            && self.executing == Some(Faction::M26)
+        {
+            return Some(ActiveOperation::Terror26July);
+        }
+        None
+    }
+
+    /// Whether Government executes Assault: its one executing decision on card 18, and
+    /// on card 17 whenever neither Train nor an Event it executes is pending.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn government_assaults(&self) -> bool {
+        self.active_operation() == Some(ActiveOperation::GovernmentAssault)
     }
 
     pub(crate) fn card_17_complete(&self) -> bool {
@@ -5739,53 +5794,61 @@ impl Game {
                         "The request stays pending, also across save and quit, until the giver decides it (R 1.5.1).",
                     )
                 });
-                // Local policy (#58): 26July's request does not hold 26July's own
-                // Operation hostage; ending it or going back withdraws the request.
-                if self.current_card == 17
-                    && self.action == ActionChoice::Terror
-                    && self.attack.is_none()
-                    && !self.m26_action_ended
-                    && giver != Faction::M26
-                {
-                    if self.may_go_back() {
-                        choices
-                            .push(self.back_to_choice("26July withdraws · back to action choice"));
+                // Local policy (#58, #530, #531, #550): an open Operation's pending
+                // transfer request never holds the Operation hostage; exhaustive match
+                // over `open_operation` keeps every Operation's withdrawal in one place.
+                match self.open_operation() {
+                    Some(OpenOperation::Terror26July) if giver != Faction::M26 => {
+                        if self.may_go_back() {
+                            choices.push(
+                                self.back_to_choice("26July withdraws · back to action choice"),
+                            );
+                        }
+                        let mut end = self.end_terror_choice();
+                        end.label = format!("26July withdraws · {}", end.label);
+                        end.owner = Faction::M26;
+                        // Nothing else is offered until the giver decides, so a remedy
+                        // waits on that decision and says so (#58 story 53).
+                        for remedy in &mut end.remedies {
+                            *remedy = format!("{remedy} once {} has decided", giver.name());
+                        }
+                        choices.push(end);
                     }
-                    let mut end = self.end_terror_choice();
-                    end.label = format!("26July withdraws · {}", end.label);
-                    end.owner = Faction::M26;
-                    // Nothing else is offered until the giver decides, so a remedy
-                    // waits on that decision and says so (#58 story 53).
-                    for remedy in &mut end.remedies {
-                        *remedy = format!("{remedy} once {} has decided", giver.name());
+                    Some(OpenOperation::Attack(attack @ Attack::Selecting { faction, .. }))
+                        if !attack.committed() && giver != faction =>
+                    {
+                        choices.push(self.attack_back_choice(attack));
                     }
-                    choices.push(end);
-                }
-                if let Some(attack @ Attack::Selecting { faction, .. }) = self.attack
-                    && !attack.committed()
-                    && giver != faction
-                {
-                    choices.push(self.attack_back_choice(attack));
-                }
-                if self.construct_may_go_back() {
-                    let mut back = self.construct_back_choice();
-                    back.label = "Syndicate withdraws · back to action choice".into();
-                    choices.push(back);
-                }
-                if self.assault_may_go_back() {
-                    let mut back = self.assault_back_choice();
-                    back.label = "Government withdraws · back to action choice".into();
-                    choices.push(back);
-                }
-                if self.train_may_go_back() {
-                    let mut back = self.train_back_choice();
-                    back.label = "Government withdraws · back to action choice".into();
-                    choices.push(back);
-                }
-                // Card 19's Rally stays recorded on card 20, finished: only an open
-                // one has a withdrawal.
-                if let Some(rally) = self.paid_rally.as_ref().filter(|r| r.payment_open()) {
-                    choices.push(self.paid_rally_withdrawal(rally));
+                    Some(OpenOperation::Construct) if self.construct_may_go_back() => {
+                        let mut back = self.construct_back_choice();
+                        back.label = "Syndicate withdraws · back to action choice".into();
+                        choices.push(back);
+                    }
+                    Some(OpenOperation::Assault) if self.assault_may_go_back() => {
+                        let mut back = self.assault_back_choice();
+                        back.label = "Government withdraws · back to action choice".into();
+                        choices.push(back);
+                    }
+                    Some(OpenOperation::Train) if self.train_may_go_back() => {
+                        let mut back = self.train_back_choice();
+                        back.label = "Government withdraws · back to action choice".into();
+                        choices.push(back);
+                    }
+                    Some(OpenOperation::PaidRally) => {
+                        if let Some(rally) = self.paid_rally.as_ref().filter(|r| r.payment_open()) {
+                            choices.push(self.paid_rally_withdrawal(rally));
+                        }
+                    }
+                    Some(
+                        OpenOperation::Terror26July
+                        | OpenOperation::Attack(_)
+                        | OpenOperation::March
+                        | OpenOperation::DirectorioTerror
+                        | OpenOperation::Construct
+                        | OpenOperation::Assault
+                        | OpenOperation::Train,
+                    )
+                    | None => {}
                 }
                 Some(choices)
             }
@@ -6666,25 +6729,58 @@ impl Game {
         // cannot pay is not executed (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decisions of
         // 2026-12-10, #530 for Limited Operations and #531 for the others).
     }
+    /// The currently open Operation on `Game`, if any. Exhaustive matching keeps
+    /// `operation_may_go_back` and pending-transfer withdrawal in sync (#550 retro).
+    fn open_operation(&self) -> Option<OpenOperation> {
+        if let Some(attack) = self.attack {
+            return Some(OpenOperation::Attack(attack));
+        }
+        if self.march.is_some() {
+            return Some(OpenOperation::March);
+        }
+        if self.directorio_terror.is_some() {
+            return Some(OpenOperation::DirectorioTerror);
+        }
+        if self.train.is_some() {
+            return Some(OpenOperation::Train);
+        }
+        if self.paid_rally.as_ref().is_some_and(|r| r.payment_open()) {
+            return Some(OpenOperation::PaidRally);
+        }
+        if self.construct_may_go_back() {
+            return Some(OpenOperation::Construct);
+        }
+        if self.assault_may_go_back() {
+            return Some(OpenOperation::Assault);
+        }
+        if self.current_card == 17 && self.action == ActionChoice::Terror && !self.m26_action_ended
+        {
+            return Some(OpenOperation::Terror26July);
+        }
+        None
+    }
+
     /// Whether the executing faction may still go back to its action choice from the
-    /// open Operation: 26July's Terror, a Limited Construct or Limited Assault, or a
-    /// paid Rally, before its first real effect. A transfer is not one (R 1.5.1; #530,
-    /// #531).
+    /// open Operation before its first real effect. A transfer is not one (R 1.5.1;
+    /// #530, #531, #550).
     pub(super) fn operation_may_go_back(&self) -> bool {
-        self.attack.is_some_and(|attack| !attack.committed())
-            || self.march.as_ref().is_some_and(|march| !march.committed())
-            || self
+        match self.open_operation() {
+            Some(OpenOperation::Attack(attack)) => !attack.committed(),
+            Some(OpenOperation::March) => self.march.as_ref().is_some_and(|m| !m.committed()),
+            Some(OpenOperation::DirectorioTerror) => self
                 .directorio_terror
                 .as_ref()
-                .is_some_and(|terror| !terror.committed())
-            || (self.action == ActionChoice::Terror && !self.m26_action_ended && !self.effect)
-            || self.construct_may_go_back()
-            || self.assault_may_go_back()
-            || self.train_may_go_back()
-            || self
+                .is_some_and(|t| !t.committed()),
+            Some(OpenOperation::Terror26July) => !self.effect,
+            Some(OpenOperation::Construct) => self.construct_may_go_back(),
+            Some(OpenOperation::Assault) => self.assault_may_go_back(),
+            Some(OpenOperation::Train) => self.train_may_go_back(),
+            Some(OpenOperation::PaidRally) => self
                 .paid_rally
                 .as_ref()
-                .is_some_and(|rally| rally.payment_open() && !rally.committed())
+                .is_some_and(|rally| rally.payment_open() && !rally.committed()),
+            None => false,
+        }
     }
     /// The terms of the transfers the executing faction may make now (R 1.5.1, 1.8 and the accepted
     /// commitment policy's reserve).
@@ -8198,6 +8294,18 @@ mod operation_only_handoff_tests {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OpenOperation {
+    Terror26July,
+    Attack(Attack),
+    March,
+    DirectorioTerror,
+    Construct,
+    Assault,
+    Train,
+    PaidRally,
+}
+
 /// #510 review D5 (middle path): the action lists a preview reads agree in one
 /// direction. Every action `commits_itself` names, wherever the walk finds it offered
 /// and supported, is previewed by `Game::preview`'s allowlist, lists nothing as left
@@ -8207,20 +8315,36 @@ mod operation_only_handoff_tests {
 /// and does not hold: the allowlist also previews steps that list what they leave
 /// unavailable, such as Terror's spaces and removals.
 ///
-/// The walk must reach each faction's Pass, a paid Rally step, an Assault space, Finish
-/// Construct and the Event. It runs from the seeded opening through card 17 and the
-/// settled card's advance, breadth first, up to a cap.
+/// The walk must reach each faction's Pass, a paid Rally step, an Assault space, a
+/// Train step, Finish Construct and the Event. It also checks (#550 retrospective) that
+/// no reversible staging choice emits a commit preview with spurious `unavailable` rows.
 #[cfg(test)]
 mod action_lists_tests {
     use super::*;
     use std::collections::{HashSet, VecDeque};
 
+    fn same_committed_board_and_history(before: &Game, after: &Game) -> bool {
+        before.current_card == after.current_card
+            && before.resources == after.resources
+            && before.spaces == after.spaces
+            && before.available == after.available
+            && before.eligibility() == after.eligibility()
+            && before.terror_resolved == after.terror_resolved
+            && before.kidnap == after.kidnap
+            && before.m26_action_ended == after.m26_action_ended
+            && before.assault_finished() == after.assault_finished()
+    }
+
     #[test]
     fn every_self_committing_action_is_previewed_and_states_its_result() {
-        const CAP: usize = 4_000;
+        const CAP: usize = 5_000;
         let mut seen = HashSet::new();
-        let mut queue = VecDeque::from([Game::opening_with_seed(5)]);
+        let mut after_passes = Game::opening_with_seed(5);
+        after_passes.apply("pass").unwrap();
+        after_passes.apply("directorio:pass").unwrap();
+        let mut queue = VecDeque::from([Game::opening_with_seed(5), after_passes]);
         let mut checked = HashSet::new();
+        let mut staging_checked = 0usize;
         while let Some(game) = queue.pop_front() {
             if seen.len() >= CAP {
                 break;
@@ -8255,10 +8379,24 @@ mod action_lists_tests {
                         game.current_card
                     );
                     checked.insert(action.to_owned());
+                } else if same_committed_board_and_history(&game, &after)
+                    && !matches!(action, "kidnap" | "kidnap:roll" | "event:shaded")
+                    && !action.starts_with("rally:beneficiary:")
+                {
+                    staging_checked += 1;
+                    if let Some(preview) = game.preview(&choice) {
+                        assert!(
+                            preview.unavailable.is_empty(),
+                            "reversible staging action `{action}` on card {} should not list unavailable choices: {:?}",
+                            game.current_card,
+                            preview.unavailable
+                        );
+                    }
                 }
                 queue.push_back(after);
             }
         }
+        assert!(staging_checked > 0, "expected reversible staging choices");
         for faction in Faction::ALL {
             assert!(
                 checked
@@ -8268,7 +8406,7 @@ mod action_lists_tests {
                 faction.name()
             );
         }
-        for family in ["paid-rally", "assault", "end-construct", "event"] {
+        for family in ["paid-rally", "assault", "train", "end-construct", "event"] {
             assert!(
                 checked.iter().any(|a| a.split(':').next() == Some(family)),
                 "the walk reaches `{family}`: {checked:?}"

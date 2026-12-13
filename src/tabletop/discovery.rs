@@ -226,7 +226,14 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 ///   including one step past each choice `explore::pruned_openers` returns (#548's
 ///   retrospective);
 /// - a decision panel with no option rows (`choice::panel_rows`) never labels its
-///   unpinned commit "Click an option …" (#545 retrospective).
+///   unpinned commit "Click an option …" (#545 retrospective);
+/// - every non-multiline option row and supported commit button fits on one line
+///   without overlapping its status pill (`choice::check_panel_row_and_commit_fit`,
+///   #550 retrospective);
+/// - sibling choices in the same space (or both panel choices) never share an identical
+///   `(label, explanation)` pair (#550 retrospective);
+/// - active Operations keep their space popovers, transfer activity header, and briefings
+///   isolated from sibling Operations and 26July's rolled Kidnap history (#550 retro).
 #[test]
 fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states() {
     #[derive(Default)]
@@ -237,6 +244,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
         briefings: usize,
         event_panels: usize,
         space_reasons: usize,
+        operation_surfaces: usize,
     }
 
     let mut violations = std::collections::BTreeSet::new();
@@ -261,13 +269,16 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     .submit(choice.owner, view.revision, &choice.id)
                     .unwrap_or_else(|e| panic!("{start}: pruned {}: {e}", choice.id));
                 let action = choice.action();
-                reasons.extend(
-                    after
-                        .observe()
-                        .space_reasons
-                        .into_iter()
-                        .map(|sr| (action, sr)),
-                );
+                let after_view = after.observe();
+                if execution::decision_panel(&after_view) {
+                    for error in choice::check_panel_row_and_commit_fit(&after_view) {
+                        batch.violations.push(format!(
+                            "{start} (card {}, owner {:?}, op {:?}, after {action}): {error}",
+                            after_view.current_card, after_view.owner, after_view.operation
+                        ));
+                    }
+                }
+                reasons.extend(after_view.space_reasons.into_iter().map(|sr| (action, sr)));
             }
             for (after, sr) in reasons {
                 batch.space_reasons += 1;
@@ -279,10 +290,96 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                 }
             }
 
+            // Sibling choices offered in the same space (or both panel rows) must not
+            // collapse to identical `(label, explanation)` text (#550 retrospective).
+            let mut seen_choices = std::collections::HashSet::new();
+            for c in &view.choices {
+                if !seen_choices.insert((c.space(), c.label.as_str(), c.explanation.as_str())) {
+                    batch.violations.push(format!(
+                        "{start} (card {}, owner {:?}, op {:?}): duplicate sibling choice text for `{}` ({:?})",
+                        view.current_card,
+                        view.owner,
+                        view.operation,
+                        c.action(),
+                        c.label
+                    ));
+                }
+            }
+
+            // Active Operations keep their popovers, transfer header, and briefings
+            // isolated from sibling Operations and 26July's rolled Kidnap (#550 retro).
+            if let Some(active) = view.active_operation() {
+                batch.operation_surfaces += 1;
+                let expected_activity = match active {
+                    crate::ActiveOperation::Terror26July
+                    | crate::ActiveOperation::DirectorioTerror => "Terror",
+                    crate::ActiveOperation::Attack => "Attack",
+                    crate::ActiveOperation::March => "March",
+                    crate::ActiveOperation::PaidRally => "Rally",
+                    crate::ActiveOperation::GovernmentTrain => "Train",
+                    crate::ActiveOperation::GovernmentAssault => "Assault",
+                    crate::ActiveOperation::SyndicateConstruct => "Construct",
+                };
+                let got_activity = transfer::activity(&view);
+                if got_activity != expected_activity {
+                    batch.violations.push(format!(
+                        "{start} (card {}, active {active:?}): transfer::activity returned {got_activity:?}, expected {expected_activity:?}",
+                        view.current_card
+                    ));
+                }
+                if let Some(space_targets) = targets::space_targets(&view) {
+                    for target in space_targets.iter().filter(|t| t.state.choosable()) {
+                        if let Some(card) = popover::content(&view, &target.space, None) {
+                            for row in &card.rows {
+                                if active != crate::ActiveOperation::Terror26July
+                                    && row.head.starts_with("Kidnap · rolled")
+                                {
+                                    batch.violations.push(format!(
+                                        "{start} (active {active:?}, space {}): stale rolled Kidnap row leaked into popover",
+                                        target.space
+                                    ));
+                                }
+                                if active == crate::ActiveOperation::GovernmentTrain
+                                    && (row.head.contains("Assault")
+                                        || row
+                                            .button
+                                            .as_deref()
+                                            .is_some_and(|b| b.contains("Assault")))
+                                {
+                                    batch.violations.push(format!(
+                                        "{start} (GovernmentTrain, space {}): Assault text leaked into popover ({:?}, {:?})",
+                                        target.space, row.head, row.button
+                                    ));
+                                }
+                                if active == crate::ActiveOperation::GovernmentAssault
+                                    && (row.head.contains("Train")
+                                        || row
+                                            .button
+                                            .as_deref()
+                                            .is_some_and(|b| b.contains("Train")))
+                                {
+                                    batch.violations.push(format!(
+                                        "{start} (GovernmentAssault, space {}): Train text leaked into popover ({:?}, {:?})",
+                                        target.space, row.head, row.button
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if !execution::decision_panel(&view) {
                 return batch;
             }
             batch.panels += 1;
+
+            for error in choice::check_panel_row_and_commit_fit(&view) {
+                batch.violations.push(format!(
+                    "{start} (card {}, owner {:?}, op {:?}): {error}",
+                    view.current_card, view.owner, view.operation
+                ));
+            }
 
             let executor = view.executing.unwrap_or(view.owner);
             let directorio = view.eligibility.directorio_handoff();
@@ -375,6 +472,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
             totals.briefings += batch.briefings;
             totals.event_panels += batch.event_panels;
             totals.space_reasons += batch.space_reasons;
+            totals.operation_surfaces += batch.operation_surfaces;
         }
     }
 
@@ -391,4 +489,8 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
         "no pending card 17 Event panels explored"
     );
     assert!(totals.space_reasons > 0, "no space reasons explored");
+    assert!(
+        totals.operation_surfaces > 0,
+        "no active Operation surfaces explored"
+    );
 }

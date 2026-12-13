@@ -3402,7 +3402,7 @@ mod tests {
 
     /// Card 17 settled by Government's 2nd Eligible Assault shows that Assault, whatever
     /// the 1st Eligible did (#524): a Limited Assault after 26July's Terror, named
-    /// Limited in the heading (repair C of #521), and a full Assault in the Operation +
+    /// Limited in the heading (repair C of #521), and an ordinary Assault in the Operation +
     /// Special Activity box after the Event.
     #[test]
     fn a_settling_card_17_assault_shows_government_s_assault() {
