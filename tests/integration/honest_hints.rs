@@ -245,11 +245,17 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         // End Terror before a resolved space (#563): one supported Terror space now, or
         // one a remedy of its own makes supported.
         "Resolve Terror in one space" => {
-            let targets: Vec<_> = game
-                .observe()
+            let view = game.observe();
+            let targets: Vec<_> = view
                 .choices
                 .into_iter()
-                .filter(|c| c.action().starts_with("terror:") && c.space().is_some())
+                .filter(|c| {
+                    (c.action().starts_with("terror:")
+                        || c.action().starts_with("directorio:terror:"))
+                        && c.space().is_some_and(|id| {
+                            view.owed_terror.as_deref().is_none_or(|owed| id == owed)
+                        })
+                })
                 .collect();
             let now: Vec<_> = targets
                 .iter()

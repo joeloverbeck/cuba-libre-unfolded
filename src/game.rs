@@ -9,6 +9,10 @@ mod cards;
 pub(crate) mod cash;
 mod construct;
 mod counts;
+mod directorio_terror;
+#[cfg(all(test, feature = "tabletop"))]
+pub(crate) use directorio_terror::tests::prepare_cash_and_casinos;
+pub(crate) use directorio_terror::{Assassination, TerrorPhase};
 pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
 mod infiltrate;
@@ -302,6 +306,8 @@ pub struct Space {
     pub support: i8,
     pub pieces: Vec<Group>,
     pub terror: u8,
+    /// Economic centers hold at most one Sabotage marker (R 3.3.4).
+    pub sabotage: bool,
     /// The pieces here that hold Cash, each one individual Troop, Police or Guerrilla
     /// of one of the groups in `pieces` (R 1.4, 4.5.2). Holders of the same faction,
     /// kind and face are told apart by their order here.
@@ -881,6 +887,8 @@ pub struct Game {
     #[serde(deserialize_with = "Option::deserialize")]
     subvert: Option<subvert::Subvert>,
     #[serde(deserialize_with = "Option::deserialize")]
+    directorio_terror: Option<directorio_terror::DirectorioTerror>,
+    #[serde(deserialize_with = "Option::deserialize")]
     assault: Option<assault::Assault>,
     /// Syndicate's Construct on card 18, 20 or 22 (cleared at the turn to card 20, 21 or 22).
     #[serde(deserialize_with = "Option::deserialize")]
@@ -1291,6 +1299,12 @@ pub struct Observation {
     pub infiltrate_open: bool,
     /// Subvert is open and awaits a map decision or Back to Operation.
     pub subvert_open: bool,
+    /// Terror spaces paid by Directorio, present only while that Operation is open.
+    pub directorio_terror: Option<Vec<Resolved>>,
+    #[serde(skip_serializing)]
+    pub(crate) directorio_terror_phase: Option<TerrorPhase>,
+    #[serde(skip_serializing)]
+    pub(crate) assassination: Option<Assassination>,
     pub removal: Option<Removal>,
     /// Whether the first effect has happened in the open Operation: in Terror, a
     /// resolved Terror, a Kidnap roll or a removal; in another Operation, a paid space,
@@ -2040,6 +2054,7 @@ impl Game {
                     support,
                     pieces,
                     terror: 0,
+                    sabotage: false,
                     cash: vec![],
                 },
             )
@@ -2084,6 +2099,7 @@ impl Game {
             march: None,
             infiltrate: None,
             subvert: None,
+            directorio_terror: None,
             assault: None,
             construct: None,
             the_twelve: None,
@@ -2255,13 +2271,7 @@ impl Game {
             aid: 15,
             alliance: ALLIANCE,
             cash_available: self.cash_available(),
-            // No Operation, Event or phase this build implements places a Sabotage
-            // marker (R 3.3.4 in an economic center, R 4.2.3, R 6.2.1), so the
-            // model holds none.
-            marker_supply: MarkerSupply::left_by(
-                self.spaces.iter().map(|s| s.terror).sum::<u8>(),
-                0,
-            ),
+            marker_supply: self.marker_supply(),
             capabilities,
             momentum,
             finished: show_m26_action
@@ -2271,6 +2281,7 @@ impl Game {
             choices,
             next: self.next(),
             operation: match self.action {
+                _ if self.directorio_terror.is_some() => "Directorio executes Terror",
                 _ if let Some(status) = pact_stop_status.as_deref() => status,
                 _ if current_card == 22 && self.sequence.passed(Faction::M26) => {
                     "26July Passed: Syndicate is 1st Eligible on Raúl"
@@ -2462,6 +2473,8 @@ impl Game {
             pact_plays_on: self.pact_plays_on(),
             special_activity: if self.infiltrated() {
                 Some("Infiltrate".into())
+            } else if self.assassinate_used() {
+                Some("Assassinate".into())
             } else if self.subverted() {
                 Some("Subvert".into())
             } else if self.profit_committed() {
@@ -2470,12 +2483,17 @@ impl Game {
                 kidnap.as_ref().map(|_| "Kidnap".into())
             },
             profit: self.profit_view(),
-            owed_terror: (!after_card_18 && self.owes_santiago()).then(|| "santiago".into()),
+            owed_terror: self
+                .directorio_terror_owed()
+                .or_else(|| (!after_card_18 && self.owes_santiago()).then(|| "santiago".into())),
             transfer: self.transfer.clone(),
             transfer_terms: self.transfer_terms(),
             kidnap,
             kidnap_open: !after_card_18 && self.kidnap_open,
             infiltrate_open: self.selecting_infiltrate(),
+            directorio_terror: self.directorio_terror_progress(),
+            directorio_terror_phase: self.directorio_terror_phase(),
+            assassination: self.assassination().cloned(),
             subvert_open: self.selecting_subvert(),
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
@@ -2486,6 +2504,8 @@ impl Game {
                 attack.committed()
             } else if let Some(march) = &self.march {
                 march.committed()
+            } else if let Some(terror) = &self.directorio_terror {
+                terror.committed()
             } else if let Some(rally) = paid_rally {
                 rally.committed()
             } else {
@@ -2538,6 +2558,8 @@ impl Game {
                     Some(self.infiltrate_reason(space))
                 } else if self.selecting_subvert() {
                     Some(self.subvert_reason(space))
+                } else if self.directorio_terror.is_some() {
+                    self.directorio_terror_reason(space, &here)
                 } else if let Some(rally) = rally {
                     Some(self.paid_rally_space_reason(rally, space, &here))
                 } else if let Some(Attack::Selecting { faction, .. }) = self.attack
@@ -2680,6 +2702,7 @@ impl Game {
                     || self.card_17_settled()
                     || self.attack.is_some()
                     || self.march.is_some()
+                    || self.directorio_terror.is_some()
                     || self.assault_open()
                     || self.construct_is_open()))
             || (self.current_card == 22 && (self.construct_is_open() || self.card_22_complete()))
@@ -2826,6 +2849,12 @@ impl Game {
             .owner;
         self.submit(owner, self.revision, &id)
     }
+    fn marker_supply(&self) -> MarkerSupply {
+        MarkerSupply::left_by(
+            self.spaces.iter().map(|space| space.terror).sum(),
+            self.spaces.iter().filter(|space| space.sabotage).count() as u8,
+        )
+    }
     /// The consequences of an irreversible choice, from a copy of the match. Kidnap's
     /// roll is never applied to a copy, so no future die result can show: opening it
     /// and its roll preview the stakes from current Resources instead.
@@ -2853,6 +2882,8 @@ impl Game {
             | march::FINISH
             | march::RESOLVE_PLAN => &[action],
             _ if action.starts_with("terror:")
+                || action.starts_with(directorio_terror::PREFIX)
+                || action.starts_with(directorio_terror::ASSASSINATE_PREFIX)
                 || (action.starts_with("rally:")
                     && matches!(self.event, Some(EventProgress::Rally(_))))
                 // Choosing a beneficiary with no qualifying space, or the last
@@ -3481,6 +3512,9 @@ impl Game {
         if let Some(march) = &self.march {
             return Some(march.faction);
         }
+        if self.directorio_terror.is_some() {
+            return Some(Faction::Directorio);
+        }
         if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
             return rally.payment_open().then_some(rally.faction);
         }
@@ -3846,6 +3880,8 @@ impl Game {
     pub(crate) fn owner(&self) -> Faction {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
+        } else if self.directorio_terror.is_some() {
+            self.assassination_owner().unwrap_or(Faction::Directorio)
         } else if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
             rally.faction
         } else if let Some(handoff) = self.operation_only_handoff() {
@@ -4353,12 +4389,16 @@ impl Game {
                     "with Attack, in 1 Attack space with an Underground Directorio Guerrilla, Activate 1 Underground Guerrilla only, succeed automatically without rolling (remove the 2 enemy pieces normally), and place 1 Available Directorio Guerrilla Underground as if a \"1\" had been rolled.",
                 )
             },
-            inspect(
-                "directorio:assassinate",
-                "Assassinate · Special Activity",
-                "R 4.1, 4.4.3",
-                "with Terror, in 1 Terror space where Directorio Guerrillas outnumber Police, remove or close any 1 enemy piece and commandeer any removed Cash.",
-            ),
+            if self.current_card == 17 {
+                self.directorio_assassinate_offer(false)
+            } else {
+                inspect(
+                    directorio_terror::ASSASSINATE,
+                    "Assassinate · Special Activity",
+                    "R 4.1, 4.4.3",
+                    "with Terror, in 1 Terror space where Directorio Guerrillas outnumber Police, remove or close any 1 enemy piece and commandeer any removed Cash.",
+                )
+            },
         ]
     }
 
@@ -4446,12 +4486,16 @@ impl Game {
                     "select spaces with a Directorio Guerrilla and an enemy piece; pay 1 Resource per space to Activate all Directorio Guerrillas there and roll to remove or close up to 2 enemy pieces.",
                 )
             },
-            inspect(
-                "directorio:terror",
-                "Terror",
-                "R 3.3.4",
-                "select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place a Terror marker and shift toward Neutral (or Sabotage an economic center).",
-            ),
+            if self.current_card == 17 {
+                self.directorio_terror_offer(limited)
+            } else {
+                inspect(
+                    directorio_terror::OPEN,
+                    "Terror",
+                    "R 3.3.4",
+                    "select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place a Terror marker and shift toward Neutral (or Sabotage an economic center).",
+                )
+            },
         ]
     }
 
@@ -4864,6 +4908,9 @@ impl Game {
         if self.selecting_subvert() {
             return self.subvert_choices();
         }
+        if let Some(choices) = self.assassination_choices() {
+            return choices;
+        }
         if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
             return self.open_paid_rally_choices(rally);
         }
@@ -4914,6 +4961,7 @@ impl Game {
             Some(EventProgress::Rally(rally)) => self.rally_choices(rally),
             _ if let Some(attack) = self.attack => self.attack_choices(attack),
             _ if let Some(march) = &self.march => self.march_choices(march),
+            _ if let Some(terror) = &self.directorio_terror => self.directorio_terror_choices(terror),
             _ => self.terror_choices(),
         };
         let executor = self.executing().unwrap();
@@ -4937,6 +4985,28 @@ impl Game {
                 format!("Under local policy, a voluntary removal commits Attack. Obtain 1 Resource first so {} can be paid.", self.attack_sites(faction).next().filter(|_| self.attack_sites(faction).count() == 1).map_or("an eligible space", AttackSite::name)));
             if self.balance_after_transfers(executor) > 0 {
                 choice.remedies.push("Request a Resource transfer".into());
+            }
+            choice
+        } else if self
+            .directorio_terror
+            .as_ref()
+            .is_some_and(|terror| !terror.committed())
+            && self
+                .directorio_terror_minimum(None)
+                .is_none_or(|cost| cost > self.resources[executor.index()])
+        {
+            let mut choice = self.offer(
+                "remove",
+                "Remove own pieces",
+                false,
+                NEEDS_A_SPACE_RULE,
+                "A removal commits Terror. Keep an affordable Terror space before removing pieces.",
+            );
+            if self
+                .directorio_terror_minimum(None)
+                .is_some_and(|cost| cost <= self.balance_after_transfers(executor))
+            {
+                choice.remedies.push(TRANSFER_REMEDY.into());
             }
             choice
         } else if self.terror_owes_space() && self.resources[Faction::M26.index()] < TERROR_COST {
@@ -5842,6 +5912,7 @@ impl Game {
         });
         let keep_one = last_attack_group
             || last_march_group
+            || self.directorio_terror_keeps_piece(space, group)
             || (group.faction == Faction::M26
                 && (self.protects(&space.id, group.state)
                     || self.holds_last_terror_guerrilla(&space.id, group)));
@@ -5884,6 +5955,10 @@ impl Game {
                             Some(Said::words(
                                 "Keep a Guerrilla that can make an affordable March move after a voluntary removal.",
                             ))
+                        } else if self.directorio_terror.is_some() {
+                            Some(Said::words(format!(
+                                "Keep an Underground Directorio Guerrilla for the Terror that is still required in {space_name}."
+                            )))
                         } else if self.holds_last_terror_guerrilla(&s.id, p) {
                             Some(Said::words(format!(
                                 "Terror needs a space before it can end, so {space_name}'s last Underground Guerrilla stays until Terror resolves one ({ORDINARY_POLICY})."
@@ -6235,6 +6310,19 @@ impl Game {
             _ if self.assault_open() => return self.apply_assault(action, next_revision),
             "march" => self.march = Some(March::open(Faction::M26)),
             "directorio:march" => self.march = Some(March::open(Faction::Directorio)),
+            directorio_terror::OPEN => self.directorio_terror = Some(Default::default()),
+            _ if action == directorio_terror::ASSASSINATE
+                || action.starts_with(directorio_terror::ASSASSINATE_PREFIX) =>
+            {
+                self.apply_assassinate(action)?
+            }
+            _ if action.starts_with(directorio_terror::PREFIX) => {
+                self.apply_directorio_terror(action)?
+            }
+            "back-to-choice" if self.directorio_terror.is_some() => {
+                self.directorio_terror = None;
+                self.transfer = None;
+            }
             _ if action.starts_with("march:") => self.apply_march(action)?,
             "back-to-choice" if self.march.is_some() => {
                 self.march = None;
@@ -6326,6 +6414,9 @@ impl Game {
                 let selection = action.strip_prefix("remove:").ok_or("Unknown choice.")?;
                 self.return_pieces_with_cash(executor, selection)?;
                 self.clear_march_plan_after_removal(selection);
+                if let Some(terror) = &mut self.directorio_terror {
+                    terror.removal_committed = true;
+                }
                 if let Some(Attack::Selecting {
                     removal_committed, ..
                 }) = &mut self.attack
@@ -6484,6 +6575,10 @@ impl Game {
     pub(super) fn operation_may_go_back(&self) -> bool {
         self.attack.is_some_and(|attack| !attack.committed())
             || self.march.as_ref().is_some_and(|march| !march.committed())
+            || self
+                .directorio_terror
+                .as_ref()
+                .is_some_and(|terror| !terror.committed())
             || (self.action == ActionChoice::Terror && !self.m26_action_ended && !self.effect)
             || self.construct_may_go_back()
             || self.assault_may_go_back()
@@ -6585,6 +6680,10 @@ impl Game {
                         .is_some_and(|rally| self.rally_is_limited(rally)),
                 },
             )
+        } else if giver == Faction::Directorio
+            && let Some(cost) = self.directorio_terror_resource_reserve()
+        {
+            (cost, Bound::TerrorPayment)
         } else if giver == Faction::M26 && self.terror_owes_space() && self.effect {
             // A removal has committed the Terror, so it keeps the Resource its first
             // space needs (#563).

@@ -449,6 +449,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             } else if view.march.is_some() {
                 c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
             } else if view.current_card >= 18
+                || view.directorio_terror.is_some()
                 || (view.current_card == 17
                     && !view.eligibility.directorio_handoff()
                     && view.owner != Faction::M26)
@@ -801,14 +802,15 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
         .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
 }
 
-/// Active Attack or March, Event execution, card 18+, and card 17 decisions after 26July's
-/// opening use rows without section headings. Directorio's Kidnap handoff keeps the
-/// menu sections until it starts an action.
+/// Active Attack, March or Directorio Terror, Event execution, card 18+, and card 17
+/// decisions after 26July's opening use rows without section headings. Directorio's
+/// Kidnap handoff keeps the menu sections until it starts an action.
 /// During Assault the rows follow the map line and the record of paid spaces (#169).
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
         && (view.attack.is_some()
             || view.march.is_some()
+            || view.directorio_terror.is_some()
             || (!view.eligibility.directorio_handoff()
                 && (view.owner != Faction::M26
                     || view.event.as_ref().is_some_and(EventProgress::pending))))
@@ -1237,6 +1239,66 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             "subvert-map-line",
             "Choose a Directorio-Controlled Province on the map to Subvert.".into(),
         );
+    }
+    if let Some(resolved) = &view.directorio_terror
+        && view.removal.is_none()
+        && view.transfer.is_none()
+    {
+        use crate::game::TerrorPhase;
+        let instructions = match view.directorio_terror_phase {
+            Some(TerrorPhase::AssassinateSpace) => "Choose an Assassinate space on the map.",
+            Some(TerrorPhase::AssassinateTarget) => "Choose one enemy piece to remove or close.",
+            Some(TerrorPhase::CashOwner) => {
+                "Transfer the target's Cash or remove it for Directorio."
+            }
+            Some(TerrorPhase::Commandeer) => {
+                "Choose a Directorio Guerrilla to hold the removed Cash."
+            }
+            _ if view.owed_terror.is_some() => "Resolve the Terror that Assassinate owes.",
+            _ if view
+                .choices
+                .iter()
+                .any(|c| c.supported && c.space().is_some()) =>
+            {
+                super::execution::MAP_LINE
+            }
+            _ if view
+                .choices
+                .iter()
+                .any(|c| c.supported && c.action() == "directorio:terror:finish") =>
+            {
+                "Finish Terror to record Directorio's action."
+            }
+            _ if view.choices.iter().any(|c| {
+                c.space().is_some()
+                    && c.remedies
+                        .iter()
+                        .any(|remedy| remedy == "Request a Resource transfer")
+            }) =>
+            {
+                "Request a Resource transfer to fund Terror."
+            }
+            _ => "Resolve a Terror space before finishing.",
+        };
+        let mut text = PanelText::instructed("directorio-terror-map-line", instructions.into());
+        text.done(resolved.iter().filter_map(|step| {
+            let space = view.spaces.iter().find(|space| space.id == step.space)?;
+            Some((
+                format!("directorio-terror-done:{}", space.id),
+                format!(
+                    "Terror in {} · paid {} · 1 Guerrilla Activated",
+                    space.name,
+                    resources(step.paid)
+                ),
+            ))
+        }));
+        if let Some(outcome) = &view.assassination {
+            text.done([("assassinate-done".into(), outcome.effect())]);
+            if let Some(cash) = outcome.cash_effect() {
+                text.done([("assassinate-cash-done".into(), cash)]);
+            }
+        }
+        return text;
     }
     if let Some(march) = &view.march
         && view.removal.is_none()
@@ -2404,6 +2466,10 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
             None => view.cards.current.title.into(),
         },
         _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
+        _ if view.directorio_terror.is_some() => format!(
+            "Directorio · {}",
+            operation_heading(view, Faction::Directorio, "Terror")
+        ),
         _ if view.government_assaults() => format!(
             "Government · {}",
             operation_heading(view, Faction::Government, "Assault")
@@ -2685,7 +2751,7 @@ pub(super) fn panel(
             (label, (!choice.supported).then_some("INSPECT"))
         } else if view.march.is_some() {
             (choice.label.as_str(), None)
-        } else if directorio || event_pending {
+        } else if (directorio || event_pending) && view.directorio_terror.is_none() {
             let label = if act == "directorio:pass" {
                 "Pass"
             } else {
@@ -4063,6 +4129,24 @@ pub(super) fn observe(ui: &Interface) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn directorio_terror_without_resources_explains_funding() {
+        let mut game = crate::Game::opening();
+        for action in ["pass", "directorio:terror", "transfer", "give:0:5"] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let panel = super::panel_lines(&view);
+        assert!(panel.lines[0].words.contains("Resource transfer"));
+        let remove = view
+            .choices
+            .iter()
+            .find(|row| row.action() == "remove")
+            .unwrap();
+        assert!(!remove.supported);
+        assert_eq!(remove.remedies, ["Request a Resource transfer"]);
+    }
+
     use super::*;
 
     /// The layout's row tops step by the authored pitch (97.2 frame units, 36 px at

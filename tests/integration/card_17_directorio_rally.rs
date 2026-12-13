@@ -157,7 +157,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
             (LIMITED, "Rally · Limited Operation", true),
             ("directorio:march", "March · Limited Operation", true),
             ("directorio:attack", "Attack · Limited Operation", true),
-            ("directorio:terror", "Terror · Limited Operation", false),
+            ("directorio:terror", "Terror · Limited Operation", true),
         ]
     );
     assert!(
@@ -577,7 +577,8 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
             "event:shaded",
             LIMITED,
             "directorio:march",
-            "directorio:attack"
+            "directorio:attack",
+            "directorio:terror"
         ]
     );
     act(&mut session, LIMITED);
@@ -619,7 +620,8 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
             "directorio:pass",
             LIMITED,
             "directorio:march",
-            "directorio:attack"
+            "directorio:attack",
+            "directorio:terror"
         ]
     );
     act(&mut session, LIMITED);
@@ -824,7 +826,8 @@ fn limited_rally_after_terror_without_kidnap_pays_one_space_and_settles() {
             "directorio:pass",
             LIMITED,
             "directorio:march",
-            "directorio:attack"
+            "directorio:attack",
+            "directorio:terror"
         ]
     );
     let before = guerrillas_in(&menu, CAMAGUEY, Directorio);

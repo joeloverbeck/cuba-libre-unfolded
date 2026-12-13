@@ -233,6 +233,8 @@ struct Moment {
     infiltrated: bool,
     subverted: bool,
     resolved: Vec<Resolved>,
+    directorio_terror: Option<Vec<Resolved>>,
+    assassination: Option<crate::game::Assassination>,
     assault_paid: Vec<AssaultResolution>,
     construct_paid: Vec<ConstructResolution>,
     construct_launder_pending: bool,
@@ -260,6 +262,8 @@ impl Moment {
             actor,
             executing: seen.executing,
             action: seen.action,
+            directorio_terror: seen.directorio_terror.clone(),
+            assassination: seen.assassination.clone(),
             attack: seen.attack,
             march: seen.march.clone(),
             event_executor: seen.event_executor,
@@ -361,6 +365,14 @@ impl Moment {
                 ActionChoice::Pass => Action::Pass,
                 ActionChoice::Terror => Action::Terror,
             },
+            Faction::Directorio
+                if self.directorio_terror.is_some()
+                    || self.eligibility.card_actions.iter().any(|a| {
+                        a.faction == faction && a.kind.operation() == Some(crate::Operation::Terror)
+                    }) =>
+            {
+                Action::Terror
+            }
             Faction::Government if self.fangio_shaded.is_some() => Action::EventShaded,
             Faction::Government if let Some(fangio) = &self.fangio => match fangio.text {
                 EventText::Unshaded => Action::EventUnshaded,
@@ -507,7 +519,12 @@ enum Item {
         balance: Balance,
         activated: u8,
         markers: u8,
+        sabotage: bool,
         support: Option<(i8, i8)>,
+    },
+    Assassinate {
+        space: String,
+        outcome: crate::game::Assassination,
     },
     Assault {
         space: String,
@@ -732,7 +749,17 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
     let left_march = before.march.is_some()
         && after.march.is_none()
         && before.eligibility.card_actions == after.eligibility.card_actions;
-    if left_march || left_attack || left_terror || left_construct || left_rally || left_assault {
+    let left_directorio_terror = before.directorio_terror.is_some()
+        && after.directorio_terror.is_none()
+        && before.eligibility.card_actions == after.eligibility.card_actions;
+    if left_march
+        || left_attack
+        || left_terror
+        || left_directorio_terror
+        || left_construct
+        || left_rally
+        || left_assault
+    {
         // Back is offered only before the first Operation effect. No Operation's
         // transfer is one (#530, #531), so a Resource that moved stays told: a
         // Resource transfer is never erased (R 1.5.1). Requests that moved nothing are
@@ -860,19 +887,41 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             items.push(Item::AttackGoods { space: name(city) });
         }
     }
-    for resolved in after.resolved.iter().skip(before.resolved.len()) {
-        let (was, is) = (before.space(&resolved.space), after.space(&resolved.space));
-        items.push(Item::Terror {
-            space: is.name.clone(),
-            paid: resolved.paid,
-            balance: balance(before, after, Faction::M26),
-            activated: lost(was, is)
-                .iter()
-                .filter(|group| group.state == State::Underground)
-                .map(|group| group.count)
-                .sum(),
-            markers: is.terror - was.terror,
-            support: (was.support != is.support).then_some((was.support, is.support)),
+    for (faction, resolved, previous) in [
+        (
+            Faction::M26,
+            after.resolved.as_slice(),
+            before.resolved.len(),
+        ),
+        (
+            Faction::Directorio,
+            after.directorio_terror.as_deref().unwrap_or_default(),
+            before.directorio_terror.as_ref().map_or(0, Vec::len),
+        ),
+    ] {
+        for resolved in resolved.iter().skip(previous) {
+            let (was, is) = (before.space(&resolved.space), after.space(&resolved.space));
+            items.push(Item::Terror {
+                space: is.name.clone(),
+                paid: resolved.paid,
+                balance: balance(before, after, faction),
+                activated: lost(was, is)
+                    .iter()
+                    .filter(|group| group.faction == faction && group.state == State::Underground)
+                    .map(|group| group.count)
+                    .sum(),
+                markers: is.terror - was.terror,
+                sabotage: !was.sabotage && is.sabotage,
+                support: (was.support != is.support).then_some((was.support, is.support)),
+            });
+        }
+    }
+    if before.assassination.is_none()
+        && let Some(outcome) = &after.assassination
+    {
+        items.push(Item::Assassinate {
+            space: name(&outcome.space),
+            outcome: outcome.clone(),
         });
     }
     for paid in after.assault_paid.iter().skip(before.assault_paid.len()) {
@@ -1217,6 +1266,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::Subvert { space, .. }
             | Item::Kidnap { space, .. }
             | Item::Terror { space, .. }
+            | Item::Assassinate { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }
             | Item::ManagedCasinos { space, .. }

@@ -164,7 +164,10 @@ pub(super) fn draw(
     let scale = reference_pixel(&window);
     let shown = ui.status.visible().and_then(|id| {
         let space = game.spaces.iter().find(|s| &s.id == id)?;
-        let reason = targeting.reason(id).map(str::to_owned);
+        let reason = targeting
+            .reason(id)
+            .map(str::to_owned)
+            .or_else(|| space.sabotage.then(|| "Sabotaged".into()));
         let cash = ui
             .cash_hover
             .as_deref()

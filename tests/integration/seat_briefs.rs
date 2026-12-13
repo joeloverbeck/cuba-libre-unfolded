@@ -437,7 +437,11 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
                 "R 3.3.3",
                 "on card 17 as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation",
             ),
-            ("Terror", "R 3.3.4", NOT),
+            (
+                "Terror",
+                "R 3.3.4",
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation",
+            ),
         ],
         [
             (
@@ -589,6 +593,8 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
             vec![(choice.owner, "Profit")]
         }
         "directorio:rally" | "directorio:limited-operation" => vec![(choice.owner, "Rally")],
+        "directorio:terror" => vec![(choice.owner, "Terror")],
+        terror if terror.starts_with("directorio:terror:") => vec![(Faction::Directorio, "Terror")],
         "march" | "directorio:march" => vec![(choice.owner, "March")],
         march if march.starts_with("march:") => vec![],
         "paid-rally:finish" => vec![],

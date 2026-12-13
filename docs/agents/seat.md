@@ -203,6 +203,21 @@ The proclamation reader exposes `proclamations` or `KeyR` to open the public rec
 
 ## Choices
 
+Directorio Terror on card 17 opens with `<revision>:directorio:terror`. Select a
+map space and pin its `<revision>:directorio:terror:<space>` row in the popover.
+Use `<revision>:directorio:terror:finish` to finish once the required spaces resolve.
+The map uses the same paid-space and refused-space controls as the other Operations.
+
+The Special Activity row is `<revision>:directorio:assassinate`. In a position that
+offers it, select a space using `<revision>:directorio:assassinate:space:<space>`
+on the map, then the panel's `<revision>:directorio:assassinate:target:<faction>:<group>[:<n>]`
+choice for the piece or Cash holder. Before choosing the target, `<revision>:directorio:assassinate:cancel`
+returns to Terror. If a target holds Cash, its owner chooses
+`<revision>:directorio:assassinate:cash:<destination>` or
+`<revision>:directorio:assassinate:cash:remove`. Directorio assigns removed
+Cash with `<revision>:directorio:assassinate:commandeer:<destination>`.
+A destination is `<faction>:<group>[:<n>]` for a surviving piece in the space.
+
 Each choice id starts with the revision it was offered at. Submit supported ids from the observation's `choices` (or a `--brief` reply). To preview an option, use its component.
 
 | Choice | Meaning |
@@ -284,6 +299,7 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:end-terror`, `<revision>:terror:<space>`, `<revision>:kidnap` | Execution steps during Terror. End Terror is refused until Terror has resolved a space, with "Resolve Terror in one space" as its remedy while one can be paid ([policy](../local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)). End Terror's `preview.on_commit` is its ON COMMIT list, one item each in the rules authority's words: the box it records, 26July's Ineligibility after the card (R 2.3.7) and, while a request is pending, its withdrawal (local policy, #58); its `notes` keep the explanations (spec #353). |
 | `<revision>:transfer` | Opens a Resource transfer during Terror, card 17 Event choices, either Rally, Government's Assault, Syndicate's Construct, the Manifesto, The Twelve's shaded Event or either Fangio Event text. |
 | `<revision>:remove` | Opens voluntary removal during Terror, card 17 Event choices, either Rally, Government's Assault, the Manifesto, The Twelve's shaded Event or either Fangio Event text. Before an ordinary Operation's first space, it is refused until the faction holds that space's cost, and Terror keeps the last Underground Guerrilla in a Terror space ([policy](../local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)). During Construct or Syndicate's card 17 Event, it opens **Manage own pieces**. |
+| `<revision>:directorio:terror:<space>`, `<revision>:directorio:terror:finish` | Select a Terror space on the map or finish the open Directorio Operation. Limited Terror resolves in one space. |
 | `<revision>:back-to-choice` | Goes back to the action choice from Terror, Construct, Assault or paid Rally (Limited Operations included) until the first effect. A Resource transfer is not an effect: it stays, and Back stays offered (#530 for Limited Operations, #531 for Terror and paid Rally). During a pending Construct, Assault or paid Rally request, the human requester can use the offered withdrawal when the pending tab is showing. Unavailable in removal mode or while Kidnap is open. |
 | `<revision>:paid-rally:withdraw` | Withdraws the Rallying faction's pending request after a Rally effect has committed and returns to Rally. The requester owns the choice. Use **Withdraw request · continue Rally** when the pending tab is showing. |
 | `<revision>:kidnap:roll`, `<revision>:kidnap:cancel` | Kidnap's Roll and Cancel. The roll's `preview.on_commit` holds the proceeds the die can take and, when the roll owes Santiago's Terror, the reserved Resource and Guerrilla (spec #353); opening Kidnap commits neither, so its `notes` state them. Once rolled, `observation.kidnap` holds the die and both balances; the execution panel's DONE item `kidnap-record` states the die and what Government paid. |
@@ -499,6 +515,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.march` | Open March, the executing faction, the pending group selection and the planned groups. |
 | `observation.attack` | Open Attack and its selected space. A resolved Attack carries the committed face (null for Ambush), strength, revision and target allowance. |
 | `observation.assault_paid` | Paid Assault spaces and removals on the current card. |
+| `observation.directorio_terror` | Resolved spaces and the cost of each while Directorio Terror is open, otherwise null. |
 | `observation.construct_paid` | Paid Construct spaces and Casino plans on the current card. |
 | `observation.construct_box` | Sequence of Play box Construct's Finish records while Construct is open (omitted when null). |
 | `observation.construct_launder_pending` | Whether R 2.3.6 Launder is pending after a paid Limited Construct on card 22 (omitted when false). |

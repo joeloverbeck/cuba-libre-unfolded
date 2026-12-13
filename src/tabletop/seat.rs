@@ -1025,6 +1025,7 @@ mod tests {
 
     mod card_dismissal;
     mod cash;
+    mod directorio_terror;
     mod fangio;
     mod free_rally;
     mod motion;

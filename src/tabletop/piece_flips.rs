@@ -335,6 +335,7 @@ mod tests {
                 })
                 .collect(),
             terror: 0,
+            sabotage: false,
         }
     }
 

@@ -95,6 +95,39 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
         .collect()
 }
 
+#[test]
+fn terror_headline_counts_a_space_with_assassinate_once() {
+    let space = "Camagüey Province";
+    let items = [
+        Item::Terror {
+            space: space.into(),
+            paid: 1,
+            balance: Balance { from: 5, to: 4 },
+            activated: 1,
+            markers: 1,
+            sabotage: false,
+            support: Some((-1, 0)),
+        },
+        Item::Assassinate {
+            space: space.into(),
+            outcome: crate::game::Assassination {
+                space: "camaguey-province".into(),
+                target: Group {
+                    faction: Faction::Government,
+                    kind: Kind::Troops,
+                    state: State::Ordinary,
+                    count: 1,
+                },
+                cash: None,
+            },
+        },
+    ];
+    assert_eq!(
+        headline(Faction::Directorio, Action::Terror, "", false, true, &items),
+        "Directorio executes Terror in Camagüey Province"
+    );
+}
+
 /// `again` says that an earlier report told the beginning of this same action.
 pub(super) fn headline(
     faction: Faction,
@@ -362,6 +395,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 balance,
                 activated,
                 markers,
+                sabotage,
                 support,
             } => {
                 let mut lines = vec![
@@ -374,12 +408,20 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                         verb(*markers, "marker is", "markers are")
                     ));
                 }
+                if *sabotage {
+                    lines.push("A Sabotage marker is placed.".into());
+                }
                 lines.extend(
                     support.map(|(from, to)| {
                         format!("{} → {}.", support_level(from), support_level(to))
                     }),
                 );
                 Some(article(format!("Terror in {space}"), lines))
+            }
+            Item::Assassinate { space, outcome } => {
+                let mut lines = vec![outcome.effect()];
+                lines.extend(outcome.cash_effect());
+                Some(article(format!("Assassinate in {space}"), lines))
             }
             Item::Assault {
                 removed, closed, ..

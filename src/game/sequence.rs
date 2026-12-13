@@ -52,6 +52,7 @@ impl Operation {
 #[serde(deny_unknown_fields)]
 pub enum SpecialActivity {
     Ambush,
+    Assassinate,
     Kidnap,
     Infiltrate,
     Profit,
@@ -61,6 +62,7 @@ impl SpecialActivity {
     pub fn name(self) -> &'static str {
         match self {
             Self::Ambush => "Ambush",
+            Self::Assassinate => "Assassinate",
             Self::Kidnap => "Kidnap",
             Self::Infiltrate => "Infiltrate",
             Self::Profit => "Profit",
