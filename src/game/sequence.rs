@@ -19,6 +19,7 @@ pub enum Operation {
     Attack,
     March,
     Terror,
+    Train,
     Assault,
     Rally,
     Construct,
@@ -29,6 +30,7 @@ impl Operation {
             Self::Attack => "Attack",
             Self::March => "March",
             Self::Terror => "Terror",
+            Self::Train => "Train",
             Self::Assault => "Assault",
             Self::Rally => "Rally",
             Self::Construct => "Construct",
@@ -40,6 +42,7 @@ impl Operation {
         match self {
             Self::Attack | Self::Terror => EligibilityReason::ExecutedOperation,
             Self::March => EligibilityReason::ExecutedMarch,
+            Self::Train => EligibilityReason::ExecutedTrain,
             Self::Assault => EligibilityReason::ExecutedAssault,
             Self::Rally => EligibilityReason::ExecutedRally,
             Self::Construct => EligibilityReason::ExecutedConstruct,

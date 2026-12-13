@@ -370,6 +370,11 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
                 terms.limit,
                 if limited { "Limited Rally" } else { "Rally" }
             ),
+            Bound::TrainPayment { limited } => format!(
+                "Limit {}: pay for {} first to give more",
+                terms.limit,
+                if limited { "Limited Train" } else { "Train" }
+            ),
             Bound::AssaultPayment { limited } => format!(
                 "Limit {}: pay for {} first to give more",
                 terms.limit,

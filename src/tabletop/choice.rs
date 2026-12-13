@@ -450,6 +450,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
             } else if view.current_card >= 18
                 || view.directorio_terror.is_some()
+                || view.train.is_some()
                 || (view.current_card == 17
                     && !view.eligibility.directorio_handoff()
                     && view.owner != Faction::M26)
@@ -811,6 +812,7 @@ fn card_17_compact_rows(view: &Observation) -> bool {
         && (view.attack.is_some()
             || view.march.is_some()
             || view.directorio_terror.is_some()
+            || view.train.is_some()
             || (!view.eligibility.directorio_handoff()
                 && (view.owner != Faction::M26
                     || view.event.as_ref().is_some_and(EventProgress::pending))))
@@ -1239,6 +1241,81 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             "subvert-map-line",
             "Choose a Directorio-Controlled Province on the map to Subvert.".into(),
         );
+    }
+    if let Some(train) = &view.train
+        && view.removal.is_none()
+        && view.transfer.is_none()
+    {
+        use crate::TrainPhaseView;
+        let instructions = match train.phase {
+            TrainPhaseView::PlacingCubes => {
+                "Choose Troops and Police to place (up to 4 Available cubes), then confirm or cancel."
+            }
+            TrainPhaseView::ChoosingBaseSpace => {
+                "Choose a paid Train space on the map to replace 2 cubes with 1 Government Base."
+            }
+            TrainPhaseView::ChoosingBaseCubes => {
+                "Choose which 2 Government cubes to replace with 1 Available Government Base."
+            }
+            TrainPhaseView::AssigningBaseCash => {
+                "Choose each replaced holder's Cash destination, then commit or cancel."
+            }
+            TrainPhaseView::ChoosingCivicSpace => {
+                "Choose a paid Train space on the map for Civic Action (4 Resources per step)."
+            }
+            TrainPhaseView::CivicActionActive => {
+                "Spend 4 Resources for another Civic Action step in this space, or Finish Train."
+            }
+            TrainPhaseView::FollowUpDone => {
+                "Follow-up complete. Finish Train to record Government's action."
+            }
+            TrainPhaseView::SelectingSpace
+                if view
+                    .choices
+                    .iter()
+                    .any(|c| c.supported && c.space().is_some()) =>
+            {
+                super::execution::MAP_LINE
+            }
+            TrainPhaseView::SelectingSpace if !train.paid.is_empty() => {
+                "Choose a follow-up in one paid space, or Finish Train."
+            }
+            TrainPhaseView::SelectingSpace
+                if view.choices.iter().any(|c| {
+                    c.space().is_some()
+                        && c.remedies
+                            .iter()
+                            .any(|remedy| remedy == "Request a Resource transfer")
+                }) =>
+            {
+                "Request a Resource transfer to fund Train."
+            }
+            TrainPhaseView::SelectingSpace => "Pay for a Train space on the map before finishing.",
+        };
+        let mut text = PanelText::instructed("train-map-line", instructions.into());
+        let mut done: Vec<(String, String)> = train
+            .paid
+            .iter()
+            .filter_map(|step| {
+                let space = view.spaces.iter().find(|space| space.id == step.space)?;
+                Some((
+                    format!("train-done:{}", space.id),
+                    step.summary(&space.name),
+                ))
+            })
+            .collect();
+        if let Some(outcome) = &train.base_outcome
+            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
+        {
+            done.push(("train-base-done".into(), outcome.summary(&space.name)));
+        }
+        if let Some(outcome) = &train.civic_action
+            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
+        {
+            done.push(("train-civic-done".into(), outcome.summary(&space.name)));
+        }
+        text.done(done);
+        return text;
     }
     if let Some(resolved) = &view.directorio_terror
         && view.removal.is_none()
@@ -2469,6 +2546,10 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
         _ if view.directorio_terror.is_some() => format!(
             "Directorio · {}",
             operation_heading(view, Faction::Directorio, "Terror")
+        ),
+        _ if view.train.is_some() => format!(
+            "Government · {}",
+            operation_heading(view, Faction::Government, "Train")
         ),
         _ if view.government_assaults() => format!(
             "Government · {}",

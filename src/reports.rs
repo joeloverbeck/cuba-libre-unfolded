@@ -45,6 +45,7 @@ pub enum Action {
     EventShaded,
     Manifesto,
     PaidRally,
+    Train,
     Assault,
     Construct,
 }
@@ -235,6 +236,7 @@ struct Moment {
     resolved: Vec<Resolved>,
     directorio_terror: Option<Vec<Resolved>>,
     assassination: Option<crate::game::Assassination>,
+    train: Option<crate::TrainView>,
     assault_paid: Vec<AssaultResolution>,
     construct_paid: Vec<ConstructResolution>,
     construct_launder_pending: bool,
@@ -290,6 +292,7 @@ impl Moment {
             infiltrated: seen.special_activity.as_deref() == Some("Infiltrate"),
             subverted: seen.special_activity.as_deref() == Some("Subvert"),
             resolved: seen.resolved.clone(),
+            train: seen.train.clone(),
             assault_paid: seen.assault_paid.clone(),
             construct_paid: seen.construct_paid.clone(),
             construct_launder_pending: seen.construct_launder_pending,
@@ -378,7 +381,14 @@ impl Moment {
                 EventText::Unshaded => Action::EventUnshaded,
                 EventText::Shaded => Action::EventShaded,
             },
-            // Assault is the one Operation this build plays for Government.
+            Faction::Government
+                if self.train.is_some()
+                    || self.eligibility.card_actions.iter().any(|a| {
+                        a.faction == faction && a.kind.operation() == Some(crate::Operation::Train)
+                    }) =>
+            {
+                Action::Train
+            }
             Faction::Government
                 if self.executing == Some(faction) || self.eligibility.government_box.is_some() =>
             {
@@ -591,6 +601,28 @@ enum Item {
         cash_available: (u8, u8),
     },
     NoRally(Faction),
+    TrainPlace {
+        space: String,
+        paid: u8,
+        balance: Balance,
+        troops: u8,
+        police: u8,
+    },
+    TrainBase {
+        space: String,
+        troops: u8,
+        police: u8,
+        cash_moves: Vec<crate::ReturnedCash>,
+        cash_available: (u8, u8),
+    },
+    TrainCivicAction {
+        space: String,
+        paid: u8,
+        balance: Balance,
+        removed_terror: bool,
+        support_from: i8,
+        support_to: i8,
+    },
 }
 
 /// Standing and Control changes at the decision that changed a Casino.
@@ -923,6 +955,50 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             space: name(&outcome.space),
             outcome: outcome.clone(),
         });
+    }
+    if let Some(after_train) = &after.train {
+        let before_paid = before.train.as_ref().map_or(0, |t| t.paid.len());
+        for paid in after_train.paid.iter().skip(before_paid) {
+            items.push(Item::TrainPlace {
+                space: name(&paid.space),
+                paid: paid.paid,
+                balance: balance(before, after, Faction::Government),
+                troops: paid.troops,
+                police: paid.police,
+            });
+        }
+        if before
+            .train
+            .as_ref()
+            .and_then(|t| t.base_outcome.as_ref())
+            .is_none()
+            && let Some(outcome) = &after_train.base_outcome
+        {
+            items.push(Item::TrainBase {
+                space: name(&outcome.space),
+                troops: outcome.troops,
+                police: outcome.police,
+                cash_moves: outcome.cash_moves.clone(),
+                cash_available: (before.cash_available, after.cash_available),
+            });
+        }
+        let before_civic_steps = before
+            .train
+            .as_ref()
+            .and_then(|t| t.civic_action.as_ref())
+            .map_or(0, |c| c.steps.len());
+        if let Some(civic) = &after_train.civic_action {
+            for step in civic.steps.iter().skip(before_civic_steps) {
+                items.push(Item::TrainCivicAction {
+                    space: name(&civic.space),
+                    paid: 4,
+                    balance: balance(before, after, Faction::Government),
+                    removed_terror: step.removed_terror,
+                    support_from: step.support_from,
+                    support_to: step.support_to,
+                });
+            }
+        }
     }
     for paid in after.assault_paid.iter().skip(before.assault_paid.len()) {
         let (was, is) = (before.space(&paid.space), after.space(&paid.space));
@@ -1267,6 +1343,9 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::Kidnap { space, .. }
             | Item::Terror { space, .. }
             | Item::Assassinate { space, .. }
+            | Item::TrainPlace { space, .. }
+            | Item::TrainBase { space, .. }
+            | Item::TrainCivicAction { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }
             | Item::ManagedCasinos { space, .. }

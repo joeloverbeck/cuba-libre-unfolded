@@ -709,20 +709,30 @@ fn operation_effect(choice: &Choice) -> bool {
         ["paid-rally", _, "place" | "flip" | "base", _] | ["paid-rally", "exchange", "commit"] => {
             true
         }
+        // Train (#550): placing 0 cubes in a no-Base Province commits on select;
+        // Cities/Base-Provinces commit on confirm; non-Cash Base mixes commit at once;
+        // Cash-holder mixes commit at `train:base:commit`; Civic Action commits per step.
+        ["train", "select", _] => choice.label.contains("place 0 cubes"),
+        ["train", "place", "confirm"]
+        | ["train", "base", "mix", _]
+        | ["train", "base", "commit"]
+        | ["train", "civic", "space", _]
+        | ["train", "civic", "step"] => true,
         ["remove", _, _, n] => n != "0",
         _ => false,
     }
 }
 
 /// The decisions that open another faction's Operation on card 17: Directorio's Rally
-/// and Limited Rally, Government's Assault (Limited or not) and Syndicate's Construct,
-/// with Profit or Limited.
-const OPENINGS: [&str; 9] = [
+/// and Limited Rally, Government's Train and Assault (Limited or not) and Syndicate's
+/// Construct, with Profit or Limited.
+const OPENINGS: [&str; 10] = [
     "directorio:attack",
     "directorio:march",
     "directorio:rally",
     "directorio:limited-operation",
     "directorio:terror",
+    "government:train",
     "government:assault",
     "syndicate:construct",
     "syndicate:construct-profit",
@@ -824,6 +834,48 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                     .is_none_or(|picked| picked.id != choice.id)
             {
                 continue;
+            }
+            // Train's cube stepper is reversible until confirm; follow one City, one
+            // no-Base Province, one reversible step, one removal and confirm/cancel/finish
+            // at this first-effect seam so the BFS stays bounded.
+            if let Some(train) = &view.train {
+                let action = choice.action();
+                if action.starts_with("train:select:")
+                    && (!train.paid.is_empty()
+                        || !matches!(action, "train:select:havana" | "train:select:las-villas"))
+                {
+                    continue;
+                }
+                if !train.paid.is_empty()
+                    && matches!(
+                        action,
+                        "transfer"
+                            | "remove"
+                            | "train:followup:base"
+                            | "train:followup:civic-action"
+                    )
+                {
+                    continue;
+                }
+                if view.removal.is_some()
+                    && action.starts_with("remove:")
+                    && action != "remove:havana:troops:1"
+                {
+                    continue;
+                }
+                if matches!(
+                    action,
+                    "train:place:troops:remove"
+                        | "train:place:police:add"
+                        | "train:place:police:remove"
+                ) {
+                    continue;
+                }
+                if action == "train:place:troops:add"
+                    && train.placing.as_ref().is_some_and(|p| p.troops > 0)
+                {
+                    continue;
+                }
             }
             let mut after = game.clone();
             after

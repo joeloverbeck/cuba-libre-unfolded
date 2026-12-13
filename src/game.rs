@@ -32,6 +32,7 @@ mod said;
 mod sequence;
 pub(crate) mod the_twelve;
 mod titles;
+pub(crate) mod train;
 pub use assault::AssaultResolution;
 use cards::{
     CARD_20_ORDER, CARD_21_ORDER, FANGIO_SHADED, FANGIO_UNSHADED, THE_TWELVE_SHADED,
@@ -72,6 +73,10 @@ pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity, rally
 use sequence::{EventEligibility, Sequence};
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
+pub use train::{
+    CivicActionOutcome, CivicActionStep, PendingCubeCash, PendingTrainBase, TrainBaseOutcome,
+    TrainPhaseView, TrainPlacing, TrainResolution, TrainView,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Faction {
@@ -699,6 +704,7 @@ pub enum EligibilityReason {
     ExecutedOperation,
     ExecutedMarch,
     ExecutedEvent,
+    ExecutedTrain,
     ExecutedAssault,
     ExecutedConstruct,
     ExecutedRally,
@@ -713,6 +719,7 @@ impl EligibilityReason {
             Self::ExecutedOperation => "executed Terror",
             Self::ExecutedMarch => "executed March",
             Self::ExecutedEvent => "executed the Event",
+            Self::ExecutedTrain => "executed Train",
             Self::ExecutedAssault => "executed Assault",
             Self::ExecutedConstruct => "executed Construct",
             Self::ExecutedRally => "executed Rally",
@@ -889,6 +896,8 @@ pub struct Game {
     #[serde(deserialize_with = "Option::deserialize")]
     directorio_terror: Option<directorio_terror::DirectorioTerror>,
     #[serde(deserialize_with = "Option::deserialize")]
+    train: Option<train::Train>,
+    #[serde(deserialize_with = "Option::deserialize")]
     assault: Option<assault::Assault>,
     /// Syndicate's Construct on card 18, 20 or 22 (cleared at the turn to card 20, 21 or 22).
     #[serde(deserialize_with = "Option::deserialize")]
@@ -905,6 +914,8 @@ pub struct Game {
     /// The spaces where 26July's Terror resolved, in the order resolved (#171): the
     /// execution panel lists them so, which the map's markers cannot tell.
     pub(crate) terror_resolved: Vec<String>,
+    /// Current US Alliance level (R 6.3.1); defaults to Firm on card 17.
+    pub(crate) alliance: UsAlliance,
 }
 
 /// Removal mode (#73): open from "Remove own pieces" until Done. Each decision in it
@@ -1033,6 +1044,9 @@ pub enum Bound {
     AttackPayment { site: Option<AttackSite> },
     /// A voluntary removal has committed a March that needs a paid destination.
     MarchPayment,
+    /// The Resources Government keeps for the Train payment that a removal
+    /// committed: a Limited Train's one space or an ordinary one's first.
+    TrainPayment { limited: bool },
     /// The Resources Government keeps for the Assault payment that a removal
     /// committed: a Limited Assault's one space or an ordinary one's first.
     AssaultPayment { limited: bool },
@@ -1055,6 +1069,7 @@ impl From<Bound> for &'static str {
             Bound::ConstructPayment { .. } => "ConstructPayment",
             Bound::AttackPayment { .. } => "AttackPayment",
             Bound::MarchPayment => "MarchPayment",
+            Bound::TrainPayment { .. } => "TrainPayment",
             Bound::AssaultPayment { .. } => "AssaultPayment",
             Bound::TerrorPayment => "TerrorPayment",
             Bound::ProfitConstruct => "ProfitConstruct",
@@ -1103,6 +1118,7 @@ impl TransferTerms {
             | Bound::ConstructPayment { .. }
             | Bound::AttackPayment { .. }
             | Bound::MarchPayment
+            | Bound::TrainPayment { .. }
             | Bound::AssaultPayment { .. }
             | Bound::TerrorPayment
             | Bound::ProfitConstruct
@@ -1159,6 +1175,18 @@ impl TransferTerms {
                 "local policy reserves 1 Resource for the committed Attack in {}",
                 site.map_or("an eligible space", AttackSite::name)
             ),
+            Bound::TrainPayment { limited } => {
+                let (operation, space, policy) = if limited {
+                    ("Limited Train", "its one space", train::LIMITED_POLICY)
+                } else {
+                    ("Train", "its first space", ORDINARY_POLICY)
+                };
+                return Some(format!(
+                    "{amount} is more than {}. A removal committed this {operation}, which needs {} for {space}. Pay first to give more ({policy}).",
+                    self.limit,
+                    resources(self.reserved),
+                ));
+            }
             Bound::AssaultPayment { limited } => {
                 let (operation, space, policy) = if limited {
                     ("Limited Assault", "its one space", assault::LIMITED_POLICY)
@@ -1273,6 +1301,9 @@ pub struct Observation {
     /// What Government paid in each space it Assaulted on this card and what was
     /// removed or closed there, in the order paid (#169). Empty outside an Assault.
     pub assault_paid: Vec<AssaultResolution>,
+    /// Open Government Train Operation state (R 3.2.1), present only while Train is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub train: Option<TrainView>,
     /// Paid Construct spaces in order, with the Casino action that each payment resolved.
     pub construct_paid: Vec<ConstructResolution>,
     /// The Sequence of Play box Construct's Finish records, while Construct is open.
@@ -2100,12 +2131,14 @@ impl Game {
             infiltrate: None,
             subvert: None,
             directorio_terror: None,
+            train: None,
             assault: None,
             construct: None,
             the_twelve: None,
             fangio_shaded: None,
             fangio: None,
             terror_resolved: Vec::new(),
+            alliance: ALLIANCE,
             available,
         }
     }
@@ -2269,7 +2302,7 @@ impl Game {
             deck,
             passed: Faction::ALL.map(|f| self.sequence.passed(f)),
             aid: 15,
-            alliance: ALLIANCE,
+            alliance: self.alliance,
             cash_available: self.cash_available(),
             marker_supply: self.marker_supply(),
             capabilities,
@@ -2364,6 +2397,10 @@ impl Game {
                     "Government Passed: Syndicate is 1st Eligible on card 18"
                 }
                 _ if let Some(status) = assault_handoff_status.as_deref() => status,
+                _ if self.train_open() && self.train_limited() => {
+                    "Government executes Limited Train"
+                }
+                _ if self.train_open() => "Government executes Train",
                 _ if self.assault_open() => "Government executes Assault",
                 _ if self.march.is_some() && self.march_limited() => {
                     "Limited March · one destination"
@@ -2463,6 +2500,7 @@ impl Game {
             } else {
                 self.assault_paid()
             },
+            train: self.train_view(),
             construct_paid: if !matches!(current_card, 17 | 18 | 20 | 22) {
                 vec![]
             } else {
@@ -2498,6 +2536,8 @@ impl Game {
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
                 self.construct_committed()
+            } else if self.train_open() {
+                self.train_committed()
             } else if self.assault_open() {
                 self.assault_committed()
             } else if let Some(attack) = self.attack {
@@ -2580,6 +2620,8 @@ impl Game {
                     Some(self.profit_reason(space))
                 } else if self.construct_is_open() {
                     Some(self.construct_reason(space, &here))
+                } else if self.train_open() {
+                    self.train_reason(space, &here)
                 } else if self.assault.is_some() {
                     self.assault_reason(space, &here)
                 } else if let Some(EventProgress::Rally(free_rally)) = &self.event {
@@ -2703,6 +2745,7 @@ impl Game {
                     || self.attack.is_some()
                     || self.march.is_some()
                     || self.directorio_terror.is_some()
+                    || self.train_open()
                     || self.assault_open()
                     || self.construct_is_open()))
             || (self.current_card == 22 && (self.construct_is_open() || self.card_22_complete()))
@@ -2792,6 +2835,7 @@ impl Game {
         if self.event.as_ref().is_some_and(EventProgress::pending)
             || self.card_17_settled()
             || self.sequence.actions().is_empty()
+            || self.train_open()
             || self.assault_open()
             || self.construct_is_open()
         {
@@ -2892,6 +2936,13 @@ impl Game {
                 || action == MANIFESTO_DECLINE
                 || Self::assault_payment_space(action).is_some()
                 || action == assault::FINISH
+                || action == train::PLACE_CONFIRM
+                || action == train::BASE_COMMIT
+                || action == train::CIVIC_STEP
+                || action == train::FINISH
+                || action.starts_with(train::SELECT_PREFIX)
+                || action.starts_with(train::BASE_MIX_PREFIX)
+                || action.starts_with(train::CIVIC_SPACE_PREFIX)
                 || Self::is_construct_action(action)
                 || paid_rally::payment(action).is_some()
                 || action == paid_rally::EXCHANGE_COMMIT
@@ -3503,6 +3554,9 @@ impl Game {
         if self.construct_is_open() {
             return Some(Faction::Syndicate);
         }
+        if self.train_open() {
+            return Some(Faction::Government);
+        }
         if self.assault_open() {
             return Some(Faction::Government);
         }
@@ -3882,6 +3936,8 @@ impl Game {
             giver
         } else if self.directorio_terror.is_some() {
             self.assassination_owner().unwrap_or(Faction::Directorio)
+        } else if self.train_open() {
+            Faction::Government
         } else if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
             rally.faction
         } else if let Some(handoff) = self.operation_only_handoff() {
@@ -4327,7 +4383,10 @@ impl Game {
                 self.directorio_operations_and_activities(rally).into()
             }
             Faction::Government => self
-                .government_first_operations_and_activities(self.assault_opening())
+                .government_first_operations_and_activities(
+                    self.train_opening(false),
+                    self.assault_opening(),
+                )
                 .into(),
             // Construct, with or without Profit, as 1st Eligible or after the 1st
             // Eligible's Event (R 2.3.4, 4.1; #525).
@@ -4899,6 +4958,9 @@ impl Game {
         if self.construct_is_open() {
             return self.construct_choices();
         }
+        if self.train_open() {
+            return self.train_choices();
+        }
         if self.assault_open() {
             return self.assault_choices();
         }
@@ -5086,7 +5148,7 @@ impl Game {
         rule: &'static str,
         cost_basis: &str,
     ) -> Choice {
-        let alliance = ALLIANCE;
+        let alliance = self.alliance;
         let cost = alliance.coin_cost();
         let balance = self.resources[Faction::Government.index()];
         let refusal = if balance < cost {
@@ -5112,7 +5174,7 @@ impl Game {
     /// Special Activity.
     fn government_limited_operations(&self) -> [Choice; 4] {
         let limited = |id, label, rule, cost_basis, what: &str| {
-            let alliance = ALLIANCE;
+            let alliance = self.alliance;
             self.government_inspection(
                 id,
                 label,
@@ -5126,13 +5188,17 @@ impl Game {
             )
         };
         [
-            limited(
-                "government:train",
-                "Train · Limited Operation",
-                "R 2.3.5, 3.2.1",
-                "per space",
-                "Limited to one space (R 2.3.5).",
-            ),
+            if self.current_card == 17 {
+                self.train_opening(true)
+            } else {
+                limited(
+                    "government:train",
+                    "Train · Limited Operation",
+                    "R 2.3.5, 3.2.1",
+                    "per space",
+                    "Limited to one space (R 2.3.5).",
+                )
+            },
             limited(
                 "government:garrison",
                 "Garrison · Limited Operation",
@@ -5151,9 +5217,13 @@ impl Game {
         ]
     }
 
-    fn government_first_operations_and_activities(&self, assault: Choice) -> [Choice; 7] {
+    fn government_first_operations_and_activities(
+        &self,
+        train: Choice,
+        assault: Choice,
+    ) -> [Choice; 7] {
         let balance = self.resources[Faction::Government.index()];
-        let cost = ALLIANCE.coin_cost();
+        let cost = self.coin_cost();
         let shortfall = if balance < cost {
             format!(
                 " Government has {} and cannot pay {} for an Operation.",
@@ -5172,12 +5242,7 @@ impl Game {
             )
         };
         [
-            self.government_operation_inspection(
-                "government:train",
-                "Train · Operation",
-                "R 3.2.1",
-                "per space",
-            ),
+            train,
             self.government_operation_inspection(
                 "government:garrison",
                 "Garrison · Operation",
@@ -5238,13 +5303,19 @@ impl Game {
                 ),
             ),
         ];
+        let train = self.government_operation_inspection(
+            "government:train",
+            "Train · Operation",
+            "R 3.2.1",
+            "per space",
+        );
         let assault = self.government_operation_inspection(
             "government:assault",
             "Assault · Operation",
             "R 3.2.4",
             "per space",
         );
-        choices.extend(self.government_first_operations_and_activities(assault));
+        choices.extend(self.government_first_operations_and_activities(train, assault));
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
@@ -5272,7 +5343,14 @@ impl Game {
                 "Government may execute the Event as 1st Eligible (R 2.3.4). Its Capability is inactive until the Event executes (R 5.3).",
             ),
         ];
-        choices.extend(self.government_first_operations_and_activities(self.assault_opening()));
+        let train = self.government_operation_inspection(
+            "government:train",
+            "Train · Operation",
+            "R 3.2.1",
+            "per space",
+        );
+        choices
+            .extend(self.government_first_operations_and_activities(train, self.assault_opening()));
         choices
     }
 
@@ -6308,6 +6386,8 @@ impl Game {
             _ if self.construct_is_open() => return self.apply_construct(action, next_revision),
             assault::OPEN => return self.apply_assault(action, next_revision),
             _ if self.assault_open() => return self.apply_assault(action, next_revision),
+            train::OPEN => return self.apply_train(action, next_revision),
+            _ if self.train_open() => return self.apply_train(action, next_revision),
             "march" => self.march = Some(March::open(Faction::M26)),
             "directorio:march" => self.march = Some(March::open(Faction::Directorio)),
             directorio_terror::OPEN => self.directorio_terror = Some(Default::default()),
@@ -6431,6 +6511,7 @@ impl Game {
                     rally.committed_side_effect = true;
                 }
                 self.mark_assault_side_effect();
+                self.mark_train_side_effect();
             }
             return Ok(());
         }
@@ -6652,13 +6733,23 @@ impl Game {
         }) {
             (1, Bound::MarchPayment)
         } else if giver == Faction::Government
+            && self.train_payment_owed()
+            && self.train_committed()
+        {
+            (
+                self.coin_cost(),
+                Bound::TrainPayment {
+                    limited: self.train_limited(),
+                },
+            )
+        } else if giver == Faction::Government
             && self.assault_payment_owed()
             && self.assault_committed()
         {
             // A removal has committed the Assault, so the space it owes keeps its cost
             // (a Limited Assault's one space; an ordinary one's first, #563).
             (
-                assault::assault_cost(),
+                self.coin_cost(),
                 Bound::AssaultPayment {
                     limited: self.assault_limited(),
                 },

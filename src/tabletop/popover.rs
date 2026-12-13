@@ -738,6 +738,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), kind)
         } else if fangio_unshaded {
             (choice.label.clone(), "Unshaded Event".into())
+        } else if view.train.is_some() {
+            (choice.label.clone(), "Train".into())
         } else if assault {
             // The plan's own label: the factions targeted and a short capacity's
             // split, or "Removes nothing".
@@ -814,7 +816,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     }
                 } else if view.march.is_some() && choice.action().starts_with("march:group:") {
                     "Plan move".into()
-                } else if infiltrate || subvert || view.march.is_some() {
+                } else if infiltrate || subvert || view.march.is_some() || view.train.is_some() {
                     choice.label.clone()
                 } else if view.attack.is_some() {
                     format!("Pay 1 · Attack in {}", place.name)
@@ -925,6 +927,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             "{terrain} · Pop {} · {} · {detail}",
             place.population,
             crate::support_level(place.support)
+        )
+    } else if view.train.is_some() {
+        let operation = super::choice::operation_heading(view, Faction::Government, "Train");
+        format!(
+            "{terrain} · Government executing {operation} · Government has {}",
+            plural(view.resources[Faction::Government.index()], "Resource")
         )
     } else if assault {
         format!(

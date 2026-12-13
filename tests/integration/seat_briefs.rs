@@ -381,6 +381,10 @@ const FREE: &str = "on card 17, if the Event executor plays the unshaded Event a
 /// conditional Event grant. Card 17 offers its paid Rally as 1st Eligible after 26July's
 /// Pass, after 26July's Event, and as a Limited Rally after its Operation (#523).
 const DIRECTORIO_RALLY: &str = "on card 17 as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation, on card 19, and on card 21 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+/// R 2.3.4–5 and #550: card 17 offers Government's Train as 1st Eligible after two
+/// Passes, as 2nd Eligible after the 1st Eligible's Event, and as a Limited Train after
+/// its Operation.
+const GOVERNMENT_TRAIN: &str = "on card 17 as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation";
 /// R 2.3.4–5 and #524: card 17 offers Government's Assault as 1st Eligible after two
 /// Passes, as 2nd Eligible after the 1st Eligible's Event, and as a Limited Assault after
 /// its Operation; card 18 after 26July's Pass.
@@ -398,7 +402,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
     (
         Government,
         [
-            ("Train", "R 3.2.1", NOT),
+            ("Train", "R 3.2.1", GOVERNMENT_TRAIN),
             ("Garrison", "R 3.2.2", NOT),
             ("Sweep", "R 3.2.3", NOT),
             ("Assault", "R 3.2.4", GOVERNMENT_ASSAULT),
@@ -580,6 +584,9 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         "attack:ambush" => vec![(choice.owner, "Ambush")],
         "attack" | "directorio:attack" => vec![(choice.owner, "Attack")],
         action if action.starts_with("attack:") => vec![],
+        "government:train" => vec![(choice.owner, "Train")],
+        "train:finish" => vec![],
+        train if train.starts_with("train:") => vec![(Faction::Government, "Train")],
         "government:assault" => vec![(choice.owner, "Assault")],
         "syndicate:limited-operation" | "syndicate:construct" => {
             vec![(choice.owner, "Construct")]
@@ -1216,7 +1223,10 @@ fn every_brief_says_what_bears_on_this_builds_decisions() {
                 "26July executes March, Attack, Terror, an Event, the Event's free Rally, or paid Rally on cards 17 and 22",
             ),
             ("dealings", "Directorio executes the Event"),
-            ("dealings", "the Government executes Assault"),
+            (
+                "dealings",
+                "the Government executes Train, Assault or an Event",
+            ),
             // #530: a giver learns that a transfer is not refunded.
             (
                 "dealings",

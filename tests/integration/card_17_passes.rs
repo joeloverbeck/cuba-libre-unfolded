@@ -195,7 +195,8 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
             ("government:pass", Government, true),
             ("event:unshaded", Government, true),
             ("event:shaded", Government, true),
-            ("government:train", Government, false),
+            // #550: Train as 1st Eligible, Operation Only.
+            ("government:train", Government, true),
             ("government:garrison", Government, false),
             ("government:sweep", Government, false),
             // #524: Assault as 1st Eligible, Operation Only.
@@ -400,8 +401,8 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
             ("government:pass", true),
             ("event:unshaded", true),
             ("event:shaded", true),
-            // #524: the playable Limited Assault after the other Limited Operations.
-            ("government:train", false),
+            // #524, #550: playable Limited Train and Limited Assault.
+            ("government:train", true),
             ("government:garrison", false),
             ("government:sweep", false),
             ("government:assault", true),
@@ -506,7 +507,7 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
     // #524: Government's Limited Operations are its playable Limited Assault after
     // the other Limited Operations, listed for inspection.
     let government_limited: &[(&str, bool)] = &[
-        ("government:train", false),
+        ("government:train", true),
         ("government:garrison", false),
         ("government:sweep", false),
         ("government:assault", true),

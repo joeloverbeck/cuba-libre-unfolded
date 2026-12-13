@@ -1797,6 +1797,12 @@ mod reader {
         spaces: Vec<String>,
         /// The spaces the Operation was executed in, with the payer's balance before.
         executed: Vec<(String, i32)>,
+        /// Train (#550): paid spaces `(space, balance_before, troops, police)`, optional
+        /// Base exchange `(space, troops, police)`, and Civic Action steps
+        /// `(space, balance_before, removed_terror, support_from, support_to)`.
+        train_places: Vec<(String, i32, u8, u8)>,
+        train_base: Option<(String, u8, u8)>,
+        train_civic: Vec<(String, i32, bool, i8, i8)>,
         /// The Casino effects of this Construct's payments, keyed by space.
         constructed: Vec<ConstructPayment>,
         casino_management: Vec<CasinoAction>,
@@ -2107,6 +2113,66 @@ mod reader {
                             done.unchanged.push(here);
                         }
                     }
+                    ("train", _) => match parts.as_slice() {
+                        ["train", "select", space] => {
+                            let before_len = seen.train.as_ref().map_or(0, |t| t.paid.len());
+                            if next
+                                .train
+                                .as_ref()
+                                .is_some_and(|t| t.paid.len() > before_len)
+                            {
+                                let here = name(space);
+                                done.at(&here);
+                                done.train_places
+                                    .push((here, held(Faction::Government), 0, 0));
+                            }
+                        }
+                        ["train", "place", "confirm"] => {
+                            if let Some(placing) =
+                                seen.train.as_ref().and_then(|t| t.placing.as_ref())
+                            {
+                                let here = name(&placing.space);
+                                done.at(&here);
+                                done.train_places.push((
+                                    here,
+                                    held(Faction::Government),
+                                    placing.troops,
+                                    placing.police,
+                                ));
+                            }
+                        }
+                        ["train", "base", "mix", ..] | ["train", "base", "commit"] => {
+                            if seen
+                                .train
+                                .as_ref()
+                                .and_then(|t| t.base_outcome.as_ref())
+                                .is_none()
+                                && let Some(outcome) =
+                                    next.train.as_ref().and_then(|t| t.base_outcome.as_ref())
+                            {
+                                let here = name(&outcome.space);
+                                done.at(&here);
+                                done.train_base = Some((here, outcome.troops, outcome.police));
+                            }
+                        }
+                        ["train", "civic", "space", _] | ["train", "civic", "step"] => {
+                            if let Some(civic) =
+                                next.train.as_ref().and_then(|t| t.civic_action.as_ref())
+                                && let Some(step) = civic.steps.last()
+                            {
+                                let here = name(&civic.space);
+                                done.at(&here);
+                                done.train_civic.push((
+                                    here,
+                                    held(Faction::Government),
+                                    step.removed_terror,
+                                    step.support_from,
+                                    step.support_to,
+                                ));
+                            }
+                        }
+                        _ => {}
+                    },
                     ("profit", _) if parts.get(1) == Some(&"commit") => {
                         let profit = seen.profit.as_ref().unwrap();
                         let mut lines = vec![];
@@ -2434,12 +2500,15 @@ mod reader {
                         | "directorio:terror:finish"
                 )
             });
-        // #524: Government's finished 1st Eligible Assault hands Syndicate the card
-        // as its Pass does.
+        // #524, #550: Government's finished 1st Eligible Assault or Train hands
+        // Syndicate the card as its Pass does.
         let card_17_gov_passed = card == 17
-            && played.decisions[..from]
-                .iter()
-                .any(|(_, a)| matches!(a.as_str(), "government:pass" | "end-assault"));
+            && played.decisions[..from].iter().any(|(_, a)| {
+                matches!(
+                    a.as_str(),
+                    "government:pass" | "end-assault" | "train:finish"
+                )
+            });
         let card_17_dir_passed = card == 17
             && played.decisions[..from]
                 .iter()
@@ -2592,12 +2661,17 @@ mod reader {
                     made("event:unshaded").then_some("the Event, unshaded text")
                 }
                 Faction::Government if made("government:pass") => Some("Pass"),
-                // #524: a Limited Assault that went back chose nothing.
+                // #524, #550: an Assault or Train that went back chose nothing.
                 Faction::Government => played.decisions[since..upto]
                     .iter()
                     .rev()
-                    .find(|(_, a)| matches!(a.as_str(), "government:assault" | "back-to-choice"))
-                    .and_then(|(_, a)| (a == "government:assault").then_some("Assault")),
+                    .find_map(|(_, a)| match a.as_str() {
+                        "government:assault" => Some("Assault"),
+                        "government:train" => Some("Train"),
+                        "back-to-choice" => Some(""),
+                        _ => None,
+                    })
+                    .filter(|a| !a.is_empty()),
                 Faction::Syndicate if made("syndicate:pass") => Some("Pass"),
                 // #525: card 17's Construct is Limited when opened from the Limited
                 // Operation option, after the 1st Eligible's Operation.
@@ -2677,7 +2751,12 @@ mod reader {
             Faction::Government => 1 + all().position(|a| a == "advance-card").unwrap_or(0),
             Faction::Syndicate if card == 17 => ended_by(
                 Faction::Government,
-                &["government:pass", "end-assault", "resolve-shaded"],
+                &[
+                    "government:pass",
+                    "end-assault",
+                    "train:finish",
+                    "resolve-shaded",
+                ],
             ),
             Faction::Syndicate => 1 + syndicate_handoff.unwrap(),
         };
@@ -2707,6 +2786,7 @@ mod reader {
                 | "march:finish"
                 | "government:pass"
                 | "end-assault"
+                | "train:finish"
                 | "syndicate:pass"
                 | "directorio:pass"
                 | "construct:decline-launder"
@@ -2751,18 +2831,20 @@ mod reader {
             }
             "march:finish" | "attack:finish" => Some("Operation Only"),
             "end-terror" if kidnapped => Some("Operation + Special Activity"),
-            // R 2.3.4–5: card 17's Assault after 26July's Operation is a Limited
-            // Operation; after another faction's Event it takes the Operation + Special
-            // Activity box (local policy, #521).
-            "end-assault" if card_17_after_terror => Some("Limited Operation"),
-            "end-assault" if card_17_after_first => {
+            // R 2.3.4–5: card 17's Assault and Train after 26July's Operation are
+            // Limited Operations; after another faction's Event they take the
+            // Operation + Special Activity box (local policy, #521).
+            "end-assault" | "train:finish" if card_17_after_terror => Some("Limited Operation"),
+            "end-assault" | "train:finish" if card_17_after_first => {
                 Some("Operation + Special Activity (local policy)")
             }
             "directorio:terror:finish" if card_17_after_terror => Some("Limited Operation"),
             "directorio:terror:finish" if card_17_after_first => {
                 Some("Operation + Special Activity (local policy)")
             }
-            "end-terror" | "end-assault" | "directorio:terror:finish" => Some("Operation Only"),
+            "end-terror" | "end-assault" | "train:finish" | "directorio:terror:finish" => {
+                Some("Operation Only")
+            }
             // Directorio's Rally on card 17 (#523): after 26July's Event, the box policy;
             // after its Operation, a Limited Operation; as 1st Eligible, Operation Only.
             "paid-rally:finish"
@@ -2793,6 +2875,7 @@ mod reader {
                                 | "attack:finish"
                                 | "paid-rally:finish"
                                 | "end-assault"
+                                | "train:finish"
                         )
                     }) =>
             {
@@ -2827,11 +2910,11 @@ mod reader {
         };
         same("card title", &report.card_title, &title)?;
         let role = if card == 17 {
-            // #524: Syndicate after Government's finished 1st Eligible Assault.
-            let after_assault = played.decisions[..from]
+            // #524, #550: Syndicate after Government's finished 1st Eligible Operation.
+            let after_gov_op = played.decisions[..from]
                 .iter()
-                .any(|(_, a)| a == "end-assault");
-            if card_17_after_first || after_assault {
+                .any(|(_, a)| matches!(a.as_str(), "end-assault" | "train:finish"));
+            if card_17_after_first || after_gov_op {
                 "2nd Eligible"
             } else {
                 "1st Eligible"
@@ -2953,6 +3036,7 @@ mod reader {
             .executed
             .iter()
             .map(|(space, _)| space)
+            .chain(done.train_places.iter().map(|(space, ..)| space))
             .chain(
                 done.rallies
                     .iter()
@@ -3087,6 +3171,15 @@ mod reader {
             Faction::Syndicate => "Construct",
             _ => "Assault",
         };
+        for (space, ..) in &done.train_places {
+            due.push(format!("Train in {space}"));
+        }
+        if let Some((space, ..)) = &done.train_base {
+            due.push(format!("Government Base in {space}"));
+        }
+        for (space, ..) in &done.train_civic {
+            due.push(format!("Civic Action in {space}"));
+        }
         for (space, _) in &done.executed {
             if !done.unchanged.contains(space) {
                 due.push(format!("{operation} in {space}"));
@@ -3601,6 +3694,111 @@ mod reader {
                 ),
             ];
             return same("sentences", &article.lines, &expected);
+        }
+        if let Some(held) = scan(title, "Train in {}") {
+            let space = held[0];
+            let (_, bal, troops, police) = done
+                .train_places
+                .iter()
+                .find(|(s, ..)| s == space)
+                .ok_or("no Train placement in this space")?;
+            let [payment, rest @ ..] = &lines[..] else {
+                return Err("sentences left out".into());
+            };
+            pays(payment, Faction::Government, *bal, position)?;
+            let expected = if *troops + *police == 0 {
+                "No cubes placed.".to_owned()
+            } else {
+                let mix = match (*troops, *police) {
+                    (t, 0) => several(t.into(), "Troop", "Troops"),
+                    (0, p) => several(p.into(), "Police cube", "Police cubes"),
+                    (t, p) => format!(
+                        "{} and {}",
+                        several(t.into(), "Troop", "Troops"),
+                        several(p.into(), "Police cube", "Police cubes")
+                    ),
+                };
+                format!("Government places {mix}.")
+            };
+            same("Train placement", &rest.to_vec(), &vec![expected.as_str()])?;
+            position.add(
+                space,
+                Faction::Government,
+                Kind::Troops,
+                State::Ordinary,
+                i32::from(*troops),
+            );
+            position.add(
+                space,
+                Faction::Government,
+                Kind::Police,
+                State::Ordinary,
+                i32::from(*police),
+            );
+            return Ok(());
+        }
+        if let Some(held) = scan(title, "Government Base in {}") {
+            let space = held[0];
+            let (known, troops, police) =
+                done.train_base.as_ref().ok_or("no Train Base exchange")?;
+            same("Base space", &space, &known.as_str())?;
+            let mix = match (*troops, *police) {
+                (t, 0) => several(t.into(), "Troop", "Troops"),
+                (0, p) => several(p.into(), "Police cube", "Police cubes"),
+                (t, p) => format!(
+                    "{} and {}",
+                    several(t.into(), "Troop", "Troops"),
+                    several(p.into(), "Police cube", "Police cubes")
+                ),
+            };
+            same(
+                "Base line",
+                &lines[0],
+                &format!("Government replaces {mix} with 1 Government Base.").as_str(),
+            )?;
+            position.add(
+                space,
+                Faction::Government,
+                Kind::Troops,
+                State::Ordinary,
+                -i32::from(*troops),
+            );
+            position.add(
+                space,
+                Faction::Government,
+                Kind::Police,
+                State::Ordinary,
+                -i32::from(*police),
+            );
+            position.add(space, Faction::Government, Kind::Base, State::Ordinary, 1);
+            return Ok(());
+        }
+        if let Some(held) = scan(title, "Civic Action in {}") {
+            let space = held[0];
+            let [payment, effect] = &lines[..] else {
+                return Err("expected two Civic Action lines".into());
+            };
+            let (_, bal, removed_terror, from, to) = done
+                .train_civic
+                .iter()
+                .find(|(s, bal, ..)| {
+                    s == space && position.resources[Faction::Government.index()] == *bal
+                })
+                .ok_or("no matching Civic Action step")?;
+            pays(payment, Faction::Government, *bal, position)?;
+            if *removed_terror {
+                same("Civic Action line", effect, &"1 Terror marker removed.")?;
+                *position.terror.get_mut(space).unwrap() -= 1;
+            } else {
+                let expected = format!(
+                    "{} → {}.",
+                    cuba_libre_unfolded::support_level(*from),
+                    cuba_libre_unfolded::support_level(*to)
+                );
+                same("Civic Action line", effect, &expected.as_str())?;
+                *position.support.get_mut(space).unwrap() = i32::from(*to);
+            }
+            return Ok(());
         }
         if let Some(held) = scan(title, "Assault in {}") {
             let space = held[0];

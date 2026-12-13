@@ -477,12 +477,6 @@ fn payment_action(action: &str) -> Option<&str> {
     Some(space)
 }
 
-/// What Assault costs Government in each space: the US Alliance level's COIN cost
-/// (R 6.3.1).
-pub(super) fn assault_cost() -> u8 {
-    ALLIANCE.coin_cost()
-}
-
 impl Game {
     /// What each paid space paid and what was removed or closed there, in the order paid.
     pub(super) fn assault_paid(&self) -> Vec<AssaultResolution> {
@@ -517,7 +511,7 @@ impl Game {
         if !effective.is_empty() {
             return Some(format!(
                 "Government cannot pay {}",
-                resources(assault_cost())
+                resources(self.coin_cost())
             ));
         }
         removes_nothing(space)
@@ -550,7 +544,7 @@ impl Game {
             return notes;
         };
         let balance = after.resources[Faction::Government.index()];
-        let cost = assault_cost();
+        let cost = after.coin_cost();
         if balance < cost && assault.paid.len() < after.spaces.len() {
             let rest = if after.balance_after_transfers(Faction::Government) >= cost {
                 "another space would need a Resource transfer first"
@@ -666,9 +660,9 @@ impl Game {
     }
 
     pub(super) fn assault_opening(&self) -> Choice {
-        let alliance = ALLIANCE;
+        let alliance = self.alliance;
         let balance = self.resources[Faction::Government.index()];
-        let cost = assault_cost();
+        let cost = self.coin_cost();
         let cost_line = format!(
             "{} US Alliance: {} per space (R 6.3.1). Government has {}",
             alliance.name(),
@@ -755,7 +749,7 @@ impl Game {
             return vec![];
         }
         let balance = self.resources[Faction::Government.index()];
-        let cost = assault_cost();
+        let cost = self.coin_cost();
         let funded = balance >= cost;
         let transfer_helps = !funded && self.balance_after_transfers(Faction::Government) >= cost;
         self.spaces
@@ -853,7 +847,7 @@ impl Game {
             },
             format!("{result} {handoff}"),
         );
-        let cost = assault_cost();
+        let cost = self.coin_cost();
         let fundable = self.balance_after_transfers(Faction::Government) >= cost;
         if owed && (balance >= cost || fundable) {
             finish.remedies.push("Pay for one space".to_owned());
@@ -981,7 +975,7 @@ impl Game {
             .into_iter()
             .find(|plan| plan.action == action)
             .ok_or("Unknown Assault targets.")?;
-        let paid = assault_cost();
+        let paid = self.alliance.coin_cost();
         self.resources[Faction::Government.index()] -= paid;
         for returned in &plan.detail.removed {
             let piece = space
