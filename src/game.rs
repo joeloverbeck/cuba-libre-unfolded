@@ -525,10 +525,9 @@ pub enum SequenceBox {
     Event,
 }
 impl SequenceBox {
-    /// The box's name as `GLOSSARY.md` gives it, which every record, result, report,
-    /// edition and explanation prints: "Operation + Special Activity" is the rules'
-    /// "Op & Special Activity" box (R 2.3.4). "Operation with Special Activity" describes
-    /// the action, never the box (#591).
+    /// The box's name as `GLOSSARY.md` gives it: "Operation + Special Activity" is the
+    /// rules' "Op & Special Activity" box (R 2.3.4). "Operation with Special Activity"
+    /// describes the action, never the box (#591).
     pub fn name(self) -> &'static str {
         match self {
             Self::Pass => "Pass",
