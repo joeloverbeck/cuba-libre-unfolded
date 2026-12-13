@@ -80,16 +80,20 @@ fn native_government_train_places_cubes_reopens_runs_civic_action_and_hands_to_s
     app.point("choice-commit");
     app.capture("train-placing-cubes");
 
-    // Place 2 Troops and 2 Police (4 cubes, the R 3.2.1 maximum), then confirm (6 -> 4 Resources).
+    // Place 2 Troops and 2 Police (4 cubes, the R 3.2.1 maximum), pin confirm to check
+    // single-line row and commit button fit, then confirm (6 -> 4 Resources).
     for step in [
         "train:place:troops:add",
         "train:place:troops:add",
         "train:place:police:add",
         "train:place:police:add",
-        "train:place:confirm",
     ] {
         choose_row(&mut app, step);
     }
+    let rev = app.revision();
+    app.activate("option:train:place:confirm", rev);
+    app.capture("train-placing-confirm-pinned");
+    app.choose("train:place:confirm");
     let after_place = app.settled_table();
     assert_eq!(
         after_place["observation"]["resources"][Faction::Government as usize],

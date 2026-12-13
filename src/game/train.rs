@@ -306,6 +306,51 @@ pub(crate) fn cube_mix_words(troops: u8, police: u8) -> String {
     }
 }
 
+fn short_cube_mix_words(troops: u8, police: u8) -> String {
+    match (troops, police) {
+        (0, 0) => "0 cubes".into(),
+        (t, 0) => plural(t, "Troop", "Troops"),
+        (0, p) => format!("{p} Police"),
+        (t, p) => format!("{}, {p} Police", plural(t, "Troop", "Troops")),
+    }
+}
+
+fn short_holder_label(
+    kind: Kind,
+    ord: u8,
+    total_holders: usize,
+    cash: u8,
+    compact: bool,
+) -> String {
+    let name = if kind == Kind::Troops {
+        "Troop"
+    } else {
+        "Police"
+    };
+    let index = if total_holders <= 1 && ord == 1 {
+        String::new()
+    } else {
+        format!(" #{ord}")
+    };
+    if compact {
+        format!("{name}{index} ({cash})")
+    } else {
+        format!("{name}{index} ({})", cash_words(cash))
+    }
+}
+
+fn short_cash_destination(to: &CashPlacement) -> String {
+    let kind = match to.kind {
+        Kind::Troops => "Troop",
+        Kind::Police => "Police",
+        Kind::Guerrilla => "Guerrilla",
+        Kind::Base => "Base",
+        Kind::Casino => "Casino",
+    };
+    let holder = to.holder.map_or(String::new(), |n| format!(" #{n} (Cash)"));
+    format!("To {} {kind}{holder}", to.faction.name())
+}
+
 fn non_casino_bases(space: &Space) -> u8 {
     space
         .pieces
@@ -396,6 +441,7 @@ fn base_exchange_block(space: &Space, available_bases: u8) -> Option<&'static st
 struct BaseMixOption {
     action: String,
     label: String,
+    detail: String,
     troops: u8,
     police: u8,
     /// `(Kind, 1-based holder ordinal)` of each Cash-holding cube selected.
@@ -430,18 +476,31 @@ fn push_same_kind_mix_options(
     if count < 2 {
         return;
     }
-    let (slug, troops, police, pair, single) = match kind {
-        Kind::Troops => ("2t", 2, 0, "2 Troops", "1 Troop"),
-        _ => ("2p", 0, 2, "2 Police cubes", "1 Police cube"),
+    let (slug, troops, police, pair, single, short_pair, short_single) = match kind {
+        Kind::Troops => ("2t", 2, 0, "2 Troops", "1 Troop", "2 Troops", "1 Troop"),
+        _ => (
+            "2p",
+            0,
+            2,
+            "2 Police cubes",
+            "1 Police cube",
+            "2 Police",
+            "1 Police",
+        ),
     };
     let free = count.saturating_sub(holders.len() as u8);
     if free >= 2 {
         out.push(BaseMixOption {
             action: format!("{BASE_MIX_PREFIX}{slug}"),
             label: if holders.is_empty() {
-                format!("Replace {pair} with 1 Government Base")
+                format!("Replace {short_pair} for Base")
             } else {
-                format!("Replace {pair} (holding no Cash) with 1 Government Base")
+                format!("Replace {short_pair} (no Cash) for Base")
+            },
+            detail: if holders.is_empty() {
+                format!("Replace {pair} with 1 Government Base.")
+            } else {
+                format!("Replace {pair} (holding no Cash) with 1 Government Base.")
             },
             troops,
             police,
@@ -454,7 +513,11 @@ fn push_same_kind_mix_options(
             out.push(BaseMixOption {
                 action: format!("{BASE_MIX_PREFIX}{slug}:h:{}", holder_tag(kind, idx)),
                 label: format!(
-                    "Replace {single} and {} ({}) with 1 Government Base",
+                    "{short_single} + {}",
+                    short_holder_label(kind, idx, holders.len(), cash, false)
+                ),
+                detail: format!(
+                    "Replace {single} and {} ({}) with 1 Government Base.",
                     cube_holder_words(kind, idx, holders.len()),
                     cash_words(cash)
                 ),
@@ -465,7 +528,9 @@ fn push_same_kind_mix_options(
         }
     }
     for i in 1..=(holders.len() as u8) {
+        let cash_i = space.cash[holders[usize::from(i - 1)]].cash;
         for j in (i + 1)..=(holders.len() as u8) {
+            let cash_j = space.cash[holders[usize::from(j - 1)]].cash;
             out.push(BaseMixOption {
                 action: format!(
                     "{BASE_MIX_PREFIX}{slug}:h:{}-{}",
@@ -473,9 +538,16 @@ fn push_same_kind_mix_options(
                     holder_tag(kind, j)
                 ),
                 label: format!(
-                    "Replace {} and {} with 1 Government Base",
+                    "{} + {}",
+                    short_holder_label(kind, i, holders.len(), cash_i, true),
+                    short_holder_label(kind, j, holders.len(), cash_j, true)
+                ),
+                detail: format!(
+                    "Replace {} ({}) and {} ({}) with 1 Government Base.",
                     cube_holder_words(kind, i, holders.len()),
-                    cube_holder_words(kind, j, holders.len())
+                    cash_words(cash_i),
+                    cube_holder_words(kind, j, holders.len()),
+                    cash_words(cash_j)
                 ),
                 troops,
                 police,
@@ -502,9 +574,14 @@ fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
             out.push(BaseMixOption {
                 action: format!("{BASE_MIX_PREFIX}1t1p"),
                 label: if t_holders.is_empty() && p_holders.is_empty() {
-                    "Replace 1 Troop and 1 Police cube with 1 Government Base".into()
+                    "Replace 1 Troop, 1 Police for Base".into()
                 } else {
-                    "Replace 1 Troop and 1 Police cube (holding no Cash) with 1 Government Base"
+                    "Replace 1 Troop, 1 Police (no Cash)".into()
+                },
+                detail: if t_holders.is_empty() && p_holders.is_empty() {
+                    "Replace 1 Troop and 1 Police cube with 1 Government Base.".into()
+                } else {
+                    "Replace 1 Troop and 1 Police cube (holding no Cash) with 1 Government Base."
                         .into()
                 },
                 troops: 1,
@@ -518,7 +595,11 @@ fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
                 out.push(BaseMixOption {
                     action: format!("{BASE_MIX_PREFIX}1t1p:h:{}", holder_tag(Kind::Troops, i)),
                     label: format!(
-                        "Replace {} ({}) and 1 Police cube with 1 Government Base",
+                        "{} + 1 Police",
+                        short_holder_label(Kind::Troops, i, t_holders.len(), cash, false)
+                    ),
+                    detail: format!(
+                        "Replace {} ({}) and 1 Police cube with 1 Government Base.",
                         cube_holder_words(Kind::Troops, i, t_holders.len()),
                         cash_words(cash)
                     ),
@@ -534,7 +615,11 @@ fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
                 out.push(BaseMixOption {
                     action: format!("{BASE_MIX_PREFIX}1t1p:h:{}", holder_tag(Kind::Police, j)),
                     label: format!(
-                        "Replace 1 Troop and {} ({}) with 1 Government Base",
+                        "1 Troop + {}",
+                        short_holder_label(Kind::Police, j, p_holders.len(), cash, false)
+                    ),
+                    detail: format!(
+                        "Replace 1 Troop and {} ({}) with 1 Government Base.",
                         cube_holder_words(Kind::Police, j, p_holders.len()),
                         cash_words(cash)
                     ),
@@ -545,7 +630,9 @@ fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
             }
         }
         for i in 1..=(t_holders.len() as u8) {
+            let cash_i = space.cash[t_holders[usize::from(i - 1)]].cash;
             for j in 1..=(p_holders.len() as u8) {
+                let cash_j = space.cash[p_holders[usize::from(j - 1)]].cash;
                 out.push(BaseMixOption {
                     action: format!(
                         "{BASE_MIX_PREFIX}1t1p:h:{}-{}",
@@ -553,9 +640,16 @@ fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
                         holder_tag(Kind::Police, j)
                     ),
                     label: format!(
-                        "Replace {} and {} with 1 Government Base",
+                        "{} + {}",
+                        short_holder_label(Kind::Troops, i, t_holders.len(), cash_i, true),
+                        short_holder_label(Kind::Police, j, p_holders.len(), cash_j, true)
+                    ),
+                    detail: format!(
+                        "Replace {} ({}) and {} ({}) with 1 Government Base.",
                         cube_holder_words(Kind::Troops, i, t_holders.len()),
-                        cube_holder_words(Kind::Police, j, p_holders.len())
+                        cash_words(cash_i),
+                        cube_holder_words(Kind::Police, j, p_holders.len()),
+                        cash_words(cash_j)
                     ),
                     troops: 1,
                     police: 1,
@@ -1050,9 +1144,10 @@ impl Game {
             ));
         }
         let mix = cube_mix_words(troops, police);
+        let short_mix = short_cube_mix_words(troops, police);
         choices.push(self.offer(
             PLACE_CONFIRM,
-            format!("Pay {} · Place {mix} in {}", resources(cost), space.name),
+            format!("Pay {cost} · Place {short_mix}"),
             balance >= cost,
             "R 3.1, 3.2.1, 6.3.1",
             format!(
@@ -1127,7 +1222,7 @@ impl Game {
                     } else {
                         "R 1.4.2, 3.2.1, 4.5.2"
                     },
-                    format!("In {}: {cash_note}", space.name),
+                    format!("In {}: {} {cash_note}", space.name, opt.detail),
                 )
             })
             .collect();
@@ -1151,16 +1246,30 @@ impl Game {
             .find(|(_, h)| h.destination.is_none())
         {
             if let Ok((after, _)) = space_after_pending_base(space, pending, slot) {
+                let source_kind = if holder.kind == Kind::Troops {
+                    "Troop"
+                } else {
+                    "Police cube"
+                };
                 for dest in cash_destinations(&after) {
-                    let label = match &dest {
-                        CashDestination::Available => {
-                            format!("Return {} to Cash Available", cash_words(holder.cash))
-                        }
-                        CashDestination::Holder(to) => format!(
-                            "Transfer {} {} ({} owns it)",
-                            cash_words(holder.cash),
-                            to.under(),
-                            to.faction.name()
+                    let (label, explanation) = match &dest {
+                        CashDestination::Available => (
+                            format!("Return {} to Available", cash_words(holder.cash)),
+                            format!(
+                                "Return {} from the replaced Government {source_kind} in {} to Cash Available. {CASH_MOVES}",
+                                cash_words(holder.cash),
+                                space.name
+                            ),
+                        ),
+                        CashDestination::Holder(to) => (
+                            short_cash_destination(to),
+                            format!(
+                                "Transfer {} from the replaced Government {source_kind} in {} {} ({} owns it). {CASH_MOVES}",
+                                cash_words(holder.cash),
+                                space.name,
+                                to.under(),
+                                to.faction.name()
+                            ),
                         ),
                     };
                     choices.push(self.offer(
@@ -1168,12 +1277,7 @@ impl Game {
                         label,
                         true,
                         "R 3.2.1, 4.5.2",
-                        format!(
-                            "Assign destination for {} from the replaced Government {} in {}. {CASH_MOVES}",
-                            cash_words(holder.cash),
-                            if holder.kind == Kind::Troops { "Troop" } else { "Police cube" },
-                            space.name
-                        ),
+                        explanation,
                     ));
                 }
             }
@@ -1181,9 +1285,8 @@ impl Game {
             choices.push(self.offer(
                 BASE_COMMIT,
                 format!(
-                    "Commit Base exchange in {} ({})",
-                    space.name,
-                    cube_mix_words(pending.troops, pending.police)
+                    "Place Base ({})",
+                    short_cube_mix_words(pending.troops, pending.police)
                 ),
                 true,
                 "R 1.4.2, 3.2.1, 4.5.2",
@@ -1276,7 +1379,7 @@ impl Game {
         if let Some(block) = civic_action_block(space) {
             choices.push(self.offer(
                 CIVIC_STEP,
-                format!("Civic Action in {} · Pay 4", space.name),
+                "Civic Action step · Pay 4",
                 false,
                 "R 3.2.1, 6.3.2",
                 block,
@@ -1295,7 +1398,7 @@ impl Game {
             };
             let mut step = self.offer(
                 CIVIC_STEP,
-                format!("Another Civic Action step in {} · Pay 4", space.name),
+                "Civic Action step · Pay 4",
                 funded,
                 "R 3.2.1, 6.3.2",
                 if funded {
@@ -1343,7 +1446,7 @@ impl Game {
             if !eligible_base_spaces.is_empty() {
                 steps.push(self.offer(
                     FOLLOWUP_BASE,
-                    "Replace 2 cubes with 1 Government Base",
+                    "Replace 2 cubes for Base",
                     true,
                     "R 1.4.2, 3.2.1",
                     "In 1 selected Train space, replace any 2 Government cubes with 1 Available Government Base (within stacking, R 1.4.2). Ends further Train space selection.",
@@ -1358,7 +1461,7 @@ impl Game {
                     );
                 steps.push(self.offer(
                     FOLLOWUP_BASE,
-                    "Replace 2 cubes with 1 Government Base",
+                    "Replace 2 cubes for Base",
                     false,
                     "R 1.4.1, 1.4.2, 3.2.1",
                     reason,
