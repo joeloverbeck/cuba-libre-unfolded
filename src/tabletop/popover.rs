@@ -896,8 +896,10 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             ..row
         });
     }
-    // The rolled Kidnap is history of 26July's Terror: Assault's popover lists plans only.
+    // The rolled Kidnap is history of 26July's Terror: Assault and Train popovers list
+    // only Government's choices.
     if !assault
+        && view.train.is_none()
         && !construct
         && manifesto.is_none()
         && free_rally.is_none()
@@ -3816,6 +3818,27 @@ mod tests {
         assert_eq!(
             civic_pop.rows[0].button.as_deref(),
             Some("Pay 4 · Civic Action in Camagüey City")
+        );
+
+        // 26July's rolled Kidnap must not leak into Government's Santiago Limited Train popover.
+        let mut after_kidnap = Game::opening_with_seed(5);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:train",
+        ] {
+            choose(&mut after_kidnap, action);
+        }
+        let santiago_pop = content(&after_kidnap.observe(), "santiago", None)
+            .expect("Santiago Limited Train popover");
+        assert!(
+            santiago_pop.rows.iter().all(|r| !r.head.contains("Kidnap")),
+            "{:?}",
+            santiago_pop.rows
         );
     }
 }

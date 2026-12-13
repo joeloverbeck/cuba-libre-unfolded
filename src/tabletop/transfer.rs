@@ -1126,7 +1126,7 @@ fn executor(view: &Observation) -> Faction {
 fn activity(view: &Observation) -> &'static str {
     // Syndicate executes only Construct on cards 18, 20 and 22, and on card 17 while
     // its Construct is open (the game's `executing`). Government executing on card 17
-    // outside its Event executes Assault.
+    // outside its Event executes Train or Assault.
     match (view.current_card, &view.event) {
         (18 | 20 | 22, _) if executor(view) == Faction::Syndicate => "Construct",
         (17, _) if view.construct_box.is_some() => "Construct",

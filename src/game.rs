@@ -1369,7 +1369,7 @@ pub struct Observation {
 }
 impl Observation {
     /// Whether Government executes Assault: its one executing decision on card 18, and
-    /// on card 17 whenever no Event it executes is pending.
+    /// on card 17 whenever neither Train nor an Event it executes is pending.
     #[cfg(feature = "tabletop")]
     pub(crate) fn government_assaults(&self) -> bool {
         self.executing == Some(Faction::Government)
