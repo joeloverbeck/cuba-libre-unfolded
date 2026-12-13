@@ -11,8 +11,9 @@
 //! compared: each one is reported as what this cannot tell, a module file moved under an
 //! unchanged declaration (`x.rs` to `x/mod.rs`) included. It is also listed with the changed
 //! paths outside the native test sources, since those sources are the files that exist now.
-//! Whether a path was deleted is decided without reading it. Changes to game code are reported
-//! as paths and reach no regression here. The report ends with the native-changing verdict
+//! Whether a path was deleted is decided without reading it. Requested choice IDs also add
+//! regressions that quote one directly. Game-code changes themselves are reported as paths.
+//! The report ends with the native-changing verdict
 //! (#384), which the `verdict` module documents.
 //!
 //! The native test sources are the app's test crate (`tests/native.rs` and every module it
@@ -91,13 +92,14 @@ pub struct Report {
     pub verdict: Verdict,
 }
 
-/// Finds the changed regressions. `changed` holds the repository-relative paths that differ
-/// from the base; `app` and `library` are the runner's listings of each test binary.
+/// Finds affected regressions. `changed` holds paths that differ from the base; `app` and
+/// `library` are the listings. Requested choices also match string literals in test bodies.
 pub fn analyse(
     sources: &dyn Sources,
     changed: &[String],
     app: &[String],
     library: &[String],
+    choices: &[String],
 ) -> Result<Report> {
     let changed: BTreeSet<&str> = changed.iter().map(String::as_str).collect();
     let mut report = Report::default();
@@ -126,7 +128,7 @@ pub fn analyse(
             }
         }
         let graph = Graph::new(&walk.units, &changed, sources, &mut report)?;
-        graph.select(target, listing, &mut report);
+        graph.select(target, listing, choices, &mut report);
         for unit in &walk.units {
             if unit.at.inline.is_empty() {
                 test_files.insert(unit.at.file.clone());
@@ -610,6 +612,27 @@ fn identifiers(tokens: TokenStream, names: &mut HashSet<String>) {
     }
 }
 
+/// Match a choice literal as written or with the component or revision prefix used by the seat.
+fn matching_choice(tokens: TokenStream, choices: &[String]) -> Option<&str> {
+    tokens.into_iter().find_map(|token| match token {
+        TokenTree::Group(group) => matching_choice(group.stream(), choices),
+        TokenTree::Literal(literal) => {
+            let value = syn::parse_str::<syn::LitStr>(&literal.to_string())
+                .ok()?
+                .value();
+            let action = value.split_once(':').and_then(|(prefix, action)| {
+                (matches!(prefix, "option" | "step") || prefix.parse::<u64>().is_ok())
+                    .then_some(action)
+            });
+            choices
+                .iter()
+                .find(|choice| **choice == value || action == Some(choice.as_str()))
+                .map(String::as_str)
+        }
+        _ => None,
+    })
+}
+
 /// A file's token text without the given inline modules.
 fn outside_text(text: Option<String>, mods: &[Vec<String>]) -> Result<String> {
     let Some(text) = text else {
@@ -810,7 +833,7 @@ impl<'u> Graph<'u> {
         )
     }
 
-    fn select(&self, target: Target, listing: &[String], report: &mut Report) {
+    fn select(&self, target: Target, listing: &[String], choices: &[String], report: &mut Report) {
         let listed: HashMap<&str, usize> = listing
             .iter()
             .enumerate()
@@ -838,7 +861,19 @@ impl<'u> Graph<'u> {
                 used.extend(reached.iter().copied());
                 let reason = match self.changed.get(&(u, i)) {
                     Some(own) => own.to_string(),
-                    None if reached.is_empty() && gone.is_empty() => continue,
+                    None if reached.is_empty() && gone.is_empty() => {
+                        if choices.is_empty() {
+                            continue;
+                        }
+                        let choice =
+                            syn::parse_str::<syn::ItemFn>(&s.tokens)
+                                .ok()
+                                .and_then(|test| {
+                                    matching_choice(test.block.to_token_stream(), choices)
+                                });
+                        let Some(choice) = choice else { continue };
+                        format!("quotes choice `{choice}`")
+                    }
                     None => {
                         let mut items: Vec<String> =
                             reached.iter().map(|&h| self.describe(h)).collect();
@@ -1052,7 +1087,7 @@ pub fn render(report: &Report, since: &str) -> String {
     rows(&mut out, &report.run);
     if !report.unlisted.is_empty() {
         out.push_str(
-            "changed but not in the runner's listing (run each with its catalogue command, \
+            "affected but not in the runner's listing (run each with its catalogue command, \
              docs/agents/native-tests.md):\n",
         );
         rows(&mut out, &report.unlisted);

@@ -53,7 +53,7 @@ After the production merge, pull `main` from the main checkout. Apply the "Disk"
 
 ### Detached local checks
 
-Start a long check from its clean candidate checkout with `scripts/detached`, which runs `scripts/heavy` with its arguments as a user service and prints the service, the evidence directory and the wait command described below. The service survives the launching shell while the user systemd manager stays active. It uses the existing heavy lock and memory scope.
+Start a long check from its clean candidate checkout with `scripts/detached`, which runs `scripts/heavy` with its arguments as a user service and prints the service, the evidence directory and the wait command described below. The service survives the launching shell while the user systemd manager stays active. It uses the existing heavy lock and memory scope. The wait command prints the granted memory allowance and any competing build recorded at admission while the check is active.
 
 Keep that checkout fixed until the check ends: while `scripts/checkout-runs` lists a run reading it (any `scripts/heavy` command for it, a detached check or a native shard run), the pre-commit hook refuses a commit there. In Claude Code, `.claude/hooks/checkout-in-use.sh` also refuses an Edit, Write or NotebookEdit to any of its files Git does not ignore.
 

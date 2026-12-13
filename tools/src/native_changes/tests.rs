@@ -126,7 +126,7 @@ fn library() -> Vec<String> {
 
 fn run(sources: &Memory, changed: &[&str]) -> Report {
     let changed: Vec<String> = changed.iter().map(|s| s.to_string()).collect();
-    analyse(sources, &changed, &app(), &library()).unwrap()
+    analyse(sources, &changed, &app(), &library(), &[]).unwrap()
 }
 
 fn selected(report: &Report) -> Vec<(String, &str)> {
@@ -139,6 +139,52 @@ fn selected(report: &Report) -> Vec<(String, &str)> {
 
 fn names_of(report: &Report) -> Vec<&str> {
     report.run.iter().map(|s| s.name.as_str()).collect()
+}
+
+#[test]
+fn choice_literals_add_unchanged_regressions_in_listing_order() {
+    let s = Memory::default()
+        .both(
+            APP_ROOT,
+            r##"
+            #[test] #[ignore] fn handoff() { click(r#"option:directorio:terror"#); }
+            #[test] #[ignore] fn successor() { choose("7:directorio:terror"); }
+            #[test] #[ignore] fn plain() { choose("directorio:terror"); }
+            #[test] #[ignore] fn other() { click("option:directorio:terror:finish"); }
+            #[test] #[ignore = "directorio:terror"] fn attribute_only() {}
+            "##,
+        )
+        .both(
+            LIBRARY_ROOT,
+            r#"
+            #[cfg(test)] mod tests {
+                #[test] #[ignore] fn inspection() { click("step:directorio:assassinate"); }
+            }
+            "#,
+        );
+    let report = analyse(
+        &s,
+        &[],
+        &[
+            "successor".into(),
+            "other".into(),
+            "handoff".into(),
+            "attribute_only".into(),
+            "plain".into(),
+        ],
+        &["tests::inspection".into()],
+        &["directorio:terror".into(), "directorio:assassinate".into()],
+    )
+    .unwrap();
+    assert_eq!(
+        names_of(&report),
+        ["successor", "handoff", "plain", "tests::inspection"]
+    );
+    assert_eq!(report.run[1].reason, "quotes choice `directorio:terror`");
+    assert_eq!(
+        report.run[3].reason,
+        "quotes choice `directorio:assassinate`"
+    );
 }
 
 fn same(text: &str) -> (&str, &str) {
@@ -287,7 +333,14 @@ fn a_new_regression_is_listed_and_a_deleted_one_is_not() {
         "rally::regression_starts",
     ]
     .map(String::from);
-    let report = analyse(&s, &["tests/native/rally.rs".into()], &listing, &library()).unwrap();
+    let report = analyse(
+        &s,
+        &["tests/native/rally.rs".into()],
+        &listing,
+        &library(),
+        &[],
+    )
+    .unwrap();
     assert_eq!(names_of(&report), ["rally::regression_new"]);
     assert_eq!(report.run[0].reason, "new");
 }
@@ -447,7 +500,7 @@ fn a_listed_name_the_sources_lack_is_reported() {
     let s = with(same(HARNESS), same(RALLY), same(TABLE));
     let mut listing = app();
     listing.push("rally::regression_generated".into());
-    let report = analyse(&s, &[], &listing, &library()).unwrap();
+    let report = analyse(&s, &[], &listing, &library(), &[]).unwrap();
     assert!(report.run.is_empty());
     assert_eq!(report.uncertain.len(), 1);
     assert!(report.uncertain[0].contains("rally::regression_generated"));
@@ -579,7 +632,14 @@ fn real_git_sources_report_deleted_paths_without_reading_any_path() {
         root,
         revision: "HEAD",
     };
-    let report = analyse(&git_sources, &changed, &["regression_root".into()], &[]).unwrap();
+    let report = analyse(
+        &git_sources,
+        &changed,
+        &["regression_root".into()],
+        &[],
+        &[],
+    )
+    .unwrap();
     let deleted: Vec<&str> = report
         .uncertain
         .iter()

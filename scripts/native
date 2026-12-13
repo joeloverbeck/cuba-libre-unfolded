@@ -96,6 +96,10 @@ args=()
 while (($#)); do
   case $1 in
     --) args+=("$@"); break ;;
+    --choice)
+      # Keep the next argument in place so the choice parser can reject an intervening option.
+      args+=("$1")
+      if (($# > 1)); then args+=("$2"); shift; fi ;;
     --test-threads)
       if (($# < 2)); then echo "--test-threads needs a number" >&2; exit 2; fi
       apps=$2
@@ -113,10 +117,11 @@ fi
 set -- "${args[@]}"
 
 # `--changed-since REV` lists the regressions whose code, or a test item they name, changed
-# since REV, in both test binaries, and runs them one at a time (#369). With `--list` it
-# only prints them.
+# since REV, in both test binaries, and runs them one at a time (#369). Pass `--choice ID`
+# for an affected choice literal and `--list` to print the resulting selection without running it.
 since=
 since_list=false
+choices=()
 if [[ ${1:-} == --changed-since ]]; then
   since=${2:-}
   if [[ -z $since ]] || ! base=$(git rev-parse --verify --quiet "$since^{commit}"); then
@@ -124,8 +129,16 @@ if [[ ${1:-} == --changed-since ]]; then
     exit 2
   fi
   shift 2
-  if [[ ${1:-} == --list ]]; then since_list=true; shift; fi
-  if (($#)); then echo "--changed-since takes only --list after its revision" >&2; exit 2; fi
+  while (($#)); do
+    case $1 in
+      --choice)
+        if [[ -z ${2:-} || $2 == -* ]]; then echo "--choice needs a choice ID" >&2; exit 2; fi
+        choices+=("$2")
+        shift 2 ;;
+      --list) since_list=true; shift ;;
+      *) echo "--changed-since takes --choice ID and --list after its revision" >&2; exit 2 ;;
+    esac
+  done
   if "$apps_given" && ((apps != 1)); then
     echo "--changed-since runs each regression alone, with --test-threads=1" >&2
     exit 2
@@ -274,7 +287,7 @@ if [[ -n $since ]]; then
     git ls-files --others --exclude-standard -- "${among[@]}"
   } | LC_ALL=C sort -u > "$changed_lists/paths"
   cargo run --locked --quiet -p cuba-dev -- native-changes "$since" \
-    "$changed_lists/paths" "$changed_lists/app" "$changed_lists/library" "$changed_lists/names"
+    "$changed_lists/paths" "$changed_lists/app" "$changed_lists/library" "$changed_lists/names" "${choices[@]}"
   mapfile -t names < <(sed -n 's/^app\t//p' "$changed_lists/names")
   mapfile -t library_names < <(sed -n 's/^library\t//p' "$changed_lists/names")
   if "$since_list"; then exit; fi
