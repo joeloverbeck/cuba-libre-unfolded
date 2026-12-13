@@ -935,8 +935,10 @@ impl Game {
                 let places = can_place_cubes_in(space) && (avail_t > 0 || avail_p > 0);
                 let label = if places {
                     format!("Train in {} · choose cubes", space.name)
-                } else {
+                } else if effective {
                     format!("Train in {} · place 0 cubes", space.name)
+                } else {
+                    format!("Train in {} · no effect", space.name)
                 };
                 let place_note = if places {
                     format!(
@@ -945,8 +947,10 @@ impl Game {
                     )
                 } else if can_place_cubes_in(space) {
                     "No Government cubes are Available to place (R 1.4.1).".into()
+                } else if effective {
+                    "Province has no Government Base, so 0 cubes are placed here; qualifies for a follow-up (R 3.2.1).".into()
                 } else {
-                    "Province has no Government Base, so 0 cubes are placed here; may still be used for a follow-up (R 3.2.1).".into()
+                    "Province has no Government Base and no legal follow-up here; selecting it pays the US Alliance cost with no map effect (R 3.2.1).".into()
                 };
                 let explanation = if funded {
                     format!(
@@ -1565,10 +1569,13 @@ impl Game {
             {
                 return Some(format!("Train · pay {}", resources(self.coin_cost())));
             }
-            return Some(format!(
-                "Train · pay {} (0 cubes)",
-                resources(self.coin_cost())
-            ));
+            if choice.site.as_ref().is_some_and(|site| site.effect) {
+                return Some(format!(
+                    "Train · pay {} (0 cubes)",
+                    resources(self.coin_cost())
+                ));
+            }
+            return Some(format!("Train · pay {} (no effect)", self.coin_cost()));
         }
         if !choice.remedies.is_empty() {
             return Some(remedy_line(&choice.remedies));

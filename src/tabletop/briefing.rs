@@ -126,6 +126,54 @@ fn listed<'a>(view: &'a Observation, action: &str) -> Option<&'a Choice> {
     view.choices.iter().find(|c| c.action() == action)
 }
 
+/// The briefing of a step while Government executes Train on card 17 (#550).
+fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
+    let label = match option {
+        "train:finish" | "back-to-choice" => "OPTION",
+        "transfer" => "GIVER'S DECISION",
+        "remove" | "done-removal" => "VOLUNTARY REMOVAL",
+        _ if view.transfer.is_some() => "GIVER'S DECISION",
+        _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
+        _ => "TRAIN",
+    };
+    let mut entries = vec![];
+    if option == "train:finish"
+        && !choice.on_commit().is_empty()
+        && let Some(train) = &view.train
+    {
+        let mut done: Vec<String> = train
+            .paid
+            .iter()
+            .filter_map(|step| {
+                let space = view.spaces.iter().find(|s| s.id == step.space)?;
+                Some(step.summary(&space.name))
+            })
+            .collect();
+        if let Some(outcome) = &train.base_outcome
+            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
+        {
+            done.push(outcome.summary(&space.name));
+        }
+        if let Some(outcome) = &train.civic_action
+            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
+        {
+            done.push(outcome.summary(&space.name));
+        }
+        if !done.is_empty() {
+            entries.push(texts(LineKind::DoneResult, done));
+        }
+    }
+    let (commit, rules) = option_entries(choice, label);
+    entries.extend(commit);
+    Briefing {
+        option: option.into(),
+        title: choice.label.clone(),
+        rule: choice.rule,
+        entries,
+        rules,
+    }
+}
+
 /// The briefing of a step while Government executes Assault, on card 17 or 18.
 fn assault_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
     let label = match option {
@@ -758,6 +806,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             entries,
             rules,
         });
+    }
+    if view.train.is_some() {
+        return Some(train_briefing(view, option, listed(view, option)?));
     }
     if view.government_assaults() {
         return Some(assault_briefing(view, option, listed(view, option)?));

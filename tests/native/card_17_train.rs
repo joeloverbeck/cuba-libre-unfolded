@@ -54,6 +54,22 @@ fn native_government_train_places_cubes_reopens_runs_civic_action_and_hands_to_s
     assert_eq!(open["observation"]["train"]["phase"], "selecting-space");
     app.capture("train-open");
 
+    // Inspect Las Villas (0-cube follow-up-eligible Province) and La Habana (veiled no-effect
+    // Province) popovers to verify Train button wording (never Assault).
+    let rev = open["observation"]["revision"].as_u64().unwrap();
+    let lv_popover = app.activate("space:las-villas", rev);
+    assert_eq!(
+        lv_popover["table"]["popover"]["card"]["rows"][0]["button"],
+        "Pay 2 · Train in Las Villas (0 cubes)"
+    );
+    app.capture("train-popover-las-villas");
+    let lh_popover = app.activate("space:la-habana", rev);
+    assert_eq!(
+        lh_popover["table"]["popover"]["card"]["rows"][0]["button"],
+        "Pay 2 · Train in La Habana (no effect)"
+    );
+    app.capture("train-popover-la-habana");
+
     // Pick Camagüey City on the map -> opens cube placement stepper.
     let placing = app.pick("camaguey-city", "train:select:camaguey-city");
     assert_eq!(placing["observation"]["train"]["phase"], "placing-cubes");

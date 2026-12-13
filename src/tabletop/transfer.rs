@@ -1130,6 +1130,7 @@ fn activity(view: &Observation) -> &'static str {
     match (view.current_card, &view.event) {
         (18 | 20 | 22, _) if executor(view) == Faction::Syndicate => "Construct",
         (17, _) if view.construct_box.is_some() => "Construct",
+        (17, _) if view.train.is_some() => "Train",
         (17, _) if view.government_assaults() => "Assault",
         (21 | 22, _) if view.paid_rally.is_some() => "Rally",
         (17, None) if view.paid_rally.is_some() => "Rally",
@@ -1146,7 +1147,7 @@ fn activity(view: &Observation) -> &'static str {
 
 /// The header's title and note: the giver's decision on a request, or the
 /// transfer opened while a faction executes its activity (R 1.5.1).
-fn header_text(view: &Observation) -> (String, String) {
+pub(super) fn header_text(view: &Observation) -> (String, String) {
     match view.transfer {
         Some(Transfer::Authorizing {
             giver, recipient, ..

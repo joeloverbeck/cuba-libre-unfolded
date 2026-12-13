@@ -1373,6 +1373,7 @@ impl Observation {
     #[cfg(feature = "tabletop")]
     pub(crate) fn government_assaults(&self) -> bool {
         self.executing == Some(Faction::Government)
+            && self.train.is_none()
             && match self.current_card {
                 18 => true,
                 17 => !self.event.as_ref().is_some_and(EventProgress::pending),

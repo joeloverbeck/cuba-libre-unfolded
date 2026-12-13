@@ -712,7 +712,7 @@ fn operation_effect(choice: &Choice) -> bool {
         // Train (#550): placing 0 cubes in a no-Base Province commits on select;
         // Cities/Base-Provinces commit on confirm; non-Cash Base mixes commit at once;
         // Cash-holder mixes commit at `train:base:commit`; Civic Action commits per step.
-        ["train", "select", _] => choice.label.contains("place 0 cubes"),
+        ["train", "select", _] => !choice.label.contains("choose cubes"),
         ["train", "place", "confirm"]
         | ["train", "base", "mix", _]
         | ["train", "base", "commit"]

@@ -181,7 +181,7 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                         || c.action().starts_with("train:select:"))
             };
             let steps_for = |c: &Choice| {
-                if c.action().starts_with("train:select:") && !c.label.contains("place 0 cubes") {
+                if c.action().starts_with("train:select:") && c.label.contains("choose cubes") {
                     vec![c.action().to_owned(), "train:place:confirm".into()]
                 } else {
                     vec![c.action().to_owned()]
