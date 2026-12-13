@@ -1514,6 +1514,49 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             notes,
         ));
     }
+    // Government's 2nd Eligible Train settled card 17 (#550): a Limited Train, or
+    // after the 1st Eligible's Event the Operation + Special Activity box.
+    if view.card_17_complete()
+        && e.card_actions.last().is_some_and(|last| {
+            last.faction == Faction::Government
+                && last.kind.operation() == Some(crate::Operation::Train)
+        })
+        && let Some(results) = e.next_card
+    {
+        let done = e
+            .government_box
+            .map(|record| ("box-record".to_owned(), record.recorded().text))
+            .into_iter()
+            .chain(super::eligibility::done(card, results));
+        let mut notes = vec![];
+        if let Some(outcome) = view.event.as_ref().and_then(crate::EventProgress::outcome) {
+            let executor = view.event_executor.unwrap_or(Faction::M26);
+            let text = match outcome {
+                crate::EventOutcome::Shaded { .. } => "shaded",
+                crate::EventOutcome::Unshaded(_) => "unshaded",
+            };
+            notes.push(note(
+                "earlier-event",
+                format!(
+                    "{} executed the {text} Event on card 17 (R 2.3.4).",
+                    executor.name()
+                ),
+            ));
+        } else {
+            notes.push(note("earlier-action", card_17_first_action_words(view)));
+        }
+        notes.push(card_17_boundary_note(view, e));
+        return Some(Ended::new(
+            format!(
+                "Government · {} ended",
+                choice::operation_heading(view, Faction::Government, "Train")
+            ),
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            Faction::Government,
+            done,
+            notes,
+        ));
+    }
     // Government's 2nd Eligible Assault settled card 17 (#524): a Limited Assault, or
     // after the 1st Eligible's Event the Operation + Special Activity box.
     if view.card_17_complete()

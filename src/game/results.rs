@@ -520,6 +520,13 @@ impl Game {
             self.spaces
                 .iter()
                 .zip(&after.spaces)
+                .filter(|(before, now)| before.terror > now.terror)
+                .map(|(_, now)| format!("{}: Terror marker removed", now.name)),
+        );
+        items.extend(
+            self.spaces
+                .iter()
+                .zip(&after.spaces)
                 .filter(|(before, now)| !before.sabotage && now.sabotage)
                 .map(|(_, now)| format!("{}: Sabotage marker placed", now.name)),
         );
@@ -543,6 +550,7 @@ impl Game {
         let mut items: Vec<ResultItem> = items.into_iter().map(ResultItem::new).collect();
         items.extend(self.holder_return_items(after, action));
         items.extend(self.paid_rally_exchange_cash_items(after, action));
+        items.extend(self.train_base_cash_items(after, action));
         items
     }
 }

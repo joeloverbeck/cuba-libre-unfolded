@@ -509,6 +509,12 @@ const TOLD: &[&str] = &[
     "piece",
     "placement_available_forces",
     "underground",
+    // Government's Train on card 17 (#550): the open Train view and its cube staging.
+    "phase",
+    "placing",
+    "police",
+    "train",
+    "troops",
 ];
 
 fn keys(value: &Value, found: &mut BTreeSet<String>) {

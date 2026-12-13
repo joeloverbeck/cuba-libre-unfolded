@@ -243,6 +243,30 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     {
         return true;
     }
+    // The full first-Eligible route represents Train here. The checked
+    // card_17_train routes cover full and Limited play as second Eligible,
+    // multi-space placement, Base exchange and Civic Action without multiplying
+    // every preceding Operation.
+    if choice.action() == "government:train" && view.eligibility.first != Faction::Government {
+        return true;
+    }
+    if let Some(train) = &view.train {
+        return match choice.action() {
+            "remove" => true,
+            "transfer" => !train.paid.is_empty() || first_payable.is_some(),
+            "train:place:troops:add"
+            | "train:place:troops:remove"
+            | "train:place:police:add"
+            | "train:place:police:remove"
+            | "train:place:cancel"
+            | "train:followup:base"
+            | "train:followup:civic-action" => true,
+            _ if choice.space().is_some() => {
+                !train.paid.is_empty() || first_payable.is_none_or(|first| first.id != choice.id)
+            }
+            _ => false,
+        };
+    }
     // The full first-Eligible route represents Terror here. The checked
     // card_17_terror routes cover full and Limited play as second Eligible
     // without adding the same resolution to every preceding Operation.
@@ -293,7 +317,9 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     // after Terror.
     if choice.action() == "syndicate:limited-operation"
         && view.eligibility.card_actions.iter().any(|a| {
-            a.faction == Faction::M26 && a.kind.operation().is_some_and(|o| o.name() == "Terror")
+            (a.faction == Faction::M26 && a.kind.operation().is_some_and(|o| o.name() == "Terror"))
+                || (a.faction == Faction::Government
+                    && a.kind.operation() == Some(Operation::Train))
         })
     {
         return true;

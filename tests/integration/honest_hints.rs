@@ -176,14 +176,23 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         "Pay for one space" => {
             let pays = |c: &Choice| {
                 c.supported
-                    && (c.action().starts_with("assault:") || c.action().starts_with("construct:"))
+                    && (c.action().starts_with("assault:")
+                        || c.action().starts_with("construct:")
+                        || c.action().starts_with("train:select:"))
+            };
+            let steps_for = |c: &Choice| {
+                if c.action().starts_with("train:select:") && c.label.contains("choose cubes") {
+                    vec![c.action().to_owned(), "train:place:confirm".into()]
+                } else {
+                    vec![c.action().to_owned()]
+                }
             };
             let paid: Vec<Vec<String>> = game
                 .observe()
                 .choices
                 .iter()
                 .filter(|c| pays(c))
-                .map(|c| vec![c.action().to_owned()])
+                .map(steps_for)
                 .collect();
             if !paid.is_empty() {
                 return paid;
@@ -198,10 +207,11 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                         }
                         choose(&mut after, decision);
                     }
-                    let first = after.observe().choices.into_iter().find(|c| pays(c));
-                    funded.push(
-                        first.map_or("assault:havana:none".into(), |c| c.action().to_owned()),
-                    );
+                    if let Some(first) = after.observe().choices.into_iter().find(|c| pays(c)) {
+                        funded.extend(steps_for(&first));
+                    } else {
+                        funded.push("assault:havana:none".into());
+                    }
                     funded
                 })
                 .collect()

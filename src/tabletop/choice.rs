@@ -450,6 +450,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
             } else if view.current_card >= 18
                 || view.directorio_terror.is_some()
+                || view.train.is_some()
                 || (view.current_card == 17
                     && !view.eligibility.directorio_handoff()
                     && view.owner != Faction::M26)
@@ -811,6 +812,7 @@ fn card_17_compact_rows(view: &Observation) -> bool {
         && (view.attack.is_some()
             || view.march.is_some()
             || view.directorio_terror.is_some()
+            || view.train.is_some()
             || (!view.eligibility.directorio_handoff()
                 && (view.owner != Faction::M26
                     || view.event.as_ref().is_some_and(EventProgress::pending))))
@@ -1239,6 +1241,128 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             "subvert-map-line",
             "Choose a Directorio-Controlled Province on the map to Subvert.".into(),
         );
+    }
+    if let Some(train) = &view.train
+        && view.removal.is_none()
+        && view.transfer.is_none()
+    {
+        use crate::TrainPhaseView;
+        let space_name = |id: Option<&str>| -> Option<&str> {
+            id.and_then(|id| {
+                view.spaces
+                    .iter()
+                    .find(|s| s.id == id)
+                    .map(|s| s.name.as_str())
+            })
+        };
+        let instructions: String = match train.phase {
+            TrainPhaseView::PlacingCubes => match space_name(
+                train.placing.as_ref().map(|p| p.space.as_str()),
+            ) {
+                Some(name) => format!(
+                    "Choose Troops and Police to place in {name} (up to 4 Available cubes), then confirm or cancel."
+                ),
+                None => "Choose Troops and Police to place (up to 4 Available cubes), then confirm or cancel.".into(),
+            },
+            TrainPhaseView::ChoosingBaseSpace => {
+                "Choose a paid Train space on the map to replace 2 cubes with 1 Government Base."
+                    .into()
+            }
+            TrainPhaseView::ChoosingBaseCubes => match space_name(train.base_space.as_deref()) {
+                Some(name) => format!(
+                    "Choose 2 Government cubes in {name} to replace with 1 Available Government Base."
+                ),
+                None => "Choose which 2 Government cubes to replace with 1 Available Government Base.".into(),
+            },
+            TrainPhaseView::AssigningBaseCash => match space_name(train.base_space.as_deref()) {
+                Some(name) => format!(
+                    "Choose each replaced holder's Cash destination in {name}, then commit or cancel."
+                ),
+                None => "Choose each replaced holder's Cash destination, then commit or cancel."
+                    .into(),
+            },
+            TrainPhaseView::ChoosingCivicSpace => {
+                "Choose a paid Train space on the map for Civic Action (4 Resources per step)."
+                    .into()
+            }
+            TrainPhaseView::CivicActionActive => {
+                let where_phrase = space_name(train.civic_action.as_ref().map(|c| c.space.as_str()))
+                    .map_or_else(|| "this space".to_owned(), str::to_owned);
+                if view
+                    .choices
+                    .iter()
+                    .any(|c| c.action() == "train:civic:step" && c.supported)
+                {
+                    format!(
+                        "Spend 4 Resources for another Civic Action step in {where_phrase}, or Finish Train."
+                    )
+                } else if view.choices.iter().any(|c| {
+                    c.action() == "train:civic:step"
+                        && c.remedies
+                            .iter()
+                            .any(|r| r == "Request a Resource transfer")
+                }) {
+                    format!(
+                        "Request a Resource transfer for another Civic Action step in {where_phrase}, or Finish Train."
+                    )
+                } else {
+                    format!(
+                        "Civic Action complete in {where_phrase}. Finish Train to record Government's action."
+                    )
+                }
+            }
+            TrainPhaseView::FollowUpDone => {
+                "Follow-up complete. Finish Train to record Government's action.".into()
+            }
+            TrainPhaseView::SelectingSpace
+                if view
+                    .choices
+                    .iter()
+                    .any(|c| c.supported && c.space().is_some()) =>
+            {
+                super::execution::MAP_LINE.into()
+            }
+            TrainPhaseView::SelectingSpace if !train.paid.is_empty() => {
+                "Choose a follow-up in one paid space, or Finish Train.".into()
+            }
+            TrainPhaseView::SelectingSpace
+                if view.choices.iter().any(|c| {
+                    c.space().is_some()
+                        && c.remedies
+                            .iter()
+                            .any(|remedy| remedy == "Request a Resource transfer")
+                }) =>
+            {
+                "Request a Resource transfer to fund Train.".into()
+            }
+            TrainPhaseView::SelectingSpace => {
+                "Pay for a Train space on the map before finishing.".into()
+            }
+        };
+        let mut text = PanelText::instructed("train-map-line", instructions);
+        let mut done: Vec<(String, String)> = train
+            .paid
+            .iter()
+            .filter_map(|step| {
+                let space = view.spaces.iter().find(|space| space.id == step.space)?;
+                Some((
+                    format!("train-done:{}", space.id),
+                    step.summary(&space.name),
+                ))
+            })
+            .collect();
+        if let Some(outcome) = &train.base_outcome
+            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
+        {
+            done.push(("train-base-done".into(), outcome.summary(&space.name)));
+        }
+        if let Some(outcome) = &train.civic_action
+            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
+        {
+            done.push(("train-civic-done".into(), outcome.summary(&space.name)));
+        }
+        text.done(done);
+        return text;
     }
     if let Some(resolved) = &view.directorio_terror
         && view.removal.is_none()
@@ -2470,6 +2594,10 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
             "Directorio · {}",
             operation_heading(view, Faction::Directorio, "Terror")
         ),
+        _ if view.train.is_some() => format!(
+            "Government · {}",
+            operation_heading(view, Faction::Government, "Train")
+        ),
         _ if view.government_assaults() => format!(
             "Government · {}",
             operation_heading(view, Faction::Government, "Assault")
@@ -2859,7 +2987,7 @@ pub(super) fn panel(
         } else {
             fig::PILL_W
         };
-        let label_right = if view.current_card >= 19 && pill.is_some() {
+        let label_right = if (view.current_card >= 19 || view.train.is_some()) && pill.is_some() {
             fig::PILL_RIGHT - pill_width - fig::PILL_TEXT[0]
         } else {
             fig::ROW_W
@@ -6656,5 +6784,336 @@ mod tests {
         assert_eq!(subtitle_note(&view), committed);
         view.resources[Faction::Government.index()] = to.wrapping_add(5) % 50;
         assert_eq!(subtitle_note(&view), committed);
+    }
+
+    /// #550 playtest: every Train panel row label must fit on one line inside its row
+    /// (leaving clear margin before the `INSPECT` pill when unsupported) and inside the
+    /// primary commit button at `COMMIT_SIZE`, even for the longest space names and
+    /// multi-Cash Base exchanges.
+    #[test]
+    fn train_panel_rows_and_commit_buttons_never_wrap_or_overlap_inspect() {
+        let supported_row_max = fig::ROW_W - fig::LABEL[0] * 2.;
+        let inspect_row_max =
+            fig::PILL_RIGHT - fig::PILL_W - fig::PILL_TEXT[0] - fig::QUIET_LABEL[0];
+        let commit_max = fig::COMMIT[2] - fig::LABEL[0] * 2.;
+        let seen = [false; 4];
+
+        let check_view = |stage: &str, view: &Observation| {
+            let mut ui = Interface::default();
+            for choice in panel_options(view) {
+                let row_col = Column {
+                    size: if choice.supported {
+                        fig::LABEL_SIZE
+                    } else {
+                        fig::QUIET_SIZE
+                    },
+                    width: if choice.supported {
+                        supported_row_max
+                    } else {
+                        inspect_row_max
+                    },
+                    naming: Naming::Names,
+                };
+                let face = if choice.supported {
+                    lettering::Face::Bold
+                } else {
+                    lettering::Face::Regular
+                };
+                let row_w = row_col.width_in(face, &choice.label, &seen);
+                assert!(
+                    row_w <= row_col.width,
+                    "{stage} row `{}` ({:?}) measures {row_w:.1} > {:.1} (supported={})",
+                    choice.action(),
+                    choice.label,
+                    row_col.width,
+                    choice.supported
+                );
+                if choice.supported {
+                    ui.choice.pinned = Some(choice.action().to_owned());
+                    let button = commit(view, &ui);
+                    let commit_col = Column {
+                        size: fig::COMMIT_SIZE,
+                        width: commit_max,
+                        naming: Naming::Names,
+                    };
+                    let commit_w = commit_col.width_in(lettering::Face::Bold, &button.label, &seen);
+                    assert!(
+                        commit_w <= commit_max,
+                        "{stage} commit `{}` ({:?}) measures {commit_w:.1} > {commit_max:.1}",
+                        choice.action(),
+                        button.label
+                    );
+                }
+            }
+        };
+
+        // 1. PlacingCubes in Santiago de Cuba (2 Troops, 2 Police = worst-case confirm label)
+        //    and CivicActionActive both funded and unfunded / blocked.
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:train",
+            "train:select:santiago",
+            "train:place:troops:add",
+            "train:place:troops:add",
+            "train:place:police:add",
+            "train:place:police:add",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let placing_view = game.observe();
+        let placing_panel = panel_lines(&placing_view);
+        assert!(
+            placing_panel.lines[0].words.contains("Santiago de Cuba"),
+            "PlacingCubes instruction should name the selected space: {:?}",
+            placing_panel.lines[0].words
+        );
+        check_view("PlacingCubes(Santiago 2T+2P)", &placing_view);
+
+        // Confirm Santiago (6 -> 4 Resources, now 4 Troops + 3 Police in Santiago).
+        game.apply("train:place:confirm").unwrap();
+        check_view("SelectingSpace(after Santiago)", &game.observe());
+
+        // Spend 4 on Civic Action in Santiago (4 -> 0 Resources -> unfunded step with INSPECT pill).
+        game.apply("train:followup:civic-action").unwrap();
+        game.apply("train:civic:space:santiago").unwrap();
+        let civic_view = game.observe();
+        let civic_panel = panel_lines(&civic_view);
+        assert!(
+            civic_panel.lines[0].words.contains("Santiago de Cuba"),
+            "CivicActionActive instruction should name the selected space: {:?}",
+            civic_panel.lines[0].words
+        );
+        check_view("CivicActionActive(Santiago unfunded)", &civic_view);
+
+        // 2. ChoosingBaseCubes & AssigningBaseCash with multiple Cash holders and
+        //    Directorio Guerrilla Cash destination in Santiago de Cuba.
+        let mut cash_game = Game::opening_with_seed(5);
+        cash_game.resources[Faction::Government.index()] = 12;
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:train",
+            "train:select:santiago",
+            "train:place:troops:add",
+            "train:place:troops:add",
+            "train:place:police:add",
+            "train:place:police:add",
+            "train:place:confirm",
+        ] {
+            cash_game.apply(action).unwrap();
+        }
+        {
+            let dir_avail = cash_game
+                .available
+                .iter_mut()
+                .find(|g| g.faction == Faction::Directorio && g.kind == crate::Kind::Guerrilla)
+                .unwrap();
+            dir_avail.count -= 2;
+            let santiago = cash_game
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == "santiago")
+                .unwrap();
+            santiago.pieces.push(crate::Group {
+                faction: Faction::Directorio,
+                kind: crate::Kind::Guerrilla,
+                state: crate::State::Active,
+                count: 2,
+            });
+            santiago.cash.push(crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Troops,
+                state: crate::State::Ordinary,
+                cash: 1,
+            });
+            santiago.cash.push(crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Troops,
+                state: crate::State::Ordinary,
+                cash: 1,
+            });
+            santiago.cash.push(crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Police,
+                state: crate::State::Ordinary,
+                cash: 1,
+            });
+            santiago.cash.push(crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Police,
+                state: crate::State::Ordinary,
+                cash: 1,
+            });
+        }
+        for action in ["train:followup:base", "train:base:space:santiago"] {
+            cash_game.apply(action).unwrap();
+        }
+        let mix_view = cash_game.observe();
+        let mix_panel = panel_lines(&mix_view);
+        assert!(
+            mix_panel.lines[0].words.contains("Santiago de Cuba"),
+            "ChoosingBaseCubes instruction should name the selected space: {:?}",
+            mix_panel.lines[0].words
+        );
+        check_view("ChoosingBaseCubes(Santiago multi-Cash)", &mix_view);
+
+        // Pick a 2-holder mix so AssigningBaseCash lists every Cash destination + BASE_COMMIT.
+        cash_game.apply("train:base:mix:1t1p:h:t1-p1").unwrap();
+        let cash_view = cash_game.observe();
+        let cash_panel = panel_lines(&cash_view);
+        assert!(
+            cash_panel.lines[0].words.contains("Santiago de Cuba"),
+            "AssigningBaseCash instruction should name the selected space: {:?}",
+            cash_panel.lines[0].words
+        );
+        check_view("AssigningBaseCash(Santiago slot 0)", &cash_view);
+        cash_game.apply("train:base:cash:0:available").unwrap();
+        cash_game.apply("train:base:cash:1:available").unwrap();
+        check_view("AssigningBaseCash(Santiago commit)", &cash_game.observe());
+
+        // Also check Active vs Underground Guerrillas and 1st / 2nd Cash-holding
+        // destinations ("Directorio Guerrilla · Underground · 2nd Cash").
+        let mut dir_cash = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:train",
+            "train:select:santiago",
+            "train:place:confirm",
+        ] {
+            dir_cash.apply(action).unwrap();
+        }
+        {
+            let dir_avail = dir_cash
+                .available
+                .iter_mut()
+                .find(|g| g.faction == Faction::Directorio && g.kind == crate::Kind::Guerrilla)
+                .unwrap();
+            dir_avail.count -= 3;
+            let santiago = dir_cash
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == "santiago")
+                .unwrap();
+            santiago.pieces.push(crate::Group {
+                faction: Faction::Directorio,
+                kind: crate::Kind::Guerrilla,
+                state: crate::State::Active,
+                count: 1,
+            });
+            santiago.pieces.push(crate::Group {
+                faction: Faction::Directorio,
+                kind: crate::Kind::Guerrilla,
+                state: crate::State::Underground,
+                count: 2,
+            });
+            santiago.cash.push(crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Troops,
+                state: crate::State::Ordinary,
+                cash: 2,
+            });
+            santiago.cash.push(crate::CashHolder {
+                faction: Faction::Directorio,
+                kind: crate::Kind::Guerrilla,
+                state: crate::State::Underground,
+                cash: 1,
+            });
+            santiago.cash.push(crate::CashHolder {
+                faction: Faction::Directorio,
+                kind: crate::Kind::Guerrilla,
+                state: crate::State::Underground,
+                cash: 1,
+            });
+        }
+        for action in [
+            "train:followup:base",
+            "train:base:space:santiago",
+            "train:base:mix:1t1p:h:t1",
+        ] {
+            dir_cash.apply(action).unwrap();
+        }
+        let dir_view = dir_cash.observe();
+        check_view("AssigningBaseCash(Directorio faces & 2nd Cash)", &dir_view);
+        let active_choice = dir_view
+            .choices
+            .iter()
+            .find(|c| c.action() == "train:base:cash:0:directorio:active")
+            .expect("Active Directorio Guerrilla Cash destination");
+        let under_first = dir_view
+            .choices
+            .iter()
+            .find(|c| c.action() == "train:base:cash:0:directorio:underground:1")
+            .expect("1st Underground Directorio Guerrilla Cash destination");
+        let under_second = dir_view
+            .choices
+            .iter()
+            .find(|c| c.action() == "train:base:cash:0:directorio:underground:2")
+            .expect("2nd Underground Directorio Guerrilla Cash destination");
+        assert!(
+            active_choice.label.contains("Active"),
+            "{:?}",
+            active_choice.label
+        );
+        assert!(
+            active_choice.explanation.contains("(Active)"),
+            "{:?}",
+            active_choice.explanation
+        );
+        assert!(
+            under_first.label.contains("Underground"),
+            "{:?}",
+            under_first.label
+        );
+        assert!(
+            !under_first.label.contains("1st") && !under_first.label.contains("#1"),
+            "{:?}",
+            under_first.label
+        );
+        assert!(
+            under_first.explanation.contains("(Underground)"),
+            "{:?}",
+            under_first.explanation
+        );
+        assert!(
+            under_second.label.contains("2nd"),
+            "{:?}",
+            under_second.label
+        );
+        assert_ne!(active_choice.label, under_first.label);
+        assert_ne!(active_choice.explanation, under_first.explanation);
+
+        // 3. Unsupported FOLLOWUP_BASE (no Available Bases left -> INSPECT pill).
+        let mut no_base = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:train",
+            "train:select:camaguey-city",
+            "train:place:confirm",
+        ] {
+            no_base.apply(action).unwrap();
+        }
+        no_base
+            .available
+            .retain(|p| !(p.faction == Faction::Government && p.kind == crate::Kind::Base));
+        no_base
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "havana")
+            .unwrap()
+            .pieces
+            .push(crate::Group {
+                faction: Faction::Government,
+                kind: crate::Kind::Base,
+                state: crate::State::Ordinary,
+                count: 2,
+            });
+        check_view(
+            "SelectingSpace(FOLLOWUP_BASE unsupported)",
+            &no_base.observe(),
+        );
     }
 }

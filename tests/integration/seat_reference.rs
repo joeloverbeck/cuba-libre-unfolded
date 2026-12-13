@@ -55,6 +55,18 @@ fn family(choice: &Choice) -> String {
         ["directorio", "terror", space] if choice.space() == Some(*space) => {
             Some("directorio:terror:<space>")
         }
+        ["train", "select", space] if choice.space() == Some(*space) => {
+            Some("train:select:<space>")
+        }
+        ["train", "base", "space", space] if choice.space() == Some(*space) => {
+            Some("train:base:space:<space>")
+        }
+        ["train", "base", "mix", _] => Some("train:base:mix:<mix>"),
+        ["train", "base", "mix", _, "h", _] => Some("train:base:mix:<mix>:h:<spec>"),
+        ["train", "base", "cash", ..] => Some("train:base:cash:<slot>:<destination>"),
+        ["train", "civic", "space", space] if choice.space() == Some(*space) => {
+            Some("train:civic:space:<space>")
+        }
         _ => None,
     };
     if let Some(family) = march_family {
@@ -485,6 +497,66 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     visit_cash_transfer(&mut observe);
     visit_rally_cash_exchange(&mut observe);
     visit_raul_construct_launder(&mut observe);
+    visit_train(&mut observe);
+}
+
+/// Played card 17 Government Train routes (#550): visits cube staging, Base exchange,
+/// Civic Action and Finish choice families and `observation.train`.
+fn visit_train(observe: &mut impl FnMut(&Game)) {
+    let mut base_route = Game::opening_with_seed(19);
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:train",
+        "train:select:camaguey-city",
+        "train:place:troops:add",
+        "train:place:police:add",
+        "train:place:confirm",
+        "train:select:las-villas",
+        "train:followup:base",
+        "train:base:space:las-villas",
+        "train:base:mix:2t",
+        "train:finish",
+    ] {
+        explore::choose(&mut base_route, action);
+        observe(&base_route);
+    }
+    let mut civic_route = Game::opening_with_seed(19);
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:train",
+        "transfer",
+        "ask:3:4",
+        "authorize:4",
+        "train:select:santiago",
+        "train:place:confirm",
+        "train:followup:civic-action",
+        "train:civic:space:santiago",
+        "train:civic:step",
+        "train:finish",
+    ] {
+        explore::choose(&mut civic_route, action);
+        observe(&civic_route);
+    }
+    // Also visit `train:place:cancel`, `train:base:cancel`, `train:civic:cancel`.
+    let mut cancels = Game::opening_with_seed(19);
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:train",
+        "train:select:camaguey-city",
+        "train:place:cancel",
+        "train:select:camaguey-city",
+        "train:place:confirm",
+        "train:followup:base",
+        "train:base:cancel",
+        "train:followup:civic-action",
+        "train:civic:cancel",
+    ] {
+        explore::choose(&mut cancels, action);
+        observe(&cancels);
+    }
 }
 
 /// Played card 22 Cash-bearing Limited Construct pending Launder (#481): visits

@@ -738,6 +738,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), kind)
         } else if fangio_unshaded {
             (choice.label.clone(), "Unshaded Event".into())
+        } else if view.train.is_some() {
+            (choice.label.clone(), "Train".into())
         } else if assault {
             // The plan's own label: the factions targeted and a short capacity's
             // split, or "Removes nothing".
@@ -789,6 +791,24 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         format!("Shift {} · confirm Event", place.name)
                     } else {
                         format!("Confirm {} · no shift", place.name)
+                    }
+                } else if view.train.is_some() {
+                    let action = choice.action();
+                    let cost = view.alliance.coin_cost();
+                    if action.starts_with("train:select:") {
+                        if choice.label.contains("choose cubes") {
+                            format!("Train in {} · choose cubes", place.name)
+                        } else if choice.site.as_ref().is_some_and(|site| site.effect) {
+                            format!("Pay {cost} · Train in {} (0 cubes)", place.name)
+                        } else {
+                            format!("Pay {cost} · Train in {} (no effect)", place.name)
+                        }
+                    } else if action.starts_with("train:base:space:") {
+                        format!("Choose cubes for Base in {}", place.name)
+                    } else if action.starts_with("train:civic:space:") {
+                        format!("Pay 4 · Civic Action in {}", place.name)
+                    } else {
+                        choice.label.clone()
                     }
                 } else if assault {
                     pay(choice)
@@ -876,8 +896,10 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             ..row
         });
     }
-    // The rolled Kidnap is history of 26July's Terror: Assault's popover lists plans only.
+    // The rolled Kidnap is history of 26July's Terror: Assault and Train popovers list
+    // only Government's choices.
     if !assault
+        && view.train.is_none()
         && !construct
         && manifesto.is_none()
         && free_rally.is_none()
@@ -925,6 +947,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             "{terrain} · Pop {} · {} · {detail}",
             place.population,
             crate::support_level(place.support)
+        )
+    } else if view.train.is_some() {
+        let operation = super::choice::operation_heading(view, Faction::Government, "Train");
+        format!(
+            "{terrain} · Government executing {operation} · Government has {}",
+            plural(view.resources[Faction::Government.index()], "Resource")
         )
     } else if assault {
         format!(
@@ -3727,5 +3755,90 @@ mod tests {
         held.seats[Faction::M26.index()] = crate::faction_seats::SeatState::Thinking;
         let read_only = card.read_by(&held);
         assert!(read_only.rows.iter().all(|r| r.button.is_none()));
+    }
+
+    #[test]
+    fn government_train_popovers_briefings_and_transfer_header_never_say_assault() {
+        let mut game = Game::opening_with_seed(5);
+        for action in ["pass", "directorio:pass", "government:train"] {
+            choose(&mut game, action);
+        }
+        let view = game.observe();
+        assert!(!view.government_assaults());
+
+        let cam = content(&view, "camaguey-city", None).expect("Camagüey City Train popover");
+        assert_eq!(
+            cam.rows[0].button.as_deref(),
+            Some("Train in Camagüey City · choose cubes")
+        );
+        let lv = content(&view, "las-villas", None).expect("Las Villas Train popover");
+        assert_eq!(
+            lv.rows[0].button.as_deref(),
+            Some("Pay 2 · Train in Las Villas (0 cubes)")
+        );
+        let lh = content(&view, "la-habana", None).expect("La Habana Train popover");
+        assert_eq!(
+            lh.rows[0].button.as_deref(),
+            Some("Pay 2 · Train in La Habana (no effect)")
+        );
+
+        let transfer_open = {
+            let mut copy = game.clone();
+            choose(&mut copy, "transfer");
+            copy.observe()
+        };
+        let (_, transfer_sub) = super::super::transfer::header_text(&transfer_open);
+        assert!(transfer_sub.contains("executes Train"), "{transfer_sub}");
+        assert!(!transfer_sub.contains("Assault"), "{transfer_sub}");
+
+        // Base-space & Civic-space popovers and Finish briefing also use Train wording.
+        choose(&mut game, "train:select:camaguey-city");
+        choose(&mut game, "train:place:confirm");
+        let paid = game.observe();
+        let finish_brief =
+            super::super::briefing::content(&paid, "train:finish").expect("Finish Train briefing");
+        assert!(
+            finish_brief
+                .entries
+                .iter()
+                .any(|e| matches!(e.kind, crate::tabletop::results::LineKind::DoneResult)),
+            "{finish_brief:?}"
+        );
+        let mut base_game = game.clone();
+        choose(&mut base_game, "train:followup:base");
+        let base_pop =
+            content(&base_game.observe(), "camaguey-city", None).expect("Base-space popover");
+        assert_eq!(
+            base_pop.rows[0].button.as_deref(),
+            Some("Choose cubes for Base in Camagüey City")
+        );
+        choose(&mut game, "train:followup:civic-action");
+        let civic_pop =
+            content(&game.observe(), "camaguey-city", None).expect("Civic-space popover");
+        assert_eq!(
+            civic_pop.rows[0].button.as_deref(),
+            Some("Pay 4 · Civic Action in Camagüey City")
+        );
+
+        // 26July's rolled Kidnap must not leak into Government's Santiago Limited Train popover.
+        let mut after_kidnap = Game::opening_with_seed(5);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:train",
+        ] {
+            choose(&mut after_kidnap, action);
+        }
+        let santiago_pop = content(&after_kidnap.observe(), "santiago", None)
+            .expect("Santiago Limited Train popover");
+        assert!(
+            santiago_pop.rows.iter().all(|r| !r.head.contains("Kidnap")),
+            "{:?}",
+            santiago_pop.rows
+        );
     }
 }

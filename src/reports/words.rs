@@ -83,6 +83,7 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
             Item::March { destinations, .. } => destinations.clone(),
             Item::AttackPayment { space }
             | Item::Terror { space, .. }
+            | Item::TrainPlace { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }
             | Item::Rally {
@@ -148,6 +149,7 @@ pub(super) fn headline(
         Action::March => ("March", true),
         Action::Terror => ("Terror", true),
         Action::PaidRally => ("Rally", true),
+        Action::Train => ("Train", true),
         Action::Assault => ("Assault", true),
         Action::Construct => (construct, true),
     };
@@ -422,6 +424,66 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 let mut lines = vec![outcome.effect()];
                 lines.extend(outcome.cash_effect());
                 Some(article(format!("Assassinate in {space}"), lines))
+            }
+            Item::TrainPlace {
+                space,
+                paid,
+                balance,
+                troops,
+                police,
+            } => {
+                let mut lines = vec![pays(faction, *paid, *balance)];
+                if *troops + *police == 0 {
+                    lines.push("No cubes placed.".into());
+                } else {
+                    lines.push(format!(
+                        "{} places {}.",
+                        faction.name(),
+                        crate::game::train::cube_mix_words(*troops, *police)
+                    ));
+                }
+                Some(article(format!("Train in {space}"), lines))
+            }
+            Item::TrainBase {
+                space,
+                troops,
+                police,
+                cash_moves,
+                cash_available,
+            } => {
+                let mut lines = vec![format!(
+                    "{} replaces {} with 1 Government Base.",
+                    faction.name(),
+                    crate::game::train::cube_mix_words(*troops, *police)
+                )];
+                lines.extend(cash_moves.iter().map(returned_cash));
+                if cash_available.0 != cash_available.1 {
+                    lines.push(format!(
+                        "Cash Available {} → {}.",
+                        cash_available.0, cash_available.1
+                    ));
+                }
+                Some(article(format!("Government Base in {space}"), lines))
+            }
+            Item::TrainCivicAction {
+                space,
+                paid,
+                balance,
+                removed_terror,
+                support_from,
+                support_to,
+            } => {
+                let mut lines = vec![pays(faction, *paid, *balance)];
+                if *removed_terror {
+                    lines.push("1 Terror marker removed.".into());
+                } else {
+                    lines.push(format!(
+                        "{} → {}.",
+                        support_level(*support_from),
+                        support_level(*support_to)
+                    ));
+                }
+                Some(article(format!("Civic Action in {space}"), lines))
             }
             Item::Assault {
                 removed, closed, ..

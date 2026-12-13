@@ -282,6 +282,7 @@ fn action(report: &Report) -> Option<&'static str> {
         Did::Terror => Some("Terror"),
         Did::PaidRally => Some("Rally"),
         Did::EventUnshaded | Did::EventShaded | Did::Manifesto => Some("Event"),
+        Did::Train => Some("Train"),
         Did::Assault => Some("Assault"),
         Did::Construct => Some(report.construct),
     }
