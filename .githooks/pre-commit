@@ -10,9 +10,10 @@
 # not define
 # (`scripts/check-rule-policies`, run on the index's copies; in #545 a test rename broke a
 # citation that only scripts/check caught), or while the commit changes a `.figcraft` file
-# or art/atlas/palette-sources.sha256 and a layout listed there no longer has its recorded
-# hash in the index (in #591 a re-saved layout failed only scripts/check's palette test).
-# scripts/check and CI refuse all five too. It also refuses a commit while a run reads this
+# or art/atlas/palette-sources.sha256 and the index lacks that file, or a layout listed
+# there, or holds a listed layout whose hash differs from the recorded one (in #591 a
+# re-saved layout failed only scripts/check's palette test, which also checks the list
+# against its exports). scripts/check and CI refuse all five too. It also refuses a commit while a run reads this
 # checkout (`scripts/checkout-runs`), since the commit voids that run.
 # Enable once per clone: git config core.hooksPath .githooks
 set -euo pipefail
@@ -55,15 +56,19 @@ if ! output=$("$policies/scripts/check-rule-policies" 2>&1); then
   printf '%s\n' "$output" >&2
   exit 1
 fi
-palette=art/atlas/palette-sources.sha256
-if [[ -n $(git diff --cached --name-only -- '*.figcraft' "$palette") ]]; then
+palette_manifest=art/atlas/palette-sources.sha256
+if [[ -n $(git diff --cached --name-only -- '*.figcraft' "$palette_manifest") ]]; then
+  if ! git cat-file -e ":$palette_manifest" 2>/dev/null; then
+    echo "pre-commit: the index has no $palette_manifest, which the palette tests read." >&2
+    exit 1
+  fi
   stale=()
-  while read -r hash path; do
+  while read -r hash path || [[ -n $hash ]]; do
     [[ $(git show ":$path" 2>/dev/null | sha256sum) == "$hash  -" ]] || stale+=("$path")
-  done < <(git show ":$palette")
+  done < <(git show ":$palette_manifest")
   if ((${#stale[@]})); then
-    echo "pre-commit: changed since its Atlas export, by $palette: ${stale[*]}" >&2
-    echo "Re-export its variables and rewrite the hashes (art/atlas/README.md, \"Interface palette\")." >&2
+    echo "pre-commit: missing from the index, or changed since its Atlas export, by $palette_manifest: ${stale[*]}" >&2
+    echo "Re-export a changed layout's variables and rewrite the hashes (art/atlas/README.md, \"Interface palette\")." >&2
     exit 1
   fi
 fi

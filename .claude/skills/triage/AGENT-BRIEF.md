@@ -32,7 +32,7 @@ The agent needs to know when it's done. Every agent brief must have concrete, te
 - **Good:** "Running `gh issue list --label needs-triage` returns issues that have been through initial classification"
 - **Bad:** "Triage should work correctly"
 
-A criterion to correct named documents or comments gives the search term that found them, for the implementer to rerun over the repository. For a phrase of several words, give a search that also matches it wrapped across lines and comment markers, such as `rg -U 'Operation with\s*\n?\s*(///|//!|//)?\s*Special Activity'`. #591's brief gave a single-line `git grep`, and review found the phrase split across two doc-comment lines.
+A criterion to correct named documents or comments gives the search term that found them, for the implementer to rerun over the repository. For a phrase of several words, give a search that also matches it wrapped between any two words, across comment markers, such as `rg -U 'Operation[\s/!]+with[\s/!]+Special[\s/!]+Activity'` (in #591 a single-line `git grep` missed a doc comment that split the phrase).
 
 A criterion that nothing of a kind remains across the repository ("no doc calls X Y") names the kinds of document it covers and any it excludes. Dated records, such as finished design rounds and research notes, are history: a correction annotates them rather than rewriting them.
 
