@@ -654,6 +654,24 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         assert!(rect_of(&line["bounds"])[3] < row_top, "{line}");
     }
     app.capture("limited-terror-paid");
+    let assassinate = app.point("option:directorio:assassinate");
+    assert_eq!(
+        assassinate["table"]["briefing"]["option"],
+        "directorio:assassinate"
+    );
+    assert!(
+        tag_text(&assassinate["table"]["briefing"])
+            .contains("A Limited Operation takes no Special Activity")
+    );
+    app.capture("limited-assassinate-refusal");
+    let revision = app.revision();
+    app.activate("option:directorio:assassinate", revision);
+    let pinned = app.settled_table();
+    assert_eq!(
+        choice_part(&pinned, "choice-commit-label")["text"],
+        "Inspection only"
+    );
+    assert_eq!(pinned["observation"], paid["observation"]);
     app.quit();
     app.launch_size("3840x2160");
     assert_eq!(app.settled_table()["observation"], paid["observation"]);

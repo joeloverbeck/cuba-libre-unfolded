@@ -449,6 +449,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             } else if view.march.is_some() {
                 c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
             } else if view.current_card >= 18
+                || view.directorio_terror.is_some()
                 || (view.current_card == 17
                     && !view.eligibility.directorio_handoff()
                     && view.owner != Faction::M26)
