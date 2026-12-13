@@ -55,6 +55,8 @@ The Standards axis also checks that a committed document states what is decided,
 For source-only documents/research, collect the applicable documentation, source-authority and evidence standards instead. Skip the code-smell baseline and do not demand executable tests or scaffolding. The Standards review checks citations, source identities/precedence and evidence limits against those standards. The Spec review checks source reconciliation, independently checks relevant calculations, and compares general rules and exceptions with worked examples. Verify that conclusions, acceptance status and claimed downstream readiness match the cited evidence and recorded authority. For mixed changes, apply these checks to the documents and code checks to the executable changes.
 
 For native changes, use [Tickets and deliveries](../../../docs/agents/native-tests.md#tickets-and-deliveries) to identify the handoff. Find the focused runs in the ticket handoff. For integration branch review, identify the affected children from the spec and candidate commits, then read their handoffs. Use [Evidence for exact review](../../../docs/agents/native-tests.md#evidence-for-exact-review) to check that the runs cover the candidate's affected routes and required observations, captures and reopens. For a standalone or grouped delivery to `main`, report the full hardware gate as pending until the PR records complete evidence applicable to the reviewed delivery head.
+
+When a handoff makes an inherited choice playable, follow one played route from the menu into the new Operation and past its first payment. Check the rendered instruction and result bounds and open each changed **Inspect** control for its rule text. The existing [4K handoff step](../../../docs/agents/seat.md#native-owner-handoff) applies to these states. Use #549's [Limited Terror regression](../../../tests/native.rs) as the example.
 For executable changes, the Standards axis also carries the **smell baseline** below: a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Two rules bind it:
 
 - **The repo overrides.** A documented repo standard always wins; where it endorses something the baseline would flag, suppress the smell.
@@ -79,7 +81,29 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 Issue both sub-agent calls together, in the foreground, and aggregate the reports they return. In Antigravity sessions, spawn both reviewers with `TypeName: "self"` and explicit read-only instructions so they can run `git diff`, `git log`, and `rule` (`research` has no shell).
 
-**Codex reviewers.** For an owner-selected Codex model, write each prompt to a file under `local/handoffs/` and run each reviewer in the background: `codex exec -m MODEL -c model_reasoning_effort=EFFORT -s read-only -C WORKTREE -o OUT.md - < PROMPT > LOG 2>&1`. `MODEL` is the id, such as `gpt-6.2-sol` for GPT-6.2 Sol; `~/.codex/config.toml` names the default, and the session logs under `~/.codex/sessions/` name the ids used. Save the issue or pull request with all its comments under `local/handoffs/` and name that path in both prompts: in #567, `gh` could not connect from the read-only sandbox, and the Standards reviewer read the saved copy. The log's `session id:` line names the session. A follow-up resumes it with the same model and effort: `codex exec resume -m MODEL -c model_reasoning_effort=EFFORT -c sandbox_mode=read-only -o OUT.md SESSION - < PROMPT > LOG 2>&1`. Read the reply from `OUT.md`; the log prints it twice.
+**Codex reviewers.** Start each approved reviewer in a persistent user service from the first launch. Write its prompt and save the issue or PR with its comments under `local/handoffs/`. Name that copy in the prompt so the review can run read-only. Use an absolute worktree and absolute paths for the prompt, log, report and exit file. Give every invocation a distinct unit name and new output paths.
+
+```bash
+launch_review() {
+  local unit=$1 worktree=$2 prompt=$3 log=$4 receipt=$5
+  shift 5
+  systemd-run --user --collect --property=Type=exec --expand-environment=no \
+    --unit="$unit" --working-directory="$worktree" --setenv="PATH=$PATH" \
+    /bin/bash -c '
+      prompt=$1 log=$2 receipt=$3
+      shift 3
+      status=0
+      "$@" < "$prompt" > "$log" 2>&1 || status=$?
+      printf "%s\n" "$status" > "$receipt.tmp"
+      mv -- "$receipt.tmp" "$receipt"
+      exit "$status"
+    ' review "$prompt" "$log" "$receipt" "$@"
+}
+launch_review "$unit" "$worktree" "$prompt" "$log" "$receipt" \
+  codex exec -m "$model" -c "model_reasoning_effort=$effort" -s read-only -o "$report" -
+```
+
+Read the log's `session id:` and retain it with the report. Wait for the exit file and read the report after exit 0. If the service ends without a receipt, check its user journal. To resume an approved follow-up, use the same launcher with `codex exec resume -m "$model" -c "model_reasoning_effort=$effort" -c sandbox_mode=read-only -o "$report" "$session" -` and fresh output paths. The original model and effort both stay explicit.
 
 **Standards sub-agent prompt** should include:
 

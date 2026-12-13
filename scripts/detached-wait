@@ -39,8 +39,13 @@ if [[ ${run##*/} == native-shards.* && -d $run ]]; then
 else
   [[ -f $run/start ]] || die "$run has no start file; pass the evidence directory printed at launch"
   service=cuba-${run##*/}.service
+  scope_reported=false
   while [[ ! -f $run/exit ]] &&
     observation_error=$(systemctl --user is-active --quiet "$service" 2>&1); do
+    if ! "$scope_reported" && [[ -f $run/run.log ]] &&
+      grep -m1 '^scripts/heavy: memory scope ' "$run/run.log"; then
+      scope_reported=true
+    fi
     sleep 15
   done
 fi

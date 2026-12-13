@@ -503,6 +503,8 @@ if [[ $1 == run ]]; then
   printf '%b' "${CUBA_FIXTURE_CHANGES:-}" > "$6"
   echo "fake report since $2"
   echo "native-changing verdict: cannot tell (fake)"
+  shift 6
+  printf '%s\n' "$@" > "$CUBA_FIXTURE_SEEN/choices"
   exit
 fi
 tests=(alpha beta)
@@ -547,7 +549,8 @@ CARGO
   printf 'pub fn run() {}\n' > "$fixture/tools/src/table_diff.rs"
   printf '[package]\nname = "cuba-dev"\n' > "$fixture/tools/Cargo.toml"
   CUBA_FIXTURE_CHANGES='app\talpha\nlibrary\tgamma\n' \
-    "$fixture/scripts/native" --changed-since HEAD --list > "$scratch/output" || fail '--list failed'
+    "$fixture/scripts/native" --changed-since HEAD --choice directorio:terror --list \
+      --choice directorio:assassinate > "$scratch/output" || fail '--list failed'
   grep -Fxq 'fake report since HEAD' "$scratch/output" || fail '--list printed no report'
   grep -Fxq 'native-changing verdict: cannot tell (fake)' "$scratch/output" ||
     fail '--list printed no native-changing verdict'
@@ -558,6 +561,8 @@ CARGO
     fail 'the tool did not receive both listings'
   [[ $(cat "$scratch/seen/paths") == $'added.rs\ngame.rs\nold.rs\ntools/Cargo.toml' ]] ||
     fail 'changed paths are wrong'
+  [[ $(cat "$scratch/seen/choices") == $'directorio:terror\ndirectorio:assassinate' ]] ||
+    fail 'the tool did not receive both choices'
   grep -Fq -- 'run --locked --quiet -p cuba-dev -- native-changes HEAD ' "$scratch/seen/cargo" ||
     fail 'the runner did not ask cuba-dev for the changes'
   rm -- "$fixture/added.rs" "$fixture/notes.md" "$fixture/tools/src/table_diff.rs" \
@@ -601,6 +606,7 @@ CARGO
 
   # Refused combinations.
   for request in '--changed-since' '--changed-since no-such-revision' '--changed-since HEAD --exact alpha' \
+    '--changed-since HEAD --choice --list' \
     '--test-threads=2 --changed-since HEAD' '--shard 1/2 --changed-since HEAD'; do
     local status=0
     # shellcheck disable=SC2086
@@ -930,6 +936,7 @@ elif [[ $* == '--user show native-shards.fixture.service --property=MainPID --va
   if [[ ${CUBA_FIXTURE_SHOW_WARNING:-0} == 1 ]]; then echo 'fixture warning' >&2; fi
   echo "${CUBA_FIXTURE_SERVICE_PID:-0}"
 elif [[ $* == '--user is-active --quiet cuba-check.fixture.service' ]]; then
+  if [[ -n ${CUBA_FIXTURE_CHECK_RUN:-} && ! -f $CUBA_FIXTURE_CHECK_RUN/exit ]]; then exit 0; fi
   exit 3
 else
   echo "unexpected systemctl arguments: $*" >&2
@@ -1017,9 +1024,24 @@ BASH
   [[ $status == 0 ]]
   grep -Fxq 'All three native shards passed.' "$fixture/observed"
   grep -Fxq 'exit: 0' "$fixture/observed"
+
+  rm -- "$check_run/exit"
+  printf 'scripts/heavy: memory scope 6G/7G: another cargo or rustc runs on the machine: fixture\n' \
+    >> "$check_run/run.log"
+  printf 'test build\ntests\ncomplete\n' >> "$check_run/run.log"
+  cat > "$fixture/bin/sleep" <<'BASH'
+#!/usr/bin/env bash
+set -euo pipefail
+grep -q '^scripts/heavy: memory scope 6G/7G: .*fixture$' "$CUBA_FIXTURE_OBSERVED"
+printf '0\n' > "$CUBA_FIXTURE_CHECK_RUN/exit"
+BASH
+  chmod +x -- "$fixture/bin/sleep"
+  CUBA_FIXTURE_CHECK_RUN="$check_run" CUBA_FIXTURE_OBSERVED="$fixture/observed" \
+    timeout 5 scripts/detached --wait "$check_run" > "$fixture/observed" 2>&1
+  grep -Fxq 'exit: 0' "$fixture/observed"
 )
 check_detached_wait
-echo 'detached wait: native progress, retained success and interruption, missing exit, denied observation, local check result'
+echo 'detached wait: native progress, local memory allowance and result, retained success and interruption, missing exit, denied observation'
 
 check_native_composition() (
   local scratch root

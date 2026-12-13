@@ -9,11 +9,11 @@ mod surface_diff;
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
-const USAGE: &str = "Usage: cuba-dev native-changes REVISION CHANGED_PATHS APP_LIST LIBRARY_LIST NAMES_OUT
+const USAGE: &str = "Usage: cuba-dev native-changes REVISION CHANGED_PATHS APP_LIST LIBRARY_LIST NAMES_OUT [CHOICE ...]
        cuba-dev surface-diff BASE CAND [--list FILE]
        cuba-dev native-table-diff RUN_A RUN_B --field NAME [--all-replies] [--list FILE]
 
-native-changes: for scripts/native --changed-since (docs/agents/native-tests.md, \"Evidence for exact review\"). Reads the repository paths that differ from REVISION and the runner's app and library listings, one name per line in each file. Prints which native regressions changed since REVISION, by their own code or a test-source item they name, and what it cannot tell. Writes a TARGET<TAB>NAME line to NAMES_OUT for each listed one. Run from the checkout root.
+native-changes: for scripts/native --changed-since (docs/agents/native-tests.md, \"Evidence for exact review\"). Reads the repository paths that differ from REVISION and the runner's app and library listings, one name per line in each file. Prints affected regressions, including tests quoting an optional CHOICE, and what it cannot tell. Writes a TARGET<TAB>NAME line to NAMES_OUT for each listed one. Run from the checkout root.
 
 surface-diff: compares two JSONL dumps taken at two revisions (docs/agents/library-tests.md, \"Seat-text parity\"). Each line has a string key, an optional label and a record, or same_as naming an earlier line's key. Pairs records by key and prints the keys found on one side only, then the differing JSON paths, array indices as [*], each with the number of records and up to three different examples. Output stays bounded; every distinct change goes to FILE, by default CAND.diff.txt. Exits 0 when nothing differs, 1 when something does, 2 on any error.
 
@@ -37,6 +37,7 @@ fn changed_regressions(args: &[String]) -> Result<u8> {
         &lines(&args[1])?,
         &lines(&args[2])?,
         &lines(&args[3])?,
+        &args[5..],
     )?;
     print!("{}", native_changes::render(&report, revision));
     std::fs::write(&args[4], native_changes::names(&report))
@@ -51,7 +52,7 @@ fn run() -> Result<u8> {
     };
     let args: Vec<String> = args.collect();
     match command.as_str() {
-        "native-changes" if args.len() == 5 => changed_regressions(&args),
+        "native-changes" if args.len() >= 5 => changed_regressions(&args),
         // Its own statuses: an error exits 2, not 1, since 1 means differences.
         "surface-diff" => Ok(surface_diff::run(&args)),
         "native-table-diff" => Ok(native_table_diff::run(&args)),
