@@ -420,6 +420,71 @@ fn cube_holder_words(kind: Kind, ord: u8, total_holders: usize) -> String {
     }
 }
 
+fn push_same_kind_mix_options(
+    space: &Space,
+    kind: Kind,
+    count: u8,
+    holders: &[usize],
+    out: &mut Vec<BaseMixOption>,
+) {
+    if count < 2 {
+        return;
+    }
+    let (slug, troops, police, pair, single) = match kind {
+        Kind::Troops => ("2t", 2, 0, "2 Troops", "1 Troop"),
+        _ => ("2p", 0, 2, "2 Police cubes", "1 Police cube"),
+    };
+    let free = count.saturating_sub(holders.len() as u8);
+    if free >= 2 {
+        out.push(BaseMixOption {
+            action: format!("{BASE_MIX_PREFIX}{slug}"),
+            label: if holders.is_empty() {
+                format!("Replace {pair} with 1 Government Base")
+            } else {
+                format!("Replace {pair} (holding no Cash) with 1 Government Base")
+            },
+            troops,
+            police,
+            holders: vec![],
+        });
+    }
+    if free >= 1 {
+        for idx in 1..=(holders.len() as u8) {
+            let cash = space.cash[holders[usize::from(idx - 1)]].cash;
+            out.push(BaseMixOption {
+                action: format!("{BASE_MIX_PREFIX}{slug}:h:{}", holder_tag(kind, idx)),
+                label: format!(
+                    "Replace {single} and {} ({}) with 1 Government Base",
+                    cube_holder_words(kind, idx, holders.len()),
+                    cash_words(cash)
+                ),
+                troops,
+                police,
+                holders: vec![(kind, idx)],
+            });
+        }
+    }
+    for i in 1..=(holders.len() as u8) {
+        for j in (i + 1)..=(holders.len() as u8) {
+            out.push(BaseMixOption {
+                action: format!(
+                    "{BASE_MIX_PREFIX}{slug}:h:{}-{}",
+                    holder_tag(kind, i),
+                    holder_tag(kind, j)
+                ),
+                label: format!(
+                    "Replace {} and {} with 1 Government Base",
+                    cube_holder_words(kind, i, holders.len()),
+                    cube_holder_words(kind, j, holders.len())
+                ),
+                troops,
+                police,
+                holders: vec![(kind, i), (kind, j)],
+            });
+        }
+    }
+}
+
 fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
     let troops = govt_cubes(space, Kind::Troops);
     let police = govt_cubes(space, Kind::Police);
@@ -429,57 +494,7 @@ fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
     let p_free = police.saturating_sub(p_holders.len() as u8);
     let mut out = vec![];
 
-    // 2 Troops
-    if troops >= 2 {
-        if t_free >= 2 {
-            out.push(BaseMixOption {
-                action: format!("{BASE_MIX_PREFIX}2t"),
-                label: if t_holders.is_empty() {
-                    "Replace 2 Troops with 1 Government Base".into()
-                } else {
-                    "Replace 2 Troops (holding no Cash) with 1 Government Base".into()
-                },
-                troops: 2,
-                police: 0,
-                holders: vec![],
-            });
-        }
-        if t_free >= 1 {
-            for idx in 1..=(t_holders.len() as u8) {
-                let cash = space.cash[t_holders[usize::from(idx - 1)]].cash;
-                out.push(BaseMixOption {
-                    action: format!("{BASE_MIX_PREFIX}2t:h:{}", holder_tag(Kind::Troops, idx)),
-                    label: format!(
-                        "Replace 1 Troop and {} ({}) with 1 Government Base",
-                        cube_holder_words(Kind::Troops, idx, t_holders.len()),
-                        cash_words(cash)
-                    ),
-                    troops: 2,
-                    police: 0,
-                    holders: vec![(Kind::Troops, idx)],
-                });
-            }
-        }
-        for i in 1..=(t_holders.len() as u8) {
-            for j in (i + 1)..=(t_holders.len() as u8) {
-                out.push(BaseMixOption {
-                    action: format!(
-                        "{BASE_MIX_PREFIX}2t:h:{}-{}",
-                        holder_tag(Kind::Troops, i),
-                        holder_tag(Kind::Troops, j)
-                    ),
-                    label: format!(
-                        "Replace {} and {} with 1 Government Base",
-                        cube_holder_words(Kind::Troops, i, t_holders.len()),
-                        cube_holder_words(Kind::Troops, j, t_holders.len())
-                    ),
-                    troops: 2,
-                    police: 0,
-                    holders: vec![(Kind::Troops, i), (Kind::Troops, j)],
-                });
-            }
-        }
-    }
+    push_same_kind_mix_options(space, Kind::Troops, troops, &t_holders, &mut out);
 
     // 1 Troop + 1 Police
     if troops >= 1 && police >= 1 {
@@ -550,57 +565,7 @@ fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
         }
     }
 
-    // 2 Police
-    if police >= 2 {
-        if p_free >= 2 {
-            out.push(BaseMixOption {
-                action: format!("{BASE_MIX_PREFIX}2p"),
-                label: if p_holders.is_empty() {
-                    "Replace 2 Police cubes with 1 Government Base".into()
-                } else {
-                    "Replace 2 Police cubes (holding no Cash) with 1 Government Base".into()
-                },
-                troops: 0,
-                police: 2,
-                holders: vec![],
-            });
-        }
-        if p_free >= 1 {
-            for idx in 1..=(p_holders.len() as u8) {
-                let cash = space.cash[p_holders[usize::from(idx - 1)]].cash;
-                out.push(BaseMixOption {
-                    action: format!("{BASE_MIX_PREFIX}2p:h:{}", holder_tag(Kind::Police, idx)),
-                    label: format!(
-                        "Replace 1 Police cube and {} ({}) with 1 Government Base",
-                        cube_holder_words(Kind::Police, idx, p_holders.len()),
-                        cash_words(cash)
-                    ),
-                    troops: 0,
-                    police: 2,
-                    holders: vec![(Kind::Police, idx)],
-                });
-            }
-        }
-        for i in 1..=(p_holders.len() as u8) {
-            for j in (i + 1)..=(p_holders.len() as u8) {
-                out.push(BaseMixOption {
-                    action: format!(
-                        "{BASE_MIX_PREFIX}2p:h:{}-{}",
-                        holder_tag(Kind::Police, i),
-                        holder_tag(Kind::Police, j)
-                    ),
-                    label: format!(
-                        "Replace {} and {} with 1 Government Base",
-                        cube_holder_words(Kind::Police, i, p_holders.len()),
-                        cube_holder_words(Kind::Police, j, p_holders.len())
-                    ),
-                    troops: 0,
-                    police: 2,
-                    holders: vec![(Kind::Police, i), (Kind::Police, j)],
-                });
-            }
-        }
-    }
+    push_same_kind_mix_options(space, Kind::Police, police, &p_holders, &mut out);
 
     out
 }
@@ -667,7 +632,13 @@ fn space_after_pending_base(
         });
     }
     for h in pending.holders.iter().take(up_to) {
-        if let Some(CashDestination::Holder(to)) = &h.destination {
+        if let Some(dest @ CashDestination::Holder(to)) = &h.destination {
+            if !cash_destinations(&after).contains(dest) {
+                return Err(
+                    "Chosen Cash destination is no longer present in the space (R 4.5.2)."
+                        .to_owned(),
+                );
+            }
             after.give_cash(to, h.cash);
         }
     }
@@ -697,6 +668,119 @@ impl Game {
 
     pub(super) fn train_committed(&self) -> bool {
         self.train.as_ref().is_some_and(Train::committed)
+    }
+
+    pub(super) fn train_may_go_back(&self) -> bool {
+        self.train.as_ref().is_some_and(|op| !op.committed())
+    }
+
+    pub(super) fn train_back_choice(&self) -> Choice {
+        let (rule, policy) = if self.train_limited() {
+            (LIMITED_BACK_RULE, LIMITED_POLICY)
+        } else {
+            (ORDINARY_BACK_RULE, ORDINARY_POLICY)
+        };
+        let withdrawal = if self.transfer.is_some() {
+            " Withdraw the pending request."
+        } else {
+            ""
+        };
+        let mut left = self.clone();
+        left.train = None;
+        left.transfer = None;
+        let options = Self::back_options(&left, Faction::Government);
+        let mut choice = self.offer(
+            BACK,
+            "Back to the action choice",
+            true,
+            rule,
+            format!(
+                "Leave before the first Operation effect.{withdrawal} {TRANSFERS_STAND} Government may choose {options} ({policy})."
+            ),
+        );
+        choice.owner = Faction::Government;
+        choice
+    }
+
+    pub(super) fn train_select_commits_immediately(&self, action: &str) -> bool {
+        let Some(space_id) = action.strip_prefix(SELECT_PREFIX) else {
+            return false;
+        };
+        let Some(space) = self.spaces.iter().find(|s| s.id == space_id) else {
+            return false;
+        };
+        !(can_place_cubes_in(space)
+            && (self.available_govt(Kind::Troops) > 0 || self.available_govt(Kind::Police) > 0))
+    }
+
+    pub(super) fn base_mix_commits_immediately(action: &str) -> bool {
+        action.starts_with(BASE_MIX_PREFIX) && !action.contains(":h:")
+    }
+
+    pub(super) fn train_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
+        if action == PLACE_CONFIRM || self.train_select_commits_immediately(action) {
+            let cost = after.coin_cost();
+            let balance = after.resources[FACTION.index()];
+            let mut notes = vec![format!(
+                "R 3.2.1, 6.3.1: {} US Alliance costs {} per space.",
+                after.alliance.name(),
+                resources(cost)
+            )];
+            if after.train_limited() {
+                notes.push(
+                    "Limited Train pays for 1 space (R 2.3.5); Government may still take 1 follow-up in that space or Finish Train.".into(),
+                );
+            } else if balance < cost {
+                if after.balance_after_transfers(FACTION) >= cost {
+                    notes.push(format!(
+                        "Government has {} left; another space needs a Resource transfer, or take a follow-up / Finish Train.",
+                        resources(balance)
+                    ));
+                } else {
+                    notes.push(format!(
+                        "Government has {} left and cannot pay {} for another space.",
+                        resources(balance),
+                        resources(cost)
+                    ));
+                }
+            }
+            return Some(notes);
+        }
+        if Self::base_mix_commits_immediately(action) || action == BASE_COMMIT {
+            return Some(vec![
+                "R 3.2.1, 1.4.2: replaces 2 Government cubes with 1 Available Government Base; closes further spaces and Civic Action.".into(),
+            ]);
+        }
+        if action.starts_with(CIVIC_SPACE_PREFIX) || action == CIVIC_STEP {
+            return Some(vec![
+                "R 3.2.1, 6.3.2: Civic Action costs 4 Resources per step (removes Terror markers before shifting Support); closes further spaces and Base exchange.".into(),
+            ]);
+        }
+        if action == FINISH {
+            let recorded = after
+                .sequence
+                .action_of(FACTION)
+                .expect("Finish records Government's Train")
+                .sequence_box();
+            let term = recorded.name();
+            return Some(match after.next() {
+                Some(next) => vec![format!(
+                    "Records {term}. {} becomes {} (R 2.3.4–5).",
+                    next.faction.name(),
+                    next.role
+                )],
+                None => vec![format!(
+                    "Records {term} and settles card {} (R 2.3.7).",
+                    after.current_card
+                )],
+            });
+        }
+        if self.train_open() && action.starts_with("remove:") {
+            return Some(vec![
+                "R 1.4.1: after Done, Train uses the remaining forces and Available pieces.".into(),
+            ]);
+        }
+        None
     }
 
     pub(super) fn train_payment_owed(&self) -> bool {
@@ -1421,16 +1505,8 @@ impl Game {
         steps.push(remove);
 
         // Back to action choice before first committed effect
-        if !train.committed() {
-            steps.push(self.offer(
-                BACK,
-                "Back to the action choice",
-                true,
-                if limited { LIMITED_BACK_RULE } else { ORDINARY_BACK_RULE },
-                format!(
-                    "Return to Government's action choice without executing Train. Any Resource transfer made stands, and a pending request is withdrawn (R 1.5.1; {policy})."
-                ),
-            ));
+        if self.train_may_go_back() {
+            steps.push(self.train_back_choice());
         }
 
         steps
@@ -1505,19 +1581,19 @@ impl Game {
             self.train = Some(Train::default());
             return Ok(());
         }
-        if self.transfer.is_some()
-            || self.removal.is_some()
-            || matches!(action, "transfer" | "remove")
-        {
-            return self.execute(action, next_revision);
-        }
-        if action == BACK {
+        if action == BACK && self.removal.is_none() {
             if self.train_committed() {
                 return Err("Train has already committed an effect.".into());
             }
             self.train = None;
             self.transfer = None;
             return Ok(());
+        }
+        if self.transfer.is_some()
+            || self.removal.is_some()
+            || matches!(action, "transfer" | "remove")
+        {
+            return self.execute(action, next_revision);
         }
         if action == FINISH {
             let train = self.train.as_ref().ok_or("Train is not open.")?;
@@ -2200,18 +2276,20 @@ mod tests {
         game.apply("train:base:space:havana").unwrap();
 
         let mixes = game.observe();
-        assert!(
-            mixes
-                .choices
-                .iter()
-                .any(|c| c.action() == "train:base:mix:2t")
-        );
-        assert!(
-            mixes
-                .choices
-                .iter()
-                .any(|c| c.action() == "train:base:mix:2t:h:t1")
-        );
+        let plain_2t = mixes
+            .choices
+            .iter()
+            .find(|c| c.action() == "train:base:mix:2t")
+            .unwrap();
+        assert!(plain_2t.preview.is_some());
+        assert!(plain_2t.preview.as_ref().unwrap().unavailable.is_empty());
+        let cash_t1 = mixes
+            .choices
+            .iter()
+            .find(|c| c.action() == "train:base:mix:2t:h:t1")
+            .unwrap();
+        // Cash-bearing mix only opens destination assignment; it does not commit yet.
+        assert!(cash_t1.preview.is_none());
         assert!(
             mixes
                 .choices
@@ -2232,6 +2310,34 @@ mod tests {
         game.apply(BASE_CANCEL).unwrap();
         assert_eq!(game.space_named("havana"), snapshot.space_named("havana"));
         assert_eq!(game.cash_available(), snapshot.cash_available());
+
+        // Transferring Cash to a surviving Government cube (`government:police`), plus
+        // refusing an obsolete destination if that target no longer exists.
+        let mut game_govt = game.clone();
+        game_govt.apply(FOLLOWUP_BASE).unwrap();
+        game_govt.apply("train:base:space:havana").unwrap();
+        game_govt.apply("train:base:mix:2t:h:t1").unwrap();
+        game_govt
+            .apply("train:base:cash:0:government:police")
+            .unwrap();
+        // Simulate obsolete destination (all Police removed before commit): refused without mutation.
+        let mut obsolete = game_govt.clone();
+        obsolete
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "havana")
+            .unwrap()
+            .pieces
+            .retain(|g| !(g.faction == Faction::Government && g.kind == Kind::Police));
+        let before_obsolete = obsolete.space_named("havana").clone();
+        assert!(obsolete.apply(BASE_COMMIT).is_err());
+        assert_eq!(obsolete.space_named("havana"), &before_obsolete);
+        // Valid Government cube destination commits and preserves Government ownership.
+        game_govt.apply(BASE_COMMIT).unwrap();
+        let havana_govt = game_govt.space_named("havana");
+        assert!(havana_govt.cash.iter().any(|h| {
+            h.faction == Faction::Government && h.kind == Kind::Police && h.cash == 2
+        }));
 
         game.apply(FOLLOWUP_BASE).unwrap();
         game.apply("train:base:space:havana").unwrap();

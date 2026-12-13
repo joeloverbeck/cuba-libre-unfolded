@@ -254,7 +254,7 @@ fn second_eligible_after_event_gets_full_train_and_after_operation_gets_limited_
  {
     let dir = tempfile::tempdir().unwrap();
 
-    // 1) 2nd Eligible after 1st Eligible Event (26July shaded Event -> DR Pass -> Government full Train).
+    // 1) 2nd Eligible after 1st Eligible Event (26July shaded Event -> DR Pass -> Government ordinary Train).
     let event_path = dir.path().join("after-event.json");
     let mut play = Session::create_seeded(&event_path, 5).unwrap();
     act(&mut play, "event:shaded");
@@ -438,7 +438,7 @@ fn back_transfers_unpaid_finish_removal_reserve_and_quiet_zero_effect_space_work
 #[test]
 fn format_38_save_is_visibly_refused_preserving_save_and_previous() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("legacy-38.json");
+    let path = dir.path().join("format-38.json");
     let mut play = Session::create_seeded(&path, 5).unwrap();
     act(&mut play, "pass");
     drop(play);
@@ -519,4 +519,232 @@ fn card_18_and_card_21_keep_government_train_inspection_only() {
             .submit(c21.owner, c21.revision, &c21_train.id)
             .is_err()
     );
+}
+
+#[test]
+fn pending_transfer_withdrawal_refusals_reopens_and_two_police_base_exchange() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("train-guards.json");
+    let mut play = Session::create_seeded(&path, 5).unwrap();
+    act(&mut play, "pass");
+    act(&mut play, "directorio:pass");
+
+    // Special Activities stay inspection-only on card 17 and are refused without mutation.
+    let menu = play.observe();
+    for sa in [
+        "government:transport",
+        "government:air-strike",
+        "government:reprisal",
+    ] {
+        let choice = menu.choices.iter().find(|c| c.action() == sa).unwrap();
+        assert!(!choice.supported, "{sa} must stay inspection-only");
+        assert!(play.submit(menu.owner, menu.revision, &choice.id).is_err());
+    }
+    assert_eq!(play.observe(), menu);
+
+    // Wrong-seat and stale-revision submissions are refused without mutating state.
+    let open_id = menu
+        .choices
+        .iter()
+        .find(|c| c.action() == "government:train")
+        .unwrap()
+        .id
+        .clone();
+    assert!(
+        play.submit(Faction::Syndicate, menu.revision, &open_id)
+            .is_err()
+    );
+    assert!(
+        play.submit(Faction::Government, menu.revision - 1, &open_id)
+            .is_err()
+    );
+    assert_eq!(play.observe(), menu);
+
+    // Open Train, ask Syndicate for 2 Resources, then withdraw via `back-to-choice` while pending!
+    act(&mut play, "government:train");
+    act(&mut play, "transfer");
+    act(&mut play, "ask:3:2");
+    let pending = play.observe();
+    let withdraw = pending
+        .choices
+        .iter()
+        .find(|c| c.action() == "back-to-choice")
+        .expect("uncommitted Train offers Back withdrawal while request is pending");
+    assert!(withdraw.supported);
+    assert_eq!(withdraw.owner, Faction::Government);
+    assert_eq!(
+        withdraw.label,
+        "Government withdraws · back to action choice"
+    );
+    play.submit(Faction::Government, pending.revision, &withdraw.id)
+        .unwrap();
+    let backed = play.observe();
+    assert!(backed.train.is_none());
+    assert!(backed.transfer.is_none());
+    assert_eq!(backed.owner, Faction::Government);
+
+    // Reopen Train; verify preview semantics: reversible City select has None, immediate
+    // 0-cube Las Villas select has Some with empty `unavailable` and non-empty `notes`.
+    act(&mut play, "government:train");
+    let open = play.observe();
+    let cam_select = open
+        .choices
+        .iter()
+        .find(|c| c.action() == "train:select:camaguey-city")
+        .unwrap();
+    assert!(
+        cam_select.preview.is_none(),
+        "reversible cube staging should not emit a commit preview"
+    );
+    let lv_select = open
+        .choices
+        .iter()
+        .find(|c| c.action() == "train:select:las-villas")
+        .unwrap();
+    let lv_preview = lv_select
+        .preview
+        .as_ref()
+        .expect("0-cube Province previews");
+    assert!(
+        lv_preview.unavailable.is_empty(),
+        "{:?}",
+        lv_preview.unavailable
+    );
+    assert!(!lv_preview.notes.is_empty());
+
+    // Pay Las Villas first (6 -> 4, 0 cubes; no Police -> Civic Action must refuse Las Villas).
+    act(&mut play, "train:select:las-villas");
+    let after_lv = play.observe();
+    let civic_lv = after_lv
+        .choices
+        .iter()
+        .find(|c| c.action() == "train:followup:civic-action")
+        .unwrap();
+    assert!(!civic_lv.supported);
+    assert!(
+        civic_lv.explanation.contains("Police"),
+        "{}",
+        civic_lv.explanation
+    );
+    assert!(
+        play.submit(after_lv.owner, after_lv.revision, &civic_lv.id)
+            .is_err()
+    );
+
+    // Enter PlacingCubes in Camagüey City, reopen mid-PlacingCubes, verify confirm preview, then commit.
+    act(&mut play, "train:select:camaguey-city");
+    act(&mut play, "train:place:police:add");
+    let mid_place = play.observe();
+    let confirm = mid_place
+        .choices
+        .iter()
+        .find(|c| c.action() == "train:place:confirm")
+        .unwrap();
+    let confirm_preview = confirm.preview.as_ref().expect("confirm previews");
+    assert!(
+        confirm_preview.unavailable.is_empty(),
+        "{:?}",
+        confirm_preview.unavailable
+    );
+    assert!(!confirm_preview.notes.is_empty());
+    drop(play);
+    let mut play = Session::open(&path, None).unwrap();
+    assert_eq!(play.observe(), mid_place);
+    act(&mut play, "train:place:confirm"); // 4 -> 2, Camagüey City now has 1T + 3P
+
+    // Pay Santiago (2 -> 0) and confirm unaffordable space submission is refused.
+    act(&mut play, "train:select:santiago");
+    act(&mut play, "train:place:confirm");
+    let broke = play.observe();
+    assert_eq!(broke.resources[Faction::Government as usize], 0);
+    let havana_unfunded = broke
+        .choices
+        .iter()
+        .find(|c| c.action() == "train:select:havana")
+        .unwrap();
+    assert!(!havana_unfunded.supported);
+    assert!(
+        play.submit(broke.owner, broke.revision, &havana_unfunded.id)
+            .is_err()
+    );
+    assert_eq!(play.observe(), broke);
+
+    // Open Base exchange on Camagüey City, reopen mid-ChoosingBaseCubes, then take `2p` mix!
+    act(&mut play, "train:followup:base");
+    act(&mut play, "train:base:space:camaguey-city");
+    let mid_base = play.observe();
+    drop(play);
+    let mut play = Session::open(&path, None).unwrap();
+    assert_eq!(play.observe(), mid_base);
+    act(&mut play, "train:base:mix:2p");
+    let after_base = play.observe();
+    assert_eq!(
+        piece_count(
+            &after_base,
+            "camaguey-city",
+            Faction::Government,
+            Kind::Base
+        ),
+        1
+    );
+    assert_eq!(
+        piece_count(
+            &after_base,
+            "camaguey-city",
+            Faction::Government,
+            Kind::Police
+        ),
+        1
+    );
+
+    // Post-follow-up space selection and second follow-up are refused without mutation.
+    for forbidden in [
+        "train:select:havana",
+        "train:followup:base",
+        "train:followup:civic-action",
+    ] {
+        assert!(
+            play.submit(
+                after_base.owner,
+                after_base.revision,
+                &format!("{}:{forbidden}", after_base.revision)
+            )
+            .is_err(),
+            "{forbidden} must be refused after follow-up"
+        );
+    }
+    assert_eq!(play.observe(), after_base);
+    act(&mut play, "train:finish");
+
+    // Transfer BETWEEN Civic Action steps in a Limited Train after Directorio Terror in Havana!
+    let between_path = dir.path().join("train-between-civic-steps.json");
+    let mut play2 = Session::create_seeded(&between_path, 5).unwrap();
+    for step in [
+        "pass",
+        "directorio:terror",
+        "directorio:terror:havana",
+        "directorio:terror:finish",
+        "government:train",
+        "train:select:havana",
+        "train:place:confirm", // 6 -> 4
+        "train:followup:civic-action",
+        "train:civic:space:havana", // step 1: 4 -> 0, removes Terror marker
+    ] {
+        act(&mut play2, step);
+    }
+    assert_eq!(play2.observe().resources[Faction::Government as usize], 0);
+    // Transfer BETWEEN Civic Action steps (0 -> 4), then step 2 shifts Passive -> Active Support!
+    for step in [
+        "transfer",
+        "ask:3:4",
+        "authorize:4",
+        "train:civic:step",
+        "train:finish",
+    ] {
+        act(&mut play2, step);
+    }
+    let settled2 = play2.observe();
+    let havana = settled2.spaces.iter().find(|s| s.id == "havana").unwrap();
+    assert_eq!(havana.terror, 0);
+    assert_eq!(havana.support, 2);
 }

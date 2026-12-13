@@ -707,8 +707,9 @@ fn back_from_a_limited_assault_after_kidnap_names_the_event_texts_it_returns_to(
     act(&mut session, "government:assault");
     let back = offered(&session.game().observe(), "back-to-choice").clone();
     assert!(
-        back.explanation
-            .contains("Government may choose Pass, either Event text or Limited Assault"),
+        back.explanation.contains(
+            "Government may choose Pass, either Event text, Limited Train or Limited Assault"
+        ),
         "{}",
         back.explanation
     );

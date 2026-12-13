@@ -2940,8 +2940,8 @@ impl Game {
                 || action == train::BASE_COMMIT
                 || action == train::CIVIC_STEP
                 || action == train::FINISH
-                || action.starts_with(train::SELECT_PREFIX)
-                || action.starts_with(train::BASE_MIX_PREFIX)
+                || self.train_select_commits_immediately(action)
+                || Self::base_mix_commits_immediately(action)
                 || action.starts_with(train::CIVIC_SPACE_PREFIX)
                 || Self::is_construct_action(action)
                 || paid_rally::payment(action).is_some()
@@ -3160,7 +3160,9 @@ impl Game {
     /// (R 3.1), and a completed action's next decision is the projection's.
     fn lists_unavailable(&self, after: &Game, action: &str) -> bool {
         let returns = action.starts_with("remove:") || action.starts_with("close-casino:");
-        !(Self::commits_itself(action) || (after.m26_action_ended && !returns))
+        !(Self::commits_itself(action)
+            || self.train_select_commits_immediately(action)
+            || (after.m26_action_ended && !returns))
     }
 
     /// The payments, placements and completions whose preview states their own result
@@ -3180,6 +3182,10 @@ impl Game {
             || matches!(
                 action,
                 assault::FINISH
+                    | train::PLACE_CONFIRM
+                    | train::BASE_COMMIT
+                    | train::CIVIC_STEP
+                    | train::FINISH
                     | "event:shaded"
                     | "resolve-shaded"
                     | construct::FINISH
@@ -3188,6 +3194,8 @@ impl Game {
                     | paid_rally::FINISH
                     | paid_rally::DECLINE_LAUNDER
             )
+            || Self::base_mix_commits_immediately(action)
+            || action.starts_with(train::CIVIC_SPACE_PREFIX)
             || Self::assault_payment_space(action).is_some()
     }
 
@@ -3295,6 +3303,8 @@ impl Game {
             notes.extend(rally);
         } else if let Some(construct) = self.construct_notes(after, action) {
             notes.extend(construct);
+        } else if let Some(train) = self.train_notes(after, action) {
+            notes.extend(train);
         } else if let Some(assault) = self.assault_notes(after, action) {
             notes.extend(assault);
         } else if self.current_card == 21 {
@@ -4857,6 +4867,7 @@ impl Game {
             (false, false) => {}
         }
         for (action, name) in [
+            (train::OPEN, "Limited Train"),
             (assault::OPEN, "Limited Assault"),
             (construct::LIMITED, "Limited Construct"),
             (paid_rally::LIMITED, "Limited Rally"),
@@ -5765,6 +5776,11 @@ impl Game {
                     back.label = "Government withdraws · back to action choice".into();
                     choices.push(back);
                 }
+                if self.train_may_go_back() {
+                    let mut back = self.train_back_choice();
+                    back.label = "Government withdraws · back to action choice".into();
+                    choices.push(back);
+                }
                 // Card 19's Rally stays recorded on card 20, finished: only an open
                 // one has a withdrawal.
                 if let Some(rally) = self.paid_rally.as_ref().filter(|r| r.payment_open()) {
@@ -6663,6 +6679,7 @@ impl Game {
             || (self.action == ActionChoice::Terror && !self.m26_action_ended && !self.effect)
             || self.construct_may_go_back()
             || self.assault_may_go_back()
+            || self.train_may_go_back()
             || self
                 .paid_rally
                 .as_ref()

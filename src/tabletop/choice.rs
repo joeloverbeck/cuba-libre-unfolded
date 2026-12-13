@@ -1264,7 +1264,22 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 "Choose a paid Train space on the map for Civic Action (4 Resources per step)."
             }
             TrainPhaseView::CivicActionActive => {
-                "Spend 4 Resources for another Civic Action step in this space, or Finish Train."
+                if view
+                    .choices
+                    .iter()
+                    .any(|c| c.action() == "train:civic:step" && c.supported)
+                {
+                    "Spend 4 Resources for another Civic Action step in this space, or Finish Train."
+                } else if view.choices.iter().any(|c| {
+                    c.action() == "train:civic:step"
+                        && c.remedies
+                            .iter()
+                            .any(|r| r == "Request a Resource transfer")
+                }) {
+                    "Request a Resource transfer for another Civic Action step, or Finish Train."
+                } else {
+                    "Civic Action complete in this space. Finish Train to record Government's action."
+                }
             }
             TrainPhaseView::FollowUpDone => {
                 "Follow-up complete. Finish Train to record Government's action."
