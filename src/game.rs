@@ -1336,6 +1336,10 @@ pub struct Observation {
     pub(crate) directorio_terror_phase: Option<TerrorPhase>,
     #[serde(skip_serializing)]
     pub(crate) assassination: Option<Assassination>,
+    /// The Operation currently executing, decided once by [`Game::active_operation`]
+    /// and published here (`CODING_STANDARDS.md`, "One authority"; #550 retrospective).
+    #[serde(skip_serializing)]
+    pub(crate) active_operation: Option<ActiveOperation>,
     pub removal: Option<Removal>,
     /// Whether the first effect has happened in the open Operation: in Terror, a
     /// resolved Terror, a Kidnap roll or a removal; in another Operation, a paid space,
@@ -1367,10 +1371,11 @@ pub struct Observation {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profit: Option<ProfitView>,
 }
-/// Which Operation is currently executing in [`Observation`], when any (#550 retrospective).
-/// Exhaustive matching replaces negative boolean chains across tabletop surfaces so
-/// adding a future Operation fails at compile time wherever a surface does not handle it.
-#[cfg(feature = "tabletop")]
+/// Which Operation is currently executing, decided once by [`Game::active_operation`]
+/// and published on [`Observation`] (`CODING_STANDARDS.md`, "One authority"; #550
+/// retrospective). Exhaustive matching replaces negative boolean chains across game
+/// and tabletop logic so adding a future Operation fails at compile time wherever a
+/// surface does not handle it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ActiveOperation {
     Terror26July,
@@ -1384,56 +1389,17 @@ pub(crate) enum ActiveOperation {
 }
 
 impl Observation {
-    /// The Operation currently executing, if any.
+    /// The Operation currently executing, as published by [`Game::active_operation`].
     #[cfg(feature = "tabletop")]
     pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
-        if self.train.is_some() {
-            return Some(ActiveOperation::GovernmentTrain);
-        }
-        if self.directorio_terror.is_some() {
-            return Some(ActiveOperation::DirectorioTerror);
-        }
-        if self.attack.is_some() {
-            return Some(ActiveOperation::Attack);
-        }
-        if self.march.is_some() {
-            return Some(ActiveOperation::March);
-        }
-        if self
-            .paid_rally
-            .as_ref()
-            .is_some_and(|rally| !rally.finished)
-            && self.executing.is_some()
-        {
-            return Some(ActiveOperation::PaidRally);
-        }
-        if self.syndicate_constructs() {
-            return Some(ActiveOperation::SyndicateConstruct);
-        }
-        if self.executing == Some(Faction::Government)
-            && match self.current_card {
-                18 => true,
-                17 => !self.event.as_ref().is_some_and(EventProgress::pending),
-                _ => false,
-            }
-        {
-            return Some(ActiveOperation::GovernmentAssault);
-        }
-        if self.current_card == 17
-            && self.action == ActionChoice::Terror
-            && !self.finished
-            && self.executing == Some(Faction::M26)
-        {
-            return Some(ActiveOperation::Terror26July);
-        }
-        None
+        self.active_operation
     }
 
     /// Whether Government executes Assault: its one executing decision on card 18, and
     /// on card 17 whenever neither Train nor an Event it executes is pending.
     #[cfg(feature = "tabletop")]
     pub(crate) fn government_assaults(&self) -> bool {
-        self.active_operation() == Some(ActiveOperation::GovernmentAssault)
+        self.active_operation == Some(ActiveOperation::GovernmentAssault)
     }
 
     pub(crate) fn card_17_complete(&self) -> bool {
@@ -1444,12 +1410,7 @@ impl Observation {
     /// 20 and 22, and on card 17 while its Construct is open (#525).
     #[cfg(feature = "tabletop")]
     pub(crate) fn syndicate_constructs(&self) -> bool {
-        self.executing == Some(Faction::Syndicate)
-            && match self.current_card {
-                18 | 20 | 22 => true,
-                17 => self.construct_box.is_some(),
-                _ => false,
-            }
+        self.active_operation == Some(ActiveOperation::SyndicateConstruct)
     }
 
     pub(crate) fn card_18_complete(&self) -> bool {
@@ -2588,6 +2549,7 @@ impl Game {
             directorio_terror: self.directorio_terror_progress(),
             directorio_terror_phase: self.directorio_terror_phase(),
             assassination: self.assassination().cloned(),
+            active_operation: self.active_operation(),
             subvert_open: self.selecting_subvert(),
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
@@ -5796,9 +5758,9 @@ impl Game {
                 });
                 // Local policy (#58, #530, #531, #550): an open Operation's pending
                 // transfer request never holds the Operation hostage; exhaustive match
-                // over `open_operation` keeps every Operation's withdrawal in one place.
-                match self.open_operation() {
-                    Some(OpenOperation::Terror26July) if giver != Faction::M26 => {
+                // over `active_operation` keeps every Operation's withdrawal in one place.
+                match self.active_operation() {
+                    Some(ActiveOperation::Terror26July) if giver != Faction::M26 => {
                         if self.may_go_back() {
                             choices.push(
                                 self.back_to_choice("26July withdraws · back to action choice"),
@@ -5814,39 +5776,41 @@ impl Game {
                         }
                         choices.push(end);
                     }
-                    Some(OpenOperation::Attack(attack @ Attack::Selecting { faction, .. }))
-                        if !attack.committed() && giver != faction =>
-                    {
-                        choices.push(self.attack_back_choice(attack));
+                    Some(ActiveOperation::Attack) => {
+                        if let Some(attack @ Attack::Selecting { faction, .. }) = self.attack
+                            && !attack.committed()
+                            && giver != faction
+                        {
+                            choices.push(self.attack_back_choice(attack));
+                        }
                     }
-                    Some(OpenOperation::Construct) if self.construct_may_go_back() => {
+                    Some(ActiveOperation::SyndicateConstruct) if self.construct_may_go_back() => {
                         let mut back = self.construct_back_choice();
                         back.label = "Syndicate withdraws · back to action choice".into();
                         choices.push(back);
                     }
-                    Some(OpenOperation::Assault) if self.assault_may_go_back() => {
+                    Some(ActiveOperation::GovernmentAssault) if self.assault_may_go_back() => {
                         let mut back = self.assault_back_choice();
                         back.label = "Government withdraws · back to action choice".into();
                         choices.push(back);
                     }
-                    Some(OpenOperation::Train) if self.train_may_go_back() => {
+                    Some(ActiveOperation::GovernmentTrain) if self.train_may_go_back() => {
                         let mut back = self.train_back_choice();
                         back.label = "Government withdraws · back to action choice".into();
                         choices.push(back);
                     }
-                    Some(OpenOperation::PaidRally) => {
+                    Some(ActiveOperation::PaidRally) => {
                         if let Some(rally) = self.paid_rally.as_ref().filter(|r| r.payment_open()) {
                             choices.push(self.paid_rally_withdrawal(rally));
                         }
                     }
                     Some(
-                        OpenOperation::Terror26July
-                        | OpenOperation::Attack(_)
-                        | OpenOperation::March
-                        | OpenOperation::DirectorioTerror
-                        | OpenOperation::Construct
-                        | OpenOperation::Assault
-                        | OpenOperation::Train,
+                        ActiveOperation::Terror26July
+                        | ActiveOperation::March
+                        | ActiveOperation::DirectorioTerror
+                        | ActiveOperation::SyndicateConstruct
+                        | ActiveOperation::GovernmentAssault
+                        | ActiveOperation::GovernmentTrain,
                     )
                     | None => {}
                 }
@@ -6729,33 +6693,42 @@ impl Game {
         // cannot pay is not executed (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decisions of
         // 2026-12-10, #530 for Limited Operations and #531 for the others).
     }
-    /// The currently open Operation on `Game`, if any. Exhaustive matching keeps
-    /// `operation_may_go_back` and pending-transfer withdrawal in sync (#550 retro).
-    fn open_operation(&self) -> Option<OpenOperation> {
-        if let Some(attack) = self.attack {
-            return Some(OpenOperation::Attack(attack));
+    /// The Operation currently executing on `Game`, if any. Published to
+    /// [`Observation::active_operation`] so game logic (`operation_may_go_back`,
+    /// pending-transfer withdrawal) and tabletop surfaces share one authority (#550 retro).
+    pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
+        if self.construct_is_open() {
+            return (!self.construct_launder_pending())
+                .then_some(ActiveOperation::SyndicateConstruct);
+        }
+        if self.train_open() {
+            return Some(ActiveOperation::GovernmentTrain);
+        }
+        if self.assault_open() {
+            return Some(ActiveOperation::GovernmentAssault);
+        }
+        if self.attack.is_some() {
+            return Some(ActiveOperation::Attack);
         }
         if self.march.is_some() {
-            return Some(OpenOperation::March);
+            return Some(ActiveOperation::March);
         }
         if self.directorio_terror.is_some() {
-            return Some(OpenOperation::DirectorioTerror);
+            return Some(ActiveOperation::DirectorioTerror);
         }
-        if self.train.is_some() {
-            return Some(OpenOperation::Train);
-        }
-        if self.paid_rally.as_ref().is_some_and(|r| r.payment_open()) {
-            return Some(OpenOperation::PaidRally);
-        }
-        if self.construct_may_go_back() {
-            return Some(OpenOperation::Construct);
-        }
-        if self.assault_may_go_back() {
-            return Some(OpenOperation::Assault);
-        }
-        if self.current_card == 17 && self.action == ActionChoice::Terror && !self.m26_action_ended
+        if self
+            .paid_rally
+            .as_ref()
+            .is_some_and(|rally| rally.payment_open())
         {
-            return Some(OpenOperation::Terror26July);
+            return Some(ActiveOperation::PaidRally);
+        }
+        if self.current_card == 17
+            && self.action == ActionChoice::Terror
+            && !self.m26_action_ended
+            && self.event.is_none()
+        {
+            return Some(ActiveOperation::Terror26July);
         }
         None
     }
@@ -6764,18 +6737,18 @@ impl Game {
     /// open Operation before its first real effect. A transfer is not one (R 1.5.1;
     /// #530, #531, #550).
     pub(super) fn operation_may_go_back(&self) -> bool {
-        match self.open_operation() {
-            Some(OpenOperation::Attack(attack)) => !attack.committed(),
-            Some(OpenOperation::March) => self.march.as_ref().is_some_and(|m| !m.committed()),
-            Some(OpenOperation::DirectorioTerror) => self
+        match self.active_operation() {
+            Some(ActiveOperation::Attack) => self.attack.is_some_and(|attack| !attack.committed()),
+            Some(ActiveOperation::March) => self.march.as_ref().is_some_and(|m| !m.committed()),
+            Some(ActiveOperation::DirectorioTerror) => self
                 .directorio_terror
                 .as_ref()
                 .is_some_and(|t| !t.committed()),
-            Some(OpenOperation::Terror26July) => !self.effect,
-            Some(OpenOperation::Construct) => self.construct_may_go_back(),
-            Some(OpenOperation::Assault) => self.assault_may_go_back(),
-            Some(OpenOperation::Train) => self.train_may_go_back(),
-            Some(OpenOperation::PaidRally) => self
+            Some(ActiveOperation::Terror26July) => !self.effect,
+            Some(ActiveOperation::SyndicateConstruct) => self.construct_may_go_back(),
+            Some(ActiveOperation::GovernmentAssault) => self.assault_may_go_back(),
+            Some(ActiveOperation::GovernmentTrain) => self.train_may_go_back(),
+            Some(ActiveOperation::PaidRally) => self
                 .paid_rally
                 .as_ref()
                 .is_some_and(|rally| rally.payment_open() && !rally.committed()),
@@ -8292,18 +8265,6 @@ mod operation_only_handoff_tests {
             );
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum OpenOperation {
-    Terror26July,
-    Attack(Attack),
-    March,
-    DirectorioTerror,
-    Construct,
-    Assault,
-    Train,
-    PaidRally,
 }
 
 /// #510 review D5 (middle path): the action lists a preview reads agree in one

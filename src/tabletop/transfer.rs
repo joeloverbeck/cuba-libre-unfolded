@@ -2712,6 +2712,7 @@ mod tests {
         let mut view = opened().observe();
         view.current_card = 18;
         view.executing = Some(Faction::Government);
+        view.active_operation = Some(crate::ActiveOperation::GovernmentAssault);
         let cap = TransferTerms {
             giver: Faction::Government,
             recipient: Faction::Syndicate,
@@ -2816,6 +2817,7 @@ mod tests {
         }
 
         view.executing = Some(Faction::Syndicate);
+        view.active_operation = Some(crate::ActiveOperation::SyndicateConstruct);
         let cap_with_reserve = TransferTerms {
             giver: Faction::Syndicate,
             recipient: Faction::Government,
