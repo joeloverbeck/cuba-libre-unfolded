@@ -263,7 +263,7 @@ fn second_eligible_after_event_gets_full_train_and_after_operation_gets_limited_
     act(&mut play, "government:train");
     act(&mut play, "train:select:camaguey-city");
     act(&mut play, "train:place:confirm");
-    // Full Train allows selecting a 2nd space!
+    // Ordinary Train allows selecting a 2nd space!
     assert!(
         play.observe()
             .choices

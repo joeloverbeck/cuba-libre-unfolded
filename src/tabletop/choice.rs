@@ -2621,6 +2621,186 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
     }
 }
 
+/// The displayed row label and optional status pill (`INSPECT`, `PAY FIRST`, etc.)
+/// for one option row in [`panel`]. Shared with [`check_panel_row_and_commit_fit`] so
+/// automated width checks measure the exact text and pill bounds drawn on screen (#550 retro).
+fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Option<&'static str>) {
+    let act = choice.action();
+    let card_18 = view.current_card == 18;
+    let directorio = view.eligibility.directorio_handoff();
+    let event_pending = view.event.as_ref().is_some_and(EventProgress::pending);
+    if act == "government:pass" {
+        // Card 20 offers Government's Pass for inspection only (#344).
+        ("Pass", (!choice.supported).then_some("INSPECT"))
+    } else if card_18 {
+        let pill = if act == "end-construct" {
+            "PAY FIRST"
+        } else {
+            "INSPECT"
+        };
+        (choice.label.as_str(), (!choice.supported).then_some(pill))
+    } else if view.current_card == 22 {
+        let label = if act == "pass" { "Pass" } else { &choice.label };
+        let pill = if act == "end-construct" && view.construct_paid.is_empty() {
+            "PAY FIRST"
+        } else {
+            "INSPECT"
+        };
+        (label, (!choice.supported).then_some(pill))
+    } else if view.current_card == 21 {
+        let status = if act == crate::game::fangio_shaded::COMMIT {
+            if view
+                .fangio_shaded
+                .as_ref()
+                .is_some_and(|f| !f.obsolete.is_empty())
+            {
+                "UPDATE FIRST"
+            } else {
+                "CHOOSE FIRST"
+            }
+        } else if choice.accompanies.is_some() {
+            "CONDITIONAL"
+        } else {
+            "INSPECT"
+        };
+        (choice.label.as_str(), (!choice.supported).then_some(status))
+    } else if view.current_card == 20 {
+        let status = match act {
+            "end-construct" => "PAY FIRST",
+            "profit:commit" => "CHOOSE FIRST",
+            "profit" => "UNAVAILABLE",
+            _ if crate::ProfitSide::ALL
+                .iter()
+                .any(|side| side.action() == act) =>
+            {
+                let current = view.profit.as_ref().and_then(|p| p.side);
+                if current.map(crate::ProfitSide::action).as_deref() == Some(act) {
+                    "CHOSEN"
+                } else {
+                    "UNAVAILABLE"
+                }
+            }
+            _ if choice.accompanies.is_some() => "CONDITIONAL",
+            _ => "INSPECT",
+        };
+        (choice.label.as_str(), (!choice.supported).then_some(status))
+    } else if view.current_card == 19 {
+        let (label, _) = listing(act);
+        let label = if label.is_empty() {
+            &choice.label
+        } else {
+            label
+        };
+        (label, (!choice.supported).then_some("INSPECT"))
+    } else if view.march.is_some() {
+        (choice.label.as_str(), None)
+    } else if (directorio || event_pending) && view.directorio_terror.is_none() {
+        let label = if act == "directorio:pass" {
+            "Pass"
+        } else {
+            choice.label.as_str()
+        };
+        let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
+            Some("WITH ATTACK")
+        } else {
+            (!choice.supported).then_some("NOT IN THIS TASK")
+        };
+        (label, status)
+    } else if view.current_card == 17 && view.owner != Faction::M26 {
+        let label = if Faction::from_pass_action(act).is_some() {
+            "Pass"
+        } else {
+            choice.label.as_str()
+        };
+        let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
+            Some("WITH ATTACK")
+        } else {
+            (!choice.supported).then_some("INSPECT")
+        };
+        (label, status)
+    } else if view.current_card == 17 && (view.attack.is_some() || shown_rally(view).is_some()) {
+        // 26July's paid Rally lists its procedure rows by their own labels, as on
+        // Raúl (#522).
+        (
+            choice.label.as_str(),
+            (!choice.supported).then_some("INSPECT"),
+        )
+    } else {
+        listing(act)
+    }
+}
+
+/// Checks that every non-multiline option row on `view`'s decision panel fits on one
+/// line inside its row (leaving clear margin before any status pill) and that every
+/// supported option's pinned commit button fits on one line at `COMMIT_SIZE` (#550 retro).
+#[cfg(test)]
+pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> {
+    let mut violations = vec![];
+    let seen = [false; 4];
+    let mut ui = Interface::default();
+    let commit_max = fig::COMMIT[2] - fig::LABEL[0] * 2.;
+    for choice in panel_options(view) {
+        if march_plan_lines(choice).is_some() {
+            continue;
+        }
+        let act = choice.action();
+        let (label, pill) = row_presentation(view, choice);
+        let offered = ui.can_confirm(choice);
+        let accompanies = choice.accompanies.is_some();
+        let (lx, size, face) = if offered {
+            (fig::LABEL[0], fig::LABEL_SIZE, lettering::Face::Bold)
+        } else if accompanies {
+            (fig::SA_LABEL_X, fig::QUIET_SIZE, lettering::Face::Regular)
+        } else {
+            (
+                fig::QUIET_LABEL[0],
+                fig::QUIET_SIZE,
+                lettering::Face::Regular,
+            )
+        };
+        let wide_pill = act == "terror:kidnap" && !matches!(view.current_card, 20 | 22);
+        let pill_width = if wide_pill {
+            fig::PILL_WIDE
+        } else {
+            fig::PILL_W
+        };
+        let label_right = if pill.is_some() {
+            fig::PILL_RIGHT - pill_width - fig::PILL_TEXT[0]
+        } else {
+            fig::ROW_W - fig::LABEL[0]
+        };
+        let row_col = Column {
+            size,
+            width: label_right - lx,
+            naming: Naming::Names,
+        };
+        let row_w = row_col.width_in(face, label, &seen);
+        if row_w > row_col.width {
+            violations.push(format!(
+                "row `{act}` ({label:?}) measures {row_w:.1} > {:.1} (supported={}, pill={pill:?})",
+                row_col.width, choice.supported
+            ));
+        }
+        if offered {
+            ui.choice.pinned = Some(act.to_owned());
+            let button = commit(view, &ui);
+            let commit_col = Column {
+                size: fig::COMMIT_SIZE,
+                width: commit_max,
+                naming: Naming::Names,
+            };
+            let commit_w = commit_col.width_in(lettering::Face::Bold, &button.label, &seen);
+            if commit_w > commit_max {
+                violations.push(format!(
+                    "commit `{act}` ({:?}) measures {commit_w:.1} > {commit_max:.1}",
+                    button.label
+                ));
+            }
+        }
+    }
+    violations
+}
+
 /// The action choice inside the operation panel: heading, every listed option and
 /// the commit. `offset` is the right-anchored letterbox offset.
 pub(super) fn panel(
@@ -2814,106 +2994,7 @@ pub(super) fn panel(
     for (choice, top) in panel_rows(view).chain(withdrawal.map(|c| (c, withdrawal_top))) {
         let act = choice.action();
         let name = format!("option:{act}");
-        let (label, pill) = if act == "government:pass" {
-            // Card 20 offers Government's Pass for inspection only (#344).
-            ("Pass", (!choice.supported).then_some("INSPECT"))
-        } else if card_18 {
-            let pill = if act == "end-construct" {
-                "PAY FIRST"
-            } else {
-                "INSPECT"
-            };
-            (choice.label.as_str(), (!choice.supported).then_some(pill))
-        } else if view.current_card == 22 {
-            let label = if act == "pass" { "Pass" } else { &choice.label };
-            let pill = if act == "end-construct" && view.construct_paid.is_empty() {
-                "PAY FIRST"
-            } else {
-                "INSPECT"
-            };
-            (label, (!choice.supported).then_some(pill))
-        } else if view.current_card == 21 {
-            let status = if act == crate::game::fangio_shaded::COMMIT {
-                if view
-                    .fangio_shaded
-                    .as_ref()
-                    .is_some_and(|f| !f.obsolete.is_empty())
-                {
-                    "UPDATE FIRST"
-                } else {
-                    "CHOOSE FIRST"
-                }
-            } else if choice.accompanies.is_some() {
-                "CONDITIONAL"
-            } else {
-                "INSPECT"
-            };
-            (choice.label.as_str(), (!choice.supported).then_some(status))
-        } else if view.current_card == 20 {
-            let status = match act {
-                "end-construct" => "PAY FIRST",
-                "profit:commit" => "CHOOSE FIRST",
-                "profit" => "UNAVAILABLE",
-                _ if crate::ProfitSide::ALL
-                    .iter()
-                    .any(|side| side.action() == act) =>
-                {
-                    let current = view.profit.as_ref().and_then(|p| p.side);
-                    if current.map(crate::ProfitSide::action).as_deref() == Some(act) {
-                        "CHOSEN"
-                    } else {
-                        "UNAVAILABLE"
-                    }
-                }
-                _ if choice.accompanies.is_some() => "CONDITIONAL",
-                _ => "INSPECT",
-            };
-            (choice.label.as_str(), (!choice.supported).then_some(status))
-        } else if view.current_card == 19 {
-            let (label, _) = listing(act);
-            let label = if label.is_empty() {
-                &choice.label
-            } else {
-                label
-            };
-            (label, (!choice.supported).then_some("INSPECT"))
-        } else if view.march.is_some() {
-            (choice.label.as_str(), None)
-        } else if (directorio || event_pending) && view.directorio_terror.is_none() {
-            let label = if act == "directorio:pass" {
-                "Pass"
-            } else {
-                choice.label.as_str()
-            };
-            let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
-                Some("WITH ATTACK")
-            } else {
-                (!choice.supported).then_some("NOT IN THIS TASK")
-            };
-            (label, status)
-        } else if view.current_card == 17 && view.owner != Faction::M26 {
-            let label = if Faction::from_pass_action(act).is_some() {
-                "Pass"
-            } else {
-                choice.label.as_str()
-            };
-            let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
-                Some("WITH ATTACK")
-            } else {
-                (!choice.supported).then_some("INSPECT")
-            };
-            (label, status)
-        } else if view.current_card == 17 && (view.attack.is_some() || shown_rally(view).is_some())
-        {
-            // 26July's paid Rally lists its procedure rows by their own labels, as on
-            // Raúl (#522).
-            (
-                choice.label.as_str(),
-                (!choice.supported).then_some("INSPECT"),
-            )
-        } else {
-            listing(act)
-        };
+        let (label, pill) = row_presentation(view, choice);
         let plan_lines = march_plan_lines(choice);
         let row = rect(
             fig::ROW_X,
@@ -2987,7 +3068,7 @@ pub(super) fn panel(
         } else {
             fig::PILL_W
         };
-        let label_right = if (view.current_card >= 19 || view.train.is_some()) && pill.is_some() {
+        let label_right = if pill.is_some() {
             fig::PILL_RIGHT - pill_width - fig::PILL_TEXT[0]
         } else {
             fig::ROW_W
@@ -6792,59 +6873,9 @@ mod tests {
     /// multi-Cash Base exchanges.
     #[test]
     fn train_panel_rows_and_commit_buttons_never_wrap_or_overlap_inspect() {
-        let supported_row_max = fig::ROW_W - fig::LABEL[0] * 2.;
-        let inspect_row_max =
-            fig::PILL_RIGHT - fig::PILL_W - fig::PILL_TEXT[0] - fig::QUIET_LABEL[0];
-        let commit_max = fig::COMMIT[2] - fig::LABEL[0] * 2.;
-        let seen = [false; 4];
-
         let check_view = |stage: &str, view: &Observation| {
-            let mut ui = Interface::default();
-            for choice in panel_options(view) {
-                let row_col = Column {
-                    size: if choice.supported {
-                        fig::LABEL_SIZE
-                    } else {
-                        fig::QUIET_SIZE
-                    },
-                    width: if choice.supported {
-                        supported_row_max
-                    } else {
-                        inspect_row_max
-                    },
-                    naming: Naming::Names,
-                };
-                let face = if choice.supported {
-                    lettering::Face::Bold
-                } else {
-                    lettering::Face::Regular
-                };
-                let row_w = row_col.width_in(face, &choice.label, &seen);
-                assert!(
-                    row_w <= row_col.width,
-                    "{stage} row `{}` ({:?}) measures {row_w:.1} > {:.1} (supported={})",
-                    choice.action(),
-                    choice.label,
-                    row_col.width,
-                    choice.supported
-                );
-                if choice.supported {
-                    ui.choice.pinned = Some(choice.action().to_owned());
-                    let button = commit(view, &ui);
-                    let commit_col = Column {
-                        size: fig::COMMIT_SIZE,
-                        width: commit_max,
-                        naming: Naming::Names,
-                    };
-                    let commit_w = commit_col.width_in(lettering::Face::Bold, &button.label, &seen);
-                    assert!(
-                        commit_w <= commit_max,
-                        "{stage} commit `{}` ({:?}) measures {commit_w:.1} > {commit_max:.1}",
-                        choice.action(),
-                        button.label
-                    );
-                }
-            }
+            let violations = check_panel_row_and_commit_fit(view);
+            assert!(violations.is_empty(), "{stage}: {}", violations.join("; "));
         };
 
         // 1. PlacingCubes in Santiago de Cuba (2 Troops, 2 Police = worst-case confirm label)

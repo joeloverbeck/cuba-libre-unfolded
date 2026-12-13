@@ -233,6 +233,53 @@ impl CashPlacement {
         )
     }
 
+    /// Single-line row label for compact panel rows and commit buttons (such as
+    /// Government Train's Base-exchange Cash transfer), preserving Guerrilla face
+    /// (`Active` / `Underground`) and `GLOSSARY.md`'s plain-first, ordinal-later Cash
+    /// holder naming (#550 retrospective).
+    pub fn compact_row_label(&self) -> String {
+        let kind = match self.kind {
+            Kind::Troops => "Troop",
+            Kind::Police => "Police",
+            Kind::Guerrilla => "Guerrilla",
+            Kind::Base => "Base",
+            Kind::Casino => "Casino",
+        };
+        let face = match (self.kind, self.state) {
+            (Kind::Guerrilla, State::Active) => " · Active",
+            (Kind::Guerrilla, _) => " · Underground",
+            _ => "",
+        };
+        let held = match self.holder {
+            None => String::new(),
+            Some(1) => {
+                if self.kind == Kind::Guerrilla {
+                    " · Cash".into()
+                } else {
+                    " · holding Cash".into()
+                }
+            }
+            Some(n) => {
+                if self.kind == Kind::Guerrilla {
+                    format!(" · {}Cash", nth(n))
+                } else {
+                    format!(" · {}holding Cash", nth(n))
+                }
+            }
+        };
+        format!("{} {kind}{face}{held}", self.faction.name())
+    }
+
+    /// Parenthetical Guerrilla face suffix (`" (Active)"` / `" (Underground)"`) for
+    /// explanations alongside [`Self::under`], empty for non-Guerrillas.
+    pub fn face_parenthetical(&self) -> &'static str {
+        match (self.kind, self.state) {
+            (Kind::Guerrilla, State::Active) => " (Active)",
+            (Kind::Guerrilla, _) => " (Underground)",
+            _ => "",
+        }
+    }
+
     /// The piece under which the Cash goes: "under Syndicate's Guerrilla", "under
     /// Syndicate's Guerrilla holding Cash", "under Syndicate's 2nd Guerrilla holding Cash".
     pub fn under(&self) -> String {

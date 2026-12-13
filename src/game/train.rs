@@ -328,39 +328,6 @@ fn short_holder_label(kind: Kind, ord: u8, cash: u8) -> String {
     }
 }
 
-fn short_cash_destination(to: &CashPlacement) -> String {
-    let kind = match to.kind {
-        Kind::Troops => "Troop",
-        Kind::Police => "Police",
-        Kind::Guerrilla => "Guerrilla",
-        Kind::Base => "Base",
-        Kind::Casino => "Casino",
-    };
-    let face = match (to.kind, to.state) {
-        (Kind::Guerrilla, State::Active) => " · Active",
-        (Kind::Guerrilla, _) => " · Underground",
-        _ => "",
-    };
-    let held = match to.holder {
-        None => String::new(),
-        Some(1) => {
-            if to.kind == Kind::Guerrilla {
-                " · Cash".into()
-            } else {
-                " · holding Cash".into()
-            }
-        }
-        Some(n) => {
-            if to.kind == Kind::Guerrilla {
-                format!(" · {} Cash", ordinal(n))
-            } else {
-                format!(" · {} holding Cash", ordinal(n))
-            }
-        }
-    };
-    format!("{} {kind}{face}{held}", to.faction.name())
-}
-
 fn non_casino_bases(space: &Space) -> u8 {
     space
         .pieces
@@ -1262,23 +1229,17 @@ impl Game {
                                 space.name
                             ),
                         ),
-                        CashDestination::Holder(to) => {
-                            let face = match (to.kind, to.state) {
-                                (Kind::Guerrilla, State::Active) => " (Active)",
-                                (Kind::Guerrilla, _) => " (Underground)",
-                                _ => "",
-                            };
-                            (
-                                short_cash_destination(to),
-                                format!(
-                                    "Transfer {} from the replaced Government {source_kind} in {} {}{face} ({} owns it). {CASH_MOVES}",
-                                    cash_words(holder.cash),
-                                    space.name,
-                                    to.under(),
-                                    to.faction.name()
-                                ),
-                            )
-                        }
+                        CashDestination::Holder(to) => (
+                            to.compact_row_label(),
+                            format!(
+                                "Transfer {} from the replaced Government {source_kind} in {} {}{} ({} owns it). {CASH_MOVES}",
+                                cash_words(holder.cash),
+                                space.name,
+                                to.under(),
+                                to.face_parenthetical(),
+                                to.faction.name()
+                            ),
+                        ),
                     };
                     choices.push(self.offer(
                         &format!("{BASE_CASH_PREFIX}{slot}:{}", dest.slug()),

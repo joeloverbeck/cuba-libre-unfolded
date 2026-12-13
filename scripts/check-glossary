@@ -8,7 +8,7 @@
 # #507 retrospective only the full scripts/check caught an avoided term).
 set -euo pipefail
 
-avoid_pattern='\b(?:faction brief|player brief|place Terror|pending transfer(?! requests?\b)|full Operation|house rule|savegame|save state|legacy save|older save|owner'\''s screen|owner'\''s monitor|design pixels|discard pile|draw pile|two-part Event|plain Operation|partial Operation|cheap Operation|hidden Guerrilla|revealed Guerrilla|newspaper report|news page|private dispatch|upcoming card|built-in bot|agent folder|partner folder|automatic win|cash piece|profit screen|profit dialog|profit button|close marker|replay check|replay validation|active card|card in play|card history|rules note|inactive guerrilla|used guerrilla|mandatory continuation)\b'
+avoid_pattern='\b(?:faction brief|player brief|place Terror|pending transfer(?! requests?\b)|full Operation|full (?:Train|Assault|Rally|March|Construct|Sweep)|house rule|savegame|save state|legacy save|older save|owner'\''s screen|owner'\''s monitor|design pixels|discard pile|draw pile|two-part Event|plain Operation|partial Operation|cheap Operation|hidden Guerrilla|revealed Guerrilla|newspaper report|news page|private dispatch|upcoming card|built-in bot|agent folder|partner folder|automatic win|cash piece|profit screen|profit dialog|profit button|close marker|replay check|replay validation|active card|card in play|card history|rules note|inactive guerrilla|used guerrilla|mandatory continuation)\b'
 local_ruling_pattern='\blocal ruling\b'
 
 check_pattern() {
