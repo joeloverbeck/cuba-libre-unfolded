@@ -1889,7 +1889,8 @@ fn a_dead_clients_wait_ends_and_its_event_is_told_to_the_next() {
         s.host
             .due(s.room.session.game(), true, |reply| *reply == dead, s.now)
     );
-    let _ = s.host.poll(&mut s.room, |reply| *reply == dead, s.now);
+    let answers = s.host.poll(&mut s.room, |reply| *reply == dead, s.now);
+    s.collect(answers);
     assert!(!s.host.waits(Directorio));
     for action in HANDOFF {
         s.human(action);

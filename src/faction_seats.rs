@@ -257,7 +257,7 @@ impl<R> Host<R> {
         Self::default()
     }
 
-    /// A host whose internal frame answers check `hung_up` before telling any wait.
+    /// A host whose [`receive`](Self::receive) polls check `hung_up` before telling any wait.
     pub fn with_hung_up(hung_up: fn(&R) -> bool) -> Self {
         Self {
             seats: Seats::with_following(Faction::ALL),
@@ -381,7 +381,8 @@ impl<R> Host<R> {
             settled,
             hung_up,
             |id, &faction| {
-                decision_for(&self.sessions, Some(id), faction, game).map(Event::Decision)
+                decision_for(&self.sessions, Some(id), faction, game)
+                    .map(Event::<std::convert::Infallible>::Decision)
             },
             now,
         )
@@ -527,7 +528,8 @@ impl<R> Host<R> {
         let frame = self.seats.frame(
             hung_up,
             |id, &faction| {
-                decision_for(&self.sessions, Some(id), faction, game).map(Event::Decision)
+                decision_for(&self.sessions, Some(id), faction, game)
+                    .map(Event::<std::convert::Infallible>::Decision)
             },
             now,
         );
