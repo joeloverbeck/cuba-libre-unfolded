@@ -1195,7 +1195,7 @@ impl Game {
             && (self.infiltrated() || self.subverted())
         {
             format!(
-                "Record Operation with Special Activity. {} can Pass, choose a Limited Operation, or play the Event as 2nd Eligible (R 2.3.4–5).",
+                "Record Operation + Special Activity. {} can Pass, choose a Limited Operation, or play the Event as 2nd Eligible (R 2.3.4–5).",
                 next.name()
             )
         } else if let Some(next) = handoff {

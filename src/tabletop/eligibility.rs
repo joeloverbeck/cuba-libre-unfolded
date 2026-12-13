@@ -288,7 +288,7 @@ fn push_action(
         faction,
         label,
         sublabel: sublabel.map(str::to_owned),
-        category: sequence_box.term(),
+        category: sequence_box.name(),
         rule: sequence_box.rule(),
         heading,
         detail: detail.into(),

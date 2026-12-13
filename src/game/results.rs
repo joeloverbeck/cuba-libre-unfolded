@@ -53,7 +53,7 @@ fn resources_item(change: &ResourceChange) -> ResultItem {
 /// box: "Records Operation Only (R 2.3.4)", "Records Operation + Special Activity
 /// (R 2.3.4)".
 fn record_item(record: SequenceBox) -> ResultItem {
-    ResultItem::new(format!("Records {} ({})", record.term(), record.rule()))
+    ResultItem::new(format!("Records {} ({})", record.name(), record.rule()))
 }
 
 /// Directorio's Rally as 2nd Eligible after 26July's Event on card 17 (#523): the card-20
@@ -70,7 +70,7 @@ impl SequenceBox {
     /// commit says it records: "Recorded Operation Only (R 2.3.4)", the box named as
     /// `GLOSSARY.md` names it. The ended panel lists it (#365).
     pub fn recorded(self) -> ResultItem {
-        ResultItem::new(format!("Recorded {} ({})", self.term(), self.rule()))
+        ResultItem::new(format!("Recorded {} ({})", self.name(), self.rule()))
     }
 }
 

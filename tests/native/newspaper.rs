@@ -655,7 +655,7 @@ fn native_an_edition_tells_each_action_of_a_faction_the_human_does_not_play() {
         ],
     );
     let report = check(&mut app);
-    assert_eq!(report["recorded"], "Operation with Special Activity");
+    assert_eq!(report["recorded"], "Operation + Special Activity");
     assert_eq!(report["articles"][0]["die"], 2);
     app.key("Escape");
     sessions.play(

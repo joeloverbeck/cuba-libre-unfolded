@@ -268,7 +268,7 @@ fn terror_with_kidnap_a_transfer_and_a_removal() {
     assert_report(
         &played,
         &report,
-        "[M26 Terror, card 17 Alberto Bayo, 1st Eligible, recorded Operation with Special Activity, complete]
+        "[M26 Terror, card 17 Alberto Bayo, 1st Eligible, recorded Operation + Special Activity, complete]
         [Santiago de Cuba; Oriente]
         26July executes Terror in Oriente and Santiago de Cuba
         Kidnap in Santiago de Cuba: the die shows 3, and 26July takes 3 Resources from Government.
@@ -285,7 +285,7 @@ fn terror_with_kidnap_a_transfer_and_a_removal() {
         Available Forces: 26July Guerrillas: 12 → 13.
         Markers: Terror and Sabotage markers available: 20 → 18 of 20.
         Victory totals: 26July Total Opposition + Bases: 7 → 10.
-        Eligibility: 26July is in the Operation with Special Activity box. 26July is Ineligible for the next card. Next: Directorio, 2nd Eligible.",
+        Eligibility: 26July is in the Operation + Special Activity box. 26July is Ineligible for the next card. Next: Directorio, 2nd Eligible.",
     );
 }
 
@@ -745,7 +745,7 @@ fn a_partway_terror_continues_and_ends() {
         "26July asks Syndicate for Resources"
     );
     assert_eq!(last.articles[0].lines, ["26July withdraws 1 request."]);
-    assert_eq!(last.recorded, Some("Operation with Special Activity"));
+    assert_eq!(last.recorded, Some("Operation + Special Activity"));
     reader::check(&played, &last).unwrap();
 }
 
@@ -1279,7 +1279,7 @@ fn the_longest_and_the_shortest_reports() {
     assert_eq!(
         found,
         [
-            (Action::Terror, (1682, 10, 5)),
+            (Action::Terror, (1679, 10, 5)),
             (Action::EventShaded, (1189, 8, 4)),
             (Action::EventUnshaded, (1835, 13, 4)),
             (Action::Assault, (1725, 10, 4)),
@@ -2726,17 +2726,17 @@ mod reader {
             "march:finish" | "paid-rally:finish"
                 if infiltrated || (subverted && !card_17_after_first) =>
             {
-                Some("Operation with Special Activity")
+                Some("Operation + Special Activity")
             }
             "march:finish" | "attack:finish" if card_17_after_terror => Some("Limited Operation"),
             "march:finish" | "attack:finish" if card_17_after_first => {
                 Some("Operation + Special Activity (local policy)")
             }
             "attack:finish" if all().any(|a| a == "attack:ambush") => {
-                Some("Operation with Special Activity")
+                Some("Operation + Special Activity")
             }
             "march:finish" | "attack:finish" => Some("Operation Only"),
-            "end-terror" if kidnapped => Some("Operation with Special Activity"),
+            "end-terror" if kidnapped => Some("Operation + Special Activity"),
             // R 2.3.4–5: card 17's Assault after 26July's Operation is a Limited
             // Operation; after another faction's Event it takes the Operation + Special
             // Activity box (local policy, #521).
@@ -2784,7 +2784,7 @@ mod reader {
                 Some("Operation + Special Activity (local policy)")
             }
             "end-construct" if card == 17 && all().any(|a| a == "profit:commit") => {
-                Some("Operation with Special Activity")
+                Some("Operation + Special Activity")
             }
             "end-construct" if card == 17 => Some("Operation Only"),
             "end-construct" if card == 20 => Some("Operation + Special Activity (local policy)"),

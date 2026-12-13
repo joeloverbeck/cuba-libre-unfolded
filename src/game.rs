@@ -525,23 +525,16 @@ pub enum SequenceBox {
     Event,
 }
 impl SequenceBox {
-    /// The box's name, as a record states it.
+    /// The box's name as `GLOSSARY.md` gives it: "Operation + Special Activity" is the
+    /// rules' "Op & Special Activity" box (R 2.3.4). "Operation with Special Activity"
+    /// describes the action, never the box (#591).
     pub fn name(self) -> &'static str {
         match self {
             Self::Pass => "Pass",
             Self::Event => "Event",
             Self::OperationOnly => "Operation Only",
             Self::LimitedOperation => "Limited Operation",
-            Self::OperationWithSpecialActivity => "Operation with Special Activity",
-        }
-    }
-    /// The box's name as `GLOSSARY.md` gives it, for a done or on-commit result:
-    /// "Operation + Special Activity" rather than [`SequenceBox::name`]'s "Operation
-    /// with Special Activity", which the editions and reports keep.
-    pub fn term(self) -> &'static str {
-        match self {
             Self::OperationWithSpecialActivity => "Operation + Special Activity",
-            other => other.name(),
         }
     }
     /// What a Finish records, as its text says: "Operation Only", "Limited Operation",

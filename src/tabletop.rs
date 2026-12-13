@@ -1821,7 +1821,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         // An Operation's Back: a transfer made before it stays (R 1.5.1; #530, #531).
         "back-to-choice" => "Back at the action choice. No Operation effect had happened; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into(),
         "end-terror" => match after.eligibility.m26_box {
-            Some(record) => format!("Terror ended: {} recorded. Saved.", record.term()),
+            Some(record) => format!("Terror ended: {} recorded. Saved.", record.name()),
             None => "Terror ended. Saved.".into(),
         },
         "event:shaded" => format!(

@@ -83,6 +83,16 @@ fn rally_in_camaguey_opens_las_villas_and_directorio_can_play_the_event() {
         .unwrap();
     assert_eq!(las_villas.pieces[0].count, 2);
     assert_eq!(las_villas.control(), Some(Faction::Government));
+    // #591: the Finish names the box as the glossary does.
+    let finish = result
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "paid-rally:finish")
+        .expect("Finish is offered");
+    assert_eq!(
+        finish.explanation,
+        "Record Operation + Special Activity. Directorio can Pass, choose a Limited Operation, or play the Event as 2nd Eligible (R 2.3.4–5)."
+    );
     act(&mut play, "paid-rally:finish");
     act(&mut play, "event:shaded");
     assert!(offered(&play.observe(), "resolve-shaded"));

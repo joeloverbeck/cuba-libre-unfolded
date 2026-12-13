@@ -53,7 +53,7 @@ fn casinos(view: &Value, space: &str) -> (u64, u64) {
 /// - 1st Eligible after 26July, Directorio and Government Pass, Syndicate takes
 ///   Construct with Profit: it pays Havana (15 → 10), Profit mode marks Havana alone,
 ///   Cash goes under a Government Police cube, Transfer Cash is listed for inspection,
-///   a restart resumes the commit, and Finish settles the card with Operation with
+///   a restart resumes the commit, and Finish settles the card with Operation +
 ///   Special Activity and no Launder. A held Government client is refused.
 /// - After Government's Havana Assault closes the Casino, Syndicate's Limited Construct
 ///   reopens it (15 → 10), offers no second space and settles the card.

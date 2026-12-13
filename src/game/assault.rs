@@ -659,7 +659,7 @@ impl Game {
         let next = self.next()?;
         Some(format!(
             "{} recorded. {} is {}",
-            recorded.term(),
+            recorded.name(),
             next.faction.name(),
             next.role
         ))
@@ -710,7 +710,7 @@ impl Game {
             SequenceBox::OperationWithSpecialActivity => {
                 "Assault · without a Special Activity".to_owned()
             }
-            other => format!("Assault · {}", other.term()),
+            other => format!("Assault · {}", other.name()),
         };
         let then = match self.as_finished().next() {
             Some(next) => format!(
@@ -1054,7 +1054,7 @@ impl Game {
                 .action_of(Faction::Government)
                 .expect("Finish records Government's Assault")
                 .sequence_box();
-            let term = recorded.term();
+            let term = recorded.name();
             return Some(match after.next() {
                 Some(next) => vec![format!(
                     "Records {term}. {} may {} as {} (R 2.3.4–5).",
